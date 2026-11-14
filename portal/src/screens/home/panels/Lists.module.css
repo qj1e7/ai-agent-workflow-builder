@@ -13,11 +13,11 @@
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 10px;
+  gap: calc(4px * var(--scale)) calc(10px * var(--scale));
   align-items: center;
   width: 100%;
-  min-height: 44px;
-  padding: 8px 4px;
+  min-height: calc(44px * var(--scale));
+  padding: calc(8px * var(--scale)) calc(4px * var(--scale));
   border: 0;
   background: transparent;
   color: inherit;
@@ -30,25 +30,25 @@
 .row b {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 0.92rem;
+  font-size: calc(0.92rem * var(--scale));
 }
 
 .row .sub {
   display: block;
   overflow-wrap: anywhere;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: calc(0.82rem * var(--scale));
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 10px;
+  padding: calc(1px * var(--scale)) calc(10px * var(--scale));
   border: 1px solid var(--hair);
   border-radius: 999px;
   background: var(--sunk);
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: calc(0.8rem * var(--scale));
   font-weight: 600;
   white-space: nowrap;
 }
@@ -79,24 +79,24 @@
 
 .count {
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: calc(0.86rem * var(--scale));
   font-weight: 600;
 }
 
 .stack {
   display: grid;
-  gap: 14px;
+  gap: calc(14px * var(--scale));
 }
 
 .head {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 10px;
+  gap: calc(4px * var(--scale)) calc(10px * var(--scale));
 }
 
 .head h3 {
-  font-size: 1.15rem;
+  font-size: calc(1.15rem * var(--scale));
   font-weight: 800;
 }
 
@@ -107,27 +107,27 @@
 
 .facts {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-top: 14px;
+  gap: calc(8px * var(--scale));
+  padding-top: calc(14px * var(--scale));
   border-top: 1px solid var(--rule);
 }
 
 .sent {
   max-width: 68ch;
   margin: 0;
-  font-size: 1.02rem;
+  font-size: calc(1.02rem * var(--scale));
   line-height: 1.6;
 }
 
 .kind {
   margin: 0;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--scale));
   font-weight: 700;
 }

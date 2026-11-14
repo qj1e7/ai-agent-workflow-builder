@@ -97,9 +97,10 @@ export function PlannerBot({ state = 'idle', size = 128, keys = 0, look = 0, sti
       viewBox="0 0 48 48"
       width={size}
       height={size}
+      data-sized
       aria-hidden="true"
       focusable="false"
-      style={{ '--lx': `${(look * 1.4).toFixed(2)}px` } as CSSProperties}
+      style={{ '--size': `${size}px`, '--lx': `${(look * 1.4).toFixed(2)}px` } as CSSProperties}
     >
       <defs>
         <radialGradient id={body} cx="40%" cy="30%" r="75%">

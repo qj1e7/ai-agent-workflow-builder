@@ -1,31 +1,31 @@
 .planner {
   display: grid;
-  gap: var(--space-5);
+  gap: calc(var(--space-5) * var(--scale));
 }
 
 .welcome {
   display: grid;
   justify-items: center;
-  gap: 10px;
-  padding-top: 16px;
+  gap: calc(10px * var(--scale));
+  padding-top: calc(16px * var(--scale));
   text-align: center;
 }
 
 .welcome h1 {
   max-width: 22ch;
-  font-size: 2rem;
+  font-size: calc(2rem * var(--scale));
   text-wrap: balance;
 }
 
 .lead {
   max-width: 52ch;
   color: var(--muted);
-  font-size: 1.05rem;
+  font-size: calc(1.05rem * var(--scale));
 }
 
 .offline h1 {
   max-width: 30ch;
-  font-size: 1.5rem;
+  font-size: calc(1.5rem * var(--scale));
 }
 
 .offline .buttons {
@@ -38,6 +38,15 @@
   }
 }
 
+/* Home's hero and chat keep the sketch's sizes up to a 1440 px window, then grow with it as one block: 1.25 times at 1920 px, and
+   at most 1.4 times, from 2208 px. Every size under them is the sketch's times --scale. The scale is (100vw + 480px) / 1920px, and
+   tan(atan2(a, b)) is a / b as a plain number, which calc() can't give yet in every browser. */
+.hero,
+.chat {
+  --scale: clamp(1, tan(atan2(100vw + 480px, 1920px)), 1.4);
+  font-size: calc(var(--text-16) * var(--scale));
+}
+
 /* The sketch's hero: the face, a small greeting, the one question, then the box and chips, and Needs you under them. */
 /* The hero fills what is left of the page under the top bar (the shell stretches Home to it), so it is centred and never makes the page scroll. */
 .hero {
@@ -45,11 +54,11 @@
   flex: 1;
   align-content: center;
   justify-items: center;
-  gap: 14px;
+  gap: calc(14px * var(--scale));
   width: 100%;
-  max-width: 720px;
+  max-width: calc(720px * var(--scale));
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 calc(24px * var(--scale));
   text-align: center;
 }
 
@@ -65,7 +74,7 @@
 }
 
 .hero h1 {
-  font-size: clamp(1.6rem, 1.3rem + 1.2vw, 2.3rem);
+  font-size: clamp(calc(1.6rem * var(--scale)), calc(1.3rem * var(--scale)) + 1.2vw, calc(2.3rem * var(--scale)));
   font-weight: 800;
   letter-spacing: -0.01em;
   line-height: 1.15;
@@ -76,7 +85,7 @@
 .dock {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: calc(10px * var(--scale));
   width: 100%;
   view-transition-name: planner-dock;
 }
@@ -93,17 +102,17 @@
 .composer {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 14px;
+  gap: calc(8px * var(--scale));
+  padding: calc(6px * var(--scale)) calc(6px * var(--scale)) calc(6px * var(--scale)) calc(14px * var(--scale));
   border: 1.5px solid var(--rail);
-  border-radius: 12px;
+  border-radius: calc(12px * var(--scale));
   background: var(--surface);
   transition: border-color var(--dur-small) ease;
 }
 
 .composer.fresh {
-  min-height: 60px;
-  border-radius: 14px;
+  min-height: calc(60px * var(--scale));
+  border-radius: calc(14px * var(--scale));
 }
 
 .composer:focus-within {
@@ -113,14 +122,14 @@
 .composer textarea {
   flex: 1;
   min-width: 0;
-  max-height: 160px;
-  padding: 8px 0;
+  max-height: calc(160px * var(--scale));
+  padding: calc(8px * var(--scale)) 0;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 1rem;
+  font-size: calc(1rem * var(--scale));
   line-height: 1.45;
   text-align: left;
   resize: none;
@@ -141,16 +150,21 @@
   flex: none;
   place-items: center;
   align-self: flex-end;
-  width: 40px;
-  height: 40px;
+  width: calc(40px * var(--scale));
+  height: calc(40px * var(--scale));
   border: 0;
-  border-radius: var(--r-ctl);
+  border-radius: calc(var(--r-ctl) * var(--scale));
   background: var(--ink);
   color: var(--on-ink);
   cursor: pointer;
   transition:
     background-color var(--dur-press) ease,
     transform var(--dur-press) var(--ease-out);
+}
+
+.send svg {
+  width: calc(17px * var(--scale));
+  height: calc(17px * var(--scale));
 }
 
 .composer.fresh .send {
@@ -175,25 +189,25 @@
 
 .problem {
   color: var(--red);
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
   text-align: left;
 }
 
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
 }
 
 .chip {
-  min-height: 36px;
-  padding: 5px 13px;
+  min-height: calc(36px * var(--scale));
+  padding: calc(5px * var(--scale)) calc(13px * var(--scale));
   border: 1px solid var(--rail);
   border-radius: 999px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--scale));
   font-weight: 600;
   cursor: pointer;
   transition:
@@ -224,7 +238,7 @@
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: calc(12px * var(--scale));
   width: 100%;
   list-style: none;
 }
@@ -237,8 +251,8 @@
 
 .bubble {
   max-width: 80%;
-  padding: 9px 14px;
-  border-radius: 14px 14px 4px 14px;
+  padding: calc(9px * var(--scale)) calc(14px * var(--scale));
+  border-radius: calc(14px * var(--scale)) calc(14px * var(--scale)) calc(4px * var(--scale)) calc(14px * var(--scale));
   background: var(--ink);
   color: var(--on-ink);
   overflow-wrap: anywhere;
@@ -247,7 +261,7 @@
 /* An agent's answer: its 30 px face, then either words in a bubble with its name, or the cards it leads. */
 .said {
   display: flex;
-  gap: 10px;
+  gap: calc(10px * var(--scale));
   align-items: flex-start;
 }
 
@@ -257,29 +271,29 @@
 
 .words {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   min-width: 0;
   max-width: 88%;
-  padding: 9px 13px;
+  padding: calc(9px * var(--scale)) calc(13px * var(--scale));
   border: 1px solid var(--hair);
-  border-radius: 4px 14px 14px 14px;
+  border-radius: calc(4px * var(--scale)) calc(14px * var(--scale)) calc(14px * var(--scale)) calc(14px * var(--scale));
   background: var(--surface);
 }
 
 .who {
   display: block;
-  margin-bottom: -6px;
+  margin-bottom: calc(-6px * var(--scale));
   color: var(--lead);
-  font-size: 0.78rem;
+  font-size: calc(0.78rem * var(--scale));
   font-weight: 700;
 }
 
 .cards {
   display: grid;
   flex: 1;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   min-width: 0;
-  max-width: 580px;
+  max-width: calc(580px * var(--scale));
 }
 
 /* The sentence an answer leads its cards with: the sketch's lead line. */
@@ -289,16 +303,16 @@
 
 .dots {
   display: inline-flex;
-  gap: 4px;
-  padding: 12px 14px;
+  gap: calc(4px * var(--scale));
+  padding: calc(12px * var(--scale)) calc(14px * var(--scale));
   border: 1px solid var(--hair);
-  border-radius: 4px 14px 14px 14px;
+  border-radius: calc(4px * var(--scale)) calc(14px * var(--scale)) calc(14px * var(--scale)) calc(14px * var(--scale));
   background: var(--surface);
 }
 
 .dots i {
-  width: 6px;
-  height: 6px;
+  width: calc(6px * var(--scale));
+  height: calc(6px * var(--scale));
   border-radius: 50%;
   background: var(--muted);
   animation: think 1.2s ease-in-out infinite;
@@ -326,14 +340,14 @@
 
 .thinking {
   display: grid;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
   justify-items: start;
 }
 
 .waiting {
   margin: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--scale));
 }
 
 .waiting:empty {
@@ -342,17 +356,17 @@
 
 .lines {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   list-style: none;
 }
 
 /* What I can do: the sketch's short bulleted list. */
 .caps {
   display: grid;
-  gap: 2px;
+  gap: calc(2px * var(--scale));
   margin: 0;
-  padding-left: 18px;
-  font-size: 0.92rem;
+  padding-left: calc(18px * var(--scale));
+  font-size: calc(0.92rem * var(--scale));
   list-style: disc;
 }
 
@@ -360,23 +374,23 @@
 .moreChoices {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  margin-block: -4px;
-  font-size: 0.88rem;
+  min-height: calc(44px * var(--scale));
+  margin-block: calc(-4px * var(--scale));
+  font-size: calc(0.88rem * var(--scale));
   font-weight: 600;
 }
 
 .note {
   display: block;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--scale));
 }
 
 .buttons {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
 }
 
 /* Buttons that gave way to the side panel leave no gap behind them. */
@@ -385,7 +399,7 @@
 }
 
 .linkButton {
-  padding: 10px 4px;
+  padding: calc(10px * var(--scale)) calc(4px * var(--scale));
   border: 0;
   background: none;
   color: var(--ink);
@@ -397,17 +411,17 @@
 
 .ask textarea {
   width: 100%;
-  min-height: 4.5rem;
-  padding: 10px 12px;
+  min-height: calc(4.5rem * var(--scale));
+  padding: calc(10px * var(--scale)) calc(12px * var(--scale));
   border: 1px solid var(--edge);
-  border-radius: var(--r-ctl);
+  border-radius: calc(var(--r-ctl) * var(--scale));
   font: inherit;
   resize: vertical;
 }
 
 .sent {
   display: flex;
-  gap: 10px;
+  gap: calc(10px * var(--scale));
   align-items: flex-start;
 }
 
@@ -415,7 +429,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   border: 1px solid var(--hair);
-  border-radius: var(--r-card);
+  border-radius: calc(var(--r-card) * var(--scale));
   background: var(--surface);
   overflow: hidden;
 }
@@ -423,9 +437,9 @@
 .abilities > div {
   display: grid;
   align-content: start;
-  gap: 10px;
+  gap: calc(10px * var(--scale));
   min-width: 0;
-  padding: 14px 16px;
+  padding: calc(14px * var(--scale)) calc(16px * var(--scale));
 }
 
 .abilities > div + div {
@@ -439,41 +453,41 @@
 
 .abilitiesFoot {
   margin: 0;
-  padding: 10px 16px 14px;
+  padding: calc(10px * var(--scale)) calc(16px * var(--scale)) calc(14px * var(--scale));
   border-top: 1px solid var(--rule);
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--scale));
 }
 
 .abilities h3 {
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
 }
 
 .abilities ul {
   display: grid;
-  gap: 10px;
+  gap: calc(10px * var(--scale));
   list-style: none;
 }
 
 .abilities li {
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
 }
 
 .abilities .why {
   display: block;
   color: var(--muted);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125rem * var(--scale));
 }
 
 .abilities details {
   grid-column: 1 / -1;
-  padding: 10px 16px;
+  padding: calc(10px * var(--scale)) calc(16px * var(--scale));
   border-top: 1px solid var(--rule);
   background: var(--sunk);
 }
 
 .abilities summary {
-  min-height: 44px;
+  min-height: calc(44px * var(--scale));
   font-weight: 700;
   cursor: pointer;
 }
@@ -490,7 +504,7 @@
 
 .starters {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   list-style: none;
 }
 
@@ -498,15 +512,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 12px 16px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
+  padding: calc(12px * var(--scale)) calc(16px * var(--scale));
   border: 1px solid var(--hair);
-  border-radius: var(--r-card);
+  border-radius: calc(var(--r-card) * var(--scale));
   background: var(--surface);
 }
 
 .starter > div {
-  flex: 1 1 14rem;
+  flex: 1 1 calc(14rem * var(--scale));
   min-width: 0;
 }
 
@@ -515,7 +529,7 @@
 }
 
 .alt {
-  padding: 12px 16px;
+  padding: calc(12px * var(--scale)) calc(16px * var(--scale));
   border-top: 1px solid var(--rule);
 }
 
@@ -527,57 +541,57 @@
 .wfcheck h3 a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: calc(44px * var(--scale));
 }
 
 .more {
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: calc(0.9rem * var(--scale));
 }
 
 /* See all on Workflows is a line of small text under WCAG 2.5.8's 24 px, so it gets a full target. */
 .more a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: calc(44px * var(--scale));
 }
 
 .dayone {
   display: grid;
-  gap: var(--space-4);
+  gap: calc(var(--space-4) * var(--scale));
 }
 
 .altHeading {
-  font-size: 1.05rem;
+  font-size: calc(1.05rem * var(--scale));
 }
 
 .lookedAt {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 14px;
+  gap: calc(4px * var(--scale)) calc(14px * var(--scale));
   margin: 0;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: calc(0.875rem * var(--scale));
 }
 
 /* A 44 px target that takes the line's own height. */
 .lookedAt a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  margin-block: -6px;
+  min-height: calc(44px * var(--scale));
+  margin-block: calc(-6px * var(--scale));
 }
 
 .actions {
   display: grid;
-  gap: 10px;
-  margin-top: 4px;
+  gap: calc(10px * var(--scale));
+  margin-top: calc(4px * var(--scale));
 }
 
 .actions ul {
   display: grid;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   margin: 0;
   padding: 0;
   list-style: none;
@@ -587,14 +601,14 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
 }
 
 .confirm {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
 }
 
 /* Once the conversation starts, Home is the chat (the sketch's chat column): the needs strip across the top, the conversation
@@ -608,7 +622,7 @@
 
 /* Beside the build view the chat is a column and the panel takes the rest (the sketch's `.split.wide`). */
 .wideSplit > .chat {
-  flex: 0 0 clamp(360px, 30%, 440px);
+  flex: 0 0 clamp(calc(360px * var(--scale)), 30%, calc(440px * var(--scale)));
 }
 
 .chat {
@@ -636,19 +650,19 @@
 .chatIn,
 .chatDock .dock {
   width: 100%;
-  max-width: 780px;
+  max-width: calc(780px * var(--scale));
   margin: 0 auto;
 }
 
 .chatIn {
-  padding: 20px 24px;
+  padding: calc(20px * var(--scale)) calc(24px * var(--scale));
 }
 
 /* With the side panel open, the chat fills its column and its cards their width, so it sits against the panel, as in the sketch. */
 .beside .chatIn,
 .beside .chatDock .dock {
   max-width: none;
-  padding-inline: 16px;
+  padding-inline: calc(16px * var(--scale));
 }
 
 .beside .cards {
@@ -662,25 +676,25 @@
 }
 
 .chatDock .dock {
-  padding: 10px 24px 14px;
+  padding: calc(10px * var(--scale)) calc(24px * var(--scale)) calc(14px * var(--scale));
 }
 
 .dockRow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: calc(6px * var(--scale)) calc(12px * var(--scale));
 }
 
 /* New chat: a 44 px target that takes no more room than its line. */
 .dockRow .linkButton {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
-  margin: -6px 0 -6px auto;
-  padding: 0 4px;
+  min-height: calc(44px * var(--scale));
+  margin: calc(-6px * var(--scale)) 0 calc(-6px * var(--scale)) auto;
+  padding: 0 calc(4px * var(--scale));
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: calc(0.88rem * var(--scale));
 }
 
 @media (max-width: 900px) {
@@ -697,7 +711,7 @@
 .cardDone {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
 }
 
 .cardOk {

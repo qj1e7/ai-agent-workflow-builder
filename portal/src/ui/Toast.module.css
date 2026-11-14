@@ -2,9 +2,9 @@
   position: fixed;
   z-index: var(--z-toast);
   left: 50%;
-  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(calc(96px * var(--scale)) + env(safe-area-inset-bottom, 0px));
   width: max-content;
-  max-width: calc(100% - 32px);
+  max-width: calc(100% - calc(32px * var(--scale)));
   transform: translateX(-50%);
   pointer-events: none;
 }
@@ -23,9 +23,9 @@
 .toast {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  padding: 8px 8px 8px 18px;
-  border-radius: 10px;
+  gap: calc(var(--space-3) * var(--scale));
+  padding: calc(8px * var(--scale)) calc(8px * var(--scale)) calc(8px * var(--scale)) calc(18px * var(--scale));
+  border-radius: calc(10px * var(--scale));
   background: var(--primary);
   box-shadow: var(--float);
   color: var(--on-ink);
@@ -35,7 +35,7 @@
 }
 
 .toast > span {
-  padding-block: 4px;
+  padding-block: calc(4px * var(--scale));
 }
 
 .leaving {
@@ -47,9 +47,9 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: var(--r-ctl);
+  min-width: calc(44px * var(--scale));
+  min-height: calc(44px * var(--scale));
+  border-radius: calc(var(--r-ctl) * var(--scale));
   color: var(--on-ink);
   font: inherit;
   font-weight: 700;
@@ -58,7 +58,7 @@
 }
 
 .action {
-  padding: 0 14px;
+  padding: 0 calc(14px * var(--scale));
   border: 1px solid var(--on-ink);
   background: transparent;
 }
@@ -99,7 +99,7 @@
 
 /* The side panel and a run's decision hold forms at their foot, so while either is on screen the message sits at the top, clear of them. */
 :global(body:has(#side-panel, #decision)) .dock {
-  top: calc(12px + env(safe-area-inset-top, 0px));
+  top: calc(calc(12px * var(--scale)) + env(safe-area-inset-top, 0px));
   bottom: auto;
 }
 

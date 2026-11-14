@@ -7,7 +7,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: calc(4px * var(--scale)) calc(8px * var(--scale));
 }
 
 .was {
@@ -24,20 +24,20 @@
 .saved {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
   color: var(--green-ink);
 }
 
 .note {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
 }
 
 .status {
   display: inline-flex;
-  flex: 1 1 14rem;
+  flex: 1 1 calc(14rem * var(--scale));
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
   margin: 0;
   color: var(--muted);
 }
@@ -46,26 +46,26 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding: 0 16px 12px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
+  padding: 0 calc(16px * var(--scale)) calc(12px * var(--scale));
 }
 
 .another input {
-  min-height: 44px;
-  padding: 8px 12px;
+  min-height: calc(44px * var(--scale));
+  padding: calc(8px * var(--scale)) calc(12px * var(--scale));
   border: 1px solid var(--edge);
-  border-radius: var(--r-ctl);
+  border-radius: calc(var(--r-ctl) * var(--scale));
   font: inherit;
 }
 
 .next {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: calc(8px * var(--scale)) calc(12px * var(--scale));
 }
 
 .problem {
   margin: 0;
-  padding: 0 16px 14px;
+  padding: 0 calc(16px * var(--scale)) calc(14px * var(--scale));
   color: var(--red-ink);
 }

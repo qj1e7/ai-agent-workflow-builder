@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, type KeyboardEvent, type RefObject } from 'react'
 import { cx } from '../../ui/cx'
 import styles from './Planner.module.css'
 
@@ -18,13 +18,12 @@ export const BOX_WORDS = 'Ask, or describe a task'
 
 /** The Planner's box. Enter sends, Shift+Enter starts a new line, and the box grows with the text. */
 export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend }: PlannerBoxProps) {
-  const grown = useRef(0)
+  // The box's max-height in Planner.module.css stops the growth.
   useEffect(() => {
     const box = boxRef.current
     if (!box) return
     box.style.height = 'auto'
-    grown.current = Math.min(box.scrollHeight, 160)
-    box.style.height = `${grown.current}px`
+    box.style.height = `${box.scrollHeight}px`
   }, [text, boxRef])
   const ready = text.trim() !== '' && !busy
   // Send stays black, as in the sketch. With nothing typed it takes her to the box, so it never does nothing.

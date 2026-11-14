@@ -2,13 +2,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 var(--space-4);
+  gap: calc(var(--space-2) * var(--scale));
+  min-width: calc(44px * var(--scale));
+  min-height: calc(44px * var(--scale));
+  padding: 0 calc(var(--space-4) * var(--scale));
   border: 1px solid transparent;
-  border-radius: var(--radius-button);
-  font-size: var(--text-16);
+  border-radius: calc(var(--radius-button) * var(--scale));
+  font-size: calc(var(--text-16) * var(--scale));
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
@@ -75,8 +75,8 @@
 }
 
 .spinner {
-  width: 16px;
-  height: 16px;
+  width: calc(16px * var(--scale));
+  height: calc(16px * var(--scale));
   border: 2px solid currentColor;
   border-top-color: transparent;
   border-radius: 50%;

@@ -52,11 +52,11 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  padding: 1px 10px;
+  padding: calc(1px * var(--scale)) calc(10px * var(--scale));
   border: 1px solid var(--hair);
   border-radius: 999px;
   background: var(--surface);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125rem * var(--scale));
   font-weight: 600;
   line-height: 1.6;
   white-space: nowrap;

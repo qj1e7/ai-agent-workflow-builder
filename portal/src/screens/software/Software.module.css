@@ -312,10 +312,10 @@ a.src {
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px 10px;
+  padding: calc(1px * var(--scale)) calc(10px * var(--scale));
   border: 1px solid var(--hair);
   border-radius: 999px;
-  font-size: var(--text-14);
+  font-size: calc(var(--text-14) * var(--scale));
   font-weight: 600;
 }
 

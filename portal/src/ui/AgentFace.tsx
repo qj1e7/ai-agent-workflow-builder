@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { agentIdentity, type Job } from './agents'
 import { PlannerBot, type BotState } from './PlannerBot'
 import styles from './AgentFace.module.css'
@@ -129,7 +129,7 @@ export function AgentFace({ id, display, size = 54, state = 'idle' }: AgentFaceP
 
   if (id === PLANNER_ID) {
     return (
-      <span className={styles['planner']} data-face="visor" data-state={state} data-react={react} style={{ width: size, height: size }} aria-hidden="true">
+      <span className={styles['planner']} data-face="visor" data-state={state} data-react={react} data-sized style={{ '--size': `${size}px` } as CSSProperties} aria-hidden="true">
         <PlannerBot state={BOT_STATE[state]} size={size} still />
         <svg className={styles['overlay']} viewBox="0 0 48 48" width={size} height={size} focusable="false">
           <StatusBadge state={state} />
@@ -149,6 +149,8 @@ export function AgentFace({ id, display, size = 54, state = 'idle' }: AgentFaceP
       viewBox="0 0 48 48"
       width={size}
       height={size}
+      data-sized
+      style={{ '--size': `${size}px` } as CSSProperties}
       aria-hidden="true"
       focusable="false"
     >

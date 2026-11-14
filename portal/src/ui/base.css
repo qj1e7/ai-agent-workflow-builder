@@ -62,17 +62,17 @@ h4 {
 }
 
 h1 {
-  font-size: var(--text-28);
+  font-size: calc(var(--text-28) * var(--scale));
   letter-spacing: -0.01em;
 }
 
 h2 {
-  font-size: var(--text-22);
+  font-size: calc(var(--text-22) * var(--scale));
   letter-spacing: -0.01em;
 }
 
 h3 {
-  font-size: var(--text-18);
+  font-size: calc(var(--text-18) * var(--scale));
 }
 
 ul,
@@ -104,6 +104,12 @@ img,
 svg {
   display: block;
   max-width: 100%;
+}
+
+/* A face or an icon drawn at a size in px: its size times --scale. :where() leaves any stylesheet that sizes one itself stronger. */
+:where([data-sized]) {
+  width: calc(var(--size) * var(--scale));
+  height: calc(var(--size) * var(--scale));
 }
 
 textarea {

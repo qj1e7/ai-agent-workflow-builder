@@ -2,12 +2,12 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 6px 10px 6px 18px;
+  gap: calc(10px * var(--scale));
+  min-height: calc(46px * var(--scale));
+  padding: calc(6px * var(--scale)) calc(10px * var(--scale)) calc(6px * var(--scale)) calc(18px * var(--scale));
   border-bottom: 1px solid var(--hair);
   background: var(--surface);
-  font-size: 0.9rem;
+  font-size: calc(0.9rem * var(--scale));
   transition: background-color var(--dur-panel) ease;
 }
 
@@ -32,8 +32,8 @@
 
 .dot {
   flex: none;
-  width: 8px;
-  height: 8px;
+  width: calc(8px * var(--scale));
+  height: calc(8px * var(--scale));
   border-radius: 50%;
   background: var(--green);
 }
@@ -49,8 +49,8 @@
 .more {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
-  padding: 0 4px;
+  min-height: calc(32px * var(--scale));
+  padding: 0 calc(4px * var(--scale));
   color: var(--muted);
   font-weight: 600;
   white-space: nowrap;
@@ -76,7 +76,7 @@ button.more {
 
 /* Open is a link to a page, or a button when it opens the side panel: the sketch's small ghost button. */
 .strip > :is(a, button):not(.more) {
-  min-height: 32px;
-  padding: 0 11px;
-  font-size: 0.84rem;
+  min-height: calc(32px * var(--scale));
+  padding: 0 calc(11px * var(--scale));
+  font-size: calc(0.84rem * var(--scale));
 }

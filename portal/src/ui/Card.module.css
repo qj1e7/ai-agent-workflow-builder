@@ -1,10 +1,10 @@
 .card {
   display: grid;
-  gap: 12px;
+  gap: calc(12px * var(--scale));
   min-width: 0;
-  padding: 16px 18px;
+  padding: calc(16px * var(--scale)) calc(18px * var(--scale));
   border: 1px solid var(--rail);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--scale));
   background: var(--surface);
 }
 
@@ -17,12 +17,12 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
+  gap: calc(6px * var(--scale)) calc(10px * var(--scale));
 }
 
 .head h3 {
   min-width: 0;
-  font-size: 1rem;
+  font-size: calc(1rem * var(--scale));
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -32,17 +32,17 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 12px;
+  gap: calc(8px * var(--scale));
+  padding-top: calc(12px * var(--scale));
   border-top: 1px solid var(--rule);
 }
 
 .status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--scale));
   color: var(--muted);
-  font-size: 0.86rem;
+  font-size: calc(0.86rem * var(--scale));
   font-weight: 600;
 }
 
@@ -50,7 +50,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: calc(8px * var(--scale));
   margin-left: auto;
 }
 

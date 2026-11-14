@@ -8,21 +8,21 @@
 
 .part {
   display: grid;
-  grid-template-columns: 22px 8.5rem minmax(0, 1fr);
-  gap: 6px 12px;
+  grid-template-columns: calc(22px * var(--scale)) calc(8.5rem * var(--scale)) minmax(0, 1fr);
+  gap: calc(6px * var(--scale)) calc(12px * var(--scale));
   align-items: start;
-  padding: 10px 16px;
+  padding: calc(10px * var(--scale)) calc(16px * var(--scale));
   border-top: 1px solid var(--rule);
 }
 
 .mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-top: 4px;
+  width: calc(22px * var(--scale));
+  height: calc(22px * var(--scale));
+  margin-top: calc(4px * var(--scale));
   border-radius: 50%;
-  font-size: 0.8125rem;
+  font-size: calc(0.8125rem * var(--scale));
   font-weight: 800;
   line-height: 1;
 }
@@ -53,9 +53,9 @@
 }
 
 .label {
-  padding-top: 5px;
+  padding-top: calc(5px * var(--scale));
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -64,9 +64,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
+  gap: calc(6px * var(--scale)) calc(10px * var(--scale));
   min-width: 0;
-  min-height: 30px;
+  min-height: calc(30px * var(--scale));
   overflow-wrap: anywhere;
 }
 
@@ -82,13 +82,13 @@
 .part[data-mark='no'] .body,
 .part[data-mark='later'] .body {
   color: var(--muted);
-  font-size: 0.9375rem;
+  font-size: calc(0.9375rem * var(--scale));
 }
 
 .leftovers {
   overflow: hidden;
   border: 1px solid var(--hair);
-  border-radius: var(--r-card);
+  border-radius: calc(var(--r-card) * var(--scale));
   background: var(--surface);
 }
 
@@ -98,8 +98,8 @@
 
 /* The sketch's card: its three short keys, Watch, When and Then, in a narrow column, with no rule above the first part. */
 .parts[data-short] .part {
-  grid-template-columns: 22px 3.75rem minmax(0, 1fr);
-  padding: 10px 0;
+  grid-template-columns: calc(22px * var(--scale)) calc(3.75rem * var(--scale)) minmax(0, 1fr);
+  padding: calc(10px * var(--scale)) 0;
 }
 
 .parts[data-short] .part:first-child {
@@ -108,7 +108,7 @@
 
 @container parts (max-width: 520px) {
   .part {
-    grid-template-columns: 22px minmax(0, 1fr);
+    grid-template-columns: calc(22px * var(--scale)) minmax(0, 1fr);
   }
 
   .body {
@@ -117,7 +117,7 @@
 
   /* The sketch's keys are short enough to keep their column at any width. */
   .parts[data-short] .part:not([data-mark='no']) {
-    grid-template-columns: 22px 3.75rem minmax(0, 1fr);
+    grid-template-columns: calc(22px * var(--scale)) calc(3.75rem * var(--scale)) minmax(0, 1fr);
   }
 
   .parts[data-short] .part:not([data-mark='no']) .body {
