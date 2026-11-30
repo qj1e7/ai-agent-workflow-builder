@@ -467,7 +467,7 @@ jobs:
         if: ${{ !cancelled() && inputs.live_grep == '' && inputs.api_k == '' }}
         run: scripts/load.sh
 
-      - name: Keep the k6 summary
+      - name: Keep the k6 summary and HTML report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

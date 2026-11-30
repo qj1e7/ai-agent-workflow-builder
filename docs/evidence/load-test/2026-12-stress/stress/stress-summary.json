@@ -1,0 +1,675 @@
+{
+  "steps": [
+    {
+      "step": "x1",
+      "scale": 1,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 600,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 18.3,
+          "p95_ms": 25.9,
+          "p99_ms": 35,
+          "max_ms": 113.3,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 600,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 16.7,
+          "p95_ms": 23.4,
+          "p99_ms": 32.6,
+          "max_ms": 111.1,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 600,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 20.9,
+          "p95_ms": 29.2,
+          "p99_ms": 39.2,
+          "max_ms": 115,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 300,
+          "target_per_s": 5,
+          "achieved_per_s": 5,
+          "failed_share": 0,
+          "med_ms": 9.8,
+          "p95_ms": 14.8,
+          "p99_ms": 20.8,
+          "max_ms": 41.7,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 1200,
+          "target_per_s": 20,
+          "achieved_per_s": 20,
+          "failed_share": 0,
+          "med_ms": 0.6,
+          "p95_ms": 1.6,
+          "p99_ms": 2.4,
+          "max_ms": 7,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 13,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.22,
+          "failed_share": 0,
+          "med_ms": 42.7,
+          "p95_ms": 50.5,
+          "p99_ms": 51.7,
+          "max_ms": 51.9,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 3313,
+      "target_per_s": 55.2,
+      "achieved_per_s": 55.2,
+      "failed_share": 0,
+      "broken": []
+    },
+    {
+      "step": "x2",
+      "scale": 2,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 1201,
+          "target_per_s": 20,
+          "achieved_per_s": 20.02,
+          "failed_share": 0,
+          "med_ms": 19.9,
+          "p95_ms": 27.8,
+          "p99_ms": 40.6,
+          "max_ms": 138.7,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 1200,
+          "target_per_s": 20,
+          "achieved_per_s": 20,
+          "failed_share": 0,
+          "med_ms": 17.6,
+          "p95_ms": 24.7,
+          "p99_ms": 37.4,
+          "max_ms": 129,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 1200,
+          "target_per_s": 20,
+          "achieved_per_s": 20,
+          "failed_share": 0,
+          "med_ms": 21.9,
+          "p95_ms": 30.4,
+          "p99_ms": 47.1,
+          "max_ms": 132.8,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 600,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 9.8,
+          "p95_ms": 13.8,
+          "p99_ms": 18.3,
+          "max_ms": 93.8,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 2400,
+          "target_per_s": 40,
+          "achieved_per_s": 40,
+          "failed_share": 0,
+          "med_ms": 0.6,
+          "p95_ms": 1.5,
+          "p99_ms": 2,
+          "max_ms": 8.6,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 12,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.2,
+          "failed_share": 0,
+          "med_ms": 41.6,
+          "p95_ms": 47,
+          "p99_ms": 47.3,
+          "max_ms": 47.4,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 6613,
+      "target_per_s": 110.2,
+      "achieved_per_s": 110.2,
+      "failed_share": 0,
+      "broken": []
+    },
+    {
+      "step": "x4",
+      "scale": 4,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 2393,
+          "target_per_s": 40,
+          "achieved_per_s": 39.88,
+          "failed_share": 0,
+          "med_ms": 42.9,
+          "p95_ms": 536.7,
+          "p99_ms": 655.3,
+          "max_ms": 688.5,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 2394,
+          "target_per_s": 40,
+          "achieved_per_s": 39.9,
+          "failed_share": 0,
+          "med_ms": 36.2,
+          "p95_ms": 524.1,
+          "p99_ms": 626.8,
+          "max_ms": 671.8,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 2400,
+          "target_per_s": 40,
+          "achieved_per_s": 40,
+          "failed_share": 0,
+          "med_ms": 41.9,
+          "p95_ms": 318,
+          "p99_ms": 391.2,
+          "max_ms": 424.1,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 1200,
+          "target_per_s": 20,
+          "achieved_per_s": 20,
+          "failed_share": 0,
+          "med_ms": 20.7,
+          "p95_ms": 492.7,
+          "p99_ms": 595.9,
+          "max_ms": 630,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 4800,
+          "target_per_s": 80,
+          "achieved_per_s": 80,
+          "failed_share": 0,
+          "med_ms": 0.6,
+          "p95_ms": 1.5,
+          "p99_ms": 1.9,
+          "max_ms": 7.6,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 12,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.2,
+          "failed_share": 0,
+          "med_ms": 132.1,
+          "p95_ms": 1250.4,
+          "p99_ms": 1301.2,
+          "max_ms": 1313.9,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 13199,
+      "target_per_s": 220.2,
+      "achieved_per_s": 220,
+      "failed_share": 0,
+      "broken": [
+        "list_runs p95 536.7 ms over 250 ms",
+        "get_run p95 524.1 ms over 100 ms",
+        "run_events p95 318 ms over 100 ms",
+        "list_approvals p95 492.7 ms over 100 ms",
+        "start_run p95 1250.4 ms over 500 ms"
+      ]
+    },
+    {
+      "step": "x6",
+      "scale": 6,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 1969,
+          "target_per_s": 60,
+          "achieved_per_s": 32.82,
+          "failed_share": 0,
+          "med_ms": 10652.1,
+          "p95_ms": 11738.3,
+          "p99_ms": 11907.1,
+          "max_ms": 12033,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 1974,
+          "target_per_s": 60,
+          "achieved_per_s": 32.9,
+          "failed_share": 0,
+          "med_ms": 10626.7,
+          "p95_ms": 11697.3,
+          "p99_ms": 11859.7,
+          "max_ms": 11998.2,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 3096,
+          "target_per_s": 60,
+          "achieved_per_s": 51.6,
+          "failed_share": 0,
+          "med_ms": 5415,
+          "p95_ms": 6152.9,
+          "p99_ms": 6232.3,
+          "max_ms": 6306.4,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 1472,
+          "target_per_s": 30,
+          "achieved_per_s": 24.53,
+          "failed_share": 0,
+          "med_ms": 11046.8,
+          "p95_ms": 11697,
+          "p99_ms": 11878.6,
+          "max_ms": 11955.1,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 7200,
+          "target_per_s": 120,
+          "achieved_per_s": 120,
+          "failed_share": 0,
+          "med_ms": 0.5,
+          "p95_ms": 1.4,
+          "p99_ms": 3.5,
+          "max_ms": 253.1,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 9,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.15,
+          "failed_share": 0,
+          "med_ms": 46962,
+          "p95_ms": 51048.3,
+          "p99_ms": 51197,
+          "max_ms": 51234.2,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 15720,
+      "target_per_s": 330.2,
+      "achieved_per_s": 262,
+      "failed_share": 0,
+      "broken": [
+        "list_runs p95 11738.3 ms over 250 ms",
+        "list_runs sent 32.82 of 60 a second",
+        "get_run p95 11697.3 ms over 100 ms",
+        "get_run sent 32.9 of 60 a second",
+        "run_events p95 6152.9 ms over 100 ms",
+        "run_events sent 51.6 of 60 a second",
+        "list_approvals p95 11697 ms over 100 ms",
+        "list_approvals sent 24.53 of 30 a second",
+        "start_run p95 51048.3 ms over 500 ms"
+      ]
+    },
+    {
+      "step": "x8",
+      "scale": 8,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 1512,
+          "target_per_s": 80,
+          "achieved_per_s": 25.2,
+          "failed_share": 0,
+          "med_ms": 11874.5,
+          "p95_ms": 12389.5,
+          "p99_ms": 12614.4,
+          "max_ms": 12670.9,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 1517,
+          "target_per_s": 80,
+          "achieved_per_s": 25.28,
+          "failed_share": 0,
+          "med_ms": 11839,
+          "p95_ms": 12332.3,
+          "p99_ms": 12567.7,
+          "max_ms": 12636.8,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 3005,
+          "target_per_s": 80,
+          "achieved_per_s": 50.08,
+          "failed_share": 0,
+          "med_ms": 6009.4,
+          "p95_ms": 6395.5,
+          "p99_ms": 6498.5,
+          "max_ms": 6606.1,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 1525,
+          "target_per_s": 40,
+          "achieved_per_s": 25.42,
+          "failed_share": 0,
+          "med_ms": 11798.2,
+          "p95_ms": 12283.3,
+          "p99_ms": 12543.6,
+          "max_ms": 12594.5,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 9600,
+          "target_per_s": 160,
+          "achieved_per_s": 160,
+          "failed_share": 0,
+          "med_ms": 0.5,
+          "p95_ms": 1.2,
+          "p99_ms": 1.5,
+          "max_ms": 15.6,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 10,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.17,
+          "failed_share": 0,
+          "med_ms": 50733.7,
+          "p95_ms": 52807.4,
+          "p99_ms": 53456,
+          "max_ms": 53618.2,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 17169,
+      "target_per_s": 440.2,
+      "achieved_per_s": 286.1,
+      "failed_share": 0,
+      "broken": [
+        "list_runs p95 12389.5 ms over 250 ms",
+        "list_runs sent 25.2 of 80 a second",
+        "get_run p95 12332.3 ms over 100 ms",
+        "get_run sent 25.28 of 80 a second",
+        "run_events p95 6395.5 ms over 100 ms",
+        "run_events sent 50.08 of 80 a second",
+        "list_approvals p95 12283.3 ms over 100 ms",
+        "list_approvals sent 25.42 of 40 a second",
+        "start_run p95 52807.4 ms over 500 ms"
+      ]
+    },
+    {
+      "step": "x12",
+      "scale": 12,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 1424,
+          "target_per_s": 120,
+          "achieved_per_s": 23.73,
+          "failed_share": 0,
+          "med_ms": 12534.9,
+          "p95_ms": 13117.6,
+          "p99_ms": 13281.7,
+          "max_ms": 13351.6,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 1428,
+          "target_per_s": 120,
+          "achieved_per_s": 23.8,
+          "failed_share": 0,
+          "med_ms": 12498.8,
+          "p95_ms": 13088.4,
+          "p99_ms": 13245.3,
+          "max_ms": 13317.6,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 2836,
+          "target_per_s": 120,
+          "achieved_per_s": 47.27,
+          "failed_share": 0,
+          "med_ms": 6358,
+          "p95_ms": 6825.9,
+          "p99_ms": 6914.6,
+          "max_ms": 6964.2,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 1436,
+          "target_per_s": 60,
+          "achieved_per_s": 23.93,
+          "failed_share": 0,
+          "med_ms": 12452.3,
+          "p95_ms": 13039.8,
+          "p99_ms": 13214.5,
+          "max_ms": 13272.1,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 14400,
+          "target_per_s": 240,
+          "achieved_per_s": 240,
+          "failed_share": 0,
+          "med_ms": 0.5,
+          "p95_ms": 1,
+          "p99_ms": 1.4,
+          "max_ms": 15.9,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 11,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.18,
+          "failed_share": 0,
+          "med_ms": 43794.3,
+          "p95_ms": 54516.5,
+          "p99_ms": 55587.9,
+          "max_ms": 55855.7,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 21535,
+      "target_per_s": 660.2,
+      "achieved_per_s": 358.9,
+      "failed_share": 0,
+      "broken": [
+        "list_runs p95 13117.6 ms over 250 ms",
+        "list_runs sent 23.73 of 120 a second",
+        "get_run p95 13088.4 ms over 100 ms",
+        "get_run sent 23.8 of 120 a second",
+        "run_events p95 6825.9 ms over 100 ms",
+        "run_events sent 47.27 of 120 a second",
+        "list_approvals p95 13039.8 ms over 100 ms",
+        "list_approvals sent 23.93 of 60 a second",
+        "start_run p95 54516.5 ms over 500 ms"
+      ]
+    },
+    {
+      "step": "cooldown",
+      "scale": 1,
+      "seconds": 15,
+      "paths": {
+        "list_runs": {
+          "requests": 150,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 1745.8,
+          "p95_ms": 7130.7,
+          "p99_ms": 7615.6,
+          "max_ms": 7741.7,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 150,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 1717.2,
+          "p95_ms": 7102.3,
+          "p99_ms": 7582.5,
+          "max_ms": 7700.3,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 150,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 1107.7,
+          "p95_ms": 4434.6,
+          "p99_ms": 4569.1,
+          "max_ms": 4651.5,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 75,
+          "target_per_s": 5,
+          "achieved_per_s": 5,
+          "failed_share": 0,
+          "med_ms": 1660,
+          "p95_ms": 6990.5,
+          "p99_ms": 7483.1,
+          "max_ms": 7588.7,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 300,
+          "target_per_s": 20,
+          "achieved_per_s": 20,
+          "failed_share": 0,
+          "med_ms": 0.6,
+          "p95_ms": 1.4,
+          "p99_ms": 1.7,
+          "max_ms": 1.9,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 3,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.2,
+          "failed_share": 0,
+          "med_ms": 68.6,
+          "p95_ms": 4366.4,
+          "p99_ms": 4748.4,
+          "max_ms": 4843.9,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 828,
+      "target_per_s": 55.2,
+      "achieved_per_s": 55.2,
+      "failed_share": 0,
+      "broken": [
+        "list_runs p95 7130.7 ms over 250 ms",
+        "get_run p95 7102.3 ms over 100 ms",
+        "run_events p95 4434.6 ms over 100 ms",
+        "list_approvals p95 6990.5 ms over 100 ms",
+        "start_run p95 4366.4 ms over 500 ms"
+      ]
+    },
+    {
+      "step": "recovery",
+      "scale": 1,
+      "seconds": 60,
+      "paths": {
+        "list_runs": {
+          "requests": 599,
+          "target_per_s": 10,
+          "achieved_per_s": 9.98,
+          "failed_share": 0,
+          "med_ms": 26.1,
+          "p95_ms": 43.1,
+          "p99_ms": 80.4,
+          "max_ms": 153,
+          "p95_limit_ms": 250
+        },
+        "get_run": {
+          "requests": 600,
+          "target_per_s": 10,
+          "achieved_per_s": 10,
+          "failed_share": 0,
+          "med_ms": 20.8,
+          "p95_ms": 33.2,
+          "p99_ms": 63.6,
+          "max_ms": 142.9,
+          "p95_limit_ms": 100
+        },
+        "run_events": {
+          "requests": 599,
+          "target_per_s": 10,
+          "achieved_per_s": 9.98,
+          "failed_share": 0,
+          "med_ms": 25.3,
+          "p95_ms": 39.4,
+          "p99_ms": 70.9,
+          "max_ms": 145.8,
+          "p95_limit_ms": 100
+        },
+        "list_approvals": {
+          "requests": 299,
+          "target_per_s": 5,
+          "achieved_per_s": 4.98,
+          "failed_share": 0,
+          "med_ms": 9.9,
+          "p95_ms": 15.1,
+          "p99_ms": 24.8,
+          "max_ms": 53.6,
+          "p95_limit_ms": 100
+        },
+        "portal_static": {
+          "requests": 1198,
+          "target_per_s": 20,
+          "achieved_per_s": 19.97,
+          "failed_share": 0,
+          "med_ms": 0.6,
+          "p95_ms": 1.4,
+          "p99_ms": 1.7,
+          "max_ms": 4.4,
+          "p95_limit_ms": 100
+        },
+        "start_run": {
+          "requests": 12,
+          "target_per_s": 0.2,
+          "achieved_per_s": 0.2,
+          "failed_share": 0,
+          "med_ms": 48.5,
+          "p95_ms": 59.5,
+          "p99_ms": 63.7,
+          "max_ms": 64.7,
+          "p95_limit_ms": 500
+        }
+      },
+      "requests": 3307,
+      "target_per_s": 55.2,
+      "achieved_per_s": 55.1,
+      "failed_share": 0,
+      "broken": []
+    }
+  ],
+  "last_within_limits": "x2",
+  "first_past_limits": "x4",
+  "recovered": true,
+  "dropped_iterations": 33819,
+  "total_requests": 88414
+}

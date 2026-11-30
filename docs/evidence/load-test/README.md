@@ -1,5 +1,7 @@
 # Load test evidence: k6 against the running stack
 
+The latest load and stress test results, with HTML reports, are in `2026-12-stress/`.
+
 **Date.** 22 Oct 2026 (Singapore time).
 **Code.** Commit `950e6cf` on branch `ci/dast-and-load`.
 **Command.** `scripts/load.sh`, from a clean start (stack started fresh, torn down with its volumes). It passed twice in a row. Each run took 89 seconds in total, with a 60 second measured part.
