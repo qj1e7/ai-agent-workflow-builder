@@ -274,8 +274,10 @@ SHARED_AS = {
 }
 """The settings that may hold each shared value. The sandbox n8n never holds the second, since
 people sign in to its editor."""
-LINK_SETTINGS = frozenset({"SIMULATION_URL", SHARED, SANDBOX_SECRET})
-"""What the link file gives platform-api."""
+EDITOR_URL_SETTING = "SANDBOX_EDITOR_URL"
+LINK_SETTINGS = frozenset({"SIMULATION_URL", SHARED, SANDBOX_SECRET, EDITOR_URL_SETTING})
+"""What the link file gives platform-api: the gateway's name, the two shared secrets, and where
+people open the sandbox editor, which is empty or the editor's own host name."""
 GATEWAY_COMMAND = [
     "uvicorn",
     "platform_api.orchestration.simulation_gateway:create_app",
@@ -672,6 +674,9 @@ def link_findings(
     for shared in (SHARED, SANDBOX_SECRET):
         if not str(env.get(shared) or "").startswith(MADE_UP + shared):
             findings.append(f"{LINKED}'s {shared} is not read from deploy/.env")
+    editor_url = str(env.get(EDITOR_URL_SETTING) or "")
+    if editor_url and re.fullmatch(rf"https?://{re.escape(EDITOR_HOST)}:\d+/?", editor_url) is None:
+        findings.append(f"{LINKED}'s {EDITOR_URL_SETTING} is not the editor at {EDITOR_HOST}")
     rest = {k: v for k, v in api.items() if k not in ("networks", "environment")}
     rest_before = {k: v for k, v in api_before.items() if k not in ("networks", "environment")}
     if rest != rest_before:

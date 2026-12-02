@@ -166,6 +166,7 @@ async def s(lab: Lab, postgres: PostgresUrls) -> AsyncIterator[Staffed]:
     )
     lab.app.state.builder = lab.builder
     lab.app.state.staff = staff
+    lab.app.state.n8n_editing = staff
     lab.app.state.model_settings = model_settings_for(lab.h.db, lab.app.state.people)
     runs = RunsInN8n(lab.h.db, N8nExecutions(api_for(n8n)))
     lab.app.state.in_n8n = InN8nViews(lab.h.db, holding, staff, runs, EDITOR)
@@ -661,7 +662,9 @@ async def test_the_password_link_points_where_people_open_n8n(
     """n8n builds the link from its own address, which inside the platform's network is one a
     browser can't reach."""
     s.n8n.invite_link = from_n8n
-    s.lab.app.state.staff = staff_for(s.lab, s.n8n, editor_url=editor_url)
+    s.lab.app.state.staff = s.lab.app.state.n8n_editing = staff_for(
+        s.lab, s.n8n, editor_url=editor_url
+    )
     assert (await s.give("carol")).status_code == 200
     assert await s.settle() == [Made(CAROL)]
     mine = (await s.call("carol", "GET", "/api/v1/me/n8n")).json()
@@ -671,7 +674,7 @@ async def test_the_password_link_points_where_people_open_n8n(
 async def test_with_no_editor_address_no_link_is_shown_and_the_words_say_who_to_ask(s: Staffed):
     """n8n's own link would open nothing, so none is shown rather than a dead one."""
     no_address = staff_for(s.lab, s.n8n, editor_url=None)
-    s.lab.app.state.staff = no_address
+    s.lab.app.state.staff = s.lab.app.state.n8n_editing = no_address
     s.lab.builder.holding = Holding(s.lab.h.db, Workflows(s.n8n, s.lab.h.db), no_address)
     use_case_id, _ = await held(s)
     assert (await s.give("carol")).status_code == 200

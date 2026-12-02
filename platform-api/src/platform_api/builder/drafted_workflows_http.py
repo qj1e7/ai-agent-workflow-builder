@@ -167,8 +167,9 @@ async def answer_drafted(
     description="Edit in n8n: puts the newest revision in your own n8n space, without its keys, "
     "and answers where it is in n8n's editor. Only an Operator with n8n access can. Nothing else "
     "changes it until Done in n8n reads it back. Opening it again changes nothing. 403 without "
-    "n8n access, 409 while it isn't a draft or staff access to n8n is off, 503 when n8n didn't "
-    "take it.",
+    "n8n access, 409 while it isn't a draft or editing a draft in n8n isn't available, 503 when "
+    "n8n didn't take it. The platform's own n8n no longer takes drafts (ADR 0058, decision 3), "
+    "so today it is always 409.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),

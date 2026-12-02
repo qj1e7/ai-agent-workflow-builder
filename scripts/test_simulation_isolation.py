@@ -549,6 +549,7 @@ def linked_files() -> dict[str, Any]:
         "SIMULATION_URL": "http://simulation-gateway:8600",
         "SIMULATION_START_SECRET": made_up("SIMULATION_START_SECRET"),
         "SANDBOX_ROUTES_SECRET": made_up("SANDBOX_ROUTES_SECRET"),
+        "SANDBOX_EDITOR_URL": "",
     }
     linked["networks"]["simulation-link"] = {"name": "simn8n_link", "external": True}
     return linked
@@ -612,6 +613,20 @@ class LinkFileTest(unittest.TestCase):
                 linked = linked_files()
                 linked["services"]["platform-api"]["environment"][name] = "abc123"
                 self.assertIn(name, " ".join(link_findings(linked)))
+
+    def test_the_sandbox_editor_address_is_empty_or_its_own_host_name(self) -> None:
+        for url, ok in (
+            ("", True),
+            ("http://sandbox.localhost:5690", True),
+            ("http://localhost:5690", False),
+            ("http://127.0.0.1:5690", False),
+            ("http://evil.example:5690", False),
+        ):
+            with self.subTest(url=url):
+                linked = linked_files()
+                linked["services"]["platform-api"]["environment"]["SANDBOX_EDITOR_URL"] = url
+                found = " ".join(link_findings(linked))
+                self.assertEqual("SANDBOX_EDITOR_URL" not in found, ok, found)
 
     def test_a_link_without_the_sandbox_routes_secret_fails(self) -> None:
         linked = linked_files()

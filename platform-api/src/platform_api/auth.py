@@ -326,8 +326,10 @@ class Me(WireModel):
     n8n_access: bool = Field(
         default=False,
         json_schema_extra=_without_default,
-        description="Whether an Operator gave this person n8n access. GET /api/v1/me/n8n says "
-        "whether n8n can be opened now.",
+        description="Whether this person may edit in n8n here: an Operator gave them n8n access, "
+        "and the platform has an n8n for people to edit in, the sandbox n8n where one is linked "
+        "(ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened "
+        "now.",
     )
     time_zone: str = Field(
         default=TEAM_TIME_ZONE.key,
@@ -361,11 +363,14 @@ def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
             time_zone=zone,
         )
     principal = signed_in.person
+    # Set once the platform's services are wired. Before that, nobody edits in n8n here.
+    editing = getattr(request.app.state, "n8n_editing", None)
+    offered = bool(editing is not None and editing.offered)
     return Me(
         id=principal.user_id,
         display=principal.display,
         roles=[role for role in Role if role in principal.roles],
-        n8n_access=principal.n8n_access,
+        n8n_access=principal.n8n_access and offered,
         time_zone=zone,
     )
 

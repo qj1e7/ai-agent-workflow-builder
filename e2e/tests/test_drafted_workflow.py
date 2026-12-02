@@ -9,7 +9,6 @@ import uuid
 from typing import Any
 
 from harness import N8N_OWNER, Api, Json, fail
-from test_n8n_access import sits_in
 from test_n8n_versions import staff_member
 
 WORDS = (
@@ -183,48 +182,20 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     assert "".join(s["text"] for s in view["report"]["in_short"]).startswith("Every Monday at 9:00")
 
 
-def test_a_draft_edited_in_n8n_is_read_back_and_checked_again(api: Api, mock_model: None):
+def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None):
+    """ADR 0058, decision 3: people edit a draft in the sandbox n8n, never the platform's. So even
+    an Operator with n8n access in the platform's n8n isn't offered Edit in n8n on a draft, and
+    asking for it is refused with nothing put in n8n."""
     erin = staff_member(api, "Erin")
     view = drafted_by(api, erin.person, NO_TIME)
     view = answer(api, erin.person, view, "run_time", choice="09:00")
     drafted_id = view["drafted_id"]
-    assert view["can_edit_in_n8n"] is True
-    assert api.get("carol", f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
-
-    opened = api.post(
+    assert view["can_edit_in_n8n"] is False
+    refused = api.post(
         erin.person,
         f"/api/v1/drafted-workflows/{drafted_id}/n8n",
         {"revision": view["revision"]},
-        expect=(200,),
-    ).json()
-    workflow_id = opened["in_n8n"]["editor_url"].rsplit("/", 1)[1]
-    assert sits_in(erin.member.project, workflow_id), "in Erin's own n8n space"
-    held = erin.member.call("GET", f"/workflows/{workflow_id}")
-    assert all(not node.get("credentials") for node in held["nodes"]), "without its keys"
-    waiting = api.get(erin.person, "/api/v1/n8n/workflows")["workflows"]
-    assert workflow_id not in {w["workflow_id"] for w in waiting}, "never waits to be set up"
-
-    for node in held["nodes"]:
-        if node["type"] == "n8n-nodes-base.scheduleTrigger":
-            node["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
-    renamed(held, "Propose a ticket", "Propose it")
-    edit = {
-        "nodes": held["nodes"],
-        "connections": held["connections"],
-        "settings": held["settings"],
-        "versionId": held["versionId"],
-    }
-    erin.member.call("PATCH", f"/workflows/{workflow_id}", edit)
-
-    done = api.post(
-        erin.person, f"/api/v1/drafted-workflows/{drafted_id}/n8n/done", expect=(200,)
-    ).json()
-    assert (done["made_by"], done["card_revision"], done["in_n8n"]) == ("n8n", 3, None)
-    run_time = setting_of(done, "run_time")
-    assert (run_time["value"], run_time["said"]) == ("every Monday at 17:00", "You typed it in n8n")
-    assert done["question"] == APPROVERS, "the Approvers are still asked"
-    project = setting_of(done, "jira_project")
-    assert (project["value"], project["mark"]) == ("MOCK", "filled"), "it follows its renamed block"
-    assert "Propose it" in [b["name"] for b in done["blocks"]]
-    gone = N8N_OWNER.send("GET", f"/rest/workflows/{workflow_id}")
-    assert gone.status_code in (403, 404), "taken out of Erin's n8n space"
+        expect=(409,),
+    )
+    assert refused.json()["detail"] == "Editing a draft in n8n isn't available here."
+    assert api.get(erin.person, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None

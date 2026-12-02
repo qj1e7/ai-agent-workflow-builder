@@ -9910,7 +9910,7 @@
             "type": "string"
           },
           "n8n_access": {
-            "description": "Whether an Operator gave this person n8n access. GET /api/v1/me/n8n says whether n8n can be opened now.",
+            "description": "Whether this person may edit in n8n here: an Operator gave them n8n access, and the platform has an n8n for people to edit in, the sandbox n8n where one is linked (ADR 0058). False where it has none. GET /api/v1/me/n8n says whether it can be opened now.",
             "title": "N8N Access",
             "type": "boolean"
           },
@@ -10278,7 +10278,7 @@
             "$ref": "#/components/schemas/N8nAccountState"
           },
           "can_open": {
-            "description": "Whether you can open workflows in n8n now.",
+            "description": "Whether you can open n8n's editor now.",
             "title": "Can Open",
             "type": "boolean"
           },
@@ -10291,7 +10291,7 @@
                 "type": "null"
               }
             ],
-            "description": "n8n's editor, while you can open it.",
+            "description": "n8n's editor, while you can open it: the sandbox n8n's where one is linked.",
             "title": "Editor Url"
           },
           "login": {
@@ -10303,7 +10303,7 @@
                 "type": "null"
               }
             ],
-            "description": "The email you sign in to n8n with, as n8n holds it now. Open in n8n moves a workflow into this account's space, so only it sees the workflow. Null without n8n access, before your n8n account is made, or when n8n can't say.",
+            "description": "The email you sign in to that n8n with. Null without n8n access, before your account is made, or when n8n can't say.",
             "title": "Login"
           },
           "set_password_url": {
@@ -10315,7 +10315,7 @@
                 "type": "null"
               }
             ],
-            "description": "Your one link to set your n8n password, until you have used it. Shown only to you, and never sent anywhere else.",
+            "description": "Your one link to set your n8n password, until you have used it, at the editor's own address. Shown only to you, and never sent anywhere else.",
             "title": "Set Password Url"
           },
           "why_not": {
@@ -21235,7 +21235,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/n8n": {
       "post": {
-        "description": "Edit in n8n: puts the newest revision in your own n8n space, without its keys, and answers where it is in n8n's editor. Only an Operator with n8n access can. Nothing else changes it until Done in n8n reads it back. Opening it again changes nothing. 403 without n8n access, 409 while it isn't a draft or staff access to n8n is off, 503 when n8n didn't take it.",
+        "description": "Edit in n8n: puts the newest revision in your own n8n space, without its keys, and answers where it is in n8n's editor. Only an Operator with n8n access can. Nothing else changes it until Done in n8n reads it back. Opening it again changes nothing. 403 without n8n access, 409 while it isn't a draft or editing a draft in n8n isn't available, 503 when n8n didn't take it. The platform's own n8n no longer takes drafts (ADR 0058, decision 3), so today it is always 409.",
         "operationId": "edit_drafted_in_n8n_api_v1_drafted_workflows__drafted_id__n8n_post",
         "parameters": [
           {
@@ -22752,7 +22752,7 @@
     },
     "/api/v1/me/n8n": {
       "get": {
-        "description": "Your own n8n account, and the link to set your n8n password while you have not used it (ENGINE-PLAN 2.9).",
+        "description": "Your own account in the n8n where people edit, and the link to set its password while you have not used it. Where a sandbox n8n is linked, that is the sandbox n8n, and asking makes your account there when you have none (ADR 0058, decision 3). Where none is, editing in n8n is not available, and why_not says so (decision 6).",
         "operationId": "my_n8n_api_v1_me_n8n_get",
         "responses": {
           "200": {

@@ -88,7 +88,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.n8n_run_view import RunsInN8n
-from platform_api.orchestration.n8n_staff import StaffAccounts
+from platform_api.orchestration.n8n_staff import N8nEditing, StaffAccounts
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.planning import (
@@ -110,6 +110,7 @@ from platform_api.orchestration.runs import (
     Skipped,
     Succeeded,
 )
+from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.setup_approvals import SetUpApprovals
@@ -161,6 +162,8 @@ class Services:
     people: People
     confluence: ConfluencePages
     staff: StaffAccounts
+    sandbox_staff: SandboxStaff
+    n8n_editing: N8nEditing
     trace_scores: TraceScores
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
@@ -192,6 +195,20 @@ def simulations_for(
     client = SimulationClient(simulation.url, simulation.start_secret, simulation.sandbox_secret)
     driver = SimulationDriver(client, model if settings.simulation.uses_model else None)
     return client, Simulations(db, driver)
+
+
+type N8nEditingMode = Literal["sandbox", "platform", "none"]
+
+
+def n8n_editing_of(settings: Settings) -> N8nEditingMode:
+    """Where people edit in n8n. In the sandbox n8n where one is linked with an editor (ADR 0058,
+    decision 3), and then the platform's own n8n makes no staff account, whatever
+    N8N_STAFF_ACCESS says. Without one, in the platform's own n8n only while N8N_STAFF_ACCESS
+    keeps it, until ADR 0058's live-workflow step removes it. Else nowhere."""
+    simulation = settings.simulation
+    if simulation is not None and simulation.editor_url and settings.settings_encryption_key:
+        return "sandbox"
+    return "platform" if settings.n8n_staff_access else "none"
 
 
 JIRA_TIMEOUT_SECONDS = 10.0
@@ -252,6 +269,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.people = services.people
     app.state.confluence = services.confluence
     app.state.staff = services.staff
+    app.state.n8n_editing = services.n8n_editing
     app.state.in_n8n = services.in_n8n
     app.state.made_in_n8n = services.made_in_n8n
     app.state.fix_parts = services.fix_parts
@@ -508,10 +526,10 @@ async def build(settings: Settings) -> Services:
     model_settings = ModelSettings(db, agents, box, people=people)
     n8n_api = n8n_api_of(settings)
     keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings))
-    staff = StaffAccounts(
-        db, n8n_api, box, settings.n8n_staff_access, settings.n8n_editor_url, keys
-    )
-    people.changed = staff.nudge
+    editing = n8n_editing_of(settings)
+    in_sandbox = editing == "sandbox"
+    editor_url = settings.simulation.editor_url if settings.simulation is not None else None
+    staff = StaffAccounts(db, n8n_api, box, editing == "platform", settings.n8n_editor_url, keys)
     waker = None
     if settings.node_key is not None and box is not None:
         waker = N8nWaker(settings.n8n_base_url, settings.node_key, box)
@@ -565,6 +583,16 @@ async def build(settings: Settings) -> Services:
     await watchlist.adopt_ticket_project()
     simulation_model = SimulationModel(agents, connected_model(db, model_settings))
     simulation_client, simulations = simulations_for(settings, db, simulation_model)
+    sandbox_staff = SandboxStaff(
+        db, simulation_client if in_sandbox else None, box, editor_url if in_sandbox else None
+    )
+
+    def access_changed() -> None:
+        staff.nudge()
+        sandbox_staff.nudge()
+
+    people.changed = access_changed
+    n8n_editing: N8nEditing = staff if staff.offered else sandbox_staff
     use_case_simulations = UseCaseSimulations(db, simulations)
     builder = Builder(
         db,
@@ -645,8 +673,10 @@ async def build(settings: Settings) -> Services:
         settings.public_base_url,
         settings.team_time_zone.key,
         SlackChannels(settings.n8n_keys.get("slack")),
-        staff,
-        settings.n8n_editor_url,
+        # No Edit in n8n on a draft through the platform's n8n (ADR 0058, decision 3). Its copy in
+        # the sandbox n8n is where people will edit it.
+        None,
+        None,
         simulations=simulations,
         sandbox=simulation_client,
     )
@@ -741,6 +771,8 @@ async def build(settings: Settings) -> Services:
         people=people,
         confluence=confluence,
         staff=staff,
+        sandbox_staff=sandbox_staff,
+        n8n_editing=n8n_editing,
         trace_scores=trace_scores,
         copier=copier,
         cosmos=cosmos,
@@ -813,11 +845,14 @@ class Runner:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
         if (copies := self._services.drafted.copies).available:
             self._tasks.append(asyncio.create_task(copies.sweep_forever(self._stop)))
+        if (sandbox_staff := self._services.sandbox_staff).offered:
+            self._tasks.append(asyncio.create_task(sandbox_staff.settle_forever(self._stop)))
 
     async def stop(self) -> None:
         self._stop.set()
         self._services.orchestrator.nudge()
         self._services.staff.nudge()
+        self._services.sandbox_staff.nudge()
         self._services.setup_approvals.nudge()
         # A simulation takes minutes. Past its limit an unfinished one shows as not finished.
         self._services.simulations.cancel()

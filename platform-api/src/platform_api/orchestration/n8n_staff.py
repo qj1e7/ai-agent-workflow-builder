@@ -108,6 +108,22 @@ type StaffAccess = NoN8nAccess | StaffClosed | NotYet | CanOpen
 type AccountState = Literal["none", "invited", "ready"]
 
 
+class N8nEditing(Protocol):
+    """Where people edit in n8n, as Settings and the signed-in person's own view show it: the
+    sandbox n8n's accounts (sandbox_staff.py), or, where no sandbox is and N8N_STAFF_ACCESS still
+    keeps them, these staff accounts in the platform's own n8n, until ADR 0058's live-workflow
+    step removes them."""
+
+    @property
+    def offered(self) -> bool:
+        """Whether this platform lets anyone edit in n8n at all."""
+        ...
+
+    async def mine(self, person: UserId) -> MyN8n: ...
+
+    async def login_of(self, person: UserId) -> str | None: ...
+
+
 @dataclass(frozen=True)
 class MyN8n:
     """What a person's own Settings page shows about n8n."""
@@ -174,7 +190,7 @@ def _ready_or_not(row: _Row, account: AccountState, link_shown: bool) -> NotYet 
             return CanOpen(row.id, row.n8n_user_id)
 
 
-def _at_editor(link: str, editor_url: str) -> str:
+def at_editor(link: str, editor_url: str) -> str:
     """n8n's password link at the address people open n8n from. n8n builds the link from its own
     address, which a browser outside the platform's network can't reach. n8n's path goes under
     the editor address's path unless it already starts with it, and the query, which holds the
@@ -228,6 +244,11 @@ class StaffAccounts:
     def nudge(self) -> None:
         """Someone's access changed, or the platform is stopping, so the next settle comes now."""
         self._nudged.set()
+
+    @property
+    def offered(self) -> bool:
+        """N8N_STAFF_ACCESS, as the platform was started with it."""
+        return self._switched_on
 
     async def gate(self) -> StaffGate:
         async with self._db.connection("orchestration") as conn:
@@ -325,7 +346,7 @@ class StaffAccounts:
         link = (
             None
             if opened is None or self.editor_url is None
-            else _at_editor(opened, self.editor_url)
+            else at_editor(opened, self.editor_url)
         )
         if isinstance(access, CanOpen):
             return MyN8n(True, account, link, True, None, self.editor_url)

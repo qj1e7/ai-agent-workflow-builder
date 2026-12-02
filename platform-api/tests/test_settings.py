@@ -418,3 +418,69 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
 def test_simulation_settings_that_cannot_work_refuse_to_start(env: dict[str, str], reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, **env})
+
+
+SANDBOX_ENV = {
+    "SIMULATION_URL": "http://simulation-gateway:8600",
+    "SIMULATION_START_SECRET": SIM_SECRET,
+    "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
+    "SETTINGS_ENCRYPTION_KEY": "test-settings-key",
+}
+
+
+def test_the_sandbox_editor_has_a_host_name_of_its_own():
+    """A browser sends a name's cookies whatever the port, so the sandbox editor is never at
+    localhost or an IP address, where the real n8n's sign-in lives (ADR 0058, decision 3)."""
+    for given in ("http://sandbox.localhost:5690", "http://sandbox.localhost:5690/"):
+        simulation = settings_from_env(
+            {**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": given}
+        ).simulation
+        assert simulation is not None and simulation.editor_url == "http://sandbox.localhost:5690"
+    assert settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation is not None
+    unset = settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation
+    assert unset is not None and unset.editor_url is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:5690",
+        "http://LOCALHOST:5690",
+        "http://127.0.0.1:5690",
+        "http://[::1]:5690",
+        "http://10.0.0.5:5690",
+        "http://localhost.localdomain:5690",
+    ],
+)
+def test_a_sandbox_editor_at_localhost_or_an_ip_address_is_refused(url: str):
+    with pytest.raises(ConfigError, match="host name of its own"):
+        settings_from_env({**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": url})
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        pytest.param({"SANDBOX_EDITOR_URL": "ftp://sandbox.localhost"}, "http or https", id="ftp"),
+        pytest.param(
+            {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690/n8n"}, "no path", id="a path"
+        ),
+        pytest.param(
+            {
+                "SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690",
+                "SIMULATION_URL": "",
+                "SIMULATION_START_SECRET": "",
+                "SANDBOX_ROUTES_SECRET": "",
+            },
+            "needs SIMULATION_URL",
+            id="no sandbox",
+        ),
+        pytest.param(
+            {"SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690", "SETTINGS_ENCRYPTION_KEY": ""},
+            "SETTINGS_ENCRYPTION_KEY",
+            id="nothing to seal links with",
+        ),
+    ],
+)
+def test_a_sandbox_editor_that_cannot_work_refuses_to_start(env: dict[str, str], reason: str):
+    with pytest.raises(ConfigError, match=reason):
+        settings_from_env({**LOCAL_ENV, **SANDBOX_ENV, **env})

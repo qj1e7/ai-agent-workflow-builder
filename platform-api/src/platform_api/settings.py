@@ -1,3 +1,4 @@
+import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -137,6 +138,10 @@ class SimulationSettings:
     uses_model: bool = False
     """SIMULATION_MODEL. Off, code's six templates run and no model is asked. On, the scenario
     writer writes the scenarios and the explainer explains each failure, both paid calls."""
+    editor_url: str | None = None
+    """SANDBOX_EDITOR_URL, where people open the sandbox n8n's editor, such as
+    http://sandbox.localhost:5690 (ADR 0058, decision 3). Each password link the gateway answers is
+    shown at this address. Unset, nobody edits in n8n here."""
 
 
 @dataclass(frozen=True)
@@ -613,9 +618,19 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         n8n_keys=n8n_keys_from_env(env, jira),
         langfuse=langfuse_from_env(env),
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
-        simulation=simulation_from_env(env),
+        simulation=simulation_with_its_editor(env),
         fix_model=fix_model_from_env(env),
     )
+
+
+def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | None:
+    simulation = simulation_from_env(env)
+    if simulation is not None and simulation.editor_url and not env.get("SETTINGS_ENCRYPTION_KEY"):
+        raise ConfigError(
+            "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person's "
+            "password link for the sandbox n8n."
+        )
+    return simulation
 
 
 def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
@@ -631,6 +646,11 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
     if not raw_url and secret is None and _secret(env, "SANDBOX_ROUTES_SECRET") is None:
         if uses_model:
             raise ConfigError("SIMULATION_MODEL=on needs SIMULATION_URL and its start secret.")
+        if env.get("SANDBOX_EDITOR_URL", "").strip():
+            raise ConfigError(
+                "SANDBOX_EDITOR_URL needs SIMULATION_URL, as the sandbox n8n is reached only "
+                "through the simulation gateway."
+            )
         return None
     sandbox_secret = _secret(env, "SANDBOX_ROUTES_SECRET")
     if not raw_url or secret is None or sandbox_secret is None:
@@ -652,7 +672,40 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             "n8n holds. Run deploy/make-env.sh for a new one."
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
-    return SimulationSettings(url, secret, sandbox_secret, uses_model)
+    return SimulationSettings(url, secret, sandbox_secret, uses_model, sandbox_editor_url(env))
+
+
+SHARED_HOSTS = ("localhost", "localhost.localdomain")
+"""Names another of the machine's services answers at, whose cookies a browser would send to the
+sandbox editor too, as it sends a name's cookies whatever the port."""
+
+
+def sandbox_editor_url(env: Mapping[str, str]) -> str | None:
+    """The sandbox editor's own address. Its host is a name of its own, never localhost or an IP
+    address, so a browser keeps its sign-in apart from the real n8n's on the same machine."""
+    raw = env.get("SANDBOX_EDITOR_URL", "").strip().rstrip("/")
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host or parts.path or parts.query:
+        raise ConfigError(
+            f"SANDBOX_EDITOR_URL must be an http or https address with no path, not {raw!r}."
+        )
+    if host in SHARED_HOSTS or _is_ip_address(host):
+        raise ConfigError(
+            "SANDBOX_EDITOR_URL needs a host name of its own, such as sandbox.localhost, so a "
+            "browser never sends it the real n8n's sign-in for localhost or an IP address."
+        )
+    return raw
+
+
+def _is_ip_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 def fix_model_from_env(env: Mapping[str, str]) -> bool:

@@ -1,0 +1,338 @@
+"""Operators' accounts in the sandbox n8n (ADR 0058, decision 3 and point 7): made through the
+gateway when the person looks at their n8n access, keyed by email, the password link sealed at rest
+and shown at the sandbox editor's own address, ended once access goes. Where there is no sandbox,
+nothing is asked and the words say so. Nothing here reaches the platform's own n8n."""
+
+import secrets
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, urlsplit
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.db import Database, utcnow
+from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.sandbox_staff import (
+    DIDNT_ANSWER,
+    NO_SANDBOX,
+    NOT_MADE,
+    SET_PASSWORD,
+    SandboxStaff,
+)
+from platform_api.orchestration.simulation_driver import NoSandboxAccount, SandboxDidntAnswer
+from platform_api.orchestration.simulation_gateway import AccountOut
+from platform_api.settings import settings_from_env
+from platform_api.shared import UserId
+from platform_api.wiring import n8n_editing_of
+from tests.conftest import PostgresUrls, truncate_all
+from tests.support import LOCAL_ENV
+
+pytestmark = pytest.mark.anyio
+
+EDITOR = "http://sandbox.localhost:5690"
+CAROL = UserId("carol")
+
+
+@dataclass
+class Clock:
+    ahead: timedelta = timedelta()
+
+    def __call__(self) -> datetime:
+        return utcnow() + self.ahead
+
+
+@dataclass
+class Gateway:
+    """The gateway's account routes, faked: one account per email, invited until accepted, with a
+    new link each time it is asked, as n8n gives. Its link holds n8n's own address."""
+
+    users: dict[str, str] = field(default_factory=dict[str, str])
+    ready: set[str] = field(default_factory=set[str])
+    asked: list[str] = field(default_factory=list[str])
+    ended: list[str] = field(default_factory=list[str])
+    down: bool = False
+    refuses: bool = False
+
+    async def sandbox_account(
+        self, email: str
+    ) -> AccountOut | NoSandboxAccount | SandboxDidntAnswer:
+        self.asked.append(email)
+        if self.down:
+            return SandboxDidntAnswer()
+        if self.refuses:
+            return NoSandboxAccount()
+        user_id = self.users.setdefault(email, secrets.token_hex(4))
+        if email in self.ready:
+            return AccountOut(
+                email=email, n8n_user_id=user_id, state="ready", set_password_url=None
+            )
+        link = f"http://n8n:5678/signup?token={secrets.token_hex(8)}"
+        return AccountOut(email=email, n8n_user_id=user_id, state="invited", set_password_url=link)
+
+    async def end_sandbox_account(self, email: str) -> SandboxDidntAnswer | None:
+        if self.down:
+            return SandboxDidntAnswer()
+        self.ended.append(email)
+        self.users.pop(email, None)
+        return None
+
+    def accept(self, email: str) -> None:
+        self.ready.add(email)
+
+
+@dataclass
+class Lab:
+    db: Database
+    clock: Clock
+    people: People
+    gateway: Gateway
+    box: KeyBox
+    staff: SandboxStaff
+
+    async def give(self, person: UserId, on: bool = True) -> None:
+        async with self.db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "UPDATE orchestration.people SET n8n_access = %s WHERE id = %s", (on, person)
+            )
+
+    async def stored(self, person: UserId = CAROL) -> dict[str, object] | None:
+        async with self.db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT email, n8n_user_id, sealed_link FROM orchestration.sandbox_accounts"
+                    " WHERE person_id = %s",
+                    (person,),
+                )
+            ).fetchone()
+        return None if row is None else dict(row)
+
+
+async def lab_of(postgres: PostgresUrls, sandbox: bool) -> AsyncIterator[Lab]:
+    truncate_all(postgres.owner)
+    clock = Clock()
+    db = Database(postgres.contexts, clock=clock)
+    await db.open()
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    gateway = Gateway()
+    box = KeyBox("test-secret-not-real")
+    staff = SandboxStaff(db, gateway if sandbox else None, box, EDITOR if sandbox else None)
+    try:
+        yield Lab(db, clock, people, gateway, box, staff)
+    finally:
+        await db.close()
+
+
+@pytest.fixture
+async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
+    async for made in lab_of(postgres, sandbox=True):
+        yield made
+
+
+@pytest.fixture
+async def bare(postgres: PostgresUrls) -> AsyncIterator[Lab]:
+    async for made in lab_of(postgres, sandbox=False):
+        yield made
+
+
+async def test_an_operator_gets_a_sandbox_account_with_a_sealed_link_at_the_editor(lab: Lab):
+    await lab.give(CAROL)
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.access, mine.account, mine.can_open, mine.why_not, mine.editor_url) == (
+        True,
+        "invited",
+        False,
+        SET_PASSWORD,
+        None,
+    )
+    assert lab.gateway.asked == ["carol@example.test"]
+    link = mine.set_password_url
+    assert link is not None and link.startswith(f"{EDITOR}/signup?token=")
+    token = parse_qs(urlsplit(link).query)["token"][0]
+    stored = await lab.stored()
+    assert stored is not None
+    sealed = str(stored["sealed_link"])
+    assert token not in sealed, "the link is sealed at rest"
+    assert lab.box.open(sealed) == f"http://n8n:5678/signup?token={token}"
+    assert await lab.staff.login_of(CAROL) == "carol@example.test"
+
+
+async def test_asking_again_is_harmless_and_the_gateway_is_asked_once_a_minute(lab: Lab):
+    await lab.give(CAROL)
+    first = await lab.staff.mine(CAROL)
+    again = await lab.staff.mine(CAROL)
+    assert again.set_password_url == first.set_password_url
+    assert lab.gateway.asked == ["carol@example.test"]
+    lab.clock.ahead = timedelta(minutes=2)
+    await lab.staff.mine(CAROL)
+    assert lab.gateway.asked == ["carol@example.test"] * 2
+    assert len(lab.gateway.users) == 1, "one account for the email, however often asked"
+
+
+async def test_once_the_password_is_set_the_editor_opens_and_the_link_is_dropped(lab: Lab):
+    await lab.give(CAROL)
+    await lab.staff.mine(CAROL)
+    lab.gateway.accept("carol@example.test")
+    lab.clock.ahead = timedelta(minutes=2)
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.account, mine.can_open, mine.why_not, mine.editor_url) == (
+        "ready",
+        True,
+        None,
+        EDITOR,
+    )
+    assert mine.set_password_url is None
+    stored = await lab.stored()
+    assert stored is not None and stored["sealed_link"] is None
+
+
+@pytest.mark.parametrize("person", ["bob", "alice"])
+async def test_an_approver_gets_no_sandbox_account(lab: Lab, person: str):
+    mine = await lab.staff.mine(UserId(person))
+    assert (mine.access, mine.can_open, mine.set_password_url) == (False, False, None)
+    assert mine.why_not is not None and "Approvers" in mine.why_not
+    assert lab.gateway.asked == []
+
+
+async def test_an_operator_without_n8n_access_gets_none(lab: Lab):
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.access, mine.can_open) == (False, False)
+    assert lab.gateway.asked == [] and await lab.stored() is None
+    assert await lab.staff.login_of(CAROL) is None
+
+
+async def test_a_gateway_that_does_not_answer_or_makes_nothing_is_said(lab: Lab):
+    await lab.give(CAROL)
+    lab.gateway.down = True
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.can_open, mine.why_not, mine.set_password_url) == (False, DIDNT_ANSWER, None)
+    lab.gateway.down, lab.gateway.refuses = False, True
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.can_open, mine.why_not) == (False, NOT_MADE)
+    assert await lab.stored() is None
+
+
+async def test_an_invited_account_with_no_link_is_never_shown_as_ready(lab: Lab):
+    await lab.give(CAROL)
+
+    async def no_link(email: str) -> AccountOut:
+        return AccountOut(email=email, n8n_user_id="u1", state="invited", set_password_url=None)
+
+    lab.gateway.sandbox_account = no_link  # type: ignore[method-assign]
+    mine = await lab.staff.mine(CAROL)
+    assert (mine.can_open, mine.why_not, mine.account) == (False, DIDNT_ANSWER, "none")
+    assert await lab.stored() is None
+
+
+async def test_an_account_whose_person_lost_access_is_ended_through_the_gateway(lab: Lab):
+    await lab.give(CAROL)
+    await lab.staff.mine(CAROL)
+    assert await lab.staff.settle() == []
+    await lab.give(CAROL, on=False)
+    lab.gateway.down = True
+    assert await lab.staff.settle() == [], "a gateway that can't end it now leaves it on record"
+    assert await lab.stored() is not None
+    lab.gateway.down = False
+    assert await lab.staff.settle() == [CAROL]
+    assert lab.gateway.ended == ["carol@example.test"]
+    assert await lab.stored() is None
+
+
+async def test_a_changed_email_ends_the_account_under_the_old_one(lab: Lab):
+    await lab.give(CAROL)
+    await lab.staff.mine(CAROL)
+    async with lab.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET email = 'carol.new@example.test' WHERE id = 'carol'"
+        )
+    await lab.staff.mine(CAROL)
+    assert lab.gateway.ended == ["carol@example.test"]
+    assert lab.gateway.asked[-1] == "carol.new@example.test"
+    stored = await lab.stored()
+    assert stored is not None and stored["email"] == "carol.new@example.test"
+
+
+async def test_with_no_sandbox_nothing_is_asked_and_editing_is_unavailable(bare: Lab):
+    await bare.give(CAROL)
+    assert bare.staff.offered is False
+    mine = await bare.staff.mine(CAROL)
+    assert (mine.access, mine.account, mine.can_open, mine.why_not, mine.editor_url) == (
+        True,
+        "none",
+        False,
+        NO_SANDBOX,
+        None,
+    )
+    assert await bare.staff.login_of(CAROL) is None
+    assert await bare.staff.settle() == []
+    assert bare.gateway.asked == []
+
+
+async def client_for(lab: Lab) -> httpx.AsyncClient:
+    app = create_app(LOCAL_ENV)
+    app.state.people = lab.people
+    app.state.n8n_editing = lab.staff
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+async def test_me_and_my_n8n_describe_sandbox_access(lab: Lab):
+    await lab.give(CAROL)
+    async with await client_for(lab) as client:
+        me = (await client.get("/api/v1/me", headers={"X-Dev-User": "carol"})).json()
+        mine = await client.get("/api/v1/me/n8n", headers={"X-Dev-User": "carol"})
+        theirs = (await client.get("/api/v1/me/n8n", headers={"X-Dev-User": "alice"})).json()
+    assert me["n8n_access"] is True
+    assert mine.headers["Cache-Control"] == "no-store"
+    body = mine.json()
+    assert body["set_password_url"].startswith(f"{EDITOR}/signup?token=")
+    assert (body["account"], body["can_open"], body["login"]) == (
+        "invited",
+        False,
+        "carol@example.test",
+    )
+    assert theirs["set_password_url"] is None and theirs["access"] is False
+
+
+async def test_without_a_sandbox_the_portal_is_told_editing_is_unavailable(bare: Lab):
+    await bare.give(CAROL)
+    async with await client_for(bare) as client:
+        me = (await client.get("/api/v1/me", headers={"X-Dev-User": "carol"})).json()
+        mine = (await client.get("/api/v1/me/n8n", headers={"X-Dev-User": "carol"})).json()
+    assert me["n8n_access"] is False, "so the Portal shows no n8n button (decision 6)"
+    assert (mine["can_open"], mine["why_not"], mine["editor_url"]) == (False, NO_SANDBOX, None)
+
+
+SANDBOX_ENV = {
+    "SIMULATION_URL": "http://simulation-gateway:8600",
+    "SIMULATION_START_SECRET": "s" * 40,
+    "SANDBOX_ROUTES_SECRET": "r" * 40,
+    "SANDBOX_EDITOR_URL": EDITOR,
+    "SETTINGS_ENCRYPTION_KEY": "k" * 40,
+}
+
+
+@pytest.mark.parametrize(
+    ("env", "mode"),
+    [
+        pytest.param({}, "none", id="nothing"),
+        pytest.param({"N8N_STAFF_ACCESS": "on"}, "platform", id="the old staff access"),
+        pytest.param(SANDBOX_ENV, "sandbox", id="a sandbox"),
+        pytest.param({**SANDBOX_ENV, "N8N_STAFF_ACCESS": "on"}, "sandbox", id="both"),
+        pytest.param(
+            {k: v for k, v in SANDBOX_ENV.items() if k != "SANDBOX_EDITOR_URL"},
+            "none",
+            id="a sandbox with no editor",
+        ),
+    ],
+)
+def test_people_edit_in_the_sandbox_and_then_never_in_the_platforms_n8n(
+    env: dict[str, str], mode: str
+):
+    owner = {"N8N_OWNER_EMAIL": "owner@example.test", "N8N_OWNER_PASSWORD": "x" * 12}
+    settings = settings_from_env({**LOCAL_ENV, **owner, "SETTINGS_ENCRYPTION_KEY": "k" * 40, **env})
+    assert n8n_editing_of(settings) == mode

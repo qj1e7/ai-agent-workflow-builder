@@ -24,7 +24,7 @@ from platform_api.orchestration.model_settings import (
     PendingChanged,
     SettingsOff,
 )
-from platform_api.orchestration.n8n_staff import StaffAccounts
+from platform_api.orchestration.n8n_staff import N8nEditing, StaffAccounts
 from platform_api.orchestration.people import (
     MAX_DISPLAY_CHARS,
     MAX_EMAIL_CHARS,
@@ -166,22 +166,28 @@ class MyN8nOut(WireModel):
     access: bool = Field(description="Whether an Operator gave you n8n access.")
     account: N8nAccountState
     set_password_url: str | None = Field(
-        description="Your one link to set your n8n password, until you have used it. Shown "
-        "only to you, and never sent anywhere else."
+        description="Your one link to set your n8n password, until you have used it, at the "
+        "editor's own address. Shown only to you, and never sent anywhere else."
     )
-    can_open: bool = Field(description="Whether you can open workflows in n8n now.")
+    can_open: bool = Field(description="Whether you can open n8n's editor now.")
     why_not: str | None = Field(description="Why not, in words to show. Null when you can.")
-    editor_url: str | None = Field(description="n8n's editor, while you can open it.")
+    editor_url: str | None = Field(
+        description="n8n's editor, while you can open it: the sandbox n8n's where one is linked."
+    )
     login: str | None = Field(
-        description="The email you sign in to n8n with, as n8n holds it now. Open in n8n moves "
-        "a workflow into this account's space, so only it sees the workflow. Null without n8n "
-        "access, before your n8n account is made, or when n8n can't say."
+        description="The email you sign in to that n8n with. Null without n8n access, before "
+        "your account is made, or when n8n can't say."
     )
 
 
 def current_staff(request: Request) -> StaffAccounts:
     staff: StaffAccounts = request.app.state.staff
     return staff
+
+
+def current_n8n_editing(request: Request) -> N8nEditing:
+    editing: N8nEditing = request.app.state.n8n_editing
+    return editing
 
 
 def current_people(request: Request) -> People:
@@ -289,14 +295,16 @@ def _answer(outcome: Person | PersonRow | Refused | NotFound) -> PersonOut | JSO
     "/api/v1/me/n8n",
     tags=["people"],
     response_model=MyN8nOut,
-    description="Your own n8n account, and the link to set your n8n password while you have "
-    "not used it (ENGINE-PLAN 2.9).",
+    description="Your own account in the n8n where people edit, and the link to set its password "
+    "while you have not used it. Where a sandbox n8n is linked, that is the sandbox n8n, and "
+    "asking makes your account there when you have none (ADR 0058, decision 3). Where none is, "
+    "editing in n8n is not available, and why_not says so (decision 6).",
     responses=SIGNED_IN,
 )
 async def my_n8n(
-    principal: CurrentPrincipal, staff: Annotated[StaffAccounts, Depends(current_staff)]
+    principal: CurrentPrincipal, editing: Annotated[N8nEditing, Depends(current_n8n_editing)]
 ) -> JSONResponse:
-    mine = await staff.mine(principal.user_id)
+    mine = await editing.mine(principal.user_id)
     body = MyN8nOut(
         access=mine.access,
         account=mine.account,
@@ -304,7 +312,7 @@ async def my_n8n(
         can_open=mine.can_open,
         why_not=mine.why_not,
         editor_url=mine.editor_url,
-        login=await staff.login_of(principal.user_id),
+        login=await editing.login_of(principal.user_id),
     )
     return JSONResponse(body.model_dump(mode="json"), headers={"Cache-Control": "no-store"})
 

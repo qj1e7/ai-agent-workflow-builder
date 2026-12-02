@@ -14,6 +14,9 @@ services:
       SIMULATION_URL: http://simulation-gateway:8600
       SIMULATION_START_SECRET: ${SIMULATION_START_SECRET:?run deploy/make-env.sh}
       SANDBOX_ROUTES_SECRET: ${SANDBOX_ROUTES_SECRET:?run deploy/make-env.sh}
+      # Where people open the sandbox n8n's editor, http://sandbox.localhost:<SIM_EDITOR_PORT>
+      # when scripts/simulation.sh opened it. Empty, nobody edits in n8n here.
+      SANDBOX_EDITOR_URL: ${SANDBOX_EDITOR_URL:-}
     networks:
       default: {}
       simulation-link: {}

@@ -163,6 +163,9 @@ NO_LONGER_PASSES: Final = (
 )
 NOT_TAKEN: Final = "n8n didn't take it, so it isn't set up yet. Try again."
 NO_N8N: Final = "n8n isn't connected, so it can't be set up."
+NO_EDITING: Final = "Editing a draft in n8n isn't available here."
+"""Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
+n8n is not offered where no staff access is given to this service."""
 ACCESS_LATER: Final = (
     "It changes who can use a system, so its set-up needs two Approvers. That comes in a later "
     "step."
@@ -814,7 +817,9 @@ class DraftedWorkflows:
         """Puts the newest revision in the person's own n8n space, without its keys, as Open in
         n8n does (ADR 0045, amendment 3). Only an Operator with n8n access may. Nothing else
         changes it until Done in n8n reads it back."""
-        if self._staff is None or self._n8n is None:
+        if self._staff is None:
+            return Refused(NO_EDITING)
+        if self._n8n is None:
             return Refused(NO_N8N)
         access = await self._staff.access(person.user_id)
         if not isinstance(access, CanOpen):
