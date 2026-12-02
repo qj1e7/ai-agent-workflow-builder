@@ -16,11 +16,13 @@ With no argument it checks deploy/compose.simulation.yaml, as compose renders it
 - every network is internal, nothing publishes a port, no service joins another network or the
   host's, and no volume belongs to another stack;
 - deploy/compose.simulation-editor.yaml, laid over the file, adds the editor service and its own
-  network and changes nothing else (ADR 0058, decision 3). The editor runs platform-api's image,
-  but only the sandbox_editor module, which passes one port to n8n's editor. It holds no setting,
-  runs read-only with no capabilities, sits on the simulation's network and its own, and publishes
-  exactly one port, on 127.0.0.1, to 5678. Its own network is the one that isn't internal, since
-  Docker publishes no port from an internal one, and only the editor joins it;
+  network, gives n8n its editor's address at sandbox.localhost and changes nothing else (ADR 0058,
+  decision 3). The editor runs platform-api's image, but only the sandbox_editor module for
+  sandbox.localhost and the published port, which passes checked requests to n8n's editor. It
+  holds no setting, runs read-only with no capabilities, sits on the simulation's network and its
+  own, and publishes exactly one port, on 127.0.0.1, to 5678. Its own network is the one that
+  isn't internal, since Docker publishes no port from an internal one, and only the editor joins
+  it;
 - deploy/compose.simulation-link.yaml, laid over deploy/compose.yaml, changes platform-api alone:
   it joins the link the simulation makes, calls the gateway by its name there, and reads its start
   secret from deploy/.env (ADR 0054, "What the link chose");
@@ -45,10 +47,11 @@ With --project NAME, the compose project scripts/simulation.sh started, it also 
   the name host.docker.internal never resolves on an internal network;
 - the project's networks are internal, and only the project's own containers sit on them, but for
   a platform's platform-api on the link;
-- no container publishes a port, but an editor, which publishes exactly 5678 on 127.0.0.1, and
-  answers there. Its own network, the one that may not be internal, holds it alone, and from n8n
-  and the gateway the editor is out of reach at each of its addresses, and the host at the editor's
-  port too.
+- no container publishes a port, but an editor, which publishes exactly 5678 on 127.0.0.1. Asked
+  there from the host, it answers n8n's health at sandbox.localhost, and refuses another host
+  name, another origin, a webhook and a form. Its own network, the one that may not be internal,
+  holds it alone, and from n8n and the gateway the editor is out of reach at each of its
+  addresses, and the host at the editor's port too.
 
 With --platform NAME too, the compose project of the platform linked to the simulation, it checks
 from inside the running containers of both stacks:
@@ -78,6 +81,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -213,6 +217,9 @@ internal network. Only the editor joins it."""
 EDITOR_ALIAS = "sandbox-editor"
 EDITOR_PORT = 5678
 EDITOR_HOST_IP = "127.0.0.1"
+EDITOR_HOST = "sandbox.localhost"
+"""The editor's own host name, so a browser never sends it the real n8n's cookies, which follow
+localhost or 127.0.0.1 whatever the port."""
 EDITOR_COMMAND = [
     "python",
     "-I",
@@ -222,9 +229,28 @@ EDITOR_COMMAND = [
     f"{EDITOR_ALIAS}:{EDITOR_PORT}",
     "--to",
     "n8n:5678",
+    "--host",
 ]
-"""It listens at its own address on its own network, and passes bytes to n8n's editor alone."""
+"""It listens at its own address on its own network, and passes checked requests to n8n's editor
+alone. The last word, after these, is its own host name and the published port."""
 EDITOR_SERVICE = Service(frozenset(), frozenset({"sim", EDITOR_NETWORK}))
+EDITOR_BASE_URL = "N8N_EDITOR_BASE_URL"
+"""The one setting the editor file gives n8n: the editor's address, which its password links use."""
+
+
+def editor_host(port: object) -> str:
+    return f"{EDITOR_HOST}:{port}"
+
+
+def editor_command_findings(where: str, command: object, port: object) -> list[str]:
+    if (
+        not isinstance(command, list)
+        or command[:-1] != EDITOR_COMMAND
+        or command[-1] != editor_host(port)
+    ):
+        return [f"{where} runs {command}, not the sandbox_editor module for {editor_host(port)}"]
+    return []
+
 
 GATEWAY = "gateway"
 """Where the simulation n8n's blocks and bootstrap send the platform's calls: the simulation
@@ -540,9 +566,18 @@ def editor_findings(sealed: Mapping[str, Any], opened: Mapping[str, Any]) -> lis
     added = sorted(set(after) - set(before))
     if added != [EDITOR]:
         findings.append(f"the editor file adds {', '.join(added) or 'no service'}, not {EDITOR}")
-    changed = sorted(n for n in before if after.get(n) != before[n])
+    published = ((after.get(EDITOR) or {}).get("ports") or [{}])[0].get("published")
+    expected = dict(before.get("n8n") or {})
+    expected["environment"] = {
+        **(expected.get("environment") or {}),
+        EDITOR_BASE_URL: f"http://{editor_host(published)}/",
+    }
+    changed = sorted(n for n in before if after.get(n) != (expected if n == "n8n" else before[n]))
     if changed:
-        findings.append(f"the editor file changes {', '.join(changed)}, not only adds {EDITOR}")
+        findings.append(
+            f"the editor file changes {', '.join(changed)}, not only adds {EDITOR} and gives n8n "
+            f"{EDITOR_BASE_URL} at {EDITOR_HOST}"
+        )
     networks_before, networks_after = sealed.get("networks") or {}, opened.get("networks") or {}
     new_networks = sorted(set(networks_after) - set(networks_before))
     if new_networks != [EDITOR_NETWORK]:
@@ -561,8 +596,7 @@ def editor_findings(sealed: Mapping[str, Any], opened: Mapping[str, Any]) -> lis
     gateway_image = before.get(GATEWAY, {}).get("image")
     if editor.get("image") != gateway_image or "build" in editor:
         findings.append(f"the editor runs {editor.get('image')}, not the gateway's {gateway_image}")
-    if editor.get("command") != EDITOR_COMMAND:
-        findings.append(f"the editor runs {editor.get('command')}, not the sandbox_editor module")
+    findings += editor_command_findings("the editor", editor.get("command"), published)
     if not editor.get("read_only"):
         findings.append("the editor's file system is not read-only")
     if "ALL" not in (editor.get("cap_drop") or []) or editor.get("cap_add"):
@@ -805,6 +839,10 @@ def container_findings(
     our_networks = {n["Name"] for n in networks}
     services = {**SERVICES, EDITOR: EDITOR_SERVICE}
     editors = {c["Id"] for c in containers if labels(c)[1] == EDITOR}
+    port = editor_port(containers)
+    if port is not None:
+        n8n = services["n8n"]
+        services["n8n"] = Service(n8n.settings | {EDITOR_BASE_URL}, n8n.networks)
     for container in containers:
         name = container["Name"].lstrip("/")
         service = container["Config"]["Labels"].get("com.docker.compose.service", "")
@@ -819,6 +857,8 @@ def container_findings(
             if unlisted:
                 findings.append(f"{name} holds {', '.join(unlisted)}, which its list doesn't name")
         findings += held_findings(name, env, secrets, service=service)
+        if EDITOR_BASE_URL in env and env[EDITOR_BASE_URL] != f"http://{editor_host(port)}/":
+            findings.append(f"{name}'s {EDITOR_BASE_URL} is not the editor at {EDITOR_HOST}")
         host = container["HostConfig"]
         mode = host.get("NetworkMode") or ""
         if mode not in our_networks:
@@ -875,8 +915,9 @@ def running_editor_findings(name: str, container: Mapping[str, Any]) -> list[str
             f"{name} publishes on {published[0].get('HostIp') or 'every address'}, "
             f"not {EDITOR_HOST_IP} alone"
         )
-    if container["Config"].get("Cmd") != EDITOR_COMMAND:
-        findings.append(f"{name} runs {container['Config'].get('Cmd')}, not the sandbox_editor")
+    findings += editor_command_findings(
+        name, container["Config"].get("Cmd"), published[0].get("HostPort") if published else None
+    )
     if not host.get("ReadonlyRootfs"):
         findings.append(f"{name}'s file system is not read-only")
     if "ALL" not in (host.get("CapDrop") or []) or host.get("CapAdd") or host.get("Privileged"):
@@ -990,20 +1031,46 @@ def editor_probes(sim: Mapping[str, Mapping[str, Any]], editor: Mapping[str, Any
     return probes
 
 
+EDITOR_ASKS = (
+    ("/healthz", None, None, 200),
+    ("/healthz", "127.0.0.1", None, 421),
+    ("/healthz", "localhost", None, 421),
+    ("/rest/settings", None, "http://localhost:5678", 403),
+    ("/webhook/probe", None, None, 404),
+    ("/form/probe", None, None, 404),
+)
+"""What the host asks the editor at 127.0.0.1, by path, the host name sent (None for the editor's
+own) and Origin, and the status it must answer: n8n's health at its own name, and refusals for
+another name, another origin, a webhook and a form."""
+
+
+def ask_editor(port: int, path: str, host: str, origin: str | None, timeout: float) -> int | str:
+    headers = {"Host": f"{host}:{port}", **({"Origin": origin} if origin else {})}
+    request = urllib.request.Request(f"http://{EDITOR_HOST_IP}:{port}{path}", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
+            return int(answer.status)
+    except urllib.error.HTTPError as error:
+        with error:
+            return int(error.code)
+    except (OSError, ValueError) as error:
+        return type(error).__name__
+
+
 def editor_answer_findings(port: int | None, timeout: float = 5) -> list[str]:
-    """The editor answers on 127.0.0.1 at its port, from the host, with n8n's own health."""
+    """From the host, at 127.0.0.1 and the editor's port: n8n's health at the editor's own host
+    name, and a refusal for each request the editor must not pass on."""
     if port is None:
         return ["the editor publishes no port"]
-    url = f"http://{EDITOR_HOST_IP}:{port}/healthz"
-    try:
-        with urllib.request.urlopen(url, timeout=timeout) as answer:
-            status = answer.status
-    except (OSError, ValueError) as error:
-        return [f"the editor does not answer at {url} ({type(error).__name__})"]
-    if status != 200:
-        return [f"the editor answers {status} at {url}"]
-    print(f"  from the host, {url}: answered {status}")
-    return []
+    findings: list[str] = []
+    for path, host, origin, expected in EDITOR_ASKS:
+        name = host or EDITOR_HOST
+        got = ask_editor(port, path, name, origin, timeout)
+        what = f"{path} for {name}" + (f" from {origin}" if origin else "")
+        print(f"  from the host, the editor at 127.0.0.1, {what}: answered {got}")
+        if got != expected:
+            findings.append(f"the editor answered {got} to {what}, not {expected}")
+    return findings
 
 
 def network_gateways(networks: list[Mapping[str, Any]]) -> list[str]:

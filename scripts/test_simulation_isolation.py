@@ -5,7 +5,11 @@ Run from the repo root:
     python3 -I -B -m unittest discover -s scripts -p test_simulation_isolation.py
 """
 
+import contextlib
+import http.server
+import threading
 import unittest
+from collections.abc import Iterator
 from typing import Any
 
 import simulation_isolation as check
@@ -376,9 +380,10 @@ class ComposeTest(unittest.TestCase):
 def opened_sim() -> dict[str, Any]:
     """deploy/compose.simulation.yaml with deploy/compose.simulation-editor.yaml over it."""
     sim = good_sim()
+    sim["services"]["n8n"]["environment"]["N8N_EDITOR_BASE_URL"] = "http://sandbox.localhost:5690/"
     sim["services"]["editor"] = {
         "image": "wab/platform-api:sim",
-        "command": list(check.EDITOR_COMMAND),
+        "command": [*check.EDITOR_COMMAND, "sandbox.localhost:5690"],
         "depends_on": {"n8n": {"condition": "service_healthy"}},
         "read_only": True,
         "cap_drop": ["ALL"],
@@ -451,8 +456,17 @@ class EditorFileTest(unittest.TestCase):
             "the gateway joins it": lambda f: f["services"]["gateway"]["networks"].update(
                 editor=None
             ),
-            "n8n gains a setting": lambda f: f["services"]["n8n"]["environment"].update(
-                N8N_EDITOR_BASE_URL="http://localhost:5690"
+            "n8n gains another setting": lambda f: f["services"]["n8n"]["environment"].update(
+                N8N_PROXY_HOPS="1"
+            ),
+            "n8n's editor at localhost": lambda f: f["services"]["n8n"]["environment"].update(
+                N8N_EDITOR_BASE_URL="http://localhost:5690/"
+            ),
+            "n8n's editor at 127.0.0.1": lambda f: f["services"]["n8n"]["environment"].update(
+                N8N_EDITOR_BASE_URL="http://127.0.0.1:5690/"
+            ),
+            "n8n's editor at another port": lambda f: f["services"]["n8n"]["environment"].update(
+                N8N_EDITOR_BASE_URL="http://sandbox.localhost:5691/"
             ),
             "the sim network opens": lambda f: f["networks"]["sim"].pop("internal"),
             "another service": lambda f: f["services"].update(debug={"image": "busybox"}),
@@ -478,8 +492,12 @@ class EditorFileTest(unittest.TestCase):
                 command=["sh", "-c", "socat TCP-LISTEN:5678 TCP:n8n:5678"]
             ),
             "another target": lambda e: e.update(
-                command=[*check.EDITOR_COMMAND[:-1], "gateway:8600"]
+                command=[*check.EDITOR_COMMAND[:-3], "gateway:8600", "--host", e["command"][-1]]
             ),
+            "the real n8n's host name": lambda e: e["command"].__setitem__(-1, "localhost:5690"),
+            "127.0.0.1": lambda e: e["command"].__setitem__(-1, "127.0.0.1:5690"),
+            "another port": lambda e: e["command"].__setitem__(-1, "sandbox.localhost:5691"),
+            "no host": lambda e: e.update(command=list(check.EDITOR_COMMAND[:-1])),
             "the gateway's app": lambda e: e.update(command=check.GATEWAY_COMMAND),
             "another image": lambda e: e.update(image="alpine/socat:latest"),
             "a build": lambda e: e.update(build={"context": "."}),
@@ -1037,7 +1055,7 @@ def running_editor(**host: Any) -> dict[str, Any]:
     )
     container["Image"] = "sha256:gateway"
     container["Config"]["Env"] = ["PATH=/opt/venv/bin"]
-    container["Config"]["Cmd"] = list(check.EDITOR_COMMAND)
+    container["Config"]["Cmd"] = [*check.EDITOR_COMMAND, "sandbox.localhost:5690"]
     container["HostConfig"] = {
         "NetworkMode": "simn8n_sim",
         "PortBindings": {"5678/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5690"}]},
@@ -1165,7 +1183,79 @@ class EditorRunningTest(unittest.TestCase):
 
     def test_an_editor_that_does_not_answer_fails(self) -> None:
         self.assertEqual(check.editor_answer_findings(None), ["the editor publishes no port"])
-        self.assertIn("does not answer", " ".join(check.editor_answer_findings(1, timeout=0.5)))
+        found = " ".join(check.editor_answer_findings(1, timeout=0.5))
+        self.assertIn("answered URLError to /healthz for sandbox.localhost, not 200", found)
+
+    def test_an_editor_that_checks_host_origin_and_path_passes(self) -> None:
+        with fake_editor(checks=True) as port:
+            self.assertEqual(check.editor_answer_findings(port), [])
+
+    def test_an_editor_that_passes_everything_fails(self) -> None:
+        with fake_editor(checks=False) as port:
+            found = " ".join(check.editor_answer_findings(port))
+        for what in ("for 127.0.0.1", "for localhost", "from http://localhost:5678", "/webhook/"):
+            self.assertIn(what, found)
+
+    def test_a_running_n8n_with_another_editor_address_fails(self) -> None:
+        n8n = running_editor_other()
+        n8n["Config"]["Env"].append("N8N_EDITOR_BASE_URL=http://localhost:5690/")
+        found = check.container_findings(
+            [running_editor(), n8n],
+            editor_networks(),
+            {"sha256:gateway": {"PATH"}, "sha256:n8n": {"PATH"}},
+            {},
+        )
+        self.assertIn("N8N_EDITOR_BASE_URL is not the editor", " ".join(found))
+        n8n["Config"]["Env"][-1] = "N8N_EDITOR_BASE_URL=http://sandbox.localhost:5690/"
+        found = check.container_findings(
+            [running_editor(), n8n],
+            editor_networks(),
+            {"sha256:gateway": {"PATH"}, "sha256:n8n": {"PATH"}},
+            {},
+        )
+        self.assertEqual(found, [])
+        found = check.container_findings([n8n], editor_networks({}), {"sha256:n8n": {"PATH"}}, {})
+        self.assertIn("N8N_EDITOR_BASE_URL", " ".join(found))
+
+    def test_a_running_editor_for_another_host_fails(self) -> None:
+        editor = running_editor()
+        editor["Config"]["Cmd"][-1] = "localhost:5690"
+        self.assertIn("not the sandbox_editor module", " ".join(self.found(editor)))
+
+
+@contextlib.contextmanager
+def fake_editor(*, checks: bool) -> Iterator[int]:
+    """An editor on 127.0.0.1 that answers as the sandbox_editor module does, or passes
+    everything."""
+
+    class Answer(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            port = self.server.server_address[1]
+            status = 200
+            if checks and self.headers.get("Host") != f"sandbox.localhost:{port}":
+                status = 421
+            elif checks and self.headers.get("Origin") not in (
+                None,
+                f"http://sandbox.localhost:{port}",
+            ):
+                status = 403
+            elif checks and self.path.startswith(("/webhook", "/form")):
+                status = 404
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server.server_address[1]
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def running_editor_other() -> dict[str, Any]:

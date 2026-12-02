@@ -52,7 +52,7 @@ trap cleanup EXIT
 docker wait "$("${compose[@]}" ps --all --quiet bootstrap)" >/dev/null
 gateway=$("${compose[@]}" ps --quiet gateway)
 editor=$("${compose[@]}" ps --quiet editor)
-base="http://127.0.0.1:$SIM_EDITOR_PORT"
+base="http://sandbox.localhost:$SIM_EDITOR_PORT"
 
 status=0
 {
@@ -64,9 +64,20 @@ status=0
     ports=$(docker port "$id" | sed "s/:$SIM_EDITOR_PORT\$/:<port>/" | tr '\n' ' ')
     echo "$service: ${ports:-none}"
   done
-  echo "== from the host, at 127.0.0.1:<port>"
+  echo "== from the host, at sandbox.localhost:<port>, which resolves to this machine"
   echo "GET /healthz: $(curl -s -o /dev/null -w '%{http_code}' "$base/healthz")"
   echo "GET /signin: $(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$base/signin")"
+  echo "== what the editor refuses, asked at 127.0.0.1:<port>"
+  ask() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+  local_url="http://127.0.0.1:$SIM_EDITOR_PORT"
+  echo "GET /healthz with Host 127.0.0.1:<port>: $(ask "$local_url/healthz")"
+  echo "GET /healthz with Host localhost:<port>: $(ask -H "Host: localhost:$SIM_EDITOR_PORT" "$local_url/healthz")"
+  echo "GET /healthz with Host evil.example (a rebound page): $(ask -H "Host: evil.example" "$local_url/healthz")"
+  echo "GET /rest/settings with Origin http://localhost:5678: $(ask -H "Origin: http://localhost:5678" "$base/rest/settings")"
+  for path in /webhook/x /webhook-test/x /webhook-waiting/1 /form/x /form-test/x /form-waiting/1 /mcp/x /mcp-test/x /mcp-server/http /api/v1/workflows /.well-known/oauth-authorization-server /WEBHOOK/x /%77ebhook/x /rest/../webhook/x; do
+    echo "GET $path: $(ask --path-as-is "$base$path")"
+  done
+  echo "POST /rest/x with Transfer-Encoding: chunked: $(ask -X POST -H 'Transfer-Encoding: chunked' --data-binary x "$base/rest/x")"
   # A member made as platform-api makes one, through the gateway's account route.
   link=$(docker exec -i "$gateway" python -I - <<'PY'
 import hashlib, hmac, json, os, secrets, time, urllib.request
@@ -81,19 +92,32 @@ PY
   python3 -I - "$base" $link <<'PY'
 import json, secrets, sys, urllib.parse, urllib.request
 base, email, link = sys.argv[1:4]
-print("the gateway's link points at n8n's own address:", urllib.parse.urlsplit(link).netloc)
+print("the gateway's link points at:", urllib.parse.urlsplit(link).netloc.replace(base.rsplit(":", 1)[1], "<port>"))
 token = urllib.parse.parse_qs(urllib.parse.urlsplit(link).query)["token"][0]
 password = f"Editor-{secrets.token_urlsafe(8)}a1A"
 def post(path, value, cookie=""):
     request = urllib.request.Request(base + path, json.dumps(value).encode(), {"Content-Type": "application/json", "Cookie": cookie})
     return urllib.request.urlopen(request)
 accept = post("/rest/invitations/accept", {"token": token, "firstName": "E", "lastName": "Probe", "password": password})
-print("accept the invitation at 127.0.0.1:<port>:", accept.status)
+print("accept the invitation at sandbox.localhost:<port>:", accept.status)
 login = post("/rest/login", {"emailOrLdapLoginId": email, "password": password})
 cookie = login.headers.get("Set-Cookie", "").split(";")[0]
-print("sign in at 127.0.0.1:<port>:", login.status)
+print("sign in at sandbox.localhost:<port>:", login.status, "with the cookie", cookie.split("=")[0])
 me = urllib.request.urlopen(urllib.request.Request(base + "/rest/projects/personal", headers={"Cookie": cookie}))
 print("their own space, read with that sign-in:", me.status, json.load(me)["data"]["type"])
+import base64, os, socket
+host = urllib.parse.urlsplit(base).netloc
+def upgrade(origin):
+    key = base64.b64encode(os.urandom(16)).decode()
+    sock = socket.create_connection(("127.0.0.1", int(host.rsplit(":", 1)[1])), timeout=10)
+    sock.sendall((f"GET /rest/push?pushRef={secrets.token_hex(5)} HTTP/1.1\r\nHost: {host}\r\n"
+        f"Origin: {origin}\r\nCookie: {cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+        f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+    first = sock.recv(200).split(b"\r\n", 1)[0].decode()
+    sock.close()
+    return first
+print("the editor's push WebSocket from its own page:", upgrade(base))
+print("the push WebSocket from http://localhost:5678:", upgrade("http://localhost:5678"))
 PY
   echo "== the isolation check on the running stack, editor included"
   python3 -I -B "$root/scripts/simulation_isolation.py" --project "$project" | sed "s/$SIM_EDITOR_PORT/<port>/g"

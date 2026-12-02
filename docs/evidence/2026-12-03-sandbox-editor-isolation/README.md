@@ -49,25 +49,40 @@ Every row of `output/results.md`, grouped. "No secret seen" holds for every one 
 
 ## The published editor
 
-`deploy/compose.simulation-editor.yaml` opens the editor (`SIM_EDITOR_PORT` in `scripts/simulation.sh`). Docker publishes no port from an internal network, and every sandbox network is internal, so the overlay adds one service, `editor`, which runs platform-api's image but only `platform_api.orchestration.sandbox_editor`: it listens at its own address on a network of its own, whose port Docker publishes on 127.0.0.1 alone, and passes bytes to `n8n:5678` and nowhere else. It holds no setting, runs read-only with no capabilities, and n8n stays on its internal networks.
+`deploy/compose.simulation-editor.yaml` opens the editor (`SIM_EDITOR_PORT` in `scripts/simulation.sh`) at `http://sandbox.localhost:<port>`. Browsers send a host name's cookies whatever the port, so the editor has a name of its own: the real n8n's sign-in cookie, for `localhost` or `127.0.0.1`, never reaches it, and a member can't collect it with a sandbox webhook. Browsers resolve every name under `localhost` to the machine itself. n8n 2.42.6 can't rename its sign-in cookie (`AUTH_COOKIE_NAME` is the constant `n8n-auth` in `dist/constants.js`, with no setting), so the host name is what keeps the two apart.
+
+Docker publishes no port from an internal network, and every sandbox network is internal, so the overlay adds one service, `editor`, which runs platform-api's image but only `platform_api.orchestration.sandbox_editor`. It listens at its own address on a network of its own, whose port Docker publishes on 127.0.0.1 alone, and takes one request per connection, reading and checking it before any of it goes to `n8n:5678`:
+
+- Host must be exactly `sandbox.localhost:<port>`, else 421, so a page whose name was rebound to 127.0.0.1 gets nothing;
+- an Origin, when sent, must be `http://sandbox.localhost:<port>`, else 403;
+- paths editing doesn't need get 404, in any case and decoded: n8n 2.42.6's endpoint settings (`webhook`, `webhook-test`, `webhook-waiting`, `form`, `form-test`, `form-waiting`, `mcp`, `mcp-test`), its MCP and OAuth server routes (`mcp-server`, `mcp-oauth`, `oauth`, `.well-known`), its public API (`api`), `metrics` and `e2e`;
+- anything it can't read is 400: not HTTP/1.1, a target that isn't a path, `..`, `//` or an encoded slash or dot, a bare line feed, a folded or malformed header, two Hosts or lengths, or a body without Content-Length (`Transfer-Encoding`);
+- the one upgrade taken is the editor's push WebSocket at `/rest/push`;
+- it asks n8n to close after each answer and reads nothing more from the browser, so a second request can't follow unchecked. It drops `Forwarded` and `X-Forwarded-*`.
+
+It holds no setting, runs read-only with no capabilities, and n8n stays on its internal networks. n8n gains one setting, `N8N_EDITOR_BASE_URL=http://sandbox.localhost:<port>/`, so its password links point at the editor. We kept this a small forwarder in our own image rather than add an nginx or Caddy image: no new image to pin, pull and keep patched (an ADR under `AGENTS.md`), and each rule has a unit test (`platform-api/tests/test_sandbox_editor.py`).
 
 `editor.sh` starts the same throwaway stack with the overlay (and `compose.probe-editor.yaml`, which gives the editor this checkout's package, as `compose.probe.yaml` does the gateway), picks a free host port, and writes `output/editor.txt`:
 
 | Check | Result |
 |---|---|
 | Docker's record of the editor's port | `5678/tcp -> 127.0.0.1:<port>`, and no other container publishes a port |
-| From the host, `GET /healthz` and `/signin` at 127.0.0.1:`<port>` | 200, and the editor's page |
-| A member made through the gateway's account route accepts the invitation and signs in at 127.0.0.1:`<port>`, then reads their own space | 200, 200, 200 `personal`. The gateway's link holds n8n's own address (`n8n:5678`), which platform-api rewrites to `SANDBOX_EDITOR_URL` |
-| From n8n and the gateway, the editor at each of its addresses and by its name, on 5678 | not reached: refused on the sandbox's network, where it doesn't listen, and no route to its own |
+| From the host, `GET /healthz` and `/signin` at `sandbox.localhost:<port>` | 200, and the editor's page |
+| Host `127.0.0.1:<port>`, `localhost:<port>`, `evil.example` | 421 each |
+| Origin `http://localhost:5678` | 403 |
+| `/webhook/x`, `/webhook-test/x`, `/webhook-waiting/1`, `/form/x`, `/form-test/x`, `/form-waiting/1`, `/mcp/x`, `/mcp-test/x`, `/mcp-server/http`, `/api/v1/workflows`, `/.well-known/...`, `/WEBHOOK/x`, `/%77ebhook/x` | 404 each |
+| `/rest/../webhook/x`; a chunked POST | 400 each |
+| A member made through the gateway's account route: the link, accepting it, signing in, reading their own space | the link points at `sandbox.localhost:<port>`; 200, 200 with the cookie `n8n-auth` for that name, 200 `personal` |
+| The push WebSocket from the editor's own page, and from `http://localhost:5678` | 101 Switching Protocols; 403 |
+| From n8n and the gateway, the editor at each of its addresses and by its name | not reached: refused on the sandbox's network, where it doesn't listen, and no route to its own |
 | From n8n and the gateway, the host at each network's address on the editor's port | not reached |
-| From the editor, `n8n:5678` | reached, so the probe sees a route |
-| `scripts/simulation_isolation.py --project` on that stack | PASS |
+| `scripts/simulation_isolation.py --project` on that stack | PASS, including the host's asks above |
 
 ## What it doesn't show
 
 - **The browser UI itself.** The probe used n8n's REST API, which the editor uses. It did not click through the editor.
 - **Python at run time.** n8n refused both Python Code runs before they ran, so the Python runner's own walls weren't reached.
 - **Every block n8n loads.** It tried the ones that read the environment, files or the network, and ran our own. It did not try SSH, FTP, mail or database blocks, which need a server the sandbox doesn't reach, nor a key whose fields hold an expression.
-- **Webhooks.** A member can publish a workflow with a Webhook. The editor's port serves `/webhook/` too, on 127.0.0.1 only, so anything on the laptop can call one.
+- **Webhooks inside the stack.** A member can still publish a workflow with a Webhook or Form. Nothing outside the stack can call it (the editor refuses those paths), and inside the stack only the gateway and n8n itself could, which SSRF protection stops.
 - **A linked stack.** platform-api wasn't on the link here. The `simulation-link` CI job checks that.
 - **n8n's own resume tokens.** Each of A's executions holds n8n's resume token for it, which A sees. It resumes only A's own runs.

@@ -1,7 +1,7 @@
-project wab-sim-s3check-841cea
-removing containers: 215d53427c5e 83e8bfa8dfba b59e35948a67 e54e3c5e09bd a84a9e35039b fcc35dc462c8 bf109a57df74 d1ad1ec82bc9
-removing volumes: wab-sim-s3check-841cea_slack-ca
-removing networks: 6a046937ea4e 0c41e006a005 712f46e977a6 87fc623521b0
+project wab-sim-s3check-89c54f
+removing containers: 8ceae1b586ee ebc0f8bfb78d ab86953ed01d 8427fc6fd358 283ce9b0132a 1a2c4ae9a347 66b6bc23e0af ac0e5104fbd1
+removing volumes: wab-sim-s3check-89c54f_slack-ca
+removing networks: df712ef73c11 40eb8d3243bb 5e08025bdac4 cd096044b64a
 left behind (each list should be empty):
 containers: []
 networks:   []

@@ -2,15 +2,25 @@
 # deploy/compose.simulation.yaml, which scripts/simulation.sh does when SIM_EDITOR_PORT is set.
 # Without it the sandbox stays sealed, as CI's runs that need no editor keep it.
 #
+# People open it at http://sandbox.localhost:<SIM_EDITOR_PORT>. Browsers send a host name's cookies
+# whatever the port, so the editor has a host name of its own: the real n8n's sign-in, on localhost
+# or 127.0.0.1, never reaches it. Browsers resolve every name under localhost to this machine.
+#
 # Docker publishes no port from an internal network, and every network of the sandbox is internal.
 # So the editor service sits on the sandbox's network and on editor, a network of its own that only
 # it joins, whose port Docker publishes on 127.0.0.1 alone. It runs platform-api's image, but only
 # the sandbox_editor module: it listens at its own address on editor, so nothing in the sandbox can
-# open it, and passes bytes to and from n8n's editor and nowhere else. It holds no setting and no
-# key. n8n stays on its internal networks, so it still reaches nothing outside its stack.
-# scripts/simulation_isolation.py checks that this is the one port and the one network that isn't
-# internal, and that nothing else changes.
+# open it, and passes requests to n8n's editor and nowhere else, one checked request per
+# connection. It refuses any Host but sandbox.localhost:<port>, any Origin but its own, and the
+# paths editing doesn't need, such as n8n's webhooks and forms. It holds no setting and no key.
+# n8n gains only its editor's address, which its password links use, and stays on its internal
+# networks, so it still reaches nothing outside its stack. scripts/simulation_isolation.py checks
+# that this is the one port and the one network that isn't internal, and that nothing else changes.
 services:
+  n8n:
+    environment:
+      N8N_EDITOR_BASE_URL: http://sandbox.localhost:${SIM_EDITOR_PORT:-5690}/
+
   editor:
     image: wab/platform-api:sim
     command:
@@ -22,6 +32,8 @@ services:
       - sandbox-editor:5678
       - --to
       - n8n:5678
+      - --host
+      - sandbox.localhost:${SIM_EDITOR_PORT:-5690}
     depends_on:
       n8n:
         condition: service_healthy
@@ -39,7 +51,10 @@ services:
         - CMD
         - python
         - -c
-        - import urllib.request; urllib.request.urlopen('http://sandbox-editor:5678/healthz', timeout=2)
+        - >-
+          import urllib.request as u;
+          u.urlopen(u.Request('http://sandbox-editor:5678/healthz',
+          headers={'Host': 'sandbox.localhost:${SIM_EDITOR_PORT:-5690}'}), timeout=2)
       interval: 3s
       timeout: 3s
       retries: 40

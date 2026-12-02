@@ -13,8 +13,8 @@
 # SIM_PROJECT names the compose project, wab-sim unless set. SIM_BUILD=0 starts from the sim
 # images an earlier start built, and builds nothing.
 # SIM_EDITOR_PORT opens the sandbox n8n's editor to people on this machine at
-# http://127.0.0.1:<port> (deploy/compose.simulation-editor.yaml, ADR 0058, decision 3). Unset,
-# the sandbox publishes no port.
+# http://sandbox.localhost:<port>, published on 127.0.0.1 alone (deploy/compose.simulation-editor.yaml,
+# ADR 0058, decision 3). Unset, the sandbox publishes no port.
 # SIM_LINK names the platform's compose project, such as wab, when platform-api is linked to the
 # gateway (deploy/compose.simulation-link.yaml, ADR 0054, "What the link chose"). Then up gives
 # the simulation the two secrets platform-api signs the gateway's routes with, which
