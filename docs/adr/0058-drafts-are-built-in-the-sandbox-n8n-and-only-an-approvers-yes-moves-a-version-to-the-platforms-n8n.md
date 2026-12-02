@@ -65,3 +65,9 @@ Mapping the code for this ADR found nine points the decision above didn't settle
 7. **Sandbox accounts are made when needed.** Because the sandbox's database lives in memory, an Operator's account there is made, or made again, each time they open Edit in n8n, keyed by their email so it is idempotent. Their space holds only their own copies.
 8. **Azure.** `infra/envs/dev/main.tf` turns staff access on whenever the editor is external. The code sets it off for good, and the change reaches Azure only on a deploy the team lead approves.
 9. **Words.** The drift mark, the sandbox findings on the card and the button labels are written as proposals and listed for the team lead's OK.
+
+## Amended on 3 Dec 2026, as the editor was opened
+
+- **The draft and account routes have their own secret,** `SANDBOX_ROUTES_SECRET`, held only by platform-api and the gateway, never by the sandbox n8n or its task runner. `scripts/simulation_isolation.py` fails if any other service holds it.
+- **The editor is published only through a small forwarder** (`platform_api.orchestration.sandbox_editor`, in the `deploy/compose.simulation-editor.yaml` overlay), on `http://sandbox.localhost:<port>` bound to 127.0.0.1. Its own host name keeps the browser from sending the platform n8n's cookies to it, because n8n 2.42.6 can't rename its `n8n-auth` cookie. The forwarder accepts only that host, refuses a foreign Origin, and forwards only the editor's own paths, so a sandbox webhook or form is never reachable from a browser.
+- **The probe** (`docs/evidence/2026-12-03-sandbox-editor-isolation/`) signed in as a member and made 117 attempts on secrets, other people's work and the gateway's routes. None found a secret or reached a route.
