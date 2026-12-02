@@ -3,9 +3,9 @@
 
 The node pack's blocks call our API, and our API alone reads, runs agents and proposes. An
 execution joins a run on its first call, in the order 2.3 states: a retry joins its original's
-run, then a start our API issued links the run it was issued for, then a run started by hand is
-the holder's, then a webhook with no start is refused, and only the Schedule Trigger's is a new
-run of the version's publisher. The version the execution ran must have passed the safety check
+run, then a start our API issued links the run it was issued for, then a run started by hand in
+n8n is refused, as is a webhook with no start, and only the Schedule Trigger's is a new run of
+the version's publisher. The version the execution ran must have passed the safety check
 first.
 
 Pure, apart from the ports. The service that runs the calls is in n8n_call_service.py.
@@ -170,8 +170,6 @@ class OwnWorkflow:
     """A use case that n8n carries in a workflow of its own."""
 
     spec: RunSpec
-    holder: UserId | None
-    """Who has the workflow open in n8n now, if anyone."""
     on: bool = True
     """Turned on, and neither paused nor a draft, so its schedule may start runs. Our records
     decide this, whatever n8n has live."""
@@ -449,7 +447,7 @@ SELF_TEST_FAILS = Refused(
     "The daily self-test fails here on purpose, to prove that n8n's error workflow reports to "
     "the platform. Nothing is wrong.",
 )
-NOBODY_HOLDS = Refused(403, "Nobody holds this workflow, so nobody may run it by hand.")
+BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform's n8n.")
 VERSION_FAILED = Refused(403, "This version failed the check.")
 UNKNOWN_PUBLISHER = Refused(403, "Published by someone we don't know.")
 WRITES_REFUSED = Refused(
@@ -569,8 +567,6 @@ class NewRun:
 @dataclass(frozen=True)
 class ByStart:
     start: IssuedStart
-    holder: UserId | None
-    """The holder joins as a party when the start came through a run by hand in n8n."""
     joined: tuple[UserId, ...] = ()
     """The version's publishers, whose work every run of it is (ADR 0026)."""
 
@@ -578,7 +574,6 @@ class ByStart:
 @dataclass(frozen=True)
 class ByRetry:
     run_id: RunId
-    holder: UserId | None
 
 
 @dataclass(frozen=True)
@@ -596,7 +591,6 @@ def decide_link(
     facts: ExecutionFacts,
     retried_run: RunId | None,
     start: IssuedStart | None,
-    holder: UserId | None,
     version: RanVersion | None,
     now: datetime,
     on: bool = True,
@@ -609,7 +603,7 @@ def decide_link(
     problem = version_problem(version)
     joined = () if version is None else version.parties
     if facts.retry_of is not None and retried_run is not None:
-        return problem or ByRetry(retried_run, holder)
+        return problem or ByRetry(retried_run)
     if facts.start_nonce is not None:
         match check_start(start, facts.workflow_id, now):
             case Refused() as refused:
@@ -617,11 +611,9 @@ def decide_link(
             case IssuedStart() as checked:
                 if problem is not None:
                     return StopStart(checked, problem)
-                return ByStart(checked, holder if facts.mode == "manual" else None, joined)
+                return ByStart(checked, joined)
     if facts.mode == "manual":
-        if holder is None:
-            return NOBODY_HOLDS
-        return problem or NewRun(holder, "person", _besides(holder, joined))
+        return BY_HAND
     if facts.mode == "trigger":
         if not on:
             return NOT_ON

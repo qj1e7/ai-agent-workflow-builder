@@ -53,7 +53,6 @@ from platform_api.builder.models import (
     DraftList,
     DraftView,
     LastRunView,
-    N8nHolderView,
     PlanOut,
     RepublishIn,
     SuggestOut,
@@ -85,7 +84,6 @@ from platform_api.builder.n8n_draft import (
     read_only_steps,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, MadeKeys, ReleaseReader
-from platform_api.builder.n8n_holds import HeldInN8n, Holding
 from platform_api.builder.planning import (
     CardPlanner,
     NoModelConnected,
@@ -132,7 +130,6 @@ from platform_api.builder.watchlist import Watchlist
 from platform_api.builder.workflow_report import Team
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
-    A_COLLEAGUE,
     GITHUB_RELEASES,
     TYPE_OF,
     CardRun,
@@ -174,7 +171,7 @@ _CURRENT_VERSION = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
            u.draft, u.changed_outside_at, u.changed_outside, u.left_out, u.engine,
            u.n8n_workflow_id, u.deleted_in_n8n_at,
-           u.move_refused, u.made_in_n8n_by, u.n8n_key_finding, u.held_by, u.held_since,
+           u.move_refused, u.made_in_n8n_by, u.n8n_key_finding,
            v.version,
            v.template, v.name, v.instruction, v.params, v.created_at, v.document,
            v.n8n_version_id, v.grade, v.findings
@@ -260,8 +257,7 @@ def _next_run_at(row: Mapping[str, Any], now: datetime, team_zone: str) -> datet
 
 
 def _grade(row: Mapping[str, Any]) -> Grade | None:
-    """A key the credential sweep removed while someone held the workflow needs a fix too, until
-    the hold ends (ENGINE-PLAN E17)."""
+    """A workflow the credential sweep took off in n8n needs a fix too (ENGINE-PLAN E17)."""
     if not _own(row):
         return None
     return "needs_a_fix" if row["n8n_key_finding"] else row["grade"]
@@ -288,7 +284,6 @@ def _view(
     now: datetime,
     team_zone: str,
     moving: bool = False,
-    holder: N8nHolderView | None = None,
     needs_you: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
@@ -336,7 +331,6 @@ def _view(
         move_refused=None if _own(row) else row["move_refused"],
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
-        held_in_n8n=holder,
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
     )
 
@@ -376,10 +370,9 @@ class Relaid:
     grade: Grade
 
 
-type InN8nRefused = N8nNotReady | DraftRefused | ChangedInN8n | HeldInN8n
+type InN8nRefused = N8nNotReady | DraftRefused | ChangedInN8n
 """Why a change to an own workflow was not made: n8n did not take it, the checker refused the
-layout, someone changed the workflow in n8n since the platform stored it, or someone holds it in
-n8n now (D15)."""
+layout, or someone changed the workflow in n8n since the platform stored it."""
 
 type Republished = (
     UseCaseView | NoSuchVersion | InUseChanged | NotSafeToPublish | DeletedInN8n | InN8nRefused
@@ -411,8 +404,8 @@ class NotOnYet:
 @dataclass(frozen=True)
 class NoTestRun:
     """A test run runs the draft in the platform's n8n project, where n8n lets it use every key
-    there is. So none starts while the draft is held in someone's space, or has a block n8n
-    would run unchecked. The words say why."""
+    there is. So none starts while the draft has a block n8n would run unchecked. The words say
+    why."""
 
     words: str
 
@@ -531,7 +524,6 @@ class Builder:
         writes: Sequence[WriteEntry] = (),
         requests: OpenRequests | None = None,
         open_runs: OpenRuns | None = None,
-        holding: Holding | None = None,
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         keys: MadeKeys | None = None,
         simulations: UseCaseSimulations | None = None,
@@ -557,8 +549,6 @@ class Builder:
         )
         """The Jira projects the team's writes may land in, which the Planner reads in any case."""
         self._requests = requests
-        self.holding = holding
-        """Open in n8n and Take back, for a platform that gives staff n8n accounts."""
         self.sweep = (
             None
             if n8n is None
@@ -639,7 +629,6 @@ class Builder:
         )
         now = self._db.clock()
         moving = await self._moving(rows)
-        holders = {row["use_case_id"]: await self._holder(row) for row in rows if row["held_by"]}
         needing: Mapping[UseCaseId, str] = (
             {}
             if self._history is None or viewer is None
@@ -654,7 +643,6 @@ class Builder:
                 now,
                 self._zone,
                 row["use_case_id"] in moving,
-                holders.get(row["use_case_id"]),
                 needing.get(row["use_case_id"]),
             )
             for row in rows
@@ -666,11 +654,6 @@ class Builder:
             )
             for view in views
         ]
-
-    async def _holder(self, row: Mapping[str, Any]) -> N8nHolderView:
-        by = UserId(row["held_by"])
-        name = A_COLLEAGUE if self.holding is None else await self.holding.name_of(by)
-        return N8nHolderView(id=by, name=name, since=row["held_since"])
 
     async def _moving(self, rows: Sequence[Mapping[str, Any]]) -> set[str]:
         """The workflows still on the shared run workflow only because a run has not ended."""
@@ -685,7 +668,7 @@ class Builder:
 
     async def pause_use_case(
         self, use_case_id: str, principal: Principal, via: Via = "page"
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | None:
         moved = await self._move(
             use_case_id,
             lambda state, _, now: pause(state, now, principal.user_id),
@@ -696,7 +679,7 @@ class Builder:
 
     async def resume_use_case(
         self, use_case_id: str, principal: Principal, via: Via = "page"
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | None:
         moved = await self._move(
             use_case_id,
             lambda state, _template, _now: resume(state),
@@ -707,7 +690,7 @@ class Builder:
 
     async def turn_on_use_case(
         self, use_case_id: str, principal: Principal
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | None:
         """Publishes a draft's version 1 and turns it on. An own workflow reads On only once n8n
         has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing."""
         moved = await self._move(
@@ -719,12 +702,12 @@ class Builder:
         self,
         use_case_id: str,
         principal: Principal,
-        moved: Moved | N8nNotReady | NotSafe | HeldInN8n | None,
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None:
+        moved: Moved | N8nNotReady | NotSafe | None,
+    ) -> UseCaseView | N8nNotReady | NotSafe | None:
         match moved:
             case None | AlreadyDeleted():
                 return None
-            case N8nNotReady() | NotSafe() | HeldInN8n():
+            case N8nNotReady() | NotSafe():
                 return moved
             case _:
                 return await self.get_use_case(use_case_id, principal)
@@ -786,13 +769,7 @@ class Builder:
         ):
             case None:
                 return None
-            case (
-                N8nNotReady()
-                | DraftRefused()
-                | ChangedInN8n()
-                | ChangedSince()
-                | HeldInN8n() as refused
-            ):
+            case N8nNotReady() | DraftRefused() | ChangedInN8n() | ChangedSince() as refused:
                 return refused
             case _:
                 return await self.get_use_case(use_case_id, principal)
@@ -879,12 +856,6 @@ class Builder:
             if not isinstance(decided, Publish):
                 return decided
             in_n8n = None
-            if _own(row) and self.holding is not None:
-                held = await self.holding.refused_while_held(
-                    uow.conn, use_case_id, principal.user_id
-                )
-                if held is not None:
-                    return held
             if _own(row):
                 version = row["current_version"]
                 current = await (await uow.conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
@@ -894,7 +865,7 @@ class Builder:
                 if isinstance(target, N8nNotReady):
                     return target
                 in_n8n = await self._schedule_in_n8n(row, target, is_on(state))
-                if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldInN8n):
+                if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n):
                     return in_n8n
             if draft and in_n8n is not None:
                 await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n)
@@ -1002,12 +973,6 @@ class Builder:
                 return None
             if row["deleted_in_n8n_at"] is not None:
                 return DeletedInN8n()
-            if self.holding is not None:
-                held = await self.holding.refused_while_held(
-                    uow.conn, use_case_id, principal.user_id
-                )
-                if held is not None:
-                    return held
             versions = await versions_of(uow.conn, use_case_id)
             current = versions[0]
             picked = pick(versions)
@@ -1134,7 +1099,7 @@ class Builder:
 
     async def _move(
         self, use_case_id: str, move: Move, by: UserId, recorded: Recorded | None = None
-    ) -> Moved | N8nNotReady | NotSafe | HeldInN8n | None:
+    ) -> Moved | N8nNotReady | NotSafe | None:
         """An own workflow's n8n state follows the move before it is recorded: on is published
         with every trigger live, anything else is off. The lock is held across n8n's answer, so
         moves of one workflow never cross there either."""
@@ -1144,9 +1109,8 @@ class Builder:
                 await uow.conn.execute(
                     "SELECT u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, u.draft,"
                     " u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,"
-                    " u.current_version, u.deleted_in_n8n_at,"
-                    " u.held_by, u.n8n_stranded_at, v.template, v.n8n_version_id, v.grade,"
-                    " v.document"
+                    " u.current_version, u.deleted_in_n8n_at, v.template, v.n8n_version_id,"
+                    " v.grade, v.document"
                     " FROM builder.use_cases u JOIN builder.use_case_versions v"
                     " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
                     " WHERE u.use_case_id = %s FOR UPDATE OF u",
@@ -1161,16 +1125,6 @@ class Builder:
                 isinstance(after, Draft | On | Paused | ChangedOutside | Deleted)
                 and after != before
             ):
-                away = row["held_by"] is not None or row["n8n_stranded_at"] is not None
-                if _own(row) and away and self.holding is not None:
-                    if isinstance(after, Deleted):
-                        # Back in the platform's project first, so a delete n8n does not finish
-                        # never leaves the workflow in a member's space with no hold on record.
-                        refused = await self.holding.back_in(uow, use_case_id, by)
-                        if refused is not None:
-                            return N8nNotReady(refused.words)
-                    elif is_on(after):
-                        return await self.holding.refused_while_held(uow.conn, use_case_id, by)
                 if _own(row) and isinstance(before, Deleted) and not isinstance(after, Deleted):
                     back = await self._bring_back(uow, use_case_id, row)
                     if isinstance(back, N8nNotReady):
@@ -1621,8 +1575,7 @@ class Builder:
     ):
         """A test run of a draft stops at the approval gate (ADR 0044). Whether it is a draft
         is read under the lock, so a draft turned on since runs as any test run does. A test run
-        runs the n8n draft, so it starts only when nobody holds it and n8n would run nothing in
-        it unchecked."""
+        runs the n8n draft, so it starts only when n8n would run nothing in it unchecked."""
         view = await self.get_use_case(use_case_id)
         # Its first run after a run that held it back runs on its own n8n workflow. Read it again
         # whatever the move answers, since a move may also have landed meanwhile.
@@ -1662,12 +1615,6 @@ class Builder:
             # Read the state again under the lock, on this one connection, and hold the lock
             # until the run is inserted, so a pause or delete can't land in between (#56).
             await hold_workflow(uow.conn, use_case_id, alone=False)
-            if test and self.holding is not None:
-                held = await self.holding.refused_while_held(
-                    uow.conn, use_case_id, principal.user_id
-                )
-                if held is not None:
-                    return NoTestRun(held.words)
             match await _lifecycle_now(uow.conn, use_case_id):
                 case None | Deleted():
                     return None
@@ -1707,10 +1654,6 @@ class Builder:
                 return NOT_TAKEN
             if row["current_version"] != stopped_version:
                 return STALE
-            if self.holding is not None:
-                held = await self.holding.refused_while_held(uow.conn, use_case_id, by.user_id)
-                if held is not None:
-                    return held.words
             current = (await versions_of(uow.conn, use_case_id))[0].held
             if current is None:
                 return NOT_TAKEN
@@ -1760,10 +1703,10 @@ class Builder:
         Operator paused stays paused, with the new version ready for when someone resumes it. One
         the versions sweep turned off because it was changed outside the platform goes back to
         how it was before, on, or paused if an Operator had paused it: an Approver's yes to a
-        version made from the approved one is the way back (ADR 0058, decision 5). Only while
-        nobody holds it in n8n and the version it was made from is still in use, checked under the
-        workflow's lock in the transaction that adds the version: else STALE, or the hold's words,
-        and nothing changes. Answers why not in words."""
+        version made from the approved one is the way back (ADR 0058, decision 5). Only while the
+        version it was made from is still in use, checked under the workflow's lock in the
+        transaction that adds the version: else STALE, and nothing changes. Answers why not in
+        words."""
         assert self._n8n is not None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1775,10 +1718,6 @@ class Builder:
                 return NOT_TAKEN
             if row["current_version"] != stopped_version:
                 return STALE
-            if self.holding is not None:
-                held = await self.holding.refused_while_held(uow.conn, use_case_id, by)
-                if held is not None:
-                    return held.words
             current = (await versions_of(uow.conn, use_case_id))[0]
             assert current.held is not None
             after = went_live(state)

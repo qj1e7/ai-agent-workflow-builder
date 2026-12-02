@@ -35,7 +35,6 @@ from platform_api.builder.models import (
     WatchlistView,
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
-from platform_api.builder.n8n_holds import HeldInN8n
 from platform_api.builder.planning import FALLBACK_WORDS, STARTERS, FallbackWhy
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
@@ -46,11 +45,9 @@ from platform_api.monitoring import (
     typed_again,
 )
 from platform_api.orchestration import (
-    OFF,
     AbilitiesAnswer,
     Answered,
     AnswerResult,
-    CanOpen,
     CantAnswer,
     CantRow,
     CapabilityList,
@@ -87,7 +84,6 @@ from platform_api.orchestration import (
     RowKind,
     RuntimeDown,
     SetupCardAnswer,
-    StaffAccess,
     TurnTrace,
     UnderstoodRow,
     WatchlistAnswer,
@@ -96,7 +92,7 @@ from platform_api.orchestration import (
     WhyStoppedAnswer,
     no_access_words,
 )
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import Principal, Role
 from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
@@ -696,11 +692,6 @@ class N8nReply(Reply):
 
     answer: Literal["n8n"] = "n8n"
     said: str
-    can_open: bool
-    use_case_id: str | None = Field(
-        description="The workflow the request names, when exactly one name matches and you can "
-        "open it. Open it in n8n with POST /api/v1/use-cases/{use_case_id}/open-in-n8n."
-    )
 
 
 N8N_WORD = re.compile(r"(?<!\w)n8n(?!\w)", re.IGNORECASE)
@@ -718,8 +709,9 @@ YES_WORDS: Final = re.compile(
 )
 """The words a request to skip a yes is made of. A message about n8n with one of them goes to the
 runtime, whose word rule refuses a skipped yes before anything else (ADR 0047)."""
-HERE_IN_N8N = "Here it is in n8n."
-WHICH_IN_N8N = "Say which workflow to open in n8n."
+NOT_IN_N8N: Final = (
+    "Workflows don't open in the platform's n8n any more. Ask for a change in the chat."
+)
 
 
 WatchlistReply.model_rebuild()
@@ -848,19 +840,15 @@ class Workflows(Protocol):
 
     async def pause_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | None: ...
 
     async def resume_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldInN8n | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | None: ...
 
 
 class Listed(Protocol):
     async def view(self) -> WatchlistView | None: ...
-
-
-class N8nAccessPort(Protocol):
-    async def access(self, person: UserId) -> StaffAccess: ...
 
 
 class NoSuchWorkflow:
@@ -1068,7 +1056,6 @@ class PlannerFront:
         registry: Registry,
         connections: ConnectionStates,
         facts: FactsReading,
-        staff: N8nAccessPort | None = None,
         scores: TraceScores | None = None,
         pseudonym_key: str | None = None,
         drafted: DraftedWorkflows | None = None,
@@ -1086,7 +1073,6 @@ class PlannerFront:
             pseudonym_key.encode() if pseudonym_key else secrets.token_bytes(32)
         )
         self._facts = facts
-        self._staff = staff
         self._answers = answers
         self._workflows = workflows
         self._watchlist = watchlist
@@ -1108,7 +1094,7 @@ class PlannerFront:
         ):
             return await self._draft(body.text, viewer, self._drafted)
         if body.text is not None and N8N_WORD.search(body.text) and not YES_WORDS.search(body.text):
-            return await self._n8n(body.text, viewer)
+            return self._n8n(viewer)
         operator = Role.OPERATOR in viewer.roles
         decided = None if operator or body.text is None else past_decisions(body.text)
         if decided is not None:
@@ -1272,18 +1258,11 @@ class PlannerFront:
             case ExplainAnswer(workflow_words=words):
                 return await self._explain(words)
 
-    async def _n8n(self, text: str, viewer: Principal) -> N8nReply:
+    @staticmethod
+    def _n8n(viewer: Principal) -> N8nReply:
         """Answered by the platform, never the model: who may open n8n is a rule, not a guess."""
-        if self._staff is None:
-            said = OFF if viewer.n8n_access else no_access_words(Role.APPROVER in viewer.roles)
-            return N8nReply(said=said, can_open=False, use_case_id=None)
-        access = await self._staff.access(viewer.user_id)
-        if not isinstance(access, CanOpen):
-            return N8nReply(said=access.words, can_open=False, use_case_id=None)
-        named = _held_in(await self._use_cases(), _norm(text))
-        one = named[0].use_case_id if len(named) == 1 else None
-        said = WHICH_IN_N8N if one is None else HERE_IN_N8N
-        return N8nReply(said=said, can_open=True, use_case_id=one)
+        approver = Role.APPROVER in viewer.roles
+        return N8nReply(said=NOT_IN_N8N if viewer.n8n_access else no_access_words(approver))
 
     async def _alternative(
         self, alternative: SetupCardAnswer | WatchlistAnswer | None, viewer: Principal

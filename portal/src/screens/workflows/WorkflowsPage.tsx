@@ -94,7 +94,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
   const ids = useId()
   const link = { 'aria-labelledby': `${ids}-name`, 'aria-describedby': `${ids}-pill ${ids}-last ${ids}-when ${ids}-next` }
   const last = lastRunParts(useCase, now, nameOf)
-  const notes = [useCase.move_refused ? 'Not running' : null, useCase.held_in_n8n ? `${useCase.held_in_n8n.name} has it open in n8n` : null].filter(Boolean)
+  const notes = [useCase.move_refused ? 'Not running' : null].filter(Boolean)
   return (
     <li
       className={[styles['row'], arrive ? styles['arrive'] : ''].filter(Boolean).join(' ')}

@@ -147,7 +147,6 @@ CANT_TELL: Final = "The platform can't tell where the run stopped, so it can't b
 NEWER: Final = (
     "The workflow has a newer version since this run, so there's nothing to fix in this run."
 )
-IN_N8N: Final = "It's open in n8n, so it can't be fixed now."
 BUSY: Final = "A fix for this workflow is already under way."
 DRAFTING: Final = "Drafting a fix. Nothing changes until an Approver approves it."
 WAITING: Final = "Waiting for approval. Nothing changes until an Approver approves it."
@@ -724,13 +723,12 @@ class Fixes:
     async def _workflow_refusal(
         self, conn: Any, created: RunCreatedData, set_up: SetUpPlan, now: datetime
     ) -> Refused | NotFound | None:
-        """Why the workflow itself can't take a fix now: gone, changed since the run, held in n8n,
-        not as it was approved, or already has one under way."""
+        """Why the workflow itself can't take a fix now: gone, changed since the run, not as it
+        was approved, or already has one under way."""
         use_case_id = created.use_case_id
         workflow = await (
             await conn.execute(
-                "SELECT current_version, held_by, deleted_at FROM builder.use_cases"
-                " WHERE use_case_id = %s",
+                "SELECT current_version, deleted_at FROM builder.use_cases WHERE use_case_id = %s",
                 (use_case_id,),
             )
         ).fetchone()
@@ -738,8 +736,6 @@ class Fixes:
             return NotFound()
         if workflow["current_version"] != created.use_case_version:
             return Refused(NEWER)
-        if workflow["held_by"] is not None:
-            return Refused(IN_N8N)
         ran = await (
             await conn.execute(
                 "SELECT document FROM builder.use_case_versions"

@@ -34,8 +34,7 @@ import { UseCaseSimulation } from './UseCaseSimulation'
 import { ChangeBanner, MakeASandboxCopy } from './Change'
 import { leadingPress, sandboxOf } from './sandboxChange'
 import { useWorkflowChange } from '../../api/changeQueries'
-import { HeldInN8n, OpenInN8nEditor, WorkflowInN8n } from './InN8n'
-import { cantChangeWords, heldOf, holdOf, mayOpen, openingOf } from './n8nHold'
+import { WorkflowInN8n } from './InN8n'
 import { NextRun, When } from './When'
 import {
   APPROVAL_RULE,
@@ -193,10 +192,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const shownView = n8nAccess ? view : 'main'
   const inN8n = useUseCaseInN8n(id, { enabled: n8nAccess, poll: REFRESH_MS })
   const sandbox = sandboxOf(useWorkflowChange(id))
-  // With a sandbox n8n nobody opens the live workflow in n8n or holds it. The old hold stays only where the platform has no sandbox.
-  const held = sandbox.kind === 'offered' ? null : heldOf(useCase, me, n8nAccess ? openingOf(inN8n) : null)
-  const hold = n8nAccess && sandbox.kind === 'none' && inN8n.data ? holdOf(inN8n.data, useCase, me) : null
-  const openable = hold !== null && mayOpen(hold) ? hold : null
   const offer = sandbox.kind === 'offered' ? sandbox.offer : null
   useArrivalScroll()
   useSweepOnFocus(viewer.operator, id)
@@ -212,7 +207,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const runNowLeads = mainActionOf(useCase, viewer) === 'run' && !nothingToCheck
   const mayPause = controls.includes('pause')
   // The chat's edit card changes when it runs, the one thing the platform changes in a saved workflow. The watchlist and one made in n8n have their own places for it.
-  const mayChange = mayChangeSchedule(useCase, viewer) && held === null
+  const mayChange = mayChangeSchedule(useCase, viewer)
   const banner = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
   const gate = useCase.plan.some((block) => block.kind === 'approval')
   const draft = useDraft(useCase, viewer)
@@ -296,7 +291,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   // The Software watchlist is a workflow like the rest. Its list, and each software's page, are drawn inside it.
   const listed = isWatchlist(useCase)
   const software = useSearchParams()[0].get('software')
-  if (listed && software !== null && shownView === 'main') return <SoftwareRoute now={now} rowId={software} held={held !== null} />
+  if (listed && software !== null && shownView === 'main') return <SoftwareRoute now={now} rowId={software} />
   const message: ToastMessage | null = said ? { id: said.id, text: said.text } : null
   return (
     <>
@@ -332,7 +327,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </Button>
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {openable ? <OpenInN8nEditor useCaseId={id} hold={openable} variant="secondary" /> : null}
             {offer && banner.action?.kind !== 'sandbox' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
@@ -341,7 +335,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} /> : null}
       {n8nAccess ? <ViewTabs main="Summary" shown={shownView} onShow={showView} className={styles['views']} /> : null}
       {shownView === 'n8n' ? (
-        <WorkflowInN8n useCase={useCase} inN8n={inN8n} me={me} now={now} say={say} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
+        <WorkflowInN8n useCase={useCase} inN8n={inN8n} now={now} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
       ) : (
         <>
           <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
@@ -351,7 +345,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               <OperatorsNote what="this workflow" />
             </p>
           )}
-          {held ? <HeldInN8n useCaseId={id} hold={held} now={now} say={say} /> : null}
           {draft ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{draft.words}</p> : null}
           {showBanner ? (
             <StatusBanner
@@ -380,7 +373,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           ) : null}
           {draft?.problem}
           <div className={styles['strip']}>
-            {listed ? null : <When useCase={useCase} now={now} mayChange={mayChangeSchedule(useCase, viewer)} held={held ? cantChangeWords(held) : null} onSaved={say} />}
+            {listed ? null : <When useCase={useCase} now={now} mayChange={mayChange} onSaved={say} />}
             {gate ? (
               <section className={styles['section']} aria-labelledby="who-approves">
                 <h2 id="who-approves">Who approves</h2>
@@ -395,7 +388,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             {listed ? null : <NextRun useCase={useCase} now={now} />}
           </div>
           <FlowDiagram flow={flow} />
-          {listed ? <SoftwareRoute now={now} rowId={null} held={held !== null} /> : null}
+          {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
           <div className={useCase.version >= 2 ? styles['duo'] : undefined}>
             {runs.data ? (
               <RecentRuns runs={recent} now={now} nameOf={nameOf} firstRun={useCase.next_run_at && !paused ? nextRunWords(useCase, now) : null} />

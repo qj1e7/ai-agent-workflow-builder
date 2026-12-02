@@ -149,8 +149,8 @@ class BuilderWorkflowFacts:
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT use_case_id, held_by, draft, paused_at, paused_by, deleted_at,"
-                    " deleted_by, changed_outside_at, changed_outside FROM builder.use_cases"
+                    "SELECT use_case_id, draft, paused_at, paused_by, deleted_at, deleted_by,"
+                    " changed_outside_at, changed_outside FROM builder.use_cases"
                     " WHERE n8n_workflow_id = %s AND engine = 'own' AND deleted_at IS NULL",
                     (n8n_workflow_id,),
                 )
@@ -162,8 +162,7 @@ class BuilderWorkflowFacts:
             return None
         if not isinstance(spec, RunSpec):
             return NothingToRun(NOTHING_ON_THE_LIST)
-        holder = None if row["held_by"] is None else UserId(row["held_by"])
-        return OwnWorkflow(spec, holder, on=is_on(lifecycle_of(row)))
+        return OwnWorkflow(spec, on=is_on(lifecycle_of(row)))
 
     async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
         """The grade the newest version holding this n8n version was stored with, and its

@@ -138,7 +138,7 @@ class SpecWorkflows(FakeWorkflows):
         if self.nothing is not None:
             return self.nothing
         own = await super().workflow(n8n_workflow_id)
-        return OwnWorkflow(self.spec, own.holder) if isinstance(own, OwnWorkflow) else own
+        return OwnWorkflow(self.spec) if isinstance(own, OwnWorkflow) else own
 
 
 @dataclass
@@ -291,7 +291,6 @@ async def test_a_test_run_stops_at_the_gate_and_asks_nobody(w: Wait):
         await Store().insert_run(uow, record, "portal:test")
         start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
     w.started("101", "manual", start.nonce)
-    w.workflows.holder = BOB.user_id
     assert await w.ask() == TEST_RUN_STOPS
     run = await w.run()
     assert run.state == Succeeded(run_id, Outcome.TEST_PASSED, ())
@@ -477,10 +476,9 @@ async def test_an_old_engine_request_expires_too_and_wakes_nothing(w: Wait):
 # The safety rules, each with a test that fails when its guard is removed (see mutate.py).
 
 
-@pytest.mark.parametrize("party", ["started_by", "owner", "holder"])
+@pytest.mark.parametrize("party", ["started_by", "owner"])
 async def test_safety_no_party_to_the_run_can_approve_its_request(w: Wait, party: str):
-    """The Portal's Run now by Bob, carried by a run by hand in n8n that Dave holds, of Alice's
-    workflow: Bob, Alice and Dave are each its party."""
+    """The Portal's Run now by Bob, of Alice's workflow: Bob and Alice are each its party."""
     run_id = RunId("run_portal")
     record = RunRecord(
         run_id, SPEC, BOB.user_id, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
@@ -489,9 +487,8 @@ async def test_safety_no_party_to_the_run_can_approve_its_request(w: Wait, party
         await Store().insert_run(uow, record, "portal:run")
         start = await CallBook().issue_start(uow, run_id, "run_now", WORKFLOW)
     w.started("101", "manual", start.nonce)
-    w.workflows.holder = DAVE.user_id
     await w.ask()
-    who = {"started_by": BOB, "owner": ALICE, "holder": DAVE}[party]
+    who = {"started_by": BOB, "owner": ALICE}[party]
     assert await w.decide(who) == DecisionRefused(Refusal.OWN_WORK)
     assert await w.wake_rows() == []
     assert isinstance(await w.decide(ERIN), Decided)

@@ -1,24 +1,22 @@
 """What the In n8n tabs draw (ENGINE-PLAN E7, E8): a workflow's blocks and edges as the version
-in use holds them, who published it and who holds it now, and for a run, each block's state."""
+in use holds them and who published it, and for a run, each block's state."""
 
 from collections.abc import Mapping
 from typing import Any, Literal, Protocol
 
 from pydantic import AwareDatetime, Field
 
-from platform_api.builder.models import N8nBadge, N8nBlockKind, N8nBlockView, N8nHolderView
+from platform_api.builder.models import N8nBadge, N8nBlockKind, N8nBlockView
 from platform_api.builder.n8n_draft import blocks_of, view_kind
-from platform_api.builder.n8n_holds import Held, Holding, StaffPort
 from platform_api.db import Database
 from platform_api.orchestration import (
-    CanOpen,
     NodeState,
     RunInN8n,
     Unreadable,
     face,
     read_flow,
 )
-from platform_api.shared import Principal, RunId, UserId
+from platform_api.shared import RunId, UserId
 from platform_api.wire import WireModel
 
 
@@ -65,13 +63,6 @@ class UseCaseN8nView(WireModel):
     )
     nodes: list[N8nNodeView]
     edges: list[N8nEdgeView]
-    holder: N8nHolderView | None = Field(description="Who has it open in n8n now, if anyone.")
-    can_open: bool = Field(description="Whether you can open n8n's editor now.")
-    why_not: str | None = Field(description="Why not, in words to show. Null when you can.")
-    editor_url: str | None = Field(
-        description="This workflow in n8n's editor, while you can open it and it sits in your "
-        "own n8n space."
-    )
 
 
 class RunN8nView(WireModel):
@@ -99,6 +90,10 @@ class RunN8nView(WireModel):
 
 class RunsReader(Protocol):
     async def read(self, run_id: RunId) -> RunInN8n | None: ...
+
+
+class Names(Protocol):
+    async def display_of(self, person: UserId) -> str: ...
 
 
 def graph(document: Mapping[str, Any] | None) -> tuple[list[N8nNodeView], list[N8nEdgeView]]:
@@ -175,49 +170,31 @@ _RAN = """
 
 
 class InN8nViews:
-    def __init__(
-        self,
-        db: Database,
-        holding: Holding,
-        staff: StaffPort,
-        runs: RunsReader,
-        editor_url: str | None,
-    ) -> None:
+    def __init__(self, db: Database, names: Names, runs: RunsReader) -> None:
         self._db = db
-        self._holding = holding
-        self._staff = staff
+        self._names = names
         self._runs = runs
-        self._editor_url = editor_url
 
-    async def use_case(self, use_case_id: str, viewer: Principal) -> UseCaseN8nView | None:
+    async def use_case(self, use_case_id: str) -> UseCaseN8nView | None:
         async with self._db.connection("builder") as conn:
             row = await (await conn.execute(_IN_USE, (use_case_id,))).fetchone()
         if row is None or row["n8n_workflow_id"] is None:
             return None
         nodes, edges = graph(row["document"])
-        held = await self._holding.holder(use_case_id)
-        access = await self._staff.access(viewer.user_id)
-        can_open = isinstance(access, CanOpen)
         publisher = None if row["published_by"] is None else UserId(row["published_by"])
-        workflow_id = str(row["n8n_workflow_id"])
-        mine = held is not None and held.by == viewer.user_id
         return UseCaseN8nView(
             use_case_id=use_case_id,
-            workflow_id=workflow_id,
+            workflow_id=str(row["n8n_workflow_id"]),
             version=row["current_version"],
             n8n_version_id=row["n8n_version_id"],
             published_by=publisher,
             published_by_name=None
             if publisher is None
-            else await self._staff.display_of(publisher),
+            else await self._names.display_of(publisher),
             published_in=row["published_in"],
             published_at=row["created_at"],
             nodes=nodes,
             edges=edges,
-            holder=None if held is None else await self._holder(held),
-            can_open=can_open,
-            why_not=None if isinstance(access, CanOpen) else access.words,
-            editor_url=self.editor_url(workflow_id) if can_open and mine else None,
         )
 
     async def run(self, run_id: RunId) -> RunN8nView | None:
@@ -244,12 +221,4 @@ class InN8nViews:
             blocks=[] if document is None else blocks_of(document),
             states=dict(ran.nodes) if ran.read_n8n else with_quiet_blocks(ran.nodes, nodes, edges),
             from_n8n=ran.read_n8n,
-        )
-
-    def editor_url(self, workflow_id: str) -> str | None:
-        return None if self._editor_url is None else f"{self._editor_url}/workflow/{workflow_id}"
-
-    async def _holder(self, held: Held) -> N8nHolderView:
-        return N8nHolderView(
-            id=held.by, name=await self._staff.display_of(held.by), since=held.since
         )

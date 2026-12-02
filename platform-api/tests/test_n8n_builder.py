@@ -276,7 +276,7 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     facts = n8n_lab.facts()
     own = await facts.workflow("wf1")
     assert isinstance(own, OwnWorkflow)
-    assert (own.spec.use_case_id, own.holder) == (use_case_id, None)
+    assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
     assert await facts.version("wf1", draft) == RanVersion("safe", None)

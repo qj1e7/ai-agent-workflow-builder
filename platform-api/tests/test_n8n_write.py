@@ -355,7 +355,6 @@ async def test_a_test_run_that_stopped_at_the_gate_refuses_a_write(w: Writes):
         await Store().insert_run(uow, record, "portal:test")
         start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
     w.started("101", "manual", start.nonce)
-    w.workflows.holder = BOB.user_id
     await w.ask()
     assert await w.write() == TEST_RUN_WRITES_NOTHING
     assert await w.tickets() == []

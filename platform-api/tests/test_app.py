@@ -54,8 +54,6 @@ ROUTES = {
     ("GET", "/api/v1/setup-approvals/{approval_id}"),
     ("POST", "/api/v1/setup-approvals/{approval_id}/decisions"),
     ("POST", "/api/v1/n8n/sweep"),
-    ("POST", "/api/v1/use-cases/{use_case_id}/open-in-n8n"),
-    ("POST", "/api/v1/use-cases/{use_case_id}/take-back"),
     ("GET", "/api/v1/use-cases/{use_case_id}/n8n"),
     ("GET", "/api/v1/runs/{run_id}/n8n"),
     ("GET", "/api/v1/me/n8n"),

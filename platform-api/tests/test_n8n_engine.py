@@ -537,8 +537,8 @@ def test_safety_a_schedule_never_starts_a_workflow_that_is_not_on():
     did not take."""
     facts = ExecutionFacts(WORKFLOW, "trigger", None, None, "v1")
     version = RanVersion("safe", Publisher(UserId("alice")))
-    assert decide_link(facts, None, None, None, version, NOW, on=False) == NOT_ON
-    assert decide_link(facts, None, None, None, version, NOW) == NewRun(UserId("alice"), "schedule")
+    assert decide_link(facts, None, None, version, NOW, on=False) == NOT_ON
+    assert decide_link(facts, None, None, version, NOW) == NewRun(UserId("alice"), "schedule")
 
 
 async def test_safety_a_test_run_runs_only_the_draft_the_platform_checked(e: Engine):

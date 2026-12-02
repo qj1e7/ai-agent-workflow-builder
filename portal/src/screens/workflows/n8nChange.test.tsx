@@ -92,17 +92,6 @@ describe('the workflow page’s banner for a graded version', () => {
     expect(bannerOf(facts(gone))).toEqual({ tone: 'off', text: 'Deleted in n8n. It won’t run again. Its runs and versions are kept.', action: null })
   })
 
-  it('offers nothing the platform would refuse while someone has it open in n8n, so the hold line can say why', () => {
-    const held = { id: 'carol', name: 'Carol', since: '2026-11-09T02:02:00Z' }
-    const fix = { ...on, grade: 'needs_a_fix', findings: ['“Send email” is not a block we run.'], held_in_n8n: held } as UseCaseView
-    expect(bannerOf(facts(fix)), 'Undo would publish, so the banner says the findings and who can clear them').toEqual({ tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. Anyone with n8n access can fix it in n8n.', action: null })
-    setTeamZone('Europe/London')
-    expect(bannerOf(facts({ ...fix, schedule: { day: 'monday', at: '09:00', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } })).action, 'so would Save the schedule again').toBeNull()
-    setTeamZone(undefined)
-    expect(bannerOf(facts({ ...fix, grade: 'writes_refused' })).action).toBeNull()
-    expect(bannerOf(facts({ ...on, state: 'paused', held_in_n8n: held })).action, 'Resume would publish').toBeNull()
-  })
-
   it('leaves a safe version to the usual banner', () => {
     expect(bannerOf(facts({ ...on, grade: 'safe' })).tone).toBe('ok')
   })
@@ -175,9 +164,9 @@ describe('Roll back in the versions list', () => {
     { version: 3, at: '2026-11-08T01:00:00Z', by: 'alice', via: 'page', change: null, undid: null, running: false, publisher_unknown: false, grade: 'safe' },
     { version: 2, at: '2026-11-07T01:00:00Z', by: 'alice', via: 'page', change: null, undid: null, running: false, publisher_unknown: false },
   ]
-  const draw = (operator: boolean, rows: VersionView[] = versions, held: UseCaseView['held_in_n8n'] = null) => {
+  const draw = (operator: boolean, rows: VersionView[] = versions) => {
     const session = createDevSession(null)
-    const useCase = { ...on, version: 4, held_in_n8n: held }
+    const useCase = { ...on, version: 4 }
     const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
     queryClient.setQueryData(['versions', session.cacheScope(), useCase.use_case_id, 4], rows)
     return renderToStaticMarkup(
@@ -198,10 +187,6 @@ describe('Roll back in the versions list', () => {
 
   it('shows an Approver no Roll back', () => {
     expect(rollBacks(draw(false))).toEqual([])
-  })
-
-  it('shows no Roll back while someone has it open in n8n, which would refuse it', () => {
-    expect(rollBacks(draw(true, versions, { id: 'carol', name: 'Carol', since: '2026-11-09T02:02:00Z' }))).toEqual([])
   })
 
   it('shows none on a workflow that runs on the shared n8n workflow', () => {

@@ -150,7 +150,7 @@ class SandboxAccount:
     set_password_url: str | None = field(default=None, repr=False)
     """While the account waits for its password, n8n's link where the person sets it. It is a
     secret until used, so it is never logged or kept here. platform-api seals it before it keeps
-    it, as for a staff account (n8n_staff.py). It holds n8n's own address, which no browser
+    it (sandbox_staff.py). It holds n8n's own address, which no browser
     reaches until the sandbox editor opens to people (ADR 0058, decision 3)."""
 
 

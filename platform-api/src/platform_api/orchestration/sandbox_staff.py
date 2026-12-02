@@ -4,9 +4,9 @@ sandbox n8n, never in the platform's, so this is what Settings shows of n8n wher
 The People list still decides who may: an Operator with n8n access, who is no Approver. Their
 account is made through the simulation gateway's account route when they need it, which is when
 they look at their n8n access, keyed by their email so asking again is harmless. The gateway
-answers n8n's password link while the account waits for its password. It is sealed at rest, as a
-staff account's is (n8n_staff.py), shown only to its person at the sandbox editor's address, and
-dropped once the account is ready. It is never logged.
+answers n8n's password link while the account waits for its password. It is sealed at rest,
+shown only to its person at the sandbox editor's address, and dropped once the account is ready.
+It is never logged.
 
 The sandbox n8n's database is in memory, so what the gateway answered is asked again after a
 minute. An account whose person may no longer hold one is ended through the gateway by the settle
@@ -22,20 +22,13 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import Any, Final, Literal, Protocol
+from urllib.parse import urlsplit, urlunsplit
 
 from platform_api.db import Database
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.n8n_staff import (
-    MyN8n,
-    NoN8nAccess,
-    NotYet,
-    StaffClosed,
-    at_editor,
-    no_access_words,
-)
 from platform_api.orchestration.simulation_driver import NoSandboxAccount, SandboxDidntAnswer
 from platform_api.orchestration.simulation_gateway import AccountOut
 from platform_api.shared import UserId
@@ -45,12 +38,62 @@ log = logging.getLogger(__name__)
 ASK_AGAIN_AFTER: Final = timedelta(minutes=1)
 SETTLE_EVERY: Final = timedelta(seconds=15)
 
+NO_ACCESS: Final = "Only people with n8n access can open n8n. An admin can add it in Settings."
+APPROVERS_NO_ACCESS: Final = (
+    "Approvers can't have n8n access. An Operator with n8n access can open it."
+)
 NO_SANDBOX: Final = "Editing in n8n isn't available here."
 SET_PASSWORD: Final = (
     "Set your password for the sandbox n8n first. The link is on your Settings page."
 )
 NOT_MADE: Final = "The sandbox n8n made no account for you. Try again in a minute."
 DIDNT_ANSWER: Final = "The sandbox n8n didn't answer. Try again in a minute."
+
+
+def no_access_words(approver: bool) -> str:
+    """No one can add n8n access for an Approver, so they are told who can open it instead."""
+    return APPROVERS_NO_ACCESS if approver else NO_ACCESS
+
+
+def at_editor(link: str, editor_url: str) -> str:
+    """n8n's password link at the address people open n8n from. n8n builds the link from its own
+    address, which a browser outside the platform's network can't reach. n8n's path goes under
+    the editor address's path unless it already starts with it, and the query, which holds the
+    token, stays exactly as n8n gave it."""
+    n8n, editor = urlsplit(link), urlsplit(editor_url)
+    prefix = editor.path.rstrip("/")
+    path = n8n.path if n8n.path.startswith(f"{prefix}/") else f"{prefix}{n8n.path}"
+    return urlunsplit((editor.scheme, editor.netloc, path, n8n.query, n8n.fragment))
+
+
+type AccountState = Literal["none", "invited", "ready"]
+
+
+@dataclass(frozen=True)
+class MyN8n:
+    """What a person's own Settings page shows about n8n."""
+
+    access: bool
+    account: AccountState
+    set_password_url: str | None = field(repr=False)
+    can_open: bool
+    why_not: str | None
+    editor_url: str | None
+
+
+@dataclass(frozen=True)
+class NoN8nAccess:
+    words: str = NO_ACCESS
+
+
+@dataclass(frozen=True)
+class StaffClosed:
+    words: str
+
+
+@dataclass(frozen=True)
+class NotYet:
+    words: str
 
 
 @dataclass(frozen=True)

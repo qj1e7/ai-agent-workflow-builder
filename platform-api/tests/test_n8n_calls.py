@@ -19,7 +19,7 @@ from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
-    NOBODY_HOLDS,
+    BY_HAND,
     NOT_OURS,
     START_EXPIRED,
     START_LIFETIME,
@@ -115,7 +115,6 @@ class FakeN8n:
 
 @dataclass
 class FakeWorkflows:
-    holder: UserId | None = None
     versions: dict[str, RanVersion] = field(default_factory=lambda: {"v1": SAFE_BY_ALICE})
     release_of: str | None = None
     gone: set[str] = field(default_factory=set[str])
@@ -124,7 +123,7 @@ class FakeWorkflows:
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         if n8n_workflow_id not in (WORKFLOW, OTHER_WORKFLOW):
             return None
-        return OwnWorkflow(SPEC, self.holder)
+        return OwnWorkflow(SPEC)
 
     async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
         return self.versions.get(version_id)
@@ -411,16 +410,12 @@ async def test_a_workflow_that_is_not_ours_is_refused(t: Calls):
     assert await t.runs() == []
 
 
-async def test_a_run_by_hand_is_the_holders_and_refused_when_nobody_holds_it(t: Calls):
+async def test_a_run_by_hand_in_n8n_is_refused(t: Calls):
+    """Nobody works in the platform's n8n (ADR 0058, decision 5), so nobody runs a workflow by
+    hand there."""
     t.started("101", "manual")
-    assert await t.call("101") == NOBODY_HOLDS
+    assert await t.call("101") == BY_HAND
     assert await t.runs() == []
-    t.workflows.holder = DAVE
-    t.started("102", "manual")
-    assert await t.call("102") == Answer((RELEASE,))
-    run = await t.only_run()
-    assert (run.started_by, run.spec.trigger) == (DAVE, "person")
-    assert DAVE in run.parties
 
 
 async def test_a_start_links_the_pending_run_it_was_issued_for_and_is_used_once(t: Calls):
@@ -499,7 +494,6 @@ async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run
 
 
 async def test_a_retry_joins_its_original_run_and_gets_the_blocks_earlier_answers(t: Calls):
-    t.workflows.holder = DAVE
     t.started("101")
     await t.call("101")
     t.h.advance(DEADLINES[Working] + timedelta(seconds=1))
@@ -511,7 +505,6 @@ async def test_a_retry_joins_its_original_run_and_gets_the_blocks_earlier_answer
     joined = await t.only_run()
     assert joined.run_id == run.run_id
     assert isinstance(joined.state, Working) and joined.state.execution == "102"
-    assert DAVE in joined.parties, "the holder joins the run they retried in n8n"
     assert len(t.sources.reads) == 1, "the retry never reads twice"
     assert await t.call("101", node="Compare", work=AgentCall(CARD.id, {})) == ANOTHER_EXECUTION
 

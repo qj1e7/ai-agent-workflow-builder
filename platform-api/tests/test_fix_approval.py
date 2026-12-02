@@ -1081,23 +1081,9 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
     assert await fix_lab.fix_events() == []
 
 
-async def test_the_offer_says_why_when_the_workflow_is_held_in_n8n_or_wasn_t_drafted_here(
-    fix_lab: FixLab,
-):
+async def test_the_offer_says_why_when_the_workflow_wasn_t_drafted_here(fix_lab: FixLab):
     use_case_id = await fix_lab.set_up_and_stop()
     async with fix_lab.db.transaction("builder") as uow:
-        await uow.conn.execute(
-            "UPDATE builder.use_cases SET held_by = 'alice', held_since = now()"
-            " WHERE use_case_id = %s",
-            (use_case_id,),
-        )
-    held = await fix_lab.fixes.offer(RUN)
-    assert (held.can, held.why_not) == (False, "It's open in n8n, so it can't be fixed now.")
-    async with fix_lab.db.transaction("builder") as uow:
-        await uow.conn.execute(
-            "UPDATE builder.use_cases SET held_by = NULL, held_since = NULL WHERE use_case_id = %s",
-            (use_case_id,),
-        )
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET document = document || '{\"edited\": true}'"
             " WHERE use_case_id = %s",

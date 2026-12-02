@@ -6,7 +6,7 @@ import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { changeLink, changeWords, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SEND_FOR_APPROVAL, SURE_DISCARD } from './sandboxChange'
-import { openEditorTab, type EditorTab } from './n8nHold'
+import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
 

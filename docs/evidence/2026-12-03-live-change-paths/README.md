@@ -33,11 +33,8 @@ The scan leaves out:
 | `builder/moves.py` | `Moves.restore` | `self._n8n.save_draft`, `self._n8n.go_live` | Exempt | Restore to n8n: the version in use, as the platform kept it. |
 | `builder/watchlist.py` | `Watchlist._schedule_in_n8n` | `write_in_n8n` | Exempt | The Software watchlist laid out again from our own blocks when its schedule or software changes (point 4). |
 | `builder/watchlist.py` | `Watchlist.move_to_n8n` | `on.drafts.save_draft`, `on.drafts.go_live` | Exempt | The watchlist's move onto its own Planner layout (point 4). |
-| `builder/n8n_holds.py` | `Holding._move`, `_home_again`, `_keys_back`, `_kept_settings` | `move`, `triggers_live`, `go_live`, `keep_keys`, `keep_settings` | Exempt | Take back of a hold left from before staff access went. The workflow comes home off, the platform's keys go back on its draft, and only the version in use, as the platform kept it, goes live again. No new hold can be made: Open in n8n always refuses. |
 
-`StaffAccounts` (`orchestration/n8n_staff.py`) writes no workflow, so the scan doesn't find it. It no longer makes staff accounts in the platform's n8n. It ends each one it made before, once its hold is taken back, and takes off any workflow on in that person's space first, which changes no document (decision 5).
-
-The holds code, `Holding` in `builder/n8n_holds.py` and what `builder/service.py` names of it, stays only to take back holds left from before. It can go now that the drift check has landed.
+Step S6c deleted the holds code (`builder/n8n_holds.py`), the staff accounts code (`orchestration/n8n_staff.py`), the Open in n8n and Take back routes, and the loop that took back holds left from before and ended old staff accounts. That loop had no work left on a deployed system: Azure was last deployed on 12 Nov 2026 (`2ea47c16`), before staff access came on 15 Nov (`282a486d`). Locally, `N8N_STAFF_ACCESS` was off unless a `.env` set it, the team lead's never did, and only the throwaway e2e stack turned it on. The `held_by`, `held_since` and `n8n_stranded_at` columns and the `builder.n8n_holds` table stay, unused, so no record is lost.
 
 ## The drift check
 

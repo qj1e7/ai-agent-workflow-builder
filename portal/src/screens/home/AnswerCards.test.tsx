@@ -41,10 +41,7 @@ import { OpensInPanel } from '../../ui/sidePanel'
 import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
-import { sendOpenInN8n } from '../../api/workflowQueries'
-import openedInN8n from '../../../../contracts/fixtures/builder/opened-in-n8n.json'
-import type { ApiClient } from '../../api/client'
-import { Answer, n8nTabOf, type Page } from './AnswerCards'
+import { Answer, type Page } from './AnswerCards'
 import { ChatProvider } from './ChatProvider'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { ownTimeOffer, sayOf, switchedSay, watchlistRunsWords, whoOf, wordsOnly } from './answers'
@@ -966,30 +963,12 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 })
 
 describe('the Planner’s n8n answer', () => {
-  const noAccess: N8nReply = { trace_id: null, answer: 'n8n', said: 'You do not have n8n access yet. An Operator can give it to you on the People page.', can_open: false, use_case_id: null, parts: [] }
-  const canOpen: N8nReply = { trace_id: null, answer: 'n8n', said: 'You can open it in n8n.', can_open: true, use_case_id: 'uc_01JD0', parts: [] }
+  const notHere: N8nReply = { trace_id: null, answer: 'n8n', said: 'Workflows don’t open in the platform’s n8n any more. Ask for a change in the chat.', parts: [] }
 
-  it('says why not, and draws no button, to someone who can’t open n8n', () => {
-    expect(sayOf(noAccess)).toBe(noAccess.said)
-    expect(wordsOnly(noAccess, 'operator')).toBe(true)
-    expect(buttons(draw(noAccess))).toEqual([])
-  })
-
-  it('says “Here it is in n8n.” and opens the workflow on its In n8n tab, as the sketch does, with no button of its own', () => {
-    expect(sayOf(canOpen)).toBe(canOpen.said)
-    expect(wordsOnly(canOpen, 'operator')).toBe(true)
-    expect(buttons(draw(canOpen))).toEqual([])
-    expect(n8nTabOf(canOpen)).toBe('/workflows/uc_01JD0?view=n8n')
-    expect(n8nTabOf(noAccess), 'nothing opens for someone who can’t').toBeNull()
-    expect(n8nTabOf({ ...canOpen, use_case_id: null }), 'nor when the words named no one workflow').toBeNull()
-  })
-
-  it('asks the platform to open the workflow and gets the editor address back', async () => {
-    const sent: unknown[] = []
-    const client = { POST: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: openedInN8n, response: { ok: true, status: 200 } })) } as unknown as ApiClient
-    const held = await sendOpenInN8n(client, 'uc_01JD0')
-    expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/open-in-n8n', { params: { path: { use_case_id: 'uc_01JD0' } } }]])
-    expect(held.editor_url).toBe(openedInN8n.editor_url)
+  it('says why, in words only, with no button', () => {
+    expect(sayOf(notHere)).toBe(notHere.said)
+    expect(wordsOnly(notHere, 'operator')).toBe(true)
+    expect(buttons(draw(notHere))).toEqual([])
   })
 })
 

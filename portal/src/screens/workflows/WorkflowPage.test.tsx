@@ -10,7 +10,6 @@ import failed from '../../../../contracts/fixtures/views/failure.final.json'
 import done from '../../../../contracts/fixtures/views/success.final.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
 import versionedUseCase from '../../../../contracts/fixtures/builder/use-case.versioned.json'
-import openInN8n from '../../../../contracts/fixtures/builder/use-case.open-in-n8n.json'
 import undoneUseCase from '../../../../contracts/fixtures/builder/use-case.undone.json'
 import changed from '../../../../contracts/fixtures/builder/versions.json'
 import undone from '../../../../contracts/fixtures/builder/versions.undone.json'
@@ -447,22 +446,11 @@ describe('a workflow page', () => {
     expect(text(mainOf(html))).not.toContain('Paused. It won’t run until you resume it.')
   })
 
-  it('tells everyone on its Summary who has it open in n8n, and offers no change the platform would refuse', () => {
-    const held = { ...(openInN8n as UseCaseView), grade: 'needs_a_fix', findings: ['“Send email” is not a block we run.'] } as UseCaseView
-    const html = render({ useCase: held })
-    expect(text(html)).toMatch(/Carol has it open in n8n since (Mon 9 Nov, )?10:02\. Ask Carol, or anyone with n8n access, to take it back\./)
-    expect(sectionText(html, 'When')).toContain('Can’t change it while Carol has it open in n8n.')
-    const pressable = buttons(html)
-    for (const refused of ['Undo', 'Add the approval step back', 'Change', 'Set', 'Resume']) expect(pressable, `${refused} would be refused`).not.toContain(refused)
-    expect(pressable, 'Pause still works, so the safety lever never waits').toContain('Pause')
-    expect(text(render({ me: BOB, useCase: held }))).toMatch(/Carol has it open in n8n since/)
-  })
-
-  it('says what a version that needs a fix must have fixed, in the safety checker’s words, with no Explain, even while someone has it open in n8n', () => {
+  it('says what a version that needs a fix must have fixed, in the safety checker’s words, with no Explain', () => {
     const findings = ['Its failures do not go to the platform’s error workflow.', 'n8n does not keep its test runs.']
-    const held = { ...(openInN8n as UseCaseView), version: 1, grade: 'needs_a_fix', findings } as UseCaseView
+    const fix = { ...(versionedUseCase as UseCaseView), version: 1, grade: 'needs_a_fix', findings } as UseCaseView
     for (const me of [ALICE, BOB]) {
-      const main = mainOf(render({ me, useCase: held }))
+      const main = mainOf(render({ me, useCase: fix }))
       const banner = /<div[^>]*data-tone="bad"[\s\S]*?<\/p><\/div>/.exec(main)?.[0] ?? ''
       expect(text(banner), me.id).toBe(`Needs a fix: ${findings.join(' ')} Anyone with n8n access can fix it in n8n.`)
       expect(banner, 'nothing to press: the findings say what to fix').not.toMatch(/<(?:a|button)\b/)
@@ -593,14 +581,6 @@ describe('the Software watchlist', () => {
     const stopped = { ...watched, last_check: { ...statuses.last_check, state: 'failed' as const, run_id: STOPPED.run_id } } as WatchlistView
     const html = render({ useCase: WATCHLIST, last: {}, watchlist: stopped })
     expect(text(mainOf(html)).match(/Open the run/g)).toHaveLength(1)
-  })
-
-  it('says the n8n hold once, in the page’s own banner, and not again under the schedule', () => {
-    const held = { ...WATCHLIST, held_in_n8n: { id: 'carol', name: 'Carol', since: '2026-11-04T05:40:00Z' } } as UseCaseView
-    const html = render({ useCase: held, watchlist: watched })
-    expect(html.match(/data-held/g)).toHaveLength(1)
-    expect(text(mainOf(html))).not.toContain('Can’t change it while Carol has it open in n8n.')
-    expect(buttons(mainOf(html))).not.toContain('Change schedule')
   })
 
   it('says it is moving to n8n once', () => {
@@ -888,11 +868,10 @@ describe('a workflow changed outside the platform', () => {
 })
 
 describe('the platform’s own word on whether a sandbox n8n is linked', () => {
-  it('never offers the live workflow in n8n where there is one, even to someone who can’t change it now', () => {
+  it('never offers the live workflow in the platform’s own n8n, with a sandbox n8n or without one (ADR 0058, decision 5)', () => {
     const live = { useCase: turnedOn as UseCaseView, n8n: freeInN8n as UseCaseN8nView, me: withN8n }
-    expect(text(mainOf(render(live)))).toContain(OPEN_LIVE)
+    expect(text(mainOf(render(live)))).not.toContain(OPEN_LIVE)
     const html = render({ ...live, change: asOffer(null, { can_change: false, why_not: 'Only an Operator changes a workflow.' }) })
     expect(text(mainOf(html))).not.toContain(OPEN_LIVE)
-    expect(mainOf(html)).not.toContain('data-held')
   })
 })

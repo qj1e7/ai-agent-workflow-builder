@@ -302,7 +302,6 @@ async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_se
         await Store().insert_run(uow, record, "portal:test")
         start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
     t.started("101", "manual", start.nonce)
-    t.workflows.holder = SPEC.owner
     await t.read_and_compare("101", "LangGraph is behind.")
     would = (
         "Would have posted to CODESparks Ops and emailed the team's list. "

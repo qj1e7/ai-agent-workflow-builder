@@ -411,40 +411,7 @@ export function useTestRunMarks() {
   }
 }
 
-export async function sendOpenInN8n(client: ApiClient, useCaseId: string) {
-  return unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/open-in-n8n', { params: { path: { use_case_id: useCaseId } } }))
-}
-
-/** Moves the workflow to the person's own n8n space. The workflow, and so who holds it, is read again either way. */
-export function useOpenInN8n() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation({
-    mutationFn: (useCaseId: string) => sendOpenInN8n(client, useCaseId),
-    onSettled: (_held, _error, useCaseId) => {
-      void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
-  })
-}
-
-/** Moves the workflow back to the platform's n8n project, from whoever holds it. */
-export function useTakeBack() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (useCaseId: string) =>
-      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/take-back', { params: { path: { use_case_id: useCaseId } } })),
-    onSettled: (_free, _error, useCaseId) => {
-      void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
-  })
-}
-
-/** The workflow as n8n holds it, with who holds it now. Only people with n8n access may read it. */
+/** The workflow as n8n holds the version in use. Only people with n8n access may read it. */
 export function useUseCaseInN8n(useCaseId: string, { enabled, poll }: { readonly enabled: boolean; readonly poll?: number }) {
   const client = useApiClient()
   const user = useCacheScope()

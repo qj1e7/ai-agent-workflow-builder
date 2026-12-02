@@ -16,14 +16,12 @@ ROOT: Final = Path(platform_api.__file__).parent
 COLUMNS: Final = frozenset({"paused_at", "paused_by", "changed_outside_at", "changed_outside"})
 LIFECYCLE: Final = "builder/lifecycle.py"
 ASKS_PAUSED: Final = re.compile(r"\bpaused_at\s+IS\s+(NOT\s+)?NULL", re.IGNORECASE)
-STAFF_ACCESS: Final = frozenset({"builder/n8n_holds.py"})
-"""Staff access to the platform's n8n, which step S6b deletes with its checks."""
 
 
 def _modules() -> Iterator[tuple[str, ast.Module]]:
     for path in sorted(ROOT.rglob("*.py")):
         name = path.relative_to(ROOT).as_posix()
-        if not name.startswith("migrations/") and name not in STAFF_ACCESS:
+        if not name.startswith("migrations/"):
             yield name, ast.parse(path.read_text(), name)
 
 

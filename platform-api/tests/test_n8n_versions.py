@@ -1079,18 +1079,6 @@ def test_a_layout_n8ns_editor_saved_untouched_has_no_change(schedule: Schedule):
     assert changes_between(laid_out, saved) == ["Published again, with no change to its blocks."]
 
 
-async def test_a_holder_is_a_colleague_where_n8n_access_is_not_set_up(v: Versions):
-    """With no n8n access set up, the platform can't look anyone up, and never shows an id."""
-    use_case_id, _ = await made(v.own, on=True)
-    async with v.own.lab.h.db.transaction("builder") as uow:
-        await uow.conn.execute(
-            "UPDATE builder.use_cases SET held_by = 'carol', held_since = %s"
-            " WHERE use_case_id = %s",
-            (uow.now, use_case_id),
-        )
-    assert (await v.view(use_case_id))["held_in_n8n"]["name"] == "a colleague"
-
-
 async def test_settings_saved_in_another_order_are_no_change(v: Versions):
     use_case_id, workflow_id = await made(v.own, on=True)
 
@@ -1150,7 +1138,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     ran = await v.builder.facts.version(workflow_id, before["n8n_version_id"])
     assert ran is not None and ran.grade == "needs_a_fix"
     fired = ExecutionFacts(workflow_id, "trigger", None, None, before["n8n_version_id"])
-    assert decide_link(fired, None, None, None, ran, NOW) == VERSION_FAILED
+    assert decide_link(fired, None, None, ran, NOW) == VERSION_FAILED
     assert await v.builder.sweep.sweep() == [], "graded once under these rules"
     marked = await v.own.row(
         "SELECT graded_by FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",

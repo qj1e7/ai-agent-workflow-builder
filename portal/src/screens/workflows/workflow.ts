@@ -154,11 +154,10 @@ const dayOf = (iso: string, now: Date): string => {
  * A workflow row's second line, as the sketch has it: "Daily 8:00 · last run today, an agent could not finish its work", or "Daily 8:00 · no runs yet".
  * The Workflows page and the chat's check card both read it, so they cannot disagree.
  */
-export function rowLine(useCase: Pick<UseCaseView, 'last_run' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'held_in_n8n'>>, now: Date, nameOf: NameOf): string {
+export function rowLine(useCase: Pick<UseCaseView, 'last_run' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused'>>, now: Date, nameOf: NameOf): string {
   const schedule = useCase.schedule ? scheduleShort(useCase.schedule) : 'No schedule'
   const running = useCase.move_refused ? `${schedule}, not running` : schedule
-  const when = useCase.held_in_n8n ? `${running} · ${useCase.held_in_n8n.name} has it open in n8n` : running
-  return `${when} · ${lastRunLine(useCase, now, nameOf)}`
+  return `${running} · ${lastRunLine(useCase, now, nameOf)}`
 }
 
 /** The row's words for the newest run, "last run today, done" or "no runs yet", which the chat's sentence about one workflow reads too. */
@@ -576,7 +575,7 @@ export interface Banner {
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'held_in_n8n' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
@@ -610,20 +609,10 @@ export const WHO_FIXES = 'Anyone with n8n access can fix it in n8n.'
  */
 function needsFixOf(useCase: BannerFacts['useCase'], viewer: Viewer, version: number): Banner {
   const schedule = useCase.schedule
-  const mayPublish = viewer.operator && !useCase.held_in_n8n
   const text = needsFixBanner(useCase.findings ?? [])
-  if (mayPublish && mayChangeSchedule(useCase, viewer) && schedule && schedule.time_zone !== teamZone()) return { tone: 'bad', text: `${text} ${OWNER_WARNING}`, action: { kind: 'resave', day: schedule.day, at: schedule.at } }
-  if (mayPublish && version > 1) return { tone: 'bad', text, action: { kind: 'undo', to: version - 1, inUse: version } }
+  if (viewer.operator && mayChangeSchedule(useCase, viewer) && schedule && schedule.time_zone !== teamZone()) return { tone: 'bad', text: `${text} ${OWNER_WARNING}`, action: { kind: 'resave', day: schedule.day, at: schedule.at } }
+  if (viewer.operator && version > 1) return { tone: 'bad', text, action: { kind: 'undo', to: version - 1, inUse: version } }
   return { tone: 'bad', text: `${text} ${WHO_FIXES}`, action: null }
-}
-
-/** Every change that publishes again, which the platform refuses while anyone has the workflow open in n8n (ENGINE-PLAN 11). */
-const PUBLISHES: ReadonlySet<BannerAction['kind']> = new Set(['yes', 'undo', 'resave', 'resume'])
-
-/** While someone has it open in n8n, the banner offers nothing the platform would refuse. The hold's own line says why. */
-export function bannerOf(facts: BannerFacts): Banner {
-  const banner = bannerOfState(facts)
-  return facts.useCase.held_in_n8n && banner.action && PUBLISHES.has(banner.action.kind) ? { ...banner, action: null } : banner
 }
 
 /**
@@ -632,7 +621,7 @@ export function bannerOf(facts: BannerFacts): Banner {
  * "Stopped today at 8:00. An agent could not finish its work.", "Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.",
  * "Waiting for approval.", "Running now.". A run that settled, declined, got no answer or was skipped leaves the workflow On.
  */
-function bannerOfState({ useCase, viewer, now, nameOf, sandbox = false }: BannerFacts): Banner {
+export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: BannerFacts): Banner {
   const last = useCase.last_run
   if (useCase.deleted_in_n8n_at) return { tone: 'off', text: DELETED_IN_N8N, action: null }
   // Still on the shared run workflow, it starts no scheduled run, so why leads, before any run or pause.

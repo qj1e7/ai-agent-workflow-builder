@@ -15,7 +15,6 @@ from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import Fixes, FixSettings, Trying, WentLive
 from platform_api.builder.key_sweep import KeySweep
-from platform_api.builder.n8n_holds import Holding
 from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.refinements import Refinements, RefineSettings
@@ -88,7 +87,6 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.n8n_run_view import RunsInN8n
-from platform_api.orchestration.n8n_staff import StaffAccounts
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.planning import (
@@ -161,7 +159,6 @@ class Services:
     connections: Connections
     people: People
     confluence: ConfluencePages
-    staff: StaffAccounts
     sandbox_staff: SandboxStaff
     trace_scores: TraceScores
     copier: Copier | None = None
@@ -265,7 +262,6 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.confluence = services.confluence
-    app.state.staff = services.staff
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
@@ -528,9 +524,6 @@ async def build(settings: Settings) -> Services:
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
-    # No staff account in the platform's n8n any more (ADR 0058, decision 5). StaffAccounts only
-    # ends the ones it made before, once the holds they keep are taken back.
-    staff = StaffAccounts(db, n8n_api, box, switched_on=False, keys=keys)
     waker = None
     if settings.node_key is not None and box is not None:
         waker = N8nWaker(settings.n8n_base_url, settings.node_key, box)
@@ -540,14 +533,7 @@ async def build(settings: Settings) -> Services:
     )
     gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
     n8n = n8n_parts(settings, db, n8n_api)
-    key_sweep = (
-        None if n8n.drafts is None or keys is None else KeySweep(db, keys, n8n.drafts, staff)
-    )
-    holding = (
-        None
-        if n8n.drafts is None
-        else Holding(db, n8n.drafts, staff, settings.team_time_zone, key_sweep)
-    )
+    key_sweep = None if n8n.drafts is None or keys is None else KeySweep(db, keys, n8n.drafts)
     starts = (
         None
         if n8n.api is None
@@ -578,7 +564,7 @@ async def build(settings: Settings) -> Services:
         schedules,
         settings.watchlist_jira_project,
         ProjectFinding(agents),
-        None if n8n.drafts is None else OnN8n(n8n.drafts, watch_facts, software_page, holding),
+        None if n8n.drafts is None else OnN8n(n8n.drafts, watch_facts, software_page),
         time_zone=settings.team_time_zone,
     )
     await watchlist.adopt_ticket_project()
@@ -588,11 +574,7 @@ async def build(settings: Settings) -> Services:
         db, simulation_client if in_sandbox else None, box, editor_url if in_sandbox else None
     )
 
-    def access_changed() -> None:
-        staff.nudge()
-        sandbox_staff.nudge()
-
-    people.changed = access_changed
+    people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
     builder = Builder(
         db,
@@ -607,7 +589,6 @@ async def build(settings: Settings) -> Services:
         writes=node_writes(settings),
         requests=orchestrator,
         open_runs=watch_facts,
-        holding=holding,
         time_zone=settings.team_time_zone,
         keys=keys,
         simulations=use_case_simulations,
@@ -740,7 +721,6 @@ async def build(settings: Settings) -> Services:
             CapabilityRegistry(agents),
             connections,
             PlannerFactsReader(watchlist, builder, home),
-            staff,
             scores=trace_scores,
             pseudonym_key=settings.trace_pseudonym_key,
             drafted=drafted,
@@ -782,7 +762,6 @@ async def build(settings: Settings) -> Services:
         connections=connections,
         people=people,
         confluence=confluence,
-        staff=staff,
         sandbox_staff=sandbox_staff,
         trace_scores=trace_scores,
         copier=copier,
@@ -792,17 +771,7 @@ async def build(settings: Settings) -> Services:
         n8n=n8n.api,
         starts=starts,
         tell_flow=tell_flow,
-        in_n8n=(
-            None
-            if holding is None
-            else InN8nViews(
-                db,
-                holding,
-                staff,
-                RunsInN8n(db, n8n.landing),
-                editor_url=None,
-            )
-        ),
+        in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
         key_sweep=key_sweep,
     )
@@ -838,9 +807,6 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
-        if (holding := self._services.builder.holding) is not None:
-            settle = self._services.staff.settle_forever(self._stop, holding.release, holding.holds)
-            self._tasks.append(asyncio.create_task(settle))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
         )
@@ -859,7 +825,6 @@ class Runner:
     async def stop(self) -> None:
         self._stop.set()
         self._services.orchestrator.nudge()
-        self._services.staff.nudge()
         self._services.sandbox_staff.nudge()
         self._services.setup_approvals.nudge()
         # A simulation takes minutes. Past its limit an unfinished one shows as not finished.

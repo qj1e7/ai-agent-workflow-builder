@@ -1,6 +1,6 @@
-import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { Link } from '../../ui/Link'
-import type { AbilitiesReply, N8nReply, CantReply, CantRowView, CapabilitiesView, FreeReply, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, SwitchChoice, WatchlistReply, WatchlistView, WatchPart } from '../../api/types'
+import type { AbilitiesReply, CantReply, CantRowView, CapabilitiesView, FreeReply, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, SwitchChoice, WatchlistReply, WatchlistView, WatchPart } from '../../api/types'
 import { useErrorWords } from '../../api/context'
 import { useCapabilities } from '../../api/plannerQueries'
 import { useMoveWorkflow } from '../../api/workflowQueries'
@@ -19,9 +19,7 @@ import { cardFrom, upperFirst } from './card'
 import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing, isOwnTime, onlyOwnTime, ownTimeOnCard } from './parts'
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
-import { AskPlanner, CardLive, NewestAnswer, useMainButton } from './primary'
-import { CardMemoryContext } from './cardMemory'
-import { useChatNavigate } from '../../ui/fromChat'
+import { AskPlanner, NewestAnswer, useMainButton } from './primary'
 import { AddToWatchlist, WhichSoftware } from './WatchlistCard'
 import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
@@ -597,25 +595,6 @@ function Dismissable({ children }: { children: (never: () => void) => ReactNode 
   return gone ? <p className="muted">All right, never mind.</p> : children(() => setGone(true))
 }
 
-/** Where the Planner's n8n answer opens: the workflow's page on its In n8n tab, or nowhere when it named none it may open. */
-export function n8nTabOf(reply: N8nReply): string | null {
-  return reply.can_open && reply.use_case_id !== null ? `/workflows/${reply.use_case_id}?view=n8n` : null
-}
-
-/** The sketch's "Here it is in n8n.": the newest such answer opens its workflow's In n8n tab, once. Coming back to the chat never opens it again. */
-function N8nAnswer({ reply }: { reply: N8nReply }) {
-  const memory = useContext(CardMemoryContext)
-  const newest = useContext(CardLive)
-  const go = useChatNavigate()
-  const to = n8nTabOf(reply)
-  useEffect(() => {
-    if (to === null || !newest || memory.beside.kept()) return
-    memory.beside.keep(true)
-    go(to)
-  }, [to, newest, memory, go])
-  return null
-}
-
 interface AnswerProps {
   readonly reply: PlannerReply
   readonly typed: string
@@ -678,7 +657,6 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
     case 'didnt_follow':
       return <DidntFollowCard typed={typed} page={page} />
     case 'n8n':
-      return <N8nAnswer reply={reply} />
     case 'edit':
     case 'check_workflows':
     case 'why_stopped':

@@ -38,6 +38,9 @@ from platform_api.shared import (
 
 log = logging.getLogger(__name__)
 
+A_COLLEAGUE = "a colleague"
+"""Who someone is when the platform can't name them, as a user id means nothing to anyone."""
+
 _COLUMNS = (
     "id, entra_oid, email, display, is_operator, is_approver, added_by, added_at, "
     "bound_at, removed_at, n8n_access, n8n_user_id, n8n_invite IS NOT NULL AS n8n_pending"
@@ -261,6 +264,16 @@ class People:
             person = await self._store.get(uow, person_id)
         return person.principal if person is not None and person.on_list else None
 
+    async def display_of(self, person: UserId) -> str:
+        """Their name, also once they are off the People list, as a past record names them."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT display FROM orchestration.people WHERE id = %s", (person,)
+                )
+            ).fetchone()
+        return A_COLLEAGUE if row is None else str(row["display"])
+
     async def listed(self) -> list[Principal]:
         async with self._db.transaction("orchestration") as uow:
             return [p.principal for p in rules.on_list(await self._store.all(uow))]
@@ -375,7 +388,8 @@ class People:
         )
 
     async def set_n8n_access(self, actor: Principal, person_id: str, on: bool) -> ChangeResult:
-        """The account itself is made or ended by StaffAccounts, which follows this flag."""
+        """The sandbox n8n account itself is made or ended by SandboxStaff, which follows this
+        flag."""
         return await self._change(
             actor,
             person_id,

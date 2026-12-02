@@ -28,7 +28,6 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.platform_keys import attach_keys
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, unpinned_notices
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
@@ -461,9 +460,9 @@ PLATFORM_API_SCOPES = (
 """Only what the platform's calls need, as n8n 2.42.6's public controllers check them: read covers
 history and versions, activate covers publish, move covers transfer, list covers a project's
 workflows (E15), and the retry of an execution has a scope of its own. The user scopes make and
-end staff accounts (ENGINE-PLAN 2.9). The credential scopes make the platform's own keys, test
-them, and remove every key the platform did not make (ADR 0045). A key is never changed or moved:
-one that must change is deleted and made anew."""
+end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
+platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
+is never changed or moved: one that must change is deleted and made anew."""
 SIMULATION_API_SCOPES = (*PLATFORM_API_SCOPES, "execution:stop")
 """The simulation gateway's key in the simulation n8n also stops a run that is still going before
 its copy is deleted. The platform's key never stops a run."""
@@ -597,8 +596,8 @@ class N8nProject:
 
 @dataclass(frozen=True)
 class Invited:
-    """A staff account n8n made, and the link where its person sets their password. The link is
-    a secret until it is used, so it is never logged."""
+    """An account n8n made, and the link where its person sets their password. The link is a
+    secret until it is used, so it is never logged."""
 
     user_id: str
     link: str = field(repr=False)
@@ -1817,13 +1816,6 @@ class N8nWorkflows:
             return written
         return PutBack(written.version_id, written.document, written.version_id)
 
-    async def home(self, workflow_id: str) -> str | None:
-        return await self._api.home_project(workflow_id)
-
-    async def member_project(self, n8n_user_id: str) -> str | None:
-        """The member's own space, found by n8n's id for them, never by name or email (P7 Q9)."""
-        return (await personal_spaces(self._api)).get(n8n_user_id)
-
     async def own_workflow_ids(self) -> set[str]:
         """Every workflow the platform recorded as its own, ready or not, so none waits to be set
         up. M4's copy of the self-test in a member's space is to be recorded here too."""
@@ -1834,45 +1826,11 @@ class N8nWorkflows:
         loaded: list[dict[str, Any]] = [] if row is None else row["workflows"]
         return {str(w["id"]) for w in loaded}
 
-    async def spaces(self) -> dict[str, str]:
-        """Each member's own space by n8n's id for the member, as n8n names its creator."""
-        return await personal_spaces(self._api)
-
     async def workflows_in(self, project_id: str) -> list[ListedWorkflow]:
         return await self._api.workflows_in(project_id)
 
     async def platform_project(self) -> str | None:
         return await platform_project(self._db)
-
-    async def move(self, workflow_id: str, project_id: str) -> None:
-        await self._api.transfer(workflow_id, project_id)
-
-    async def triggers_live(self, workflow_id: str, version_id: str) -> None:
-        await self._live(workflow_id, version_id)
-
-    async def keep_keys(
-        self, workflow_id: str, expected_draft: str, made: Mapping[str, str]
-    ) -> Written | ChangedInN8n:
-        """Puts the platform's key back on each block for a system in the draft, by the block's
-        type, and takes off every other key, publishing nothing (ADR 0045, as amended)."""
-        return await self._api.write(
-            workflow_id,
-            expected_draft,
-            lambda document: attach_keys(document, made),
-            publish=False,
-        )
-
-    async def keep_settings(
-        self, workflow_id: str, expected_draft: str, settings: Mapping[str, Any]
-    ) -> Written | ChangedInN8n:
-        """Puts these settings back on the draft, publishing nothing: n8n runs the live version
-        with the workflow's settings at once."""
-        return await self._api.write(
-            workflow_id,
-            expected_draft,
-            lambda document: {**document, "settings": dict(settings)},
-            publish=False,
-        )
 
     async def remove_for_good(self, workflow_id: str) -> None:
         """Archive first, which unpublishes, then delete, which takes its executions too (D7)."""

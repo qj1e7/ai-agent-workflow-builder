@@ -13,7 +13,6 @@ import { useAfterPanelAction } from '../../ui/sidePanel'
 import { Troubleshooting } from '../run/Outcome'
 import { useWorkflowChange } from '../../api/changeQueries'
 import { StatusBanner } from './Banner'
-import { heldOf, heldWords } from './n8nHold'
 import { sandboxOf } from './sandboxChange'
 import { StatusPills } from './Status'
 import { bannerOf, changeProblem, changeWords, controlsOf, lastRunWords, leftOutWords, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
@@ -56,7 +55,6 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
   // Only the drift mark's words depend on whether a sandbox n8n is linked.
   const sandbox = sandboxOf(useWorkflowChange(useCase.use_case_id, { enabled: useCase.state === 'changed_outside' }))
   const whole = bannerOf({ useCase, viewer: viewerOf(me), now, nameOf, sandbox: sandbox.kind === 'offered' })
-  const held = heldOf(useCase, me)
   const stopped = stopOf(useCase, whole)
   const troubleshoot = useTroubleshoot(stopped?.run_id ?? '', stopped !== null, 0)
   // Resume is beside Pause, so the banner leaves it out. One primary action for the state.
@@ -70,7 +68,6 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
       </div>
       <p>{sentenceOf(useCase)}</p>
       {leftOutWords(useCase.left_out) ? <p className="muted">{leftOutWords(useCase.left_out)}</p> : null}
-      {held ? <p className="muted">{heldWords(held, now)}</p> : null}
       <StatusBanner banner={banner} resuming={false} onResume={() => undefined} />
       {stopped ? (
         <Troubleshooting
@@ -115,7 +112,7 @@ function PauseOrResume({ useCase, me, now }: { useCase: UseCaseView; me: Me; now
   const [said, setSaid] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const controls = controlsOf(useCase, viewerOf(me))
-  const what = controls.includes('pause') ? 'pause' : controls.includes('resume') && !useCase.held_in_n8n ? 'resume' : null
+  const what = controls.includes('pause') ? 'pause' : controls.includes('resume') ? 'resume' : null
   if (what === null) return null
 
   const press = () =>

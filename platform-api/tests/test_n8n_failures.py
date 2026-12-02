@@ -162,7 +162,6 @@ class Reports:
             await Store().insert_run(uow, record, "portal:test")
             start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
         self.started("101", "manual", start.nonce)
-        self.workflows.holder = SPEC.owner
         await self.call("101", READ, "Read release")
         await self.call("101", PROPOSE, "Propose a change")
         await self.call("101", ASK, "Ask for a yes")

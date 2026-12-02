@@ -22,7 +22,6 @@ from platform_api.builder.models import (
     WatchlistView,
 )
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady
-from platform_api.builder.n8n_holds import HeldInN8n
 from platform_api.builder.versions import ChangedSince
 from platform_api.builder.watchlist import (
     NeverAtThatAddress,
@@ -268,5 +267,5 @@ def _scheduled(
             raise HTTPException(404, "Add software first, then set the schedule")
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | DraftRefused() | ChangedInN8n() | HeldInN8n():
+        case N8nNotReady() | DraftRefused() | ChangedInN8n():
             raise refused_in_n8n(saved)

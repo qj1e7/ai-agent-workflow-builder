@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react'
 import { useN8nLogin } from '../../api/settingsQueries'
-import { opensInN8nAs } from './n8nHold'
 import styles from './N8nLoginHint.module.css'
 
+/** Under every button that opens the sandbox n8n: the Portal and n8n sign in separately. */
+export const opensInN8nAs = (login: string): string => `Opens in n8n as ${login}.`
+
 /**
- * An Open in n8n button with the n8n login it opens as under it. The Portal and n8n sign in separately, and the workflow moves
- * into this person's own n8n space, so the line names the account that can see it. Nothing is drawn under the button while the
- * platform does not know the login.
+ * A button that opens the sandbox n8n, with the n8n login it opens as under it, so the person knows which account to sign in
+ * with. Nothing is drawn under the button while the platform does not know the login.
  */
 export function WithN8nLogin({ children }: { children: ReactNode }) {
   const login = useN8nLogin()

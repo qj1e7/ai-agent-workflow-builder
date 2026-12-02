@@ -1,4 +1,5 @@
-import type { N8nBlockView, UseCaseView, VersionView } from '../../api/types'
+import type { N8nBlockView, UseCaseN8nView, UseCaseView, VersionView } from '../../api/types'
+import { publishedWhen } from './times'
 
 export const ADD_THE_YES_BACK = 'Add the approval step back'
 export const UNDO = 'Undo'
@@ -42,4 +43,18 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
     default:
       return null
   }
+}
+
+/**
+ * The sketch's line beside the version says "Only our blocks are on". n8n's IF, Merge, schedule and data blocks are on too, so the
+ * line names them, in the words the sketch's build panel uses for them (principle 5).
+ */
+export const SAFE_BLOCKS = 'Only our blocks and n8n’s safe ones are on, so every write waits for approval.'
+export const NOT_OWN = 'This workflow has no n8n workflow of its own yet.'
+export const NOT_LOADED = 'The workflow in n8n could not be loaded.'
+
+/** The sketch's "Version 4, published by Alice, just now". A draft is saved, not published. */
+export function inUseLine(view: Pick<UseCaseN8nView, 'version' | 'published_by' | 'published_by_name' | 'published_at'>, draft: boolean, now: Date): string {
+  const who = view.published_by === null ? UNKNOWN_PUBLISHER : (view.published_by_name ?? view.published_by)
+  return `Version ${String(view.version)}, ${draft ? 'saved as a draft' : 'published'} by ${who}, ${publishedWhen(view.published_at, now)}`
 }

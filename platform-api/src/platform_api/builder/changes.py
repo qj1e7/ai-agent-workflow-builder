@@ -57,7 +57,6 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.explain import view_of
 from platform_api.builder.fixes import STALE as FIX_STALE
 from platform_api.builder.fixes import Tries, Trying
-from platform_api.builder.n8n_holds import GONE, NOT_OWN
 from platform_api.builder.service import NOT_TAKEN, UNREAD_TEST
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
@@ -138,6 +137,8 @@ NOT_AS_APPROVED: Final = (
     "It isn't the version an Approver approved, so it wasn't tried. Version {base} keeps running."
 )
 TURN_ON_FIRST: Final = "Turn it on first. A draft can't be changed in the sandbox."
+NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
+GONE: Final = "This workflow was deleted in n8n, so it can't be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
 WAITS_NOW: Final = "A change to it is waiting for approval."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."

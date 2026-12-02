@@ -297,7 +297,7 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
     ran = await own.facts().version(workflow_id, version_id)
     assert ran == RanVersion("safe", Publisher(UserId("carol")))
     fired = ExecutionFacts(workflow_id, "trigger", None, None, version_id)
-    assert decide_link(fired, None, None, None, ran, NOW) == NewRun(UserId("carol"), "schedule")
+    assert decide_link(fired, None, None, ran, NOW) == NewRun(UserId("carol"), "schedule")
 
 
 async def regrade(own: N8nLab, use_case_id: str, grade: str) -> None:

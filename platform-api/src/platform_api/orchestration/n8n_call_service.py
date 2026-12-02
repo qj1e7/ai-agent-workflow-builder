@@ -660,7 +660,7 @@ class NodeCalls:
         version = None
         if version_id is not None:
             version = await self._workflows.version(facts.workflow_id, version_id)
-        link = decide_link(facts, retried, start, own.holder, version, uow.now, own.on)
+        link = decide_link(facts, retried, start, version, uow.now, own.on)
 
         async def linked(run_id: RunId) -> RunId:
             await self._book.link(
@@ -704,7 +704,7 @@ class NodeCalls:
                 await self._store.cancel_outbox(uow, record.run_id)
                 await linked(record.run_id)
                 return why
-            case ByStart(issued, holder, joined):
+            case ByStart(issued, joined):
                 record = await self._pending_for(uow, issued, execution)
                 if isinstance(record, Refused):
                     return record
@@ -718,16 +718,16 @@ class NodeCalls:
                     if waiting is None
                     else pending.skip(execution, facts.mode, waiting)
                 )
-                await self._commit(uow, record, moved, joined=(*_one(holder), *joined))
+                await self._commit(uow, record, moved, joined=joined)
                 return await linked(record.run_id)
-            case ByRetry(run_id, holder):
+            case ByRetry(run_id):
                 record = await self._store.load_run(uow, run_id, lock=True)
                 assert record is not None
                 match rejoin(record.state, execution, facts.mode, uow.now):
                     case Refused() as refused:
                         return refused
                     case Moved() as moved:
-                        await self._commit(uow, record, moved, joined=_one(holder))
+                        await self._commit(uow, record, moved)
                         return await linked(run_id)
 
     async def _end_quietly(

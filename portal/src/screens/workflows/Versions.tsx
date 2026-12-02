@@ -59,7 +59,7 @@ export function Versions({ useCase, now, nameOf, operator, say }: VersionsProps)
                 </b>
                 <span className={styles['sub']}>{versionLine(version, now, nameOf)}</span>
               </span>
-              {operator && !version.running && version.grade && !useCase.held_in_n8n ? (
+              {operator && !version.running && version.grade ? (
                 <span className={styles['rowBtns']}>
                   <Button loading={rollback.isPending && pressed === version.version} onClick={() => rollBackTo(version)}>
                     Roll back<span className="visually-hidden"> to version {version.version}</span>

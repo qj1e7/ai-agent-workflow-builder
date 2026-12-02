@@ -9283,64 +9283,6 @@
         "title": "Health",
         "type": "object"
       },
-      "HoldOut": {
-        "additionalProperties": false,
-        "properties": {
-          "editor_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow in n8n's editor, for the person who just opened it.",
-            "title": "Editor Url"
-          },
-          "held_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who has it open in n8n now. Null for nobody.",
-            "title": "Held By"
-          },
-          "held_since": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Held Since"
-          },
-          "use_case_id": {
-            "title": "Use Case Id",
-            "type": "string"
-          },
-          "workflow_id": {
-            "title": "Workflow Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "use_case_id",
-          "workflow_id",
-          "held_by",
-          "held_since",
-          "editor_url"
-        ],
-        "title": "HoldOut",
-        "type": "object"
-      },
       "HomeOut": {
         "additionalProperties": false,
         "description": "The first page of each list that can run long, with its total, and the cursor that reads\nthe rest, so every row a total counts can be reached.",
@@ -10569,31 +10511,6 @@
         "title": "N8nExitView",
         "type": "object"
       },
-      "N8nHolderView": {
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "since": {
-            "format": "date-time",
-            "title": "Since",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "since"
-        ],
-        "title": "N8nHolderView",
-        "type": "object"
-      },
       "N8nNodeView": {
         "additionalProperties": false,
         "properties": {
@@ -10659,10 +10576,6 @@
             "title": "Answer",
             "type": "string"
           },
-          "can_open": {
-            "title": "Can Open",
-            "type": "boolean"
-          },
           "parts": {
             "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
             "items": {
@@ -10686,27 +10599,13 @@
             ],
             "description": "The trace of this turn, when the runtime's answer is shown. The Portal sends it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an answer the platform gives alone, the offline answer, and an answer inside another.",
             "title": "Trace Id"
-          },
-          "use_case_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow the request names, when exactly one name matches and you can open it. Open it in n8n with POST /api/v1/use-cases/{use_case_id}/open-in-n8n.",
-            "title": "Use Case Id"
           }
         },
         "required": [
           "parts",
           "trace_id",
           "answer",
-          "said",
-          "can_open",
-          "use_case_id"
+          "said"
         ],
         "title": "N8nReply",
         "type": "object"
@@ -17386,40 +17285,12 @@
       "UseCaseN8nView": {
         "additionalProperties": false,
         "properties": {
-          "can_open": {
-            "description": "Whether you can open n8n's editor now.",
-            "title": "Can Open",
-            "type": "boolean"
-          },
           "edges": {
             "items": {
               "$ref": "#/components/schemas/N8nEdgeView"
             },
             "title": "Edges",
             "type": "array"
-          },
-          "editor_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "This workflow in n8n's editor, while you can open it and it sits in your own n8n space.",
-            "title": "Editor Url"
-          },
-          "holder": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/N8nHolderView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who has it open in n8n now, if anyone."
           },
           "n8n_version_id": {
             "anyOf": [
@@ -17492,18 +17363,6 @@
             "title": "Version",
             "type": "integer"
           },
-          "why_not": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why not, in words to show. Null when you can.",
-            "title": "Why Not"
-          },
           "workflow_id": {
             "title": "Workflow Id",
             "type": "string"
@@ -17519,11 +17378,7 @@
           "published_in",
           "published_at",
           "nodes",
-          "edges",
-          "holder",
-          "can_open",
-          "why_not",
-          "editor_url"
+          "edges"
         ],
         "title": "UseCaseN8nView",
         "type": "object"
@@ -17736,17 +17591,6 @@
               }
             ],
             "description": "The safety checker's grade of the version in use, for a workflow n8n carries. writes_refused: a write can run without approval, so the platform refuses this version's writes and asks nobody, until the approval step is put back or the change undone. needs_a_fix: it uses a block that is off, or cannot run as the platform expects, so each run stops at its first block. Null for a workflow on the shared n8n workflow."
-          },
-          "held_in_n8n": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/N8nHolderView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who has it open in n8n now, for everyone to see. While someone does, the platform refuses every change that would publish over their work: a schedule change, Undo, roll back, Add the approval step back and Resume. Pause and Delete still work."
           },
           "instruction": {
             "title": "Instruction",
@@ -27353,7 +27197,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/n8n": {
       "get": {
-        "description": "The workflow as n8n holds the version in use: its blocks and edges, who published it, who has it open in n8n, and whether you can open n8n's editor now. For people with n8n access.",
+        "description": "The workflow as n8n holds the version in use: its blocks and edges, and who published it. For people with n8n access.",
         "operationId": "use_case_in_n8n_api_v1_use_cases__use_case_id__n8n_get",
         "parameters": [
           {
@@ -27437,107 +27281,6 @@
           }
         ],
         "summary": "Use Case In N8N",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/use-cases/{use_case_id}/open-in-n8n": {
-      "post": {
-        "description": "Answers 403 or 409 with why, and opens nothing: nobody opens a workflow in the platform's n8n any more (ADR 0058, decision 5). A live workflow changes through a sandbox copy (POST /api/v1/use-cases/{use_case_id}/changes), once an Approver approves it.",
-        "operationId": "open_in_n8n_api_v1_use_cases__use_case_id__open_in_n8n_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "use_case_id",
-            "required": true,
-            "schema": {
-              "title": "Use Case Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HoldOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such workflow, or it is deleted"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Workflows don't open in the platform's n8n any more. Ask for a change in the chat. Or: someone else has it open in n8n, in words to show"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "n8n did not do it, so nothing changed"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Open In N8N",
         "tags": [
           "builder"
         ]
@@ -28284,107 +28027,6 @@
           }
         ],
         "summary": "Simulate Use Case Again",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/use-cases/{use_case_id}/take-back": {
-      "post": {
-        "description": "Moves the workflow back to the platform's n8n project. The person who holds it can, and so can any Operator with n8n access, who the record then names. Taking back one nobody holds changes nothing.",
-        "operationId": "take_back_api_v1_use_cases__use_case_id__take_back_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "use_case_id",
-            "required": true,
-            "schema": {
-              "title": "Use Case Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HoldOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such workflow, or it is deleted"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Workflows don't open in the platform's n8n any more. Ask for a change in the chat. Or: someone else has it open in n8n, in words to show"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "n8n did not do it, so nothing changed"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Take Back",
         "tags": [
           "builder"
         ]

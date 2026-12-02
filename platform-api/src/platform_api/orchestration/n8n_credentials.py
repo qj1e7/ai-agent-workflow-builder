@@ -5,20 +5,19 @@ platform makes one, in its own n8n project, from what Key Vault holds, and only 
 itself shows can do no more than read or post. Before making it, the platform asks the system
 what the key may do, against a list of what reading or posting needs, so anything unknown is a
 refusal. After making it, n8n's own connection test must pass. Each key has a fixed id, so a key
-made again keeps every workflow that names it working. A key never leaves the platform's project:
-a workflow that names one opens in a member's space without it (ADR 0045, as amended).
+made again keeps every workflow that names it working. A key never leaves the platform's project
+(ADR 0045, as amended).
 
 A key is the platform's while n8n holds it exactly as the platform made it: with the id, the type
 and the made and changed times n8n gave the platform's own create, in the platform's project. The
 record is never moved on from what n8n says later. A key that differs in any of these was
 changed, moved, or deleted and made again by someone else, and is deleted and made anew.
 
-The sweep lists every key in n8n as its owner, every minute and whenever a workflow opens in n8n
-or comes back from one, and deletes each one the platform did not make, a member's own above
-all: n8n loads every built-in block (ADR 0051), so a member could run a draft
-by hand with another operation and a key of their own, which no grade sees. The one kind it
-keeps is a member's key that n8n moved into the platform's project as the member's account ended,
-which the platform noted then and never treats as its own (quarantined).
+The sweep lists every key in n8n as its owner every minute, and deletes each one the platform
+did not make: n8n loads every built-in block (ADR 0051), so a key of anyone else's could run with
+another operation, which no grade sees. The one kind it keeps is a member's key that n8n moved
+into the platform's project as their staff account ended, before nobody worked in the platform's
+n8n (ADR 0058), which the platform noted then and never treats as its own (quarantined).
 
 Teams, Outlook and Gmail have no key. n8n's Teams block posts to a channel only with a person's
 own sign-in, which the platform cannot hold (n8n 2.42.6: "app-only Graph supports only migration
@@ -513,28 +512,6 @@ class PlatformKeys:
             await uow.conn.execute(
                 "DELETE FROM orchestration.n8n_keys WHERE system = %s", (system,)
             )
-
-    async def quarantine(self, project: str, n8n_user_id: str) -> list[str]:
-        """Notes each key in a member's space, just before their account ends and n8n moves the
-        space's keys to the platform's project. They stay there unused, never as the platform's,
-        and the sweep leaves them only while they sit there."""
-        if self._api is None:
-            return []
-        async with self._lock:
-            made = await self.made()
-            found = [
-                c.id
-                for c in await self._api.credentials()
-                if c.project == project and c.id not in made
-            ]
-            async with self._db.transaction("orchestration") as uow:
-                for key in found:
-                    await uow.conn.execute(
-                        "INSERT INTO orchestration.n8n_quarantined_keys (key_id, n8n_user_id,"
-                        " quarantined_at) VALUES (%s, %s, %s) ON CONFLICT (key_id) DO NOTHING",
-                        (key, n8n_user_id, uow.now),
-                    )
-            return found
 
     async def plant(self) -> str | None:
         """The daily self-test: a key the platform does not record as its own, in its own

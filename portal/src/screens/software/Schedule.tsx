@@ -168,11 +168,9 @@ interface ScheduleProps {
   readonly version: number
   readonly operator: boolean
   readonly paused: boolean
-  /** Someone has the watchlist open in n8n, so nothing here can change now and the platform would refuse it. The page says who. */
-  readonly held: boolean
 }
 
-export function Schedule({ schedule, version, operator, paused, held }: ScheduleProps) {
+export function Schedule({ schedule, version, operator, paused }: ScheduleProps) {
   const { editing, opener, open, close } = useEditorThatRefocusesItsOpener()
   const [refused, setRefused] = useState<string | null>(null)
   const stale = () => {
@@ -184,7 +182,6 @@ export function Schedule({ schedule, version, operator, paused, held }: Schedule
   const offButton = useRef<HTMLButtonElement>(null)
   // The watchlist version the question was asked on, so any change to the watchlist closes it for good.
   const [askedOn, setAskedOn] = useState<number | null>(null)
-  if (held && askedOn !== null) setAskedOn(null)
   const confirming = askedOn === version
   const closeQuestion = (focusOn: RefObject<HTMLButtonElement | null>) => {
     flushSync(() => setAskedOn(null))
@@ -206,7 +203,7 @@ export function Schedule({ schedule, version, operator, paused, held }: Schedule
       <div className={styles['scheduleText']}>
         <ScheduleNote schedule={schedule} operator={operator} paused={paused} />
       </div>
-      {operator && held ? null : operator && !editing ? (
+      {operator && !editing ? (
         <div className={styles['actions']}>
           {confirming ? null : (
             <Button
@@ -242,7 +239,7 @@ export function Schedule({ schedule, version, operator, paused, held }: Schedule
           {refused}
         </p>
       ) : null}
-      {operator && editing && !held ? <ScheduleEditor schedule={schedule} version={version} onDone={close} onStale={stale} /> : null}
+      {operator && editing ? <ScheduleEditor schedule={schedule} version={version} onDone={close} onStale={stale} /> : null}
     </section>
   )
 }

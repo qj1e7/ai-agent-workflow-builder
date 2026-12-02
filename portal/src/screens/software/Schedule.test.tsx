@@ -47,7 +47,7 @@ const DRAWN_OUT = [TurnOffSchedule, ConfirmLine, Button]
 
 function schedule(version = LIST.version, shown = LIST.schedule): Drawn[] {
   return elementsOf(
-    testHooks.draw(() => Schedule({ schedule: shown, version, operator: true, paused: false, held: false })),
+    testHooks.draw(() => Schedule({ schedule: shown, version, operator: true, paused: false })),
     DRAWN_OUT,
   )
 }

@@ -703,15 +703,6 @@ describe('the schedule note', () => {
   })
 })
 
-describe('the Software watchlist held in n8n', () => {
-  it('holds the schedule still with no change the platform would refuse, and leaves saying who to the workflow page', () => {
-    const html = render(statuses, ALICE, [], <SoftwareRoute now={NOW} held />)
-    expect(text(html)).not.toContain('Can’t change it while')
-    for (const refused of ['Change schedule', 'Turn off schedule', 'Set a schedule']) expect(text(html)).not.toContain(refused)
-    expect(text(render(statuses, ALICE)), 'nobody holds it, so the schedule can change').toContain('Change schedule')
-  })
-})
-
 describe('the count line above the list', () => {
   const line = (html: string) => /<p[^>]*data-count-line[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1]
 
