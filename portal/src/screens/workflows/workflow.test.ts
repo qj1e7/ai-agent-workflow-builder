@@ -21,10 +21,12 @@ import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule,
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
+  AN_OPERATOR_PUTS_IT_BACK,
   bannerOf,
-  CHANGE_IT_IN_THE_SANDBOX,
   CHANGED_OUTSIDE,
-  NO_SANDBOX_TO_CHANGE_IT,
+  PUT_BACK_OR_SANDBOX,
+  PUT_BACK_TO_UNDO,
+  putBackWords,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
   changeProblem,
@@ -1020,20 +1022,33 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
     expect(mainActionOf(DRIFTED, OPERATOR)).toBeNull()
   })
 
-  it('says what changed and the next step, with Make a sandbox copy to change for an Operator', () => {
+  it('says what changed, with Put back the approved version as the Operator’s way back and the sandbox as the other', () => {
     const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: true })
     expect(banner).toEqual({
       tone: 'bad',
-      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${CHANGE_IT_IN_THE_SANDBOX}`,
-      action: { kind: 'sandbox' },
+      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${PUT_BACK_OR_SANDBOX}`,
+      action: { kind: 'putback' },
     })
-    expect(bannerOf({ useCase: DRIFTED, viewer: APPROVER, ...facts, sandbox: true }).action).toBeNull()
   })
 
-  it('never claims a sandbox where there is none', () => {
+  it('offers Put back where there is no sandbox, and never claims one', () => {
     const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: false })
-    expect(banner.text.endsWith(NO_SANDBOX_TO_CHANGE_IT)).toBe(true)
-    expect(banner.action).toBeNull()
+    expect(banner.text.endsWith(PUT_BACK_TO_UNDO)).toBe(true)
+    expect(banner.text).not.toContain('sandbox')
+    expect(banner.action).toEqual({ kind: 'putback' })
+  })
+
+  it('tells an Approver who can put it back, with no button they couldn’t press', () => {
+    for (const sandbox of [true, false]) {
+      const banner = bannerOf({ useCase: DRIFTED, viewer: APPROVER, ...facts, sandbox })
+      expect(banner.text.endsWith(AN_OPERATOR_PUTS_IT_BACK)).toBe(true)
+      expect(banner.action).toBeNull()
+    }
+  })
+
+  it('says after Put back which version runs, and that a pause an Operator made stays', () => {
+    expect(putBackWords({ version: 4, state: 'on' })).toBe('Version 4 is back as approved. It’s on again.')
+    expect(putBackWords({ version: 4, state: 'paused' })).toBe('Version 4 is back as approved. It stays paused.')
   })
 })
 

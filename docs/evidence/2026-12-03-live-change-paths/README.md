@@ -27,6 +27,7 @@ The scan leaves out:
 | `builder/service.py` | `Builder._bring_back` | `self._n8n.save_draft` | Exempt | Restore of a deleted workflow: the version in use, as the platform kept it. |
 | `builder/service.py` | `Builder._follow_in_n8n` | `self._n8n.go_live` | Exempt | Turn on and Resume of the version in use (point 4). Pause and Turn off take it off. |
 | `builder/service.py` | `Builder._draft_in_n8n` | `n8n.save_draft` | Exempt | A new workflow the Planner laid out from our own blocks (point 4). |
+| `builder/service.py` | `Builder._write_approved` | `self._n8n.put_back` | Exempt | Put back the approved version on a workflow the drift check turned off: the version in use, the one an Approver approved, as the platform kept it, written over what n8n holds and read back by its run digest. It is point 4's roll back to a version an Approver approved before, and works where there is no sandbox n8n. |
 | `builder/service.py` | `Builder.try_beside` | `self._n8n.put_back` | Needs a yes, has it | A fix's or a change's new version as n8n's draft beside the live one, for the test run. Called only through `BuilderTries`, from Fix it for me and the change record after their approval. |
 | `builder/service.py` | `Builder.put_tried_live` | `self._n8n.put_back` | Needs a yes, has it | The same version made live once its test run passed. |
 | `builder/moves.py` | `Moves.move` | `self._n8n.save_draft`, `self._n8n.go_live` | Exempt | A move off the shared run workflow onto a Planner layout from our own blocks (point 4). |
@@ -39,7 +40,7 @@ Step S6c deleted the holds code (`builder/n8n_holds.py`), the staff accounts cod
 
 ## The drift check
 
-`VersionsSweep` (`builder/sweep.py`) no longer keeps a version published in the platform's n8n as a new version. Each look compares the run digest of what n8n runs with the one the platform recorded as it wrote the version in use. On a difference the platform didn't make, it turns the workflow off, marks it changed outside the platform with what changed, and records the turn-off in the workflow's moves (decision 5). `test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version` holds this: no code makes a version published in n8n, the sweep writes no version, and it only reads n8n and turns workflows off. The way back is a change through the sandbox, made from the approved version.
+`VersionsSweep` (`builder/sweep.py`) no longer keeps a version published in the platform's n8n as a new version. Each look compares the run digest of what n8n runs with the one the platform recorded as it wrote the version in use. On a difference the platform didn't make, it turns the workflow off, marks it changed outside the platform with what changed, and records the turn-off in the workflow's moves (decision 5). `test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version` holds this: no code makes a version published in n8n, the sweep writes no version, and it only reads n8n and turns workflows off. The ways back are Put back the approved version, which writes the version in use, the one an Approver approved, back to the platform's n8n and checks its read-back run digest, and a change through the sandbox, made from the approved version.
 
 ## Where people edit
 

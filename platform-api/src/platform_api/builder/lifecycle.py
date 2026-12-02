@@ -27,8 +27,8 @@ class Paused:
 @dataclass(frozen=True)
 class ChangedOutside:
     """Changed in the platform's n8n outside the platform, so the versions sweep turned it off
-    (ADR 0058, decision 5). Pause and Resume change nothing: only a change through the sandbox,
-    and an Approver's yes, puts it back on."""
+    (ADR 0058, decision 5). Pause and Resume change nothing: Put back the approved version, or a
+    change through the sandbox and an Approver's yes, puts it back on."""
 
     at: datetime
     changes: tuple[str, ...]
@@ -118,9 +118,9 @@ def changed_outside(
 
 
 def went_live(state: Lifecycle) -> Lifecycle:
-    """A new version went live on an Approver's yes, a fix's or a change's through the sandbox.
-    A workflow changed outside the platform is as it was before: paused if an Operator had
-    paused it, else on."""
+    """A new version went live on an Approver's yes, a fix's or a change's through the sandbox, or
+    an Operator put back the approved version. A workflow changed outside the platform is as it
+    was before: paused if an Operator had paused it, else on."""
     match state:
         case ChangedOutside(paused=paused):
             return On() if paused is None else paused

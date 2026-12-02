@@ -52,6 +52,8 @@ CHANGED_OUTSIDE = USE_CASE.model_copy(
     }
 )
 """Changed in the platform's n8n outside the platform, so the versions sweep turned it off."""
+PUT_BACK = USE_CASE
+"""The same workflow once an Operator put back the approved version: on again, version 1 still."""
 LAST_RUN = LastRunView(
     run_id=REJECTED.run_id,
     state="rejected",
@@ -268,6 +270,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
         "builder/use-case.paused.json": PAUSED,
         "builder/use-case.changed-outside.json": CHANGED_OUTSIDE,
+        "builder/use-case.put-back.json": PUT_BACK,
         "builder/use-case.held.json": HELD,
         "builder/use-case.declined.json": DECLINED,
         "builder/use-case.waiting.json": WAITING,

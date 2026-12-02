@@ -6,7 +6,7 @@ import { newIdempotencyKey } from './idempotency'
 import { keys } from './queries'
 import type { CreateAgentUseCase, RepublishIn, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
 
-type Move = 'pause' | 'resume' | 'restore'
+type Move = 'pause' | 'resume' | 'restore' | 'put-back'
 
 function post(client: ApiClient, move: Move, useCaseId: string) {
   const params = { params: { path: { use_case_id: useCaseId } } }
@@ -17,6 +17,8 @@ function post(client: ApiClient, move: Move, useCaseId: string) {
       return client.POST('/api/v1/use-cases/{use_case_id}/resume', params)
     case 'restore':
       return client.POST('/api/v1/use-cases/{use_case_id}/restore', params)
+    case 'put-back':
+      return client.POST('/api/v1/use-cases/{use_case_id}/put-back', params)
   }
 }
 

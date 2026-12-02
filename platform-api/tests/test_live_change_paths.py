@@ -67,6 +67,7 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): "exempt",
     ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): "exempt",
     ("builder/service.py", "Builder._draft_in_n8n", "n8n.save_draft"): "exempt",
+    ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): "exempt",
     ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): "yes",
     ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): "yes",
     ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): "exempt",

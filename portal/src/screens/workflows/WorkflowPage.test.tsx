@@ -33,7 +33,7 @@ import type { WorkflowChangeOut, DraftedWorkflowView, Me, PersonOut, RunView, Si
 import { keys } from '../../api/queries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
-import { CHANGED_OUTSIDE, CHANGE_IT_IN_THE_SANDBOX, formatterFactory, NO_SANDBOX_TO_CHANGE_IT } from './workflow'
+import { AN_OPERATOR_PUTS_IT_BACK, CHANGED_OUTSIDE, formatterFactory, PUT_BACK, PUT_BACK_OR_SANDBOX, PUT_BACK_TO_UNDO } from './workflow'
 import { saveScheduleOptions } from '../../api/workflowQueries'
 import { WhenEditor } from './When'
 
@@ -841,23 +841,31 @@ describe('a workflow changed outside the platform', () => {
   const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
 
-  it('reads Paused, says what changed in n8n and the next step, and offers only a sandbox copy to change', () => {
+  it('reads Paused, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
     const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
     const words = text(mainOf(html))
-    expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${CHANGE_IT_IN_THE_SANDBOX}`)
+    expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${PUT_BACK_OR_SANDBOX}`)
     expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
+    expect(named(html).filter((name) => name === PUT_BACK)).toHaveLength(1)
     expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)
-    expect(named(html)).not.toEqual(expect.arrayContaining(['Pause']))
     expect(named(html).some((name) => name === 'Resume' || name === 'Run now' || name === 'Pause')).toBe(false)
     expect(words).not.toContain(KEEPS)
-    expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+    expect(mainOf(html).match(/_primary_[^>]*>Put back the approved version</g) ?? []).toHaveLength(1)
+    expect(mainOf(html).match(/_primary_/g) ?? [], 'Put back is the one main button').toHaveLength(1)
   })
 
-  it('says changing it isn’t available where there is no sandbox, and offers no way to change it', () => {
+  it('offers Put back where there is no sandbox, and no way into n8n', () => {
     const html = render({ me: withN8n, useCase: DRIFTED })
-    expect(text(mainOf(html))).toContain(NO_SANDBOX_TO_CHANGE_IT)
+    expect(text(mainOf(html))).toContain(PUT_BACK_TO_UNDO)
+    expect(named(html)).toContain(PUT_BACK)
     expect(named(html)).not.toContain(MAKE)
     expect(named(html).some((name) => name.startsWith('Open in n8n'))).toBe(false)
+  })
+
+  it('shows an Approver who can put it back, and no button', () => {
+    const html = render({ me: BOB, useCase: DRIFTED, change: OFFER })
+    expect(text(mainOf(html))).toContain(AN_OPERATOR_PUTS_IT_BACK)
+    expect(named(html)).not.toContain(PUT_BACK)
   })
 
   it('shows an Approver the mark and no button to change it', () => {

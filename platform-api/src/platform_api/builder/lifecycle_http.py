@@ -17,7 +17,11 @@ from platform_api.builder.models import (
 )
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
 from platform_api.builder.service import (
+    NO_APPROVED_RECORD,
+    NOT_CHANGED_OUTSIDE,
     InN8nRefused,
+    NoApprovedRecord,
+    NotChangedOutside,
     Republished,
     ScheduleInN8n,
     ScheduleOnSoftwarePage,
@@ -122,6 +126,38 @@ async def resume_use_case(
     use_case_id: str, principal: WorkflowOperator, builder: CurrentBuilder
 ) -> UseCaseView:
     return _moved(await builder.resume_use_case(use_case_id, principal))
+
+
+@router.post(
+    "/use-cases/{use_case_id}/put-back",
+    description="Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow "
+    "the drift check turned off because it was changed outside the platform. n8n runs the version "
+    "in use again, the one an Approver approved, written over what n8n holds and read back by its "
+    "run digest. The workflow is on again, or stays paused if an Operator had paused it. It makes "
+    "no new version and needs no sandbox n8n. Asked again once done, it answers the same. 409 "
+    "when the workflow wasn't changed outside, when the platform has no copy of the approved "
+    "version it can write, or when that version doesn't pass the safety check now.",
+    responses={
+        **OPERATORS_ONLY,
+        404: NOT_FOUND,
+        409: error_response(f"{NOT_CHANGED_OUTSIDE} Or: {NO_APPROVED_RECORD}"),
+        503: N8N_NOT_READY,
+    },
+)
+async def put_back_approved(
+    use_case_id: str, principal: WorkflowOperator, builder: CurrentBuilder
+) -> UseCaseView:
+    match await builder.put_back_approved(use_case_id, principal):
+        case None:
+            raise HTTPException(404, NO_SUCH)
+        case NotChangedOutside():
+            raise HTTPException(409, NOT_CHANGED_OUTSIDE)
+        case NoApprovedRecord():
+            raise HTTPException(409, NO_APPROVED_RECORD)
+        case UseCaseView() as view:
+            return view
+        case refused:
+            raise refused_in_n8n(refused)
 
 
 @router.post(

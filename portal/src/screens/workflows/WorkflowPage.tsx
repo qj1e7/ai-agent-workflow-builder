@@ -55,6 +55,7 @@ import {
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
+  putBackWords,
   REFRESH_MS,
   rereadWhenOutOfDate,
   runsOf,
@@ -238,6 +239,19 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     })
   }
 
+  function putBack() {
+    pressChange(changes, (outcome) => move.mutate({ move: 'put-back', useCaseId: id }, outcome), {
+      onSuccess: (view: UseCaseView) => {
+        setProblem(null)
+        setSaid((before) => ({ id: (before?.id ?? 0) + 1, text: putBackWords(view) }))
+      },
+      onError: (error) => {
+        rereadIfOutOfDate('switch')(error)
+        setProblem(words(error))
+      },
+    })
+  }
+
   function republish(action: Extract<NonNullable<typeof banner.action>, { kind: 'yes' | 'undo' | 'resave' }>) {
     const answers = (toast: (view: UseCaseView) => string) => ({
       onSuccess: (view: UseCaseView) => {
@@ -327,7 +341,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </Button>
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {offer && banner.action?.kind !== 'sandbox' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
+            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
@@ -353,7 +367,9 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               onResume={() => pauseOrResume('resume')}
               onRepublish={republish}
               republishing={rollback.isPending || addYes.isPending || saveAgain.isPending}
-              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={!changeLeads} running={false} /> : null}
+              onPutBack={putBack}
+              puttingBack={move.isPending}
+              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} /> : null}
             />
           ) : null}
           {useCase.moving_to_n8n ? (

@@ -27377,6 +27377,107 @@
         ]
       }
     },
+    "/api/v1/use-cases/{use_case_id}/put-back": {
+      "post": {
+        "description": "Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow the drift check turned off because it was changed outside the platform. n8n runs the version in use again, the one an Approver approved, written over what n8n holds and read back by its run digest. The workflow is on again, or stays paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, when the platform has no copy of the approved version it can write, or when that version doesn't pass the safety check now.",
+        "operationId": "put_back_approved_api_v1_use_cases__use_case_id__put_back_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UseCaseView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow, or it is deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "It wasn't changed outside the platform, so there is nothing to put back. Or: The platform has no copy of the approved version it can write, so it can't put it back."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n did not take the change in time, so nothing changed. Or: sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Put Back Approved",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/use-cases/{use_case_id}/restore": {
       "post": {
         "description": "Puts a deleted workflow back as it was, paused or on, within a day of the delete. Restoring a workflow that is not deleted changes nothing.",

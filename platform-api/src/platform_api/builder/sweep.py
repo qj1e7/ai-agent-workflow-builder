@@ -6,9 +6,10 @@ so what n8n runs is always a version the platform wrote there. Each look compare
 of what n8n runs, the live version with the workflow's settings, with the one the platform
 recorded as it wrote the version in use. One that differs was changed outside the platform: it is
 turned off, marked changed outside with what changed in plain words, and kept beside the pauses
-and resumes in the workflow's moves. The change made in n8n is never kept as a version. The way
-back is a change through the sandbox, which starts from the version in use, the approved one, and
-goes live on an Approver's yes. While the platform's own draft sits beside the live version, as a
+and resumes in the workflow's moves. The change made in n8n is never kept as a version. The ways
+back are Put back the approved version, which writes the version in use, the approved one, back
+as it was, and a change through the sandbox, which starts from it and goes live on an Approver's
+yes. While the platform's own draft sits beside the live version, as a
 fix or a change is tried, the workflow's settings are that draft's, so the live version is
 compared with the settings the platform kept. A version written before the platform recorded its
 digest takes one at its first look from the platform's own record of it, the workflow it wrote,

@@ -143,6 +143,7 @@ from platform_api.orchestration import (
     N8nError,
     N8nTarget,
     OpenRuns,
+    PutBack,
     RunSpec,
     RunStarted,
     RunStarter,
@@ -376,6 +377,30 @@ type InN8nRefused = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
 layout, someone changed the workflow in n8n since the platform stored it, or it is still in
 someone's n8n space from before (builder/held_before.py)."""
 
+
+@dataclass(frozen=True)
+class NotChangedOutside:
+    """Put back is only for a workflow the drift check turned off."""
+
+
+@dataclass(frozen=True)
+class NoApprovedRecord:
+    """The version in use has no workflow the platform kept that it could write to n8n."""
+
+
+type PutBackRefused = (
+    NotChangedOutside | NoApprovedRecord | DeletedInN8n | NotSafeToPublish | InN8nRefused
+)
+"""Why Put back the approved version changed nothing."""
+
+NOT_CONNECTED = "This platform is not connected to n8n."
+NOT_CHANGED_OUTSIDE = "It wasn't changed outside the platform, so there is nothing to put back."
+NO_APPROVED_RECORD = (
+    "The platform has no copy of the approved version it can write, so it can't put it back."
+)
+NOT_PUT_BACK = "n8n didn't take the approved version, so it stays off. Try again."
+NOT_AS_APPROVED = "n8n didn't keep the approved version as written, so it stays off. Try again."
+
 type Republished = (
     UseCaseView | NoSuchVersion | InUseChanged | NotSafeToPublish | DeletedInN8n | InN8nRefused
 )
@@ -456,10 +481,11 @@ type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays
 
 @dataclass(frozen=True)
 class Recorded:
-    """A pause or a resume, kept with who made it and from where, so the record outlives the
-    state it changed (AGENTS.md: every agent action is logged with who asked for it)."""
+    """A pause, a resume or a put back, kept with who made it and from where, so the record
+    outlives the state it changed (AGENTS.md: every agent action is logged with who asked for
+    it)."""
 
-    move: Literal["pause", "resume"]
+    move: Literal["pause", "resume", "put_back"]
     by: UserId
     via: Via
 
@@ -470,7 +496,8 @@ async def _record(uow: UnitOfWork, use_case_id: str, recorded: Recorded) -> None
         " VALUES (%s, %s, %s, %s, %s)",
         (use_case_id, recorded.move, recorded.by, recorded.via, uow.now),
     )
-    log.info("%s %sd %s via %s", recorded.by, recorded.move, use_case_id, recorded.via)
+    done = {"pause": "paused", "resume": "resumed", "put_back": "put back"}[recorded.move]
+    log.info("%s %s %s via %s", recorded.by, done, use_case_id, recorded.via)
 
 
 type Move = Callable[[Lifecycle, str, datetime], Moved]
@@ -1013,6 +1040,111 @@ class Builder:
                 claimed = await self.simulations.claim(uow.conn, use_case_id, uow.now)
         await self.simulations.start(claimed)
         return await self.get_use_case(use_case_id, principal)
+
+    async def put_back_approved(
+        self, use_case_id: str, principal: Principal, via: Via = "page"
+    ) -> UseCaseView | PutBackRefused | None:
+        """Put back the approved version (ADR 0058, as amended 3 Dec 2026), point 4's roll back
+        to a version an Approver approved before. On a workflow the drift check turned off
+        because it was changed outside the platform, n8n runs the version in use again, the one
+        an Approver approved, as the platform kept it, written over whatever n8n holds now, since
+        nobody may change it there, and read back by its run digest. The mark clears, and the
+        workflow is as it was before it was changed outside: on, or paused if an Operator had
+        paused it. It makes no new version and needs no sandbox n8n. Asked again once done, it
+        answers the same."""
+        if self._n8n is None:
+            return N8nNotReady(NOT_CONNECTED)
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, use_case_id, alone=True)
+            row = await (
+                await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
+            ).fetchone()
+            if row is None or not _own(row):
+                return None
+            state = lifecycle_of(row)
+            if isinstance(state, Deleted):
+                return None
+            if isinstance(state, ChangedOutside):
+                refused = await self._put_back(uow, use_case_id, row, state, principal.user_id, via)
+                if refused is not None:
+                    return refused
+            elif not await _put_back_last(uow, use_case_id):
+                return NotChangedOutside()
+        return await self.get_use_case(use_case_id, principal)
+
+    async def _put_back(
+        self,
+        uow: UnitOfWork,
+        use_case_id: str,
+        row: Mapping[str, Any],
+        state: ChangedOutside,
+        by: UserId,
+        via: Via,
+    ) -> PutBackRefused | None:
+        if row["deleted_in_n8n_at"] is not None:
+            return DeletedInN8n()
+        if (held := await held_before(uow.conn, use_case_id)) is not None:
+            return held
+        current = (await versions_of(uow.conn, use_case_id))[0]
+        approved = current.held
+        if approved is None or not isinstance(approved.document.get("nodes"), list):
+            return NoApprovedRecord()
+        rules = await self.todays_rules()
+        graded = grade(approved.document, rules.error_workflow, rules.time_zone, rules.known)
+        if graded.grade != "safe":
+            return NotSafeToPublish(tuple(f.text for f in graded.findings))
+        recorded = await _digest_of(uow.conn, use_case_id, current.number)
+        digest = recorded or run_digest(approved.document)
+        after = went_live(state)
+        live = is_on(after)
+        workflow_id = row["n8n_workflow_id"]
+        try:
+            put = await self._write_approved(workflow_id, approved, live)
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("n8n did not take the approved version of %s: %s", use_case_id, error)
+            await self._take_off(workflow_id)
+            return N8nNotReady(NOT_PUT_BACK)
+        if put is None:
+            return DeletedInN8n()
+        if isinstance(put, ChangedInN8n):
+            return put
+        if run_digest(put.document) != digest:
+            log.error("n8n did not keep the approved version of %s as written", use_case_id)
+            await self._take_off(workflow_id)
+            return N8nNotReady(NOT_AS_APPROVED)
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET n8n_version_id = %s, digest = %s"
+            " WHERE use_case_id = %s AND version = %s",
+            (put.version_id, digest, use_case_id, current.number),
+        )
+        columns = to_columns(after)
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET paused_at = %s, paused_by = %s,"
+            " changed_outside_at = NULL, changed_outside = NULL, n8n_draft_id = %s"
+            " WHERE use_case_id = %s",
+            (columns.paused_at, columns.paused_by, put.draft, use_case_id),
+        )
+        if live:
+            await _mark_published(uow, use_case_id, current.number, by)
+        await _record(uow, use_case_id, Recorded("put_back", by, via))
+        return None
+
+    async def _write_approved(
+        self, workflow_id: str, approved: Held, live: bool
+    ) -> PutBack | ChangedInN8n | None:
+        """Over whatever n8n holds now, live when `live`. A workflow that stays paused is taken off
+        first, so nothing someone published since runs. None when n8n no longer has it."""
+        assert self._n8n is not None
+        now = await self._n8n.look(workflow_id)
+        if now is not None and not live and now.active_version_id is not None:
+            await self._n8n.go_off(workflow_id)
+            now = await self._n8n.look(workflow_id)
+        if now is None:
+            return None
+        expected = Expected(now.version_id, now.active_version_id)
+        return await self._n8n.put_back(
+            workflow_id, expected, approved.document, live, held=approved.version_id
+        )
 
     async def _put_in_use(
         self,
@@ -1864,6 +1996,28 @@ async def _mark_published(uow: UnitOfWork, use_case_id: str, version: int, by: U
         " WHERE use_case_id = %s AND version = %s AND published_in IS NULL",
         (by, use_case_id, version),
     )
+
+
+async def _put_back_last(uow: UnitOfWork, use_case_id: str) -> bool:
+    """The newest move on the workflow is a put back, so asking again answers the same."""
+    row = await (
+        await uow.conn.execute(
+            "SELECT move FROM builder.use_case_moves WHERE use_case_id = %s"
+            " ORDER BY seq DESC LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return row is not None and row["move"] == "put_back"
+
+
+async def _digest_of(conn: Connection, use_case_id: str, version: int) -> str | None:
+    row = await (
+        await conn.execute(
+            "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
+            (use_case_id, version),
+        )
+    ).fetchone()
+    return None if row is None else row["digest"]
 
 
 async def _lifecycle_now(conn: Connection, use_case_id: str) -> Lifecycle | None:

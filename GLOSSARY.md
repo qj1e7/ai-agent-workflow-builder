@@ -246,8 +246,12 @@ A person's change to a workflow that is on or paused, made in a sandbox copy of 
 _Avoid_: Edit in n8n, hold
 
 **Changed outside the platform**:
-A workflow whose run in the platform's n8n differs from the version an Approver approved, found by the drift check. The versions sweep turns it off and marks it with what changed. The change is never kept as a version, and Resume doesn't turn it on: only a change to a live workflow, made from the approved version and approved, puts it back on, or back to paused when an Operator had paused it before. Its pill reads Paused (ADR 0058, decision 5).
+A workflow whose run in the platform's n8n differs from the version an Approver approved, found by the drift check. The versions sweep turns it off and marks it with what changed. The change is never kept as a version, and Resume doesn't turn it on. Put back the approved version, or a change to a live workflow made from the approved version and approved, puts it back on, or back to paused when an Operator had paused it before. Its pill reads Paused (ADR 0058, decision 5).
 _Avoid_: Drifted, published in n8n
+
+**Put back the approved version**:
+An Operator's way back for a workflow changed outside the platform. The platform writes the version in use, the one an Approver approved, back to its n8n and checks the run digest n8n reads back. The mark clears, and the workflow is on again, or stays paused if an Operator had paused it. It makes no new version and needs no sandbox n8n (ADR 0058, as amended 3 Dec 2026).
+_Avoid_: Restore (that brings back a deleted workflow), roll back (that makes a new version)
 
 **Drift check**:
 The versions sweep's comparison, each minute, of what the platform's n8n runs with the run digest the platform recorded as it wrote the version in use (ADR 0058, decision 5).
