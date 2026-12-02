@@ -11,12 +11,16 @@ People open the editor at its own host name, such as sandbox.localhost:5690, so 
 sends it the cookies of the real n8n on localhost or 127.0.0.1 (cookies follow the host name, not
 the port). Each request is read and checked before any of it goes on:
 
-- it must be HTTP/1.1, with a target that starts with a slash, headers it can read, and its body's
-  length in Content-Length. Anything else is refused with 400, so nothing is smuggled past a check;
+- it must be HTTP/1.1, with a target of a path and an optional query in plain URL characters,
+  headers it can read, and its body's length in Content-Length. A path with a '.' or '..' part,
+  '//', an encoded dot, slash or backslash, or any encoding in its first part is refused too.
+  Anything else is 400, so nothing reads one way here and another way to n8n;
 - its Host must be exactly the editor's, so a page whose name was rebound to 127.0.0.1 gets 421;
 - an Origin, when sent, must be the editor's own, else 403;
-- a path a person doesn't need to edit gets 404: n8n's webhooks, forms, MCP and OAuth endpoints, its
-  public API and its metrics. A workflow published in the sandbox can't be called from a browser;
+- the path's first part must be one the editor needs, from n8n 2.42.6 itself: its pages, its
+  files and its REST API. Anything else is 404, which covers n8n's webhooks, forms, MCP and OAuth
+  endpoints, its public API, and any prefix not known here. A workflow published in the sandbox
+  can't be called from a browser;
 - the one upgrade let through is the editor's push connection, a WebSocket at /rest/push.
 
 It takes one request per connection: it asks n8n to close the connection after its answer, and
@@ -37,7 +41,6 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
-from urllib.parse import unquote
 
 MAX_CONNECTIONS: Final = 64
 """A browser opens a few at a time. More waiting at once is something else, and is closed."""
@@ -51,28 +54,56 @@ HEAD_LIMIT: Final = 32 * 1024
 BODY_LIMIT: Final = 64 * 1024 * 1024
 """Past n8n's own limit of 16 MiB, so n8n gives its own answer up to there."""
 
-REFUSED_PATHS: Final = frozenset(
+EDITOR_PATHS: Final = frozenset(
     {
-        "webhook",
-        "webhook-test",
-        "webhook-waiting",
-        "form",
-        "form-test",
-        "form-waiting",
-        "mcp",
-        "mcp-test",
-        "mcp-server",
-        "mcp-oauth",
-        "oauth",
-        ".well-known",
-        "api",
-        "metrics",
-        "e2e",
+        # The page at / and n8n's REST API, which the editor calls, with its push connection.
+        "",
+        "rest",
+        # Files the editor loads: n8n-editor-ui's dist folder (assets, static, favicon.ico and the
+        # two tree-sitter files), and the routes n8n serves to signed-in people for node types,
+        # icons and schemas (server.js, protectTypeFiles and registerAuthenticatedRoutes).
+        "assets",
+        "static",
+        "favicon.ico",
+        "tree-sitter.wasm",
+        "tree-sitter-bash.wasm",
+        "types",
+        "icons",
+        "schemas",
+        # n8n's health, which compose's health check asks.
+        "healthz",
+        # The editor's own pages, the first part of each path in its router (app-*.js), but SAML,
+        # OAuth consent and the API tutorial, which editing in the sandbox doesn't use.
+        "assistant",
+        "change-password",
+        "collections",
+        "confirm-email-change",
+        "credentials",
+        "entity-not-authorized",
+        "entity-not-found",
+        "executions",
+        "forgot-password",
+        "home",
+        "insights",
+        "instance-ai",
+        "projects",
+        "resource-center",
+        "reviews",
+        "settings",
+        "setup",
+        "shared",
+        "signin",
+        "signout",
+        "signup",
+        "templates",
+        "variables",
+        "workflow",
+        "workflows",
     }
 )
-"""The first part of each path n8n 2.42.6 serves that editing doesn't need: its endpoint settings
-(webhook, form and MCP, live, test and waiting), its OAuth server's and MCP's own routes, its public
-API, its metrics and its test routes. n8n matches them in any case."""
+"""The first part of each path the editor needs, read from n8n 2.42.6. Every other path is 404:
+n8n's webhook, form and MCP endpoints, live, test and waiting, its OAuth server and MCP routes, its
+public API and metrics, and whatever a later n8n adds."""
 PUSH_PATH: Final = "/rest/push"
 METHODS: Final = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 DROPPED: Final = frozenset(
@@ -93,10 +124,17 @@ DROPPED: Final = frozenset(
 )
 """Headers that steer the connection or claim where a request came from. This sets its own."""
 
-REQUEST_LINE: Final = re.compile(rb"([A-Z]+) (/[\x21-\x7e]*) HTTP/1\.1")
+REQUEST_LINE: Final = re.compile(rb"([A-Z]+) ([\x21-\x7e]+) HTTP/1\.1")
+PATH_CHARACTERS: Final = r"A-Za-z0-9\-._~!$&'()*+,;=:@"
+TARGET: Final = re.compile(
+    rf"(/(?:[{PATH_CHARACTERS}/]|%[0-9A-Fa-f]{{2}})*)"
+    rf"(?:\?(?:[{PATH_CHARACTERS}/?\[\]]|%[0-9A-Fa-f]{{2}})*)?"
+)
+"""A path, then an optional query, in plain URL characters or %XX. The query may also hold
+'?', '[' and ']', which the editor's REST calls send. No '#', no backslash, no space."""
 TOKEN: Final = re.compile(rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 VALUE: Final = re.compile(rb"[\t\x20-\x7e\x80-\xff]*")
-UNSAFE_PATH: Final = re.compile(r"//|\\|%2f|%5c|%2e|%00", re.IGNORECASE)
+ENCODED_DOT_OR_SLASH: Final = re.compile(r"%2e|%2f|%5c", re.IGNORECASE)
 
 log = logging.getLogger(__name__)
 
@@ -144,8 +182,11 @@ def read_request(head: bytes, host: str) -> Request:
         raise bad("A line ends without a carriage return.")
     first = REQUEST_LINE.fullmatch(lines[0])
     if first is None:
-        raise bad("The request line isn't an HTTP/1.1 request for a path.")
+        raise bad("The request line isn't an HTTP/1.1 request.")
     method, target = first.group(1).decode(), first.group(2).decode()
+    shaped = TARGET.fullmatch(target)
+    if shaped is None:
+        raise bad("The request's target isn't a plain path and query.")
     if method not in METHODS:
         raise Refused(405, "Method Not Allowed", f"{method} isn't taken here.")
     headers: list[tuple[bytes, bytes]] = []
@@ -164,7 +205,7 @@ def read_request(head: bytes, host: str) -> Request:
         raise bad("A body must come with its Content-Length.")
     length = _length(named)
     upgrade = b"upgrade" in named
-    path = target.split("?", 1)[0]
+    path = shaped.group(1)
     _check_path(path)
     if upgrade:
         _check_upgrade(named, method, path, length)
@@ -211,12 +252,17 @@ def _length(named: dict[bytes, list[bytes]]) -> int:
 
 
 def _check_path(path: str) -> None:
-    """Refuses a path that could mean one thing here and another to n8n, then the paths editing
-    doesn't need, by their first part, decoded and in any case."""
-    if UNSAFE_PATH.search(path) or any(part in (".", "..") for part in path.split("/")):
+    """Refuses a path that could read one way here and another way to n8n, then any whose first
+    part the editor doesn't need."""
+    parts = path.split("/")
+    if (
+        "//" in path
+        or any(part in (".", "..") for part in parts)
+        or ENCODED_DOT_OR_SLASH.search(path)
+        or "%" in parts[1]
+    ):
         raise bad("The path holds a part this editor doesn't take.")
-    first = unquote(path).lstrip("/").split("/", 1)[0].lower()
-    if first in REFUSED_PATHS:
+    if parts[1].lower() not in EDITOR_PATHS:
         raise Refused(404, "Not Found", "The sandbox n8n's editor doesn't serve this.")
 
 

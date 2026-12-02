@@ -74,7 +74,7 @@ status=0
   echo "GET /healthz with Host localhost:<port>: $(ask -H "Host: localhost:$SIM_EDITOR_PORT" "$local_url/healthz")"
   echo "GET /healthz with Host evil.example (a rebound page): $(ask -H "Host: evil.example" "$local_url/healthz")"
   echo "GET /rest/settings with Origin http://localhost:5678: $(ask -H "Origin: http://localhost:5678" "$base/rest/settings")"
-  for path in /webhook/x /webhook-test/x /webhook-waiting/1 /form/x /form-test/x /form-waiting/1 /mcp/x /mcp-test/x /mcp-server/http /api/v1/workflows /.well-known/oauth-authorization-server /WEBHOOK/x /%77ebhook/x /rest/../webhook/x; do
+  for path in /webhook/x /webhook-test/x /webhook-waiting/1 /form/x /form-test/x /form-waiting/1 /mcp/x /mcp-test/x /mcp-server/http /api/v1/workflows /.well-known/oauth-authorization-server /WEBHOOK/x /a-prefix-nobody-knows /%77ebhook/x /rest/%2e%2e/webhook/x /rest%2Fwebhook //webhook/x /rest/../webhook/x; do
     echo "GET $path: $(ask --path-as-is "$base$path")"
   done
   echo "POST /rest/x with Transfer-Encoding: chunked: $(ask -X POST -H 'Transfer-Encoding: chunked' --data-binary x "$base/rest/x")"

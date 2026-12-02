@@ -55,12 +55,13 @@ Docker publishes no port from an internal network, and every sandbox network is 
 
 - Host must be exactly `sandbox.localhost:<port>`, else 421, so a page whose name was rebound to 127.0.0.1 gets nothing;
 - an Origin, when sent, must be `http://sandbox.localhost:<port>`, else 403;
-- paths editing doesn't need get 404, in any case and decoded: n8n 2.42.6's endpoint settings (`webhook`, `webhook-test`, `webhook-waiting`, `form`, `form-test`, `form-waiting`, `mcp`, `mcp-test`), its MCP and OAuth server routes (`mcp-server`, `mcp-oauth`, `oauth`, `.well-known`), its public API (`api`), `metrics` and `e2e`;
-- anything it can't read is 400: not HTTP/1.1, a target that isn't a path, `..`, `//` or an encoded slash or dot, a bare line feed, a folded or malformed header, two Hosts or lengths, or a body without Content-Length (`Transfer-Encoding`);
+- the target must be a path, and an optional query, in plain URL characters (`A-Za-z0-9-._~!$&'()*+,;=:@/` or `%XX`, and in the query also `?`, `[` and `]`): no `#`, backslash or space. A path with a `.` or `..` part, `//`, `%2e`, `%2f` or `%5c` in any case, or any `%` in its first part is refused too. Each of these is 400, so nothing reads one way here and another way to n8n's router;
+- the path's first part must be one the editor needs, read from n8n 2.42.6 itself: `/`, `rest` (with the push WebSocket), the files in n8n-editor-ui's `dist` (`assets`, `static`, `favicon.ico`, the two `tree-sitter` files), the routes n8n serves to signed-in people (`types`, `icons`, `schemas`), `healthz`, and the first part of each page in the editor's router (`app-*.js`), but SAML, OAuth consent and the API tutorial. Anything else is 404, which covers n8n's webhook, form and MCP endpoints, live, test and waiting, its OAuth server and MCP routes, its public API, `metrics`, and any prefix a later n8n adds;
+- anything else it can't read is 400 too: not HTTP/1.1, a bare line feed, a folded or malformed header, two Hosts or lengths, or a body without Content-Length (`Transfer-Encoding`);
 - the one upgrade taken is the editor's push WebSocket at `/rest/push`;
 - it asks n8n to close after each answer and reads nothing more from the browser, so a second request can't follow unchecked. It drops `Forwarded` and `X-Forwarded-*`.
 
-It holds no setting, runs read-only with no capabilities, and n8n stays on its internal networks. n8n gains one setting, `N8N_EDITOR_BASE_URL=http://sandbox.localhost:<port>/`, so its password links point at the editor. We kept this a small forwarder in our own image rather than add an nginx or Caddy image: no new image to pin, pull and keep patched (an ADR under `AGENTS.md`), and each rule has a unit test (`platform-api/tests/test_sandbox_editor.py`).
+It holds no setting, runs read-only with no capabilities, and n8n stays on its internal networks. n8n gains one setting, `N8N_EDITOR_BASE_URL=http://sandbox.localhost:<port>/`, so its password links point at the editor. We kept this a small forwarder in our own image rather than add an nginx or Caddy image: no new image to pin, pull and keep patched (an ADR under `AGENTS.md`), and each rule has a unit test (`platform-api/tests/test_sandbox_editor.py`), each bypass form and each allowed first part included.
 
 `editor.sh` starts the same throwaway stack with the overlay (and `compose.probe-editor.yaml`, which gives the editor this checkout's package, as `compose.probe.yaml` does the gateway), picks a free host port, and writes `output/editor.txt`:
 
@@ -70,13 +71,15 @@ It holds no setting, runs read-only with no capabilities, and n8n stays on its i
 | From the host, `GET /healthz` and `/signin` at `sandbox.localhost:<port>` | 200, and the editor's page |
 | Host `127.0.0.1:<port>`, `localhost:<port>`, `evil.example` | 421 each |
 | Origin `http://localhost:5678` | 403 |
-| `/webhook/x`, `/webhook-test/x`, `/webhook-waiting/1`, `/form/x`, `/form-test/x`, `/form-waiting/1`, `/mcp/x`, `/mcp-test/x`, `/mcp-server/http`, `/api/v1/workflows`, `/.well-known/...`, `/WEBHOOK/x`, `/%77ebhook/x` | 404 each |
-| `/rest/../webhook/x`; a chunked POST | 400 each |
+| `/webhook/x`, `/webhook-test/x`, `/webhook-waiting/1`, `/form/x`, `/form-test/x`, `/form-waiting/1`, `/mcp/x`, `/mcp-test/x`, `/mcp-server/http`, `/api/v1/workflows`, `/.well-known/...`, `/WEBHOOK/x`, a prefix nobody knows | 404 each |
+| `/%77ebhook/x`, `/rest/%2e%2e/webhook/x`, `/rest%2Fwebhook`, `//webhook/x`, `/rest/../webhook/x`; a chunked POST | 400 each. `#` and a backslash never leave curl, so the unit tests cover them |
 | A member made through the gateway's account route: the link, accepting it, signing in, reading their own space | the link points at `sandbox.localhost:<port>`; 200, 200 with the cookie `n8n-auth` for that name, 200 `personal` |
 | The push WebSocket from the editor's own page, and from `http://localhost:5678` | 101 Switching Protocols; 403 |
 | From n8n and the gateway, the editor at each of its addresses and by its name | not reached: refused on the sandbox's network, where it doesn't listen, and no route to its own |
 | From n8n and the gateway, the host at each network's address on the editor's port | not reached |
 | `scripts/simulation_isolation.py --project` on that stack | PASS, including the host's asks above |
+
+A browser, by hand on the same kind of stack (not scripted): signing in at `http://sandbox.localhost:<port>/signin` as a member made through the gateway, opening the workflow list and a new workflow. All 199 requests the editor made, pages, files, REST calls with JSON filters in their queries and the node types, answered 200 but the one expected 401 before sign-in. The editor's log showed no refusal, and the editor showed no lost connection.
 
 ## What it doesn't show
 

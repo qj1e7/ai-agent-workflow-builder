@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from platform_api.orchestration.sandbox_editor import (
-    REFUSED_PATHS,
+    EDITOR_PATHS,
     Address,
     Forward,
     Refused,
@@ -144,65 +144,112 @@ async def test_a_request_from_another_origin_is_refused(origin: str):
         "/mcp-server/http",
         "/mcp-oauth/authorize",
         "/oauth/token",
+        "/oauth/consent",
         "/.well-known/oauth-authorization-server",
         "/api/v1/workflows",
         "/metrics",
         "/e2e/reset",
+        "/saml/onboarding",
+        "/tutorial/api/menu",
         "/WEBHOOK/abc",
         "/Form/abc",
-        "/%77ebhook/abc",
         "/webhook",
         "/api?x=1",
+        "/webhook;x/abc",
+        "/a-prefix-n8n-adds-later/abc",
+        "/restx/abc",
+        "/assets-not/abc",
     ],
 )
-async def test_webhooks_forms_and_other_public_paths_are_refused(path: str):
+async def test_any_path_the_editor_does_not_need_is_refused(path: str):
     async with editor() as n8n, door(Forward(n8n.address, HOST)) as at:
         answer = await send(at, get(path))
     assert answer.startswith(b"HTTP/1.1 404 ")
     assert n8n.seen == []
 
 
-def test_every_public_endpoint_n8n_names_is_refused():
-    assert {
-        "webhook",
-        "webhook-test",
-        "webhook-waiting",
-        "form",
-        "form-test",
-        "form-waiting",
-        "mcp",
-        "mcp-test",
-    } <= REFUSED_PATHS
-
-
 @pytest.mark.parametrize(
     "path",
-    ["/rest/../webhook/abc", "/./webhook/abc", "//webhook/abc", "/rest/%2e%2e/webhook", "/a%2fb"],
+    [
+        "/rest/settings#x",
+        "/#/webhook/abc",
+        "/webhook#",
+        "/%77ebhook/abc",
+        "/%57EBHOOK/abc",
+        "/rest%2fwebhook/abc",
+        "/rest/%2e%2e/webhook/abc",
+        "/rest/%2E%2E/webhook/abc",
+        "/rest/%2Fwebhook",
+        "/rest/a%2fb",
+        "/rest/%5cwebhook",
+        "/rest/%5Cwebhook",
+        "/rest\\..\\webhook/abc",
+        "/rest/../webhook/abc",
+        "/rest/./x",
+        "/./webhook/abc",
+        "/..",
+        "//webhook/abc",
+        "/rest//webhook",
+        "/rest/x?a=b#c",
+        "/rest/x?a=<b>",
+        '/rest/x?a="b"',
+        "http://n8n:5678/rest/settings",
+        "*",
+    ],
 )
-async def test_a_path_that_could_mean_another_is_refused(path: str):
+async def test_a_target_that_could_read_another_way_is_refused_with_400(path: str):
     async with editor() as n8n, door(Forward(n8n.address, HOST)) as at:
         assert (await send(at, get(path))).startswith(b"HTTP/1.1 400 ")
     assert n8n.seen == []
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "/",
-        "/signin",
-        "/signup?token=x",
-        "/workflow/abc",
-        "/home/workflows",
-        "/assets/index-abc.js",
-        "/static/x.svg",
-        "/types/nodes.json",
-        "/rest/settings",
-        "/healthz",
-        "/webhooks-list",
-        "/formula",
-    ],
-)
-async def test_editor_paths_are_passed_on(path: str):
+EDITOR_PAGES = {
+    "": "/",
+    "rest": "/rest/workflows?filter=%7B%22isArchived%22%3Afalse%7D&select[]=id&sortBy=a:desc",
+    "assets": "/assets/index-Bps3wcx5.js",
+    "static": "/static/base-path.js",
+    "favicon.ico": "/favicon.ico",
+    "tree-sitter.wasm": "/tree-sitter.wasm",
+    "tree-sitter-bash.wasm": "/tree-sitter-bash.wasm",
+    "types": "/types/nodes.json",
+    "icons": "/icons/n8n-nodes-base/dist/nodes/Code/code.svg",
+    "schemas": "/schemas/n8n-nodes-base.github/1.1/release/getAll.json",
+    "healthz": "/healthz/readiness",
+    "assistant": "/assistant",
+    "change-password": "/change-password?token=x",
+    "collections": "/collections/abc",
+    "confirm-email-change": "/confirm-email-change?token=x",
+    "credentials": "/credentials",
+    "entity-not-authorized": "/entity-not-authorized/workflow",
+    "entity-not-found": "/entity-not-found/credential",
+    "executions": "/executions",
+    "forgot-password": "/forgot-password",
+    "home": "/home/workflows",
+    "insights": "/insights",
+    "instance-ai": "/instance-ai/abc",
+    "projects": "/projects/abc/workflows",
+    "resource-center": "/resource-center",
+    "reviews": "/reviews/abc",
+    "settings": "/settings/personal",
+    "setup": "/setup",
+    "shared": "/shared",
+    "signin": "/signin?redirect=%2Fhome%2Fworkflows",
+    "signout": "/signout",
+    "signup": "/signup?token=x",
+    "templates": "/templates/",
+    "variables": "/variables",
+    "workflow": "/workflow/abc/executions",
+    "workflows": "/workflows",
+}
+"""One path for each first part the editor needs, as the editor asks for it."""
+
+
+def test_each_path_the_editor_needs_has_a_case():
+    assert set(EDITOR_PAGES) == EDITOR_PATHS
+
+
+@pytest.mark.parametrize("path", sorted(EDITOR_PAGES.values()))
+async def test_each_path_the_editor_needs_is_passed_on(path: str):
     async with editor() as n8n, door(Forward(n8n.address, HOST)) as at:
         assert (await send(at, get(path))).endswith(b"ok")
     [(head, _)] = n8n.seen
