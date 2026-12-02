@@ -1022,6 +1022,12 @@ def test_a_feed_at_a_public_web_address_is_safe(url: str) -> None:
         "http://[::ffff:a9fe:a9fe]/feed",
         "http://[64:ff9b::a9fe:a9fe]/feed",
         "http://[2002:a9fe:a9fe::1]/feed",
+        "http://[::10.0.0.1]/",
+        "http://[::7f00:1]/",
+        "http://[::169.254.169.254]/",
+        "http://[::ffff:0:a00:1]/",
+        "http://[fec0::1]/",
+        "http://168.63.129.16/",
         "http://metadata.google.internal/computeMetadata/v1/",
         "http://wab.internal.cloudapp.net/feed",
         "http://printer.local/feed",
@@ -1043,6 +1049,29 @@ def test_a_feed_at_an_address_that_isn_t_a_public_web_one_can_t_run(url: Any) ->
     said = '"Read feed" reads an address that isn\'t a public web address, so it is off.'
     assert run_findings(document) == [("address_not_public", said, True)]
     assert [f.rule for f in unchecked(document, KEYS_MADE)] == ["address_not_public"]
+
+
+@pytest.mark.parametrize(
+    ("ignore", "rule", "said"),
+    [
+        (True, "operation_off", '"Read feed" does something that is off: options.ignoreSSL.'),
+        (
+            "={{ $json.insecure }}",
+            "picked_by_expression",
+            '"Read feed" picks what it does with an expression, so it is off.',
+        ),
+    ],
+    ids=["on", "set-by-an-expression"],
+)
+def test_a_feed_read_without_checking_its_certificate_is_off(
+    ignore: object, rule: str, said: str
+) -> None:
+    """A feed read with certificate checks off takes its items from any server on the way, so it
+    isn't a plain read. The class file holds the switch off as `by` holds an operation."""
+    parameters = {"url": FEED, "options": {"ignoreSSL": ignore}}
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, parameters, "Read feed")
+    assert run_findings(document) == [(rule, said, True)]
+    assert [f.rule for f in unchecked(document, KEYS_MADE)] == [rule]
 
 
 def test_no_approval_lets_a_read_reach_an_address_that_isn_t_public() -> None:

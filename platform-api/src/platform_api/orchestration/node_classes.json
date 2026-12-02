@@ -312,6 +312,7 @@
         "says": "Reads the items of an RSS feed",
         "target": ["url"],
         "address": ["url"],
+        "insecure": ["options.ignoreSSL"],
         "approvers_min": 1
       }
     ]

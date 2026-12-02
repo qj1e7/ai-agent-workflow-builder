@@ -688,6 +688,27 @@ def test_a_read_that_needs_no_key_names_its_system_in_full_and_needs_no_flag() -
     )
 
 
+@pytest.mark.parametrize(
+    ("parameters", "flags"),
+    [
+        ({"url": "<<feed_url>>"}, []),
+        (
+            {"url": "http://10.0.0.4/feed", "options": {"customFields": "<<fields>>"}},
+            [("address_not_public", Quoted("Read feed"))],
+        ),
+    ],
+    ids=["the-address-is-needed", "another-setting-is-needed"],
+)
+def test_an_address_that_isn_t_public_waits_only_while_the_address_itself_is_needed(
+    parameters: Doc, flags: list[tuple[str, Quoted]]
+) -> None:
+    document = with_reads_after_compare(
+        react(), ("Read feed", "n8n-nodes-base.rssFeedRead", 1.2, parameters)
+    )
+    report = workflow_report(Drafted(document, CARDS, (DraftSetting("Feed", Needed()),)), TEAM)
+    assert [(f.rule, f.block) for f in report.flags] == flags
+
+
 def test_a_google_read_names_its_system_and_place_and_waits_for_a_key() -> None:
     """ADR 0059: a Google Sheets read is classed, so its only flag is the key nobody made yet."""
     sheet = {"__rl": True, "value": "1AbcSheet", "mode": "id"}

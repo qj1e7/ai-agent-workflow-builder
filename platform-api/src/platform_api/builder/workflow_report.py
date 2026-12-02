@@ -370,7 +370,6 @@ AWAITS: frozenset[RuleId] = frozenset(
         "change_not_allowed",
         "tell_place",
         "unknown_agent_input",
-        "address_not_public",
     }
 )
 """What a block finds while a setting it holds is still needed. Until it is answered, that is
@@ -397,8 +396,14 @@ def _report(
     graded = grade(document, team.error_workflow, team.time_zone, team.known)
     name = _quote(str(document.get("name") or ""))
     awaiting = set[str]() if drafted is None else _awaiting(document)
+    unnamed = set[str]() if drafted is None else _address_needed(document)
     flags = _flags(
-        [f for f in graded.findings if not (f.block in awaiting and f.rule in AWAITS)],
+        [
+            f
+            for f in graded.findings
+            if not (f.block in awaiting and f.rule in AWAITS)
+            and not (f.block in unnamed and f.rule == "address_not_public")
+        ],
         team.override_built,
     )
     asked = sum(isinstance(f.clears, NeedsAnAnswer) for f in flags)
@@ -955,4 +960,24 @@ def _awaiting(document: Mapping[str, Any]) -> set[str]:
         name
         for name, block in flow.blocks.items()
         if any(PLACEHOLDER.fullmatch(t) for t in _texts(dict(block.parameters)))
+    }
+
+
+def _address_needed(document: Mapping[str, Any]) -> set[str]:
+    """The blocks whose address is itself a setting still needed, as its placeholder. Only there
+    does an address that isn't public wait for the answer: a placeholder anywhere else leaves a
+    written address, and the flag stands."""
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        return set()
+    return {
+        name
+        for name, block in flow.blocks.items()
+        if (row := _n8n_row(block)) is not None
+        and any(
+            isinstance(address := _at(block.parameters, path), str)
+            and PLACEHOLDER.fullmatch(address)
+            for path in row[1].address
+        )
     }

@@ -555,6 +555,12 @@ NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
 read as 127.0.0.1 (the WHATWG URL standard's "ends in a number")."""
 NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 """IPv6 addresses that carry an IPv4 one, for a network that translates between the two."""
+GLOBAL_UNICAST = ipaddress.IPv6Network("2000::/3")
+"""The only IPv6 addresses the internet routes. Others, such as site-local fec0::/10 or the old
+forms that carry an IPv4 address in ::/96 and ::ffff:0:0:0/96, can lead inside."""
+CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("169.254.169.254")})
+"""The cloud's own services: Azure's platform address, which sits in a public range, and the
+metadata service."""
 
 
 def _addresses(flow: Flow) -> Iterable[Finding]:
@@ -578,8 +584,9 @@ def _addresses(flow: Flow) -> Iterable[Finding]:
 
 def public_address(value: object) -> bool:
     """Whether an address, as it is written, is http or https to a host on the public internet:
-    an IP address in a public range, or a name of two parts or more with no part that marks a
-    private network. A name is never looked up."""
+    an IP address in a public range that isn't the cloud's own, or a name of two parts or more
+    with no part that marks a private network. An IPv6 address that carries an IPv4 one is judged
+    by that, and any other is public only inside 2000::/3. A name is never looked up."""
     host = written_host(value)
     if host is None:
         return False
@@ -590,8 +597,11 @@ def public_address(value: object) -> bool:
         except ValueError:
             return False
         if isinstance(address, ipaddress.IPv6Address):
-            address = _carried(address) or address
-        return address.is_global and not address.is_multicast
+            carried = _carried(address)
+            if carried is None and address not in GLOBAL_UNICAST:
+                return False
+            address = carried or address
+        return address.is_global and not address.is_multicast and address not in CLOUD
     return len(labels) > 1 and not INSIDE & set(labels) and labels[-1] != "arpa"
 
 

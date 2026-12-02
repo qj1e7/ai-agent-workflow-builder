@@ -115,6 +115,12 @@ def test_the_ai_tools_n8n_makes_of_the_classed_blocks_are_each_off():
         ("hackerNews", 1, {"resource": "user", "operation": "get"}, "read"),
         ("rssFeedRead", 1.2, {"url": "https://azure.microsoft.com/en-us/updates/feed/"}, "read"),
         ("rssFeedRead", 1, {"url": "https://feeds.example/a.xml", "options": {}}, "read"),
+        (
+            "rssFeedRead",
+            1.1,
+            {"url": "https://feeds.example/a.xml", "options": {"ignoreSSL": False}},
+            "read",
+        ),
         ("googleDrive", 3, {"resource": "file", "operation": "download"}, "read"),
         ("googleDrive", 3, {"resource": "fileFolder"}, "read"),
         ("googleDrive", 3, {"resource": "drive", "operation": "get"}, "read"),
@@ -188,6 +194,18 @@ def test_a_system_block_runs_for_what_its_row_classes(
             Off("address", "=https://feeds.example/{{ $json.summary }}"),
         ),
         ("rssFeedRead", 2, {"url": "https://feeds.example/a.xml"}, Off("version", "2")),
+        (
+            "rssFeedRead",
+            1.2,
+            {"url": "https://feeds.example/a.xml", "options": {"ignoreSSL": True}},
+            Off("operation", "options.ignoreSSL"),
+        ),
+        (
+            "rssFeedRead",
+            1,
+            {"url": "https://feeds.example/a.xml", "options": {"ignoreSSL": "={{ true }}"}},
+            Off("expression", "={{ true }}"),
+        ),
         ("googleDrive", 3, {}, Off("operation", "file upload")),
         ("googleDrive", 3, {"operation": "deleteFile"}, Off("operation", "file deleteFile")),
         ("googleDrive", 3, {"operation": "share"}, Off("operation", "file share")),
@@ -234,7 +252,8 @@ def test_a_system_block_is_off_for_anything_else(
 ):
     """A write on a node classed for reads, or anything its row leaves off, is off, and so is an
     expression where it picks what it does, which could pick a write when it runs, or in the
-    address it reads, which could send what a run read anywhere (ADR 0059)."""
+    address it reads, which could send what a run read anywhere (ADR 0059). So is a switch that
+    turns off a check, such as reading a feed without checking its certificate."""
     assert NODE_CLASSES.verdict(f"n8n-nodes-base.{node_type}", version, parameters) == off
     assert NODE_CLASSES.doing(f"n8n-nodes-base.{node_type}", version, parameters) is None
 

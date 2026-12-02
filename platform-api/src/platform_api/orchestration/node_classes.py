@@ -20,7 +20,9 @@ post a notice when its row names where it posts, so the checker can hold it to t
 never writes until the write proxy exists (ADR 0045, E18). A node that calls an address written
 in it, such as RSS Read, names that parameter (`address`), and it is off unless the workflow
 writes the address out in full, since an expression there could send what a run read anywhere
-(ADR 0059).
+(ADR 0059). A switch that turns off a check the block makes, such as RSS Read's ignoreSSL, is
+named too (`insecure`): the block is off when the switch is on, as when its `by` picks an
+operation that is off, or when an expression sets the switch.
 
 Such a node also says how a simulation stands in for it (`simulated`, ADR 0054): a mock of its
 system, which it reaches with a mock key, or no mock yet, so a simulation pins its output, and
@@ -103,6 +105,7 @@ class _Row(BaseModel):
     encoded: tuple[str, ...] = ()
     quiet: tuple[str, ...] = ()
     address: tuple[str, ...] = ()
+    insecure: tuple[str, ...] = ()
     approvers_min: int | None = Field(default=None, ge=1, le=2)
 
     @model_validator(mode="after")
@@ -130,7 +133,7 @@ class _Row(BaseModel):
     @property
     def use(self) -> Use | None:
         described = (self.tag, self.says, self.approvers_min)
-        if described == (None, None, None) and not self.target and not self.address:
+        if described == (None, None, None) and not (self.target or self.address or self.insecure):
             return None
         if None in described:
             raise ValueError("a row that says what it does has a tag, says and approvers_min")
@@ -144,6 +147,7 @@ class _Row(BaseModel):
             self.encoded,
             self.quiet,
             self.address,
+            self.insecure,
         )
 
 
@@ -222,6 +226,10 @@ class Use:
     """The parameters that hold the address it calls, such as RSS Read's URL, when the block
     takes one. Each must be written out in full: an expression there could send what a run read
     to any address, so the block is off (ADR 0059)."""
+    insecure: tuple[str, ...] = ()
+    """Switches that turn off a check the block makes, such as RSS Read's ignoreSSL, which reads
+    a feed without checking its certificate. The block is off when one is on or an expression sets
+    it (ADR 0059)."""
 
     @property
     def system(self) -> str:
@@ -287,7 +295,8 @@ type OffBecause = Literal["type", "version", "expression", "operation", "address
 class Off:
     because: OffBecause
     value: str
-    """The type, the version, what the node was asked to do, or the expression in its address."""
+    """The type, the version, what the node was asked to do or the switch it turned on, or the
+    expression in its address."""
 
 
 def version_key(version: object) -> str | None:
@@ -365,6 +374,12 @@ class NodeClasses:
         for path in () if use is None else use.address:
             if (expression := _expression(_at(parameters, path))) is not None:
                 return Off("address", expression)
+        for path in () if use is None else use.insecure:
+            switch = _at(parameters, path)
+            if (expression := _expression(switch)) is not None:
+                return Off("expression", expression)
+            if switch not in (None, False):
+                return Off("operation", path)
         return what, chosen, use
 
     def unclassed(self, served: Iterable[Mapping[str, Any]]) -> list[str]:
