@@ -51,3 +51,17 @@ This changes how the approval gate and the platform's n8n are reached, so `AGENT
 
 - **Sandbox accounts.** On n8n's free edition each member has one personal space. How Operators sign in to the sandbox n8n, and whose space a draft sits in.
 - **The words** for the drift mark, the sandbox's findings on the draft card, and the button labels, which need the team lead's OK.
+
+## Decided on 2 Dec 2026, while mapping the build
+
+Mapping the code for this ADR found nine points the decision above didn't settle. The team lead said to implement without stopping, so each has a default here that the team lead can change.
+
+1. **platform-api reaches the sandbox n8n only through the simulation gateway.** ADR 0054 and `scripts/simulation_isolation.py` keep platform-api off the sandbox n8n's network, and the gateway already holds an n8n client for it. The gateway gains signed routes to create, read and remove a draft's copy, and to make and end Operators' accounts there. Decision 1's "the same n8n client" means the gateway's.
+2. **The digest is checked on the sandbox form.** The approved document holds the platform's keys and settings, which a sandbox copy drops. The gateway compares a copy with its revision in that sandbox form. Done puts the platform's keys back with `attach_keys`, as layout does, before the revision's digest is made.
+3. **A copy may hold any block n8n loads.** A copy built for editing is stored, not run, so it keeps blocks such as HTTP Request and Code that the simulation refuses. A simulation still refuses them and shows them as not tried (ADR 0054).
+4. **What changes the platform's n8n without a new Approver's yes.** Pause, Resume and Turn off. Undo and Roll back to a version an Approver approved before. Add the yes back, which only makes a workflow safer. A Planner layout from our own blocks, which ADR 0051 already sets up without a set-up approval because every write in it waits for a yes on each run. Saving a new schedule time. Everything else needs a yes. Made in n8n's publish and `VersionsSweep` adopting a change made in n8n go, because nobody changes workflows in the platform's n8n any more (point 6 and decision 5).
+5. **A change to a live workflow is its own record,** as a fix is (ADR 0055), with its own approval, reusing the fix's way of trying the new version beside the live one and then putting it live.
+6. **Made in n8n moves to the sandbox.** A person can build a workflow from nothing in the sandbox n8n. Done reads it back as a new drafted workflow, and it goes through the same checks and approval. Made in n8n's direct publish and ADR 0051's "edited in n8n" set-up path go.
+7. **Sandbox accounts are made when needed.** Because the sandbox's database lives in memory, an Operator's account there is made, or made again, each time they open Edit in n8n, keyed by their email so it is idempotent. Their space holds only their own copies.
+8. **Azure.** `infra/envs/dev/main.tf` turns staff access on whenever the editor is external. The code sets it off for good, and the change reaches Azure only on a deploy the team lead approves.
+9. **Words.** The drift mark, the sandbox findings on the card and the button labels are written as proposals and listed for the team lead's OK.
