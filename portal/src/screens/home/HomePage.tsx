@@ -140,13 +140,9 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
   const watching = watchlist.data === undefined ? undefined : (watchlist.data?.software.length ?? 0)
   const watched = !operator || (watching !== undefined && watching > 0)
   const suggestions = useMemo(() => (operator ? suggestionsOf(watching, capabilities.data) : APPROVER_SUGGESTIONS), [operator, watching, capabilities.data])
-  const { resume, type, setProblem, arrive } = chat
+  const { resume, type, setProblem } = chat
 
-  // A version someone published in n8n comes into the chat as a card, oldest first, and never twice.
   useSweepOnFocus(operator)
-  useEffect(() => {
-    if (operator) arrive(home.changed_in_n8n)
-  }, [operator, arrive, home.changed_in_n8n])
 
   // Resume on Workflows lands here with the draft's id in the address, and the draft opens as the card it was, after any
   // conversation. The newest card writes its own draft's id there too, and that card is already shown.

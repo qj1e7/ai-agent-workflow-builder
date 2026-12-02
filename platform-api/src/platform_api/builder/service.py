@@ -2,7 +2,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
@@ -86,7 +86,6 @@ from platform_api.builder.n8n_draft import (
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, MadeKeys, ReleaseReader
 from platform_api.builder.n8n_holds import HeldInN8n, Holding
-from platform_api.builder.planner import ChangedInN8nReply
 from platform_api.builder.planning import (
     CardPlanner,
     NoModelConnected,
@@ -120,7 +119,6 @@ from platform_api.builder.versions import (
     Version,
     add_version,
     authors_of,
-    changes_between,
     publish,
     run_digest,
     schedule_of,
@@ -509,8 +507,6 @@ TURNED_OFF = (
 DELETED_IN_N8N = (
     "This workflow was deleted in n8n, so it can't run again. Its runs and versions are kept."
 )
-CHANGED_IN_N8N_SINCE = timedelta(days=1)
-"""How long Home lists a version published in n8n."""
 
 
 @dataclass(frozen=True)
@@ -1135,45 +1131,6 @@ class Builder:
             return SweepOut(found=0)
         found = await self.sweep.asked(use_case_id)
         return SweepOut(found=len(found))
-
-    async def changed_in_n8n(self, limit: int) -> list[ChangedInN8nReply]:
-        """The versions published in n8n, or whose settings changed there, in the last day, newest
-        first, with what each changed from the version before it. Names are the caller's to add."""
-        since = self._db.clock() - CHANGED_IN_N8N_SINCE
-        async with self._db.connection("builder") as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT v.use_case_id, v.version, v.created_at, v.published_by, v.grade,"
-                    " v.findings, v.document, v.name, v.made, u.current_version,"
-                    " p.document AS before FROM builder.use_case_versions v"
-                    " JOIN builder.use_cases u ON u.use_case_id = v.use_case_id"
-                    " LEFT JOIN builder.use_case_versions p"
-                    " ON p.use_case_id = v.use_case_id AND p.version = v.version - 1"
-                    " WHERE v.made IN ('published_in_n8n', 'settings_changed_in_n8n')"
-                    " AND v.created_at > %s"
-                    " AND u.deleted_at IS NULL"
-                    " ORDER BY v.created_at DESC, v.use_case_id, v.version DESC LIMIT %s",
-                    (since, limit),
-                )
-            ).fetchall()
-        return [
-            ChangedInN8nReply(
-                use_case_id=row["use_case_id"],
-                name=row["name"],
-                version=row["version"],
-                made=row["made"],
-                by=None
-                if row["published_by"] is None or row["made"] != "published_in_n8n"
-                else UserId(row["published_by"]),
-                by_name=None,
-                at=row["created_at"],
-                grade=row["grade"],
-                changes=changes_between(row["before"], row["document"]),
-                findings=list(row["findings"] or []),
-                in_use=row["current_version"],
-            )
-            for row in rows
-        ]
 
     async def _move(
         self, use_case_id: str, move: Move, by: UserId, recorded: Recorded | None = None

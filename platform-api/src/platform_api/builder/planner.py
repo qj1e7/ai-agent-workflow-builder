@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal, Protocol, Self
 
-from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.config import JsonDict
 
 from platform_api.builder import asks
@@ -67,7 +67,6 @@ from platform_api.orchestration import (
     ExplainAnswer,
     FactSection,
     FreeReplyAnswer,
-    Grade,
     ModelProblem,
     NeedsMeAnswer,
     NoModel,
@@ -691,43 +690,6 @@ class OfflineReply(Reply):
     starters: list[StarterView]
 
 
-class ChangedInN8nReply(Reply):
-    """A version published in n8n, as the versions sweep found and graded it (ENGINE-PLAN 2.5).
-    Home lists the newest for Operators, and the chat shows each as the Changed in n8n card, whose
-    Undo rolls back to the version before with POST
-    /api/v1/use-cases/{use_case_id}/versions/{version}/rollback and whose Add the approval step
-    back is POST /api/v1/use-cases/{use_case_id}/add-the-yes-back, each with in_use set to
-    version."""
-
-    answer: Literal["changed_in_n8n"] = "changed_in_n8n"
-    use_case_id: str
-    name: str
-    version: int = Field(description="The version published in n8n, or whose settings changed.")
-    made: Literal["published_in_n8n", "settings_changed_in_n8n"] = Field(
-        description="published_in_n8n: someone published it in n8n's editor. "
-        "settings_changed_in_n8n: someone saved its settings there and published nothing, and n8n "
-        "runs the live version with them at once. n8n does not say who saved them, so by is null."
-    )
-    by: UserId | None = Field(
-        description="Who published it in n8n. Null when the People list can't match them, so "
-        "its runs stop at their first block until an Operator matches the person, and for "
-        "settings saved in n8n, which n8n does not name anyone for."
-    )
-    by_name: str | None = Field(description="Their name. Null with by.")
-    at: AwareDatetime = Field(description="When the platform found it.")
-    grade: Grade
-    changes: list[str] = Field(
-        description="What changed from the version before, in plain words, one per line."
-    )
-    findings: list[str] = Field(
-        description="Why it is not safe, in the safety checker's words. Empty when it is safe."
-    )
-    in_use: int = Field(
-        description="The version in use now. Another number than version means someone has "
-        "changed it since, so the card offers nothing more."
-    )
-
-
 class N8nReply(Reply):
     """Asked to open n8n (ENGINE-PLAN 2.9). Nobody opens the platform's n8n any more (ADR 0058,
     decision 5), so said tells why not, and points to the chat."""
@@ -788,7 +750,6 @@ type PlannerReply = Annotated[
     | DecidedReply
     | DecideReply
     | OfflineReply
-    | ChangedInN8nReply
     | N8nReply,
     Field(discriminator="answer"),
 ]

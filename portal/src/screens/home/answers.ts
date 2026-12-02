@@ -4,7 +4,6 @@ import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords,
 import { scheduleZoneName } from '../workflows/times'
 import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, type Row } from '../workflows/workflow'
 import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, type PlanView, type RepoChoice } from './card'
-import { sayChanged } from './changed'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
 /** The words for each part of a request. They match the names the removed New workflow screen used. */
@@ -331,8 +330,6 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'question':
     case 'reply':
       return reply.text
-    case 'changed_in_n8n':
-      return sayChanged(reply)
     case 'n8n':
       return reply.said
     case 'draft_started':

@@ -2,11 +2,10 @@ import { createContext, useCallback, useContext, useMemo, useReducer, useRef, ty
 import { useCacheScope, useErrorWords } from '../../api/context'
 import { useChangeDrafted } from '../../api/draftedQueries'
 import { usePlannerAnswer } from '../../api/plannerQueries'
-import type { ChangedInN8nReply, EditReply, PlannerAnswerIn } from '../../api/types'
+import type { EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
-import { arrivalKey, unseenArrivals } from './changed'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, type Thread } from './threadState'
 
@@ -44,8 +43,6 @@ export interface Chat {
   /** Sends words they tapped, such as a choice or an offer, following on from the last answer as typed words do. */
   readonly sendWords: (words: string) => void
   readonly resume: (start: CardStart) => void
-  /** Shows each version published in n8n that this chat has not shown yet, oldest first. A new chat does not show one again. */
-  readonly arrive: (found: readonly ChangedInN8nReply[]) => void
   /** Shows the card of a drafted workflow they started with a button. */
   readonly arriveDraft: (draftedId: string) => void
   /** Shows the edit card of one workflow, made from the workflow itself, as Change on its page asks. */
@@ -84,7 +81,6 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
   const [desks, dispatch] = useReducer(desksReducer, initial)
   const scrolls = useRef(new Map<string, number>())
   const cards = useRef(new Map<string, CardMemory>())
-  const arrived = useRef(new Map<string, Set<string>>())
   const desk = deskOf(desks, user)
   const panel = useMemo(() => panelOf(desk.panel), [desk.panel])
   const { thread } = desk
@@ -163,14 +159,6 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         if (!busy) send(askOf(words, thread), words, null)
       },
       resume: (start) => here({ type: 'resumed', start }),
-      arrive: (found) => {
-        const seen = arrived.current.get(user) ?? new Set<string>()
-        arrived.current.set(user, seen)
-        for (const reply of unseenArrivals(found, seen)) {
-          seen.add(arrivalKey(reply))
-          here({ type: 'arrived', reply })
-        }
-      },
       arriveEdit: (reply) => here({ type: 'arrived', reply }),
       arriveDraft: (draftedId) => here({ type: 'arrived', reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null } }),
       arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision }),

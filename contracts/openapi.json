@@ -3927,132 +3927,6 @@
         "title": "ChangeView",
         "type": "object"
       },
-      "ChangedInN8nReply": {
-        "additionalProperties": false,
-        "description": "A version published in n8n, as the versions sweep found and graded it (ENGINE-PLAN 2.5).\nHome lists the newest for Operators, and the chat shows each as the Changed in n8n card, whose\nUndo rolls back to the version before with POST\n/api/v1/use-cases/{use_case_id}/versions/{version}/rollback and whose Add the approval step\nback is POST /api/v1/use-cases/{use_case_id}/add-the-yes-back, each with in_use set to\nversion.",
-        "properties": {
-          "answer": {
-            "const": "changed_in_n8n",
-            "default": "changed_in_n8n",
-            "title": "Answer",
-            "type": "string"
-          },
-          "at": {
-            "description": "When the platform found it.",
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Who published it in n8n. Null when the People list can't match them, so its runs stop at their first block until an Operator matches the person, and for settings saved in n8n, which n8n does not name anyone for.",
-            "title": "By"
-          },
-          "by_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Their name. Null with by.",
-            "title": "By Name"
-          },
-          "changes": {
-            "description": "What changed from the version before, in plain words, one per line.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Changes",
-            "type": "array"
-          },
-          "findings": {
-            "description": "Why it is not safe, in the safety checker's words. Empty when it is safe.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Findings",
-            "type": "array"
-          },
-          "grade": {
-            "$ref": "#/components/schemas/Grade"
-          },
-          "in_use": {
-            "description": "The version in use now. Another number than version means someone has changed it since, so the card offers nothing more.",
-            "title": "In Use",
-            "type": "integer"
-          },
-          "made": {
-            "description": "published_in_n8n: someone published it in n8n's editor. settings_changed_in_n8n: someone saved its settings there and published nothing, and n8n runs the live version with them at once. n8n does not say who saved them, so by is null.",
-            "enum": [
-              "published_in_n8n",
-              "settings_changed_in_n8n"
-            ],
-            "title": "Made",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "parts": {
-            "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
-            "items": {
-              "$ref": "#/components/schemas/PartView"
-            },
-            "title": "Parts",
-            "type": "array"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The trace of this turn, when the runtime's answer is shown. The Portal sends it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an answer the platform gives alone, the offline answer, and an answer inside another.",
-            "title": "Trace Id"
-          },
-          "use_case_id": {
-            "title": "Use Case Id",
-            "type": "string"
-          },
-          "version": {
-            "description": "The version published in n8n, or whose settings changed.",
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "parts",
-          "trace_id",
-          "answer",
-          "use_case_id",
-          "name",
-          "version",
-          "made",
-          "by",
-          "by_name",
-          "at",
-          "grade",
-          "changes",
-          "findings",
-          "in_use"
-        ],
-        "title": "ChangedInN8nReply",
-        "type": "object"
-      },
       "CheckPartIn": {
         "additionalProperties": false,
         "properties": {
@@ -9491,14 +9365,6 @@
             "title": "Approvals Total",
             "type": "integer"
           },
-          "changed_in_n8n": {
-            "description": "For an Operator, the versions published in n8n's editor in the last day, the newest first, at most 10, each as the chat's Changed in n8n card shows it.",
-            "items": {
-              "$ref": "#/components/schemas/ChangedInN8nReply"
-            },
-            "title": "Changed In N8N",
-            "type": "array"
-          },
           "coming_up": {
             "anyOf": [
               {
@@ -9684,8 +9550,7 @@
           "workflows",
           "fixes",
           "addresses",
-          "connections",
-          "changed_in_n8n"
+          "connections"
         ],
         "title": "HomeOut",
         "type": "object"
@@ -12241,7 +12106,6 @@
           "mapping": {
             "abilities": "#/components/schemas/AbilitiesReply",
             "cant": "#/components/schemas/CantReply",
-            "changed_in_n8n": "#/components/schemas/ChangedInN8nReply",
             "check_workflows": "#/components/schemas/CheckWorkflowsReply",
             "decide": "#/components/schemas/DecideReply",
             "decided": "#/components/schemas/DecidedReply",
@@ -12340,9 +12204,6 @@
           },
           {
             "$ref": "#/components/schemas/OfflineReply"
-          },
-          {
-            "$ref": "#/components/schemas/ChangedInN8nReply"
           },
           {
             "$ref": "#/components/schemas/N8nReply"

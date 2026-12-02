@@ -96,7 +96,6 @@ EMPTY = {
     "fixes": [],
     "addresses": [],
     "connections": [],
-    "changed_in_n8n": [],
 }
 
 

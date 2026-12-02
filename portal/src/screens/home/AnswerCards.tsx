@@ -12,7 +12,6 @@ import { OpenButton } from '../../ui/OpenItem'
 import { useWatchlist } from '../../api/queries'
 import { sentenceFor, softwarePath, stateOf } from '../software/software'
 import { upgradeTicketWords } from '../workflows/workflow'
-import { ChangedInN8nAnswer } from './ChangedCard'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
 import { cantLines, capabilityCard, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
@@ -678,8 +677,6 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
       return <FreeReplyAnswer reply={reply} typed={typed} page={page} />
     case 'didnt_follow':
       return <DidntFollowCard typed={typed} page={page} />
-    case 'changed_in_n8n':
-      return <ChangedInN8nAnswer reply={reply} />
     case 'n8n':
       return <N8nAnswer reply={reply} />
     case 'edit':

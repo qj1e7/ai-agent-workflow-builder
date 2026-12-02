@@ -213,8 +213,9 @@ export async function sweepNow(client: ApiClient, queryClient: QueryClient, useC
 }
 
 /**
- * For an Operator, looks in n8n when the window regains focus or the tab becomes visible, so a Changed in n8n card comes without
- * the minute's wait (ENGINE-PLAN 1, row 6). The platform looks at most once every few seconds, so a burst of focus events costs one look.
+ * For an Operator, looks in n8n when the window regains focus or the tab becomes visible, so a workflow changed outside the platform
+ * shows as turned off without the minute's wait (ADR 0058, decision 5). The platform looks at most once every few seconds, so a burst
+ * of focus events costs one look.
  */
 export function useSweepOnFocus(enabled: boolean, useCaseId?: string): void {
   const client = useApiClient()
