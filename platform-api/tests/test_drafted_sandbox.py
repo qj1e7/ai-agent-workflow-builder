@@ -29,7 +29,9 @@ from platform_api.builder.drafted_sandbox import (
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
     ASK_FOR_CHANGE_FIRST,
+    BUILT_IN_SANDBOX,
     GONE_IN_N8N,
+    NO_EDITING,
     NOT_READ,
     NOT_THIS_COPY,
     REFUSED_THERE,
@@ -42,6 +44,7 @@ from platform_api.db import Database, utcnow
 from platform_api.orchestration import SandboxRefused, SimulationClient
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import SandboxAccount
+from platform_api.orchestration.sandbox_staff import SET_PASSWORD
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls, truncate_all
@@ -87,6 +90,7 @@ class Lab:
     drafter: Drafter
     sandbox: Sandbox
     client: httpx.AsyncClient
+    editors: Editors
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -189,6 +193,7 @@ async def lab_of(
     assert await people.seed_dev(DEV_PEOPLE)
     drafter = Drafter(answers=[drafted(release_check()), drafted(release_check("friday 09:00"))])
     approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    editors = Editors()
     drafted_workflows = DraftedWorkflows(
         db,
         drafter,
@@ -198,7 +203,7 @@ async def lab_of(
         "https://portal.example",
         TEAM_TIME_ZONE.key,
         Channels(),
-        Editors(),
+        editors,
         sandbox=sandbox if gateway is None else gateway,
     )
     approvals.serve(drafted_workflows)
@@ -216,6 +221,7 @@ async def lab_of(
                 drafter,
                 sandbox or Sandbox(),
                 client,
+                editors,
             )
         await drafted_workflows.settle()
     finally:
@@ -787,3 +793,85 @@ async def test_a_sandbox_that_doesn_t_answer_on_done_changes_nothing(lab: Lab):
 
     assert (down.status_code, down.json()["detail"]) == (503, NOT_READ)
     assert (await lab.read(view["drafted_id"]))["in_n8n"] is not None
+
+
+# Build it in the sandbox (ADR 0058, point 6)
+
+IN_SANDBOX = "/api/v1/drafted-workflows/in-sandbox"
+
+
+async def build(lab: Lab, user: str = "alice", key: str | None = None) -> httpx.Response:
+    headers = {"X-Dev-User": user, **({} if key is None else {"Idempotency-Key": key})}
+    return await lab.client.post(IN_SANDBOX, headers=headers)
+
+
+async def test_build_it_in_the_sandbox_opens_a_new_workflow_in_your_own_space_there(lab: Lab):
+    built = await build(lab)
+
+    assert built.status_code == 201, built.text
+    view = built.json()
+    workflow_id = view["sandbox"]["workflow_id"]
+    assert (view["revision"], view["made_by"], view["words"]) == (1, "n8n", BUILT_IN_SANDBOX)
+    assert view["in_n8n"]["editor_url"] == f"http://sandbox.localhost:5690/workflow/{workflow_id}"
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+    assert lab.sandbox.owners == {f"drafted:{view['drafted_id']}"}
+    [one] = await lab.revisions(view["drafted_id"])
+    assert (one["made_by"], one["sandbox"]) == ("n8n", "built")
+
+
+async def test_done_reads_a_workflow_built_from_nothing_back_as_any_draft_s(lab: Lab):
+    view = (await build(lab)).json()
+    held = lab.sandbox.held[view["sandbox"]["workflow_id"]]
+    trigger = next(n for n in held["nodes"] if n["type"] == "n8n-nodes-base.manualTrigger")
+    held["name"] = "Morning check"
+    held["nodes"].append(
+        {
+            "id": "c0ffee00-0000-4000-8000-000000000001",
+            "name": "Nothing to do",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "position": [400, 0],
+            "parameters": {},
+        }
+    )
+    held["connections"][trigger["name"]] = {
+        "main": [[{"node": "Nothing to do", "type": "main", "index": 0}]]
+    }
+
+    after = await lab.done(view)
+
+    assert (after["revision"], after["made_by"], after["name"]) == (2, "n8n", "Morning check")
+    assert (after["state"], after["in_n8n"]) == ("draft", None)
+    assert [b["name"] for b in after["blocks"]][-2:] == [trigger["name"], "Nothing to do"]
+    assert after["report"] is not None, "checked again, as any read-back"
+
+
+async def test_the_same_key_answers_the_workflow_it_built_opened_again(lab: Lab):
+    first = (await build(lab, key="press-1")).json()
+    again = await build(lab, key="press-1")
+
+    assert again.status_code == 201, again.text
+    assert again.json()["drafted_id"] == first["drafted_id"]
+    assert lab.sandbox.made == 1
+
+
+async def test_build_it_in_the_sandbox_is_refused_with_the_words_edit_in_n8n_uses(lab: Lab):
+    lab.editors.waiting = frozenset({"alice"})
+    waiting = await build(lab)
+    no_access = await build(lab, "bob")
+
+    assert (waiting.status_code, waiting.json()["detail"]) == (409, SET_PASSWORD)
+    assert no_access.status_code == 403
+    assert lab.sandbox.made == 0
+    async with lab.db.connection("builder") as conn:
+        made = await (
+            await conn.execute("SELECT count(*) FROM builder.drafted_workflows")
+        ).fetchone()
+    assert made is not None and made["count"] == 0, "nothing is made for someone who can't open it"
+
+
+async def test_with_no_sandbox_build_it_in_the_sandbox_isn_t_there(bare: Lab):
+    refused = await build(bare)
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, NO_EDITING)
+    assert bare.sandbox.asked == []

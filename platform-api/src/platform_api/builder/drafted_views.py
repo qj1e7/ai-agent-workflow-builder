@@ -175,7 +175,8 @@ class DraftedWorkflowView(WireModel):
     )
     made_by: Literal["drafter", "answer", "n8n", "refined"] = Field(
         description="How the newest revision was made: by the drafter, by code from an answer, "
-        "read back from n8n, or refined on practice systems."
+        "by a person in the sandbox n8n (read back by Done, or the start of Build it in the "
+        "sandbox), or refined on practice systems."
     )
     name: str | None = Field(description="The plan's name. Null until the first plan.")
     state: DraftedState = Field(

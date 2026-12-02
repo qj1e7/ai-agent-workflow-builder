@@ -57,6 +57,18 @@ export function useStartDrafting() {
   })
 }
 
+/** Build it in the sandbox: a drafted workflow from nothing, open at once in the person's own space in the sandbox n8n. The same key answers the one it made. */
+export function useBuildInSandbox() {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async (idempotencyKey: string) => unwrap(await client.POST('/api/v1/drafted-workflows/in-sandbox', { params: { header: { 'Idempotency-Key': idempotencyKey } } })),
+    onSuccess: keep,
+    onSettled: reread,
+  })
+}
+
 export interface ChangeDrafted {
   readonly draftedId: string
   readonly words: string

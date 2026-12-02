@@ -11,8 +11,9 @@ when no setting is still needed and the check found nothing: approving a flagged
 second Approver of a workflow that changes someone's access, come with build step 10.
 
 Edit in n8n opens the newest revision's copy in the sandbox n8n, in the person's own space there,
-and Done in n8n reads it back as a new revision (ADR 0058, decision 3). The platform's own n8n
-never holds a draft. Where there is no sandbox n8n, nobody edits a draft in n8n.
+and Done in n8n reads it back as a new revision (ADR 0058, decision 3). Build it in the sandbox
+starts a drafted workflow from nothing there, and Done reads it back the same way (point 6). The
+platform's own n8n never holds a draft. Where there is no sandbox n8n, nobody edits a draft in n8n.
 
 The words go to the drafter unchanged, and never to a log. Words shaped like a key are refused
 before anything is kept or sent."""
@@ -122,6 +123,7 @@ from platform_api.orchestration import (
     NoSandboxAccount,
     NotKeptAsSent,
     NotYet,
+    PlanBlock,
     Refusal,
     RuntimeDown,
     SandboxDidntAnswer,
@@ -220,6 +222,23 @@ GONE_IN_N8N: Final = (
 )
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
+BUILT_IN_SANDBOX: Final = "Built in the sandbox."
+"""The words the first revision of a workflow built from nothing in the sandbox n8n keeps."""
+FROM_NOTHING: Final = WorkflowPlan(
+    name="New workflow",
+    blocks=[
+        PlanBlock(
+            name="When clicking ‘Execute workflow’",
+            type="n8n-nodes-base.manualTrigger",
+            version=1,
+            parameters={},
+        )
+    ],
+    wires=[],
+    settings=[],
+)
+"""The smallest plan n8n holds, one Manual Trigger, which a person builds on in the sandbox n8n,
+or replaces (ADR 0058, point 6)."""
 OPEN_IN_N8N: Final = "Open in the sandbox editor, with practice keys only."
 REFINED: Final = "Refined on practice systems."
 """The words a refined revision keeps, as an answer's revision keeps the answer."""
@@ -591,7 +610,7 @@ class DraftedWorkflows:
                 return Refused(NEWER_BELOW)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
-            laid = await self._laid(kept, plan, error_workflow)
+            laid = await self._laid(kept.use_case_id, plan, error_workflow)
             if laid.grade != "safe":
                 return Refused(NO_LONGER_PASSES)
             newest = kept.newest
@@ -653,7 +672,7 @@ class DraftedWorkflows:
         if kept is None or error_workflow is None:
             return None
         if document is None:
-            document = await self._check(kept, plan, error_workflow)
+            document = await self._check(kept.use_case_id, plan, error_workflow)
         graded = grade(dict(document), error_workflow, self._zone, await self._known(plan))
         report, access, _, _ = await self._report(document, plan, sources, None)
         return FixLaid(dict(document), graded.grade, report, access)
@@ -843,7 +862,7 @@ class DraftedWorkflows:
                     carried(before, plan, given, person.user_id),
                     newest.catalogue,
                 ),
-                await self._laid(kept, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow),
                 uow.now,
             )
         await self._started(drafted_id, new)
@@ -967,13 +986,61 @@ class DraftedWorkflows:
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow),
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
         log.info("%s read %s back from the sandbox n8n", person.user_id, drafted_id)
         await self._started(drafted_id, new, adopt=held.workflow_id)
         return await self._viewed(drafted_id, person)
+
+    async def build_in_sandbox(
+        self, person: Principal, idempotency_key: str | None = None
+    ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
+        """Build it in the sandbox (ADR 0058, point 6): a drafted workflow from nothing, opened at
+        once in the person's own space in the sandbox n8n as Edit in n8n opens one. Its first
+        revision is the smallest plan n8n holds, made by the person. Done in n8n reads it back
+        as it reads back any drafted workflow, so it goes through the same checks and the same
+        set-up approval. The same key from the same Operator answers the drafted workflow it
+        made, opened again."""
+        if self._editors is None or not self._editors.offered or not self._copies.available:
+            return Refused(NO_EDITING)
+        editing = await self._editors.editing(person.user_id)
+        if not isinstance(editing, CanEdit):
+            return cant_edit(editing)
+        if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
+            return Refused(N8N_NOT_READY)
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"drafted.start:{person.user_id}",)
+            )
+            found = None
+            if idempotency_key is not None:
+                found = await (
+                    await uow.conn.execute(
+                        "SELECT drafted_id FROM builder.drafted_workflows"
+                        " WHERE owner = %s AND idempotency_key = %s",
+                        (person.user_id, idempotency_key),
+                    )
+                ).fetchone()
+            if found is None:
+                drafted_id, use_case_id = new_id("dw"), new_id("uc")
+                await uow.conn.execute(
+                    "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
+                    " use_case_id, idempotency_key) VALUES (%s, %s, %s, %s, %s)",
+                    (drafted_id, person.user_id, uow.now, use_case_id, idempotency_key),
+                )
+                made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", FROM_NOTHING, {}, None)
+                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow)
+                await _insert_revision(uow.conn, drafted_id, 1, made, laid, None, uow.now)
+                number = 1
+            else:
+                drafted_id = str(found["drafted_id"])
+                kept = await _kept(uow.conn, drafted_id)
+                assert kept is not None
+                number = kept.newest.number
+        log.info("%s builds %s in the sandbox n8n", person.user_id, drafted_id)
+        return await self.open_in_n8n(drafted_id, person, number)
 
     async def _not_a_draft(self, kept: Kept, person: Principal, revision: int) -> Refused | None:
         """Why the newest revision can't be answered or opened in n8n now."""
@@ -996,33 +1063,8 @@ class DraftedWorkflows:
         nothing still needed, its simulation's running row goes in the same transaction. Where
         there is a sandbox n8n, its copy's building mark always does."""
         number = kept.newest.number + 1
-        digest = workflow_digest(laid.document)
-        building = self._copies.building
-        await conn.execute(
-            "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
-            " started_at, state, finished_at, plan, catalogue, document, digest, grade,"
-            " findings, made_by, sources, notes, sandbox, sandbox_at)"
-            " VALUES (%s, %s, %s, %s, %s, 'drafted', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-            " %s, %s)",
-            (
-                kept.drafted_id,
-                number,
-                made.by,
-                made.words,
-                now,
-                now,
-                json(made.plan.model_dump(mode="json")),
-                made.catalogue,
-                json(laid.document),
-                digest,
-                laid.grade,
-                json(laid.findings),
-                made.how,
-                _sources_json(made.sources),
-                json(list(made.notes)),
-                building,
-                None if building is None else now,
-            ),
+        await _insert_revision(
+            conn, kept.drafted_id, number, made, laid, self._copies.building, now
         )
         if not needs_nothing(made.plan, made.sources):
             return NewRevision(number, None)
@@ -1342,7 +1384,7 @@ class DraftedWorkflows:
             await _finish(self._db, kept.drafted_id, number, said=PAUSED)
             return
         plan = never_guessed(plan)
-        laid = await self._laid(kept, plan, error_workflow)
+        laid = await self._laid(kept.use_case_id, plan, error_workflow)
         before = _drafted_before(kept, number)
         sources = carried(
             {} if before is None else before.sources, plan, {}, kept.revision(number).asked_by
@@ -1386,20 +1428,22 @@ class DraftedWorkflows:
             return Refused(SIMULATING)
         return await self._viewed(drafted_id, person)
 
-    async def _laid(self, kept: Kept, plan: WorkflowPlan, error_workflow: str) -> Laid:
-        document = await self._check(kept, plan, error_workflow)
+    async def _laid(self, use_case_id: str, plan: WorkflowPlan, error_workflow: str) -> Laid:
+        document = await self._check(use_case_id, plan, error_workflow)
         graded = grade(document, error_workflow, self._zone, await self._known(plan))
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
 
-    async def _check(self, kept: Kept, plan: WorkflowPlan, error_workflow: str) -> dict[str, Any]:
+    async def _check(
+        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str
+    ) -> dict[str, Any]:
         """Laid out with what every layout adds, then the yes before each write by our blocks,
         then the platform's keys, as Made in n8n's set-up does. Record the run comes with build
         step 10, in lay_out_drafted."""
         laid = lay_out_drafted(
             DraftedLayout(
-                kept.use_case_id,
-                f"{self._public_base_url}/workflows/{kept.use_case_id}",
+                use_case_id,
+                f"{self._public_base_url}/workflows/{use_case_id}",
                 plan,
                 error_workflow,
                 self._zone,
@@ -1407,7 +1451,7 @@ class DraftedWorkflows:
             {s.id: s.value for s in plan.settings if s.value is not None},
         )
         known = await self._known(plan)
-        return attach_keys(add_yes(laid, kept.use_case_id).document, known.keys)
+        return attach_keys(add_yes(laid, use_case_id).document, known.keys)
 
     async def _checked(
         self,
@@ -1858,6 +1902,45 @@ async def _begin(
         "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
         " started_at, state) VALUES (%s, %s, %s, %s, %s, 'drafting')",
         (drafted_id, number, asked_by, words, now),
+    )
+
+
+async def _insert_revision(
+    conn: Connection,
+    drafted_id: str,
+    number: int,
+    made: Made,
+    laid: Laid,
+    building: str | None,
+    now: datetime,
+) -> None:
+    """A drafted revision code made, with no model. `building` marks its copy in the sandbox n8n
+    as building in the same transaction."""
+    await conn.execute(
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+        " started_at, state, finished_at, plan, catalogue, document, digest, grade,"
+        " findings, made_by, sources, notes, sandbox, sandbox_at)"
+        " VALUES (%s, %s, %s, %s, %s, 'drafted', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " %s, %s)",
+        (
+            drafted_id,
+            number,
+            made.by,
+            made.words,
+            now,
+            now,
+            json(made.plan.model_dump(mode="json")),
+            made.catalogue,
+            json(laid.document),
+            workflow_digest(laid.document),
+            laid.grade,
+            json(laid.findings),
+            made.how,
+            _sources_json(made.sources),
+            json(list(made.notes)),
+            building,
+            None if building is None else now,
+        ),
     )
 
 

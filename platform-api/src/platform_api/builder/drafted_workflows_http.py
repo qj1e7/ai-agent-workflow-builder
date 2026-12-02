@@ -85,6 +85,36 @@ async def start_drafting(
     return answer
 
 
+@router.post(
+    "/drafted-workflows/in-sandbox",
+    status_code=201,
+    description="Build it in the sandbox (ADR 0058, point 6): makes a drafted workflow from "
+    "nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox "
+    "n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. "
+    "Done in n8n reads it back as a new revision, checked and tried on practice systems as any "
+    "drafted workflow is, and it is sent for the same set-up approval. Only an Operator with n8n "
+    "access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the "
+    "drafted workflow it made, opened again. 403 without n8n access, 409 while your account "
+    "there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 "
+    "when the sandbox n8n didn't answer. The platform's own n8n never takes it.",
+    responses={
+        **OPERATORS_ONLY,
+        503: error_response("The sandbox n8n didn't answer"),
+    },
+)
+async def build_in_sandbox(
+    principal: Drafter,
+    drafted: CurrentDrafted,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=200)
+    ] = None,
+) -> DraftedWorkflowView:
+    answer = await drafted.build_in_sandbox(principal, idempotency_key)
+    _refused(answer)
+    assert isinstance(answer, DraftedWorkflowView)
+    return answer
+
+
 @router.get(
     "/drafted-workflows/{drafted_id}",
     description="A drafted workflow's newest revision: its state, steps, code's report, the "

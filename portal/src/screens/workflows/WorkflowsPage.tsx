@@ -25,7 +25,7 @@ import { NeedRows } from '../home/NeedsSection'
 import { NeedsMore } from '../home/panels/NeedsMore'
 import { usePagedNeeds } from '../home/usePagedNeeds'
 import { useArrivalScroll } from './arrival'
-import { MadeInN8nSection } from './MadeInN8n'
+import { BuildInSandbox } from './BuildInSandbox'
 import { StatusPills } from './Status'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
@@ -328,7 +328,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           </div>
         ) : null}
       </section>
-      <MadeInN8nSection me={me} />
+      <BuildInSandbox me={me} />
       <FollowingSection now={now} meId={me.id} />
       <Toast message={message} onDismiss={() => setNote(null)} focusAfter={() => document.getElementById('find-workflows') ?? document.querySelector<HTMLElement>('main h1')} />
     </>

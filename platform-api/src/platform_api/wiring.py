@@ -15,7 +15,6 @@ from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import Fixes, FixSettings, Trying, WentLive
 from platform_api.builder.key_sweep import KeySweep
-from platform_api.builder.made_in_n8n import MadeInN8n
 from platform_api.builder.n8n_holds import Holding
 from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_facts import PlannerFactsReader
@@ -175,7 +174,6 @@ class Services:
     starts: N8nStarts | None = None
     tell_flow: TellFlow | None = None
     in_n8n: InN8nViews | None = None
-    made_in_n8n: MadeInN8n | None = None
     keys: PlatformKeys | None = None
     key_sweep: KeySweep | None = None
     simulation_client: SimulationClient | None = None
@@ -273,7 +271,6 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.staff = services.staff
     app.state.n8n_editing = services.n8n_editing
     app.state.in_n8n = services.in_n8n
-    app.state.made_in_n8n = services.made_in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
     app.state.changes = services.changes
@@ -809,11 +806,6 @@ async def build(settings: Settings) -> Services:
                 RunsInN8n(db, n8n.landing),
                 settings.n8n_editor_url,
             )
-        ),
-        made_in_n8n=(
-            None
-            if holding is None or n8n.drafts is None
-            else MadeInN8n(db, n8n.drafts, staff, holding, facts, settings.team_time_zone)
         ),
         keys=keys,
         key_sweep=key_sweep,

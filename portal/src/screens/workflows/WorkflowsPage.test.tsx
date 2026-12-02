@@ -20,7 +20,6 @@ import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
 import type { DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
 import type { LastRun } from './workflow'
-import type { MadeInN8nView } from '../../api/madeInN8nQueries'
 import { needsTotal, pinnedOf } from '../home/home'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
@@ -48,8 +47,6 @@ interface Setup {
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
-  /** What the platform answers for workflows made in n8n that wait to be set up. */
-  readonly made?: MadeInN8nView[]
   /** The watchlist's workflow id, when there is a watchlist. */
   readonly watchlistId?: string
 }
@@ -62,7 +59,7 @@ const asSeenBy = (me: Me, useCase: UseCaseView): UseCaseView =>
       ? { ...useCase, needs_you: me.id === 'alice' ? 'stopped' : null, last_run: { ...useCase.last_run, you_can_open: me.id === 'alice' } } // Only Alice started the stopped run.
       : useCase
 
-function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, request, path = '/workflows', made, watchlistId }: Setup = {}): string {
+function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, request, path = '/workflows', watchlistId }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -73,7 +70,6 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   queryClient.setQueryData(['watchlist', scope], { software: [], ...(watchlistId ? { use_case_id: watchlistId } : {}) })
   if (home) queryClient.setQueryData(['home', scope], home)
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
-  if (made) queryClient.setQueryData(['made-in-n8n', scope], made)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
@@ -612,66 +608,18 @@ describe('a request opened by its link', () => {
   })
 })
 
-describe('workflows made in n8n, for someone with n8n access', () => {
+describe('Build it in the sandbox', () => {
   const MAINTAINER: Me = { ...CAROL, n8n_access: true }
-  const SAFE: MadeInN8nView = { workflow_id: 'wf7', name: 'Morning check', made_by: 'carol', published: true, grade: 'safe', findings: [], fixed_for_you: [], set_up_notes: [], can_set_up: true, why_not: null }
-  const NO_YES: MadeInN8nView = { ...SAFE, workflow_id: 'wf8', name: 'Quick fix', published: false, grade: 'writes_refused', findings: ['"Create ticket" can run without a yes.'], can_set_up: false, why_not: 'Fix it in n8n first. It isn’t published there, and only a workflow that passes the check can be turned on.' }
-  const madeRow = (html: string, id: string) => new RegExp(`<li[^>]*data-made-in-n8n="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
+  const sectionOf = (html: string) => /<section[^>]*data-section="build-in-sandbox"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
 
-  it('lists each one as the plan says it, with who made it, its grade in words and Set up', () => {
-    const html = render({ me: MAINTAINER, made: [SAFE] })
-    const row = madeRow(html, 'wf7')
-    expect(text(row)).toContain('Morning check is in n8n but not registered')
-    expect(text(row)).toContain('Made in n8n by Carol. Safe: every change waits for approval. Published in n8n, so it runs once set up.')
-    expect(row).toMatch(/data-tone="ok"[^>]*>Safe<\/span>/)
-    expect(labelsOf(row, 'Set up')).toHaveLength(1)
-    expect(mainOf(html)).toMatch(/<h2[^>]*>Made in n8n<\/h2>/)
+  it('is one button that opens the sandbox in a new tab, with the line that nothing runs for real before a yes', () => {
+    const section = sectionOf(render({ me: MAINTAINER }))
+    expect(section.match(/<button\b/g)).toHaveLength(1)
+    expect(text(section)).toContain('Build it in the sandbox (opens in a new tab)')
+    expect(text(section)).toContain('Starts an empty workflow in the sandbox n8n. Nothing runs for real until an Approver says yes.')
   })
 
-  it('names what to fix, and offers no Set up for a draft that fails the check', () => {
-    const row = madeRow(render({ me: MAINTAINER, made: [NO_YES] }), 'wf8')
-    expect(text(row).replaceAll('&quot;', '"')).toContain('Writes refused: "Create ticket" can run without a yes. Fix it in n8n first.')
-    expect(row).toMatch(/data-tone="bad"[^>]*>Writes refused<\/span>/)
-    expect(labelsOf(row, 'Set up')).toHaveLength(0)
-  })
-
-  it('says what set up puts right, which is never its maker’s job', () => {
-    const fixed = ['sends its failures to the platform’s error workflow', 'runs it on Singapore time', 'adds Start from the Portal for Run now']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, fixed_for_you: fixed }] }), 'wf7')
-    expect(text(row)).toContain(
-      'Safe: every change waits for approval. Set up also sends its failures to the platform’s error workflow, runs it on Singapore time and adds Start from the Portal for Run now. Published in n8n, so it runs once set up.',
-    )
-  })
-
-  it('says what set up drops, or can’t add, before anyone presses it', () => {
-    const notes = ['Set up starts from the published version, so changes saved in n8n since then are dropped.']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, fixed_for_you: ['keeps its test runs'], set_up_notes: notes }] }), 'wf7')
-    expect(text(row)).toContain(`Set up also keeps its test runs. ${notes[0]} Published in n8n, so it runs once set up.`)
-  })
-
-  it('names every finding that is left, not only the first', () => {
-    const findings = ['"Read" reads a place the platform does not allow.', '"Schedule Trigger" leaves its hour or minute for n8n to pick.']
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, grade: 'needs_a_fix', findings }] }), 'wf7')
-    expect(text(row).replaceAll('&quot;', '"')).toContain(`Needs a fix: ${findings.join(' ')}`)
-    const writes = ['"Create ticket" can run without a yes.', '"Close ticket" can run without a yes.']
-    const refused = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, grade: 'writes_refused', findings: writes }] }), 'wf7')
-    expect(text(refused).replaceAll('&quot;', '"')).toContain(`Writes refused: ${writes.join(' ')}`)
-  })
-
-  it('says a safe one that is not published is set up as a draft', () => {
-    const row = madeRow(render({ me: MAINTAINER, made: [{ ...SAFE, published: false }] }), 'wf7')
-    expect(text(row)).toContain('It is set up as a draft, since it isn’t published in n8n.')
-  })
-
-  it('shows nothing of it to anyone without n8n access', () => {
-    for (const me of [CAROL, BOB]) {
-      const html = render({ me, made: [SAFE] })
-      expect(html).not.toContain('data-made-in-n8n')
-      expect(html).not.toContain('>Made in n8n<')
-    }
-  })
-
-  it('shows nothing while none waits', () => {
-    expect(render({ me: MAINTAINER, made: [] })).not.toContain('>Made in n8n<')
+  it('is not drawn for anyone who can’t edit in the sandbox n8n here, so nobody sees it where there is no sandbox', () => {
+    for (const me of [CAROL, BOB, { ...BOB, n8n_access: true }]) expect(render({ me })).not.toContain('data-section="build-in-sandbox"')
   })
 })

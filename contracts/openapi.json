@@ -6139,7 +6139,7 @@
             "description": "Who has its copy open in their own space in the sandbox n8n, without the platform's keys. Done in n8n reads it back as a new revision."
           },
           "made_by": {
-            "description": "How the newest revision was made: by the drafter, by code from an answer, read back from n8n, or refined on practice systems.",
+            "description": "How the newest revision was made: by the drafter, by code from an answer, by a person in the sandbox n8n (read back by Done, or the start of Build it in the sandbox), or refined on practice systems.",
             "enum": [
               "drafter",
               "answer",
@@ -10108,104 +10108,6 @@
           "approval"
         ],
         "title": "LostView",
-        "type": "object"
-      },
-      "MadeInN8nList": {
-        "additionalProperties": false,
-        "properties": {
-          "workflows": {
-            "items": {
-              "$ref": "#/components/schemas/MadeInN8nView"
-            },
-            "title": "Workflows",
-            "type": "array"
-          }
-        },
-        "required": [
-          "workflows"
-        ],
-        "title": "MadeInN8nList",
-        "type": "object"
-      },
-      "MadeInN8nView": {
-        "additionalProperties": false,
-        "properties": {
-          "can_set_up": {
-            "title": "Can Set Up",
-            "type": "boolean"
-          },
-          "findings": {
-            "description": "Why it is not safe, in the safety checker's words, one per problem.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Findings",
-            "type": "array"
-          },
-          "fixed_for_you": {
-            "description": "What Set up puts right that is the platform's to set, never its maker's: its error workflow, its time zone, its kept test runs and progress, and Start from the Portal. Each is words that follow \"Set up also\". The grade and findings are of the workflow once these are put right.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Fixed For You",
-            "type": "array"
-          },
-          "grade": {
-            "$ref": "#/components/schemas/Grade",
-            "description": "The safety checker's grade of the version n8n runs, or of its draft when nothing is published. Only a safe version asks for approval and writes."
-          },
-          "made_by": {
-            "description": "Who made it in n8n: the person whose own n8n space holds it, or held it when their account ended, matched by the n8n account the platform made for them.",
-            "title": "Made By",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "published": {
-            "description": "Whether it is published in n8n, so it runs there.",
-            "title": "Published",
-            "type": "boolean"
-          },
-          "set_up_notes": {
-            "description": "What else to know before pressing Set up, in words to show: that it drops changes saved in n8n since the version n8n runs, or that it can't add Start from the Portal.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Set Up Notes",
-            "type": "array"
-          },
-          "why_not": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why it can't be set up now, in words to show.",
-            "title": "Why Not"
-          },
-          "workflow_id": {
-            "title": "Workflow Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "workflow_id",
-          "name",
-          "made_by",
-          "published",
-          "grade",
-          "findings",
-          "fixed_for_you",
-          "set_up_notes",
-          "can_set_up",
-          "why_not"
-        ],
-        "title": "MadeInN8nView",
         "type": "object"
       },
       "Me": {
@@ -15544,22 +15446,6 @@
           "Not needed"
         ],
         "type": "string"
-      },
-      "SetUpFromN8n": {
-        "additionalProperties": false,
-        "properties": {
-          "workflow_id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Workflow Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "workflow_id"
-        ],
-        "title": "SetUpFromN8n",
-        "type": "object"
       },
       "SettingKind": {
         "enum": [
@@ -21721,6 +21607,96 @@
         ]
       }
     },
+    "/api/v1/drafted-workflows/in-sandbox": {
+      "post": {
+        "description": "Build it in the sandbox (ADR 0058, point 6): makes a drafted workflow from nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. Done in n8n reads it back as a new revision, checked and tried on practice systems as any drafted workflow is, and it is sent for the same set-up approval. Only an Operator with n8n access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the drafted workflow it made, opened again. 403 without n8n access, 409 while your account there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 when the sandbox n8n didn't answer. The platform's own n8n never takes it.",
+        "operationId": "build_in_sandbox_api_v1_drafted_workflows_in_sandbox_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftedWorkflowView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't answer"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Build In Sandbox",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/drafted-workflows/{drafted_id}": {
       "get": {
         "description": "A drafted workflow's newest revision: its state, steps, code's report, the settings still needed, the flags, whether it can be sent for approval and why not, and its set-up approval and set-up once there are. Anyone on the team who is signed in may read it, as anyone may read a workflow's report.",
@@ -23824,76 +23800,6 @@
           }
         ],
         "summary": "Sweep Versions",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/n8n/workflows": {
-      "get": {
-        "description": "Every workflow made in n8n that waits to be set up (ENGINE-PLAN E15): those in the own n8n space of someone the platform made an n8n account for, and those n8n moved to the platform's project when their maker's account ended. Each names its maker, matched by the n8n account the platform made for them, and the safety checker's grade. The names and the checker's findings come from members' own workflows, so only an Operator who can open n8n now sees them.",
-        "operationId": "made_in_n8n_api_v1_n8n_workflows_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MadeInN8nList"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator with n8n access can see workflows made in n8n. Or: Only people with n8n access can open n8n. An admin can add it in Settings."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Opening n8n from here isn't turned on. The person who runs the platform can turn it on. Or: n8n can't be opened now, in words to show"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Made In N8N",
         "tags": [
           "builder"
         ]
@@ -27006,106 +26912,6 @@
           }
         ],
         "summary": "Create Use Case",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/use-cases/from-n8n": {
-      "post": {
-        "description": "Sets up a workflow made in n8n as one the platform runs (ENGINE-PLAN E15, ADR 0027). It moves to the platform's project first, and what n8n holds there is graded and registered, as version 1. One published in n8n is on at once, with its maker as its publisher. One that is not is set up as a draft, and only when it passes the check. Only a safe version asks for approval and writes, and any Approver decides, never its maker or the person who set it up. Only an Operator who can open n8n now.",
-        "operationId": "set_up_from_n8n_api_v1_use_cases_from_n8n_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetUpFromN8n"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UseCaseCreated"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No workflow made in n8n with this id waits to be set up."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "This workflow is set up already. Or: Fix it in n8n first. It isn't published there, and only a workflow that passes the check can be turned on. Or: n8n is not ready yet: its error workflow is not loaded. Or: Opening n8n from here isn't turned on. The person who runs the platform can turn it on. Or: n8n can't be opened now, in words to show"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "n8n did not move or show it, so nothing is set up"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Set Up From N8N",
         "tags": [
           "builder"
         ]

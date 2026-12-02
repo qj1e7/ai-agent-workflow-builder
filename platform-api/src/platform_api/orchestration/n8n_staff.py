@@ -12,7 +12,7 @@ its person at the address people open n8n from, and dropped once used. It is nev
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
@@ -267,36 +267,6 @@ class StaffAccounts:
             ).fetchall()
         return {row["n8n_user_id"]: UserId(row["id"]) for row in rows}
 
-    async def makers(self) -> Mapping[str, UserId]:
-        """Who made each workflow noted as it left its maker's own space (E15)."""
-        async with self._db.connection("orchestration") as conn:
-            rows = await (
-                await conn.execute("SELECT workflow_id, made_by FROM orchestration.n8n_makers")
-            ).fetchall()
-        return {row["workflow_id"]: UserId(row["made_by"]) for row in rows}
-
-    async def note_made(
-        self, person: UserId, n8n_user_id: str, workflow_ids: Iterable[str]
-    ) -> None:
-        """Notes that these workflows were made in this person's own space, before they leave
-        it. The first maker noted stays."""
-        async with self._db.transaction("orchestration") as uow:
-            for workflow_id in workflow_ids:
-                await uow.conn.execute(
-                    "INSERT INTO orchestration.n8n_makers (workflow_id, made_by, n8n_user_id,"
-                    " noted_at) VALUES (%s, %s, %s, %s) ON CONFLICT (workflow_id) DO NOTHING",
-                    (workflow_id, person, n8n_user_id, uow.now),
-                )
-
-    async def forget_made(self, workflow_ids: Iterable[str]) -> None:
-        """Drops the notes of workflows still in their maker's own space, where their creator
-        names the maker."""
-        async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "DELETE FROM orchestration.n8n_makers WHERE workflow_id = ANY(%s)",
-                (list(workflow_ids),),
-            )
-
     async def display_of(self, person: UserId) -> str:
         async with self._db.connection("orchestration") as conn:
             row = await (
@@ -491,21 +461,18 @@ class StaffAccounts:
         return Ended(row.id)
 
     async def _note_space(self, row: _Row) -> None:
-        """n8n moves what the account's own space still holds to the platform's project, and
-        keeps no maker for it, so each workflow there is noted as this person's first. Best
-        effort: when n8n can't list it, the account ends anyway, and those workflows never wait
-        to be set up."""
+        """n8n moves the keys the account's own space still holds to the platform's project as
+        the account ends, so each is noted first, and the credential sweep keeps it there unused.
+        Best effort: when n8n can't say, the account ends anyway."""
         assert row.n8n_user_id is not None and self._api is not None
+        if self.keys is None:
+            return
         try:
             space = (await personal_spaces(self._api)).get(row.n8n_user_id)
-            if space is None:
-                return
-            left = await self._api.workflows_in(space)
         except (N8nError, httpx.HTTPError) as error:
-            log.warning("could not note what an ending n8n account made: %s", type(error).__name__)
+            log.warning("could not find an ending n8n account's space: %s", type(error).__name__)
             return
-        await self.note_made(row.id, row.n8n_user_id, [w.workflow.id for w in left])
-        if self.keys is None:
+        if space is None:
             return
         try:
             kept = await self.keys.quarantine(space, row.n8n_user_id)
