@@ -1,0 +1,8 @@
+project wab-sim-probe2-8b3d44
+removing containers: 080fb569dab1 5e2d1e4ad3c7 4bf762a78ca7 fc8faaf65af1 17dab665f476 b9f738fc926f a18c8adcc0cc 50c63223434f
+removing volumes: wab-sim-probe2-8b3d44_slack-ca
+removing networks: 9ac318d3bd48 0b26bf055ece 7b1b4fe17636 9ac7a7c0f904
+left behind, by label and by name (each list should be empty):
+docker ps -a:      []
+docker network ls: []
+docker volume ls:  []
