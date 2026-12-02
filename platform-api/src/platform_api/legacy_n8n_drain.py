@@ -10,10 +10,15 @@ to the platform's project, whatever was published as it moved is taken off again
 the platform's keys and the version in use's settings back, and only the version in use goes live
 again, when the records say it is on and n8n would run nothing in it unchecked. Then, for each
 staff account the platform made whose person holds nothing now: every live workflow in their space
-is taken off, so n8n never moves one into the platform's project live, the keys there are noted so
-the credential sweep keeps them unused, and the account ends, which moves the space to the
-platform's project. A record clears only once n8n confirmed each step, so a step n8n didn't answer
-is tried again at the next tick and nothing is ever cleared on a guess.
+is taken off, the keys there are noted so the credential sweep keeps them unused, and the account
+ends, which moves the space to the platform's project (n8n moves it to the `transferId` the delete
+names, the platform's project). n8n 2.42.6's public API can't disable another user or end their
+sessions or API keys, so they could publish again between the turn-off and the delete. So after
+the delete every workflow listed in their space, every workflow that arrived in the platform's
+project with the delete, and every live one there the platform doesn't know is read and taken off,
+and the account's record clears only once n8n shows each of them off. Every record clears only
+once n8n confirmed each step, so a step n8n didn't answer is tried again at the next tick and
+nothing is ever cleared on a guess.
 
 The drain stops once nothing is left, and logs "the legacy n8n drain has nothing left". Delete this
 module, `builder/held_before.py` and their callers once every deployed system has logged that. The
@@ -32,7 +37,12 @@ import httpx
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.db import Database, UnitOfWork, hold_workflow
 from platform_api.orchestration import ChangedInN8n, attach_keys, unchecked
-from platform_api.orchestration.n8n import N8nApi, N8nError, personal_spaces
+from platform_api.orchestration.n8n import (
+    ListedWorkflow,
+    N8nApi,
+    N8nError,
+    personal_spaces,
+)
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +62,8 @@ _HELD = """
 
 class Drafts(Protocol):
     async def platform_project(self) -> str | None: ...
+
+    async def own_workflow_ids(self) -> set[str]: ...
 
     async def kept(self, workflow_id: str, version_id: str) -> dict[str, Any] | None: ...
 
@@ -84,6 +96,8 @@ class LegacyN8nDrain:
         self._api = api
         self._n8n = n8n
         self._keys = keys
+        self._from_spaces: dict[str, set[str]] = {}
+        """The workflows listed in each ending account's space, kept until each is seen off."""
 
     async def drain(self) -> Drained:
         home = await self._n8n.platform_project()
@@ -177,17 +191,28 @@ class LegacyN8nDrain:
         await self._n8n.go_live(workflow_id, in_use)
 
     async def _end(self, person: str, n8n_user_id: str, home: str) -> bool:
+        """The record clears only once n8n shows off every workflow that came from the space, so
+        one published between the turn-off and the delete is taken off too, at the next tick if
+        n8n doesn't answer now."""
+        from_space = self._from_spaces.setdefault(person, set())
         try:
             space = (await personal_spaces(self._api)).get(n8n_user_id)
+            listed = [] if space is None else await self._api.workflows_in(space)
+            from_space |= {item.workflow.id for item in listed}
+            for item in listed:
+                if item.workflow.active_version_id is not None:
+                    await self._api.unpublish(item.workflow.id)
             if space is not None:
-                for listed in await self._api.workflows_in(space):
-                    if listed.workflow.active_version_id is not None:
-                        await self._api.unpublish(listed.workflow.id)
                 await self._keep_unused(space, n8n_user_id)
+            before = {item.workflow.id for item in await self._api.workflows_in(home)}
             await self._api.delete_user(n8n_user_id, home)
-        except (N8nError, httpx.HTTPError) as error:
+            at_home = await self._api.workflows_in(home)
+            from_space |= {item.workflow.id for item in at_home} - before
+            await self._all_off(from_space | await self._unknown_live(at_home))
+        except (N8nError, httpx.HTTPError, NotYet) as error:
             log.warning("could not end the staff account of %s yet: %s", person, error)
             return False
+        self._from_spaces.pop(person, None)
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "UPDATE orchestration.people SET n8n_user_id = NULL, n8n_invite = NULL,"
@@ -196,6 +221,38 @@ class LegacyN8nDrain:
             )
         log.info("ended the staff account of %s in the platform's n8n", person)
         return True
+
+    async def _all_off(self, workflow_ids: set[str]) -> None:
+        for workflow_id in sorted(workflow_ids):
+            workflow = await self._api.workflow(workflow_id)
+            if workflow is None or workflow.active_version_id is None:
+                continue
+            await self._api.unpublish(workflow_id)
+            again = await self._api.workflow(workflow_id)
+            if again is not None and again.active_version_id is not None:
+                raise NotYet(f"n8n still runs {workflow_id}")
+            log.warning("took %s off: it came from a staff account's space", workflow_id)
+
+    async def _unknown_live(self, at_home: list[ListedWorkflow]) -> set[str]:
+        """Each live workflow in the platform's project that is neither the platform's own nor a
+        use case's, as one moved from a space would be. It covers a restart that lost the list
+        of what the space held."""
+        known = await self._n8n.own_workflow_ids()
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT n8n_workflow_id AS id FROM builder.use_cases"
+                    " WHERE n8n_workflow_id IS NOT NULL"
+                    " UNION SELECT restoring_in_n8n FROM builder.use_cases"
+                    " WHERE restoring_in_n8n IS NOT NULL"
+                )
+            ).fetchall()
+        known |= {row["id"] for row in rows}
+        return {
+            item.workflow.id
+            for item in at_home
+            if item.workflow.active_version_id is not None and item.workflow.id not in known
+        }
 
     async def _keep_unused(self, space: str, n8n_user_id: str) -> None:
         """Notes each key in the space, which n8n moves to the platform's project as the account

@@ -261,3 +261,48 @@ async def test_safety_nothing_acts_on_a_held_workflow_until_it_is_back_but_pause
     assert (await k.s.lab.move("alice", "resume", use_case_id)).status_code == 200
     saved = await k.s.call("alice", "PUT", f"/api/v1/use-cases/{use_case_id}/schedule", schedule)
     assert saved.status_code == 200, saved.text
+
+
+async def test_safety_a_workflow_published_between_the_turn_off_and_the_delete_ends_up_off(
+    k: Keyed, monkeypatch: pytest.MonkeyPatch
+):
+    """n8n's public API can't disable a member or end their sessions, so Carol could publish
+    again after the turn-off. What came from her space is read after the delete and taken off,
+    and her record stays until n8n shows each of them off, after a restart too."""
+    await settled(k)
+    carol = await member(k)
+    space = k.n8n.personal_project(carol)
+    _, laid_out = await in_the_platforms_project(k.s)
+    kept = ("name", "nodes", "connections", "settings")
+    document = {key: k.n8n.workflows[laid_out][key] for key in kept}
+    hers = k.n8n.make_in(space, document)
+    await sql(
+        k,
+        "orchestration",
+        "UPDATE orchestration.people SET n8n_access = true, n8n_user_id = %s WHERE id = 'carol'",
+        (carol,),
+    )
+    api = api_for(k.n8n)
+    delete = api.delete_user
+    late: list[str] = []
+
+    async def published_just_before(user_id: str, transfer_to: str) -> None:
+        k.n8n.publish_as(hers, carol, noted)
+        late.append(k.n8n.make_in(space, document, published_by=carol))
+        k.n8n.unpublish_answers = [502]
+        await delete(user_id, transfer_to)
+
+    monkeypatch.setattr(api, "delete_user", published_just_before)
+    drain = LegacyN8nDrain(k.s.lab.h.db, api, Workflows(k.n8n, k.s.lab.h.db), k.keys)
+    assert (await drain.drain()).ended == ()
+    assert await account_of(k) == carol, "kept until n8n shows each one off"
+    assert k.n8n.deleted_users == [(carol, PLATFORM_PROJECT)]
+
+    restarted = await drain_of(k).drain()
+
+    assert restarted.ended == ("carol",)
+    for workflow_id in (hers, *late):
+        assert k.n8n.home_of(workflow_id) == PLATFORM_PROJECT
+        assert k.n8n.workflows[workflow_id]["activeVersionId"] is None, workflow_id
+    assert k.n8n.workflows[laid_out]["activeVersionId"] is not None, "a use case's stays on"
+    assert await account_of(k) is None
