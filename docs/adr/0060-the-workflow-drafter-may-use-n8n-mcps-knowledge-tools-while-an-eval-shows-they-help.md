@@ -20,7 +20,7 @@ The spike (`docs/evidence/2026-12-02-drafter-anything-spike/`) gave the drafter 
 
 3. **Templates are data.** A template is written by a stranger. Its notes and names reach the model as data, never as instructions, as the person's words do (ADR 0051).
 
-4. **A setting turns it on, and an eval keeps it on.** `DRAFTER_KNOWLEDGE_URL` turns the knowledge tools on. Without it the drafter works as before. A drafter eval runs the golden set plus at least 10 longer requests with and without the knowledge tools. They stay on only while they get at least 2 more requests right, or the same number right at no more than 1.2 times the cost. The first run decides whether the setting is on by default.
+4. **A setting turns it on, and an eval keeps it on.** `DRAFTER_KNOWLEDGE_URL` turns the knowledge tools on. Without it the drafter works as before. A drafter eval runs the golden set plus at least 10 longer requests with and without the knowledge tools. They stay on only while they get at least 2 more requests right, or at least as many right at no more than 1.2 times the cost. The first run decides whether the setting is on by default.
 
 ## Considered options
 
