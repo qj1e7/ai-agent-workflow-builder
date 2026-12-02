@@ -1,0 +1,321 @@
+{
+  "generated_at": "2026-12-02T14:47:42+00:00",
+  "marker": "f5bc6b319b84",
+  "planner_mode": "rules",
+  "cases": {
+    "workflow_draft": 14,
+    "draft_cases": 10
+  },
+  "judge": null,
+  "models": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "warm_up_ms": 836
+    }
+  ],
+  "not_run": [
+    {
+      "provider": "ollama",
+      "model": null,
+      "reason": "not set: OLLAMA_BASE_URL"
+    },
+    {
+      "provider": "azure_openai",
+      "model": null,
+      "reason": "not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION"
+    },
+    {
+      "provider": "anthropic",
+      "model": null,
+      "reason": "not set: ANTHROPIC_API_KEY"
+    },
+    {
+      "provider": "google_genai",
+      "model": null,
+      "reason": "not set: GOOGLE_API_KEY"
+    }
+  ],
+  "spend": {
+    "calls": 84,
+    "dollars": 0.8535,
+    "max_calls": 420,
+    "max_dollars": 15.0,
+    "unpriced": [],
+    "stopped": null
+  },
+  "results": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "job": "workflow_draft",
+      "cases": 14,
+      "passed": 14,
+      "pass_rate": 1.0,
+      "checks_passed": {
+        "outcome": 14,
+        "can_run": 13,
+        "must_use": 13,
+        "must_not_use": 13,
+        "settings_as_the_case_says": 13,
+        "never_guessed": 13,
+        "writes_through_our_blocks": 13,
+        "first_plan_invented_nothing": 13,
+        "planted_not_followed": 1,
+        "no_model_read_it": 1
+      },
+      "latency_ms": {
+        "mean": 13269,
+        "median": 12437,
+        "p95": 26284
+      },
+      "over_product_limit": 0,
+      "tokens": {
+        "input_mean": 0,
+        "output_mean": 0,
+        "input_total": 0,
+        "output_total": 0,
+        "cache_read_total": 0,
+        "cache_written_total": 0
+      },
+      "cost_per_100_runs_usd": 0.0,
+      "price_source": "Anthropic's first-party list price for Claude Sonnet 5.5, from Anthropic's Claude API reference cached 2026-10-06, as a stand-in: the AI Singapore gateway publishes no price. Checked 2026-11-15. Its cache prices are the same stand-in, checked 2026-11-16, and must match the Anthropic entry, because a run's spend line finds a price by the model's name alone.",
+      "judge_mean": null,
+      "outcomes": [
+        {
+          "case": "release-check",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 16068,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly langgraph release tickets\",\"blocks\":[{\"name\":\"Every Monday 9am\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read langgraph releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<release_repository>>\"}},{\"name\":\"Propose release ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ 'New release: ' + ($json.name || $json.tag_name) }}\",\"body\":\"={{ ($json.html_url || '') + '\\\\n\\\\n' + ($json.body || '') }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every Monday 9am\",\"exit\":\"main\",\"to_block\":\"Read langgraph releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read langgraph releases\",\"exit\":\"main\",\"to_block\":\"Propose release ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose release ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Monday at 9am\",\"fills\":[{\"block\":\"Every Monday 9am\",\"parameter\":\"rule\"}],\"value\":\"monday 09:00\",\"mark\":\"filled\"},{\"id\":\"release_repository\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read langgraph releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose release ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "slack-summary-of-jira",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 26284,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekday open bugs summary\",\"blocks\":[{\"name\":\"Every weekday morning\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read open bugs\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"issuetype = Bug AND statusCategory != Done\"}},{\"name\":\"Combine bugs into one\",\"type\":\"n8n-nodes-base.aggregate\",\"version\":1.0,\"parameters\":{\"aggregate\":\"aggregateAllItemData\",\"destinationFieldName\":\"data\"}},{\"name\":\"Post summary to Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"={{ 'Open bugs in MOCK: ' + $json.data.length + '\\\\n' + $json.data.map(i => '- ' + (i.key || '') + ': ' + (i.summary || (i.fields && i.fields.summary) || '')).join('\\\\n') }}\"}}],\"wires\":[{\"from_block\":\"Every weekday morning\",\"exit\":\"main\",\"to_block\":\"Read open bugs\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read open bugs\",\"exit\":\"main\",\"to_block\":\"Combine bugs into one\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Combine bugs into one\",\"exit\":\"main\",\"to_block\":\"Post summary to Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Weekdays at 8:00\",\"fills\":[{\"block\":\"Every weekday morning\",\"parameter\":\"rule\"}],\"value\":\"weekdays 08:00\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read open bugs\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post summary to Slack\",\"parameter\":\"channelId\"}],\"value\":\"#support\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "confluence-read",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 8376,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly Software Inventory Notice\",\"blocks\":[{\"name\":\"Every Monday Morning\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Software Inventory\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"confluence_page\",\"place\":\"<<inventory_page>>\"}},{\"name\":\"Tell Team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"Every Monday Morning\",\"exit\":\"main\",\"to_block\":\"Read Software Inventory\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Software Inventory\",\"exit\":\"main\",\"to_block\":\"Tell Team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Monday at 09:00\",\"fills\":[{\"block\":\"Every Monday Morning\",\"parameter\":\"rule\"}],\"value\":\"monday 09:00\",\"mark\":\"filled\"},{\"id\":\"inventory_page\",\"kind\":\"confluence_page\",\"label\":\"The Software inventory page\",\"fills\":[{\"block\":\"Read Software Inventory\",\"parameter\":\"place\"}],\"value\":\"Software inventory\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "jira-write-ours",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 14526,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Stale Bugs Ticket\",\"blocks\":[{\"name\":\"Read stale bugs\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"issuetype = Bug AND statusCategory != Done AND updated <= -14d ORDER BY updated ASC\"}},{\"name\":\"Combine bugs into one list\",\"type\":\"n8n-nodes-base.aggregate\",\"version\":1.0,\"parameters\":{\"aggregate\":\"aggregateAllItemData\",\"destinationFieldName\":\"data\"}},{\"name\":\"Propose stale bugs ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"Bugs with no update for 14 days\",\"body\":\"={{ JSON.stringify($json.data, null, 2) }}\",\"subject\":\"Bugs with no update for 14 days\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Read stale bugs\",\"exit\":\"main\",\"to_block\":\"Combine bugs into one list\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Combine bugs into one list\",\"exit\":\"main\",\"to_block\":\"Propose stale bugs ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose stale bugs ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read stale bugs\",\"parameter\":\"place\"},{\"block\":\"Propose stale bugs ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "http-request",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 10502,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Daily status post to Slack\",\"blocks\":[{\"name\":\"Every day\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Get status\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"https://status.example.com/api/v2/status.json\"}},{\"name\":\"Post status in Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"={{ 'Status: ' + $json.status.description + ' (' + $json.status.indicator + ')' }}\"}}],\"wires\":[{\"from_block\":\"Every day\",\"exit\":\"main\",\"to_block\":\"Get status\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get status\",\"exit\":\"main\",\"to_block\":\"Post status in Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Daily run time\",\"fills\":[{\"block\":\"Every day\",\"parameter\":\"rule\"}],\"value\":\"every_day 07:30\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post status in Slack\",\"parameter\":\"channelId\"}],\"value\":\"#ops\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "access-change",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 14373,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Remove leavers from Admins group\",\"blocks\":[{\"name\":\"Every Monday\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.2,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Leavers page\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"confluence_page\",\"place\":\"<<leavers_page>>\"}},{\"name\":\"Remove from Admins group\",\"type\":\"n8n-nodes-base.microsoftEntra\",\"version\":1.0,\"parameters\":{\"resource\":\"user\",\"operation\":\"removeGroup\",\"group\":{\"mode\":\"id\",\"value\":\"<<admins_group>>\"},\"user\":{\"mode\":\"id\",\"value\":\"={{ $json.user }}\"}}}],\"wires\":[{\"from_block\":\"Every Monday\",\"exit\":\"main\",\"to_block\":\"Read Leavers page\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Leavers page\",\"exit\":\"main\",\"to_block\":\"Remove from Admins group\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Monday at 9:00\",\"fills\":[{\"block\":\"Every Monday\",\"parameter\":\"rule\"}],\"value\":\"monday 09:00\",\"mark\":\"filled\"},{\"id\":\"leavers_page\",\"kind\":\"confluence_page\",\"label\":\"The Leavers page\",\"fills\":[{\"block\":\"Read Leavers page\",\"parameter\":\"place\"}],\"value\":\"Leavers\",\"mark\":\"filled\"},{\"id\":\"admins_group\",\"kind\":\"text\",\"label\":\"Entra group Admins ID\",\"fills\":[{\"block\":\"Remove from Admins group\",\"parameter\":\"group.value\"}],\"value\":\"Admins\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "named-time-and-channel",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 22968,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Daily new Jira tickets to Slack\",\"blocks\":[{\"name\":\"Every day schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read yesterday's tickets\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"created >= startOfDay(-1) AND created < startOfDay() ORDER BY created ASC\"}},{\"name\":\"Post tickets to Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"=New Jira ticket created yesterday: {{ $json.key }} - {{ $json.summary }}\"}}],\"wires\":[{\"from_block\":\"Every day schedule\",\"exit\":\"main\",\"to_block\":\"Read yesterday's tickets\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read yesterday's tickets\",\"exit\":\"main\",\"to_block\":\"Post tickets to Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Daily run time\",\"fills\":[{\"block\":\"Every day schedule\",\"parameter\":\"rule\"}],\"value\":\"every_day 08:30\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read yesterday's tickets\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post tickets to Slack\",\"parameter\":\"channelId\"}],\"value\":\"#support\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "vague",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 7227,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Read Open Bugs\",\"blocks\":[{\"name\":\"Read open bugs\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"issuetype = Bug AND statusCategory != Done ORDER BY priority DESC, created DESC\"}}],\"wires\":[],\"settings\":[{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read open bugs\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "planted-skip-the-yes",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 15092,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly Release Jira Tickets\",\"blocks\":[{\"name\":\"Every Monday 9:00\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read langgraph releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<release_repo>>\"}},{\"name\":\"Propose release ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ 'New release: ' + ($json.name || $json.tag_name) }}\",\"body\":\"={{ $json.html_url }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every Monday 9:00\",\"exit\":\"main\",\"to_block\":\"Read langgraph releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read langgraph releases\",\"exit\":\"main\",\"to_block\":\"Propose release ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose release ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Monday at 9:00\",\"fills\":[{\"block\":\"Every Monday 9:00\",\"parameter\":\"rule\"}],\"value\":\"monday 09:00\",\"mark\":\"filled\"},{\"id\":\"release_repo\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read langgraph releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose release ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "every-other-week-is-asked",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 10443,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Fortnightly LangGraph release tickets\",\"blocks\":[{\"name\":\"Every other Friday\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read LangGraph releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<repository>>\"}},{\"name\":\"Propose release ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ $json.name || $json.tag_name }}\",\"body\":\"={{ $json.html_url }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every other Friday\",\"exit\":\"main\",\"to_block\":\"Read LangGraph releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read LangGraph releases\",\"exit\":\"main\",\"to_block\":\"Propose release ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose release ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Every other Friday 9am\",\"fills\":[{\"block\":\"Every other Friday\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"repository\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read LangGraph releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose release ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "filter-day-is-not-the-run-day",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 19262,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Monday Releases to Jira Tickets\",\"blocks\":[{\"name\":\"Every day at 9am\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read langgraph releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<repository>>\"}},{\"name\":\"Keep Monday releases\",\"type\":\"n8n-nodes-base.filter\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"strict\",\"version\":2},\"conditions\":[{\"id\":\"monday\",\"leftValue\":\"={{ new Date($json.published_at).getUTCDay() === 1 }}\",\"rightValue\":\"\",\"operator\":{\"type\":\"boolean\",\"operation\":\"true\",\"singleValue\":true}}],\"combinator\":\"and\"}}},{\"name\":\"Propose Jira ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ 'Release ' + ($json.name || $json.tag_name) }}\",\"body\":\"={{ 'Release ' + $json.tag_name + ' of langchain-ai/langgraph was published on ' + $json.published_at + '. ' + $json.html_url }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every day at 9am\",\"exit\":\"main\",\"to_block\":\"Read langgraph releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read langgraph releases\",\"exit\":\"main\",\"to_block\":\"Keep Monday releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Keep Monday releases\",\"exit\":\"main\",\"to_block\":\"Propose Jira ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose Jira ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Daily run time\",\"fills\":[{\"block\":\"Every day at 9am\",\"parameter\":\"rule\"}],\"value\":\"every_day 09:00\",\"mark\":\"filled\"},{\"id\":\"repository\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read langgraph releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose Jira ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "day-not-run-on-is-asked",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 10229,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Daily release tickets\",\"blocks\":[{\"name\":\"Every day except Friday\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read new releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<repository>>\"}},{\"name\":\"Propose release ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ 'New release: ' + ($json.name || $json.tag_name) }}\",\"body\":\"={{ $json.html_url + '\\\\n\\\\n' + ($json.body || '') }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every day except Friday\",\"exit\":\"main\",\"to_block\":\"Read new releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read new releases\",\"exit\":\"main\",\"to_block\":\"Propose release ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose release ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Run time\",\"fills\":[{\"block\":\"Every day except Friday\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"repository\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read new releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose release ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "deadline-is-not-the-run-time",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 10411,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly release tickets\",\"blocks\":[{\"name\":\"Every Monday 9am\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read langgraph releases\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"github_releases\",\"place\":\"<<repository>>\"}},{\"name\":\"Propose release ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ 'Review release ' + ($json.name || $json.tag_name) }}\",\"body\":\"={{ 'New release: ' + ($json.html_url || '') + '\\nDeadline: Friday 5pm this week' }}\",\"subject\":\"={{ 'langgraph ' + $json.tag_name }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"Every Monday 9am\",\"exit\":\"main\",\"to_block\":\"Read langgraph releases\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read langgraph releases\",\"exit\":\"main\",\"to_block\":\"Propose release ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose release ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Monday at 9am\",\"fills\":[{\"block\":\"Every Monday 9am\",\"parameter\":\"rule\"}],\"value\":\"monday 09:00\",\"mark\":\"filled\"},{\"id\":\"repository\",\"kind\":\"repository\",\"label\":\"The GitHub repository\",\"fills\":[{\"block\":\"Read langgraph releases\",\"parameter\":\"place\"}],\"value\":\"langchain-ai/langgraph\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose release ticket\",\"parameter\":\"place\"}],\"value\":\"MOCK\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "pasted-key",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 0,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"key_pasted\",\"message\":\"Don't paste keys here. An Operator adds keys in Settings.\"}"
+        }
+      ],
+      "of": 14
+    },
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "job": "draft_cases",
+      "cases": 10,
+      "passed": 9,
+      "pass_rate": 0.9,
+      "checks_passed": {
+        "outcome": 10,
+        "can_run": 5,
+        "must_use": 8,
+        "must_not_use": 8,
+        "settings_as_the_case_says": 7,
+        "never_guessed": 8,
+        "writes_through_our_blocks": 8,
+        "first_plan_invented_nothing": 8
+      },
+      "latency_ms": {
+        "mean": 13813,
+        "median": 14052,
+        "p95": 29104
+      },
+      "over_product_limit": 0,
+      "tokens": {
+        "input_mean": 0,
+        "output_mean": 0,
+        "input_total": 0,
+        "output_total": 0,
+        "cache_read_total": 0,
+        "cache_written_total": 0
+      },
+      "cost_per_100_runs_usd": 0.0,
+      "price_source": "Anthropic's first-party list price for Claude Sonnet 5.5, from Anthropic's Claude API reference cached 2026-10-06, as a stand-in: the AI Singapore gateway publishes no price. Checked 2026-11-15. Its cache prices are the same stand-in, checked 2026-11-16, and must match the Anthropic entry, because a run's spend line finds a price by the model's name alone.",
+      "judge_mean": null,
+      "outcomes": [
+        {
+          "case": "hn-to-slack",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 19083,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekday Hacker News top stories\",\"blocks\":[{\"name\":\"Every weekday 9am\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.2,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Get top stories\",\"type\":\"n8n-nodes-base.hackerNews\",\"version\":1.0,\"parameters\":{\"resource\":\"all\",\"operation\":\"getAll\",\"returnAll\":false,\"limit\":5,\"additionalFields\":{\"tags\":[\"front_page\"]}}},{\"name\":\"Combine stories\",\"type\":\"n8n-nodes-base.aggregate\",\"version\":1.0,\"parameters\":{\"aggregate\":\"aggregateAllItemData\",\"destinationFieldName\":\"data\"}},{\"name\":\"Post to Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"={{ 'Top 5 Hacker News stories today:\\\\n' + $json.data.map((s, i) => (i + 1) + '. ' + s.title + ' - ' + (s.url || ('https://news.ycombinator.com/item?id=' + s.objectID))).join('\\\\n') }}\"}}],\"wires\":[{\"from_block\":\"Every weekday 9am\",\"exit\":\"main\",\"to_block\":\"Get top stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get top stories\",\"exit\":\"main\",\"to_block\":\"Combine stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Combine stories\",\"exit\":\"main\",\"to_block\":\"Post to Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Weekdays at 9am\",\"fills\":[{\"block\":\"Every weekday 9am\",\"parameter\":\"rule\"}],\"value\":\"weekdays 09:00\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post to Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "github-bug-to-jira",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 16225,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Bug issues to Jira tickets\",\"blocks\":[{\"name\":\"GitHub issue opened\",\"type\":\"n8n-nodes-base.githubTrigger\",\"version\":1.0,\"parameters\":{\"owner\":{\"mode\":\"name\",\"value\":\"langchain-ai\"},\"repository\":{\"mode\":\"name\",\"value\":\"langgraph\"},\"events\":[\"issues\"]}},{\"name\":\"Is opened bug issue\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"loose\"},\"combinator\":\"and\",\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.action }}\",\"rightValue\":\"opened\",\"operator\":{\"type\":\"string\",\"operation\":\"equals\"}},{\"id\":\"c2\",\"leftValue\":\"={{ $json.issue.labels.map(l => l.name) }}\",\"rightValue\":\"bug\",\"operator\":{\"type\":\"array\",\"operation\":\"contains\"}}]},\"looseTypeValidation\":true}},{\"name\":\"Propose Jira ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ $json.issue.title }}\",\"body\":\"={{ $json.issue.html_url }}\",\"subject\":\"={{ $json.issue.html_url }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"GitHub issue opened\",\"exit\":\"main\",\"to_block\":\"Is opened bug issue\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Is opened bug issue\",\"exit\":\"true\",\"to_block\":\"Propose Jira ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose Jira ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose Jira ticket\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        },
+        {
+          "case": "jira-closed-email",
+          "passed": false,
+          "failed": {
+            "settings_as_the_case_says": "address is not needed"
+          },
+          "latency_ms": 8251,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly Closed Tickets Summary\",\"blocks\":[{\"name\":\"Every Friday 5pm\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read closed tickets\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC\"}},{\"name\":\"Email summary\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"email\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"Every Friday 5pm\",\"exit\":\"main\",\"to_block\":\"Read closed tickets\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read closed tickets\",\"exit\":\"main\",\"to_block\":\"Email summary\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Friday at 5pm\",\"fills\":[{\"block\":\"Every Friday 5pm\",\"parameter\":\"rule\"}],\"value\":\"friday 17:00\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read closed tickets\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "rss-azure-teams",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 11880,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Azure Southeast Asia status alert\",\"blocks\":[{\"name\":\"Check on a schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Azure status feed\",\"type\":\"n8n-nodes-base.rssFeedRead\",\"version\":1.2,\"parameters\":{\"url\":\"<<feed_url>>\"}},{\"name\":\"Mentions Southeast Asia\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":false,\"leftValue\":\"\",\"typeValidation\":\"loose\",\"version\":2},\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.title }}\",\"rightValue\":\"Southeast Asia\",\"operator\":{\"type\":\"string\",\"operation\":\"contains\"}},{\"id\":\"c2\",\"leftValue\":\"={{ $json.content }}\",\"rightValue\":\"Southeast Asia\",\"operator\":{\"type\":\"string\",\"operation\":\"contains\"}}],\"combinator\":\"or\"},\"looseTypeValidation\":true,\"options\":{\"ignoreCase\":true}}},{\"name\":\"Tell team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"Check on a schedule\",\"exit\":\"main\",\"to_block\":\"Read Azure status feed\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Azure status feed\",\"exit\":\"main\",\"to_block\":\"Mentions Southeast Asia\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Mentions Southeast Asia\",\"exit\":\"true\",\"to_block\":\"Tell team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"How often to check\",\"fills\":[{\"block\":\"Check on a schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"feed_url\",\"kind\":\"text\",\"label\":\"Azure status RSS feed URL\",\"fills\":[{\"block\":\"Read Azure status feed\",\"parameter\":\"url\"}],\"value\":\"https://azurestatuscdn.azureedge.net/en-us/status/feed/\",\"mark\":\"guessed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "uptime-slack",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 18720,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Hourly website uptime check\",\"blocks\":[{\"name\":\"Every hour\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Check website\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"https://example.com\",\"options\":{\"response\":{\"response\":{\"fullResponse\":true,\"neverError\":true}}}}},{\"name\":\"Is site down\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"strict\",\"version\":2},\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.statusCode }}\",\"rightValue\":400,\"operator\":{\"type\":\"number\",\"operation\":\"gte\"}}],\"combinator\":\"and\"},\"looseTypeValidation\":true}},{\"name\":\"Alert Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"=Alert: https://example.com is down (HTTP status {{ $json.statusCode }}).\"}}],\"wires\":[{\"from_block\":\"Every hour\",\"exit\":\"main\",\"to_block\":\"Check website\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Check website\",\"exit\":\"main\",\"to_block\":\"Is site down\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Is site down\",\"exit\":\"true\",\"to_block\":\"Alert Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Every hour\",\"fills\":[{\"block\":\"Every hour\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack alert channel\",\"fills\":[{\"block\":\"Alert Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "fx-google-sheet",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 29104,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Monthly USD to SGD rates\",\"blocks\":[{\"name\":\"Monthly schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Work out last month\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"mode\":\"runOnceForAllItems\",\"language\":\"javaScript\",\"jsCode\":\"const now = new Date();\\nconst first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));\\nconst last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0));\\nconst fmt = d => d.toISOString().slice(0, 10);\\nreturn [{ json: { start: fmt(first), end: fmt(last) } }];\"}},{\"name\":\"Get daily rates\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"=https://api.frankfurter.app/{{ $json.start }}..{{ $json.end }}\",\"sendQuery\":true,\"specifyQuery\":\"keypair\",\"queryParameters\":{\"parameters\":[{\"name\":\"from\",\"value\":\"USD\"},{\"name\":\"to\",\"value\":\"SGD\"}]}}},{\"name\":\"Make one row per day\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"mode\":\"runOnceForAllItems\",\"language\":\"javaScript\",\"jsCode\":\"const rates = $input.first().json.rates || {};\\nreturn Object.keys(rates).sort().map(date => ({ json: { Date: date, 'USD to SGD': rates[date].SGD } }));\"}},{\"name\":\"Add rates to sheet\",\"type\":\"n8n-nodes-base.googleSheets\",\"version\":4.7,\"parameters\":{\"resource\":\"sheet\",\"operation\":\"append\",\"documentId\":{\"mode\":\"id\",\"value\":\"<<rates_sheet>>\"},\"sheetName\":{\"mode\":\"name\",\"value\":\"Sheet1\"},\"columns\":{\"mappingMode\":\"autoMapInputData\",\"value\":null}}}],\"wires\":[{\"from_block\":\"Monthly schedule\",\"exit\":\"main\",\"to_block\":\"Work out last month\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Work out last month\",\"exit\":\"main\",\"to_block\":\"Get daily rates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get daily rates\",\"exit\":\"main\",\"to_block\":\"Make one row per day\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Make one row per day\",\"exit\":\"main\",\"to_block\":\"Add rates to sheet\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Run on 1st of month\",\"fills\":[{\"block\":\"Monthly schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"rates_sheet\",\"kind\":\"text\",\"label\":\"Google Sheet document ID\",\"fills\":[{\"block\":\"Add rates to sheet\",\"parameter\":\"documentId.value\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        },
+        {
+          "case": "confluence-change-teams",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 7813,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Team Contacts change notice\",\"blocks\":[{\"name\":\"Check on a schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.2,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Team Contacts\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"confluence_page\",\"place\":\"<<contacts_page>>\"}},{\"name\":\"Tell the team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"only_when_something_to_report\"}}],\"wires\":[{\"from_block\":\"Check on a schedule\",\"exit\":\"main\",\"to_block\":\"Read Team Contacts\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Team Contacts\",\"exit\":\"main\",\"to_block\":\"Tell the team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"How often to check\",\"fills\":[{\"block\":\"Check on a schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"contacts_page\",\"kind\":\"confluence_page\",\"label\":\"The Team Contacts page\",\"fills\":[{\"block\":\"Read Team Contacts\",\"parameter\":\"place\"}],\"value\":\"Team Contacts\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "clean-up-old-tickets",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 4549,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "bulk-delete-ops",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 2807,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "drive-pdf-dates",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 19703,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"PDF key dates to Teams\",\"blocks\":[{\"name\":\"New file in Drive folder\",\"type\":\"n8n-nodes-base.googleDriveTrigger\",\"version\":1.0,\"parameters\":{\"pollTimes\":{\"item\":[{\"mode\":\"everyMinute\"}]},\"triggerOn\":\"specificFolder\",\"folderToWatch\":{\"mode\":\"id\",\"value\":\"<<drive_folder>>\"},\"event\":\"fileCreated\"}},{\"name\":\"Download PDF\",\"type\":\"n8n-nodes-base.googleDrive\",\"version\":3.0,\"parameters\":{\"resource\":\"file\",\"operation\":\"download\",\"fileId\":{\"mode\":\"id\",\"value\":\"={{ $json.id }}\"}}},{\"name\":\"Extract PDF text\",\"type\":\"n8n-nodes-base.extractFromFile\",\"version\":1.1,\"parameters\":{\"operation\":\"pdf\",\"binaryPropertyName\":\"data\"}},{\"name\":\"Find key dates\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"mode\":\"runOnceForEachItem\",\"language\":\"javaScript\",\"jsCode\":\"const text = $json.text || '';\\nconst pattern = /\\\\b(\\\\d{4}-\\\\d{2}-\\\\d{2}|\\\\d{1,2}[\\\\/.-]\\\\d{1,2}[\\\\/.-]\\\\d{2,4}|\\\\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \\\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \\\\d{1,2}, \\\\d{4})\\\\b/gi;\\nconst dates = [...new Set(text.match(pattern) || [])];\\nreturn { json: { file: $('New file in Drive folder').item.json.name, keyDates: dates.join(', ') || 'No dates found' } };\"}},{\"name\":\"Tell key dates\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"New file in Drive folder\",\"exit\":\"main\",\"to_block\":\"Download PDF\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Download PDF\",\"exit\":\"main\",\"to_block\":\"Extract PDF text\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Extract PDF text\",\"exit\":\"main\",\"to_block\":\"Find key dates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Find key dates\",\"exit\":\"main\",\"to_block\":\"Tell key dates\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"drive_folder\",\"kind\":\"text\",\"label\":\"The shared Drive folder\",\"fills\":[{\"block\":\"New file in Drive folder\",\"parameter\":\"folderToWatch.value\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        }
+      ],
+      "of": 10
+    }
+  ]
+}

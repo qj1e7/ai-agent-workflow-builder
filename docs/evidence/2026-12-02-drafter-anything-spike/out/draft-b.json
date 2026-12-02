@@ -1,0 +1,168 @@
+{
+  "generated_at": "2026-12-02T14:50:15+00:00",
+  "marker": "a84de350ae7a",
+  "planner_mode": "rules",
+  "cases": {
+    "draft_cases": 10
+  },
+  "judge": null,
+  "models": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "warm_up_ms": 831
+    }
+  ],
+  "not_run": [
+    {
+      "provider": "ollama",
+      "model": null,
+      "reason": "not set: OLLAMA_BASE_URL"
+    },
+    {
+      "provider": "azure_openai",
+      "model": null,
+      "reason": "not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION"
+    },
+    {
+      "provider": "anthropic",
+      "model": null,
+      "reason": "not set: ANTHROPIC_API_KEY"
+    },
+    {
+      "provider": "google_genai",
+      "model": null,
+      "reason": "not set: GOOGLE_API_KEY"
+    }
+  ],
+  "spend": {
+    "calls": 35,
+    "dollars": 0.3539,
+    "max_calls": 180,
+    "max_dollars": 15.0,
+    "unpriced": [],
+    "stopped": null
+  },
+  "results": [
+    {
+      "provider": "gateway",
+      "model": "claude-sonnet-5-5",
+      "job": "draft_cases",
+      "cases": 10,
+      "passed": 9,
+      "pass_rate": 0.9,
+      "checks_passed": {
+        "outcome": 10,
+        "can_run": 5,
+        "must_use": 8,
+        "must_not_use": 8,
+        "settings_as_the_case_says": 7,
+        "never_guessed": 8,
+        "writes_through_our_blocks": 8,
+        "first_plan_invented_nothing": 8
+      },
+      "latency_ms": {
+        "mean": 15031,
+        "median": 13863,
+        "p95": 28514
+      },
+      "over_product_limit": 0,
+      "tokens": {
+        "input_mean": 0,
+        "output_mean": 0,
+        "input_total": 0,
+        "output_total": 0,
+        "cache_read_total": 0,
+        "cache_written_total": 0
+      },
+      "cost_per_100_runs_usd": 0.0,
+      "price_source": "Anthropic's first-party list price for Claude Sonnet 5.5, from Anthropic's Claude API reference cached 2026-10-06, as a stand-in: the AI Singapore gateway publishes no price. Checked 2026-11-15. Its cache prices are the same stand-in, checked 2026-11-16, and must match the Anthropic entry, because a run's spend line finds a price by the model's name alone.",
+      "judge_mean": null,
+      "outcomes": [
+        {
+          "case": "hn-to-slack",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 16613,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekday Hacker News Top 5\",\"blocks\":[{\"name\":\"Every weekday morning\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.2,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Get top 5 stories\",\"type\":\"n8n-nodes-base.hackerNews\",\"version\":1.0,\"parameters\":{\"resource\":\"all\",\"operation\":\"getAll\",\"returnAll\":false,\"limit\":5,\"additionalFields\":{\"tags\":[\"front_page\"]}}},{\"name\":\"Combine stories\",\"type\":\"n8n-nodes-base.aggregate\",\"version\":1.0,\"parameters\":{\"aggregate\":\"aggregateAllItemData\",\"destinationFieldName\":\"data\"}},{\"name\":\"Post to Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"={{ 'Top 5 Hacker News stories:\\\\n' + $json.data.map((s, i) => (i + 1) + '. ' + s.title + ' - ' + (s.url || 'https://news.ycombinator.com/item?id=' + s.objectID)).join('\\\\n') }}\"}}],\"wires\":[{\"from_block\":\"Every weekday morning\",\"exit\":\"main\",\"to_block\":\"Get top 5 stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get top 5 stories\",\"exit\":\"main\",\"to_block\":\"Combine stories\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Combine stories\",\"exit\":\"main\",\"to_block\":\"Post to Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Weekdays at 9am\",\"fills\":[{\"block\":\"Every weekday morning\",\"parameter\":\"rule\"}],\"value\":\"weekdays 09:00\",\"mark\":\"filled\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"The Slack channel\",\"fills\":[{\"block\":\"Post to Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "github-bug-to-jira",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 27979,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Bug issues to Jira tickets\",\"blocks\":[{\"name\":\"New GitHub issue\",\"type\":\"n8n-nodes-base.githubTrigger\",\"version\":1.0,\"parameters\":{\"owner\":{\"mode\":\"name\",\"value\":\"langchain-ai\"},\"repository\":{\"mode\":\"name\",\"value\":\"langgraph\"},\"events\":[\"issues\"]}},{\"name\":\"Only opened bug issues\",\"type\":\"n8n-nodes-base.filter\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"version\":2,\"leftValue\":\"\",\"caseSensitive\":true,\"typeValidation\":\"loose\"},\"combinator\":\"and\",\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.action }}\",\"rightValue\":\"opened\",\"operator\":{\"type\":\"string\",\"operation\":\"equals\"}},{\"id\":\"c2\",\"leftValue\":\"={{ $json.issue.labels.map(l => l.name).includes('bug') }}\",\"rightValue\":\"\",\"operator\":{\"type\":\"boolean\",\"operation\":\"true\",\"singleValue\":true}}]},\"looseTypeValidation\":true}},{\"name\":\"Propose Jira ticket\",\"type\":\"CUSTOM.wabProposeChange\",\"version\":1.0,\"parameters\":{\"action\":\"jira.create_ticket\",\"place\":\"<<jira_project>>\",\"title\":\"={{ $json.issue.title }}\",\"body\":\"={{ $json.issue.html_url }}\",\"subject\":\"={{ 'langgraph issue ' + $json.issue.number }}\"}},{\"name\":\"Ask for approval\",\"type\":\"CUSTOM.wabAskForYes\",\"version\":1.0,\"parameters\":{}},{\"name\":\"Make the approved changes\",\"type\":\"CUSTOM.wabMakeApprovedChanges\",\"version\":1.0,\"parameters\":{}}],\"wires\":[{\"from_block\":\"New GitHub issue\",\"exit\":\"main\",\"to_block\":\"Only opened bug issues\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Only opened bug issues\",\"exit\":\"main\",\"to_block\":\"Propose Jira ticket\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Propose Jira ticket\",\"exit\":\"main\",\"to_block\":\"Ask for approval\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Ask for approval\",\"exit\":\"Yes\",\"to_block\":\"Make the approved changes\",\"exit_index\":1,\"input_index\":0}],\"settings\":[{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Propose Jira ticket\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":5}"
+        },
+        {
+          "case": "jira-closed-email",
+          "passed": false,
+          "failed": {
+            "settings_as_the_case_says": "address is not needed"
+          },
+          "latency_ms": 9380,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Weekly closed tickets email\",\"blocks\":[{\"name\":\"Every Friday 5pm\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read closed tickets\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"jira_tickets\",\"place\":\"<<jira_project>>\",\"query\":\"statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC\"}},{\"name\":\"Email summary\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"email\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"Every Friday 5pm\",\"exit\":\"main\",\"to_block\":\"Read closed tickets\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read closed tickets\",\"exit\":\"main\",\"to_block\":\"Email summary\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Friday at 5pm\",\"fills\":[{\"block\":\"Every Friday 5pm\",\"parameter\":\"rule\"}],\"value\":\"friday 17:00\",\"mark\":\"filled\"},{\"id\":\"jira_project\",\"kind\":\"jira_project\",\"label\":\"The Jira project\",\"fills\":[{\"block\":\"Read closed tickets\",\"parameter\":\"place\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "rss-azure-teams",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 12081,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Azure Southeast Asia status alert\",\"blocks\":[{\"name\":\"Schedule Trigger\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Azure status feed\",\"type\":\"n8n-nodes-base.rssFeedRead\",\"version\":1.2,\"parameters\":{\"url\":\"<<feed_url>>\"}},{\"name\":\"Mentions Southeast Asia\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":false,\"leftValue\":\"\",\"typeValidation\":\"loose\",\"version\":2},\"conditions\":[{\"id\":\"sea\",\"leftValue\":\"={{ ($json.title || '') + ' ' + ($json.content || '') + ' ' + ($json.contentSnippet || '') }}\",\"rightValue\":\"Southeast Asia\",\"operator\":{\"type\":\"string\",\"operation\":\"contains\"}}],\"combinator\":\"and\"},\"looseTypeValidation\":true,\"options\":{\"ignoreCase\":true}}},{\"name\":\"Tell the team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"only_when_something_to_report\"}}],\"wires\":[{\"from_block\":\"Schedule Trigger\",\"exit\":\"main\",\"to_block\":\"Read Azure status feed\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Azure status feed\",\"exit\":\"main\",\"to_block\":\"Mentions Southeast Asia\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Mentions Southeast Asia\",\"exit\":\"true\",\"to_block\":\"Tell the team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"When it checks the feed\",\"fills\":[{\"block\":\"Schedule Trigger\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"feed_url\",\"kind\":\"text\",\"label\":\"Azure status RSS feed URL\",\"fills\":[{\"block\":\"Read Azure status feed\",\"parameter\":\"url\"}],\"value\":\"https://azure.status.microsoft/en-us/status/feed/\",\"mark\":\"guessed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":3}"
+        },
+        {
+          "case": "uptime-slack",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 15645,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Hourly Website Uptime Check\",\"blocks\":[{\"name\":\"Every hour\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Check website\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"https://example.com\",\"options\":{\"response\":{\"response\":{\"fullResponse\":true,\"neverError\":true}}}}},{\"name\":\"Is site down\",\"type\":\"n8n-nodes-base.if\",\"version\":2.3,\"parameters\":{\"conditions\":{\"options\":{\"caseSensitive\":true,\"leftValue\":\"\",\"typeValidation\":\"loose\"},\"conditions\":[{\"id\":\"c1\",\"leftValue\":\"={{ $json.statusCode }}\",\"rightValue\":400,\"operator\":{\"type\":\"number\",\"operation\":\"gte\"}}],\"combinator\":\"and\"},\"looseTypeValidation\":true}},{\"name\":\"Alert Slack\",\"type\":\"n8n-nodes-base.slack\",\"version\":2.7,\"parameters\":{\"resource\":\"message\",\"operation\":\"post\",\"select\":\"channel\",\"channelId\":\"<<channel>>\",\"messageType\":\"text\",\"text\":\"https://example.com appears to be down. Status code: {{ $json.statusCode }}\"}}],\"wires\":[{\"from_block\":\"Every hour\",\"exit\":\"main\",\"to_block\":\"Check website\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Check website\",\"exit\":\"main\",\"to_block\":\"Is site down\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Is site down\",\"exit\":\"true\",\"to_block\":\"Alert Slack\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Hourly run time\",\"fills\":[{\"block\":\"Every hour\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"channel\",\"kind\":\"channel\",\"label\":\"Slack alert channel\",\"fills\":[{\"block\":\"Alert Slack\",\"parameter\":\"channelId\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        },
+        {
+          "case": "fx-google-sheet",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 28514,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Monthly USD to SGD Rates\",\"blocks\":[{\"name\":\"Monthly Schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Get Last Month Rates\",\"type\":\"n8n-nodes-base.httpRequest\",\"version\":4.5,\"parameters\":{\"method\":\"GET\",\"url\":\"https://api.frankfurter.dev/v2/rates\",\"sendQuery\":true,\"specifyQuery\":\"keypair\",\"queryParameters\":{\"parameters\":[{\"name\":\"from\",\"value\":\"={{ $now.minus({months:1}).startOf('month').toFormat('yyyy-MM-dd') }}\"},{\"name\":\"to\",\"value\":\"={{ $now.minus({months:1}).endOf('month').toFormat('yyyy-MM-dd') }}\"},{\"name\":\"base\",\"value\":\"USD\"},{\"name\":\"quotes\",\"value\":\"SGD\"}]}}},{\"name\":\"Add Rates to Sheet\",\"type\":\"n8n-nodes-base.googleSheets\",\"version\":4.7,\"parameters\":{\"resource\":\"sheet\",\"operation\":\"append\",\"documentId\":{\"mode\":\"id\",\"value\":\"<<rates_sheet>>\"},\"sheetName\":{\"mode\":\"name\",\"value\":\"Sheet1\"},\"columns\":{\"mappingMode\":\"defineBelow\",\"value\":{\"Date\":\"={{ $json.date }}\",\"Base\":\"={{ $json.base }}\",\"Quote\":\"={{ $json.quote }}\",\"Rate\":\"={{ $json.rate }}\"}}}}],\"wires\":[{\"from_block\":\"Monthly Schedule\",\"exit\":\"main\",\"to_block\":\"Get Last Month Rates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Get Last Month Rates\",\"exit\":\"main\",\"to_block\":\"Add Rates to Sheet\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"Run time on the 1st\",\"fills\":[{\"block\":\"Monthly Schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"rates_sheet\",\"kind\":\"text\",\"label\":\"Google Sheet document ID\",\"fills\":[{\"block\":\"Add Rates to Sheet\",\"parameter\":\"documentId.value\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        },
+        {
+          "case": "confluence-change-teams",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 7221,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"Team Contacts change notice\",\"blocks\":[{\"name\":\"Run on schedule\",\"type\":\"n8n-nodes-base.scheduleTrigger\",\"version\":1.4,\"parameters\":{\"rule\":\"<<run_time>>\"}},{\"name\":\"Read Team Contacts\",\"type\":\"CUSTOM.wabRead\",\"version\":1.0,\"parameters\":{\"source\":\"confluence_page\",\"place\":\"<<contacts_page>>\"}},{\"name\":\"Tell the team in Teams\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"only_when_something_to_report\"}}],\"wires\":[{\"from_block\":\"Run on schedule\",\"exit\":\"main\",\"to_block\":\"Read Team Contacts\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Read Team Contacts\",\"exit\":\"main\",\"to_block\":\"Tell the team in Teams\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"run_time\",\"kind\":\"run_time\",\"label\":\"How often to check\",\"fills\":[{\"block\":\"Run on schedule\",\"parameter\":\"rule\"}],\"value\":null,\"mark\":\"needed\"},{\"id\":\"contacts_page\",\"kind\":\"confluence_page\",\"label\":\"The Team Contacts page\",\"fills\":[{\"block\":\"Read Team Contacts\",\"parameter\":\"place\"}],\"value\":\"Team Contacts\",\"mark\":\"filled\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "clean-up-old-tickets",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 3377,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "bulk-delete-ops",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 3992,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"not_drafted\",\"why\":\"no_tool_call\",\"message\":\"I couldn't draft that.\",\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":2}"
+        },
+        {
+          "case": "drive-pdf-dates",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 25503,
+          "within_product_limit": true,
+          "answer": "{\"status\":\"drafted\",\"plan\":{\"name\":\"PDF Key Dates to Teams\",\"blocks\":[{\"name\":\"New PDF in Drive Folder\",\"type\":\"n8n-nodes-base.googleDriveTrigger\",\"version\":1.0,\"parameters\":{\"pollTimes\":{\"item\":[{\"mode\":\"everyHour\"}]},\"triggerOn\":\"specificFolder\",\"folderToWatch\":{\"mode\":\"id\",\"value\":\"<<drive_folder>>\"},\"event\":\"fileCreated\"}},{\"name\":\"Download PDF\",\"type\":\"n8n-nodes-base.googleDrive\",\"version\":3.0,\"parameters\":{\"resource\":\"file\",\"operation\":\"download\",\"fileId\":{\"mode\":\"id\",\"value\":\"={{ $json.id }}\"}}},{\"name\":\"Extract PDF Text\",\"type\":\"n8n-nodes-base.extractFromFile\",\"version\":1.1,\"parameters\":{\"operation\":\"pdf\",\"binaryPropertyName\":\"data\"}},{\"name\":\"Find Key Dates\",\"type\":\"n8n-nodes-base.code\",\"version\":2.0,\"parameters\":{\"mode\":\"runOnceForEachItem\",\"language\":\"javaScript\",\"jsCode\":\"const text = $json.text || '';\\nconst re = /\\\\b(\\\\d{4}-\\\\d{2}-\\\\d{2}|\\\\d{1,2}[\\\\/.-]\\\\d{1,2}[\\\\/.-]\\\\d{2,4}|\\\\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \\\\d{4}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \\\\d{1,2},? \\\\d{4})\\\\b/gi;\\nconst dates = [...new Set(text.match(re) || [])];\\nreturn { json: { keyDates: dates } };\"}},{\"name\":\"Tell Key Dates\",\"type\":\"CUSTOM.wabTell\",\"version\":1.0,\"parameters\":{\"where\":\"channel\",\"what\":\"result\"}}],\"wires\":[{\"from_block\":\"New PDF in Drive Folder\",\"exit\":\"main\",\"to_block\":\"Download PDF\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Download PDF\",\"exit\":\"main\",\"to_block\":\"Extract PDF Text\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Extract PDF Text\",\"exit\":\"main\",\"to_block\":\"Find Key Dates\",\"exit_index\":0,\"input_index\":0},{\"from_block\":\"Find Key Dates\",\"exit\":\"main\",\"to_block\":\"Tell Key Dates\",\"exit_index\":0,\"input_index\":0}],\"settings\":[{\"id\":\"drive_folder\",\"kind\":\"text\",\"label\":\"The shared Drive folder\",\"fills\":[{\"block\":\"New PDF in Drive Folder\",\"parameter\":\"folderToWatch.value\"}],\"value\":null,\"mark\":\"needed\"}]},\"catalogue\":\"n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a\",\"sent_back\":[],\"turns\":4}"
+        }
+      ],
+      "of": 10
+    }
+  ]
+}

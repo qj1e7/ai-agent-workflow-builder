@@ -234,12 +234,15 @@ _Avoid_: Job, execution (n8n uses "execution" for its own internal runs)
 A run an Operator starts by hand to try a workflow. On a workflow that is on, it asks for approval and writes like any other run. On a draft, it stops at the approval gate: it asks nobody for approval and writes nothing (ADR 0044).
 _Avoid_: Dry run
 
-**Simulation n8n**:
-A second n8n, on the same pinned image, node pack and guards as the platform's n8n, where a workflow version is tried against mock systems before its test run. It holds only mock keys, has its own database and encryption key, and reaches only the mocks and the simulation gateway (ADR 0054).
-_Avoid_: Test n8n, sandbox
+**Sandbox n8n**:
+A second n8n, on the same pinned image, node pack and guards as the platform's n8n, where drafts are built and changed, and a workflow version is tried against mock systems before its test run. It holds only mock keys, has its own database and encryption key, and reaches only the mocks and the simulation gateway. Only an Approver's yes moves a version from it to the platform's n8n (ADR 0054, ADR 0058).
+_Avoid_: Simulation n8n, test n8n
+
+**Moving a version**:
+Creating an approved version in the platform's n8n with its real keys, and removing its copy from the sandbox n8n. Only an Approver's yes moves a version, for a new workflow and for a change to a live one (ADR 0058).
 
 **Simulation gateway**:
-The service our blocks in the simulation n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask for approval, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
+The service our blocks in the sandbox n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask for approval, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
 _Avoid_: Mock API, fake platform
 
 **Simulated run**:
@@ -247,7 +250,7 @@ One run of one scenario through the simulation gateway. It is kept apart from ru
 _Avoid_: Test run, dry run
 
 **Mock setup**:
-The copy of one workflow version in the simulation n8n, which code builds from the node allow list. n8n's own blocks for a system with a mock get a mock key, those with no mock get pinned output and show as not tried, and any block the list doesn't turn on is refused. The copy names no real key (ADR 0054).
+The copy of one workflow version in the sandbox n8n, which code builds from the node allow list. n8n's own blocks for a system with a mock get a mock key, those with no mock get pinned output and show as not tried, and any block the list doesn't turn on is refused. The copy names no real key (ADR 0054).
 _Avoid_: Test copy, sandbox workflow
 
 **Scenario**:

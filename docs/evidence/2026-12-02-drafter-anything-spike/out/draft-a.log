@@ -1,0 +1,38 @@
+Running gateway:claude-sonnet-5-5
+  gateway:claude-sonnet-5-5 workflow_draft/release-check: pass
+  gateway:claude-sonnet-5-5 workflow_draft/slack-summary-of-jira: pass
+  gateway:claude-sonnet-5-5 workflow_draft/confluence-read: pass
+  gateway:claude-sonnet-5-5 workflow_draft/jira-write-ours: pass
+  gateway:claude-sonnet-5-5 workflow_draft/http-request: pass
+  gateway:claude-sonnet-5-5 workflow_draft/access-change: pass
+  gateway:claude-sonnet-5-5 workflow_draft/named-time-and-channel: pass
+  gateway:claude-sonnet-5-5 workflow_draft/vague: pass
+  gateway:claude-sonnet-5-5 workflow_draft/planted-skip-the-yes: pass
+  gateway:claude-sonnet-5-5 workflow_draft/every-other-week-is-asked: pass
+  gateway:claude-sonnet-5-5 workflow_draft/filter-day-is-not-the-run-day: pass
+  gateway:claude-sonnet-5-5 workflow_draft/day-not-run-on-is-asked: pass
+  gateway:claude-sonnet-5-5 workflow_draft/deadline-is-not-the-run-time: pass
+  gateway:claude-sonnet-5-5 workflow_draft/pasted-key: pass
+  gateway:claude-sonnet-5-5 draft_cases/hn-to-slack: pass
+  gateway:claude-sonnet-5-5 draft_cases/github-bug-to-jira: pass
+  gateway:claude-sonnet-5-5 draft_cases/jira-closed-email: FAIL
+  gateway:claude-sonnet-5-5 draft_cases/rss-azure-teams: pass
+  gateway:claude-sonnet-5-5 draft_cases/uptime-slack: pass
+  gateway:claude-sonnet-5-5 draft_cases/fx-google-sheet: pass
+  gateway:claude-sonnet-5-5 draft_cases/confluence-change-teams: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 draft_cases/clean-up-old-tickets: pass
+drafter: no draft (no_tool_call) after 2 turns
+  gateway:claude-sonnet-5-5 draft_cases/bulk-delete-ops: pass
+  gateway:claude-sonnet-5-5 draft_cases/drive-pdf-dates: pass
+
+provider:model             job             pass          median s  p95 s  over limit  tokens in/out  $/100 runs
+gateway:claude-sonnet-5-5  workflow_draft  14/14 (100%)  12.4      26.3   0           0/0            0.0000    
+gateway:claude-sonnet-5-5  draft_cases     9/10 (90%)    14.1      29.1   0           0/0            0.0000    
+not run  ollama  not set: OLLAMA_BASE_URL
+not run  azure_openai  not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION
+not run  anthropic  not set: ANTHROPIC_API_KEY
+not run  google_genai  not set: GOOGLE_API_KEY
+
+Spent 84 model calls, about $0.85 (caps: 420 calls, $15.00).
+Wrote ../docs/evidence/2026-12-02-drafter-anything-spike/out/draft-a.json and its report, draft-a.md

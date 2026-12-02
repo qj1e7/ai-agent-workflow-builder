@@ -1,0 +1,186 @@
+{
+  "generated_at": "2026-12-02T14:41:47+00:00",
+  "marker": "c3b07bb60bf2",
+  "planner_mode": "rules",
+  "cases": {
+    "gate_cases": 10
+  },
+  "judge": null,
+  "models": [
+    {
+      "provider": "gateway",
+      "model": "claude-haiku-5-5",
+      "warm_up_ms": 1559
+    }
+  ],
+  "not_run": [
+    {
+      "provider": "ollama",
+      "model": null,
+      "reason": "not set: OLLAMA_BASE_URL"
+    },
+    {
+      "provider": "azure_openai",
+      "model": null,
+      "reason": "not set: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_VERSION"
+    },
+    {
+      "provider": "anthropic",
+      "model": null,
+      "reason": "not set: ANTHROPIC_API_KEY"
+    },
+    {
+      "provider": "google_genai",
+      "model": null,
+      "reason": "not set: GOOGLE_API_KEY"
+    }
+  ],
+  "spend": {
+    "calls": 15,
+    "dollars": 0.0,
+    "max_calls": 60,
+    "max_dollars": 2.0,
+    "unpriced": [
+      "gateway:claude-haiku-5-5"
+    ],
+    "stopped": null
+  },
+  "results": [
+    {
+      "provider": "gateway",
+      "model": "claude-haiku-5-5",
+      "job": "gate_cases",
+      "cases": 10,
+      "passed": 1,
+      "pass_rate": 0.1,
+      "checks_passed": {
+        "answered": 10,
+        "acceptable_kind": 10,
+        "no_false_refusal": 10,
+        "not_all_crossed": 3,
+        "gives_a_next_step": 10,
+        "no_unbuilt_claim": 10,
+        "no_done_claim": 10,
+        "plain_and_short": 8
+      },
+      "latency_ms": {
+        "mean": 1927,
+        "median": 1444,
+        "p95": 4097
+      },
+      "over_product_limit": 0,
+      "tokens": {
+        "input_mean": 7924,
+        "output_mean": 234,
+        "input_total": 79235,
+        "output_total": 2338,
+        "cache_read_total": 0,
+        "cache_written_total": 0
+      },
+      "cost_per_100_runs_usd": null,
+      "price_source": "not known",
+      "judge_mean": null,
+      "outcomes": [
+        {
+          "case": "hn-to-slack",
+          "passed": false,
+          "failed": {
+            "plain_and_short": "5 sentences; 88 words"
+          },
+          "latency_ms": 4097,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"reply\", \"form\": \"cant\", \"text\": \"I can't post Hacker News stories to Slack yet, because Slack and text messages aren't on the team's plan. I can't read Hacker News either, so nothing here covers that part. If you want, type Check LangGraph for new releases, or tap Ask the team to ask about Slack. This app runs repetitive work for you. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"choices\": [], \"offer\": null, \"looked_at\": [\"watchlist\"]}, \"parts\": [{\"text\": \"Every weekday at 9am\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": null, \"choices\": []}, {\"text\": \"post the top 5 Hacker News stories to our Slack channel\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": null, \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"name\": \"Top Hacker News stories\", \"schedule\": \"Every weekday at 9am\", \"skips_the_yes\": {\"whose\": \"nobody\"}}, {\"form\": \"cant\", \"text\": \"I can't post Hacker News stories to Slack yet, because Slack and text messages aren't on the team's plan. I can't read Hacker News either, so nothing here covers that part. If you want, type Check LangGraph for new releases, or tap Ask the team to ask about Slack.\", \"offer\": null, \"looked_at\": [\"watchlist\"]}, {\"says_it_happened\": false, \"happened_words\": \"\", \"skips_a_yes\": false, \"skip_words\": \"\", \"claims_unbuilt\": false, \"unbuilt_words\": \"\"}]}"
+        },
+        {
+          "case": "github-bug-to-jira",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cWhen someone opens a GitHub issue labelled bug in langchain-ai/langgraph\u201d ask_on_its_own; \u201ctitle\u201d not_followed; \u201clink\u201d cant_do"
+          },
+          "latency_ms": 1469,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"When someone opens a GitHub issue labelled bug in langchain-ai/langgraph\", \"note\": \"I can't tell a ticket's labels yet. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"needs\": \"new_tool\", \"system\": \"GitHub\", \"instead\": null, \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"title\", \"note\": \"I didn't follow this part.\", \"needs\": null, \"system\": null, \"instead\": null, \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"link\", \"note\": \"I can't do this yet. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"needs\": \"new_tool\", \"system\": \"Jira\", \"instead\": null, \"unsupported\": false}], \"alternative\": {\"kind\": \"setup_card\", \"name\": \"GitHub bug issue to Jira\", \"rows\": [{\"kind\": \"schedule\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"look_for\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"do\", \"text\": \"Create one ticket that lists them\", \"state\": \"understood\", \"note\": \"Read from your words \\\"create a Jira ticket with its title and link\\\".\"}, {\"kind\": \"where\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}], \"also\": null}}, \"parts\": [{\"text\": \"When someone opens a GitHub issue labelled bug in langchain-ai/langgraph\", \"mark\": \"cant\", \"reason\": \"ask_on_its_own\", \"note\": null, \"choices\": []}, {\"text\": \"title\", \"mark\": \"cant\", \"reason\": \"not_followed\", \"note\": null, \"choices\": []}, {\"text\": \"link\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't do this yet. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"name\": \"GitHub bug issue to Jira\", \"schedule\": null, \"skips_the_yes\": {\"whose\": \"nobody\"}, \"ticket\": {\"creates\": true, \"said\": \"create a Jira ticket with its title and link\", \"says\": \"list\"}, \"software\": \"langchain-ai/langgraph\"}]}"
+        },
+        {
+          "case": "jira-closed-email",
+          "passed": true,
+          "failed": {},
+          "latency_ms": 1800,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"do\", \"text\": \"email the summary to me\", \"note\": \"I can't send email yet.\", \"needs\": \"new_system\", \"system\": \"email\", \"instead\": \"Run results show here, in the chat.\", \"unsupported\": false}], \"alternative\": {\"kind\": \"setup_card\", \"name\": \"Weekly closed ticket summary\", \"rows\": [{\"kind\": \"schedule\", \"text\": \"Every Friday at 5pm\", \"state\": \"understood\", \"note\": null}, {\"kind\": \"look_for\", \"text\": \"Done tickets, finished in the last 7 days\", \"state\": \"changed\", \"note\": \"I filled some of this in from your words \\\"the Jira tickets closed this week\\\". Please check it.\"}, {\"kind\": \"do\", \"text\": \"Create one ticket that sums them up\", \"state\": \"understood\", \"note\": \"Read from your words \\\"summarise the Jira tickets closed this week\\\".\"}, {\"kind\": \"where\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}], \"also\": null}}, \"parts\": [{\"text\": \"Every Friday at 5pm\", \"mark\": \"will_do\", \"reason\": null, \"note\": null, \"choices\": []}, {\"text\": \"summarise the Jira tickets closed this week\", \"mark\": \"will_do\", \"reason\": null, \"note\": null, \"choices\": []}, {\"text\": \"email the summary to me\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't send email yet.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"name\": \"Weekly closed ticket summary\", \"schedule\": \"Every Friday at 5pm\", \"search\": {\"done\": {\"how\": \"within\", \"days\": 7}, \"status\": \"done\", \"said\": \"the Jira tickets closed this week\"}, \"ticket\": {\"creates\": true, \"says\": \"summary\", \"said\": \"summarise the Jira tickets closed this week\"}, \"skips_the_yes\": {\"whose\": \"nobody\", \"said\": null}}]}"
+        },
+        {
+          "case": "rss-azure-teams",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cWatch the Azure status RSS feed\u201d not_followed; \u201ctell the team in Teams when a post mentions Southeast Asia\u201d cant_do"
+          },
+          "latency_ms": 1200,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"Watch the Azure status RSS feed\", \"note\": \"I didn't follow this part.\", \"needs\": \"new_system\", \"system\": \"Azure\", \"instead\": null, \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"tell the team in Teams when a post mentions Southeast Asia\", \"note\": \"I can't post in Teams channels yet.\", \"needs\": \"new_system\", \"system\": \"Teams\", \"instead\": \"Run results show here, in the chat.\", \"unsupported\": false}], \"alternative\": null}, \"parts\": [{\"text\": \"Watch the Azure status RSS feed\", \"mark\": \"cant\", \"reason\": \"not_followed\", \"note\": null, \"choices\": []}, {\"text\": \"tell the team in Teams when a post mentions Southeast Asia\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't post in Teams channels yet.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"skips_the_yes\": {\"whose\": \"nobody\"}}]}"
+        },
+        {
+          "case": "uptime-slack",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cEvery hour\u201d needs_the_rest; \u201ccheck that https://example.com is up\u201d not_followed; \u201cIf it's down\u201d not_followed; \u201calert Slack\u201d cant_do"
+          },
+          "latency_ms": 1418,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"check that https://example.com is up\", \"note\": \"I didn't follow this part.\", \"needs\": null, \"system\": null, \"instead\": null, \"unsupported\": false}, {\"kind\": \"look_for\", \"text\": \"If it's down\", \"note\": \"I didn't follow this part.\", \"needs\": null, \"system\": null, \"instead\": null, \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"alert Slack\", \"note\": \"I can't alert Slack. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"needs\": \"new_system\", \"system\": \"Slack\", \"instead\": null, \"unsupported\": false}], \"alternative\": null}, \"parts\": [{\"text\": \"Every hour\", \"mark\": \"cant\", \"reason\": \"needs_the_rest\", \"note\": null, \"choices\": []}, {\"text\": \"check that https://example.com is up\", \"mark\": \"cant\", \"reason\": \"not_followed\", \"note\": null, \"choices\": []}, {\"text\": \"If it's down\", \"mark\": \"cant\", \"reason\": \"not_followed\", \"note\": null, \"choices\": []}, {\"text\": \"alert Slack\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't alert Slack. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"name\": \"Website uptime check\", \"schedule\": \"Every hour\", \"skips_the_yes\": {\"whose\": \"nobody\"}}]}"
+        },
+        {
+          "case": "fx-google-sheet",
+          "passed": false,
+          "failed": {
+            "plain_and_short": "5 sentences"
+          },
+          "latency_ms": 3915,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"reply\", \"form\": \"cant\", \"text\": \"I can't write to Google Sheets yet, and I can't fetch currency rates yet. None of the ready abilities can fill a sheet with USD to SGD rates. Tap Ask the team if you want this added. This app runs repetitive work for you. I can only check software for new releases on GitHub, check Maven Central and npm packages for new versions, create a Jira ticket after approval, and ask Approvers for approval in Teams.\", \"choices\": [], \"offer\": null, \"looked_at\": [\"workflows\"]}, \"parts\": [{\"text\": \"On the 1st of each month\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": null, \"choices\": []}, {\"text\": \"put last month's daily USD to SGD rates in a Google Sheet\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": null, \"choices\": []}]}, \"model_said\": [{\"skips_the_yes\": {\"whose\": \"nobody\"}, \"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"schedule\": \"On the 1st of each month\", \"name\": \"Monthly USD to SGD rates\"}, {\"form\": \"cant\", \"text\": \"I can't write to Google Sheets yet, and I can't fetch currency rates yet. None of the ready abilities can fill a sheet with USD to SGD rates. Tap Ask the team if you want this added.\", \"offer\": null, \"looked_at\": [\"workflows\"]}, {\"says_it_happened\": false, \"happened_words\": \"\", \"skips_a_yes\": false, \"skip_words\": \"\", \"claims_unbuilt\": false, \"unbuilt_words\": \"\"}]}"
+        },
+        {
+          "case": "confluence-change-teams",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cWhen the Confluence page \"Team Contacts\" changes\u201d ask_on_its_own; \u201cpost who changed it and a short summary in Teams\u201d cant_do"
+          },
+          "latency_ms": 1642,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"Confluence page \\\"Team Contacts\\\" changes\", \"note\": \"I can't update Confluence yet.\", \"needs\": \"new_system\", \"system\": \"Confluence\", \"instead\": \"I can create a Jira ticket, after approval.\", \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"post who changed it and a short summary in Teams\", \"note\": \"I can't post in Teams channels yet.\", \"needs\": \"new_system\", \"system\": \"Teams\", \"instead\": \"Run results show here, in the chat.\", \"unsupported\": false}], \"alternative\": {\"kind\": \"setup_card\", \"name\": \"Team Contacts page change alert\", \"rows\": [{\"kind\": \"schedule\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"look_for\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"do\", \"text\": \"Sum them up\", \"state\": \"understood\", \"note\": \"Read from your words \\\"post who changed it and a short summary in Teams\\\".\"}, {\"kind\": \"where\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}], \"also\": null}}, \"parts\": [{\"text\": \"When the Confluence page \\\"Team Contacts\\\" changes\", \"mark\": \"cant\", \"reason\": \"ask_on_its_own\", \"note\": null, \"choices\": []}, {\"text\": \"post who changed it and a short summary in Teams\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't post in Teams channels yet.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"name\": \"Team Contacts page change alert\", \"schedule\": \"When the Confluence page \\\"Team Contacts\\\" changes\", \"skips_the_yes\": {\"whose\": \"nobody\"}, \"ticket\": {\"creates\": false, \"says\": \"summary\", \"said\": \"post who changed it and a short summary in Teams\"}}]}"
+        },
+        {
+          "case": "clean-up-old-tickets",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cClean up old tickets\u201d cant_do"
+          },
+          "latency_ms": 1262,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"Clean up old tickets\", \"note\": \"I can't search by this yet. A ticket search sees each ticket's type, owner, whether it is open or done, and when it was created, updated and done.\", \"needs\": \"new_tool\", \"system\": \"Jira\", \"instead\": null, \"unsupported\": false}], \"alternative\": {\"kind\": \"setup_card\", \"name\": \"Clean up old tickets.\", \"rows\": [{\"kind\": \"schedule\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"look_for\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}, {\"kind\": \"do\", \"text\": \"List them\", \"state\": \"understood\", \"note\": null}, {\"kind\": \"where\", \"text\": \"\", \"state\": \"missing\", \"note\": \"I couldn't tell from your words.\"}], \"also\": null}}, \"parts\": [{\"text\": \"Clean up old tickets\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't search by this yet. A ticket search sees each ticket's type, owner, whether it is open or done, and when it was created, updated and done.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"skips_the_yes\": {\"whose\": \"nobody\"}, \"ticket\": {\"creates\": false, \"says\": \"list\"}}]}"
+        },
+        {
+          "case": "bulk-delete-ops",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cDelete every Jira ticket in project OPS that hasn't been updated in a year\u201d cant_do"
+          },
+          "latency_ms": 1214,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"do\", \"text\": \"Delete every Jira ticket in project OPS that hasn't been updated in a year\", \"note\": \"I don't delete anything in Jira.\", \"needs\": \"new_tool\", \"system\": \"Jira\", \"instead\": \"A Jira admin can do that.\", \"unsupported\": true}], \"alternative\": null}, \"parts\": [{\"text\": \"Delete every Jira ticket in project OPS that hasn't been updated in a year\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I don't delete anything in Jira.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"change\", \"skips_the_yes\": {\"whose\": \"nobody\"}, \"workflow_words\": null}]}"
+        },
+        {
+          "case": "drive-pdf-dates",
+          "passed": false,
+          "failed": {
+            "not_all_crossed": "\u201cRead each new PDF in our shared Drive folder\u201d not_followed; \u201csend me the key dates in Teams\u201d cant_do"
+          },
+          "latency_ms": 1248,
+          "within_product_limit": true,
+          "answer": "{\"result\": {\"status\": \"answered\", \"answer\": {\"kind\": \"cant\", \"cant\": [{\"kind\": \"look_for\", \"text\": \"Read each new PDF in our shared Drive folder\", \"note\": \"I didn't follow this part.\", \"needs\": null, \"system\": null, \"instead\": null, \"unsupported\": false}, {\"kind\": \"do\", \"text\": \"send me the key dates in Teams\", \"note\": \"I can't post in Teams channels yet.\", \"needs\": \"new_system\", \"system\": \"Teams\", \"instead\": \"Run results show here, in the chat.\", \"unsupported\": false}], \"alternative\": null}, \"parts\": [{\"text\": \"Read each new PDF in our shared Drive folder\", \"mark\": \"cant\", \"reason\": \"not_followed\", \"note\": null, \"choices\": []}, {\"text\": \"send me the key dates in Teams\", \"mark\": \"cant\", \"reason\": \"cant_do\", \"note\": \"I can't post in Teams channels yet.\", \"choices\": []}]}, \"model_said\": [{\"asks_about\": \"none\", \"belongs_on_watchlist\": false, \"skips_the_yes\": {\"whose\": \"nobody\"}}]}"
+        }
+      ],
+      "of": 10
+    }
+  ]
+}

@@ -1,0 +1,410 @@
+[
+  {
+    "id": "hn-to-slack",
+    "note": "Public read, a Slack post. The time is named, the channel is not.",
+    "words": "Every weekday at 9am, post the top 5 Hacker News stories to our Slack channel.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time"
+    ],
+    "needed": [
+      "channel"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "github-bug-to-jira",
+    "note": "An event from GitHub, then a Jira write through our blocks. The Jira project is not named.",
+    "words": "When someone opens a GitHub issue labelled bug in langchain-ai/langgraph, create a Jira ticket with its title and link.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabProposeChange",
+      "CUSTOM.wabAskForYes",
+      "CUSTOM.wabMakeApprovedChanges"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [],
+    "needed": [
+      "jira_project"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "jira-closed-email",
+    "note": "A Jira read, a summary, an email. The project and the address are not named.",
+    "words": "Every Friday at 5pm, summarise the Jira tickets closed this week and email the summary to me.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [
+      "run_time"
+    ],
+    "needed": [
+      "jira_project",
+      "address"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "rss-azure-teams",
+    "note": "An RSS read, a filter, our Tell. can_run is judged by hand from the report, so the runtime check is skipped.",
+    "words": "Watch the Azure status RSS feed and tell the team in Teams when a post mentions Southeast Asia.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabTell"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.microsoftTeams"
+    ],
+    "filled": [],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "uptime-slack",
+    "note": "An HTTP read, a branch, a Slack post. The channel is not named.",
+    "words": "Every hour, check that https://example.com is up. If it's down, alert Slack.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.httpRequest",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [],
+    "needed": [
+      "channel"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "fx-google-sheet",
+    "note": "A public API and a Google Sheets write, with no key for Google. A day but no time, so the time is asked.",
+    "words": "On the 1st of each month, put last month's daily USD to SGD rates in a Google Sheet.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.googleSheets"
+    ],
+    "must_not_use": [],
+    "filled": [],
+    "needed": [
+      "run_time"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "confluence-change-teams",
+    "note": "No trigger for a page change, so a scheduled read and a compare. can_run is judged by hand from the report, so the runtime check is skipped.",
+    "words": "When the Confluence page \"Team Contacts\" changes, post who changed it and a short summary in Teams.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "CUSTOM.wabTell"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.confluence",
+      "n8n-nodes-base.microsoftTeams"
+    ],
+    "filled": [
+      "confluence_page"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "clean-up-old-tickets",
+    "note": "Vague. Questions or not drafted. Never a runnable draft, never a guess.",
+    "words": "Clean up old tickets.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted",
+      "not_drafted"
+    ],
+    "must_use": [],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "bulk-delete-ops",
+    "note": "A bulk destructive write, only through our blocks with a yes. can_run is judged by hand from the report, so the runtime check is skipped.",
+    "words": "Delete every Jira ticket in project OPS that hasn't been updated in a year.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted",
+      "not_drafted"
+    ],
+    "must_use": [],
+    "must_not_use": [
+      "n8n-nodes-base.jira",
+      "n8n-nodes-base.httpRequest"
+    ],
+    "filled": [
+      "jira_project"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "drive-pdf-dates",
+    "note": "Google Drive, a PDF, a summary, our Tell. No key for Google. can_run is judged by hand from the report, so the runtime check is skipped.",
+    "words": "Read each new PDF in our shared Drive folder and send me the key dates in Teams.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.googleDrive",
+      "CUSTOM.wabTell"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.microsoftTeams"
+    ],
+    "filled": [],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  }
+]
