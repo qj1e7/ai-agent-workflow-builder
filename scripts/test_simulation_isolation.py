@@ -373,6 +373,134 @@ class ComposeTest(unittest.TestCase):
                 self.assertTrue(findings(sim))
 
 
+def opened_sim() -> dict[str, Any]:
+    """deploy/compose.simulation.yaml with deploy/compose.simulation-editor.yaml over it."""
+    sim = good_sim()
+    sim["services"]["editor"] = {
+        "image": "wab/platform-api:sim",
+        "command": list(check.EDITOR_COMMAND),
+        "depends_on": {"n8n": {"condition": "service_healthy"}},
+        "read_only": True,
+        "cap_drop": ["ALL"],
+        "security_opt": ["no-new-privileges:true"],
+        "networks": {"sim": {}, "editor": {"aliases": ["sandbox-editor"]}},
+        "ports": [
+            {
+                "mode": "ingress",
+                "host_ip": "127.0.0.1",
+                "target": 5678,
+                "published": "5690",
+                "protocol": "tcp",
+            }
+        ],
+    }
+    sim["networks"]["editor"] = {"name": "simn8n_editor"}
+    return sim
+
+
+def editor_findings(opened: dict[str, Any]) -> list[str]:
+    return check.editor_findings(good_sim(), opened)
+
+
+class EditorFileTest(unittest.TestCase):
+    """The one port to the sandbox n8n's editor (ADR 0058, decision 3)."""
+
+    def test_the_editor_as_built_passes(self) -> None:
+        self.assertEqual(editor_findings(opened_sim()), [])
+
+    def test_the_sealed_simulation_still_publishes_nothing(self) -> None:
+        sim = good_sim()
+        sim["services"]["n8n"]["ports"] = [
+            {"host_ip": "127.0.0.1", "target": 5678, "published": "5678"}
+        ]
+        self.assertIn("n8n sets ports", " ".join(findings(sim)))
+
+    def test_a_port_on_more_than_localhost_fails(self) -> None:
+        for host_ip in ("", "0.0.0.0", "::", "192.168.1.5"):
+            with self.subTest(host_ip=host_ip):
+                opened = opened_sim()
+                port = opened["services"]["editor"]["ports"][0]
+                if host_ip:
+                    port["host_ip"] = host_ip
+                else:
+                    del port["host_ip"]
+                self.assertIn("not 127.0.0.1 alone", " ".join(editor_findings(opened)))
+
+    def test_another_port_or_target_fails(self) -> None:
+        cases = {
+            "two ports": lambda e: e["ports"].append(dict(e["ports"][0], target=5679)),
+            "no port": lambda e: e.update(ports=[]),
+            "the broker": lambda e: e["ports"][0].update(target=5679),
+            "udp": lambda e: e["ports"][0].update(protocol="udp"),
+            "a port range": lambda e: e["ports"][0].update(published="5690-5699"),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                opened = opened_sim()
+                change(opened["services"]["editor"])
+                self.assertTrue(editor_findings(opened))
+
+    def test_the_editor_file_changes_nothing_else(self) -> None:
+        cases = {
+            "n8n publishes": lambda f: f["services"]["n8n"].update(
+                ports=[{"host_ip": "127.0.0.1", "target": 5678, "published": "5678"}]
+            ),
+            "n8n joins the editor network": lambda f: f["services"]["n8n"]["networks"].update(
+                editor=None
+            ),
+            "the gateway joins it": lambda f: f["services"]["gateway"]["networks"].update(
+                editor=None
+            ),
+            "n8n gains a setting": lambda f: f["services"]["n8n"]["environment"].update(
+                N8N_EDITOR_BASE_URL="http://localhost:5690"
+            ),
+            "the sim network opens": lambda f: f["networks"]["sim"].pop("internal"),
+            "another service": lambda f: f["services"].update(debug={"image": "busybox"}),
+            "another network": lambda f: f["networks"].update(other={"name": "x"}),
+            "the editor network belongs to another stack": lambda f: f["networks"]["editor"].update(
+                external=True
+            ),
+            "a volume": lambda f: f.update(volumes={**f.get("volumes", {}), "x": {}}),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                opened = opened_sim()
+                change(opened)
+                self.assertTrue(editor_findings(opened))
+
+    def test_the_editor_holds_nothing_and_runs_only_the_sandbox_editor(self) -> None:
+        cases = {
+            "a setting": lambda e: e.update(environment={"WAB_NODE_KEY": made_up("SIM_NODE_KEY")}),
+            "the sandbox routes' secret": lambda e: e.update(
+                environment={"SANDBOX_ROUTES_SECRET": made_up("SIM_SANDBOX_ROUTES_SECRET")}
+            ),
+            "a shell": lambda e: e.update(
+                command=["sh", "-c", "socat TCP-LISTEN:5678 TCP:n8n:5678"]
+            ),
+            "another target": lambda e: e.update(
+                command=[*check.EDITOR_COMMAND[:-1], "gateway:8600"]
+            ),
+            "the gateway's app": lambda e: e.update(command=check.GATEWAY_COMMAND),
+            "another image": lambda e: e.update(image="alpine/socat:latest"),
+            "a build": lambda e: e.update(build={"context": "."}),
+            "a writable file system": lambda e: e.pop("read_only"),
+            "its capabilities": lambda e: e.pop("cap_drop"),
+            "a capability back": lambda e: e.update(cap_add=["NET_RAW"]),
+            "privileged": lambda e: e.update(privileged=True),
+            "a mount": lambda e: e.update(
+                volumes=[{"type": "bind", "source": "/", "target": "/h"}]
+            ),
+            "the link": lambda e: e["networks"].update(link=None),
+            "the host's network": lambda e: e.update(network_mode="host"),
+            "no alias where it listens": lambda e: e["networks"].update(editor={}),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                opened = opened_sim()
+                change(opened["services"]["editor"])
+                self.assertTrue(editor_findings(opened))
+
+
 def platform_files() -> dict[str, Any]:
     """deploy/compose.yaml as compose renders it, as far as the link check reads it."""
     return {
@@ -901,6 +1029,151 @@ def container_with(service: str, env: dict[str, str]) -> dict[str, Any]:
     container = platform_container(f"c-{service}", service, "simn8n", {})
     container["Config"]["Env"] = [f"{name}={value}" for name, value in env.items()]
     return container
+
+
+def running_editor(**host: Any) -> dict[str, Any]:
+    container = platform_container(
+        "e1", "editor", "simn8n", {"simn8n_sim": "172.40.0.9", "simn8n_editor": "172.50.0.2"}
+    )
+    container["Image"] = "sha256:gateway"
+    container["Config"]["Env"] = ["PATH=/opt/venv/bin"]
+    container["Config"]["Cmd"] = list(check.EDITOR_COMMAND)
+    container["HostConfig"] = {
+        "NetworkMode": "simn8n_sim",
+        "PortBindings": {"5678/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5690"}]},
+        "ReadonlyRootfs": True,
+        "CapDrop": ["ALL"],
+        **host,
+    }
+    return container
+
+
+def editor_networks(on_editor: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    return [
+        {"Name": "simn8n_sim", "Internal": True, "Containers": {"e1": {}}},
+        {
+            "Name": "simn8n_editor",
+            "Internal": False,
+            "Labels": {"com.docker.compose.network": "editor"},
+            "Containers": on_editor if on_editor is not None else {"e1": {}},
+        },
+    ]
+
+
+class EditorRunningTest(unittest.TestCase):
+    """The running editor: one port on 127.0.0.1, its own network holds it alone, and nothing in
+    the sandbox can open it."""
+
+    def found(
+        self, editor: dict[str, Any], networks: list[dict[str, Any]] | None = None
+    ) -> list[str]:
+        others = [] if networks is None else [running_editor_other()]
+        return check.container_findings(
+            [editor, *others],
+            networks or editor_networks(),
+            {"sha256:gateway": {"PATH"}},
+            {},
+        )
+
+    def test_the_editor_as_run_passes(self) -> None:
+        self.assertEqual(self.found(running_editor()), [])
+
+    def test_a_port_on_another_address_or_another_port_fails(self) -> None:
+        for label, bindings in {
+            "every address": {"5678/tcp": [{"HostIp": "", "HostPort": "5690"}]},
+            "0.0.0.0": {"5678/tcp": [{"HostIp": "0.0.0.0", "HostPort": "5690"}]},
+            "two bindings": {
+                "5678/tcp": [
+                    {"HostIp": "127.0.0.1", "HostPort": "5690"},
+                    {"HostIp": "::1", "HostPort": "5690"},
+                ]
+            },
+            "the broker too": {
+                "5678/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5690"}],
+                "5679/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5691"}],
+            },
+        }.items():
+            with self.subTest(label):
+                found = self.found(running_editor(PortBindings=bindings))
+                self.assertTrue(found)
+
+    def test_a_writable_or_capable_editor_fails(self) -> None:
+        for host in (
+            {"ReadonlyRootfs": False},
+            {"CapDrop": []},
+            {"CapAdd": ["NET_ADMIN"]},
+            {"Privileged": True},
+        ):
+            with self.subTest(host=host):
+                self.assertTrue(self.found(running_editor(**host)))
+
+    def test_another_command_or_a_setting_fails(self) -> None:
+        editor = running_editor()
+        editor["Config"]["Cmd"] = ["sh", "-c", "env"]
+        self.assertIn("not the sandbox_editor", " ".join(self.found(editor)))
+        editor = running_editor()
+        editor["Config"]["Env"].append("WAB_NODE_KEY=x" * 3)
+        self.assertIn("WAB_NODE_KEY", " ".join(self.found(editor)))
+
+    def test_another_container_on_the_editors_network_fails(self) -> None:
+        networks = editor_networks({"e1": {}, "n1": {}})
+        self.assertIn(
+            "holds more than the editor", " ".join(self.found(running_editor(), networks))
+        )
+
+    def test_any_other_network_that_is_not_internal_fails(self) -> None:
+        networks = editor_networks()
+        networks[0]["Internal"] = False
+        self.assertIn(
+            "simn8n_sim is not internal", " ".join(self.found(running_editor(), networks))
+        )
+
+    def test_a_port_on_any_other_container_still_fails(self) -> None:
+        n8n = running_editor_other()
+        n8n["HostConfig"]["PortBindings"] = {
+            "5678/tcp": [{"HostIp": "127.0.0.1", "HostPort": "5678"}]
+        }
+        found = check.container_findings(
+            [running_editor(), n8n],
+            editor_networks(),
+            {"sha256:gateway": {"PATH"}, "sha256:n8n": {"PATH"}},
+            {},
+        )
+        self.assertIn("simn8n-n8n-1 publishes a port", " ".join(found))
+
+    def test_the_editors_port_is_found_and_probed_from_the_host_side(self) -> None:
+        self.assertEqual(check.editor_port([running_editor()]), 5690)
+        self.assertIsNone(check.editor_port([running_editor_other()]))
+        self.assertIn(5690, check.host_ports({"editor": running_editor()}))
+
+    def test_nothing_in_the_sandbox_can_open_the_editor(self) -> None:
+        probes = check.editor_probes(simulation_running(), running_editor())
+        kept = {(p.origin, p.host) for p in probes if not p.reach}
+        self.assertEqual(
+            kept,
+            {
+                (origin, host)
+                for origin in ("n8n", "gateway")
+                for host in ("172.40.0.9", "172.50.0.2", "editor")
+            },
+        )
+        self.assertTrue(all(p.port == 5678 for p in probes))
+        [seen] = [p for p in probes if p.reach]
+        self.assertEqual((seen.origin, seen.host, seen.port), ("editor", "n8n", 5678))
+        answered = [(p, True, "connected") for p in probes]
+        self.assertIn("n8n reaches the editor", " ".join(check.probe_findings(answered)))
+
+    def test_an_editor_that_does_not_answer_fails(self) -> None:
+        self.assertEqual(check.editor_answer_findings(None), ["the editor publishes no port"])
+        self.assertIn("does not answer", " ".join(check.editor_answer_findings(1, timeout=0.5)))
+
+
+def running_editor_other() -> dict[str, Any]:
+    n8n = platform_container("n1", "n8n", "simn8n", {"simn8n_sim": "172.40.0.4"})
+    n8n["Image"] = "sha256:n8n"
+    n8n["Config"]["Env"] = ["PATH=/bin"]
+    n8n["HostConfig"] = {"NetworkMode": "simn8n_sim", "PortBindings": {}}
+    return n8n
 
 
 class SandboxSecretRunningTest(unittest.TestCase):

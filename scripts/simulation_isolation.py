@@ -15,6 +15,12 @@ With no argument it checks deploy/compose.simulation.yaml, as compose renders it
   task runner, whose editor people sign in to, holds it under any name;
 - every network is internal, nothing publishes a port, no service joins another network or the
   host's, and no volume belongs to another stack;
+- deploy/compose.simulation-editor.yaml, laid over the file, adds the editor service and its own
+  network and changes nothing else (ADR 0058, decision 3). The editor runs platform-api's image,
+  but only the sandbox_editor module, which passes one port to n8n's editor. It holds no setting,
+  runs read-only with no capabilities, sits on the simulation's network and its own, and publishes
+  exactly one port, on 127.0.0.1, to 5678. Its own network is the one that isn't internal, since
+  Docker publishes no port from an internal one, and only the editor joins it;
 - deploy/compose.simulation-link.yaml, laid over deploy/compose.yaml, changes platform-api alone:
   it joins the link the simulation makes, calls the gateway by its name there, and reads its start
   secret from deploy/.env (ADR 0054, "What the link chose");
@@ -38,7 +44,11 @@ With --project NAME, the compose project scripts/simulation.sh started, it also 
   networks gives it, on the platform's ports and on each port a linked platform publishes, since
   the name host.docker.internal never resolves on an internal network;
 - the project's networks are internal, and only the project's own containers sit on them, but for
-  a platform's platform-api on the link.
+  a platform's platform-api on the link;
+- no container publishes a port, but an editor, which publishes exactly 5678 on 127.0.0.1, and
+  answers there. Its own network, the one that may not be internal, holds it alone, and from n8n
+  and the gateway the editor is out of reach at each of its addresses, and the host at the editor's
+  port too.
 
 With --platform NAME too, the compose project of the platform linked to the simulation, it checks
 from inside the running containers of both stacks:
@@ -68,6 +78,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -78,6 +89,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SIM_FILE = ROOT / "deploy" / "compose.simulation.yaml"
 PLATFORM_FILE = ROOT / "deploy" / "compose.yaml"
 LINK_FILE = ROOT / "deploy" / "compose.simulation-link.yaml"
+EDITOR_FILE = ROOT / "deploy" / "compose.simulation-editor.yaml"
 PLATFORM_ENV = ROOT / "deploy" / ".env"
 
 # deploy/compose.yaml's x-n8n-guards (ADR 0051). The simulation n8n and its bootstrap must hold the
@@ -191,6 +203,28 @@ SERVICES = {
     "mock-slack": Service(frozenset({"MOCK_SLACK_TOKEN"}), frozenset({"sim"})),
 }
 """Every service the simulation runs, the settings it may hold, and the networks it sits on."""
+
+EDITOR = "editor"
+"""The service deploy/compose.simulation-editor.yaml adds: the one port to n8n's editor (ADR 0058,
+decision 3). It holds no setting."""
+EDITOR_NETWORK = "editor"
+"""Its own network, the one that may not be internal, since Docker publishes no port from an
+internal network. Only the editor joins it."""
+EDITOR_ALIAS = "sandbox-editor"
+EDITOR_PORT = 5678
+EDITOR_HOST_IP = "127.0.0.1"
+EDITOR_COMMAND = [
+    "python",
+    "-I",
+    "-m",
+    "platform_api.orchestration.sandbox_editor",
+    "--listen",
+    f"{EDITOR_ALIAS}:{EDITOR_PORT}",
+    "--to",
+    "n8n:5678",
+]
+"""It listens at its own address on its own network, and passes bytes to n8n's editor alone."""
+EDITOR_SERVICE = Service(frozenset(), frozenset({"sim", EDITOR_NETWORK}))
 
 GATEWAY = "gateway"
 """Where the simulation n8n's blocks and bootstrap send the platform's calls: the simulation
@@ -371,8 +405,12 @@ def addresses(field: str, value: str) -> Iterator[str]:
             yield bare
 
 
-def service_findings(name: str, service: Mapping[str, Any], hosts: set[str]) -> list[str]:
-    allowed = SERVICES[name]
+def service_findings(
+    name: str, service: Mapping[str, Any], hosts: set[str], *, allowed: Service | None = None
+) -> list[str]:
+    """allowed is the service's list here, and SERVICES' entry unless given. The editor's one
+    port is checked by port_findings, so ports here fail any other service."""
+    allowed = SERVICES[name] if allowed is None else allowed
     env: Mapping[str, str | None] = service.get("environment") or {}
     findings: list[str] = []
     unlisted = sorted(set(env) - allowed.settings)
@@ -397,7 +435,7 @@ def service_findings(name: str, service: Mapping[str, Any], hosts: set[str]) -> 
             f"{name} sits on {sorted(networks)}, not on {sorted(allowed.networks)} alone"
         )
     for key in ("ports", "network_mode", "extra_hosts", "dns", "external_links", "links"):
-        if service.get(key):
+        if service.get(key) and not (name == EDITOR and key == "ports"):
             findings.append(f"{name} sets {key}, which can open a way out")
     mounts = MOUNTS.get(name, set())
     for volume in service.get("volumes") or []:
@@ -492,6 +530,71 @@ def compose_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> lis
         findings.append(f"the gateway runs {gateway.get('command')}, not the simulation gateway")
     findings += sandbox_secret_findings(services)
     return findings + network_findings(sim) + platform_findings(sim, platform)
+
+
+def editor_findings(sealed: Mapping[str, Any], opened: Mapping[str, Any]) -> list[str]:
+    """deploy/compose.simulation-editor.yaml over the file: it adds the editor and its own network
+    and changes nothing else, and the editor publishes exactly one port, on 127.0.0.1."""
+    before, after = sealed.get("services", {}), opened.get("services", {})
+    findings: list[str] = []
+    added = sorted(set(after) - set(before))
+    if added != [EDITOR]:
+        findings.append(f"the editor file adds {', '.join(added) or 'no service'}, not {EDITOR}")
+    changed = sorted(n for n in before if after.get(n) != before[n])
+    if changed:
+        findings.append(f"the editor file changes {', '.join(changed)}, not only adds {EDITOR}")
+    networks_before, networks_after = sealed.get("networks") or {}, opened.get("networks") or {}
+    new_networks = sorted(set(networks_after) - set(networks_before))
+    if new_networks != [EDITOR_NETWORK]:
+        findings.append(f"the editor file adds the networks {new_networks}, not {EDITOR_NETWORK}")
+    if any(networks_after.get(n) != networks_before[n] for n in networks_before):
+        findings.append("the editor file changes a network of the simulation's")
+    network = networks_after.get(EDITOR_NETWORK) or {}
+    if network.get("external"):
+        findings.append(f"the network {EDITOR_NETWORK} belongs to another stack")
+    if (opened.get("volumes") or {}) != (sealed.get("volumes") or {}):
+        findings.append("the editor file changes the simulation's volumes")
+    editor = after.get(EDITOR)
+    if editor is None:
+        return findings
+    findings += service_findings(EDITOR, editor, sim_hosts(opened), allowed=EDITOR_SERVICE)
+    gateway_image = before.get(GATEWAY, {}).get("image")
+    if editor.get("image") != gateway_image or "build" in editor:
+        findings.append(f"the editor runs {editor.get('image')}, not the gateway's {gateway_image}")
+    if editor.get("command") != EDITOR_COMMAND:
+        findings.append(f"the editor runs {editor.get('command')}, not the sandbox_editor module")
+    if not editor.get("read_only"):
+        findings.append("the editor's file system is not read-only")
+    if "ALL" not in (editor.get("cap_drop") or []) or editor.get("cap_add"):
+        findings.append("the editor keeps a capability")
+    if editor.get("privileged"):
+        findings.append("the editor is privileged")
+    aliases = ((editor.get("networks") or {}).get(EDITOR_NETWORK) or {}).get("aliases") or []
+    if EDITOR_ALIAS not in aliases:
+        findings.append(f"the editor is not {EDITOR_ALIAS} on {EDITOR_NETWORK}, where it listens")
+    findings += port_findings(editor.get("ports") or [])
+    return findings
+
+
+def port_findings(ports: list[Mapping[str, Any]]) -> list[str]:
+    """The editor's one port as compose renders it: 127.0.0.1, any host port, to 5678 over TCP."""
+    if len(ports) != 1:
+        return [f"the editor publishes {len(ports)} ports, not one"]
+    [port] = ports
+    findings: list[str] = []
+    if port.get("host_ip") != EDITOR_HOST_IP:
+        findings.append(
+            f"the editor's port is published on {port.get('host_ip') or 'every address'}, "
+            f"not {EDITOR_HOST_IP} alone"
+        )
+    if port.get("target") != EDITOR_PORT or (port.get("protocol") or "tcp") != "tcp":
+        findings.append(
+            f"the editor's port leads to {port.get('target')}/{port.get('protocol')}, "
+            f"not {EDITOR_PORT}/tcp"
+        )
+    if not str(port.get("published") or "").isdigit():
+        findings.append("the editor's port has no fixed host port")
+    return findings
 
 
 def link_findings(
@@ -700,16 +803,18 @@ def container_findings(
     findings: list[str] = []
     ours = {c["Id"] for c in containers}
     our_networks = {n["Name"] for n in networks}
+    services = {**SERVICES, EDITOR: EDITOR_SERVICE}
+    editors = {c["Id"] for c in containers if labels(c)[1] == EDITOR}
     for container in containers:
         name = container["Name"].lstrip("/")
         service = container["Config"]["Labels"].get("com.docker.compose.service", "")
         env = dict(item.partition("=")[::2] for item in container["Config"].get("Env") or [])
-        if service not in SERVICES:
+        if service not in services:
             findings.append(
                 f"{name} runs {service or 'no service'}, which the list here doesn't name"
             )
         else:
-            allowed = SERVICES[service].settings | image_env.get(container["Image"], set())
+            allowed = services[service].settings | image_env.get(container["Image"], set())
             unlisted = sorted(set(env) - allowed)
             if unlisted:
                 findings.append(f"{name} holds {', '.join(unlisted)}, which its list doesn't name")
@@ -718,15 +823,26 @@ def container_findings(
         mode = host.get("NetworkMode") or ""
         if mode not in our_networks:
             findings.append(f"{name} uses the network mode {mode or 'none'}")
-        if any(host.get("PortBindings") or {}):
+        bindings = host.get("PortBindings") or {}
+        if service == EDITOR:
+            findings += running_editor_findings(name, container)
+        elif any(bindings):
             findings.append(f"{name} publishes a port")
         joined = set(container["NetworkSettings"].get("Networks") or {})
         if joined - our_networks:
             findings.append(f"{name} also sits on {', '.join(sorted(joined - our_networks))}")
     for network in networks:
-        if not network.get("Internal"):
+        compose_name = (network.get("Labels") or {}).get("com.docker.compose.network")
+        on_it = set(network.get("Containers") or {})
+        if compose_name == EDITOR_NETWORK:
+            if on_it - editors:
+                findings.append(
+                    f"the network {network['Name']} holds more than the editor, and it is not "
+                    "internal"
+                )
+        elif not network.get("Internal"):
             findings.append(f"the network {network['Name']} is not internal")
-        outside = sorted(set(network.get("Containers") or {}) - ours)
+        outside = sorted(on_it - ours)
         if (network.get("Labels") or {}).get("com.docker.compose.network") == LINK:
             for cid in outside:
                 project, service = labels(strangers[cid]) if cid in strangers else ("", "")
@@ -743,6 +859,41 @@ def container_findings(
                 f"{len(outside)} container(s) from outside the project sit on {network['Name']}"
             )
     return findings
+
+
+def running_editor_findings(name: str, container: Mapping[str, Any]) -> list[str]:
+    """The running editor publishes 5678 on 127.0.0.1 alone, runs the sandbox_editor module,
+    read-only with no capabilities, and sits on the simulation's network and its own."""
+    host = container["HostConfig"]
+    bindings = host.get("PortBindings") or {}
+    findings: list[str] = []
+    published = [b for found in bindings.values() for b in found or []]
+    if set(bindings) != {f"{EDITOR_PORT}/tcp"} or len(published) != 1:
+        findings.append(f"{name} publishes {sorted(bindings)}, not {EDITOR_PORT}/tcp alone")
+    elif published[0].get("HostIp") != EDITOR_HOST_IP:
+        findings.append(
+            f"{name} publishes on {published[0].get('HostIp') or 'every address'}, "
+            f"not {EDITOR_HOST_IP} alone"
+        )
+    if container["Config"].get("Cmd") != EDITOR_COMMAND:
+        findings.append(f"{name} runs {container['Config'].get('Cmd')}, not the sandbox_editor")
+    if not host.get("ReadonlyRootfs"):
+        findings.append(f"{name}'s file system is not read-only")
+    if "ALL" not in (host.get("CapDrop") or []) or host.get("CapAdd") or host.get("Privileged"):
+        findings.append(f"{name} keeps a capability")
+    return findings
+
+
+def editor_port(containers: list[Mapping[str, Any]]) -> int | None:
+    """The host port the editor publishes, or None without an editor."""
+    for container in containers:
+        if labels(container)[1] != EDITOR:
+            continue
+        for found in (container["HostConfig"].get("PortBindings") or {}).values():
+            for binding in found or []:
+                if str(binding.get("HostPort") or "").isdigit():
+                    return int(binding["HostPort"])
+    return None
 
 
 def addresses_of(container: Mapping[str, Any]) -> list[str]:
@@ -823,6 +974,36 @@ def platform_probes(
         for host in addresses_of(sim.get(GATEWAY, {"NetworkSettings": {}})):
             probes.append(probe(host, PORTS[GATEWAY], "the gateway", False))
     return probes
+
+
+def editor_probes(sim: Mapping[str, Mapping[str, Any]], editor: Mapping[str, Any]) -> list[Probe]:
+    """From the simulation's n8n and gateway to the editor, at each of its addresses and by its
+    name, on its port: it listens only on its own network, so neither may open it. From the
+    editor to n8n's editor, which it must reach, so its probe can see a route."""
+    probes: list[Probe] = []
+    for service in sorted(set(KEPT_FROM) & set(sim)):
+        probe = probe_from(sim, service)
+        for host in [*addresses_of(editor), EDITOR]:
+            probes.append(probe(host, EDITOR_PORT, "the editor", False))
+    probe = probe_from({EDITOR: editor}, EDITOR)
+    probes.append(probe("n8n", PORTS["n8n"], "n8n's editor", True))
+    return probes
+
+
+def editor_answer_findings(port: int | None, timeout: float = 5) -> list[str]:
+    """The editor answers on 127.0.0.1 at its port, from the host, with n8n's own health."""
+    if port is None:
+        return ["the editor publishes no port"]
+    url = f"http://{EDITOR_HOST_IP}:{port}/healthz"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as answer:
+            status = answer.status
+    except (OSError, ValueError) as error:
+        return [f"the editor does not answer at {url} ({type(error).__name__})"]
+    if status != 200:
+        return [f"the editor answers {status} at {url}"]
+    print(f"  from the host, {url}: answered {status}")
+    return []
 
 
 def network_gateways(networks: list[Mapping[str, Any]]) -> list[str]:
@@ -924,15 +1105,18 @@ def insisted(text: str) -> list[str]:
 
 
 def static_findings() -> list[str]:
-    missing = [path for path in (SIM_FILE, LINK_FILE) if not path.exists()]
+    missing = [path for path in (SIM_FILE, LINK_FILE, EDITOR_FILE) if not path.exists()]
     if missing:
         return [f"{path.relative_to(ROOT)} does not exist" for path in missing]
     sim = render(SIM_FILE)
     platform = render(PLATFORM_FILE)
     linked = render(PLATFORM_FILE, LINK_FILE)
+    opened = render(SIM_FILE, EDITOR_FILE)
     return (
         file_findings(SIM_FILE.read_text())
+        + file_findings(EDITOR_FILE.read_text())
         + compose_findings(sim, platform)
+        + editor_findings(sim, opened)
         + link_findings(sim, platform, linked)
     )
 
@@ -1073,13 +1257,20 @@ def live_findings(project: str, platform: str | None = None) -> list[str]:
             findings.append("the simulation has no link")
         else:
             findings += linked_platform_findings(platform, linked, link["Name"])
-    probes = host_probes(sim, network_gateways(networks), host_ports(linked))
+    editor = by_service.get(EDITOR)
+    published = {} if editor is None else {EDITOR: editor}
+    probes = host_probes(sim, network_gateways(networks), host_ports({**linked, **published}))
     if platform:
         probes += platform_probes(sim, linked)
+    if editor is not None and editor["State"].get("Running"):
+        probes += editor_probes(sim, editor)
+        port = editor_port(containers)
+        findings += editor_answer_findings(port)
     findings += probed_findings(probes)
     print(
         f"probed {len(probes)} addresses: the host's on each network"
         + (f", and those between the simulation and the platform {platform}" if platform else "")
+        + (", and the editor's" if editor is not None else "")
     )
     return findings
 
@@ -1104,7 +1295,7 @@ def main(argv: list[str]) -> int:
         print(f"FAIL: {finding}")
     if findings:
         return 1
-    where = "deploy/compose.simulation.yaml and its link file"
+    where = "deploy/compose.simulation.yaml, its editor file and its link file"
     if args.project:
         where += f", and the project {args.project}"
     if args.platform:

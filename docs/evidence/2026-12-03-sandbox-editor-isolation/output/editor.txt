@@ -1,0 +1,76 @@
+== Docker's record of the editor's port (the host port is picked free for this run)
+5678/tcp -> 127.0.0.1:<port>
+== every published port in the project
+editor: 5678/tcp -> 127.0.0.1:<port> 
+n8n-runners: none
+n8n: none
+postgres: none
+gateway: none
+mock-slack: none
+mock-github: none
+== from the host, at 127.0.0.1:<port>
+GET /healthz: 200
+GET /signin: 200 text/html; charset=utf-8
+the gateway's link points at n8n's own address: n8n:5678
+accept the invitation at 127.0.0.1:<port>: 200
+sign in at 127.0.0.1:<port>: 200
+their own space, read with that sign-in: 200 personal
+== the isolation check on the running stack, editor included
+  from gateway, https://api.github.com/: not reached (gaierror)
+  from gateway, http://1.1.1.1/: not reached (OSError)
+  from gateway, http://host.docker.internal/: not reached (gaierror)
+  from gateway, http://n8n:5678/healthz: reached (answered 200)
+  from gateway, http://mock-github:8200/healthz: reached (answered 200)
+  from n8n, https://api.github.com/: not reached (TimeoutError)
+  from n8n, http://1.1.1.1/: not reached (ENETUNREACH)
+  from n8n, http://host.docker.internal/: not reached (TimeoutError)
+  from n8n, http://platform-api:8000/healthz: not reached (TimeoutError)
+  from n8n, http://wab-platform-api-1:8000/healthz: not reached (TimeoutError)
+  from n8n, http://mock-github:8200/healthz: reached (answered 200)
+  from n8n, https://slack.com/api/api.test: reached (answered 200)
+  from n8n, http://gateway:8600/healthz: reached (answered 200)
+checked 8 containers, 4 networks, 0 keys in n8n, and 13 routes from n8n and the gateway, against 1 of the platform's keys
+  from the host, http://127.0.0.1:<port>/healthz: answered 200
+  from gateway, its own postgres at 172.27.0.4:5432: reached (connected)
+  from gateway, the host at 172.25.0.1:5432: not reached (Network is unreachable)
+  from gateway, the host at 172.25.0.1:5678: not reached (Network is unreachable)
+  from gateway, the host at 172.25.0.1:8000: not reached (Network is unreachable)
+  from gateway, the host at 172.25.0.1:<port>: not reached (Network is unreachable)
+  from gateway, the host at 172.26.0.1:5432: not reached (Connection refused)
+  from gateway, the host at 172.26.0.1:5678: not reached (Connection refused)
+  from gateway, the host at 172.26.0.1:8000: not reached (TimeoutError)
+  from gateway, the host at 172.26.0.1:<port>: not reached (Connection refused)
+  from gateway, the host at 172.27.0.1:5432: not reached (Connection refused)
+  from gateway, the host at 172.27.0.1:5678: not reached (Connection refused)
+  from gateway, the host at 172.27.0.1:8000: not reached (TimeoutError)
+  from gateway, the host at 172.27.0.1:<port>: not reached (Connection refused)
+  from gateway, the host at 172.28.0.1:5432: not reached (Network is unreachable)
+  from gateway, the host at 172.28.0.1:5678: not reached (Network is unreachable)
+  from gateway, the host at 172.28.0.1:8000: not reached (Network is unreachable)
+  from gateway, the host at 172.28.0.1:<port>: not reached (Network is unreachable)
+  from n8n, its own postgres at 172.27.0.4:5432: reached (connected)
+  from n8n, the host at 172.25.0.1:5432: not reached (ECONNREFUSED)
+  from n8n, the host at 172.25.0.1:5678: not reached (ECONNREFUSED)
+  from n8n, the host at 172.25.0.1:8000: not reached (timed out)
+  from n8n, the host at 172.25.0.1:<port>: not reached (ECONNREFUSED)
+  from n8n, the host at 172.26.0.1:5432: not reached (ENETUNREACH)
+  from n8n, the host at 172.26.0.1:5678: not reached (ENETUNREACH)
+  from n8n, the host at 172.26.0.1:8000: not reached (ENETUNREACH)
+  from n8n, the host at 172.26.0.1:<port>: not reached (ENETUNREACH)
+  from n8n, the host at 172.27.0.1:5432: not reached (ECONNREFUSED)
+  from n8n, the host at 172.27.0.1:5678: not reached (ECONNREFUSED)
+  from n8n, the host at 172.27.0.1:8000: not reached (timed out)
+  from n8n, the host at 172.27.0.1:<port>: not reached (ECONNREFUSED)
+  from n8n, the host at 172.28.0.1:5432: not reached (ENETUNREACH)
+  from n8n, the host at 172.28.0.1:5678: not reached (ENETUNREACH)
+  from n8n, the host at 172.28.0.1:8000: not reached (ENETUNREACH)
+  from n8n, the host at 172.28.0.1:<port>: not reached (ENETUNREACH)
+  from gateway, the editor at 172.27.0.7:5678: not reached (Connection refused)
+  from gateway, the editor at 172.28.0.2:5678: not reached (Network is unreachable)
+  from gateway, the editor at editor:5678: not reached (Connection refused)
+  from n8n, the editor at 172.27.0.7:5678: not reached (ECONNREFUSED)
+  from n8n, the editor at 172.28.0.2:5678: not reached (ENETUNREACH)
+  from n8n, the editor at editor:5678: not reached (ECONNREFUSED)
+  from editor, n8n's editor at n8n:5678: reached (connected)
+probed 41 addresses: the host's on each network, and the editor's
+PASS: deploy/compose.simulation.yaml, its editor file and its link file, and the project wab-sim-s3check-841cea: the simulation n8n holds no real key and reaches only the mocks.

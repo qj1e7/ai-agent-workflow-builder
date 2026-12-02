@@ -1,0 +1,10 @@
+# Laid over deploy/compose.simulation-editor.yaml for editor.sh alone, as compose.probe.yaml is for
+# the gateway: the sim image predates the sandbox_editor module, so the editor runs this
+# checkout's platform_api package in place of the image's.
+services:
+  editor:
+    volumes:
+      - type: bind
+        source: ${PROBE_SOURCE:?run editor.sh}
+        target: /opt/venv/lib/python3.14/site-packages/platform_api
+        read_only: true

@@ -1,0 +1,48 @@
+# The sandbox n8n's editor, for people on this machine (ADR 0058, decision 3). Lay it over
+# deploy/compose.simulation.yaml, which scripts/simulation.sh does when SIM_EDITOR_PORT is set.
+# Without it the sandbox stays sealed, as CI's runs that need no editor keep it.
+#
+# Docker publishes no port from an internal network, and every network of the sandbox is internal.
+# So the editor service sits on the sandbox's network and on editor, a network of its own that only
+# it joins, whose port Docker publishes on 127.0.0.1 alone. It runs platform-api's image, but only
+# the sandbox_editor module: it listens at its own address on editor, so nothing in the sandbox can
+# open it, and passes bytes to and from n8n's editor and nowhere else. It holds no setting and no
+# key. n8n stays on its internal networks, so it still reaches nothing outside its stack.
+# scripts/simulation_isolation.py checks that this is the one port and the one network that isn't
+# internal, and that nothing else changes.
+services:
+  editor:
+    image: wab/platform-api:sim
+    command:
+      - python
+      - -I
+      - -m
+      - platform_api.orchestration.sandbox_editor
+      - --listen
+      - sandbox-editor:5678
+      - --to
+      - n8n:5678
+    depends_on:
+      n8n:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      sim: {}
+      editor:
+        aliases: [sandbox-editor]
+    ports:
+      - 127.0.0.1:${SIM_EDITOR_PORT:-5690}:5678
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://sandbox-editor:5678/healthz', timeout=2)
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+networks:
+  editor: {}

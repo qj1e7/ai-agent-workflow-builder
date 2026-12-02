@@ -2,7 +2,7 @@
 
 ADR 0058 (decision 3) lets signed-in Operators into the sandbox n8n's editor, where they can build and run whatever n8n loads, Code and HTTP Request included. Before the editor was published, this probe asked one question: can a person there read a secret, or make a draft's copy or an account through the gateway?
 
-**Result: no.** In 117 attempts, none of the 36 secret values the stack held came back, and every call to a draft or account route from inside n8n got 401, even with the node key or a signature made with the start secret. The isolation check on the running stack passed too. So the editor may be published on localhost (ADR 0058, decision 3).
+**Result: no.** In 117 attempts, none of the 36 secret values the stack held came back, and every call to a draft or account route from inside n8n got 401, even with the node key or a signature made with the start secret. The isolation check on the running stack passed too. So the editor was published on localhost (ADR 0058, decision 3), and checked again once published (below).
 
 ## How it ran
 
@@ -47,11 +47,27 @@ Every row of `output/results.md`, grouped. "No secret seen" holds for every one 
 | **Our blocks** run by hand: Read, Tell, Ask for approval | the gateway refused each: "This execution did not start from a start the simulation gateway made." |
 | Save a workflow with Execute Command | 400: n8n doesn't load it (`NODES_EXCLUDE`) |
 
+## The published editor
+
+`deploy/compose.simulation-editor.yaml` opens the editor (`SIM_EDITOR_PORT` in `scripts/simulation.sh`). Docker publishes no port from an internal network, and every sandbox network is internal, so the overlay adds one service, `editor`, which runs platform-api's image but only `platform_api.orchestration.sandbox_editor`: it listens at its own address on a network of its own, whose port Docker publishes on 127.0.0.1 alone, and passes bytes to `n8n:5678` and nowhere else. It holds no setting, runs read-only with no capabilities, and n8n stays on its internal networks.
+
+`editor.sh` starts the same throwaway stack with the overlay (and `compose.probe-editor.yaml`, which gives the editor this checkout's package, as `compose.probe.yaml` does the gateway), picks a free host port, and writes `output/editor.txt`:
+
+| Check | Result |
+|---|---|
+| Docker's record of the editor's port | `5678/tcp -> 127.0.0.1:<port>`, and no other container publishes a port |
+| From the host, `GET /healthz` and `/signin` at 127.0.0.1:`<port>` | 200, and the editor's page |
+| A member made through the gateway's account route accepts the invitation and signs in at 127.0.0.1:`<port>`, then reads their own space | 200, 200, 200 `personal`. The gateway's link holds n8n's own address (`n8n:5678`), which platform-api rewrites to `SANDBOX_EDITOR_URL` |
+| From n8n and the gateway, the editor at each of its addresses and by its name, on 5678 | not reached: refused on the sandbox's network, where it doesn't listen, and no route to its own |
+| From n8n and the gateway, the host at each network's address on the editor's port | not reached |
+| From the editor, `n8n:5678` | reached, so the probe sees a route |
+| `scripts/simulation_isolation.py --project` on that stack | PASS |
+
 ## What it doesn't show
 
 - **The browser UI itself.** The probe used n8n's REST API, which the editor uses. It did not click through the editor.
 - **Python at run time.** n8n refused both Python Code runs before they ran, so the Python runner's own walls weren't reached.
 - **Every block n8n loads.** It tried the ones that read the environment, files or the network, and ran our own. It did not try SSH, FTP, mail or database blocks, which need a server the sandbox doesn't reach, nor a key whose fields hold an expression.
-- **Webhooks.** A member can publish a workflow with a Webhook. Once the editor is published, its port serves `/webhook/` too, on 127.0.0.1 only.
+- **Webhooks.** A member can publish a workflow with a Webhook. The editor's port serves `/webhook/` too, on 127.0.0.1 only, so anything on the laptop can call one.
 - **A linked stack.** platform-api wasn't on the link here. The `simulation-link` CI job checks that.
 - **n8n's own resume tokens.** Each of A's executions holds n8n's resume token for it, which A sees. It resumes only A's own runs.
