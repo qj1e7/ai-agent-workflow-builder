@@ -27,3 +27,7 @@ The spike (`docs/evidence/2026-12-02-drafter-anything-spike/`) gave the drafter 
 - **n8n-mcp in place of our catalogue.** Rejected. In the spike, 10 of 16 first plans had versions or operations our n8n doesn't have.
 - **n8n-mcp's n8n tools on the sandbox n8n.** Not chosen. platform-api builds drafts in the sandbox through n8n's own API (ADR 0058).
 - **Our own template search.** Not chosen for now. The team lead chose n8n-mcp, and the eval shows whether its templates help.
+
+## First run, 3 Dec 2026
+
+The first eval (`docs/evidence/2026-12-03-knowledge-eval/`) got 31 of 36 right with the knowledge tools and 32 of 36 without, at about the same cost. That misses the bar, so `DRAFTER_KNOWLEDGE_URL` stays unset by default and the `n8n-mcp` service stays behind its compose profile. In two Jira cases the knowledge tools led the drafter away from our approval blocks. The next run should add cases where a template is likely to help, such as long data-shaping workflows, before the setting is tried again.
