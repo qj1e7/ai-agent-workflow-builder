@@ -7,6 +7,9 @@
 # EVAL_JOBS=answer runs one job. EVAL_MARKER sets the run's marker, else one is made up.
 # EVAL_MAX_CALLS (300) and EVAL_MAX_DOLLARS (5) cap the run, judge calls included.
 # EVAL_PLANNER_MODE=ai_led runs the Planner's jobs on the AI-led Planner (ADR 0049).
+# DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN name n8n-mcp for the drafter's _knowledge jobs
+# (ADR 0060). From inside the container, n8n-mcp on this machine is
+# http://host.docker.internal:3000/mcp.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,6 +29,7 @@ settings=(
   AGENT_MODEL_BASE_URL AGENT_MODEL_API_KEY GATEWAY_MODELS
   EVAL_TEMPERATURE EVAL_JUDGE EVAL_JOBS EVAL_MARKER EVAL_MAX_CALLS EVAL_MAX_DOLLARS
   EVAL_PLANNER_MODE
+  DRAFTER_KNOWLEDGE_URL DRAFTER_KNOWLEDGE_TOKEN
 )
 env_args=()
 for name in "${settings[@]}"; do

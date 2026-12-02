@@ -231,7 +231,12 @@ def test_the_knowledge_settings_are_off_by_default_and_the_token_never_shows():
 
 @pytest.mark.parametrize(
     "url",
-    ["https://knowledge.example.com/mcp", "http://n8n-mcp:3000/mcp", "http://127.0.0.1:3000/mcp"],
+    [
+        "https://knowledge.example.com/mcp",
+        "http://n8n-mcp:3000/mcp",
+        "http://127.0.0.1:3000/mcp",
+        "http://host.docker.internal:3000/mcp",
+    ],
 )
 def test_an_https_address_or_one_on_the_stack_or_this_machine_is_taken(url: str):
     settings = Settings.from_env({**BASE_ENV, **KNOWLEDGE_ENV, "DRAFTER_KNOWLEDGE_URL": url})

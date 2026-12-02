@@ -4,14 +4,19 @@ plans that fail on purpose must lose exactly the checks they break. No real mode
 mounts contracts/ into the test image, where it is /contracts."""
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
+import evals.workflow_draft as workflow_draft
 import pytest
 from evals.checks import Check
 from evals.jobs import Answer
-from evals.runner import jobs_chosen
+from evals.runner import jobs_chosen, run_case
 from evals.workflow_draft import (
     WORKFLOW_DRAFT,
+    WORKFLOW_DRAFT_KNOWLEDGE,
+    WORKFLOW_DRAFT_LONG,
+    WORKFLOW_DRAFT_LONG_KNOWLEDGE,
     Reference,
     WorkflowDraftCase,
     ask,
@@ -21,6 +26,7 @@ from evals.workflow_draft import (
 )
 from langchain_core.messages import AIMessage
 
+from agent_runtime.catalogue import NotInCatalogue
 from agent_runtime.contract import (
     PlanBlock,
     PlanSetting,
@@ -29,9 +35,11 @@ from agent_runtime.contract import (
     WorkflowNotDrafted,
     WorkflowPlan,
 )
+from agent_runtime.plan_settings import found_in, run_time_in
 from tests.fakes import ScriptedChat, asks, call
 
 CASES = {case.id: case for case in WORKFLOW_DRAFT.cases()}
+LONG = {case.id: case for case in WORKFLOW_DRAFT_LONG.cases()}
 
 type Json = dict[str, Any]
 
@@ -281,8 +289,107 @@ def test_what_waits_for_later_steps_is_named_not_scored():
 
 
 def test_a_run_of_every_job_leaves_the_drafter_out_unless_named():
-    assert WORKFLOW_DRAFT.name not in [job.name for job in jobs_chosen({})]
+    drafter = [
+        "workflow_draft",
+        "workflow_draft_long",
+        "workflow_draft_knowledge",
+        "workflow_draft_long_knowledge",
+    ]
+    assert not set(drafter) & {job.name for job in jobs_chosen({})}
     assert [job.name for job in jobs_chosen({"EVAL_JOBS": "workflow_draft"})] == ["workflow_draft"]
+    assert [job.name for job in jobs_chosen({"EVAL_JOBS": ",".join(drafter)})] == drafter
+
+
+# The longer requests and the knowledge twins (ADR 0060, decision 4).
+
+
+def test_the_longer_requests_are_at_least_ten_new_cases_with_no_reference_plan():
+    """They have no reference plan, so they live in their own file, which the reference-plan test
+    above never reads: it runs only `WORKFLOW_DRAFT`'s cases."""
+    assert len(LONG) >= 10
+    assert not set(LONG) & set(CASES)
+    assert all(case.reference is None for case in LONG.values())
+    assert all(case.outcomes == ["drafted"] for case in LONG.values())
+
+
+@pytest.mark.parametrize("case_id", list(LONG))
+def test_each_longer_request_names_blocks_our_n8n_has_and_settings_code_reads(case_id: str):
+    case = LONG[case_id]
+    for node_type in [*case.must_use, *case.must_not_use]:
+        try:
+            catalogue().describe_block(node_type)
+        except NotInCatalogue:
+            pytest.fail(f"{case_id}: {node_type} is not in the catalogue")
+    read, tried = run_time_in(case.words)
+    if "run_time" in case.filled:
+        assert read is not None
+    if "run_time" in case.needed:
+        assert read is None and tried
+    for kind in ("jira_project", "channel"):
+        if kind in case.filled:
+            named = case.facts.jira_projects if kind == "jira_project" else case.facts.channels
+            assert any(found_in(kind, fact, case.words, case.facts) for fact in named), kind
+    assert (case.cant_run_because == "needs_an_answer") == bool(case.needed)
+
+
+@pytest.mark.parametrize("case_id", list(LONG))
+def test_the_scorer_fails_a_longer_request_that_isn_t_drafted(case_id: str):
+    answer = ask(ScriptedChat(script=[AIMessage("I can't draft that.")]), LONG[case_id])
+
+    assert failed(score(LONG[case_id], answer))["outcome"] == "not_drafted"
+
+
+def test_each_knowledge_twin_runs_its_job_s_own_cases_with_knowledge():
+    assert WORKFLOW_DRAFT_KNOWLEDGE.cases() == WORKFLOW_DRAFT.cases()
+    assert WORKFLOW_DRAFT_LONG_KNOWLEDGE.cases() == WORKFLOW_DRAFT_LONG.cases()
+    assert WORKFLOW_DRAFT.product_call is ask
+    assert WORKFLOW_DRAFT_KNOWLEDGE.product_call is workflow_draft.ask_knowing
+    assert WORKFLOW_DRAFT_LONG_KNOWLEDGE.product_call is workflow_draft.ask_knowing
+
+
+class FakeKnowledge:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def call(self, tool: str, arguments: Mapping[str, object]) -> str:
+        self.calls.append(tool)
+        return "a template"
+
+
+def test_a_knowledge_twin_drafts_with_n8n_mcp_s_tools_and_scores_as_its_job(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    knowledge = FakeKnowledge()
+    monkeypatch.setattr(workflow_draft, "eval_knowledge", lambda: knowledge)
+    case = WORKFLOW_DRAFT_KNOWLEDGE.cases()[0]
+    assert case.reference is not None
+    chat = ScriptedChat(
+        script=[
+            asks(call("search_templates", {"query": "github releases to jira"}, "look")),
+            submit(proposed(case.reference)),
+        ]
+    )
+
+    answer = WORKFLOW_DRAFT_KNOWLEDGE.ask(chat, case)
+
+    assert failed(score(case, answer)) == {}
+    assert knowledge.calls == ["search_templates"]
+    assert "search_templates" in chat.offered[0]
+
+
+def test_a_knowledge_twin_without_its_settings_fails_before_any_model_call(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("DRAFTER_KNOWLEDGE_URL", raising=False)
+    monkeypatch.delenv("DRAFTER_KNOWLEDGE_TOKEN", raising=False)
+    workflow_draft.eval_knowledge.cache_clear()
+    chat = ScriptedChat()
+
+    outcome = run_case(chat, WORKFLOW_DRAFT_KNOWLEDGE, WORKFLOW_DRAFT.cases()[0], {})
+
+    assert chat.calls == []
+    assert not outcome.passed
+    assert "DRAFTER_KNOWLEDGE_URL" in outcome.checks[0].detail
 
 
 # Found by the safety review of 7901cd7f: the scorer shared the check's gaps.

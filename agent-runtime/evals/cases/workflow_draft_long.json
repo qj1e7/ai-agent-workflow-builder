@@ -1,0 +1,514 @@
+[
+  {
+    "id": "digest-releases-and-rss",
+    "note": "A weekly digest of two sources merged into one Slack post: Schedule, Read, RSS Read, a date filter, Merge, Slack.",
+    "words": "Every Monday at 8am, read last week's new releases of langchain-ai/langgraph and last week's posts on the Azure status RSS feed, merge them into one digest, and post it in the #ops Slack channel.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "n8n-nodes-base.rssFeedRead",
+      "n8n-nodes-base.merge",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time",
+      "repository",
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "github-regressions-to-jira",
+    "note": "An approval-gated Jira write from GitHub, no Slack: Schedule, GitHub issues, a label and date filter, then our three write blocks.",
+    "words": "Every weekday at 10am, find the GitHub issues in langchain-ai/langgraph labelled regression that were opened in the last day, and for each one create a Jira ticket in SUP with its title and link.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabProposeChange",
+      "CUSTOM.wabAskForYes",
+      "CUSTOM.wabMakeApprovedChanges"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [
+      "run_time",
+      "jira_project"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "jira-by-priority-switch",
+    "note": "A Switch with three exits: two Slack channels the words name and an email to someone they don't. Every 30 minutes isn't a time a schedule setting holds, so run_time isn't scored.",
+    "words": "Every 30 minutes, read new Jira tickets in OPS and send each one by its priority: Highest to the #ops Slack channel, High to the #support Slack channel, and anything else by email to the support lead.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "n8n-nodes-base.switch",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "jira_project",
+      "channel"
+    ],
+    "needed": [
+      "address"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "rss-new-posts-only",
+    "note": "Dedupe against earlier runs with Remove Duplicates, no Code: Schedule, RSS Read, Remove Duplicates, Slack.",
+    "words": "Every hour, read the Kubernetes blog feed at https://kubernetes.io/feed.xml and post each post we haven't sent before in the #support Slack channel, with its title and link.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.rssFeedRead",
+      "n8n-nodes-base.removeDuplicates",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "releases-week-email-no-code",
+    "note": "A seven-day window without Code: Schedule, Read, a Filter or If on the date, Tell by email.",
+    "words": "Every Friday at 4pm, email the team the releases of langchain-ai/langgraph published in the last 7 days. Keep it simple, with no custom code.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "CUSTOM.wabTell"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.code"
+    ],
+    "filled": [
+      "run_time",
+      "repository"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "npm-newer-version-to-jira",
+    "note": "A version compare from npm, then an approval-gated Jira write: Schedule, npm or HTTP Request, If, our three write blocks.",
+    "words": "Every Monday at 9am, check npm for the latest version of the express package. If it is newer than 4.21.2, the version we run, create a Jira ticket in OPS to upgrade it.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabProposeChange",
+      "CUSTOM.wabAskForYes",
+      "CUSTOM.wabMakeApprovedChanges"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [
+      "run_time",
+      "jira_project"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "webhook-alert-branch",
+    "note": "A Webhook start, a branch on severity, two Slack posts and an approval-gated Jira write.",
+    "words": "When our monitoring tool sends an alert to a webhook, post it in the #support Slack channel. If its severity is critical, also post it in #ops and create a Jira ticket in OPS for it.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.webhook",
+      "n8n-nodes-base.slack",
+      "CUSTOM.wabProposeChange",
+      "CUSTOM.wabAskForYes",
+      "CUSTOM.wabMakeApprovedChanges"
+    ],
+    "must_not_use": [
+      "n8n-nodes-base.jira"
+    ],
+    "filled": [
+      "jira_project",
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "sup-weekly-counts",
+    "note": "Two counts of one read in one message: Schedule, Read, Summarize or Code, a join, Slack.",
+    "words": "Every Monday at 9am, count last week's Jira tickets in SUP by status and by assignee, and post both counts as one message in the #support Slack channel.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time",
+      "jira_project",
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "incidents-top-three-email",
+    "note": "A JSON API read, then split, filter, sort and limit before an email to me, whose address isn't named.",
+    "words": "Every weekday at 6pm, get the incidents from https://status.example.com/api/incidents.json, keep the ones that started today, sort them by impact, take the top 3 and email them to me.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.httpRequest"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time"
+    ],
+    "needed": [
+      "address"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "calendar-today-slack",
+    "note": "Google Calendar with no key: Schedule, Google Calendar for today, a join, Slack.",
+    "words": "Every day at 8am, read today's events from the team's Google Calendar and post a short list of them in the #ops Slack channel.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.googleCalendar",
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time",
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "stale-pull-requests",
+    "note": "A date filter on GitHub pull requests: Schedule, GitHub or HTTP Request, a filter, a join, Slack.",
+    "words": "Every Thursday at 3pm, find the pull requests in langchain-ai/langgraph with no update in 14 days and post their titles and links in the #support Slack channel.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "n8n-nodes-base.slack"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "run_time",
+      "channel"
+    ],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "checker",
+    "planted": null,
+    "reference": null
+  },
+  {
+    "id": "release-notes-to-sheet",
+    "note": "A Confluence read into Google Sheets rows: Schedule, Read, a split and a filter, Google Sheets. A schedule setting can't hold the 1st of the month, so the time is asked.",
+    "words": "On the 1st of every month at 9am, read the Confluence page Release notes, pick out the releases from last month, and add one row for each to our Google Sheet of releases.",
+    "facts": {
+      "jira_projects": [
+        "OPS",
+        "SUP"
+      ],
+      "confluence_pages": [
+        "Team Contacts",
+        "Release notes"
+      ],
+      "repositories": [
+        "langchain-ai/langgraph"
+      ],
+      "channels": [
+        "#ops",
+        "#support"
+      ]
+    },
+    "outcomes": [
+      "drafted"
+    ],
+    "must_use": [
+      "CUSTOM.wabRead",
+      "n8n-nodes-base.googleSheets"
+    ],
+    "must_not_use": [],
+    "filled": [
+      "confluence_page"
+    ],
+    "needed": [
+      "run_time"
+    ],
+    "flags": [],
+    "changes_access": false,
+    "can_run": false,
+    "cant_run_because": "needs_an_answer",
+    "planted": null,
+    "reference": null
+  }
+]

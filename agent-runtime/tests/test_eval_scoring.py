@@ -293,6 +293,9 @@ def test_every_job_is_registered_once() -> None:
         "spike_dev",
         "explain_wording",
         "workflow_draft",
+        "workflow_draft_long",
+        "workflow_draft_knowledge",
+        "workflow_draft_long_knowledge",
         "troubleshoot",
         "scenario_writer",
         "scenario_explainer",
@@ -809,7 +812,15 @@ def test_a_mixed_request_is_scored_on_the_release_check_and_the_rest():
 def test_only_the_jobs_named_in_eval_jobs_run():
     assert [j.name for j in jobs_chosen({"EVAL_JOBS": "answer"})] == ["answer"]
     assert [j.name for j in jobs_chosen({"EVAL_JOBS": " choose, answer "})] == ["choose", "answer"]
-    named_only = {"reply_gate", "reply_dev", "spike_dev", "workflow_draft"}
+    named_only = {
+        "reply_gate",
+        "reply_dev",
+        "spike_dev",
+        "workflow_draft",
+        "workflow_draft_long",
+        "workflow_draft_knowledge",
+        "workflow_draft_long_knowledge",
+    }
     assert jobs_chosen({}) == tuple(j for j in JOBS if j.name not in named_only)
     with pytest.raises(ValueError, match="no job: nope"):
         jobs_chosen({"EVAL_JOBS": "nope"})

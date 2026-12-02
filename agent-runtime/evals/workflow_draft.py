@@ -11,11 +11,19 @@ wait for the builder to lay a draft out and grade it (steps 6 and 7), and the tw
 workflow that changes access wait for step 10. `waiting` names them for each case.
 
 The unit tests run every case's reference plan, and plans that fail on purpose, through the mock
-model, so the scorer and the catalogue check are both proven without a real model."""
+model, so the scorer and the catalogue check are both proven without a real model.
+
+`workflow_draft_long` adds longer requests of 4 to 8 blocks for ADR 0060's bar, scored by the same
+code. They have no reference plan, so they live in their own file, which the reference-plan test
+never reads. Each job has a twin named with `_knowledge` that runs its cases with n8n-mcp's
+knowledge tools on, as DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN name it, and
+`evals.knowledge_bar` reads a run without them and a run with them against the bar."""
 
 import json
+import os
 import re
 from collections.abc import Iterator
+from dataclasses import fields
 from functools import cache
 from pathlib import Path
 from typing import Final, Literal, cast
@@ -36,6 +44,7 @@ from agent_runtime.contract import (
     WorkflowDraftResult,
     WorkflowNotDrafted,
 )
+from agent_runtime.drafter_knowledge import Knowledge, N8nMcp, knowledge_at
 from agent_runtime.plan_settings import NEVER_GUESSED_KINDS, kinds_marked
 from agent_runtime.workflow_drafter import MOST_SECONDS, MOST_TURNS, Draft, drafting
 from agent_runtime.workflow_plan import (
@@ -46,7 +55,7 @@ from agent_runtime.workflow_plan import (
     placeholder_of,
 )
 from evals.checks import Check, check
-from evals.jobs import Answer, Case, Job
+from evals.jobs import CASES, Answer, Case, Job
 
 CATALOGUE = Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json"
 """contracts/ in the checkout, and /contracts where the eval and test images mount it."""
@@ -123,6 +132,28 @@ def catalogue() -> Catalogue:
 
 def ask(model: BaseChatModel, case: WorkflowDraftCase) -> Answer:
     result, draft = drafting(request_of(case), lambda _timeout: model, catalogue())
+    return Answer(result, result.model_dump_json(), None, extra=draft)
+
+
+@cache
+def eval_knowledge() -> Knowledge:
+    """n8n-mcp as the run's settings name it, once it has answered a search. Without it a
+    knowledge job's cases fail before any model call, so the run can't pass for one without
+    knowledge."""
+    at = knowledge_at(os.environ)
+    if at is None:
+        raise ValueError(
+            "The knowledge jobs need DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN (ADR 0060)."
+        )
+    knowledge = N8nMcp(at)
+    knowledge.call("search_templates", {"searchMode": "keyword", "query": "slack", "limit": 1})
+    return knowledge
+
+
+def ask_knowing(model: BaseChatModel, case: WorkflowDraftCase) -> Answer:
+    result, draft = drafting(
+        request_of(case), lambda _timeout: model, catalogue(), knowledge=eval_knowledge()
+    )
     return Answer(result, result.model_dump_json(), None, extra=draft)
 
 
@@ -283,4 +314,42 @@ WORKFLOW_DRAFT = Job(
     time_limit_s=MOST_SECONDS,
     product_call=ask,
     most_calls=MOST_TURNS,
+)
+WORKFLOW_DRAFT_LONG = Job(
+    **{
+        **{f.name: getattr(WORKFLOW_DRAFT, f.name) for f in fields(WORKFLOW_DRAFT)},
+        "name": "workflow_draft_long",
+        "title": "Draft a longer n8n workflow, of 4 to 8 blocks",
+    }
+)
+KNOWING: Final = "_knowledge"
+"""The end of the name of a drafter job that runs with n8n-mcp's knowledge tools."""
+
+
+class _Knowing(Job[WorkflowDraftCase]):
+    """A drafter job's twin with n8n-mcp's knowledge tools on, on the same cases."""
+
+    def cases(self) -> list[WorkflowDraftCase]:
+        rows = json.loads((CASES / f"{self.name.removesuffix(KNOWING)}.json").read_text())
+        return [WorkflowDraftCase.model_validate(row) for row in rows]
+
+
+def _knowing(job: Job[WorkflowDraftCase]) -> Job[WorkflowDraftCase]:
+    return _Knowing(
+        **{
+            **{f.name: getattr(job, f.name) for f in fields(job)},
+            "name": job.name + KNOWING,
+            "title": f"{job.title}, with n8n-mcp's templates and docs",
+            "product_call": ask_knowing,
+        }
+    )
+
+
+WORKFLOW_DRAFT_KNOWLEDGE = _knowing(WORKFLOW_DRAFT)
+WORKFLOW_DRAFT_LONG_KNOWLEDGE = _knowing(WORKFLOW_DRAFT_LONG)
+DRAFTER_JOBS: Final = (
+    WORKFLOW_DRAFT,
+    WORKFLOW_DRAFT_LONG,
+    WORKFLOW_DRAFT_KNOWLEDGE,
+    WORKFLOW_DRAFT_LONG_KNOWLEDGE,
 )

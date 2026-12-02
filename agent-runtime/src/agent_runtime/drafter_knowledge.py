@@ -56,8 +56,8 @@ class KnowledgeAt:
 def knowledge_at(env: Mapping[str, str]) -> KnowledgeAt | None:
     """n8n-mcp's address and token, or None when DRAFTER_KNOWLEDGE_URL is unset, which keeps the
     drafter as it was. Raises ValueError for a setting that can't be used: both or neither, an
-    https address or http to a service on the stack or this machine, and a token of plain
-    characters, since it goes in a header."""
+    https address or http to a service on the stack or this machine (as the eval container sees
+    it, too), and a token of plain characters, since it goes in a header."""
     url = env.get(URL_SETTING, "").strip()
     token = env.get(TOKEN_SETTING, "").strip()
     if not (url or token):
@@ -67,7 +67,7 @@ def knowledge_at(env: Mapping[str, str]) -> KnowledgeAt | None:
         raise ValueError(f"{missing} must be set too. Set both knowledge settings, or neither.")
     address = urlsplit(url)
     host = address.hostname or ""
-    nearby = "." not in host or host == "127.0.0.1"
+    nearby = "." not in host or host in ("127.0.0.1", "host.docker.internal")
     if not ((address.scheme == "https" and host) or (address.scheme == "http" and host and nearby)):
         raise ValueError(
             f"{URL_SETTING} must be an https address, or http to a service on the stack or "
