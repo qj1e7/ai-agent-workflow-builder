@@ -65,6 +65,7 @@ from agent_runtime.contract import (
     WorkflowDraftRequest,
     WorkflowDraftResult,
 )
+from agent_runtime.drafter_knowledge import Knowledge, KnowledgeAt, N8nMcp, knowledge_at
 from agent_runtime.drafting import choose_agents, draft_card
 from agent_runtime.events import Clock, EventLog, EventSink
 from agent_runtime.explain_wording import reword
@@ -234,6 +235,13 @@ def _github_token(env: Mapping[str, str]) -> str | None:
     return token or None
 
 
+def _drafter_knowledge(env: Mapping[str, str]) -> KnowledgeAt | None:
+    try:
+        return knowledge_at(env)
+    except ValueError as unusable:
+        raise SettingsError(str(unusable)) from unusable
+
+
 def _nvd_key(env: Mapping[str, str]) -> str | None:
     key = env.get("NVD_API_KEY", "").strip()
     if not all(33 <= ord(character) < 127 for character in key):
@@ -294,6 +302,9 @@ class Settings:
     Planner's (ADR 0051, section 7)."""
     n8n_catalogue: Path = IN_THE_IMAGE
     """N8N_CATALOGUE: where the catalogue of n8n's blocks is. The image carries it."""
+    drafter_knowledge: KnowledgeAt | None = None
+    """DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN: where n8n-mcp answers the drafter's
+    knowledge tools. None keeps the drafter as it was (ADR 0060)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -324,6 +335,7 @@ class Settings:
             planner_mode=_planner_mode(env),
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
+            drafter_knowledge=_drafter_knowledge(env),
         )
 
     @property
@@ -402,6 +414,8 @@ class Runtime:
     github: GitHubCheck = field(default_factory=_anonymous_github)
     finder: SoftwareFinder | None = None
     releases: ReleaseSource | None = None
+    knowledge: Knowledge | None = None
+    """n8n-mcp, for the workflow drafter's knowledge tools (ADR 0060)."""
 
 
 def build_summarizer(settings: Settings) -> Summarizer:
@@ -464,6 +478,7 @@ def build_runtime(settings: Settings) -> Runtime:
         github=GitHubConnection(settings.github_api_base, token=settings.github_token),
         finder=SoftwareFinder(source, registries),
         releases=source,
+        knowledge=N8nMcp(settings.drafter_knowledge) if settings.drafter_knowledge else None,
     )
 
 
@@ -683,7 +698,8 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(unusable)) from unusable
         drafter = body.model.model_copy(update={"model": config.drafter_model})
         chat = active.chat_source(drafter)
-        return draft_workflow(body, chat, catalogue) if chat else NO_MODEL
+        knowledge = active.knowledge
+        return draft_workflow(body, chat, catalogue, knowledge=knowledge) if chat else NO_MODEL
 
     @app.post("/v1/fixes", status_code=202, dependencies=[Depends(require_key)])
     def start_a_fix(body: FixStart) -> FixAccepted:
