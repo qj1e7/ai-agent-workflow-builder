@@ -9,7 +9,7 @@ proved n8n's blocks and guards (ADR 0051).
 Nobody opens a workflow in the platform's n8n any more (ADR 0058, decision 5). The platform
 makes no staff account there, so Open in n8n always refuses, and the settle loop takes back each
 hold left from before. A live workflow changes only through a sandbox copy and an Approver's yes
-(changes.py). What builder/service.py still names of this goes once ADR 0058's drift check lands."""
+(changes.py). This goes in a later step, with what builder/service.py names of it."""
 
 import logging
 from collections.abc import Mapping

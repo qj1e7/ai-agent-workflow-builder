@@ -160,7 +160,6 @@ async def k(s: Staffed) -> AsyncIterator[Keyed]:
         ModelConnected(),
         n8n=workflows,
         writes=WRITES,
-        accounts=s.staff,
         holding=s.holding,
         keys=keys,
     )

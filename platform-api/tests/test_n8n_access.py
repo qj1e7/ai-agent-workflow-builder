@@ -158,7 +158,6 @@ async def s(lab: Lab, postgres: PostgresUrls) -> AsyncIterator[Staffed]:
         ModelConnected(),
         n8n=workflows,
         writes=WRITES,
-        accounts=staff,
         holding=holding,
     )
     lab.app.state.builder = lab.builder

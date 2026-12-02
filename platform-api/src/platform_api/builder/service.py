@@ -94,7 +94,7 @@ from platform_api.builder.planning import (
     plan,
 )
 from platform_api.builder.simulations import Claimed, Simulations
-from platform_api.builder.sweep import N8nAccounts, OpenRequests, VersionsSweep
+from platform_api.builder.sweep import OpenRequests, VersionsSweep
 from platform_api.builder.templates import (
     AGENT_CARDS,
     SOFTWARE_WATCHLIST,
@@ -533,7 +533,6 @@ class Builder:
         releases: ReleaseReader | None = None,
         writes: Sequence[WriteEntry] = (),
         requests: OpenRequests | None = None,
-        accounts: N8nAccounts | None = None,
         open_runs: OpenRuns | None = None,
         holding: Holding | None = None,
         time_zone: ZoneInfo = TEAM_TIME_ZONE,

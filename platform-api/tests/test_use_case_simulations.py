@@ -31,7 +31,6 @@ from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import (
     DAVE,
     DAVE_IN_N8N,
-    Accounts,
     Requests,
     at_seven_thirty,
     kept_as_published_in_n8n,
@@ -100,7 +99,7 @@ async def tried_of(lab: Lab, driver: Driver | None) -> AsyncIterator[Tried]:
     n8n = FakeN8n()
     simulations = Simulations(lab.h.db, driver)
     checks = UseCaseSimulations(lab.h.db, simulations)
-    on_n8n(lab, n8n, Accounts(), Requests(n8n), simulations=checks)
+    on_n8n(lab, n8n, Requests(n8n), simulations=checks)
     lab.app.state.use_case_simulations = checks
     yield Tried(N8nLab(lab, n8n), simulations, driver or Driver())
     if driver is not None and driver.hold is not None:

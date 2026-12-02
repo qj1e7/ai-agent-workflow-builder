@@ -2,8 +2,8 @@
 nobody but the platform works in its n8n (decision 5), and people edit in the sandbox n8n instead
 (sandbox_staff.py). The platform runs this switched off, so it makes no account, and each settle
 ends every account it made before once its person holds no workflow. The settle loop takes their
-holds back first (n8n_holds.py). What builder/service.py still names of the holds goes with this
-module once ADR 0058's drift check lands.
+holds back first (n8n_holds.py). This module, the holds and what builder/service.py names of
+them go together in a later step.
 
 Each settle reads the People list and n8n and does only what differs, so a settle cut off anywhere
 is finished by the next. As an account ends, each workflow on in its own space is taken off, and

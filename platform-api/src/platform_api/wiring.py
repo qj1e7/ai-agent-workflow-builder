@@ -607,7 +607,6 @@ async def build(settings: Settings) -> Services:
         writes=node_writes(settings),
         requests=orchestrator,
         open_runs=watch_facts,
-        accounts=staff,
         holding=holding,
         time_zone=settings.team_time_zone,
         keys=keys,

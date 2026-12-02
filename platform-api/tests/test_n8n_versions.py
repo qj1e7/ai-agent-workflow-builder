@@ -128,7 +128,6 @@ class Versions:
 def on_n8n(
     lab: Lab,
     n8n: FakeN8n,
-    accounts: Accounts,
     requests: Requests,
     zone: str = TEAM_ZONE,
     simulations: UseCaseSimulations | None = None,
@@ -142,7 +141,6 @@ def on_n8n(
         n8n=Workflows(n8n, lab.h.db),
         writes=WRITES,
         requests=requests,
-        accounts=accounts,
         time_zone=ZoneInfo(zone),
         simulations=simulations,
     )
@@ -153,7 +151,7 @@ def on_n8n(
 async def v(lab: Lab) -> AsyncIterator[Versions]:
     n8n = FakeN8n()
     accounts, requests = Accounts(), Requests(n8n)
-    on_n8n(lab, n8n, accounts, requests)
+    on_n8n(lab, n8n, requests)
     yield Versions(N8nLab(lab, n8n), accounts, requests)
 
 
@@ -813,7 +811,7 @@ async def test_a_changed_team_time_zone_needs_a_fix_until_the_schedule_is_saved_
     v: Versions,
 ):
     use_case_id, workflow_id = await made(v.own, on=True)
-    on_n8n(v.own.lab, v.n8n, v.accounts, v.requests, "Europe/London")
+    on_n8n(v.own.lab, v.n8n, v.requests, "Europe/London")
 
     assert await v.sweep() == 1, "a new zone grades every version again"
     view = await v.view(use_case_id)

@@ -59,7 +59,7 @@ from platform_api.orchestration import (
     N8nWorkflow,
     grade,
 )
-from platform_api.shared import UseCaseId, UserId
+from platform_api.shared import UseCaseId
 
 log = logging.getLogger(__name__)
 
@@ -85,13 +85,6 @@ _OWN = """
     WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL AND NOT u.draft
       AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
 """
-
-
-class N8nAccounts(Protocol):
-    """Each person the platform made an n8n account for, by that account's user id. The sweep no
-    longer matches anyone: the builder still takes it until staff access goes (ADR 0058)."""
-
-    async def people_by_n8n_user(self) -> Mapping[str, UserId]: ...
 
 
 class OpenRequests(Protocol):
