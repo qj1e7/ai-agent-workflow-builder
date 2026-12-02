@@ -128,3 +128,20 @@ docker compose -f deploy/compose.yaml --profile langfuse up --build --wait
 - ClickHouse is capped at 1.5 GiB and uses `langfuse/clickhouse.xml`. The Azure VM uses the same cap and file, and `infra/scripts/check-langfuse-images.sh` fails when the VM's images or this file differ from here.
 - Telemetry to Langfuse is off. Langfuse's update check, a GitHub badge and onboarding videos still reach the internet.
 - `docker compose -f deploy/compose.yaml --profile langfuse down -v` deletes the traces with the rest.
+
+## n8n-mcp for the workflow drafter
+
+The workflow drafter may read n8n's community templates and block docs through n8n-mcp's knowledge tools (ADR 0060). It is off by default, behind the `knowledge` profile.
+
+```sh
+deploy/make-env.sh                       # adds N8N_MCP_AUTH_TOKEN to an old .env
+# In deploy/.env, set DRAFTER_KNOWLEDGE_URL=http://n8n-mcp:3000/mcp
+docker compose -f deploy/compose.yaml --profile knowledge up --build --wait
+```
+
+- The drafter keeps its own three tools until `DRAFTER_KNOWLEDGE_URL` is set. The token follows it, so the agent runtime gets both or neither.
+- `n8n-mcp` runs the pinned image in HTTP mode with telemetry off, no n8n address and no key. `DISABLED_TOOLS` turns off every tool but the seven knowledge tools, and it answers only with the token.
+- It sits on the `knowledge` network alone with the agent runtime. The network is internal, so it has no way out, and nothing publishes its port.
+- Its file system is read-only. The image's start script copies its database of about 82 MB into a memory-backed folder at each start.
+- A knowledge call that fails or takes over 10 seconds comes back to the drafter as "Not used", and the draft goes on with our catalogue.
+- Azure doesn't run it yet.

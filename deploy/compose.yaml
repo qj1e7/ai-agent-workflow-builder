@@ -235,8 +235,53 @@ services:
       LANGFUSE_SECRET_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}
       LANGFUSE_TRACING_ENVIRONMENT: local
       LANGFUSE_RELEASE: ${WAB_IMAGE_TAG:-dev}
+      # The workflow drafter's knowledge tools stay off until DRAFTER_KNOWLEDGE_URL is set, to
+      # http://n8n-mcp:3000/mcp with the knowledge profile on. The token follows it (ADR 0060).
+      DRAFTER_KNOWLEDGE_URL: ${DRAFTER_KNOWLEDGE_URL:-}
+      DRAFTER_KNOWLEDGE_TOKEN: ${DRAFTER_KNOWLEDGE_URL:+${N8N_MCP_AUTH_TOKEN:-}}
+    networks: [default, knowledge]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # n8n-mcp's knowledge tools for the workflow drafter (ADR 0060): n8n's blocks, their docs and
+  # examples, and about 2,700 community templates, from the database in the image. It has no n8n
+  # address and no key, and DISABLED_TOOLS turns off every tool but the knowledge tools. It sits on
+  # the knowledge network alone with the agent runtime, which has no way out, and answers only with
+  # the token. Off by default, behind the knowledge profile. A version bump is a reviewed pull
+  # request.
+  n8n-mcp:
+    image: ghcr.io/czlonkowski/n8n-mcp:2.104.2@sha256:4473ab16c90c8b9da76b6ef25b888e5afe95e8109944eb0ccbdfb15a49a798c5
+    profiles: [knowledge]
+    environment:
+      MCP_MODE: http
+      PORT: "3000"
+      # It refuses to start in HTTP mode without one.
+      AUTH_TOKEN: ${N8N_MCP_AUTH_TOKEN:-}
+      # Without this it sends usage to its maker, search words included.
+      N8N_MCP_TELEMETRY_DISABLED: "true"
+      # Every tool but tools_documentation, search_nodes, get_node, validate_node,
+      # search_templates, get_template and validate_workflow. n8n-mcp trims each name.
+      DISABLED_TOOLS: >-
+        n8n_create_workflow, n8n_get_workflow, n8n_update_full_workflow,
+        n8n_update_partial_workflow, n8n_delete_workflow, n8n_list_workflows,
+        n8n_validate_workflow, n8n_autofix_workflow, n8n_workflow_versions, n8n_deploy_template,
+        n8n_explore_node_resources, n8n_test_workflow, n8n_executions, n8n_evaluations,
+        n8n_manage_folders, n8n_manage_variables, n8n_manage_datatable, n8n_manage_credentials,
+        n8n_audit_instance, n8n_manage_agents, n8n_health_check, n8n_list_catalog
+    networks: [knowledge]
+    read_only: true
+    # The image's start script copies its database here from the image at each start, and n8n-mcp
+    # writes to it as it runs. Its user's id changes with each build, so anyone may write.
+    tmpfs:
+      - /app/data:size=256m,mode=1777
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/health"]
       interval: 3s
       timeout: 3s
       retries: 20
@@ -490,6 +535,9 @@ networks:
   # runner reaches n8n's broker, and n8n's own port 5678 too, as any service on the default network
   # does, which takes code that got out of the runner's sandbox.
   runners:
+    internal: true
+  # n8n-mcp and the agent runtime only, with no way out (ADR 0060).
+  knowledge:
     internal: true
 
 volumes:
