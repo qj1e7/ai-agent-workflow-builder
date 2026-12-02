@@ -1,0 +1,360 @@
+"""Drafts built in the sandbox n8n (ADR 0058). A revision's copy is made once for its digest, for
+editing: it keeps every block n8n loads, names no key and gets no pinned output. It is read back and
+compared in sandbox form, and removed again when n8n kept something else. Nothing runs it. An
+Operator's account there is made when needed, keyed by email, and made again after the sandbox
+n8n restarts, since its database is in memory."""
+
+import json
+import logging
+from typing import Any
+
+import httpx
+import pytest
+
+from platform_api.orchestration.mock_setup import SetupRefused, plan_copy
+from platform_api.orchestration.n8n import N8nApi
+from platform_api.orchestration.sandbox import (
+    NOT_KEPT,
+    CopyMade,
+    DraftCopies,
+    DraftCopy,
+    DraftRefused,
+    NoAccount,
+    NotMade,
+    SandboxAccount,
+    SandboxAccounts,
+    sandbox_digest,
+    sandbox_form,
+)
+from platform_api.orchestration.version_digest import workflow_digest
+from platform_api.settings import N8nOwner
+from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, OWNER_PROJECT, FakeN8n
+from tests.test_mock_setup import REAL, http_request, keys, node, version
+
+pytestmark = pytest.mark.anyio
+
+ALICE = "alice@example.com"
+BOB = "bob@example.com"
+RUN_CODE = node("Run code", "n8n-nodes-base.code", 2, {"jsCode": "return items;"})
+REAL_RUN = {"Read releases": [{"json": {"tag_name": "read by a real run"}}]}
+
+
+def drafted() -> dict[str, Any]:
+    """A revision with blocks the class file turns off, and pinned output a real run read."""
+    return {**version(http_request(), RUN_CODE), "pinData": REAL_RUN}
+
+
+DIGEST = workflow_digest(drafted())
+OTHER = workflow_digest(version())
+
+
+class Sandbox:
+    def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+        self.n8n = FakeN8n()
+        owner = N8nOwner(OWNER_EMAIL, OWNER_PASSWORD)
+        self.api = N8nApi("http://n8n", owner, client or self.n8n.client())
+        self.accounts = SandboxAccounts(self.api, OWNER_EMAIL)
+        self.drafts = DraftCopies(self.api, self.accounts)
+
+    async def made(self, digest: str = DIGEST, given: dict[str, Any] | None = None) -> DraftCopy:
+        done = await self.drafts.make(digest, drafted() if given is None else given)
+        assert isinstance(done, CopyMade), done
+        return done.copy
+
+    def restart(self) -> None:
+        """The sandbox n8n's database is in memory, so it starts again with no workflow, account,
+        API key or session."""
+        n8n = self.n8n
+        for held in (n8n.workflows, n8n.history, n8n.users, n8n.credentials):
+            held.clear()
+        n8n.projects.clear()
+        n8n.keys.clear()
+        n8n.listed_keys.clear()
+        n8n.session_ends = True
+
+    def asked(self, call: str) -> int:
+        return self.n8n.calls.count(call)
+
+
+def names(document: dict[str, Any]) -> list[str]:
+    return [n["name"] for n in document["nodes"]]
+
+
+# The sandbox form
+
+
+def test_the_sandbox_form_names_no_key_and_keeps_every_block() -> None:
+    given = drafted()
+    before = json.dumps(given, sort_keys=True)
+    form = sandbox_form(given)
+    assert names(form) == names(given)
+    assert {"Call anything", "Run code"} <= set(names(form))
+    assert all("credentials" not in n for n in form["nodes"])
+    assert not any(real in json.dumps(form) for real in REAL)
+    assert form["settings"] == {"executionOrder": "v1", "timezone": "Asia/Singapore"}
+    assert set(form) == {"name", "nodes", "connections", "settings"}
+    assert form["connections"] == given["connections"]
+    assert form["nodes"][0]["position"] == given["nodes"][0]["position"]
+    assert json.dumps(given, sort_keys=True) == before
+
+
+def test_the_simulation_refuses_what_a_drafts_copy_keeps() -> None:
+    refused = plan_copy(drafted(), keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert {b.block for b in refused.blocks} == {"Call anything", "Run code"}
+
+
+def test_the_sandbox_digest_counts_what_the_copy_keeps_and_nothing_else() -> None:
+    keyless = {**drafted(), "settings": {"executionOrder": "v1", "timezone": "Asia/Singapore"}}
+    for n in keyless["nodes"]:
+        n.pop("credentials", None)
+    assert sandbox_digest(drafted()) == sandbox_digest(keyless)
+    assert workflow_digest(drafted()) != workflow_digest(keyless)
+    changed = drafted()
+    changed["nodes"][3]["parameters"] = {"conditions": "changed"}
+    assert sandbox_digest(changed) != sandbox_digest(drafted())
+
+
+# Making a draft's copy
+
+
+async def test_a_drafts_copy_is_made_once_for_its_digest_and_never_run() -> None:
+    sb = Sandbox()
+    first = await sb.drafts.make(DIGEST, drafted())
+    assert isinstance(first, CopyMade)
+    assert first.made
+    assert first.copy == DraftCopy(DIGEST, first.copy.workflow_id, None)
+    again = await sb.drafts.make(DIGEST, drafted())
+    assert again == CopyMade(first.copy, made=False)
+    assert sb.asked("POST /api/v1/workflows") == 1
+    stored = sb.n8n.workflows[first.copy.workflow_id]
+    assert stored["active"] is False
+    assert sb.n8n.draft_runs == []
+    assert not any("publish" in c or "activate" in c for c in sb.n8n.calls)
+    assert sandbox_digest(stored) == sandbox_digest(drafted())
+
+
+async def test_a_drafts_copy_keeps_the_blocks_a_simulation_refuses_and_no_key_or_pin() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    stored = json.dumps(sb.n8n.workflows[copy.workflow_id])
+    assert {"Call anything", "Run code"} <= set(names(sb.n8n.workflows[copy.workflow_id]))
+    assert not any(real in stored for real in REAL)
+    assert "read by a real run" not in stored
+    assert "the-real-error-workflow" not in stored
+    assert sb.n8n.credentials == {}
+
+
+async def test_another_revision_gets_a_copy_of_its_own() -> None:
+    sb = Sandbox()
+    first, second = await sb.made(), await sb.made(OTHER, version())
+    assert first.workflow_id != second.workflow_id
+
+
+async def test_a_copy_deleted_behind_the_gateways_back_is_made_again() -> None:
+    sb = Sandbox()
+    first = await sb.made()
+    del sb.n8n.workflows[first.workflow_id]
+    again = await sb.drafts.make(DIGEST, drafted())
+    assert isinstance(again, CopyMade)
+    assert again.made
+    assert again.copy.workflow_id != first.workflow_id
+    assert await sb.drafts.make(DIGEST, drafted()) == CopyMade(again.copy, made=False)
+
+
+async def test_after_the_sandbox_restarts_each_copy_is_made_again_from_its_revision() -> None:
+    sb = Sandbox()
+    first = await sb.made()
+    sb.restart()
+    assert await sb.drafts.read(DIGEST) is None
+    again = await sb.made()
+    assert again.workflow_id != first.workflow_id
+    assert again.workflow_id in sb.n8n.workflows
+
+
+async def test_a_copy_n8n_did_not_keep_as_sent_is_removed_and_named() -> None:
+    sb = Sandbox()
+
+    def changes_a_block(document: dict[str, Any]) -> dict[str, Any]:
+        for n in document["nodes"]:
+            if n["name"] == "Is it new":
+                n["parameters"] = {"added by n8n": True}
+        return document
+
+    sb.n8n.keeps = changes_a_block
+    refused = await sb.drafts.make(DIGEST, drafted())
+    assert refused == DraftRefused(
+        (f'{NOT_KEPT[:-1]}: it changed the block "Is it new".',),
+    )
+    assert sb.n8n.workflows == {}
+    assert await sb.drafts.read(DIGEST) is None
+    sb.n8n.keeps = lambda document: document
+    assert (await sb.made()).workflow_id in sb.n8n.workflows
+
+
+async def test_a_copy_n8n_changed_the_settings_of_is_refused_too() -> None:
+    sb = Sandbox()
+    sb.n8n.keeps = lambda document: {**document, "settings": {"executionOrder": "v0"}}
+    refused = await sb.drafts.make(DIGEST, drafted())
+    assert refused == DraftRefused((f"{NOT_KEPT[:-1]}: it changed its settings.",))
+    assert sb.n8n.workflows == {}
+
+
+async def test_a_draft_n8n_refuses_comes_back_with_n8ns_words_and_leaves_nothing() -> None:
+    fake = FakeN8n()
+    words = "request/body/nodes/0 must have required property 'type'"
+
+    def refuses(request: httpx.Request) -> httpx.Response:
+        if (request.method, request.url.path) == ("POST", "/api/v1/workflows"):
+            fake.calls.append("refused")
+            return httpx.Response(400, json={"message": words})
+        return fake.handle(request)
+
+    sb = Sandbox(httpx.AsyncClient(transport=httpx.MockTransport(refuses), base_url="http://n8n"))
+    sb.n8n = fake
+    assert await sb.drafts.make(DIGEST, drafted()) == DraftRefused((words,))
+    assert fake.calls.count("refused") == 1
+    assert fake.workflows == {}
+
+
+# Reading, removing and moving a copy
+
+
+async def test_a_copy_is_read_back_as_the_sandbox_holds_it_now() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="changed by Alice"))
+    held = await sb.drafts.read(DIGEST)
+    assert held is not None
+    assert held.copy == copy
+    assert held.version_id == sb.n8n.workflows[copy.workflow_id]["versionId"]
+    assert held.document["nodes"][3]["notes"] == "changed by Alice"
+    assert set(held.document) == {"name", "nodes", "connections", "settings"}
+    assert await sb.drafts.read(OTHER) is None
+
+
+async def test_a_copy_is_removed_even_when_someone_published_it() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    stored = sb.n8n.workflows[copy.workflow_id]
+    stored.update(active=True, activeVersionId=stored["versionId"])
+    await sb.drafts.remove(DIGEST)
+    assert copy.workflow_id not in sb.n8n.workflows
+    assert copy.workflow_id in sb.n8n.archived
+    assert await sb.drafts.read(DIGEST) is None
+    await sb.drafts.remove(DIGEST)
+    assert (await sb.made()).workflow_id != copy.workflow_id
+
+
+async def test_a_copy_moves_into_an_operators_own_space_once() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    assert await sb.drafts.move(DIGEST, ALICE) == NoAccount()
+    account = await sb.accounts.ensure(ALICE)
+    assert isinstance(account, SandboxAccount)
+    moved = await sb.drafts.move(DIGEST, ALICE)
+    assert moved == DraftCopy(DIGEST, copy.workflow_id, ALICE)
+    space = sb.n8n.personal_project(account.n8n_user_id)
+    assert sb.n8n.home_of(copy.workflow_id) == space
+    assert await sb.drafts.move(DIGEST, ALICE) == moved
+    assert sb.asked(f"PUT /api/v1/workflows/{copy.workflow_id}/transfer") == 1
+    held = await sb.drafts.read(DIGEST)
+    assert held is not None and held.copy.person == ALICE
+    assert await sb.drafts.move(OTHER, ALICE) is None
+
+
+async def test_a_copy_moves_from_one_operators_space_to_anothers() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    for person in (ALICE, BOB):
+        assert isinstance(await sb.accounts.ensure(person), SandboxAccount)
+        assert await sb.drafts.move(DIGEST, person) == DraftCopy(DIGEST, copy.workflow_id, person)
+    bob = await sb.accounts.find(BOB)
+    assert bob is not None
+    assert sb.n8n.home_of(copy.workflow_id) == sb.n8n.personal_project(bob)
+
+
+# Operators' accounts
+
+
+async def test_an_account_is_made_once_and_gives_a_link_while_it_waits_for_its_password() -> None:
+    sb = Sandbox()
+    first = await sb.accounts.ensure(ALICE)
+    assert isinstance(first, SandboxAccount)
+    assert first.set_password_url is not None
+    assert first.set_password_url not in repr(first)
+    again = await sb.accounts.ensure(ALICE)
+    assert isinstance(again, SandboxAccount)
+    assert again.n8n_user_id == first.n8n_user_id
+    assert again.set_password_url is not None
+    assert list(sb.n8n.users) == [first.n8n_user_id]
+    sb.n8n.accept(first.n8n_user_id)
+    ready = await sb.accounts.ensure(ALICE)
+    assert ready == SandboxAccount(ALICE, first.n8n_user_id, None)
+    assert sb.asked("POST /api/v1/users") == 2
+
+
+async def test_an_account_is_made_again_after_the_sandbox_restarts() -> None:
+    sb = Sandbox()
+    first = await sb.accounts.ensure(ALICE)
+    assert isinstance(first, SandboxAccount)
+    sb.n8n.accept(first.n8n_user_id)
+    sb.restart()
+    again = await sb.accounts.ensure(ALICE)
+    assert isinstance(again, SandboxAccount)
+    assert again.set_password_url is not None
+    assert [u["email"] for u in sb.n8n.users.values()] == [ALICE]
+
+
+async def test_after_the_gateway_restarts_it_finds_each_account_by_its_email() -> None:
+    sb = Sandbox()
+    first = await sb.accounts.ensure(ALICE)
+    assert isinstance(first, SandboxAccount)
+    sb.n8n.accept(first.n8n_user_id)
+    restarted = SandboxAccounts(sb.api, OWNER_EMAIL)
+    assert await restarted.ensure(ALICE) == SandboxAccount(ALICE, first.n8n_user_id, None)
+    assert await restarted.find(ALICE.upper()) == first.n8n_user_id
+    assert sb.asked("POST /api/v1/users") == 1
+
+
+async def test_the_owners_email_never_gets_an_account_or_loses_one() -> None:
+    sb = Sandbox()
+    assert await sb.accounts.ensure(OWNER_EMAIL) == NotMade()
+    assert await sb.accounts.find(OWNER_EMAIL) is None
+    assert await sb.accounts.end(OWNER_EMAIL) is False
+    assert sb.n8n.users == {}
+    assert not any(c.startswith("DELETE /api/v1/users") for c in sb.n8n.calls)
+
+
+@pytest.mark.parametrize("email", ["a/../workflows@x.example", "a?b@x.example", "a%2F@x.example"])
+async def test_an_email_that_could_reach_another_n8n_route_is_refused(email: str) -> None:
+    sb = Sandbox()
+    assert await sb.accounts.ensure(email) == NotMade()
+    assert await sb.accounts.find(email) is None
+    assert await sb.accounts.end(email) is False
+    assert not any("/users" in c for c in sb.n8n.calls)
+
+
+async def test_ending_an_account_moves_its_copies_to_the_gateways_own_space() -> None:
+    sb = Sandbox()
+    account = await sb.accounts.ensure(ALICE)
+    assert isinstance(account, SandboxAccount)
+    copy = await sb.made()
+    assert await sb.drafts.move(DIGEST, ALICE) is not None
+    assert await sb.accounts.end(ALICE) is True
+    sb.drafts.returned(ALICE)
+    assert sb.n8n.deleted_users == [(account.n8n_user_id, OWNER_PROJECT)]
+    assert sb.n8n.home_of(copy.workflow_id) == OWNER_PROJECT
+    held = await sb.drafts.read(DIGEST)
+    assert held is not None and held.copy.person is None
+    assert await sb.accounts.end(ALICE) is False
+    assert await sb.drafts.move(DIGEST, ALICE) == NoAccount()
+
+
+async def test_no_link_is_ever_logged(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+    sb = Sandbox()
+    account = await sb.accounts.ensure(ALICE)
+    assert isinstance(account, SandboxAccount) and account.set_password_url is not None
+    await sb.accounts.end(ALICE)
+    assert account.set_password_url not in caplog.text

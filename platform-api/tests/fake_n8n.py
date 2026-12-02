@@ -15,6 +15,8 @@ import httpx
 OWNER_EMAIL = "owner@example.com"
 OWNER_PASSWORD = "Aa1-owner-password"
 OWNER_ID = "ef530bdb-d627-4255-ad0a-b678b6c7c5bb"
+OWNER_PROJECT = "proj-owner"
+"""The owner's own project, where the public API makes a workflow or a key unless told otherwise."""
 ACTIVATED = {"status": "published", "triggers": "activated"}
 NAME_TAKEN = {"code": 0, "message": "There is already an entry with this name"}
 """n8n 2.42.6's HTTP 500 for a second API key with a label its user already holds."""
@@ -332,6 +334,9 @@ class FakeN8n:
                 return httpx.Response(200, json={"data": self.timeline.get(workflow_id, [])})
             case "GET", ["projects"]:
                 return httpx.Response(200, json={"data": self.projects})
+            case "GET", ["projects", "personal"]:
+                own = {"id": OWNER_PROJECT, "type": "personal", "creatorId": OWNER_ID}
+                return httpx.Response(200, json={"data": {**own, "name": OWNER_EMAIL}})
             case "POST", ["workflows", workflow_id, "run"] if workflow_id in self.workflows:
                 self.draft_runs.append((workflow_id, body))
                 item = body["triggerToStartFrom"]["data"]["data"]["main"][0][0]["json"]
@@ -489,6 +494,9 @@ class FakeN8n:
                     ],
                 )
             case "GET", ["users", user_id]:
+                # n8n takes an email in place of the id, as its public API says.
+                by_email = [i for i, u in self.users.items() if u["email"] == user_id]
+                user_id = by_email[0] if by_email else user_id
                 user = self.users.get(user_id)
                 if user is None:
                     return httpx.Response(404, json={"message": "Could not find user"})
@@ -549,7 +557,7 @@ class FakeN8n:
                     "data": dict(body["data"]),
                     "createdAt": at,
                     "updatedAt": at,
-                    "projectId": body.get("projectId", "proj-owner"),
+                    "projectId": body.get("projectId", OWNER_PROJECT),
                 }
                 return httpx.Response(200, json=self._credential_out(self.credentials[key]))
             case "GET", ["credentials", key] if key in self.credentials:

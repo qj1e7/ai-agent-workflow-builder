@@ -30,11 +30,21 @@ The simulation's driver uses five more routes, each signed with the simulation's
   n8n's run by hand.
 - `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader.
 
+The builder uses six more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py):
+
+- `POST /simulation/v1/drafts` takes a revision's digest and its document, and makes its copy for
+  editing, or answers the copy made for that digest already.
+- `GET /simulation/v1/drafts/{digest}` answers the copy as the sandbox n8n holds it now.
+- `DELETE /simulation/v1/drafts/{digest}` removes it.
+- `POST /simulation/v1/drafts/{digest}/move` moves it into an Operator's own space.
+- `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
+  there, and `POST /simulation/v1/accounts/end` ends it.
+
 The simulation n8n's own environment holds the start secret, since Start from the Portal checks a
 start with it. A workflow under simulation can't read it, or call these routes: n8n blocks
 expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), Code runs in the
 external task runner, which holds none of n8n's settings, and the mock setup refuses HTTP Request
-and Code, as the class file turns both off.
+and Code, as the class file turns both off. A draft's copy keeps them, but nothing runs it.
 
 A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with the start secret, over the
 method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed by a
@@ -54,7 +64,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Annotated, Literal, cast
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import Field, JsonValue, ValidationError
@@ -66,12 +76,23 @@ from platform_api.orchestration import n8n_calls_http
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.mock_setup import MockSetups, Mode, SetupRefused, mock_keys
 from platform_api.orchestration.n8n import SIMULATION_API_SCOPES, N8nApi, N8nError
+from platform_api.orchestration.people import MAX_EMAIL_CHARS
 from platform_api.orchestration.recorded_samples import (
     ALLOW_LISTS,
     SAMPLE_ITEMS,
     AnswerKind,
     RecordedSamples,
     Variation,
+)
+from platform_api.orchestration.sandbox import (
+    EMAIL_PATTERN,
+    CopyMade,
+    DraftCopies,
+    DraftCopy,
+    DraftRefused,
+    NoAccount,
+    NotMade,
+    SandboxAccounts,
 )
 from platform_api.orchestration.scenario_grades import Ending, Graded, Verdict
 from platform_api.orchestration.scenarios import (
@@ -199,6 +220,22 @@ def current_simulations(request: Request) -> Simulations:
 
 
 CurrentSimulations = Annotated[Simulations, Depends(current_simulations)]
+
+
+def current_drafts(request: Request) -> DraftCopies:
+    drafts: DraftCopies = request.app.state.drafts
+    return drafts
+
+
+CurrentDrafts = Annotated[DraftCopies, Depends(current_drafts)]
+
+
+def current_accounts(request: Request) -> SandboxAccounts:
+    accounts: SandboxAccounts = request.app.state.accounts
+    return accounts
+
+
+CurrentAccounts = Annotated[SandboxAccounts, Depends(current_accounts)]
 BlockName = Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -388,11 +425,80 @@ class SimulationRefusedOut(WireModel):
     problems: list[str]
 
 
+DIGEST_PATTERN = r"^[0-9a-f]{64}$"
+Digest = Annotated[
+    str, Field(pattern=DIGEST_PATTERN, description="The revision's digest (version_digest.py).")
+]
+Email = Annotated[
+    str,
+    Field(
+        min_length=3,
+        max_length=MAX_EMAIL_CHARS,
+        pattern=EMAIL_PATTERN,
+        description="The Operator's email, which their sandbox account is keyed by.",
+    ),
+]
+
+
+class DraftIn(WireIn):
+    digest: Digest
+    version: VersionIn
+
+
+class DraftCopyOut(WireModel):
+    digest: str
+    workflow_id: str = Field(description="The copy's id in the sandbox n8n.")
+    person: str | None = Field(
+        description="The Operator, by email, whose own space holds the copy. None while it sits "
+        "in the gateway's own space."
+    )
+    made: bool = Field(description="False when the sandbox n8n held the revision's copy already.")
+
+
+class DocumentOut(WireModel):
+    """A workflow as n8n's public API holds one."""
+
+    name: str
+    nodes: list[dict[str, JsonValue]]
+    connections: dict[str, JsonValue]
+    settings: dict[str, JsonValue]
+
+
+class HeldCopyOut(WireModel):
+    digest: str
+    workflow_id: str
+    person: str | None
+    version_id: str = Field(description="n8n's id for the copy's version now.")
+    document: DocumentOut = Field(description="As the sandbox n8n holds it now.")
+
+
+class DraftRefusedOut(WireModel):
+    detail: str
+    findings: list[str] = Field(description="n8n's words, for the drafter.")
+
+
+class PersonIn(WireIn):
+    email: Email
+
+
+class AccountOut(WireModel):
+    email: str
+    n8n_user_id: str
+    state: Literal["invited", "ready"] = Field(
+        description="invited: the person has yet to set their password. ready: they have."
+    )
+    set_password_url: str | None = Field(
+        description="While invited, n8n's link where the person sets their password. A secret "
+        "until used: never logged, and sealed before it is kept."
+    )
+
+
 class Health(WireModel):
     status: Literal["ok"] = "ok"
 
 
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
+SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
 
@@ -612,11 +718,192 @@ async def record(nonce: str, _: SignedBody, calls: CurrentCalls) -> SimulatedRun
     return run
 
 
+# Drafts built in the sandbox n8n (ADR 0058)
+
+DigestPath = Annotated[str, Path(pattern=DIGEST_PATTERN)]
+NO_COPY = "The sandbox n8n holds no copy of this revision."
+
+
+def _sandbox_down(what: str) -> JSONResponse:
+    log.warning("the sandbox n8n did not answer while the gateway %s", what)
+    return JSONResponse(status_code=503, content={"detail": "The sandbox n8n did not answer."})
+
+
+def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
+    return DraftCopyOut(
+        digest=copy.digest, workflow_id=copy.workflow_id, person=copy.person, made=made
+    )
+
+
+@control.post(
+    "/drafts",
+    status_code=201,
+    response_model=DraftCopyOut,
+    description="Makes a revision's copy in the sandbox n8n for editing, keyed by its digest: "
+    "every block, no key, no pinned output. It reads the copy back and compares it in sandbox "
+    "form. A second call for the digest answers the copy there with 200, and makes it again when "
+    "the sandbox n8n no longer holds it.",
+    responses={
+        **REFUSED,
+        200: {"model": DraftCopyOut, "description": "The copy was there already"},
+        422: {"model": DraftRefusedOut, "description": "n8n refused the draft or changed it"},
+        503: SANDBOX_DOWN,
+    },
+)
+async def make_draft(body: SignedBody, drafts: CurrentDrafts) -> DraftCopyOut | JSONResponse:
+    try:
+        given = DraftIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    version = given.version.model_dump(by_alias=True, exclude_none=True)
+    try:
+        done = await drafts.make(given.digest, version)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("made a draft's copy")
+    match done:
+        case DraftRefused(findings=findings):
+            refused = DraftRefusedOut(detail=findings[0], findings=list(findings))
+            return JSONResponse(status_code=422, content=refused.model_dump())
+        case CopyMade(copy=copy, made=True):
+            return _copy_out(copy, made=True)
+        case CopyMade(copy=copy):
+            return JSONResponse(status_code=200, content=_copy_out(copy, made=False).model_dump())
+
+
+@control.get(
+    "/drafts/{digest}",
+    response_model=HeldCopyOut,
+    description="A revision's copy as the sandbox n8n holds it now, with what a person changed.",
+    responses={**REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
+)
+async def read_draft(
+    digest: DigestPath, _: SignedBody, drafts: CurrentDrafts
+) -> HeldCopyOut | JSONResponse:
+    try:
+        held = await drafts.read(digest)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("read a draft's copy")
+    if held is None:
+        return JSONResponse(status_code=404, content={"detail": NO_COPY})
+    copy = held.copy
+    return HeldCopyOut(
+        digest=copy.digest,
+        workflow_id=copy.workflow_id,
+        person=copy.person,
+        version_id=held.version_id,
+        document=DocumentOut.model_validate(held.document),
+    )
+
+
+@control.delete(
+    "/drafts/{digest}",
+    status_code=204,
+    description="Removes a revision's copy from the sandbox n8n, as when its version moves to "
+    "the platform's n8n. Nothing to do when there is none.",
+    responses={**REFUSED, 503: SANDBOX_DOWN},
+)
+async def remove_draft(digest: DigestPath, _: SignedBody, drafts: CurrentDrafts) -> Response:
+    try:
+        await drafts.remove(digest)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("removed a draft's copy")
+    return Response(status_code=204)
+
+
+@control.post(
+    "/drafts/{digest}/move",
+    response_model=DraftCopyOut,
+    description="Moves a revision's copy into an Operator's own space in the sandbox n8n, for them "
+    "to edit. Their account must be there first.",
+    responses={
+        **REFUSED,
+        404: error_response(NO_COPY),
+        409: error_response("The sandbox n8n holds no account for this person"),
+        503: SANDBOX_DOWN,
+    },
+)
+async def move_draft(
+    digest: DigestPath, body: SignedBody, drafts: CurrentDrafts
+) -> DraftCopyOut | JSONResponse:
+    try:
+        given = PersonIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    try:
+        moved = await drafts.move(digest, given.email)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("moved a draft's copy")
+    match moved:
+        case None:
+            return JSONResponse(status_code=404, content={"detail": NO_COPY})
+        case NoAccount():
+            detail = "The sandbox n8n holds no account for this person."
+            return JSONResponse(status_code=409, content={"detail": detail})
+        case DraftCopy():
+            return _copy_out(moved, made=False)
+
+
+@control.post(
+    "/accounts",
+    response_model=AccountOut,
+    description="Makes an Operator's member account in the sandbox n8n, keyed by their email, or "
+    "answers the one there. While it waits for its password, the answer holds a link to set it.",
+    responses={
+        **REFUSED,
+        409: error_response("n8n made no account for this email"),
+        503: SANDBOX_DOWN,
+    },
+)
+async def ensure_account(body: SignedBody, accounts: CurrentAccounts) -> AccountOut | JSONResponse:
+    try:
+        given = PersonIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    try:
+        account = await accounts.ensure(given.email)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("made an account")
+    if isinstance(account, NotMade):
+        detail = "The sandbox n8n made no account for this email."
+        return JSONResponse(status_code=409, content={"detail": detail})
+    return AccountOut(
+        email=account.email,
+        n8n_user_id=account.n8n_user_id,
+        state="ready" if account.set_password_url is None else "invited",
+        set_password_url=account.set_password_url,
+    )
+
+
+@control.post(
+    "/accounts/end",
+    status_code=204,
+    description="Ends an Operator's account in the sandbox n8n. The copies in their own space move "
+    "to the gateway's own. Nothing to do when there is none.",
+    responses={**REFUSED, 503: SANDBOX_DOWN},
+)
+async def end_account(
+    body: SignedBody, accounts: CurrentAccounts, drafts: CurrentDrafts
+) -> Response:
+    try:
+        given = PersonIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    try:
+        ended = await accounts.end(given.email)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("ended an account")
+    if ended:
+        drafts.returned(given.email)
+    return Response(status_code=204)
+
+
 def gateway_app(
     settings: GatewaySettings,
     calls: SimulatedCalls,
     setups: MockSetups,
     simulations: Simulations,
+    drafts: DraftCopies,
+    accounts: SandboxAccounts,
     closers: Sequence[Callable[[], Awaitable[None]]] = (),
 ) -> FastAPI:
     @asynccontextmanager
@@ -637,6 +924,8 @@ def gateway_app(
     app.state.node_calls = calls
     app.state.setups = setups
     app.state.simulations = simulations
+    app.state.drafts = drafts
+    app.state.accounts = accounts
     app.add_middleware(RefuseNul)
     app.add_middleware(RefuseDeepJson, max_bytes=MAX_BODY_BYTES_DEFAULT)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
@@ -661,9 +950,12 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     keys = mock_keys(settings.mock_github_url, settings.mock_jira_url, settings.mock_slack_token)
     setups = MockSetups(n8n, keys)
     simulations = Simulations(setups, calls, n8n, github)
+    # Drafts' copies and Operators' accounts go to the same sandbox n8n, through the same owner.
+    accounts = SandboxAccounts(n8n, settings.n8n_owner.email)
+    drafts = DraftCopies(n8n, accounts)
     closers = [n8n.close, waker.close, *([] if github is None else [github.close])]
     log.info("the simulation gateway answers the simulation n8n at %s", settings.n8n_base_url)
-    return gateway_app(settings, calls, setups, simulations, closers)
+    return gateway_app(settings, calls, setups, simulations, drafts, accounts, closers)
 
 
 def _log() -> None:

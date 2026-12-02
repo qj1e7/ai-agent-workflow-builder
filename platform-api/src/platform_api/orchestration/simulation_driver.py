@@ -8,7 +8,10 @@ plan and they go with fall_back, so code's templates run in place of any that do
 explainer explains each failed scenario in one sentence code writes (simulation_model.py). The
 grade stays the verdict.
 
-A simulation is not a run: nothing here writes a run or an activity event."""
+A simulation is not a run: nothing here writes a run or an activity event.
+
+The same client reaches the gateway's routes for drafts built in the sandbox n8n (ADR 0058): a
+revision's copy there, and each Operator's account there."""
 
 import json
 import logging
@@ -18,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
 import httpx
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import KINDS, ScenarioSpec
@@ -26,7 +29,11 @@ from platform_api.orchestration.simulation_gateway import (
     AHEAD,
     EXPIRES_HEADER,
     SIGNATURE_HEADER,
+    AccountOut,
     CopyRefused,
+    DraftCopyOut,
+    DraftRefusedOut,
+    HeldCopyOut,
     PlanOut,
     ResultOut,
     SimulationOut,
@@ -44,6 +51,11 @@ DONT_FIT: Final = "Nothing was tried. The cases don't fit this version."
 VERSION_FIELDS: Final = ("name", "nodes", "connections", "settings")
 """What a simulation reads of a version. Its pinned output never goes: a copy takes only a
 scenario's (ADR 0054, PR 5)."""
+DRAFT_SECONDS: Final = 60.0
+"""The most a call about a draft's copy or an account takes: a few calls to the sandbox n8n."""
+DRAFTS: Final = "/simulation/v1/drafts"
+ACCOUNTS: Final = "/simulation/v1/accounts"
+NOT_TAKEN: Final = "The sandbox can't take this draft as it is."
 
 
 @dataclass(frozen=True)
@@ -59,6 +71,24 @@ class Simulated:
     out: SimulationOut
     notes: Mapping[str, str] = field(default_factory=dict[str, str])
     """The explainer's sentence for each failed scenario it explained, by the scenario's name."""
+
+
+@dataclass(frozen=True)
+class SandboxRefused:
+    """The sandbox n8n refused a draft, or kept something other than what was sent, so no copy
+    is left. The findings are n8n's words, which go back to the drafter (ADR 0058, decision 1)."""
+
+    findings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class NoSandboxAccount:
+    """The sandbox n8n holds no account for the person, or made none."""
+
+
+@dataclass(frozen=True)
+class SandboxDidntAnswer:
+    """The gateway or the sandbox n8n did not answer as it should. Trying again may help."""
 
 
 class Gateway(Protocol):
@@ -143,20 +173,68 @@ class SimulationClient:
             log.warning("the simulation gateway answered a simulation platform-api can't read")
             return NotSimulated(DIDNT_ANSWER, again=True)
 
+    async def make_draft_copy(
+        self, digest: str, version: Mapping[str, Any]
+    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        """The revision's copy in the sandbox n8n, made once for its digest (ADR 0058)."""
+        body = {"digest": digest, "version": version_of(version)}
+        answer = await self._send("POST", DRAFTS, body, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 422:
+            try:
+                refused = DraftRefusedOut.model_validate_json(answer.content)
+            except ValidationError:
+                log.warning("the simulation gateway could not take a draft")
+                return SandboxRefused((NOT_TAKEN,))
+            return SandboxRefused(tuple(refused.findings))
+        return _answered(DraftCopyOut, answer, 200, 201)
+
+    async def draft_copy(self, digest: str) -> HeldCopyOut | SandboxDidntAnswer | None:
+        """The revision's copy as the sandbox n8n holds it now. None when it holds none."""
+        answer = await self._send("GET", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 404:
+            return None
+        return _answered(HeldCopyOut, answer, 200)
+
+    async def remove_draft_copy(self, digest: str) -> SandboxDidntAnswer | None:
+        answer = await self._send("DELETE", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 204:
+            return None
+        _didnt_answer(answer)
+        return SandboxDidntAnswer()
+
+    async def move_draft_copy(
+        self, digest: str, email: str
+    ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        """Moves the revision's copy into the person's own space in the sandbox n8n. None when
+        it holds no copy of the revision."""
+        path = f"{DRAFTS}/{digest}/move"
+        answer = await self._send("POST", path, {"email": email}, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 404:
+            return None
+        if answer is not None and answer.status_code in (409, 422):
+            return NoSandboxAccount()
+        return _answered(DraftCopyOut, answer, 200)
+
+    async def sandbox_account(
+        self, email: str
+    ) -> AccountOut | NoSandboxAccount | SandboxDidntAnswer:
+        """The person's account in the sandbox n8n, made when it holds none. While it waits for
+        its password, the answer holds n8n's link to set it, which is a secret."""
+        answer = await self._send("POST", ACCOUNTS, {"email": email}, DRAFT_SECONDS)
+        if answer is not None and answer.status_code in (409, 422):
+            return NoSandboxAccount()
+        return _answered(AccountOut, answer, 200)
+
+    async def end_sandbox_account(self, email: str) -> SandboxDidntAnswer | None:
+        answer = await self._send("POST", f"{ACCOUNTS}/end", {"email": email}, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 204:
+            return None
+        _didnt_answer(answer)
+        return SandboxDidntAnswer()
+
     async def _post(self, path: str, body: Mapping[str, Any]) -> httpx.Response | NotSimulated:
-        content = json.dumps(body, separators=(",", ":")).encode()
-        expires = int(self._clock()) + AHEAD // 2
-        headers = {
-            "Content-Type": "application/json",
-            EXPIRES_HEADER: str(expires),
-            SIGNATURE_HEADER: control_signature(self._secret, "POST", path, expires, content),
-        }
-        try:
-            answer = await self._client.post(
-                f"{self._base_url}{path}", content=content, headers=headers
-            )
-        except httpx.HTTPError as error:
-            log.warning("the simulation gateway did not answer: %s", type(error).__name__)
+        answer = await self._send("POST", path, body)
+        if answer is None:
             return NotSimulated(DIDNT_ANSWER, again=True)
         if answer.status_code == 422:
             return _refused(answer)
@@ -164,6 +242,54 @@ class SimulationClient:
             log.warning("the simulation gateway answered %d", answer.status_code)
             return NotSimulated(DIDNT_ANSWER, again=True)
         return answer
+
+    async def _send(
+        self,
+        method: str,
+        path: str,
+        body: Mapping[str, Any] | None,
+        timeout: float | None = None,
+    ) -> httpx.Response | None:
+        """Signed with the start secret. None when the gateway could not be reached."""
+        content = b"" if body is None else json.dumps(body, separators=(",", ":")).encode()
+        expires = int(self._clock()) + AHEAD // 2
+        headers = {
+            EXPIRES_HEADER: str(expires),
+            SIGNATURE_HEADER: control_signature(self._secret, method, path, expires, content),
+        }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        try:
+            return await self._client.request(
+                method,
+                f"{self._base_url}{path}",
+                content=content,
+                headers=headers,
+                timeout=httpx.USE_CLIENT_DEFAULT if timeout is None else timeout,
+            )
+        except httpx.HTTPError as error:
+            log.warning("the simulation gateway did not answer: %s", type(error).__name__)
+            return None
+
+
+def _didnt_answer(answer: httpx.Response | None) -> None:
+    if answer is not None:
+        log.warning("the simulation gateway answered %d", answer.status_code)
+
+
+def _answered[T: BaseModel](
+    model: type[T], answer: httpx.Response | None, *ok: int
+) -> T | SandboxDidntAnswer:
+    """The gateway's answer as `model`. Its content is never logged, as an account's answer
+    holds a secret link."""
+    if answer is None or answer.status_code not in ok:
+        _didnt_answer(answer)
+        return SandboxDidntAnswer()
+    try:
+        return model.model_validate_json(answer.content)
+    except ValidationError:
+        log.warning("the simulation gateway answered in a shape platform-api can't read")
+        return SandboxDidntAnswer()
 
 
 def _refused(answer: httpx.Response) -> NotSimulated:

@@ -37,6 +37,7 @@ from platform_api.orchestration.simulated_calls import SimulatedCalls
 from platform_api.orchestration.simulation_gateway import gateway_app
 from platform_api.orchestration.simulations import Simulation, SimulationRefused, Simulations
 from platform_api.shared import N8nExecutionId
+from tests.fake_n8n import FakeN8n
 from tests.test_mock_setup import FakeSimulationN8n
 from tests.test_scenarios import (
     GITHUB_URL,
@@ -46,7 +47,7 @@ from tests.test_scenarios import (
     our_read,
     release_check,
 )
-from tests.test_simulation_gateway import SETTINGS, FakeWaker, no_wait, signed
+from tests.test_simulation_gateway import SETTINGS, FakeWaker, no_wait, sandbox_of, signed
 
 DROPPED = (
     "The connection to the server was closed unexpectedly, perhaps it is offline. You can retry "
@@ -496,8 +497,10 @@ async def test_a_sample_from_a_real_run_is_served_only_as_scrubbed(stack: Stack)
 class GatewayWithRuns:
     def __init__(self) -> None:
         self.stack = Stack()
+        _, accounts, drafts = sandbox_of(FakeN8n())
+        stack = self.stack
         self.client = TestClient(
-            gateway_app(SETTINGS, self.stack.calls, self.stack.setups, self.stack.simulations)
+            gateway_app(SETTINGS, stack.calls, stack.setups, stack.simulations, drafts, accounts)
         )
 
     def post(self, body: dict[str, Any], secret: str | None = None) -> Any:

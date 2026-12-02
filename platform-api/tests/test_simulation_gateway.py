@@ -28,7 +28,7 @@ from platform_api.orchestration.dispatch import (
     wake_mac,
 )
 from platform_api.orchestration.mock_setup import MockSetups, mock_keys
-from platform_api.orchestration.n8n import ExecutionRecord
+from platform_api.orchestration.n8n import ExecutionRecord, N8nApi
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_WRITES_NOTHING,
     AskCall,
@@ -41,14 +41,23 @@ from platform_api.orchestration.n8n_calls import (
     Waiting,
     WriteCall,
 )
+from platform_api.orchestration.sandbox import DraftCopies, SandboxAccounts
 from platform_api.orchestration.simulated_calls import (
     MockGitHub,
     Scenario,
     SimulatedCalls,
     Unsealed,
 )
+from platform_api.orchestration.simulation_driver import (
+    NoSandboxAccount,
+    SandboxRefused,
+    SimulationClient,
+)
 from platform_api.orchestration.simulation_gateway import (
+    AccountOut,
+    DraftCopyOut,
     GatewaySettings,
+    HeldCopyOut,
     SampleIn,
     control_signature,
     gateway_app,
@@ -56,10 +65,13 @@ from platform_api.orchestration.simulation_gateway import (
     scrubbed_samples,
 )
 from platform_api.orchestration.simulations import Simulations
+from platform_api.orchestration.version_digest import workflow_digest
 from platform_api.settings import N8nOwner
 from platform_api.shared import ApprovalId, N8nExecutionId
+from tests import fake_n8n
 from tests.declared import FakeNodeCalls
-from tests.test_mock_setup import FakeSimulationN8n, http_request, version
+from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD
+from tests.test_mock_setup import REAL, FakeSimulationN8n, http_request, version
 
 # Made up at run time. None is a real key.
 NODE_KEY = secrets.token_hex(24)
@@ -168,6 +180,13 @@ def signed(
     }
 
 
+def sandbox_of(n8n: fake_n8n.FakeN8n) -> tuple[N8nApi, SandboxAccounts, DraftCopies]:
+    """The sandbox n8n's API, as the gateway's owner reaches it, with its accounts and copies."""
+    api = N8nApi("http://n8n", N8nOwner(OWNER_EMAIL, OWNER_PASSWORD), n8n.client())
+    accounts = SandboxAccounts(api, OWNER_EMAIL)
+    return api, accounts, DraftCopies(api, accounts)
+
+
 class Gateway:
     def __init__(self, github: FakeGitHub | None = None, waker: FakeWaker | None = None) -> None:
         self.n8n = FakeN8n()
@@ -181,7 +200,18 @@ class Gateway:
         keys = mock_keys(SETTINGS.mock_github_url, None, SETTINGS.mock_slack_token)
         self.setups = MockSetups(self.simulation_n8n, keys)
         simulations = Simulations(self.setups, self.calls, self.simulation_n8n, None)
-        self.client = TestClient(gateway_app(SETTINGS, self.calls, self.setups, simulations))
+        self.sandbox = fake_n8n.FakeN8n()
+        api, self.accounts, self.drafts = sandbox_of(self.sandbox)
+        self.app = gateway_app(
+            SETTINGS,
+            self.calls,
+            self.setups,
+            simulations,
+            self.drafts,
+            self.accounts,
+            [api.close],
+        )
+        self.client = TestClient(self.app)
 
     def start(self, given: dict[str, Any] | None = None, workflow: str = WORKFLOW) -> str:
         body = json.dumps({"workflow_id": workflow, "scenario": given or scenario()}).encode()
@@ -814,6 +844,156 @@ def test_a_version_with_a_block_that_is_off_is_refused_and_makes_nothing(gw: Gat
     assert gw.simulation_n8n.done == []
 
 
+# Drafts built in the sandbox n8n (ADR 0058)
+
+DRAFTED = {**version(http_request()), "pinData": {"Read releases": [{"json": {"real": "run"}}]}}
+DIGEST = workflow_digest(DRAFTED)
+DRAFTS = "/simulation/v1/drafts"
+ALICE = "alice@example.com"
+
+
+def signed_call(
+    gw: Gateway, method: str, path: str, given: Any = None, secret: str = START_SECRET
+) -> httpx.Response:
+    body = b"" if given is None else json.dumps(given).encode()
+    headers = signed(method, path, body, secret)
+    return gw.client.request(method, path, content=body, headers=headers)
+
+
+def make_draft(gw: Gateway, secret: str = START_SECRET) -> httpx.Response:
+    return signed_call(gw, "POST", DRAFTS, {"digest": DIGEST, "version": DRAFTED}, secret)
+
+
+def test_a_signed_request_makes_a_drafts_copy_once_for_its_digest(gw: Gateway) -> None:
+    first = make_draft(gw)
+    assert first.status_code == 201, first.text
+    made = first.json()
+    assert made == {
+        "digest": DIGEST,
+        "workflow_id": made["workflow_id"],
+        "person": None,
+        "made": True,
+    }
+    again = make_draft(gw)
+    assert (again.status_code, again.json()) == (200, {**made, "made": False})
+    stored = gw.sandbox.workflows[made["workflow_id"]]
+    assert "Call anything" in [n["name"] for n in stored["nodes"]]
+    assert not any(real in json.dumps(stored) for real in REAL)
+    assert '"real": "run"' not in json.dumps(stored)
+    assert gw.sandbox.calls.count("POST /api/v1/workflows") == 1
+
+
+def test_a_draft_n8n_does_not_keep_as_sent_is_refused_with_findings(gw: Gateway) -> None:
+    gw.sandbox.keeps = lambda document: {**document, "name": "Renamed by n8n"}
+    answer = make_draft(gw)
+    assert answer.status_code == 422
+    assert answer.json()["findings"] == [
+        "The sandbox n8n did not keep the draft as it was sent: it changed its name."
+    ]
+    assert gw.sandbox.workflows == {}
+
+
+def test_a_copy_is_read_moved_and_removed(gw: Gateway) -> None:
+    made = make_draft(gw).json()
+    path = f"{DRAFTS}/{DIGEST}"
+    held = signed_call(gw, "GET", path)
+    assert held.status_code == 200, held.text
+    assert held.json()["workflow_id"] == made["workflow_id"]
+    assert held.json()["document"]["name"] == DRAFTED["name"]
+    move = f"{path}/move"
+    assert signed_call(gw, "POST", move, {"email": ALICE}).status_code == 409
+    account = signed_call(gw, "POST", "/simulation/v1/accounts", {"email": ALICE})
+    assert account.status_code == 200, account.text
+    assert account.json()["state"] == "invited"
+    assert account.json()["set_password_url"].startswith("http://n8n/signup?token=")
+    moved = signed_call(gw, "POST", move, {"email": ALICE})
+    assert (moved.status_code, moved.json()["person"]) == (200, ALICE)
+    assert signed_call(gw, "DELETE", path).status_code == 204
+    assert made["workflow_id"] not in gw.sandbox.workflows
+    assert signed_call(gw, "GET", path).status_code == 404
+    assert signed_call(gw, "POST", move, {"email": ALICE}).status_code == 404
+    assert signed_call(gw, "DELETE", path).status_code == 204
+
+
+def test_an_account_is_made_once_and_ended(gw: Gateway) -> None:
+    accounts = "/simulation/v1/accounts"
+    first = signed_call(gw, "POST", accounts, {"email": ALICE}).json()
+    gw.sandbox.accept(first["n8n_user_id"])
+    ready = signed_call(gw, "POST", accounts, {"email": ALICE}).json()
+    assert ready == {
+        "email": ALICE,
+        "n8n_user_id": first["n8n_user_id"],
+        "state": "ready",
+        "set_password_url": None,
+    }
+    assert signed_call(gw, "POST", f"{accounts}/end", {"email": ALICE}).status_code == 204
+    assert [user for user, _ in gw.sandbox.deleted_users] == [first["n8n_user_id"]]
+    assert signed_call(gw, "POST", f"{accounts}/end", {"email": ALICE}).status_code == 204
+    owner = signed_call(gw, "POST", accounts, {"email": OWNER_EMAIL})
+    assert owner.status_code == 409
+
+
+SANDBOX_CALLS = [
+    ("POST", DRAFTS, {"digest": "0" * 64, "version": version()}),
+    ("GET", f"{DRAFTS}/{'0' * 64}", None),
+    ("DELETE", f"{DRAFTS}/{'0' * 64}", None),
+    ("POST", f"{DRAFTS}/{'0' * 64}/move", {"email": ALICE}),
+    ("POST", "/simulation/v1/accounts", {"email": ALICE}),
+    ("POST", "/simulation/v1/accounts/end", {"email": ALICE}),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "given"), SANDBOX_CALLS)
+def test_a_sandbox_call_not_signed_with_the_start_secret_does_nothing(
+    gw: Gateway, method: str, path: str, given: Any
+) -> None:
+    assert signed_call(gw, method, path, given, OTHER_SECRET).status_code == 401
+    body = b"" if given is None else json.dumps(given).encode()
+    unsigned = gw.client.request(method, path, content=body)
+    assert unsigned.status_code == 401
+    changed = signed(method, path, body + b" " if body else b"x")
+    assert gw.client.request(method, path, content=body, headers=changed).status_code == 401
+    assert gw.sandbox.calls == []
+
+
+def test_a_bad_digest_or_email_is_refused_without_echo(gw: Gateway) -> None:
+    assert signed_call(gw, "GET", f"{DRAFTS}/not-a-digest").status_code == 422
+    sneaky = "a/../workflows@x.example"
+    answer = signed_call(gw, "POST", "/simulation/v1/accounts", {"email": sneaky})
+    assert answer.status_code == 422
+    assert sneaky not in answer.text
+    assert gw.sandbox.calls == []
+
+
+@pytest.mark.anyio
+async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_checks() -> None:
+    gateway = Gateway()
+    transport = httpx.ASGITransport(app=gateway.app)
+    client = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    made = await client.make_draft_copy(DIGEST, DRAFTED)
+    assert isinstance(made, DraftCopyOut) and made.made
+    held = await client.draft_copy(DIGEST)
+    assert isinstance(held, HeldCopyOut) and held.workflow_id == made.workflow_id
+    assert await client.move_draft_copy(DIGEST, ALICE) == NoSandboxAccount()
+    account = await client.sandbox_account(ALICE)
+    assert isinstance(account, AccountOut) and account.state == "invited"
+    moved = await client.move_draft_copy(DIGEST, ALICE)
+    assert isinstance(moved, DraftCopyOut) and moved.person == ALICE
+    assert await client.end_sandbox_account(ALICE) is None
+    assert await client.remove_draft_copy(DIGEST) is None
+    assert await client.draft_copy(DIGEST) is None
+    gateway.sandbox.keeps = lambda document: {**document, "connections": {}}
+    refused = await client.make_draft_copy(DIGEST, DRAFTED)
+    assert refused == SandboxRefused(
+        ("The sandbox n8n did not keep the draft as it was sent: it changed its connections.",)
+    )
+    await client.close()
+
+
 # Its settings
 
 
@@ -879,6 +1059,11 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/copies",
         "/simulation/v1/simulations",
         "/simulation/v1/plans",
+        "/simulation/v1/drafts",
+        "/simulation/v1/drafts/{digest}",
+        "/simulation/v1/drafts/{digest}/move",
+        "/simulation/v1/accounts",
+        "/simulation/v1/accounts/end",
         *real,
     }
 

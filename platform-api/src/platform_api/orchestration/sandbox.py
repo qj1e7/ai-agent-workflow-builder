@@ -1,0 +1,341 @@
+"""Drafts' copies and Operators' accounts in the sandbox n8n (ADR 0058, decisions 1 to 3, and points
+1 to 3 and 7 of "Decided on 2 Dec 2026"). The simulation gateway holds both, since platform-api
+never reaches the sandbox n8n itself.
+
+A draft's copy is built for editing, not for a run. It keeps every block n8n loads, since a block
+the class file turns off is only stored there, and names no key (`sandbox_form`). It gets no
+pinned output, as a version's pins may be what a real run read. Nothing here activates or runs it.
+n8n accepting the copy, and the copy read back matching the revision in sandbox form, are its
+first checks.
+
+The builder's revision stays the record (decision 2). The gateway keeps which copy holds each
+revision, by the revision's digest, in its memory, as it keeps its simulated runs. The sandbox
+n8n's database is in memory too, so after it restarts the gateway finds each copy and account it
+made gone, and makes it again from the revision the next time the builder asks. After the gateway
+restarts, it knows no copy: the next ask makes a new one, and the old one stays in the sandbox n8n
+unused, with no key, until the sandbox n8n restarts. It finds each account it made again by its
+email, since only the gateway's owner makes accounts there.
+"""
+
+import asyncio
+import json
+import logging
+import re
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+from typing import Any, Final, cast
+
+from platform_api.orchestration.mock_setup import KEPT_SETTINGS
+from platform_api.orchestration.n8n import (
+    N8nApi,
+    N8nError,
+    N8nUser,
+    home_project,
+    personal_spaces,
+)
+from platform_api.orchestration.version_digest import STICKY_NOTE, workflow_digest
+
+log = logging.getLogger(__name__)
+
+NOT_KEPT: Final = "The sandbox n8n did not keep the draft as it was sent."
+PARTS: Final = ("name", "connections", "settings")
+EMAIL_PATTERN: Final = r"^[A-Za-z0-9._+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$"
+"""An email that names one account in the path of n8n's user API, with nothing that could reach
+another of n8n's routes, such as a slash, a question mark or a percent sign."""
+
+
+def sandbox_form(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A workflow as a draft's copy in the sandbox n8n keeps it: its name, every block with its key
+    references dropped, its links, and of its settings only those a simulation copy keeps. The
+    platform's other settings and the pinned output stay with the revision. Done puts the
+    platform's keys back with attach_keys before it makes a new revision's digest (ADR 0058,
+    point 2). The document is left as it is."""
+    settings = cast(Mapping[str, Any], document.get("settings") or {})
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    return {
+        "name": document.get("name"),
+        "nodes": [
+            {key: deepcopy(value) for key, value in node.items() if key != "credentials"}
+            for node in nodes
+        ],
+        "connections": deepcopy(cast(Mapping[str, Any], document.get("connections") or {})),
+        "settings": {key: settings[key] for key in KEPT_SETTINGS if key in settings},
+    }
+
+
+def sandbox_digest(document: Mapping[str, Any]) -> str:
+    """The digest of a workflow in sandbox form, which a copy is checked by."""
+    return workflow_digest(sandbox_form(document))
+
+
+@dataclass(frozen=True)
+class DraftCopy:
+    """Where the sandbox n8n holds one revision's copy."""
+
+    digest: str
+    """The revision's digest (version_digest.py), as the builder keeps it."""
+    workflow_id: str
+    """The copy's id in the sandbox n8n."""
+    person: str | None = None
+    """The Operator, by email, whose own space holds it. None while the gateway's own space
+    holds it, as when it was made."""
+
+
+@dataclass(frozen=True)
+class CopyMade:
+    copy: DraftCopy
+    made: bool
+    """False when the sandbox n8n held the revision's copy already."""
+
+
+@dataclass(frozen=True)
+class DraftRefused:
+    """The sandbox n8n refused the draft, or kept something other than what was sent, so no copy
+    is left. The findings are n8n's words, for the drafter (decision 1)."""
+
+    findings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class HeldCopy:
+    """A copy as the sandbox n8n holds it now, which a person may have changed."""
+
+    copy: DraftCopy
+    version_id: str
+    document: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class NoAccount:
+    """The sandbox n8n holds no account for the person, so nothing moved."""
+
+
+@dataclass(frozen=True)
+class SandboxAccount:
+    """An Operator's member account in the sandbox n8n."""
+
+    email: str
+    n8n_user_id: str
+    set_password_url: str | None = field(default=None, repr=False)
+    """While the account waits for its password, n8n's link where the person sets it. It is a
+    secret until used, so it is never logged or kept here. platform-api seals it before it keeps
+    it, as for a staff account (n8n_staff.py). It holds n8n's own address, which no browser
+    reaches until the sandbox editor opens to people (ADR 0058, decision 3)."""
+
+
+@dataclass(frozen=True)
+class NotMade:
+    """n8n made no account for this email, as when it is the owner's."""
+
+
+def _same(a: str | None, b: str) -> bool:
+    return a is not None and a.strip().lower() == b.strip().lower()
+
+
+class SandboxAccounts:
+    """Each Operator's member account in the sandbox n8n, keyed by email, made when needed
+    (point 7). The gateway keeps n8n's id for each account it made, and checks it with n8n before
+    it trusts it. n8n keeps each email in lower case, so the gateway asks for it so."""
+
+    def __init__(self, n8n: N8nApi, owner_email: str) -> None:
+        self._n8n = n8n
+        self._owner = owner_email.strip().lower()
+        self._made: dict[str, str] = {}
+        self._lock = asyncio.Lock()
+
+    async def ensure(self, email: str) -> SandboxAccount | NotMade:
+        """The person's account, made when n8n holds none. While it waits for its password, n8n
+        is asked for its link again, so the person always gets one that works."""
+        login = self._login(email)
+        if login is None:
+            return NotMade()
+        async with self._lock:
+            held = await self._held(login)
+            if held is not None and not held.pending:
+                return SandboxAccount(login, held.id)
+            invited = await self._n8n.invite(login)
+            if invited is None:
+                return NotMade()
+            self._made[login] = invited.user_id
+            return SandboxAccount(login, invited.user_id, invited.link)
+
+    async def find(self, email: str) -> str | None:
+        """n8n's id for the person's account, or None when n8n holds none."""
+        login = self._login(email)
+        if login is None:
+            return None
+        async with self._lock:
+            held = await self._held(login)
+            return None if held is None else held.id
+
+    async def end(self, email: str) -> bool:
+        """Ends the person's account. What their own space holds moves to the gateway's own, so
+        no copy is lost with it. False when there was none."""
+        login = self._login(email)
+        if login is None:
+            return False
+        async with self._lock:
+            held = await self._held(login)
+            self._made.pop(login, None)
+            if held is None:
+                return False
+            await self._n8n.delete_user(held.id, await self._n8n.personal_project())
+            log.info("ended a sandbox account")
+            return True
+
+    def _login(self, email: str) -> str | None:
+        """The email as n8n keeps it, or None for the owner's, which no Operator may hold, and
+        for one that could reach another of n8n's routes."""
+        login = email.strip().lower()
+        if re.fullmatch(EMAIL_PATTERN, login) is None or login == self._owner:
+            return None
+        return login
+
+    async def _held(self, login: str) -> N8nUser | None:
+        """The account n8n holds for this email now, found by the id the gateway kept, else by
+        the email, as after the gateway restarts. Never the owner's."""
+        made = self._made.get(login)
+        user = None if made is None else await self._n8n.user(made)
+        if user is None or not _same(user.email, login):
+            user = await self._n8n.user(login)
+        if user is None or not _same(user.email, login):
+            return None
+        if user.id == await self._n8n.platform_user():
+            return None
+        self._made[login] = user.id
+        return user
+
+
+class DraftCopies:
+    """Each draft's copy in the sandbox n8n, by its revision's digest."""
+
+    def __init__(self, n8n: N8nApi, accounts: SandboxAccounts) -> None:
+        self._n8n = n8n
+        self._accounts = accounts
+        self._copies: dict[str, DraftCopy] = {}
+        self._lock = asyncio.Lock()
+
+    async def make(self, digest: str, version: Mapping[str, Any]) -> CopyMade | DraftRefused:
+        """The revision's copy, made when the sandbox n8n holds none. It is read back and
+        compared in sandbox form, and a copy n8n did not keep as sent is removed again."""
+        async with self._lock:
+            known = self._copies.get(digest)
+            if known is not None:
+                if await self._n8n.workflow(known.workflow_id) is not None:
+                    return CopyMade(known, made=False)
+                del self._copies[digest]
+                log.info("the sandbox n8n no longer holds the copy of %s", digest[:12])
+            sent = sandbox_form(version)
+            try:
+                made = await self._n8n.create(sent)
+            except N8nError as error:
+                if error.status != 400:
+                    raise
+                return DraftRefused((_n8n_words(error),))
+            try:
+                held = await self._n8n.workflow(made.id)
+            except Exception:
+                await self._remove(made.id)
+                raise
+            if held is None or sandbox_digest(held.document) != sandbox_digest(sent):
+                await self._remove(made.id)
+                return DraftRefused(_not_kept(sent, None if held is None else held.document))
+            copy = DraftCopy(digest, made.id)
+            self._copies[digest] = copy
+            return CopyMade(copy, made=True)
+
+    async def read(self, digest: str) -> HeldCopy | None:
+        """None when there is no copy, as after the sandbox n8n restarts."""
+        async with self._lock:
+            known = self._copies.get(digest)
+            if known is None:
+                return None
+            held = await self._n8n.workflow(known.workflow_id)
+            if held is None:
+                del self._copies[digest]
+                return None
+            return HeldCopy(known, held.version_id, held.document)
+
+    async def remove(self, digest: str) -> None:
+        """Archives first, which takes it off should someone have published it, then deletes it.
+        When n8n refuses, the gateway keeps the copy, so the next remove tries again."""
+        async with self._lock:
+            known = self._copies.get(digest)
+            if known is None:
+                return
+            await self._n8n.archive(known.workflow_id)
+            await self._n8n.delete_archived(known.workflow_id)
+            del self._copies[digest]
+
+    async def move(self, digest: str, email: str) -> DraftCopy | NoAccount | None:
+        """Moves the copy into the person's own space, for them to edit. None when there is no
+        copy. n8n refuses to move a workflow to the project that holds it, so n8n is asked
+        where it is first."""
+        async with self._lock:
+            known = self._copies.get(digest)
+            if known is None:
+                return None
+            held = await self._n8n.draft(known.workflow_id)
+            if held is None:
+                del self._copies[digest]
+                return None
+            member = await self._accounts.find(email)
+            space = None if member is None else (await personal_spaces(self._n8n)).get(member)
+            if space is None:
+                return NoAccount()
+            if home_project(held) != space:
+                await self._n8n.transfer(known.workflow_id, space)
+            moved = replace(known, person=email.strip().lower())
+            self._copies[digest] = moved
+            return moved
+
+    def returned(self, email: str) -> None:
+        """The person's account ended, and n8n moved their copies to the gateway's own space."""
+        for digest, copy in list(self._copies.items()):
+            if copy.person is not None and _same(copy.person, email):
+                self._copies[digest] = replace(copy, person=None)
+
+    async def _remove(self, workflow_id: str) -> None:
+        try:
+            await self._n8n.delete(workflow_id)
+        except Exception:
+            log.warning("could not remove a sandbox copy n8n did not keep as sent")
+
+
+def _n8n_words(error: N8nError) -> str:
+    """n8n's own message in its refusal, which N8nError holds after the status."""
+    text = str(error)
+    answer = text.partition(f"HTTP {error.status} ")[2]
+    try:
+        message = json.loads(answer).get("message")
+    except ValueError, AttributeError:
+        message = None
+    return message if isinstance(message, str) and message else answer or text
+
+
+def _not_kept(sent: Mapping[str, Any], held: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """What n8n kept other than what was sent, named as the digest reads it."""
+    if held is None:
+        return (NOT_KEPT,)
+    ours, theirs = sandbox_form(sent), sandbox_form(held)
+    a, b = _blocks(ours), _blocks(theirs)
+    names = sorted(name for name in a.keys() | b.keys() if a.get(name) != b.get(name))
+    changed = [f'the block "{name}"' for name in names] + [
+        f"its {part}"
+        for part in PARTS
+        if workflow_digest({part: ours[part]}) != workflow_digest({part: theirs[part]})
+    ]
+    if not changed:
+        return (NOT_KEPT,)
+    return (f"{NOT_KEPT[:-1]}: it changed {', '.join(changed)}.",)
+
+
+def _blocks(form: Mapping[str, Any]) -> dict[str, str]:
+    """Each block's digest by its name: the digest of a workflow of that block alone."""
+    nodes = cast(list[Mapping[str, Any]], form["nodes"])
+    return {
+        str(node.get("name")): workflow_digest({"nodes": [node]})
+        for node in nodes
+        if node.get("type") != STICKY_NOTE
+    }

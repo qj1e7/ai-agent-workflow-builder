@@ -4,6 +4,7 @@ own six templates run and no model is asked, so nothing is paid for. With it, th
 writer's scenarios go with fall_back and the explainer explains each failure."""
 
 import json
+import logging
 import time
 import uuid
 from collections.abc import Sequence
@@ -17,7 +18,11 @@ from platform_api.orchestration.simulation_driver import (
     CANT_RUN,
     DIDNT_ANSWER,
     DONT_FIT,
+    NOT_TAKEN,
+    NoSandboxAccount,
     NotSimulated,
+    SandboxDidntAnswer,
+    SandboxRefused,
     Simulated,
     SimulationClient,
     SimulationDriver,
@@ -25,6 +30,7 @@ from platform_api.orchestration.simulation_driver import (
 )
 from platform_api.orchestration.simulation_gateway import (
     PAST,
+    AccountOut,
     CoverageOut,
     PlanOut,
     ResultOut,
@@ -84,7 +90,7 @@ class Gateway:
 
     def __init__(self, *answers: httpx.Response) -> None:
         self.answers = list(answers)
-        self.seen: list[tuple[str, dict[str, Any]]] = []
+        self.seen: list[tuple[str, Any]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         expires = int(request.headers["X-Wab-Expires"])
@@ -93,7 +99,8 @@ class Gateway:
         assert request.headers["X-Wab-Signature"] == control_signature(
             SECRET, request.method, request.url.path, expires, request.content
         )
-        self.seen.append((request.url.path, json.loads(request.content)))
+        body = json.loads(request.content) if request.content else None
+        self.seen.append((f"{request.method} {request.url.path}", body))
         if self.answers:
             return self.answers.pop(0)
         if request.url.path.endswith("/plans"):
@@ -140,7 +147,7 @@ async def test_without_the_model_setting_code_s_templates_run_and_no_model_is_as
     assert done.out == DONE
     assert done.notes == {}
     [(path, body)] = gateway.seen
-    assert path == "/simulation/v1/simulations"
+    assert path == "POST /simulation/v1/simulations"
     assert body["scenarios"] is None
     assert body["fall_back"] is False
     assert body["version"] == version_of(VERSION)
@@ -154,8 +161,8 @@ async def test_with_the_model_on_written_scenarios_go_with_fall_back_and_failure
 
     assert isinstance(done, Simulated)
     assert [path for path, _ in gateway.seen] == [
-        "/simulation/v1/plans",
-        "/simulation/v1/simulations",
+        "POST /simulation/v1/plans",
+        "POST /simulation/v1/simulations",
     ]
     assert model.plans == [PLAN]
     body = gateway.seen[1][1]
@@ -224,3 +231,113 @@ async def test_a_gateway_that_can_t_be_reached_can_be_tried_again():
     )
 
     assert await SimulationDriver(client).run(VERSION) == NotSimulated(DIDNT_ANSWER, again=True)
+
+
+# Drafts built in the sandbox n8n (ADR 0058). test_simulation_gateway drives the real gateway.
+
+DIGEST = "a" * 64
+DRAFTS = f"/simulation/v1/drafts/{DIGEST}"
+COPY = {"digest": DIGEST, "workflow_id": "wfCopy", "person": None, "made": True}
+
+
+async def test_a_drafts_copy_goes_signed_with_only_the_versions_document():
+    gateway = Gateway(httpx.Response(201, json=COPY))
+
+    made = await client_of(gateway).make_draft_copy(DIGEST, VERSION)
+
+    assert getattr(made, "workflow_id", None) == "wfCopy"
+    [(path, body)] = gateway.seen
+    assert path == "POST /simulation/v1/drafts"
+    assert body == {"digest": DIGEST, "version": version_of(VERSION)}
+
+
+async def test_each_call_about_a_copy_or_an_account_goes_to_its_route():
+    gateway = Gateway(
+        httpx.Response(404, json={"detail": "none"}),
+        httpx.Response(204),
+        httpx.Response(404, json={"detail": "none"}),
+        httpx.Response(409, json={"detail": "no account"}),
+        httpx.Response(409, json={"detail": "not made"}),
+        httpx.Response(204),
+    )
+    client = client_of(gateway)
+
+    assert await client.draft_copy(DIGEST) is None
+    assert await client.remove_draft_copy(DIGEST) is None
+    assert await client.move_draft_copy(DIGEST, "alice@example.com") is None
+    assert await client.move_draft_copy(DIGEST, "alice@example.com") == NoSandboxAccount()
+    assert await client.sandbox_account("alice@example.com") == NoSandboxAccount()
+    assert await client.end_sandbox_account("alice@example.com") is None
+    assert gateway.seen == [
+        (f"GET {DRAFTS}", None),
+        (f"DELETE {DRAFTS}", None),
+        (f"POST {DRAFTS}/move", {"email": "alice@example.com"}),
+        (f"POST {DRAFTS}/move", {"email": "alice@example.com"}),
+        ("POST /simulation/v1/accounts", {"email": "alice@example.com"}),
+        ("POST /simulation/v1/accounts/end", {"email": "alice@example.com"}),
+    ]
+
+
+async def test_a_draft_the_sandbox_refuses_comes_back_with_its_findings():
+    refused = {"detail": "n8n says no", "findings": ["n8n says no"]}
+    gateway = Gateway(
+        httpx.Response(422, json=refused),
+        httpx.Response(422, json={"detail": [{"type": "too_long", "loc": ["body"], "msg": "x"}]}),
+    )
+    client = client_of(gateway)
+
+    assert await client.make_draft_copy(DIGEST, VERSION) == SandboxRefused(("n8n says no",))
+    assert await client.make_draft_copy(DIGEST, VERSION) == SandboxRefused((NOT_TAKEN,))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(503, json={"detail": "The sandbox n8n did not answer."}),
+        httpx.Response(500, text="boom"),
+        httpx.Response(200, json={"not": "a copy"}),
+    ],
+    ids=["503", "500", "unreadable"],
+)
+async def test_a_sandbox_that_doesn_t_answer_as_it_should_can_be_tried_again(
+    answer: httpx.Response,
+):
+    for call in (
+        lambda c: c.make_draft_copy(DIGEST, VERSION),
+        lambda c: c.draft_copy(DIGEST),
+        lambda c: c.remove_draft_copy(DIGEST),
+        lambda c: c.move_draft_copy(DIGEST, "alice@example.com"),
+        lambda c: c.sandbox_account("alice@example.com"),
+        lambda c: c.end_sandbox_account("alice@example.com"),
+    ):
+        assert await call(client_of(Gateway(answer))) == SandboxDidntAnswer()
+
+
+async def test_a_sandbox_that_can_t_be_reached_can_be_tried_again():
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    client = SimulationClient(
+        BASE, SECRET, client=httpx.AsyncClient(transport=httpx.MockTransport(down))
+    )
+
+    assert await client.make_draft_copy(DIGEST, VERSION) == SandboxDidntAnswer()
+    assert await client.sandbox_account("alice@example.com") == SandboxDidntAnswer()
+
+
+async def test_an_accounts_link_is_never_logged(caplog: pytest.LogCaptureFixture):
+    link = "http://n8n:5678/signup?token=" + uuid.uuid4().hex
+    account = {
+        "email": "alice@example.com",
+        "n8n_user_id": "u1",
+        "state": "invited",
+        "set_password_url": link,
+    }
+    caplog.set_level(logging.DEBUG)
+    gateway = Gateway(httpx.Response(200, json=account), httpx.Response(201, json=account))
+    client = client_of(gateway)
+
+    first = await client.sandbox_account("alice@example.com")
+    assert isinstance(first, AccountOut) and first.set_password_url == link
+    assert await client.sandbox_account("alice@example.com") == SandboxDidntAnswer()
+    assert link not in caplog.text
