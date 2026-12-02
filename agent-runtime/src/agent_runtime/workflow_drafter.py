@@ -92,7 +92,13 @@ class SearchTemplates(BaseModel):
 
     def looked_up(self) -> tuple[str, Json, str]:
         """n8n-mcp's tool, its arguments, and what the model reads the answer as."""
-        asked: Json = {"searchMode": "keyword", "query": self.query, "limit": 5}
+        asked: Json = {
+            "searchMode": "keyword",
+            "query": self.query,
+            "limit": 5,
+            # Five full results run past RESULT_LIMIT; these four are what the drafter reads.
+            "fields": ["id", "name", "description", "nodes"],
+        }
         return "search_templates", asked, "n8n's community templates that match"
 
 

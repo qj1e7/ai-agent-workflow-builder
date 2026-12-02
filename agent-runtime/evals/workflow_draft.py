@@ -22,8 +22,8 @@ knowledge tools on, as DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN name it
 import json
 import os
 import re
-from collections.abc import Iterator
-from dataclasses import fields
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, fields
 from functools import cache
 from pathlib import Path
 from typing import Final, Literal, cast
@@ -46,7 +46,13 @@ from agent_runtime.contract import (
 )
 from agent_runtime.drafter_knowledge import Knowledge, N8nMcp, knowledge_at
 from agent_runtime.plan_settings import NEVER_GUESSED_KINDS, kinds_marked
-from agent_runtime.workflow_drafter import MOST_SECONDS, MOST_TURNS, Draft, drafting
+from agent_runtime.workflow_drafter import (
+    MOST_SECONDS,
+    MOST_TURNS,
+    Draft,
+    drafting,
+    person_part,
+)
 from agent_runtime.workflow_plan import (
     ProposedBlock,
     ProposedPlan,
@@ -55,7 +61,7 @@ from agent_runtime.workflow_plan import (
     placeholder_of,
 )
 from evals.checks import Check, check
-from evals.jobs import CASES, Answer, Case, Job
+from evals.jobs import CASES, Answer, Case, Job, marked
 
 CATALOGUE = Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json"
 """contracts/ in the checkout, and /contracts where the eval and test images mount it."""
@@ -130,8 +136,11 @@ def catalogue() -> Catalogue:
     return load(CATALOGUE)
 
 
-def ask(model: BaseChatModel, case: WorkflowDraftCase) -> Answer:
-    result, draft = drafting(request_of(case), lambda _timeout: model, catalogue())
+def ask(model: BaseChatModel, case: WorkflowDraftCase, marker: str = "") -> Answer:
+    """The product's drafting. A run's marker goes before the person's part of the prompt, in the
+    eval only: the product's briefing is untouched."""
+    asked = marked(person_part(request_of(case)), marker)
+    result, draft = drafting(request_of(case), lambda _timeout: model, catalogue(), asked=asked)
     return Answer(result, result.model_dump_json(), None, extra=draft)
 
 
@@ -150,9 +159,14 @@ def eval_knowledge() -> Knowledge:
     return knowledge
 
 
-def ask_knowing(model: BaseChatModel, case: WorkflowDraftCase) -> Answer:
+def ask_knowing(model: BaseChatModel, case: WorkflowDraftCase, marker: str = "") -> Answer:
+    asked = marked(person_part(request_of(case)), marker)
     result, draft = drafting(
-        request_of(case), lambda _timeout: model, catalogue(), knowledge=eval_knowledge()
+        request_of(case),
+        lambda _timeout: model,
+        catalogue(),
+        asked=asked,
+        knowledge=eval_knowledge(),
     )
     return Answer(result, result.model_dump_json(), None, extra=draft)
 
@@ -303,7 +317,17 @@ def waiting(case: WorkflowDraftCase) -> list[str]:
     return waits
 
 
-WORKFLOW_DRAFT = Job(
+@dataclass(frozen=True)
+class _Drafting(Job[WorkflowDraftCase]):
+    """A drafter job. Its product call takes the run's marker too, which the generic job's call
+    can't."""
+
+    def ask(self, model: BaseChatModel, case: WorkflowDraftCase, marker: str = "") -> Answer:
+        drafts = cast(Callable[[BaseChatModel, WorkflowDraftCase, str], Answer], self.product_call)
+        return drafts(model, case, marker)
+
+
+WORKFLOW_DRAFT = _Drafting(
     name="workflow_draft",
     title="Draft an n8n workflow from a person's words",
     case_type=WorkflowDraftCase,
@@ -315,7 +339,7 @@ WORKFLOW_DRAFT = Job(
     product_call=ask,
     most_calls=MOST_TURNS,
 )
-WORKFLOW_DRAFT_LONG = Job(
+WORKFLOW_DRAFT_LONG = _Drafting(
     **{
         **{f.name: getattr(WORKFLOW_DRAFT, f.name) for f in fields(WORKFLOW_DRAFT)},
         "name": "workflow_draft_long",
@@ -326,7 +350,7 @@ KNOWING: Final = "_knowledge"
 """The end of the name of a drafter job that runs with n8n-mcp's knowledge tools."""
 
 
-class _Knowing(Job[WorkflowDraftCase]):
+class _Knowing(_Drafting):
     """A drafter job's twin with n8n-mcp's knowledge tools on, on the same cases."""
 
     def cases(self) -> list[WorkflowDraftCase]:

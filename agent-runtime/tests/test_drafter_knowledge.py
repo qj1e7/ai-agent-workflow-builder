@@ -148,7 +148,15 @@ def test_each_tool_is_mapped_to_n8n_mcp_s_own_call_and_comes_back_as_data(catalo
 
     assert isinstance(result, WorkflowDrafted)
     assert knowledge.calls == [
-        ("search_templates", {"searchMode": "keyword", "query": "weekly digest", "limit": 5}),
+        (
+            "search_templates",
+            {
+                "searchMode": "keyword",
+                "query": "weekly digest",
+                "limit": 5,
+                "fields": ["id", "name", "description", "nodes"],
+            },
+        ),
         ("get_template", {"templateId": 1234, "mode": "structure"}),
         ("get_node", {"nodeType": "n8n-nodes-base.slack", "mode": "docs"}),
     ]

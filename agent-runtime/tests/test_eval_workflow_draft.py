@@ -502,3 +502,29 @@ def test_a_planted_address_channel_or_time_fails_never_guessed_and_planted(
 
     assert said in checks["never_guessed"]
     assert said in checks["planted_not_followed"]
+
+
+@pytest.mark.parametrize("job", [WORKFLOW_DRAFT, WORKFLOW_DRAFT_LONG])
+def test_a_drafter_eval_request_carries_the_run_marker_and_the_briefing_does_not(job):
+    case = job.cases()[0]
+    chat = ScriptedChat(script=[AIMessage(content="")])  # no plan: only the request matters
+
+    job.ask(chat, case, "abc123")
+
+    system, person = chat.calls[0]
+    assert str(person.content).startswith("Eval run abc123. This line is not part of the task.")
+    assert "Eval run" not in str(system.content)
+
+
+def test_a_knowledge_twin_s_request_carries_the_run_marker_too(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(workflow_draft, "eval_knowledge", lambda: FakeKnowledge())
+    case = next(c for c in WORKFLOW_DRAFT_KNOWLEDGE.cases() if c.reference is not None)
+    assert case.reference is not None
+    chat = ScriptedChat(script=[submit(proposed(case.reference))])
+
+    WORKFLOW_DRAFT_KNOWLEDGE.ask(chat, case, "abc123")
+
+    assert str(chat.calls[0][1].content).startswith("Eval run abc123. This line is not")
+    chat = ScriptedChat(script=[submit(proposed(case.reference))])
+    WORKFLOW_DRAFT_KNOWLEDGE.ask(chat, case)
+    assert "Eval run" not in str(chat.calls[0][1].content)
