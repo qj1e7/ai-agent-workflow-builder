@@ -35,11 +35,11 @@ from typing import Any, Final, Protocol
 import httpx
 
 from platform_api.builder.lifecycle import is_on, lifecycle_of
+from platform_api.builder.sweep import strangers
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database, UnitOfWork, hold_workflow
 from platform_api.orchestration import ChangedInN8n, attach_keys, unchecked
 from platform_api.orchestration.n8n import (
-    ListedWorkflow,
     N8nApi,
     N8nError,
     personal_spaces,
@@ -217,7 +217,8 @@ class LegacyN8nDrain:
             await self._api.delete_user(n8n_user_id, home)
             at_home = await self._api.workflows_in(home)
             from_space |= {item.workflow.id for item in at_home} - before
-            await self._all_off(from_space | await self._unknown_live(at_home))
+            # A restart may have lost the list of what the space held, so every stranger goes.
+            await self._all_off(from_space | await strangers(self._db, self._n8n, at_home))
         except (N8nError, httpx.HTTPError, NotYet) as error:
             log.warning("could not end the staff account of %s yet: %s", person, error)
             return False
@@ -241,27 +242,6 @@ class LegacyN8nDrain:
             if again is not None and again.active_version_id is not None:
                 raise NotYet(f"n8n still runs {workflow_id}")
             log.warning("took %s off: it came from a staff account's space", workflow_id)
-
-    async def _unknown_live(self, at_home: list[ListedWorkflow]) -> set[str]:
-        """Each live workflow in the platform's project that is neither the platform's own nor a
-        use case's, as one moved from a space would be. It covers a restart that lost the list
-        of what the space held."""
-        known = await self._n8n.own_workflow_ids()
-        async with self._db.connection("builder") as conn:
-            rows = await (
-                await conn.execute(
-                    "SELECT n8n_workflow_id AS id FROM builder.use_cases"
-                    " WHERE n8n_workflow_id IS NOT NULL"
-                    " UNION SELECT restoring_in_n8n FROM builder.use_cases"
-                    " WHERE restoring_in_n8n IS NOT NULL"
-                )
-            ).fetchall()
-        known |= {row["id"] for row in rows}
-        return {
-            item.workflow.id
-            for item in at_home
-            if item.workflow.active_version_id is not None and item.workflow.id not in known
-        }
 
     async def _keep_unused(self, space: str, n8n_user_id: str) -> None:
         """Notes each key in the space, which n8n moves to the platform's project as the account

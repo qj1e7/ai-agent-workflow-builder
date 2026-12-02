@@ -1,0 +1,106 @@
+"""Nothing runs in the platform's n8n that the platform didn't put live (ADR 0058, decision 5). The
+versions sweep takes off a draft n8n runs, and each live workflow in the platform's project that
+is neither a workflow's nor the platform's own, and names each in its log."""
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from platform_api.bootstrap import LoadedWorkflow, record_status
+from platform_api.builder.sweep import VersionsSweep, strangers
+from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
+from tests.fake_n8n import OWNER_ID
+from tests.test_n8n_access import PLATFORM_PROJECT, InN8n, in_the_platforms_project, s
+from tests.test_n8n_builder import ERROR_WORKFLOW
+from tests.test_n8n_lifecycle import Workflows, made
+from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["lab", "s", "v"]
+
+
+def sweep_of(sweep: VersionsSweep | None) -> VersionsSweep:
+    assert sweep is not None
+    return sweep
+
+
+async def test_safety_a_draft_n8n_runs_is_taken_off(v: Versions, caplog: pytest.LogCaptureFixture):
+    use_case_id, workflow_id = await made(v.own)
+    assert (await v.view(use_case_id))["state"] == "draft"
+    v.n8n.publish_as(workflow_id, DAVE_IN_N8N, at_seven_thirty)
+
+    assert await sweep_of(v.builder.sweep).sweep() == []
+
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+    assert (await v.view(use_case_id))["state"] == "draft", "still a draft, never marked"
+    assert f"n8n ran {use_case_id}, a draft nobody has turned on: off again" in caplog.text
+
+
+def document_of(s: InN8n, workflow_id: str, name: str) -> dict[str, Any]:
+    held = s.n8n.workflows[workflow_id]
+    return {**{key: held[key] for key in ("nodes", "connections", "settings")}, "name": name}
+
+
+async def test_safety_a_live_workflow_neither_a_workflow_s_nor_the_platform_s_is_taken_off(
+    s: InN8n, caplog: pytest.LogCaptureFixture
+):
+    use_case_id, ours = await in_the_platforms_project(s)
+    stranger = s.n8n.make_in(
+        PLATFORM_PROJECT, document_of(s, ours, "Left by staff"), published_by=OWNER_ID
+    )
+    error = s.n8n.make_in(
+        PLATFORM_PROJECT, document_of(s, ours, ERROR_WORKFLOW_NAME), published_by=OWNER_ID
+    )
+    recorded = s.n8n.make_in(
+        PLATFORM_PROJECT, document_of(s, ours, "Recorded by bootstrap"), published_by=OWNER_ID
+    )
+    record_status(
+        s.postgres.owner,
+        ready=True,
+        detail="d",
+        workflows=[
+            LoadedWorkflow(ERROR_WORKFLOW_NAME, ERROR_WORKFLOW, True, "sha", PLATFORM_PROJECT),
+            LoadedWorkflow("Recorded by bootstrap", recorded, True, "sha", PLATFORM_PROJECT),
+        ],
+    )
+    sweep = sweep_of(s.lab.builder.sweep)
+
+    await sweep.sweep(use_case_id)
+    assert s.n8n.workflows[stranger]["activeVersionId"] is not None, "only a look at all"
+    await sweep.sweep()
+
+    assert s.n8n.workflows[stranger]["activeVersionId"] is None
+    assert f"took {stranger} off: it was live in the platform's n8n project" in caplog.text
+    for kept in (ours, error, recorded):
+        assert s.n8n.workflows[kept]["activeVersionId"] is not None, kept
+
+
+async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(s: InN8n):
+    """A restore saves the workflow again in n8n and puts it live before its transaction names
+    it. The check reads the use cases under a share lock, so it waits for that write and counts
+    its workflow."""
+    _, ours = await in_the_platforms_project(s)
+    restoring, _ = await made(s.own)
+    restored = s.n8n.make_in(
+        PLATFORM_PROJECT, document_of(s, ours, "Restored"), published_by=OWNER_ID
+    )
+    workflows = Workflows(s.n8n, s.lab.h.db)
+    listed = await workflows.workflows_in(PLATFORM_PROJECT)
+    async with s.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET n8n_workflow_id = %s WHERE use_case_id = %s",
+            (restored, restoring),
+        )
+        finding = asyncio.ensure_future(strangers(s.lab.h.db, workflows, listed))
+        for _ in range(500):
+            waiting = await s.own.row(
+                "SELECT count(*) AS n FROM pg_locks WHERE NOT granted"
+                " AND locktype IN ('transactionid', 'tuple')"
+            )
+            if finding.done() or (waiting is not None and waiting["n"] > 0):
+                break
+            await asyncio.sleep(0.01)
+        assert not finding.done(), "it waits for the write"
+    assert await asyncio.wait_for(finding, 5) == set()

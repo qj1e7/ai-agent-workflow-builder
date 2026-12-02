@@ -17,9 +17,11 @@ never from what n8n holds then, which someone may have changed already. Only a v
 record the platform can read takes n8n's, and only while n8n runs the very version the platform
 wrote: another one there was changed outside the platform. The log says which.
 
-n8n running a workflow the platform has off, with the blocks it approved, is turned off again.
-A workflow n8n no longer has is marked deleted in n8n, its open request is cancelled, and its runs
-and versions stay.
+n8n running a workflow the platform has off, with the blocks it approved, is turned off again,
+and so is a draft nobody has turned on. A workflow n8n no longer has is marked deleted in n8n, its
+open request is cancelled, and its runs and versions stay. A look at every workflow also takes
+off each live workflow in the platform's n8n project that is neither a workflow's nor the
+platform's own: nobody puts one there now, so one there came from outside the platform.
 
 The sweep holds the use case's row while it looks, as every platform write does, so a write the
 platform is making is never taken for one made outside it.
@@ -44,6 +46,7 @@ import httpx
 
 from platform_api.builder.lifecycle import (
     ChangedOutside,
+    Draft,
     changed_outside,
     is_on,
     lifecycle_of,
@@ -55,9 +58,11 @@ from platform_api.builder.versions import NO_CHANGE, changes_between, run_digest
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import (
     GRADING_RULES,
+    PLATFORM_SHAPES,
     Grade,
     Graded,
     KnownOptions,
+    ListedWorkflow,
     N8nDrafts,
     N8nError,
     N8nWorkflow,
@@ -86,9 +91,12 @@ _OWN = """
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
-    WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL AND NOT u.draft
+    WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL
       AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
 """
+_KNOWN = "SELECT n8n_workflow_id, restoring_in_n8n FROM builder.use_cases FOR SHARE"
+"""Every workflow a use case names, read under a share lock: a write that puts one live holds
+its use case's row until it commits, so this read waits for it and counts it."""
 
 
 class OpenRequests(Protocol):
@@ -100,6 +108,29 @@ class OpenRequests(Protocol):
 
 class Graders(Protocol):
     async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+
+
+class PlatformsOwn(Protocol):
+    async def own_workflow_ids(self) -> set[str]: ...
+
+
+async def strangers(db: Database, own: PlatformsOwn, listed: Sequence[ListedWorkflow]) -> set[str]:
+    """Each workflow live in the platform's n8n project, as n8n listed them, that is neither a
+    use case's nor the platform's own: one the last bootstrap recorded, or one with the name
+    bootstrap gives its own, as bootstrap finds them. The use cases are read after the list, so
+    one put live before n8n listed it is counted."""
+    live = [item.workflow for item in listed if item.workflow.active_version_id is not None]
+    if not live:
+        return set()
+    async with db.transaction("builder") as uow:
+        rows = await (await uow.conn.execute(_KNOWN)).fetchall()
+    known = {row["n8n_workflow_id"] for row in rows} | {row["restoring_in_n8n"] for row in rows}
+    known |= await own.own_workflow_ids()
+    return {
+        workflow.id
+        for workflow in live
+        if workflow.id not in known and workflow.document.get("name") not in PLATFORM_SHAPES
+    }
 
 
 @dataclass(frozen=True)
@@ -219,6 +250,28 @@ class VersionsSweep:
                 await asyncio.wait_for(stop.wait(), every.total_seconds())
 
     async def _sweep(self, use_case_id: str | None) -> list[Seen]:
+        found = await self._each(use_case_id)
+        if use_case_id is None:
+            await self._strangers_off()
+        return found
+
+    async def _strangers_off(self) -> None:
+        try:
+            home = await self._n8n.platform_project()
+            if home is None:
+                return
+            listed = await self._n8n.workflows_in(home)
+            for workflow_id in sorted(await strangers(self._db, self._n8n, listed)):
+                await self._n8n.go_off(workflow_id)
+                log.warning(
+                    "took %s off: it was live in the platform's n8n project, and is neither a"
+                    " workflow's nor the platform's own",
+                    workflow_id,
+                )
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("could not look for other live workflows in n8n: %s", error)
+
+    async def _each(self, use_case_id: str | None) -> list[Seen]:
         async with self._db.connection("builder") as conn:
             where = "" if use_case_id is None else " AND u.use_case_id = %s"
             params = () if use_case_id is None else (use_case_id,)
@@ -272,6 +325,11 @@ class VersionsSweep:
             return None
         workflow_id = row["n8n_workflow_id"]
         workflow = await self._n8n.look(workflow_id)
+        if isinstance(lifecycle_of(row), Draft):
+            if workflow is not None and workflow.active_version_id is not None:
+                await self._n8n.go_off(workflow_id)
+                log.warning("n8n ran %s, a draft nobody has turned on: off again", use_case_id)
+            return None
         if workflow is None and await _restore_asked(uow, workflow_id):
             log.info("n8n lost %s, which the restore asked for saves again", workflow_id)
             return None

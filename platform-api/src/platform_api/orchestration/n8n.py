@@ -1631,6 +1631,16 @@ class N8nDrafts(Protocol):
 
     async def remove_for_good(self, workflow_id: str) -> None: ...
 
+    async def platform_project(self) -> str | None:
+        """Where the last bootstrap recorded the platform's own workflows, ready or not."""
+        ...
+
+    async def workflows_in(self, project_id: str) -> list[ListedWorkflow]: ...
+
+    async def own_workflow_ids(self) -> set[str]:
+        """Every workflow the platform recorded as its own, ready or not."""
+        ...
+
 
 async def personal_spaces(api: N8nApi) -> dict[str, str]:
     """Each personal project by the n8n user whose own space it is. A user n8n names as the

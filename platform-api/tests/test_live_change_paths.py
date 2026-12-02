@@ -168,6 +168,8 @@ def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
         "self._n8n.go_off",
         "self._n8n.error_workflow_id",
         "self._n8n.recorded_error_workflow_id",
+        "self._n8n.platform_project",
+        "self._n8n.workflows_in",
     }, "the sweep only reads n8n and turns workflows off"
 
 
