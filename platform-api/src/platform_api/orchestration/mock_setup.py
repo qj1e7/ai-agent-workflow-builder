@@ -232,7 +232,9 @@ def _why_off(node_type: str, entry: OnType | OffType | None, off: Off | None) ->
         case ("expression", _):
             return "It picks what it does with an expression, which could pick anything."
         case ("address", _):
-            return "It reads an address an expression picks, which could be anywhere."
+            return (
+                "It reads an address the run's data picks, so it could send what it read anywhere."
+            )
         case ("operation", what):
             return f"What it is set to do, {what}, is off."
         case _:

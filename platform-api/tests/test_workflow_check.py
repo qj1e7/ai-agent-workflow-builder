@@ -14,6 +14,7 @@ from platform_api.orchestration import (
     FLAG_RULES,
     NODE_TYPES,
     ApproverMayAccept,
+    CantRun,
     KnownOptions,
     RuleId,
     add_yes,
@@ -960,17 +961,92 @@ def test_a_read_that_needs_no_key_still_comes_after_one_of_our_steps() -> None:
     ],
     ids=["from-the-run", "with-what-the-run-read", "written-as-an-expression"],
 )
-def test_a_feed_whose_address_an_expression_picks_is_off(url: str) -> None:
+def test_a_feed_whose_address_an_expression_picks_can_t_run(url: str) -> None:
     """ADR 0059, decision 1: a read can't send what a run read to an address the workflow doesn't
-    write out in full. n8n would read it all the same, so it runs anyway."""
+    write out in full. That is why HTTP Request is off, so no approval lets it run. n8n would read
+    it all the same, so it runs anyway."""
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
     assert run_findings(document) == [
         (
-            "picked_by_expression",
-            '"Read feed" reads an address an expression picks, so it is off.',
+            "address_by_expression",
+            '"Read feed" reads an address the run\'s data picks, so it could send what the run '
+            "read anywhere. It is off.",
             True,
         )
     ]
+    assert isinstance(FLAG_RULES["address_by_expression"].clears, CantRun)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        FEED,
+        "http://feeds.bbci.co.uk/news/rss.xml",
+        "https://8.8.8.8/feed",
+        "https://[2606:4700:4700::1111]/feed",
+        "https://status.example.com:8443/history.rss",
+    ],
+    ids=["https", "http", "a-public-ip", "a-public-ipv6", "a-port"],
+)
+def test_a_feed_at_a_public_web_address_is_safe(url: str) -> None:
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
+    assert run_findings(document) == []
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://postgres:5432/",
+        "http://platform-api:8000/internal/v1/runs",
+        "http://n8n:5678/rest/workflows",
+        "http://localhost/feed",
+        "http://169.254.169.254/metadata/instance?api-version=2021-02-01",
+        "http://10.0.0.4/feed",
+        "http://172.16.0.1/feed",
+        "http://172.31.255.254/feed",
+        "http://192.168.1.10/feed",
+        "http://127.0.0.1:5678/",
+        "http://127.1/",
+        "http://0x7f000001/",
+        "http://2130706433/",
+        "http://0177.0.0.1/",
+        "http://0.0.0.0/",
+        "http://100.64.0.1/feed",
+        "http://224.0.0.1/feed",
+        "http://[::1]/feed",
+        "http://[::]/feed",
+        "http://[fc00::1]/feed",
+        "http://[fd12:3456::1]/feed",
+        "http://[fe80::1]/feed",
+        "http://[::ffff:127.0.0.1]/feed",
+        "http://[::ffff:a9fe:a9fe]/feed",
+        "http://[64:ff9b::a9fe:a9fe]/feed",
+        "http://[2002:a9fe:a9fe::1]/feed",
+        "http://metadata.google.internal/computeMetadata/v1/",
+        "http://wab.internal.cloudapp.net/feed",
+        "http://printer.local/feed",
+        "http://app.localhost/feed",
+        "http://1.0.0.127.in-addr.arpa/feed",
+        "ftp://feeds.example.com/a.xml",
+        "file:///etc/passwd",
+        "https://user:secret@feeds.example.com/a.xml",
+        "https://feeds.example.com./a.xml",
+        "feeds.example.com/a.xml",
+        "",
+        None,
+    ],
+)
+def test_a_feed_at_an_address_that_isn_t_a_public_web_one_can_t_run(url: Any) -> None:
+    """ADR 0059: the platform's own systems sit inside its network, so a read may not reach one.
+    The check reads the host as written and never looks a name up."""
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
+    said = '"Read feed" reads an address that isn\'t a public web address, so it is off.'
+    assert run_findings(document) == [("address_not_public", said, True)]
+    assert [f.rule for f in unchecked(document, KEYS_MADE)] == ["address_not_public"]
+
+
+def test_no_approval_lets_a_read_reach_an_address_that_isn_t_public() -> None:
+    assert isinstance(FLAG_RULES["address_not_public"].clears, CantRun)
 
 
 def test_a_key_on_a_block_that_needs_none_is_one_the_platform_did_not_make() -> None:
@@ -1195,6 +1271,13 @@ def notice_channel(value: object) -> Callable[[], Doc]:
     return changed(release_notice, "Tell Slack", "parameters", "channelId", "value", value=value)
 
 
+def feed(document: Doc, url: str) -> Doc:
+    parameters = {"url": url}
+    return with_block(
+        document, "n8n-nodes-base.rssFeedRead", "Read feed", "Compare", 1.2, parameters
+    )
+
+
 BREAKS: dict[str, Callable[[], Doc]] = {
     "unreadable": lambda: {"nodes": "none"},
     "block_off": lambda: with_block(release_check(), "n8n-nodes-base.executeCommand", "Run it"),
@@ -1204,6 +1287,8 @@ BREAKS: dict[str, Callable[[], Doc]] = {
         release_check(), "n8n-nodes-base.merge", "Mix", version=3.2, parameters={"mode": "={{ 1 }}"}
     ),
     "operation_off": lambda: jira_read(release_check(), {"operation": "create"}),
+    "address_by_expression": lambda: feed(release_check(), "={{ $json.link }}"),
+    "address_not_public": lambda: feed(release_check(), "http://postgres:5432/"),
     "nothing_starts": lambda: without(release_check(), "Daily 8:00", "Start from the Portal"),
     "no_error_workflow": setting("errorWorkflow", "someone_else"),
     "other_time_zone": setting("timezone", "Europe/London"),

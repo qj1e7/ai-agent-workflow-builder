@@ -20,6 +20,7 @@ Pure. A document is the n8n workflow JSON as the public API takes it.
 """
 
 import hashlib
+import ipaddress
 import json
 import re
 import unicodedata
@@ -35,6 +36,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes
 from platform_api.orchestration.agents import CardInput
+from platform_api.orchestration.block_sources import written_host
 from platform_api.orchestration.n8n_calls import WRITE_TARGETS, Grade, WriteEntry
 from platform_api.orchestration.n8n_schedule import interval_problem, schedule_intervals
 from platform_api.orchestration.node_classes import (
@@ -114,6 +116,8 @@ type RuleId = Literal[
     "version_off",
     "picked_by_expression",
     "operation_off",
+    "address_by_expression",
+    "address_not_public",
     "nothing_starts",
     "no_error_workflow",
     "other_time_zone",
@@ -335,6 +339,7 @@ def grade(
         return _graded([_fix("unreadable", None, str(unreadable))])
     findings: list[Finding] = [
         *_off_blocks(flow),
+        *_addresses(flow),
         *_triggers(flow),
         *_settings(flow, error_workflow, time_zone),
         *_parameters(flow),
@@ -351,16 +356,17 @@ def grade(
 
 def unchecked(document: Mapping[str, Any], keys: Mapping[str, str]) -> tuple[Finding, ...]:
     """What n8n would run in the document whatever the platform says: one of its own blocks that
-    is off, posts where an expression picks or calls out a whole channel, names a key the platform
-    did not make, or runs before any of ours. `keys` is each key the platform made, by id, with
-    its n8n credential type. A document the checker can't read counts as one, since n8n may still
-    run it."""
+    is off, reads an address that isn't public, posts where an expression picks or calls out a
+    whole channel, names a key the platform did not make, or runs before any of ours. `keys` is
+    each key the platform made, by id, with its n8n credential type. A document the checker can't
+    read counts as one, since n8n may still run it."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
         return (_fix("unreadable", None, str(unreadable), runs_anyway=True),)
     found = (
         *_off_blocks(flow),
+        *_addresses(flow),
         *_places(flow),
         *_words(flow),
         *_keys(flow, keys),
@@ -507,7 +513,7 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
     "version": "version_off",
     "expression": "picked_by_expression",
     "operation": "operation_off",
-    "address": "picked_by_expression",
+    "address": "address_by_expression",
 }
 
 
@@ -539,6 +545,61 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
         yield _fix(
             OFF_RULES[verdict.because], block.name, _off_words(block, verdict), _runs_anyway(block)
         )
+
+
+INSIDE = frozenset({"internal", "local", "localhost"})
+"""Parts of a host name that mark a private network, as in metadata.google.internal, a printer's
+.local name, or Azure's names under internal.cloudapp.net."""
+NUMBER = re.compile(r"[0-9]+|0x[0-9a-f]*")
+"""A last part that makes a host an IPv4 address to a web address parser, so 127.1 and 0x7f.1
+read as 127.0.0.1 (the WHATWG URL standard's "ends in a number")."""
+NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+"""IPv6 addresses that carry an IPv4 one, for a network that translates between the two."""
+
+
+def _addresses(flow: Flow) -> Iterable[Finding]:
+    """ADR 0059: a read that calls the address written in it, such as RSS Read, reads only a
+    public web address. One inside a private network could read the platform's own systems, such
+    as its database, n8n or the cloud's metadata service. The checker judges the address as it is
+    written and never looks a name up, so a public name that leads inside isn't caught here."""
+    for block in flow.blocks.values():
+        verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+        if not isinstance(verdict, Runs) or verdict.use is None:
+            continue
+        written = [_at_path(block.parameters, path) for path in verdict.use.address]
+        if not all(public_address(value) for value in written):
+            yield _fix(
+                "address_not_public",
+                block.name,
+                f'"{block.name}" reads an address that isn\'t a public web address, so it is off.',
+                _runs_anyway(block),
+            )
+
+
+def public_address(value: object) -> bool:
+    """Whether an address, as it is written, is http or https to a host on the public internet:
+    an IP address in a public range, or a name of two parts or more with no part that marks a
+    private network. A name is never looked up."""
+    host = written_host(value)
+    if host is None:
+        return False
+    labels = host.split(".")
+    if ":" in host or NUMBER.fullmatch(labels[-1]):
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        if isinstance(address, ipaddress.IPv6Address):
+            address = _carried(address) or address
+        return address.is_global and not address.is_multicast
+    return len(labels) > 1 and not INSIDE & set(labels) and labels[-1] != "arpa"
+
+
+def _carried(address: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """The IPv4 address an IPv6 one carries, which is the one it reaches."""
+    if address in NAT64:
+        return ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    return address.ipv4_mapped or address.sixtofour
 
 
 SHAPES = "Shapes the data"
@@ -791,7 +852,10 @@ def _off_words(block: Block, off: Off) -> str:
         case "operation":
             return f'"{block.name}" does something that is off: {off.value}.'
         case "address":
-            return f'"{block.name}" reads an address an expression picks, so it is off.'
+            return (
+                f'"{block.name}" reads an address the run\'s data picks, so it could send what '
+                "the run read anywhere. It is off."
+            )
 
 
 def _triggers(flow: Flow) -> Iterable[Finding]:
@@ -1101,6 +1165,19 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "It could change data, and n8n's own blocks don't ask for approval on each run.",
         "Each of n8n's blocks only reads, posts or shapes the data.",
         ApproverMayAccept("It does this on every run, without approval on each run.", approvers=2),
+    ),
+    "address_by_expression": FlagRow(
+        "Reads an address the run's data picks",
+        "The run picks where it reads, so it could send what it read to any address.",
+        "Every address a block reads is written out in the block.",
+        CantRun(),
+    ),
+    "address_not_public": FlagRow(
+        "Reads an address that isn't a public web address",
+        "It could read the platform's own systems, such as its database or the cloud's metadata. "
+        "The check reads the address as written and never looks the name up.",
+        "Every address a block reads is a public web address, as written.",
+        CantRun(),
     ),
     "nothing_starts": FlagRow(
         "Nothing starts it",

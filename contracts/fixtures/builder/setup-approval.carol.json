@@ -200,6 +200,14 @@
         "words": "Each of n8n's blocks only reads, posts or shapes the data."
       },
       {
+        "rule": "address_by_expression",
+        "words": "Every address a block reads is written out in the block."
+      },
+      {
+        "rule": "address_not_public",
+        "words": "Every address a block reads is a public web address, as written."
+      },
+      {
         "rule": "nothing_starts",
         "words": "A schedule or Start from the Portal starts it."
       },

@@ -226,7 +226,7 @@ def http_request() -> dict[str, Any]:
         ),
         (
             node("Read a feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
-            "address an expression picks",
+            "address the run's data picks",
         ),
         (node(START, "n8n-nodes-base.noOp"), "Two blocks"),
     ],

@@ -44,12 +44,12 @@ def source_of(block: Mapping[str, Any], classes: NodeClasses = NODE_CLASSES) -> 
     in its written address."""
     node_type = str(block.get("type"))
     if node_type == HTTP_REQUEST:
-        return _host(_parameters(block).get("url"))
+        return written_host(_parameters(block).get("url"))
     entry = classes.entry(node_type)
     if not isinstance(entry, OnType):
         return None
     if addresses := {path for use in entry.uses.values() for path in use.address}:
-        return _host(_parameters(block).get(min(addresses)))
+        return written_host(_parameters(block).get(min(addresses)))
     return entry.system
 
 
@@ -61,7 +61,7 @@ def _parameters(block: Mapping[str, Any]) -> Mapping[str, Any]:
     return _mapping(block.get("parameters"))
 
 
-def _host(url: object) -> str | None:
+def written_host(url: object) -> str | None:
     """The host, only when the address writes it out whole before any expression, and only when
     it is a plain host name or address. Anything else, such as a name and password before an @
     or a backslash, which parsers read in different ways, names no host."""

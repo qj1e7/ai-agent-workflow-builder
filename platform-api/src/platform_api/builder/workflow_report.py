@@ -370,6 +370,7 @@ AWAITS: frozenset[RuleId] = frozenset(
         "change_not_allowed",
         "tell_place",
         "unknown_agent_input",
+        "address_not_public",
     }
 )
 """What a block finds while a setting it holds is still needed. Until it is answered, that is
