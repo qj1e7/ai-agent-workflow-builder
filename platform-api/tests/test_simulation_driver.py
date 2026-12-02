@@ -251,6 +251,16 @@ async def test_a_drafts_copy_goes_signed_with_only_the_versions_document():
     assert body == {"digest": DIGEST, "version": version_of(VERSION)}
 
 
+async def test_a_copy_the_builder_kept_goes_with_its_id():
+    gateway = Gateway(httpx.Response(200, json={**COPY, "made": False}))
+
+    made = await client_of(gateway).make_draft_copy(DIGEST, VERSION, "wfCopy")
+
+    assert getattr(made, "made", None) is False
+    [(_, body)] = gateway.seen
+    assert body == {"digest": DIGEST, "version": version_of(VERSION), "workflow_id": "wfCopy"}
+
+
 async def test_each_call_about_a_copy_or_an_account_goes_to_its_route():
     gateway = Gateway(
         httpx.Response(404, json={"detail": "none"}),

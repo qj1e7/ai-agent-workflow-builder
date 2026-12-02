@@ -33,7 +33,8 @@ The simulation's driver uses five more routes, each signed with the simulation's
 The builder uses six more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py):
 
 - `POST /simulation/v1/drafts` takes a revision's digest and its document, and makes its copy for
-  editing, or answers the copy made for that digest already.
+  editing, or answers the copy made for that digest already. With the copy's id as the builder
+  kept it, it takes that copy back after the gateway restarts.
 - `GET /simulation/v1/drafts/{digest}` answers the copy as the sandbox n8n holds it now.
 - `DELETE /simulation/v1/drafts/{digest}` removes it.
 - `POST /simulation/v1/drafts/{digest}/move` moves it into an Operator's own space.
@@ -443,6 +444,14 @@ Email = Annotated[
 class DraftIn(WireIn):
     digest: Digest
     version: VersionIn
+    workflow_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        pattern=r"^[A-Za-z0-9]+$",
+        description="The copy's id as the builder kept it. After the gateway restarts, it takes "
+        "that copy back when the sandbox n8n still holds it as the revision is.",
+    )
 
 
 class DraftCopyOut(WireModel):
@@ -742,7 +751,8 @@ def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
     description="Makes a revision's copy in the sandbox n8n for editing, keyed by its digest: "
     "every block, no key, no pinned output. It reads the copy back and compares it in sandbox "
     "form. A second call for the digest answers the copy there with 200, and makes it again when "
-    "the sandbox n8n no longer holds it.",
+    "the sandbox n8n no longer holds it. After the gateway restarts, it answers with 200 the copy "
+    "named by workflow_id when the sandbox n8n still holds it as the revision is.",
     responses={
         **REFUSED,
         200: {"model": DraftCopyOut, "description": "The copy was there already"},
@@ -757,7 +767,7 @@ async def make_draft(body: SignedBody, drafts: CurrentDrafts) -> DraftCopyOut | 
         return _problems(error)
     version = given.version.model_dump(by_alias=True, exclude_none=True)
     try:
-        done = await drafts.make(given.digest, version)
+        done = await drafts.make(given.digest, version, given.workflow_id)
     except N8nError, httpx.HTTPError:
         return _sandbox_down("made a draft's copy")
     match done:

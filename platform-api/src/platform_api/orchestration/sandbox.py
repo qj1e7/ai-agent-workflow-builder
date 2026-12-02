@@ -12,9 +12,10 @@ The builder's revision stays the record (decision 2). The gateway keeps which co
 revision, by the revision's digest, in its memory, as it keeps its simulated runs. The sandbox
 n8n's database is in memory too, so after it restarts the gateway finds each copy and account it
 made gone, and makes it again from the revision the next time the builder asks. After the gateway
-restarts, it knows no copy: the next ask makes a new one, and the old one stays in the sandbox n8n
-unused, with no key, until the sandbox n8n restarts. It finds each account it made again by its
-email, since only the gateway's owner makes accounts there.
+restarts, it knows no copy. The builder keeps each copy's id with its revision and sends it with
+its next ask, and the gateway takes that copy back when the sandbox n8n still holds it as the
+revision is, rather than make a second one. It finds each account it made again by its email,
+since only the gateway's owner makes accounts there.
 """
 
 import asyncio
@@ -216,9 +217,12 @@ class DraftCopies:
         self._copies: dict[str, DraftCopy] = {}
         self._lock = asyncio.Lock()
 
-    async def make(self, digest: str, version: Mapping[str, Any]) -> CopyMade | DraftRefused:
+    async def make(
+        self, digest: str, version: Mapping[str, Any], kept: str | None = None
+    ) -> CopyMade | DraftRefused:
         """The revision's copy, made when the sandbox n8n holds none. It is read back and
-        compared in sandbox form, and a copy n8n did not keep as sent is removed again."""
+        compared in sandbox form, and a copy n8n did not keep as sent is removed again. `kept` is
+        the copy's id as the builder kept it, which the gateway takes back after it restarts."""
         async with self._lock:
             known = self._copies.get(digest)
             if known is not None:
@@ -226,6 +230,8 @@ class DraftCopies:
                     return CopyMade(known, made=False)
                 del self._copies[digest]
                 log.info("the sandbox n8n no longer holds the copy of %s", digest[:12])
+            elif kept is not None and (adopted := await self._adopt(digest, version, kept)):
+                return CopyMade(adopted, made=False)
             sent = sandbox_form(version)
             try:
                 made = await self._n8n.create(sent)
@@ -244,6 +250,22 @@ class DraftCopies:
             copy = DraftCopy(digest, made.id)
             self._copies[digest] = copy
             return CopyMade(copy, made=True)
+
+    async def _adopt(
+        self, digest: str, version: Mapping[str, Any], workflow_id: str
+    ) -> DraftCopy | None:
+        """The copy the builder kept, when the sandbox n8n still holds it as the revision is and
+        no other revision's copy is that workflow. A person may have moved it into their own
+        space, which `move` finds out from n8n."""
+        if any(copy.workflow_id == workflow_id for copy in self._copies.values()):
+            return None
+        held = await self._n8n.workflow(workflow_id)
+        if held is None or sandbox_digest(held.document) != sandbox_digest(version):
+            return None
+        copy = DraftCopy(digest, workflow_id)
+        self._copies[digest] = copy
+        log.info("took back the sandbox copy of %s", digest[:12])
+        return copy
 
     async def read(self, digest: str) -> HeldCopy | None:
         """None when there is no copy, as after the sandbox n8n restarts."""

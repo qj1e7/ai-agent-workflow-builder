@@ -174,10 +174,14 @@ class SimulationClient:
             return NotSimulated(DIDNT_ANSWER, again=True)
 
     async def make_draft_copy(
-        self, digest: str, version: Mapping[str, Any]
+        self, digest: str, version: Mapping[str, Any], workflow_id: str | None = None
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
-        """The revision's copy in the sandbox n8n, made once for its digest (ADR 0058)."""
-        body = {"digest": digest, "version": version_of(version)}
+        """The revision's copy in the sandbox n8n, made once for its digest (ADR 0058). With
+        `workflow_id`, the copy's id as the builder kept it, a gateway that restarted takes that
+        copy back rather than make a second one."""
+        body: dict[str, Any] = {"digest": digest, "version": version_of(version)}
+        if workflow_id is not None:
+            body["workflow_id"] = workflow_id
         answer = await self._send("POST", DRAFTS, body, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 422:
             try:

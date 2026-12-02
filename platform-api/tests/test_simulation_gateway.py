@@ -883,6 +883,19 @@ def test_a_signed_request_makes_a_drafts_copy_once_for_its_digest(gw: Gateway) -
     assert gw.sandbox.calls.count("POST /api/v1/workflows") == 1
 
 
+def test_a_gateway_that_restarted_takes_back_the_copy_the_builder_kept(gw: Gateway) -> None:
+    made = make_draft(gw).json()
+    api, accounts, drafts = sandbox_of(gw.sandbox)
+    gw.app.state.drafts, gw.app.state.accounts = drafts, accounts
+    body = {"digest": DIGEST, "version": DRAFTED, "workflow_id": made["workflow_id"]}
+    again = signed_call(gw, "POST", DRAFTS, body)
+    assert (again.status_code, again.json()) == (200, {**made, "made": False})
+    assert gw.sandbox.calls.count("POST /api/v1/workflows") == 1
+    for bad in ("../workflows", "", "a" * 65):
+        refused = signed_call(gw, "POST", DRAFTS, {**body, "workflow_id": bad})
+        assert refused.status_code == 422, bad
+
+
 def test_a_draft_n8n_does_not_keep_as_sent_is_refused_with_findings(gw: Gateway) -> None:
     gw.sandbox.keeps = lambda document: {**document, "name": "Renamed by n8n"}
     answer = make_draft(gw)

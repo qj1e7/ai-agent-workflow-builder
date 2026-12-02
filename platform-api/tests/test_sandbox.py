@@ -172,6 +172,36 @@ async def test_after_the_sandbox_restarts_each_copy_is_made_again_from_its_revis
     assert again.workflow_id in sb.n8n.workflows
 
 
+async def test_after_the_gateway_restarts_it_takes_back_the_copy_the_builder_kept() -> None:
+    sb = Sandbox()
+    first = await sb.made()
+    restarted = DraftCopies(sb.api, sb.accounts)
+    again = await restarted.make(DIGEST, drafted(), first.workflow_id)
+    assert again == CopyMade(DraftCopy(DIGEST, first.workflow_id), made=False)
+    assert sb.asked("POST /api/v1/workflows") == 1
+    held = await restarted.read(DIGEST)
+    assert held is not None and held.copy.workflow_id == first.workflow_id
+
+
+async def test_a_kept_copy_is_not_taken_back_when_it_is_gone_changed_or_another_s() -> None:
+    sb = Sandbox()
+    first = await sb.made()
+    restarted = DraftCopies(sb.api, sb.accounts)
+    other = await restarted.make(OTHER, version(), first.workflow_id)
+    assert isinstance(other, CopyMade) and other.made, "another revision's copy is its own"
+    assert other.copy.workflow_id != first.workflow_id
+    taken = await restarted.make(DIGEST, drafted(), other.copy.workflow_id)
+    assert isinstance(taken, CopyMade) and taken.made, "never a copy another digest holds"
+    sb.n8n.workflows[first.workflow_id]["nodes"][0]["parameters"] = {"changed": "in n8n"}
+    third = DraftCopies(sb.api, sb.accounts)
+    changed = await third.make(DIGEST, drafted(), first.workflow_id)
+    assert isinstance(changed, CopyMade) and changed.made
+    assert changed.copy.workflow_id not in (first.workflow_id, taken.copy.workflow_id)
+    sb.restart()
+    gone = await DraftCopies(sb.api, sb.accounts).make(DIGEST, drafted(), first.workflow_id)
+    assert isinstance(gone, CopyMade) and gone.made
+
+
 async def test_a_copy_n8n_did_not_keep_as_sent_is_removed_and_named() -> None:
     sb = Sandbox()
 
