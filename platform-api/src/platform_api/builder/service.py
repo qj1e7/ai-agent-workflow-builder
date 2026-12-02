@@ -17,7 +17,7 @@ from platform_api.builder.cards import (
     tool_list,
 )
 from platform_api.builder.drafts import Drafts, TooManyDrafts
-from platform_api.builder.fixes import STALE, FixLive, FixTrying
+from platform_api.builder.fixes import STALE, Trying, WentLive
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
 from platform_api.builder.layout import REPO_INPUT, LayoutPlan, PlannedAgent, lay_out
@@ -477,7 +477,7 @@ def _planned(card: CardView, values: Mapping[str, str]) -> PlannedAgent:
 
 
 NOT_TAKEN = "n8n did not take the change. Nothing changed. Try again."
-NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried. Ask for a fix again."
+NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
 DELETED_IN_N8N = (
     "This workflow was deleted in n8n, so it can't run again. Its runs and versions are kept."
@@ -1655,15 +1655,15 @@ class Builder:
                 case On():
                     return await self._runs.start_run(spec, principal, idempotency_key)
 
-    async def try_fixed(
+    async def try_beside(
         self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> FixTrying | str:
-        """A fix an Approver said yes to, tried with the one real test run (ADR 0055, section 7):
-        written over n8n's draft under the version compare, beside the version in use, which
-        stays live, then run by hand once as a test run that stops at the yes and writes nothing
-        (ADR 0044), whether the workflow is on or paused. Only while the version the fix was made
-        for is still in use, checked under the workflow's lock: else STALE. Answers why not in
-        words."""
+    ) -> Trying | str:
+        """A new version an Approver said yes to, a fix's (ADR 0055, section 7) or a change's
+        (ADR 0058, decision 5), tried with the one real test run: written over n8n's draft under
+        the version compare, beside the version in use, which stays live, then run by hand once
+        as a test run that stops at the yes and writes nothing (ADR 0044), whether the workflow
+        is on or paused. Only while the version it was made from is still in use, checked under
+        the workflow's lock: else STALE. Answers why not in words."""
         if self._n8n is None:
             return NOT_TAKEN
         rules = await self.todays_rules()
@@ -1690,7 +1690,9 @@ class Builder:
             try:
                 put = await self._n8n.put_back(row["n8n_workflow_id"], expected, document, False)
             except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not take the fix of %s: %s", use_case_id, type(error).__name__)
+                log.warning(
+                    "n8n did not take the new version of %s: %s", use_case_id, type(error).__name__
+                )
                 return NOT_TAKEN
             if isinstance(put, ChangedInN8n):
                 return CHANGED_IN_N8N
@@ -1711,24 +1713,25 @@ class Builder:
             spec, test=True, stops_at_gate=True, n8n=replace(spec.n8n, draft_version=tried)
         )
         started = await self._runs.start_run(trial, by, f"fix-test:{tried}")
-        return FixTrying(started.run_id, tried)
+        return Trying(started.run_id, tried)
 
-    async def put_fixed_live(
+    async def put_tried_live(
         self,
         use_case_id: str,
-        trying: FixTrying,
+        trying: Trying,
         document: dict[str, Any],
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-    ) -> FixLive | str:
-        """Once its test run passed, the fix becomes the version in use: n8n publishes the draft
-        the test run tried, under the version compare. Its authors are the fix's parties and the
-        authors of the version it replaces, so none of them approves its runs. A workflow an
-        Operator paused stays paused, with the fix ready for when someone resumes it. Only while
-        nobody holds it in n8n and the version the fix was made for is still in use, checked
-        under the workflow's lock in the transaction that adds the version: else STALE, or the
-        hold's words, and nothing changes. Answers why not in words."""
+        made: Literal["fixed", "changed"] = "fixed",
+    ) -> WentLive | str:
+        """Once its test run passed, the new version becomes the version in use: n8n publishes
+        the draft the test run tried, under the version compare. Its authors are its parties and
+        the authors of the version it replaces, so none of them approves its runs. A workflow an
+        Operator paused stays paused, with the new version ready for when someone resumes it.
+        Only while nobody holds it in n8n and the version it was made from is still in use,
+        checked under the workflow's lock in the transaction that adds the version: else STALE,
+        or the hold's words, and nothing changes. Answers why not in words."""
         assert self._n8n is not None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1753,25 +1756,27 @@ class Builder:
                     row["n8n_workflow_id"], expected, document, live, held=trying.draft
                 )
             except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not publish the fix of %s: %s", use_case_id, error)
+                log.warning("n8n did not publish the new version of %s: %s", use_case_id, error)
                 return NOT_TAKEN
             if isinstance(put, ChangedInN8n):
                 return CHANGED_IN_N8N
             fixed = Held(put.version_id, put.document, "safe")
             also = [*(Publication(a, "portal") for a in sorted(authors)), *authors_of(current)]
-            await add_version(
+            version = await add_version(
                 uow,
                 use_case_id,
                 current.number,
                 current.number,
                 fixed,
-                Made("fixed", by, "page"),
+                Made(made, by, "page"),
                 Publication(by, "portal") if live else None,
                 list(dict.fromkeys(also)),
                 put.draft,
             )
-        log.info("put the fix of %s in use, on %s's press, paused: %s", use_case_id, by, not live)
-        return FixLive(paused=not live)
+        log.info(
+            "put the %s version of %s in use, by %s, paused: %s", made, use_case_id, by, not live
+        )
+        return WentLive(paused=not live, version=version)
 
     async def _checked_draft(self, use_case_id: str, target: N8nTarget) -> NoTestRun | str:
         """The version id of the draft a test run would run, once n8n would run nothing in it

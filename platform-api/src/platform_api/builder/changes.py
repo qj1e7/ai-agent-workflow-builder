@@ -1,0 +1,1144 @@
+"""A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5 and point 5). Nobody
+changes a workflow in the platform's n8n by hand. A person changes a copy of its live version in
+the sandbox n8n, and only an Approver's yes puts the result live, the way a fix goes (ADR 0055).
+
+Open. "Make a sandbox copy to change" copies the version in use into the sandbox n8n, without its
+keys, and moves the copy into the person's own space there. The live version keeps running. Each
+workflow has one open change at a time, and only an Operator with n8n access opens one.
+
+Done. The copy is read back. The platform's settings and pinned output come back from the live
+version, and its keys go back on with attach_keys, as layout does (point 2). The safety checker
+grades the result, the candidate, and it is tried on practice systems.
+
+Send. Once its scenarios ran, the candidate goes for a set-up approval keyed by the change's own
+id, never n8n's. The person who changed the copy and the sender are its parties, and none of them
+may give the yes. A change to who can use a system needs two Approvers, one after the other. The
+approval page leads with what differs from the live version.
+
+The yes. The candidate goes into n8n as the workflow's draft, beside the live version, and the
+one real test run tries it, which writes nothing (ADR 0044). Only once it passed does it go live,
+as a new version. A failed test run leaves the live version as it was and marks the change. A no
+keeps the live version, with the Approver's reason.
+
+Pause and Turn off never wait for any of this. The change keeps its own lock, never the
+workflow's, so nothing here holds a pause back, and a pause leaves the change as it is. A new
+version of the workflow drops an open change, since it was made from an older one.
+
+Where there is no sandbox n8n, as on Azure today, nothing is offered and the words say so
+(decision 6)."""
+
+import asyncio
+import hashlib
+import logging
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from typing import Any, Final, Literal, LiteralString, Protocol, cast
+from zoneinfo import ZoneInfo
+
+from pydantic import Field
+
+from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.drafted_sandbox import Copying
+from platform_api.builder.drafted_views import ChangeCheckView, ChangeEvidenceView
+from platform_api.builder.drafted_workflows import (
+    KEY_IN_N8N,
+    NOT_OPENED,
+    NOT_READ,
+    Editors,
+    Forbidden,
+    NotFound,
+    Refused,
+    SideApproval,
+    Unavailable,
+    cant_edit,
+    holds_a_key,
+)
+from platform_api.builder.explain import view_of
+from platform_api.builder.fixes import STALE as FIX_STALE
+from platform_api.builder.fixes import Tries, Trying
+from platform_api.builder.n8n_holds import GONE, NOT_OWN
+from platform_api.builder.service import NOT_TAKEN, UNREAD_TEST
+from platform_api.builder.simulation_views import SimulationView
+from platform_api.builder.simulations import SIMULATING, Simulations
+from platform_api.builder.templates import SOFTWARE_WATCHLIST
+from platform_api.builder.versions import changes_between
+from platform_api.builder.workflow_report import (
+    EachRun,
+    SetUp,
+    Team,
+    WorkflowReport,
+    workflow_report,
+)
+from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.orchestration import (
+    NO_SANDBOX,
+    SANDBOX_NOT_MADE,
+    Approved,
+    ApprovedSetUp,
+    CanEdit,
+    Closed,
+    Declined,
+    DraftCopyOut,
+    Ended,
+    Grade,
+    HeldCopyOut,
+    NoSandboxAccount,
+    SandboxDidntAnswer,
+    SandboxDown,
+    SandboxRefused,
+    SetUpApprovals,
+    SetUpAsk,
+    SetUpFinished,
+    SetUpState,
+    TryAgain,
+    attach_keys,
+    grade,
+    sandbox_digest,
+    sandbox_form,
+    workflow_digest,
+)
+from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
+from platform_api.wire import WireModel
+
+log = logging.getLogger(__name__)
+
+WORK_EVERY: Final = timedelta(seconds=5)
+CHANGE_PREFIX: Final = "chg_"
+
+# The words people see. Each is listed under "Words to confirm" in the pull request.
+OPEN: Final = "Open in your sandbox copy. Version {base} keeps running until an Approver says yes."
+READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
+CHECKED: Final = "Checked on practice systems. Send it for approval when it's ready."
+SENT: Final = "Waiting for approval. Version {base} keeps running until an Approver says yes."
+APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
+TRIED: Final = (
+    "Approved. Trying it with a test run, which writes nothing. Version {base} keeps running."
+)
+LIVE: Final = "Version {live} is live."
+LIVE_PAUSED: Final = (
+    "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
+)
+TEST_FAILED: Final = (
+    "The test run didn't pass, so the change didn't go live. Version {base} keeps running."
+)
+DECLINED: Final = "Declined. Version {base} keeps running."
+EXPIRED: Final = "Nobody approved it in time, so it was dropped. Version {base} keeps running."
+STALE: Final = (
+    "The workflow changed since, so this change was dropped. Make a new sandbox copy to change it."
+)
+DISCARDED: Final = "Discarded. Version {base} keeps running."
+COPY_GONE: Final = (
+    "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
+    "to change it."
+)
+NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried. Version {base} keeps running."
+NOT_AS_APPROVED: Final = (
+    "It isn't the version an Approver approved, so it wasn't tried. Version {base} keeps running."
+)
+TURN_ON_FIRST: Final = "Turn it on first. A draft can't be changed in the sandbox."
+SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
+WAITS_NOW: Final = "A change to it is waiting for approval."
+DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
+NOTHING_CHANGED: Final = "Nothing changed in the copy, so there's nothing to send."
+FLAGGED: Final = (
+    "It has a flag under today's rules, so it can't be sent. Change it in the sandbox first."
+)
+FLAGGED_NOW: Final = (
+    "It has a flag under today's rules, so it can't be approved now. Ask the sender to change it "
+    "in the sandbox again."
+)
+DECIDED: Final = "An Approver has decided on it, so it can't be discarded now."
+COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can't be changed there."
+NO_ACCESS: Final = "Only an Operator with n8n access can change a workflow in the sandbox."
+RETRIED: Final = frozenset({NOT_TAKEN, UNREAD_TEST})
+"""The builder's words for n8n not answering, which the set-up job tries again."""
+CHANGE_NAME: Final = "a change to {name}"
+"""How the Teams card names it: "Alice asks to set up a change to Release check."."""
+IN_SHORT: Final = (
+    "A change to a live workflow, made in the sandbox. The live version keeps running until an "
+    "Approver approves it."
+)
+APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
+CHECK_WORDS: Final[Mapping[str, str]] = {
+    "every_scenario_passed": "Every scenario passed on practice systems.",
+    "safety_check": "It passes the safety check.",
+}
+
+
+def changing(name: str, since: datetime, zone: str) -> str:
+    return f"{name} is changing it in the sandbox since {since.astimezone(ZoneInfo(zone)):%H:%M}."
+
+
+def only_the_opener(name: str) -> str:
+    return f"Only {name}, who made the copy, can press Done."
+
+
+type ChangeState = Literal[
+    "open",
+    "read_back",
+    "checked",
+    "sent",
+    "approved",
+    "tried",
+    "live",
+    "test_failed",
+    "declined",
+    "abandoned",
+]
+type EndedWhy = Literal["declined", "expired", "stale", "abandoned"]
+OVER: Final[frozenset[ChangeState]] = frozenset({"live", "test_failed", "declined", "abandoned"})
+REOPENS: Final[frozenset[ChangeState]] = frozenset({"open", "read_back", "checked"})
+"""The states its opener can go back to change the copy from."""
+DISCARDS: Final[frozenset[ChangeState]] = frozenset({"open", "read_back", "checked", "sent"})
+
+
+# One change, as it is kept
+
+
+@dataclass(frozen=True)
+class ChangeRow:
+    change_id: str
+    use_case_id: str
+    name: str
+    base_version: int
+    base_digest: str
+    opened_by: UserId
+    opened_at: datetime
+    copy_id: str
+    document: dict[str, Any] | None
+    digest: str | None
+    grade: Grade | None
+    findings: tuple[str, ...]
+    read_back_at: datetime | None
+    sent_by: UserId | None
+    sent_at: datetime | None
+    approval_id: str | None
+    approved_at: datetime | None
+    tried_at: datetime | None
+    test_run_id: str | None
+    test_draft: str | None
+    live_at: datetime | None
+    live_version: int | None
+    stays_paused: bool
+    test_failed_at: datetime | None
+    problem: str | None
+    ended_at: datetime | None
+    ended_why: EndedWhy | None
+    reason: str | None
+    copy_removed_at: datetime | None
+
+
+def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
+    """One state for each change, from what was kept: the same words everywhere. `simulating`
+    says its candidate is still being tried on practice systems."""
+    if row.ended_why == "declined":
+        return "declined"
+    if row.ended_at is not None:
+        return "abandoned"
+    if row.live_at is not None:
+        return "live"
+    if row.test_failed_at is not None:
+        return "test_failed"
+    if row.tried_at is not None:
+        return "tried"
+    if row.approved_at is not None:
+        return "approved"
+    if row.sent_at is not None:
+        return "sent"
+    if row.read_back_at is not None:
+        return "read_back" if simulating else "checked"
+    return "open"
+
+
+STATE_WORDS: Final[Mapping[ChangeState, str]] = {
+    "open": OPEN,
+    "read_back": READ_BACK,
+    "checked": CHECKED,
+    "sent": SENT,
+    "approved": APPROVED,
+    "tried": TRIED,
+    "test_failed": TEST_FAILED,
+    "declined": DECLINED,
+}
+ENDED_WORDS: Final[Mapping[str, str]] = {
+    "expired": EXPIRED,
+    "stale": STALE,
+    "abandoned": DISCARDED,
+}
+
+
+def said(row: ChangeRow, state: ChangeState) -> str:
+    match state:
+        case "live":
+            return (LIVE_PAUSED if row.stays_paused else LIVE).format(live=row.live_version)
+        case "abandoned":
+            words = row.reason if row.ended_why == "abandoned" and row.reason else None
+            return (words or ENDED_WORDS[row.ended_why or "abandoned"]).format(
+                base=row.base_version
+            )
+        case "test_failed" if row.problem:
+            return row.problem
+        case _:
+            return STATE_WORDS[state].format(base=row.base_version)
+
+
+def candidate_of(
+    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, str]
+) -> dict[str, Any]:
+    """The copy as the platform would run it: the copy's name, blocks, links and the settings a
+    sandbox copy keeps, with the live version's other settings and the pinned output of each
+    block it still has, and the platform's keys put back (ADR 0058, point 2)."""
+    kept = sandbox_form(copy)
+    names = {str(node.get("name")) for node in kept["nodes"]}
+    pins = cast(Mapping[str, Any], live.get("pinData") or {})
+    settings = cast(Mapping[str, Any], live.get("settings") or {})
+    document: dict[str, Any] = {
+        "name": kept["name"],
+        "nodes": kept["nodes"],
+        "connections": kept["connections"],
+        "settings": {**deepcopy(dict(settings)), **kept["settings"]},
+    }
+    if kept_pins := {name: deepcopy(pin) for name, pin in pins.items() if name in names}:
+        document["pinData"] = kept_pins
+    return attach_keys(document, keys)
+
+
+# The copy in the sandbox n8n
+
+
+def copy_key(change_id: str) -> str:
+    """The key the gateway keeps a change's copy under. Its own id makes it, so no other change
+    and no drafted revision ever shares the copy, even one with the same digest."""
+    return hashlib.sha256(f"change:{change_id}".encode()).hexdigest()
+
+
+class ChangeCopies:
+    """Every call this module makes to the gateway for a change's copy, by the change's id."""
+
+    def __init__(self, gateway: Copying) -> None:
+        self._gateway = gateway
+
+    async def make(
+        self, change_id: str, live: Mapping[str, Any]
+    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        return await self._gateway.make_draft_copy(copy_key(change_id), live)
+
+    async def move(
+        self, change_id: str, email: str
+    ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        return await self._gateway.move_draft_copy(copy_key(change_id), email)
+
+    async def read(self, change_id: str, copy_id: str) -> HeldCopyOut | SandboxDidntAnswer | None:
+        return await self._gateway.draft_copy(copy_key(change_id), copy_id)
+
+    async def remove(self, change_id: str, copy_id: str) -> bool:
+        return await self._gateway.remove_draft_copy(copy_key(change_id), copy_id) is None
+
+
+# What the routes answer
+
+
+class ChangeView(WireModel):
+    """A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5)."""
+
+    change_id: str
+    use_case_id: str
+    name: str = Field(description="The workflow's name.")
+    state: ChangeState = Field(
+        description="open: the copy is open in the sandbox. read_back: Done read it back, and it "
+        "is being tried on practice systems. checked: it can be sent. sent: waiting for "
+        "approval. approved: an Approver said yes. tried: its test run, which writes nothing, is "
+        "under way. live: it is the version in use. test_failed: the test run didn't pass, so "
+        "the live version stays. declined: an Approver said no. abandoned: dropped, with said."
+    )
+    said: str = Field(description="The state in code's own words.")
+    base_version: int = Field(description="The version in use it was made from.")
+    opened_by: UserId
+    opened_by_name: str
+    opened_at: datetime
+    editor_url: str | None = Field(
+        description="The copy in the sandbox n8n's editor, for the person who opened it, while "
+        "it is open."
+    )
+    changes: list[str] = Field(
+        description="What differs from the live version, in plain words, once it is read back."
+    )
+    grade: Grade | None = Field(description="The safety checker's grade, once it is read back.")
+    findings: list[str] = Field(description="Why it isn't safe, in the checker's words.")
+    approvers: Literal[1, 2] | None = Field(
+        description="How many Approvers it needs, once it is read back: two, one after the "
+        "other, when it changes who can use a system."
+    )
+    simulation: SimulationView | None = Field(
+        description="Its scenarios on practice systems, once it is read back."
+    )
+    approval_id: str | None = Field(description="Its set-up approval, once it is sent.")
+    live_version: int | None = Field(description="The version it went live as.")
+    reason: str | None = Field(description="Why an Approver declined it, from the short list.")
+    can_done: bool = Field(description="Whether you can press Done now: you opened it.")
+    can_send: bool = Field(description="Whether you can send it for approval now.")
+    why_not_send: str | None = Field(description="Why it can't be sent now, in words to show.")
+    can_discard: bool = Field(description="Whether you can discard it now.")
+
+
+class WorkflowChangeOut(WireModel):
+    """Whether you can make a sandbox copy of the workflow to change it, and its newest change."""
+
+    use_case_id: str
+    can_change: bool = Field(
+        description="Whether Make a sandbox copy to change works for you now. It also opens your "
+        "own change again to change it more."
+    )
+    why_not: str | None = Field(description="Why not, in words to show. Null when you can.")
+    change: ChangeView | None = Field(description="Its newest change, if it has one.")
+
+
+# What the changes reach
+
+
+class Rules(Protocol):
+    async def todays_rules(self) -> Team: ...
+
+
+@dataclass(frozen=True)
+class _Live:
+    """The version in use, as a change starts from it."""
+
+    use_case_id: str
+    name: str
+    version: int
+    document: dict[str, Any]
+
+
+_LIVE = """
+    SELECT u.engine, u.draft, u.deleted_at, u.deleted_in_n8n_at, u.current_version,
+           v.template, v.name, v.document
+    FROM builder.use_cases u
+    JOIN builder.use_case_versions v
+      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+    WHERE u.use_case_id = %s
+"""
+
+
+async def _live(conn: Connection, use_case_id: str) -> _Live | Refused | NotFound:
+    row = await (await conn.execute(_LIVE, (use_case_id,))).fetchone()
+    if row is None or row["deleted_at"] is not None:
+        return NotFound()
+    if row["template"] == SOFTWARE_WATCHLIST.key:
+        return Refused(SOFTWARE_PAGE)
+    if row["engine"] != "own" or row["document"] is None:
+        return Refused(NOT_OWN)
+    if row["draft"]:
+        return Refused(TURN_ON_FIRST)
+    if row["deleted_in_n8n_at"] is not None:
+        return Refused(GONE)
+    return _Live(use_case_id, row["name"], int(row["current_version"]), row["document"])
+
+
+class Changes:
+    def __init__(
+        self,
+        db: Database,
+        approvals: SetUpApprovals,
+        editors: Editors | None,
+        sandbox: Copying | None,
+        simulations: Simulations,
+        rules: Rules,
+        tries: Tries,
+        time_zone: str,
+    ) -> None:
+        self._db = db
+        self._approvals = approvals
+        self._editors = editors
+        self._copies = None if sandbox is None else ChangeCopies(sandbox)
+        self._simulations = simulations
+        self._rules = rules
+        self._tries = tries
+        self._zone = time_zone
+        self._cards = CardLibrary(db)
+        self._wake = asyncio.Event()
+
+    @property
+    def offered(self) -> bool:
+        """A sandbox n8n with its editor is linked (ADR 0058, decision 6)."""
+        return self._copies is not None and self._editors is not None and self._editors.offered
+
+    # What people see and do
+
+    async def of_workflow(self, use_case_id: str, viewer: Principal) -> WorkflowChangeOut | None:
+        async with self._db.connection("builder") as conn:
+            live = await _live(conn, use_case_id)
+            newest = await _newest(conn, use_case_id)
+        if isinstance(live, NotFound):
+            return None
+        row = None if newest is None else await self._settled(newest.change_id)
+        why_not = await self._why_not_open(live, row, viewer)
+        return WorkflowChangeOut(
+            use_case_id=use_case_id,
+            can_change=why_not is None,
+            why_not=why_not,
+            change=None if row is None else await self._view_of(row, viewer),
+        )
+
+    async def view(self, change_id: str, viewer: Principal) -> ChangeView | NotFound:
+        row = await self._settled(change_id)
+        return NotFound() if row is None else await self._view_of(row, viewer)
+
+    async def open(
+        self, use_case_id: str, person: Principal
+    ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
+        """Make a sandbox copy to change: the version in use copied into the sandbox n8n and moved
+        into the person's own space there. Their own change opens again, as it is, to change it
+        more. The row goes in only once the copy is in their space, under the change's own lock,
+        never the workflow's, so a pause never waits for the sandbox."""
+        if not self.offered:
+            return Refused(NO_SANDBOX)
+        assert self._editors is not None and self._copies is not None
+        editing = await self._editors.editing(person.user_id)
+        if not isinstance(editing, CanEdit):
+            return cant_edit(editing)
+        async with self._db.connection("builder") as conn:
+            before = await _open_change(conn, use_case_id)
+        if before is not None:
+            await self._settle(before)
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{use_case_id}", alone=True)
+            live = await _live(uow.conn, use_case_id)
+            if isinstance(live, NotFound | Refused):
+                return live
+            current = await _open_change(uow.conn, use_case_id, lock=True)
+            if current is not None:
+                refused = await self._not_yours(current, person)
+                if refused is not None:
+                    return refused
+                await uow.conn.execute(
+                    "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
+                    " findings = NULL, read_back_at = NULL WHERE change_id = %s",
+                    (current.change_id,),
+                )
+                change_id = current.change_id
+            else:
+                change_id = new_id("chg")
+                made = await self._copies.make(change_id, live.document)
+                if isinstance(made, SandboxRefused):
+                    return Refused(COPY_REFUSED)
+                if isinstance(made, SandboxDidntAnswer):
+                    return Unavailable(SandboxDown().words)
+                match await self._copies.move(change_id, editing.email):
+                    case DraftCopyOut(workflow_id=copy_id):
+                        pass
+                    case NoSandboxAccount():
+                        await self._copies.remove(change_id, made.workflow_id)
+                        return Refused(SANDBOX_NOT_MADE)
+                    case SandboxDidntAnswer() | None:
+                        await self._copies.remove(change_id, made.workflow_id)
+                        return Unavailable(NOT_OPENED)
+                await uow.conn.execute(
+                    "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
+                    " base_digest, opened_by, opened_at, copy_id)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                    (
+                        change_id,
+                        use_case_id,
+                        live.name,
+                        live.version,
+                        workflow_digest(live.document),
+                        person.user_id,
+                        uow.now,
+                        copy_id,
+                    ),
+                )
+                log.info("%s opened change %s of %s", person.user_id, change_id, use_case_id)
+        return await self._viewed(change_id, person)
+
+    async def done(
+        self, change_id: str, person: Principal
+    ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
+        """Reads the copy back as the change's candidate, grades it with today's rules and tries
+        it on practice systems. Only its opener presses Done. Something shaped like a key in it
+        comes back as words, and the copy stays open to put right."""
+        row = await self._settled(change_id)
+        if row is None:
+            return NotFound()
+        if self._copies is None:
+            return Refused(NO_SANDBOX)
+        state = change_state(row, False)
+        if state in ("read_back", "checked"):
+            return await self._view_of(row, person)
+        if state != "open":
+            return Refused(said(row, state))
+        if row.opened_by != person.user_id:
+            names = await self._approvals.names([row.opened_by])
+            return Forbidden(only_the_opener(names[row.opened_by]))
+        held = await self._copies.read(change_id, row.copy_id)
+        if isinstance(held, SandboxDidntAnswer):
+            return Unavailable(NOT_READ)
+        if held is None:
+            await self._end(change_id, "abandoned", COPY_GONE)
+            return Refused(COPY_GONE)
+        copy = held.document.model_dump(mode="json")
+        if holds_a_key(copy):
+            # Never the value, nor where it is: only that the read-back was refused.
+            log.warning(
+                "refused to read change %s back from the sandbox: it holds a key", change_id
+            )
+            return Refused(KEY_IN_N8N)
+        team = await self._rules.todays_rules()
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
+            locked = await _row(uow.conn, change_id, lock=True)
+            if locked is None or change_state(locked, False) != "open":
+                return await self._view_of(row, person)
+            base = await _version_document(uow.conn, row.use_case_id, row.base_version)
+            if sandbox_digest(copy) == sandbox_digest(base):
+                return Refused(NOTHING_CHANGED)
+            candidate = candidate_of(copy, base, team.known.keys)
+            graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
+            await uow.conn.execute(
+                "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
+                " findings = %s, read_back_at = %s WHERE change_id = %s",
+                (
+                    json(candidate),
+                    workflow_digest(candidate),
+                    graded.grade,
+                    json([f.text for f in graded.findings]),
+                    uow.now,
+                    change_id,
+                ),
+            )
+            claimed = await self._simulations.claim(uow.conn, candidate, uow.now)
+        await self._simulations.start(claimed)
+        log.info("%s read change %s back from the sandbox", person.user_id, change_id)
+        return await self._viewed(change_id, person)
+
+    async def send(self, change_id: str, sender: Principal) -> ChangeView | Refused | NotFound:
+        """Sends the candidate for a set-up approval keyed by the change's id. Its parties are
+        the person who changed the copy and the sender. Two Approvers, one after the other, when
+        it changes who can use a system. Sending again while it waits answers the same."""
+        row = await self._settled(change_id)
+        if row is None:
+            return NotFound()
+        state = change_state(row, await self._simulating(row))
+        if state == "sent":
+            return await self._view_of(row, sender)
+        if (why := await self._why_not_send(row, state)) is not None:
+            return Refused(why)
+        assert row.document is not None and row.digest is not None
+        if workflow_digest(row.document) != row.digest:
+            log.error("change %s no longer matches its digest", change_id)
+            return Refused(COPY_GONE)
+        report = await self._report(row)
+        request = await self._approvals.send(
+            SetUpAsk(
+                drafted_id=change_id,
+                revision=row.base_version + 1,
+                digest=Digest(row.digest),
+                name=CHANGE_NAME.format(name=row.name),
+                in_short=IN_SHORT,
+                parties=frozenset({row.opened_by, sender.user_id}),
+                sent_by=sender.user_id,
+                approvers=approvers_for(report),
+            )
+        )
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET sent_by = %s, sent_at = %s, approval_id = %s"
+                " WHERE change_id = %s AND sent_at IS NULL",
+                (sender.user_id, uow.now, request.id, change_id),
+            )
+        log.info("%s sent change %s for approval %s", sender.user_id, change_id, request.id)
+        return await self._viewed(change_id, sender)
+
+    async def discard(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
+        """Drops a change nobody has decided on yet: its waiting request ends, and its copy
+        goes. The live version is left as it is."""
+        row = await self._settled(change_id)
+        if row is None:
+            return NotFound()
+        state = change_state(row, False)
+        if state in OVER:
+            return await self._view_of(row, person)
+        if state not in DISCARDS:
+            return Refused(DECIDED)
+        if row.approval_id is not None:
+            waiting = await self._approvals.get(ApprovalId(row.approval_id))
+            if waiting is not None and waiting.decisions:
+                return Refused(DECIDED)
+            await self._approvals.replace_waiting(change_id)
+        await self._end(change_id, "abandoned", None)
+        log.info("%s discarded change %s", person.user_id, change_id)
+        self._wake.set()
+        return await self._viewed(change_id, person)
+
+    # The set-up approval's change side
+
+    def owns(self, drafted_id: str) -> bool:
+        return drafted_id.startswith(CHANGE_PREFIX)
+
+    async def approval(
+        self, state: SetUpState, viewer: Principal, reworded: bool
+    ) -> SideApproval | None:
+        row = await self._settled(state.request.drafted_id)
+        if row is None or row.document is None:
+            return None
+        report = await self._report(row)
+        return SideApproval(
+            name=row.name,
+            use_case_id=row.use_case_id,
+            report=view_of(report, row.use_case_id, row.name),
+            held=self._held(row, report),
+            change=await self._evidence(row, report),
+        )
+
+    async def held_now(self, state: SetUpState) -> str | None:
+        """Why a yes can't be taken on the change today: it ended, a new version came first, or
+        today's rules find a flag in it."""
+        row = await self._settled(state.request.drafted_id)
+        if row is None or row.document is None:
+            return STALE
+        return self._held(row, await self._report(row))
+
+    async def approved(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
+        """The yes came: the candidate goes into n8n as the workflow's draft, beside the live
+        version, and the test run tries it. The worker puts it live once that passed. n8n not
+        answering is tried again on the outbox's delays."""
+        change_id = approved.drafted_id
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET approved_at = coalesce(approved_at, %s)"
+                " WHERE change_id = %s AND digest = %s AND approval_id = %s AND ended_at IS NULL",
+                (uow.now, change_id, approved.digest, approved.approval_id),
+            )
+        row = await self._row(change_id)
+        if row is None or row.approved_at is None or row.tried_at is not None:
+            return SetUpFinished()
+        if row.test_failed_at is not None or row.live_at is not None:
+            return SetUpFinished()
+        assert row.document is not None
+        if workflow_digest(row.document) != approved.digest:
+            log.error("change %s no longer matches the digest its Approver saw", change_id)
+            await self._fail(change_id, NOT_AS_APPROVED.format(base=row.base_version))
+            return SetUpFinished()
+        approver = approved.approvers[-1]
+        names = await self._approvals.names([approver])
+        by = Principal(approver, frozenset({Role.APPROVER}), names[approver])
+        trying = await self._tries.try_beside(row.use_case_id, row.document, by, row.base_version)
+        match trying:
+            case Trying(run_id=run_id, draft=draft):
+                async with self._db.transaction("builder") as uow:
+                    await uow.conn.execute(
+                        "UPDATE builder.changes SET tried_at = %s, test_run_id = %s,"
+                        " test_draft = %s WHERE change_id = %s",
+                        (uow.now, run_id, draft, change_id),
+                    )
+                log.info("change %s: approved by %s, test run %s", change_id, approver, run_id)
+                self._wake.set()
+            case words if words == FIX_STALE:
+                await self._end(change_id, "stale", None)
+            case words if words in RETRIED:
+                return TryAgain(words)
+            case words:
+                await self._fail(change_id, words)
+        return SetUpFinished()
+
+    async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
+        row = await self._row(approved.drafted_id)
+        if row is not None and row.tried_at is None:
+            await self._fail(row.change_id, NOT_TRIED.format(base=row.base_version))
+
+    # The worker
+
+    async def work_once(self) -> None:
+        """Settles each change still going: drops one that was declined, expired or went stale,
+        puts one live once its test run passed, and removes the copy of each that is over."""
+        async with self._db.connection("builder") as conn:
+            ids = [
+                str(r["change_id"])
+                for r in await (
+                    await conn.execute(
+                        "SELECT change_id FROM builder.changes WHERE copy_removed_at IS NULL"
+                        " ORDER BY opened_at"
+                    )
+                ).fetchall()
+            ]
+        for change_id in ids:
+            try:
+                await self._work_on(change_id)
+            except Exception:
+                log.exception("change %s: the worker failed", change_id)
+
+    async def work_forever(self, stop: asyncio.Event, every: timedelta = WORK_EVERY) -> None:
+        while not stop.is_set():
+            await self.work_once()
+            self._wake.clear()
+            waits = [asyncio.ensure_future(stop.wait()), asyncio.ensure_future(self._wake.wait())]
+            await asyncio.wait(
+                waits, timeout=every.total_seconds(), return_when=asyncio.FIRST_COMPLETED
+            )
+            for waiting in waits:
+                waiting.cancel()
+
+    async def _work_on(self, change_id: str) -> None:
+        row = await self._settled(change_id)
+        if row is None:
+            return
+        if row.test_run_id is not None and change_state(row, False) == "tried":
+            await self._put_live(row)
+            row = await self._row(change_id)
+            assert row is not None
+        over = change_state(row, False) in OVER
+        if over and self._copies is not None and await self._copies.remove(change_id, row.copy_id):
+            await self._mark(change_id, "copy_removed_at = %(now)s")
+
+    async def _put_live(self, row: ChangeRow) -> None:
+        assert row.test_run_id is not None and row.test_draft is not None
+        assert row.document is not None
+        outcome = await self._tries.tried_outcome(row.test_run_id)
+        if outcome is None:
+            return
+        if outcome == "failed":
+            await self._fail(row.change_id, None)
+            log.info("change %s: its test run didn't pass, so it stays off", row.change_id)
+            return
+        put = await self._tries.put_live(
+            row.use_case_id,
+            Trying(row.test_run_id, row.test_draft),
+            row.document,
+            row.opened_by,
+            frozenset({row.opened_by, *([row.sent_by] if row.sent_by else [])}),
+            row.base_version,
+            "changed",
+        )
+        if put == FIX_STALE:
+            await self._end(row.change_id, "stale", None)
+            return
+        if isinstance(put, str):
+            await self._fail(row.change_id, put)
+            return
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s"
+                " WHERE change_id = %s",
+                (uow.now, put.version, put.paused, row.change_id),
+            )
+        log.info("change %s is live as version %d", row.change_id, put.version)
+
+    # Inside
+
+    async def _why_not_open(
+        self, live: _Live | Refused, row: ChangeRow | None, viewer: Principal
+    ) -> str | None:
+        if not self.offered:
+            return NO_SANDBOX
+        assert self._editors is not None
+        if isinstance(live, Refused):
+            return live.words
+        if Role.OPERATOR not in viewer.roles or not await self._editors.may_edit(viewer.user_id):
+            return NO_ACCESS
+        if row is None or change_state(row, False) in OVER:
+            return None
+        refused = await self._not_yours(row, viewer)
+        return None if refused is None else refused.words
+
+    async def _not_yours(self, row: ChangeRow, person: Principal) -> Refused | None:
+        """Why the change can't be opened again by this person: someone else has it, or it went
+        for approval."""
+        if change_state(row, False) not in REOPENS:
+            return Refused(WAITS_NOW)
+        if row.opened_by != person.user_id:
+            names = await self._approvals.names([row.opened_by])
+            return Refused(changing(names[row.opened_by], row.opened_at, self._zone))
+        return None
+
+    async def _why_not_send(self, row: ChangeRow, state: ChangeState) -> str | None:
+        match state:
+            case "open":
+                return DONE_FIRST
+            case "read_back":
+                return SIMULATING
+            case "checked" if row.grade != "safe":
+                return FLAGGED
+            case "checked":
+                return None
+            case _:
+                return said(row, state)
+
+    def _held(self, row: ChangeRow, report: WorkflowReport) -> str | None:
+        state = change_state(row, False)
+        if state in OVER:
+            return said(row, state)
+        if report.flags:
+            return FLAGGED_NOW
+        return None
+
+    async def _report(self, row: ChangeRow) -> WorkflowReport:
+        """Code's report of the candidate under today's rules, as a workflow a person changed in
+        n8n, which goes live only after a yes."""
+        assert row.document is not None
+        cards = {c.card_id: c for c in await self._cards.list()}
+        team = await self._rules.todays_rules()
+        report = workflow_report(SetUp("n8n", row.document, cards), team)
+        return replace(report, approval=APPROVAL_LINE)
+
+    async def _evidence(self, row: ChangeRow, report: WorkflowReport) -> ChangeEvidenceView:
+        assert row.document is not None and row.digest is not None
+        async with self._db.connection("builder") as conn:
+            base = await _version_document(conn, row.use_case_id, row.base_version)
+        simulation = await self._simulations.view(row.digest, False)
+        names = await self._approvals.names([row.opened_by])
+        checks = [
+            ("every_scenario_passed", _all_passed(simulation)),
+            ("safety_check", report.grade == "safe"),
+        ]
+        return ChangeEvidenceView(
+            change_id=row.change_id,
+            use_case_id=row.use_case_id,
+            base_version=row.base_version,
+            made_by=names[row.opened_by],
+            changes=changes_between(base, row.document),
+            approvers=approvers_for(report),
+            checks=[
+                ChangeCheckView.model_validate(
+                    {"check": check, "passed": passed, "words": CHECK_WORDS[check]}
+                )
+                for check, passed in checks
+            ],
+            simulation=simulation,
+        )
+
+    async def _simulating(self, row: ChangeRow) -> bool:
+        if row.digest is None:
+            return False
+        return (await self._simulations.view(row.digest, False)).state == "running"
+
+    async def _row(self, change_id: str) -> ChangeRow | None:
+        async with self._db.connection("builder") as conn:
+            return await _row(conn, change_id)
+
+    async def _mark(self, change_id: str, assignments: LiteralString) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                f"UPDATE builder.changes SET {assignments} WHERE change_id = %(change_id)s",
+                {"now": uow.now, "change_id": change_id},
+            )
+
+    async def _end(self, change_id: str, why: EndedWhy, reason: str | None) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET ended_at = %s, ended_why = %s, reason = %s"
+                " WHERE change_id = %s AND ended_at IS NULL AND live_at IS NULL"
+                " AND test_failed_at IS NULL",
+                (uow.now, why, reason, change_id),
+            )
+        log.info("change %s: ended (%s)", change_id, why)
+        self._wake.set()
+
+    async def _fail(self, change_id: str, problem: str | None) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET test_failed_at = %s, problem = %s"
+                " WHERE change_id = %s AND live_at IS NULL AND test_failed_at IS NULL"
+                " AND ended_at IS NULL",
+                (uow.now, problem, change_id),
+            )
+        self._wake.set()
+
+    async def _settled(self, change_id: str) -> ChangeRow | None:
+        row = await self._row(change_id)
+        return None if row is None else await self._settle(row)
+
+    async def _settle(self, row: ChangeRow) -> ChangeRow:
+        """The change as it stands now, with what its approval and the workflow say: dropped once
+        declined, expired or stale. A change already tried is left to its test run, which checks
+        the version in use under the workflow's lock."""
+        if change_state(row, False) in OVER or row.tried_at is not None:
+            return row
+        status = None
+        if row.approval_id is not None:
+            approval = await self._approvals.get(ApprovalId(row.approval_id))
+            status = None if approval is None else approval.status
+        if isinstance(status, Declined):
+            reason = await self._decline_reason(row)
+            await self._end(row.change_id, "declined", reason)
+        elif isinstance(status, Closed):
+            await self._end(
+                row.change_id, "expired" if status.ended is Ended.EXPIRED else "stale", None
+            )
+        elif not isinstance(status, Approved) and await self._stale(row):
+            if row.approval_id is not None:
+                await self._approvals.replace_waiting(row.change_id)
+            await self._end(row.change_id, "stale", None)
+        else:
+            return row
+        again = await self._row(row.change_id)
+        assert again is not None
+        return again
+
+    async def _stale(self, row: ChangeRow) -> bool:
+        """A new version of the workflow came since the copy was made, or it's gone."""
+        async with self._db.connection("builder") as conn:
+            workflow = await (
+                await conn.execute(
+                    "SELECT current_version, deleted_at FROM builder.use_cases"
+                    " WHERE use_case_id = %s",
+                    (row.use_case_id,),
+                )
+            ).fetchone()
+        return (
+            workflow is None
+            or workflow["deleted_at"] is not None
+            or workflow["current_version"] != row.base_version
+        )
+
+    async def _decline_reason(self, row: ChangeRow) -> str | None:
+        assert row.approval_id is not None
+        state = await self._approvals.get(ApprovalId(row.approval_id))
+        declined = [] if state is None else [d for d in state.decisions if d.reason]
+        return declined[-1].reason if declined else None
+
+    async def _viewed(self, change_id: str, viewer: Principal) -> ChangeView:
+        row = await self._settled(change_id)
+        assert row is not None
+        return await self._view_of(row, viewer)
+
+    async def _view_of(self, row: ChangeRow, viewer: Principal) -> ChangeView:
+        simulation = None if row.digest is None else await self._simulations.view(row.digest, False)
+        state = change_state(row, simulation is not None and simulation.state == "running")
+        names = await self._approvals.names([row.opened_by])
+        yours = viewer.user_id == row.opened_by
+        editor = None if self._editors is None else self._editors.editor_url
+        changes: list[str] = []
+        approvers: Literal[1, 2] | None = None
+        if row.document is not None:
+            async with self._db.connection("builder") as conn:
+                base = await _version_document(conn, row.use_case_id, row.base_version)
+            changes = changes_between(base, row.document)
+            approvers = approvers_for(await self._report(row))
+        operator = Role.OPERATOR in viewer.roles
+        why_not_send = await self._why_not_send(row, state)
+        return ChangeView(
+            change_id=row.change_id,
+            use_case_id=row.use_case_id,
+            name=row.name,
+            state=state,
+            said=said(row, state),
+            base_version=row.base_version,
+            opened_by=row.opened_by,
+            opened_by_name=names[row.opened_by],
+            opened_at=row.opened_at,
+            editor_url=(
+                f"{editor}/workflow/{row.copy_id}"
+                if editor is not None and yours and state == "open"
+                else None
+            ),
+            changes=changes,
+            grade=row.grade,
+            findings=list(row.findings),
+            approvers=approvers,
+            simulation=simulation,
+            approval_id=row.approval_id,
+            live_version=row.live_version,
+            reason=row.reason if row.ended_why == "declined" else None,
+            can_done=yours and state == "open",
+            can_send=operator and why_not_send is None,
+            why_not_send=None if state in OVER else why_not_send,
+            can_discard=operator and state in DISCARDS,
+        )
+
+
+def approvers_for(report: WorkflowReport) -> Literal[1, 2]:
+    """Two when a write in it needs two Approvers on each run: it changes who can use a system."""
+    access = any(
+        isinstance(write.decides, EachRun) and write.decides.approvers >= 2
+        for write in report.approves
+    )
+    return 2 if access else 1
+
+
+def _all_passed(simulation: SimulationView) -> bool:
+    done = simulation.state == "done"
+    return done and simulation.tried > 0 and simulation.passed == simulation.tried
+
+
+async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:
+    row = await (
+        await conn.execute(
+            "SELECT document FROM builder.use_case_versions"
+            " WHERE use_case_id = %s AND version = %s",
+            (use_case_id, version),
+        )
+    ).fetchone()
+    assert row is not None and row["document"] is not None
+    return cast(dict[str, Any], row["document"])
+
+
+_COLUMNS: Final = (
+    "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"
+    " document, digest, grade, findings, read_back_at, sent_by, sent_at, approval_id,"
+    " approved_at, tried_at, test_run_id, test_draft, live_at, live_version, stays_paused,"
+    " test_failed_at, problem, ended_at, ended_why, reason, copy_removed_at"
+)
+
+
+async def _row(conn: Connection, change_id: str, lock: bool = False) -> ChangeRow | None:
+    query = f"SELECT {_COLUMNS} FROM builder.changes WHERE change_id = %s"
+    query += " FOR UPDATE" if lock else ""
+    found = await (await conn.execute(query, (change_id,))).fetchone()
+    return None if found is None else _from(found)
+
+
+async def _open_change(conn: Connection, use_case_id: str, lock: bool = False) -> ChangeRow | None:
+    query = (
+        f"SELECT {_COLUMNS} FROM builder.changes WHERE use_case_id = %s"
+        " AND ended_at IS NULL AND live_at IS NULL AND test_failed_at IS NULL"
+    )
+    query += " FOR UPDATE" if lock else ""
+    found = await (await conn.execute(query, (use_case_id,))).fetchone()
+    return None if found is None else _from(found)
+
+
+async def _newest(conn: Connection, use_case_id: str) -> ChangeRow | None:
+    found = await (
+        await conn.execute(
+            f"SELECT {_COLUMNS} FROM builder.changes WHERE use_case_id = %s"
+            " ORDER BY opened_at DESC, change_id DESC LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return None if found is None else _from(found)
+
+
+def _from(r: Mapping[str, Any]) -> ChangeRow:
+    return ChangeRow(
+        change_id=r["change_id"],
+        use_case_id=r["use_case_id"],
+        name=r["name"],
+        base_version=int(r["base_version"]),
+        base_digest=r["base_digest"],
+        opened_by=UserId(r["opened_by"]),
+        opened_at=r["opened_at"],
+        copy_id=r["copy_id"],
+        document=r["document"],
+        digest=r["digest"],
+        grade=r["grade"],
+        findings=tuple(cast(Sequence[str], r["findings"] or ())),
+        read_back_at=r["read_back_at"],
+        sent_by=None if r["sent_by"] is None else UserId(r["sent_by"]),
+        sent_at=r["sent_at"],
+        approval_id=r["approval_id"],
+        approved_at=r["approved_at"],
+        tried_at=r["tried_at"],
+        test_run_id=r["test_run_id"],
+        test_draft=r["test_draft"],
+        live_at=r["live_at"],
+        live_version=r["live_version"],
+        stays_paused=bool(r["stays_paused"]),
+        test_failed_at=r["test_failed_at"],
+        problem=r["problem"],
+        ended_at=r["ended_at"],
+        ended_why=r["ended_why"],
+        reason=r["reason"],
+        copy_removed_at=r["copy_removed_at"],
+    )

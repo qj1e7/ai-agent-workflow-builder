@@ -37,9 +37,9 @@ from platform_api.builder.fixes import (
     SETTING,
     STALE,
     Fixes,
-    FixLive,
     FixSettings,
-    FixTrying,
+    Trying,
+    WentLive,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
 from platform_api.db import Database
@@ -179,16 +179,16 @@ class Tries:
     paused: bool = False
     """The workflow was paused, so the fix is saved for when someone resumes it."""
 
-    async def try_fixed(
+    async def try_beside(
         self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> FixTrying | str:
+    ) -> Trying | str:
         if self.breaks:
             raise RuntimeError("the builder broke")
         if await self._newer(use_case_id, stopped_version):
             return STALE
         self.done.append("test run")
         self.tried.append(document)
-        return FixTrying(run_id="run_01TEST", draft="v2")
+        return Trying(run_id="run_01TEST", draft="v2")
 
     async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
         return self.outcome
@@ -196,16 +196,17 @@ class Tries:
     async def put_live(
         self,
         use_case_id: str,
-        trying: FixTrying,
+        trying: Trying,
         document: dict[str, Any],
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-    ) -> FixLive | str:
+        made: Literal["fixed", "changed"] = "fixed",
+    ) -> WentLive | str:
         if await self._newer(use_case_id, stopped_version):
             return STALE
         self.done.append("turned on")
-        return FixLive(paused=self.paused)
+        return WentLive(paused=self.paused, version=stopped_version + 1)
 
     async def _newer(self, use_case_id: str, stopped_version: int) -> bool:
         assert self.db is not None
@@ -389,7 +390,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             tries,
             settings,
         )
-        drafted.serve_fixes(fixes)
+        drafted.serve_side(fixes)
         app = create_app(LOCAL_ENV)
         app.state.people = people
         app.state.drafted = drafted

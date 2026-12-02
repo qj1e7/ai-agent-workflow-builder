@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.fixes import STALE, FixLive, FixTrying
+from platform_api.builder.fixes import STALE, Trying, WentLive
 from platform_api.builder.n8n_holds import HeldInN8n, Holding
 from platform_api.db import Connection
 from platform_api.shared import RunId, UserId
@@ -39,10 +39,10 @@ async def test_the_fix_is_tried_as_a_test_run_that_stops_at_the_yes_while_the_ol
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
     first = await version_row(v.own, use_case_id, 1)
 
-    trying = await v.builder.try_fixed(
+    trying = await v.builder.try_beside(
         use_case_id, with_a_new_note(first["document"]), CAROL_ON, stopped_version=1
     )
-    assert isinstance(trying, FixTrying), trying
+    assert isinstance(trying, Trying), trying
 
     held = v.n8n.workflows[workflow_id]
     assert held["activeVersionId"] == live, "the version in use stays live while it is tried"
@@ -59,13 +59,13 @@ async def test_only_then_the_fix_goes_live_as_a_new_version_with_the_fix_s_parti
     use_case_id, workflow_id = await made(v.own, on=True)
     first = await version_row(v.own, use_case_id, 1)
     fixed = with_a_new_note(first["document"])
-    trying = await v.builder.try_fixed(use_case_id, fixed, CAROL_ON, stopped_version=1)
-    assert isinstance(trying, FixTrying)
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    assert isinstance(trying, Trying)
 
-    refused = await v.builder.put_fixed_live(
+    refused = await v.builder.put_tried_live(
         use_case_id, trying, fixed, CAROL, frozenset({ALICE, CAROL}), stopped_version=1
     )
-    assert refused == FixLive(paused=False)
+    assert refused == WentLive(paused=False, version=2)
     view = await v.view(use_case_id)
     assert (view["state"], view["version"]) == ("on", 2)
     second = await version_row(v.own, use_case_id, 2)
@@ -81,21 +81,21 @@ async def test_a_version_a_person_made_meanwhile_keeps_the_fix_from_being_tried_
     use_case_id, workflow_id = await made(v.own, on=True)
     first = await version_row(v.own, use_case_id, 1)
     fixed = with_a_new_note(first["document"])
-    trying = await v.builder.try_fixed(use_case_id, fixed, CAROL_ON, stopped_version=1)
-    assert isinstance(trying, FixTrying)
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    assert isinstance(trying, Trying)
 
     path = f"/api/v1/use-cases/{use_case_id}/schedule"
     saved = await v.call("carol", "PUT", path, {**MONDAY_NINE, "expected_version": 1})
     assert saved.status_code == 200, saved.text
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
 
-    refused = await v.builder.put_fixed_live(
+    refused = await v.builder.put_tried_live(
         use_case_id, trying, fixed, CAROL, frozenset({ALICE, CAROL}), stopped_version=1
     )
     assert refused == STALE
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await v.view(use_case_id))["version"] == 2
-    again = await v.builder.try_fixed(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    again = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
     assert again == STALE
 
 
@@ -106,13 +106,13 @@ async def test_a_workflow_an_operator_paused_stays_paused_with_the_fix_saved_for
     assert (await v.own.lab.move("alice", "pause", use_case_id)).status_code == 200
     first = await version_row(v.own, use_case_id, 1)
     fixed = with_a_new_note(first["document"])
-    trying = await v.builder.try_fixed(use_case_id, fixed, CAROL_ON, stopped_version=1)
-    assert isinstance(trying, FixTrying), trying
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    assert isinstance(trying, Trying), trying
 
-    put = await v.builder.put_fixed_live(
+    put = await v.builder.put_tried_live(
         use_case_id, trying, fixed, CAROL, frozenset({ALICE, CAROL}), stopped_version=1
     )
-    assert put == FixLive(paused=True)
+    assert put == WentLive(paused=True, version=2)
     view = await v.view(use_case_id)
     assert (view["state"], view["version"]) == ("paused", 2)
     second = await version_row(v.own, use_case_id, 2)
@@ -135,12 +135,12 @@ async def test_a_workflow_someone_holds_in_n8n_keeps_the_fix_from_going_live(v: 
     use_case_id, workflow_id = await made(v.own, on=True)
     first = await version_row(v.own, use_case_id, 1)
     fixed = with_a_new_note(first["document"])
-    trying = await v.builder.try_fixed(use_case_id, fixed, CAROL_ON, stopped_version=1)
-    assert isinstance(trying, FixTrying)
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    assert isinstance(trying, Trying)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
 
     v.builder.holding = cast(Holding, HeldByDave())
-    put = await v.builder.put_fixed_live(
+    put = await v.builder.put_tried_live(
         use_case_id, trying, fixed, CAROL, frozenset({ALICE, CAROL}), stopped_version=1
     )
     assert put == HELD

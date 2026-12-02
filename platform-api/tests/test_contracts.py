@@ -7,6 +7,7 @@ from pydantic import TypeAdapter
 
 from platform_api.auth import DevUsers
 from platform_api.builder import TEMPLATES
+from platform_api.builder.changes import ChangeView, WorkflowChangeOut
 from platform_api.builder.drafted_workflows import DraftedWorkflowView, SetUpApprovalView
 from platform_api.builder.home import HomeOut
 from platform_api.builder.http import SuggestOut, TemplateList, UseCaseView
@@ -387,6 +388,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         )
     },
     "builder/setup-approval.bob.json": TypeAdapter(SetUpApprovalView),
+    "builder/setup-approval.change.bob.json": TypeAdapter(SetUpApprovalView),
+    "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
+    "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
+    **{
+        f"builder/change.{state}.json": TypeAdapter(ChangeView)
+        for state in ("open", "read-back", "checked", "waiting", "live", "declined")
+    },
     "builder/setup-approval.carol.json": TypeAdapter(SetUpApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)

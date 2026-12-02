@@ -4,7 +4,12 @@ transfers it to the platform's project. Each move is read back, and a move that 
 workflow's settings, which carry its error workflow, time zone and saved progress, puts them back
 or moves it no further. The platform takes back by itself every workflow held by someone who may
 hold none now: whose n8n access ended, or while staff access is off or bootstrap has not
-proved n8n's blocks and guards (ADR 0051)."""
+proved n8n's blocks and guards (ADR 0051).
+
+It works only where people edit in the platform's own n8n: N8N_STAFF_ACCESS is on and no sandbox
+n8n with its editor is linked, as in the end-to-end stack. Where a sandbox is linked, a live
+workflow changes only through a sandbox copy and an Approver's yes (changes.py, ADR 0058), and
+step S6 removes this."""
 
 import logging
 from collections.abc import Mapping

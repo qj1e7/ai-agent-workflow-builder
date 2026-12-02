@@ -300,6 +300,35 @@ class FixEvidenceView(WireModel):
     checks: list[FixCheckView]
 
 
+class ChangeCheckView(WireModel):
+    check: Literal["every_scenario_passed", "safety_check"]
+    passed: bool
+    words: str = Field(description="What code checked, in code's own words.")
+
+
+class ChangeEvidenceView(WireModel):
+    """What the approval page shows first of a change to a live workflow (ADR 0058, decision 5):
+    what differs from the live version, in plain words, then code's checks and the scenarios it
+    ran on practice systems. All of it is code's."""
+
+    change_id: str
+    use_case_id: str
+    base_version: int = Field(
+        description="The version in use it was made from, which keeps running until an Approver "
+        "says yes."
+    )
+    made_by: str = Field(description="The name of the person who changed the sandbox copy.")
+    changes: list[str] = Field(
+        description="What differs from the live version, in plain words: each step added, "
+        "deleted or changed, when it runs and its settings."
+    )
+    approvers: Literal[1, 2] = Field(
+        description="Two, one after the other, when it changes who can use a system."
+    )
+    checks: list[ChangeCheckView]
+    simulation: SimulationView = Field(description="Its scenarios on practice systems.")
+
+
 class SetUpApprovalView(WireModel):
     """A set-up approval as the approval page shows it: code's report of the exact revision the
     digest binds, and whether this person may decide it now, by the run gate's own rule."""
@@ -319,6 +348,11 @@ class SetUpApprovalView(WireModel):
         default=None,
         description="For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's "
         "checks. Null for a drafted workflow's set-up.",
+    )
+    change: ChangeEvidenceView | None = Field(
+        default=None,
+        description="For a change to a live workflow made in the sandbox n8n (ADR 0058): what "
+        "differs from the live version, then code's checks and scenarios. Null otherwise.",
     )
 
 

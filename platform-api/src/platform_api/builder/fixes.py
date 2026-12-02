@@ -59,11 +59,11 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
-    FixApproval,
     FixLaid,
     NotFound,
     Refused,
     SetUpPlan,
+    SideApproval,
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
@@ -111,6 +111,7 @@ from platform_api.orchestration import (
     RunInN8n,
     SetUpApprovals,
     SetUpAsk,
+    SetUpFinished,
     SetUpState,
     StoppedRun,
     WorkflowPlan,
@@ -285,19 +286,21 @@ class NotStored(Exception):
 
 
 @dataclass(frozen=True)
-class FixTrying:
-    """The test run of a fixed version, and n8n's draft that holds it."""
+class Trying:
+    """The test run of a new version beside the one in use, a fix's or a change's, and n8n's
+    draft that holds it."""
 
     run_id: str
     draft: str
 
 
 @dataclass(frozen=True)
-class FixLive:
-    """The fix went in as the workflow's version in use. A workflow an Operator paused stays
-    paused, so the fix runs once someone resumes it."""
+class WentLive:
+    """The new version went in as the workflow's version in use. A workflow an Operator paused
+    stays paused, so it runs once someone resumes it."""
 
     paused: bool
+    version: int
 
 
 @dataclass(frozen=True)
@@ -334,26 +337,27 @@ class FixRuntime(Protocol):
     ) -> FixAccepted | AgentUnavailable | AgentRejected: ...
 
 
-class FixTries(Protocol):
-    """The builder's test run of a fixed version, and turning the workflow back on with it. Each
-    acts only while `stopped_version` is still the version in use, checked under the workflow's
-    lock in the same transaction, and answers STALE otherwise."""
+class Tries(Protocol):
+    """The builder's test run of a new version, a fix's or a change's, and turning the workflow
+    back on with it. Each acts only while `stopped_version` is still the version in use, checked
+    under the workflow's lock in the same transaction, and answers STALE otherwise."""
 
-    async def try_fixed(
+    async def try_beside(
         self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> FixTrying | str: ...
+    ) -> Trying | str: ...
 
     async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None: ...
 
     async def put_live(
         self,
         use_case_id: str,
-        trying: FixTrying,
+        trying: Trying,
         document: dict[str, Any],
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-    ) -> FixLive | str: ...
+        made: Literal["fixed", "changed"] = "fixed",
+    ) -> WentLive | str: ...
 
 
 # One fix, as it is kept
@@ -579,7 +583,7 @@ class Fixes:
         approvals: SetUpApprovals,
         runtime: FixRuntime,
         models: FixModels,
-        tries: FixTries,
+        tries: Tries,
         settings: FixSettings,
         wordings: Wordings | None = None,
     ) -> None:
@@ -971,7 +975,7 @@ class Fixes:
         if claimed is None:
             return await self._viewed(fix_id)
         try:
-            trying = await self._tries.try_fixed(
+            trying = await self._tries.try_beside(
                 row.use_case_id, row.document, by, row.stopped_version
             )
         except Exception:
@@ -1061,7 +1065,7 @@ class Fixes:
 
     async def approval(
         self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> FixApproval | None:
+    ) -> SideApproval | None:
         row = await self._settled(state.request.drafted_id)
         set_up = None if row is None else await self._drafted.set_up_plan(row.use_case_id)
         if row is None or set_up is None or row.plan is None or row.document is None:
@@ -1070,7 +1074,7 @@ class Fixes:
         if laid is None:
             return None
         smoothed = await self._reworded(laid.report) if reworded else None
-        return FixApproval(
+        return SideApproval(
             name=row.name,
             use_case_id=row.use_case_id,
             report=view_of(laid.report, row.use_case_id, row.name, smoothed),
@@ -1088,7 +1092,7 @@ class Fixes:
         laid = await self._laid(row, set_up)
         return NOT_READY if laid is None else await self._held(row, laid)
 
-    async def approved(self, approved: ApprovedSetUp) -> None:
+    async def approved(self, approved: ApprovedSetUp) -> SetUpFinished:
         """The yes came. Nothing is set up: Turn back on tries the fix with its test run. The
         run's log gets the yes with the Approver."""
         async with self._db.transaction("builder") as uow:
@@ -1100,6 +1104,10 @@ class Fixes:
         row = await self._row(approved.drafted_id)
         if row is not None and row.approved_at is not None:
             await self._note_decision(row)
+        return SetUpFinished()
+
+    async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
+        """Never reached: a fix's yes sets nothing up, so its job always finishes."""
 
     async def _note_decision(self, row: FixRow) -> None:
         """The Approver's yes or no on the run's log, once (ADR 0055, section 8)."""
@@ -1212,7 +1220,7 @@ class Fixes:
         assert row.document is not None and row.test_draft is not None
         put = await self._tries.put_live(
             row.use_case_id,
-            FixTrying(row.test_run_id, row.test_draft),
+            Trying(row.test_run_id, row.test_draft),
             row.document,
             row.testing_by or row.asked_by,
             await self._parties(row),

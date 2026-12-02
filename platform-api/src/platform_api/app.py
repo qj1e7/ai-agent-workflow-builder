@@ -13,6 +13,7 @@ from pydantic import Field
 from platform_api import auth, wiring
 from platform_api.body_guard import RefuseDeepJson, refuse_invalid_request
 from platform_api.builder import (
+    changes_http,
     drafted_workflows_http,
     drafts_http,
     fix_http,
@@ -129,6 +130,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(drafted_workflows_http.router)
     app.include_router(fix_http.router)
     app.include_router(fixes_http.router)
+    app.include_router(changes_http.router)
     app.include_router(refine_http.router)
     app.include_router(n8n_http.router)
     app.include_router(drafts_http.router)

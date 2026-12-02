@@ -241,6 +241,10 @@ _Avoid_: Simulation n8n, test n8n
 **Moving a version**:
 Creating an approved version in the platform's n8n with its real keys, and removing its copy from the sandbox n8n. Only an Approver's yes moves a version, for a new workflow and for a change to a live one (ADR 0058).
 
+**Change to a live workflow**:
+A person's change to a workflow that is on or paused, made in a sandbox copy of its version in use, never in the platform's n8n. Done reads the copy back and checks it, and only an Approver's yes, then a passed test run, puts it live as a new version. The live version keeps running until then. Each workflow has one open change at a time (ADR 0058, decision 5).
+_Avoid_: Edit in n8n, hold
+
 **Simulation gateway**:
 The service our blocks in the sandbox n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask for approval, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
 _Avoid_: Mock API, fake platform

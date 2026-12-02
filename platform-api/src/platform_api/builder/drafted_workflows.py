@@ -57,6 +57,7 @@ from platform_api.builder.drafted_settings import (
     with_answer,
 )
 from platform_api.builder.drafted_views import (
+    ChangeEvidenceView,
     DraftAnswerIn,
     DraftedApprovalView,
     DraftedInN8nView,
@@ -453,30 +454,34 @@ class FixLaid:
 
 
 @dataclass(frozen=True)
-class FixApproval:
-    """What the approval page shows of a fix, which the fix's side works out."""
+class SideApproval:
+    """What the approval page shows of a fix or a change, which that side works out."""
 
     name: str
     use_case_id: str
     report: WorkflowExplained
     held: str | None
     """Why a yes can't be taken on it today, or None."""
-    fix: FixEvidenceView
+    fix: FixEvidenceView | None = None
+    change: ChangeEvidenceView | None = None
 
 
-class FixSide(Protocol):
-    """Fix it for me's side of set-up approvals (ADR 0055, section 7): a fix's approval is keyed
-    by its fix id where a drafted workflow's is keyed by its drafted id."""
+class ApprovalSide(Protocol):
+    """A side of set-up approvals that is not a drafted workflow's: Fix it for me's (ADR 0055,
+    section 7), keyed by its fix id, and a change to a live workflow's (ADR 0058, decision 5),
+    keyed by its change id, where a drafted workflow's is keyed by its drafted id."""
 
     def owns(self, drafted_id: str) -> bool: ...
 
     async def approval(
         self, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> FixApproval | None: ...
+    ) -> SideApproval | None: ...
 
     async def held_now(self, state: SetUpState) -> str | None: ...
 
-    async def approved(self, approved: ApprovedSetUp) -> None: ...
+    async def approved(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain: ...
+
+    async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None: ...
 
 
 class RefineSide(Protocol):
@@ -522,7 +527,7 @@ class DraftedWorkflows:
         self._running: set[asyncio.Task[None]] = set()
         self._simulations = simulations or Simulations(db, None)
         self._versions = UseCaseSimulations(db, self._simulations)
-        self._fixes: FixSide | None = None
+        self._sides: list[ApprovalSide] = []
         self._refinements: RefineSide | None = None
         self._copies = SandboxCopies(db, sandbox)
         self._copies.serve(self._sandbox_refused)
@@ -532,9 +537,12 @@ class DraftedWorkflows:
         """Each revision's copy in the sandbox n8n (ADR 0058), whose sweep the runner starts."""
         return self._copies
 
-    def serve_fixes(self, fixes: FixSide) -> None:
-        """Fix it for me's side, bound once both are built."""
-        self._fixes = fixes
+    def serve_side(self, side: ApprovalSide) -> None:
+        """A fix's or a change's side, bound once both are built."""
+        self._sides.append(side)
+
+    def _side(self, drafted_id: str) -> ApprovalSide | None:
+        return next((side for side in self._sides if side.owns(drafted_id)), None)
 
     def serve_refinements(self, refinements: RefineSide) -> None:
         """Refining a Check (ADR 0054, section 7), bound once both are built."""
@@ -842,7 +850,7 @@ class DraftedWorkflows:
             return Refused(NO_EDITING)
         editing = await self._editors.editing(person.user_id)
         if not isinstance(editing, CanEdit):
-            return _cant_edit(editing)
+            return cant_edit(editing)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -918,7 +926,7 @@ class DraftedWorkflows:
                 await _out_of_n8n(uow.conn, drafted_id)
                 return Refused(GONE_IN_N8N)
             document = copy.document.model_dump(mode="json")
-            if _holds_a_key(document):
+            if holds_a_key(document):
                 # Never the value, nor where it is: only that the read-back was refused.
                 log.warning("refused to read %s back from the sandbox: it holds a key", drafted_id)
                 return Refused(KEY_IN_N8N)
@@ -1081,8 +1089,8 @@ class DraftedWorkflows:
         state = await self._approvals.get(ApprovalId(approval_id))
         if state is None:
             return None
-        if self._fixes is not None and self._fixes.owns(state.request.drafted_id):
-            return await self._fix_approval(state, viewer, reworded)
+        if (side := self._side(state.request.drafted_id)) is not None:
+            return await self._side_approval(side, state, viewer, reworded)
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, state.request.drafted_id)
         assert kept is not None
@@ -1105,13 +1113,12 @@ class DraftedWorkflows:
             set_up=_set_up_view(kept, state),
         )
 
-    async def _fix_approval(
-        self, state: SetUpState, viewer: Principal, reworded: bool
+    async def _side_approval(
+        self, side: ApprovalSide, state: SetUpState, viewer: Principal, reworded: bool
     ) -> SetUpApprovalView | None:
-        """A fix's set-up approval (ADR 0055, section 7): the fixed version's report and the
-        fix's evidence, which the fix's side works out, under the gate's own rule."""
-        assert self._fixes is not None
-        shown = await self._fixes.approval(state, viewer, reworded)
+        """A fix's or a change's set-up approval: the new version's report and its evidence,
+        which its side works out, under the gate's own rule."""
+        shown = await side.approval(state, viewer, reworded)
         if shown is None:
             return None
         refusal = await self._approvals.why_not(state, viewer)
@@ -1129,6 +1136,7 @@ class DraftedWorkflows:
             decline_reasons=list(DECLINE_REASONS),
             set_up=None,
             fix=shown.fix,
+            change=shown.change,
         )
 
     async def decide(
@@ -1159,10 +1167,10 @@ class DraftedWorkflows:
         """The approved revision as a Draft in the platform's n8n project (flow step 9): created
         through n8n's API, read back, and kept only when its digest equals the approved one. It
         is the builder's half of the set-up approval, asked once for each approval. A fix's yes
-        sets nothing up: Turn back on tries it with the test run first (ADR 0055, section 7)."""
-        if self._fixes is not None and self._fixes.owns(approved.drafted_id):
-            await self._fixes.approved(approved)
-            return SetUpFinished()
+        sets nothing up: Turn back on tries it with the test run first (ADR 0055, section 7). A
+        change's yes tries it beside the live version (ADR 0058, decision 5)."""
+        if (side := self._side(approved.drafted_id)) is not None:
+            return await side.approved(approved)
         claimed: Claimed | None = None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{approved.drafted_id}", alone=True)
@@ -1250,6 +1258,9 @@ class DraftedWorkflows:
             )
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
+        if (side := self._side(approved.drafted_id)) is not None:
+            await side.gave_up(approved, detail)
+            return
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "UPDATE builder.drafted_workflows SET set_up_problem = %s, set_up_approval = %s"
@@ -1448,8 +1459,8 @@ class DraftedWorkflows:
         state = await self._approvals.get(ApprovalId(approval_id))
         if state is None:
             return NotFound()
-        if self._fixes is not None and self._fixes.owns(state.request.drafted_id):
-            return await self._fixes.held_now(state)
+        if (side := self._side(state.request.drafted_id)) is not None:
+            return await side.held_now(state)
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, state.request.drafted_id)
         assert kept is not None
@@ -1683,7 +1694,7 @@ def _answered_words(setting: SettingNow, read: Answered) -> str:
     return f"{label}: {read.value}"
 
 
-def _holds_a_key(document: Mapping[str, Any]) -> bool:
+def holds_a_key(document: Mapping[str, Any]) -> bool:
     """Whether anything a read-back could keep is shaped like a key: the workflow's name, or any
     string anywhere in a block, its name and parameters, expressions and code included."""
     return any(
@@ -1706,7 +1717,7 @@ def _strings(value: object) -> Iterable[str]:
             return
 
 
-def _cant_edit(
+def cant_edit(
     editing: NoN8nAccess | StaffClosed | NotYet | SandboxDown,
 ) -> Refused | Forbidden | Unavailable:
     """Why the person can't edit in the sandbox n8n now, in the words Settings shows."""

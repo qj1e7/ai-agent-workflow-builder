@@ -1,0 +1,202 @@
+"""A change to a live release check, made in the sandbox n8n (ADR 0058, decision 5), as the
+workflow page and the set-up approval page read it. Carol moves its run from Monday 9:00 to
+Monday 17:00 in her sandbox copy: open there, read back while its scenarios run, checked, waiting
+for approval with what changed, the approval page as Bob sees it, live, and declined. Where there
+is no sandbox n8n, nothing is offered. Built from the same layout, report and words the routes
+use."""
+
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any, cast
+
+from platform_api.builder.changes import (
+    APPROVAL_LINE,
+    CHECK_WORDS,
+    CHECKED,
+    DECLINED,
+    DONE_FIRST,
+    LIVE,
+    OPEN,
+    READ_BACK,
+    SENT,
+    ChangeView,
+    WorkflowChangeOut,
+)
+from platform_api.builder.drafted_views import (
+    ChangeCheckView,
+    ChangeEvidenceView,
+    DraftedApprovalView,
+    SetUpApprovalView,
+)
+from platform_api.builder.explain import view_of
+from platform_api.builder.simulations import SIMULATING
+from platform_api.builder.versions import changes_between
+from platform_api.builder.workflow_report import SetUp, Team, workflow_report
+from platform_api.contracts.drafted_stories import (
+    CAROL,
+    ERROR_WORKFLOW,
+    KNOWN,
+    SANDBOX_COPY,
+    SANDBOX_EDITOR,
+    SIMULATED,
+    USE_CASE_ID,
+    ZONE,
+    drafted_release_check,
+    simulation,
+)
+from platform_api.contracts.drafted_stories import (
+    SENT as SENT_AT,
+)
+from platform_api.orchestration import DECLINE_REASONS, NO_SANDBOX, set_up_link, workflow_digest
+from platform_api.shared import ApprovalId
+from platform_api.wire import WireModel
+
+CHANGE_ID = "chg_01JCHANGERELEASE"
+APPROVAL_ID = "apr_01JCHANGERELEASE"
+NAME = "Release check"
+OPENED = SENT_AT + timedelta(days=2)
+
+
+def _documents() -> tuple[dict[str, Any], dict[str, Any]]:
+    _, live = drafted_release_check("monday 09:00")
+    _, changed = drafted_release_check("monday 17:00")
+    return cast(dict[str, Any], live), cast(dict[str, Any], changed)
+
+
+def _approval(status: str) -> DraftedApprovalView:
+    decided = status in ("approved", "declined")
+    return DraftedApprovalView.model_validate(
+        {
+            "approval_id": APPROVAL_ID,
+            "link": set_up_link(ApprovalId(APPROVAL_ID)),
+            "status": status,
+            "sent_by": "Carol",
+            "sent_at": OPENED + timedelta(minutes=20),
+            "expires_at": OPENED + timedelta(days=2),
+            "decided_by": "Bob" if decided else None,
+            "decided_at": OPENED + timedelta(minutes=31) if decided else None,
+            "reason": "Not needed" if status == "declined" else None,
+            "posted": "sent",
+        }
+    )
+
+
+def change_fixtures() -> dict[str, WireModel]:
+    live, changed = _documents()
+    report = replace(
+        workflow_report(SetUp("n8n", changed, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN)),
+        approval=APPROVAL_LINE,
+    )
+    lines = changes_between(live, changed)
+    opened = ChangeView(
+        change_id=CHANGE_ID,
+        use_case_id=USE_CASE_ID,
+        name=NAME,
+        state="open",
+        said=OPEN.format(base=1),
+        base_version=1,
+        opened_by=CAROL,
+        opened_by_name="Carol",
+        opened_at=OPENED,
+        editor_url=f"{SANDBOX_EDITOR}/workflow/{SANDBOX_COPY}",
+        changes=[],
+        grade=None,
+        findings=[],
+        approvers=None,
+        simulation=None,
+        approval_id=None,
+        live_version=None,
+        reason=None,
+        can_done=True,
+        can_send=False,
+        why_not_send=DONE_FIRST,
+        can_discard=True,
+    )
+    read_back = opened.model_copy(
+        update={
+            "state": "read_back",
+            "said": READ_BACK,
+            "editor_url": None,
+            "changes": lines,
+            "grade": report.grade,
+            "approvers": 1,
+            "simulation": simulation("running"),
+            "can_done": False,
+            "why_not_send": SIMULATING,
+        }
+    )
+    checked = read_back.model_copy(
+        update={
+            "state": "checked",
+            "said": CHECKED,
+            "simulation": SIMULATED,
+            "can_send": True,
+            "why_not_send": None,
+        }
+    )
+    waiting = checked.model_copy(
+        update={
+            "state": "sent",
+            "said": SENT.format(base=1),
+            "approval_id": APPROVAL_ID,
+            "can_send": False,
+            "why_not_send": SENT.format(base=1),
+        }
+    )
+    over = {"can_discard": False, "why_not_send": None}
+    page = SetUpApprovalView(
+        approval_id=APPROVAL_ID,
+        drafted_id=CHANGE_ID,
+        revision=2,
+        name=NAME,
+        digest=workflow_digest(changed),
+        approval=_approval("waiting"),
+        report=view_of(report, USE_CASE_ID, NAME),
+        you_can_decide=True,
+        why_not=None,
+        decline_reasons=list(DECLINE_REASONS),
+        set_up=None,
+        change=ChangeEvidenceView(
+            change_id=CHANGE_ID,
+            use_case_id=USE_CASE_ID,
+            base_version=1,
+            made_by="Carol",
+            changes=lines,
+            approvers=1,
+            checks=[
+                ChangeCheckView(
+                    check="every_scenario_passed",
+                    passed=False,
+                    words=CHECK_WORDS["every_scenario_passed"],
+                ),
+                ChangeCheckView(
+                    check="safety_check", passed=True, words=CHECK_WORDS["safety_check"]
+                ),
+            ],
+            simulation=SIMULATED,
+        ),
+    )
+    return {
+        "builder/workflow-change.json": WorkflowChangeOut(
+            use_case_id=USE_CASE_ID, can_change=True, why_not=None, change=None
+        ),
+        "builder/workflow-change.unavailable.json": WorkflowChangeOut(
+            use_case_id=USE_CASE_ID, can_change=False, why_not=NO_SANDBOX, change=None
+        ),
+        "builder/change.open.json": opened,
+        "builder/change.read-back.json": read_back,
+        "builder/change.checked.json": checked,
+        "builder/change.waiting.json": waiting,
+        "builder/setup-approval.change.bob.json": page,
+        "builder/change.live.json": waiting.model_copy(
+            update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
+        ),
+        "builder/change.declined.json": waiting.model_copy(
+            update={
+                **over,
+                "state": "declined",
+                "said": DECLINED.format(base=1),
+                "reason": "Not needed",
+            }
+        ),
+    }

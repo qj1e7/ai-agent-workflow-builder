@@ -167,7 +167,7 @@ def release_check(run_time: str | None) -> WorkflowPlan:
     )
 
 
-def _drafted(run_time: str | None) -> tuple[WorkflowPlan, dict[str, object]]:
+def drafted_release_check(run_time: str | None) -> tuple[WorkflowPlan, dict[str, object]]:
     plan = release_check(run_time)
     laid = lay_out_drafted(
         DraftedLayout(
@@ -182,7 +182,7 @@ def _drafted(run_time: str | None) -> tuple[WorkflowPlan, dict[str, object]]:
     return plan, attach_keys(add_yes(laid, USE_CASE_ID).document, KNOWN.keys)
 
 
-def _simulation(state: SimulationState, **changes: object) -> SimulationView:
+def simulation(state: SimulationState, **changes: object) -> SimulationView:
     """The newest revision tried on practice systems. Unavailable is where there is no
     simulation n8n, as on Azure today."""
     view = SimulationView(
@@ -229,7 +229,7 @@ NOT_FOUND_NOTE = note_words(
     FailureNote(scenario="source_not_found", block=READ, kind="stopped", source=READ, detail=None),
     [PlayOut(block=READ, serve="not_found")],
 )
-SIMULATED = _simulation(
+SIMULATED = simulation(
     "done",
     tried=5,
     passed=4,
@@ -253,7 +253,7 @@ def _view(
     """Carol's drafted release check, its copy built in the sandbox n8n. Her words named the run
     time, or only its day, or she typed a setting in the sandbox n8n, and she chose who says yes
     on each run, or hasn't yet."""
-    plan, document = _drafted(run_time)
+    plan, document = drafted_release_check(run_time)
     sources = {
         s.id: Source(str(s.value), "n8n" if s.id in typed_in_n8n else "words", CAROL)
         for s in plan.settings
@@ -292,7 +292,7 @@ def _view(
         replaced_waiting=False,
         approval=None,
         set_up=None,
-        simulation=_simulation("waiting") if needed else _simulation("unavailable"),
+        simulation=simulation("waiting") if needed else simulation("unavailable"),
         sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
     return view.model_copy(update=changes)
@@ -318,7 +318,7 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
 
 def drafted_fixtures() -> dict[str, WireModel]:
     ready = _view("monday 09:00")
-    _, document = _drafted("monday 09:00")
+    _, document = drafted_release_check("monday 09:00")
     assert ready.report is not None
     waiting = ready.model_copy(
         update={
@@ -396,7 +396,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             card_revision=3,
             made_by="n8n",
             words=READ_BACK,
-            simulation=_simulation("running"),
+            simulation=simulation("running"),
         ),
         "builder/drafted.sandbox-refused.json": _view(
             "monday 09:00",
@@ -411,7 +411,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={"can_edit_in_n8n": False, "sandbox": _sandbox()}
         ),
         "builder/drafted.simulating.json": ready.model_copy(
-            update={"simulation": _simulation("running")}
+            update={"simulation": simulation("running")}
         ),
         "builder/drafted.simulated.json": ready.model_copy(update={"simulation": SIMULATED}),
         "builder/use-case.simulation.json": UseCaseSimulationView(

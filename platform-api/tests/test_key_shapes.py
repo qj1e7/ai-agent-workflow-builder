@@ -11,7 +11,7 @@ from functools import partial
 
 import pytest
 
-from platform_api.builder.drafted_workflows import PASTED_KEY, _holds_a_key
+from platform_api.builder.drafted_workflows import PASTED_KEY, holds_a_key
 from platform_api.builder.workflow_report import HIDDEN, KEY_SHAPE, KEY_SHAPE_SOURCES
 from tests.support import FIXTURES
 
@@ -221,7 +221,7 @@ def test_platform_api_refuses_every_shape_the_runtime_masks():
 def test_each_shape_is_refused_typed_or_read_back_and_hidden_in_a_report(before: str, key: str):
     placed = before + key
     assert PASTED_KEY.search(f"post it with {placed} please")
-    assert _holds_a_key({"name": "x", "nodes": [{"name": "Call", "parameters": {"url": placed}}]})
+    assert holds_a_key({"name": "x", "nodes": [{"name": "Call", "parameters": {"url": placed}}]})
     hidden = KEY_SHAPE.sub(HIDDEN, f"the words {placed} here")
     assert key not in hidden and key[-8:] not in hidden
 
@@ -298,5 +298,5 @@ def test_an_n8n_expression_after_a_key_s_name_is_not_a_key(text: str):
 @pytest.mark.parametrize("text", PLAIN_WORDS)
 def test_plain_words_are_never_refused_or_hidden(text: str):
     assert PASTED_KEY.search(text) is None
-    assert not _holds_a_key({"name": text, "nodes": [{"name": "Note", "parameters": {"t": text}}]})
+    assert not holds_a_key({"name": text, "nodes": [{"name": "Note", "parameters": {"t": text}}]})
     assert KEY_SHAPE.sub(HIDDEN, text) == text

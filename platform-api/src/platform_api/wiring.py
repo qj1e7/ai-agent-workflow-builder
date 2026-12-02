@@ -10,9 +10,10 @@ from fastapi import FastAPI
 
 from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.changes import Changes
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
-from platform_api.builder.fixes import Fixes, FixLive, FixSettings, FixTrying
+from platform_api.builder.fixes import Fixes, FixSettings, Trying, WentLive
 from platform_api.builder.key_sweep import KeySweep
 from platform_api.builder.made_in_n8n import MadeInN8n
 from platform_api.builder.n8n_holds import Holding
@@ -180,6 +181,7 @@ class Services:
     simulation_client: SimulationClient | None = None
     fix_parts: FixParts | None = None
     fixes: Fixes | None = None
+    changes: Changes | None = None
     refine_parts: FixParts | None = None
     refinements: Refinements | None = None
 
@@ -274,6 +276,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.made_in_n8n = services.made_in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
+    app.state.changes = services.changes
     app.state.refine_parts = services.refine_parts
     app.state.refinements = services.refinements
 
@@ -289,17 +292,18 @@ class ConnectedModel:
 
 
 class BuilderTries:
-    """Turn back on (ADR 0055, section 7): the builder tries a fix with the one real test run
-    and puts it live, and the orchestrator says how that test run ended."""
+    """Turn back on (ADR 0055, section 7) and a change's yes (ADR 0058, decision 5): the builder
+    tries the new version with the one real test run and puts it live, and the orchestrator says
+    how that test run ended."""
 
     def __init__(self, builder: Builder, runs: Orchestrator) -> None:
         self._builder = builder
         self._runs = runs
 
-    async def try_fixed(
+    async def try_beside(
         self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> FixTrying | str:
-        return await self._builder.try_fixed(use_case_id, document, by, stopped_version)
+    ) -> Trying | str:
+        return await self._builder.try_beside(use_case_id, document, by, stopped_version)
 
     async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
         """passed once the test run reached the yes, or found nothing to write. Every other end
@@ -318,14 +322,15 @@ class BuilderTries:
     async def put_live(
         self,
         use_case_id: str,
-        trying: FixTrying,
+        trying: Trying,
         document: dict[str, Any],
         by: UserId,
         authors: frozenset[UserId],
         stopped_version: int,
-    ) -> FixLive | str:
-        return await self._builder.put_fixed_live(
-            use_case_id, trying, document, by, authors, stopped_version
+        made: Literal["fixed", "changed"] = "fixed",
+    ) -> WentLive | str:
+        return await self._builder.put_tried_live(
+            use_case_id, trying, document, by, authors, stopped_version, made
         )
 
 
@@ -696,7 +701,20 @@ async def build(settings: Settings) -> Services:
         ),
         ExplainWordings(db, model_settings, agents),
     )
-    drafted.serve_fixes(fixes)
+    drafted.serve_side(fixes)
+    # A live workflow changes only through the sandbox n8n and an Approver's yes (ADR 0058,
+    # decision 5), so only where the sandbox's editor is linked.
+    changes = Changes(
+        db,
+        setup_approvals,
+        sandbox_staff,
+        simulation_client if in_sandbox else None,
+        simulations,
+        builder,
+        BuilderTries(builder, orchestrator),
+        settings.team_time_zone.key,
+    )
+    drafted.serve_side(changes)
     uses_model = settings.simulation is not None and settings.simulation.uses_model
     refinements = Refinements(
         db,
@@ -748,6 +766,7 @@ async def build(settings: Settings) -> Services:
             fixes,
         ),
         fixes=fixes,
+        changes=changes,
         refine_parts=FixParts(
             fix_layouts,
             simulation_client,
@@ -842,6 +861,8 @@ class Runner:
         )
         if (fixes := self._services.fixes) is not None:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
+        if (changes := self._services.changes) is not None and changes.offered:
+            self._tasks.append(asyncio.create_task(changes.work_forever(self._stop)))
         if (copies := self._services.drafted.copies).available:
             self._tasks.append(asyncio.create_task(copies.sweep_forever(self._stop)))
         if (sandbox_staff := self._services.sandbox_staff).offered:

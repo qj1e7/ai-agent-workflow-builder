@@ -1,0 +1,485 @@
+"""A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5 and point 5), end to
+end in platform-api on a fake n8n, with the gateway's draft routes faked. A person changes a copy
+of the version in use in the sandbox n8n, Done reads it back and checks it, and only an Approver's
+yes puts it live, after the one real test run passed. The live version keeps running until then,
+and Pause never waits for any of it. Where there is no sandbox n8n, nothing is offered."""
+
+import asyncio
+from collections.abc import AsyncIterator, Callable, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, Literal
+
+import pytest
+
+from platform_api.auth import DEV_PEOPLE
+from platform_api.builder import changes as changes_module
+from platform_api.builder.changes import (
+    APPROVAL_LINE,
+    COPY_GONE,
+    DECIDED,
+    DONE_FIRST,
+    FLAGGED,
+    NOT_AS_APPROVED,
+    NOTHING_CHANGED,
+    STALE,
+    TEST_FAILED,
+    Changes,
+    approvers_for,
+    candidate_of,
+    copy_key,
+    only_the_opener,
+)
+from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.simulations import SIMULATING, Simulations
+from platform_api.builder.versions import changes_between
+from platform_api.builder.workflow_report import (
+    EachRun,
+    SetUp,
+    WriteApproval,
+    quoted,
+    workflow_report,
+)
+from platform_api.db import hold_workflow
+from platform_api.orchestration import NO_SANDBOX, NotSimulated, sandbox_form
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.setup_approvals import SetUpApprovals
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
+from platform_api.wiring import BuilderTries
+from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
+from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
+from tests.test_n8n_versions import Versions, at_seven_thirty, lab, v, without_yes
+from tests.test_setup_approvals import Channel
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["lab", "v"]
+
+
+class Tries(BuilderTries):
+    """The builder's real test run and put live, with how the test run ended set by the test."""
+
+    outcome: Literal["passed", "failed"] | None = None
+
+    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
+        return self.outcome
+
+
+@dataclass
+class Gated:
+    """A simulation that runs until the test lets it end."""
+
+    let_go: asyncio.Event = field(default_factory=asyncio.Event)
+
+    async def run(self, version: Mapping[str, Any]) -> NotSimulated:
+        await self.let_go.wait()
+        return NotSimulated("Nothing to try here.", again=False)
+
+
+@dataclass
+class ChangeLab:
+    v: Versions
+    changes: Changes
+    approvals: SetUpApprovals
+    sandbox: Sandbox
+    tries: Tries
+    channel: Channel
+    simulations: Simulations
+
+    async def call(self, user: str, method: str, path: str, body: Any = None) -> Any:
+        return await self.v.call(user, method, path, body)
+
+    async def live(self) -> tuple[str, str]:
+        return await made(self.v.own, on=True)
+
+    async def open(self, use_case_id: str, user: str = "alice") -> dict[str, Any]:
+        r = await self.call(user, "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def edit(self, change: Mapping[str, Any], how: Callable[[dict[str, Any]], None]) -> None:
+        """The person changes their copy in the sandbox n8n's editor."""
+        copy_id = change["editor_url"].rsplit("/", 1)[-1]
+        how(self.sandbox.held[copy_id])
+
+    async def done(self, change: Mapping[str, Any], user: str = "alice") -> dict[str, Any]:
+        r = await self.call(user, "POST", f"/api/v1/changes/{change['change_id']}/done")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def send(self, change: Mapping[str, Any], user: str = "alice") -> dict[str, Any]:
+        r = await self.call(user, "POST", f"/api/v1/changes/{change['change_id']}/send")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def sent(self, how: Callable[[dict[str, Any]], None] = at_seven_thirty) -> Any:
+        use_case_id, workflow_id = await self.live()
+        change = await self.open(use_case_id)
+        self.edit(change, how)
+        await self.done(change)
+        return use_case_id, workflow_id, await self.send(change)
+
+    async def page(self, approval_id: str, user: str) -> dict[str, Any]:
+        r = await self.call(user, "GET", f"/api/v1/setup-approvals/{approval_id}")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def decide(self, approval_id: str, user: str, verdict: str = "approve") -> Any:
+        page = await self.page(approval_id, user)
+        body = {"verdict": verdict, "digest": page["digest"]}
+        if verdict == "decline":
+            body["reason"] = "Not needed"
+        return await self.call(
+            user, "POST", f"/api/v1/setup-approvals/{approval_id}/decisions", body
+        )
+
+    async def change(self, change_id: str, user: str = "alice") -> dict[str, Any]:
+        r = await self.call(user, "GET", f"/api/v1/changes/{change_id}")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+
+def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) -> ChangeLab:
+    lab = v.own.lab
+    db = lab.h.db
+    people: People = lab.app.state.people
+    channel = Channel()
+    approvals = SetUpApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+    drafted = DraftedWorkflows(
+        db,
+        Drafter(),
+        approvals,
+        Facts(),
+        N8n(),
+        "https://portal.example",
+        TEAM_TIME_ZONE.key,
+        Channels(),
+        Editors(offered=sandbox is not None),
+        sandbox=sandbox,
+    )
+    approvals.serve(drafted)
+    tries = Tries(lab.builder, lab.h.orchestrator)
+    simulations = Simulations(db, driver)
+    changes = Changes(
+        db,
+        approvals,
+        Editors(offered=sandbox is not None),
+        sandbox,
+        simulations,
+        lab.builder,
+        tries,
+        TEAM_TIME_ZONE.key,
+    )
+    drafted.serve_side(changes)
+    lab.app.state.drafted = drafted
+    lab.app.state.changes = changes
+    return ChangeLab(v, changes, approvals, sandbox or Sandbox(), tries, channel, simulations)
+
+
+@pytest.fixture
+async def c(v: Versions) -> AsyncIterator[ChangeLab]:
+    assert {p.id for p in DEV_PEOPLE} >= {"alice", "bob", "carol"}
+    yield lab_of(v, Sandbox())
+
+
+async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_space(c: ChangeLab):
+    use_case_id, workflow_id = await c.live()
+    live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
+    first = await version_row(c.v.own, use_case_id, 1)
+
+    change = await c.open(use_case_id)
+
+    assert (change["state"], change["base_version"]) == ("open", 1)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the live version, no keys"
+    assert c.sandbox.spaces[copy_id] == "alice@example.test"
+    assert c.sandbox.n8n[copy_id] == copy_key(change["change_id"])
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "the live one keeps running"
+    assert await c.open(use_case_id) == change, "opening it again answers the same change"
+
+    carol = await c.call("carol", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+    assert carol.status_code == 409
+    assert carol.json()["detail"].startswith("Alice is changing it in the sandbox since ")
+    shown = (await c.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
+    assert (shown["can_change"], shown["change"]["editor_url"]) == (False, None)
+    bob = await c.call("bob", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+    assert bob.status_code == 403, "an Approver never changes a workflow"
+
+
+async def test_where_there_is_no_sandbox_nothing_is_offered(v: Versions):
+    c = lab_of(v, None)
+    use_case_id, _ = await c.live()
+    shown = (await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
+    assert (shown["can_change"], shown["why_not"], shown["change"]) == (False, NO_SANDBOX, None)
+    opened = await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+    assert (opened.status_code, opened.json()["detail"]) == (409, NO_SANDBOX)
+
+
+async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    unchanged = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert (unchanged.status_code, unchanged.json()["detail"]) == (409, NOTHING_CHANGED)
+    c.edit(change, at_seven_thirty)
+    carol = await c.call("carol", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert (carol.status_code, carol.json()["detail"]) == (403, only_the_opener("Alice"))
+
+    done = await c.done(change)
+
+    assert (done["state"], done["grade"], done["editor_url"]) == ("checked", "safe", None)
+    assert done["changes"] == ["Now runs every day at 7:30."]
+    assert (done["can_send"], done["why_not_send"], done["approvers"]) == (True, None, 1)
+    reopened = await c.open(use_case_id)
+    assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
+
+
+async def test_its_scenarios_run_before_it_can_be_sent(v: Versions):
+    driver = Gated()
+    c = lab_of(v, Sandbox(), driver)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    early = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    assert (early.status_code, early.json()["detail"]) == (409, DONE_FIRST)
+    c.edit(change, at_seven_thirty)
+
+    done = await c.done(change)
+    assert (done["state"], done["why_not_send"]) == ("read_back", SIMULATING)
+    refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    assert (refused.status_code, refused.json()["detail"]) == (409, SIMULATING)
+
+    driver.let_go.set()
+    await c.simulations.settle()
+    assert (await c.change(change["change_id"]))["state"] == "checked"
+
+
+async def test_a_change_with_a_flag_can_t_be_sent(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, without_yes)
+    done = await c.done(change)
+    assert done["grade"] != "safe" and done["findings"]
+    assert "Deleted “Ask for approval”." in done["changes"]
+    refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
+
+
+async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_changed(
+    c: ChangeLab,
+):
+    _, _, sent = await c.sent()
+    assert sent["state"] == "sent"
+    approval_id = sent["approval_id"]
+
+    page = await c.page(approval_id, "bob")
+    assert page["you_can_decide"] is True
+    assert page["drafted_id"] == sent["change_id"] and page["revision"] == 2
+    assert page["change"]["changes"] == ["Now runs every day at 7:30."]
+    assert page["change"]["approvers"] == 1 and page["change"]["made_by"] == "Alice"
+    assert page["report"]["approval"] == APPROVAL_LINE
+    own = await c.page(approval_id, "alice")
+    assert own["you_can_decide"] is False, "Alice made it and sent it"
+    refused = await c.decide(approval_id, "alice")
+    assert refused.status_code == 403
+    await c.approvals.work_once()
+    assert c.channel.posted[-1].name == "a change to LangGraph release check"
+
+
+async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_its_test_passes(
+    c: ChangeLab,
+):
+    use_case_id, workflow_id, sent = await c.sent()
+    live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+
+    await c.approvals.work_once()
+    tried = await c.change(sent["change_id"])
+    assert tried["state"] == "tried"
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "still the old one live"
+    assert (await c.v.view(use_case_id))["version"] == 1
+    await c.changes.work_once()
+    assert (await c.change(sent["change_id"]))["state"] == "tried", "its test run hasn't ended"
+
+    c.tries.outcome = "passed"
+    await c.changes.work_once()
+
+    after = await c.change(sent["change_id"])
+    assert (after["state"], after["live_version"]) == ("live", 2)
+    second = await version_row(c.v.own, use_case_id, 2)
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == second["n8n_version_id"]
+    assert changes_between(
+        (await version_row(c.v.own, use_case_id, 1))["document"], second["document"]
+    ) == ["Now runs every day at 7:30."]
+    made_row = await c.v.own.row(
+        "SELECT made FROM builder.use_case_versions WHERE use_case_id = %s AND version = 2",
+        use_case_id,
+    )
+    assert made_row == {"made": "changed"}
+    assert c.sandbox.removed and c.sandbox.removed[-1][0] == copy_key(sent["change_id"])
+    assert {"alice"} <= await c.v.parties(use_case_id, 2, workflow_id)
+
+
+async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c: ChangeLab):
+    use_case_id, workflow_id, sent = await c.sent()
+    live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
+    await c.decide(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+
+    c.tries.outcome = "failed"
+    await c.changes.work_once()
+
+    after = await c.change(sent["change_id"])
+    assert (after["state"], after["said"]) == ("test_failed", TEST_FAILED.format(base=1))
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
+    assert (await c.v.view(use_case_id))["version"] == 1
+    again = await c.open(use_case_id)
+    assert again["change_id"] != sent["change_id"], "a new change can start"
+
+
+async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeLab):
+    use_case_id, workflow_id, sent = await c.sent()
+    live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
+    assert (await c.decide(sent["approval_id"], "bob", "decline")).status_code == 201
+
+    await c.changes.work_once()
+
+    after = await c.change(sent["change_id"])
+    assert (after["state"], after["reason"]) == ("declined", "Not needed")
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
+    assert (await c.v.view(use_case_id))["version"] == 1
+    assert c.sandbox.removed[-1][0] == copy_key(sent["change_id"]), "its copy went"
+
+
+async def test_pause_never_waits_for_a_change_and_keeps_it(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    db = c.v.own.lab.h.db
+    async with db.transaction("builder") as uow:
+        # A change holds only its own lock, never the workflow's.
+        await hold_workflow(uow.conn, f"change:{use_case_id}", alone=True)
+        paused = await asyncio.wait_for(c.v.own.lab.move("alice", "pause", use_case_id), 5)
+    assert paused.status_code == 200, paused.text
+
+    done = await c.done(change)
+    assert done["state"] == "checked", "the pause left the change as it was"
+    sent = await c.send(done)
+    await c.decide(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+    c.tries.outcome = "passed"
+    await c.changes.work_once()
+
+    after = await c.change(change["change_id"])
+    assert after["state"] == "live" and after["said"].startswith("Version 2 is saved.")
+    view = await c.v.view(use_case_id)
+    assert (view["state"], view["version"]) == ("paused", 2)
+
+
+async def test_a_new_version_drops_an_open_change(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {**MONDAY_NINE, "expected_version": 1}
+    assert (await c.call("carol", "PUT", path, body)).status_code == 200
+
+    after = await c.change(change["change_id"])
+    assert (after["state"], after["said"]) == ("abandoned", STALE)
+
+
+async def test_a_sent_change_can_be_discarded_until_someone_decides(c: ChangeLab):
+    use_case_id, _, sent = await c.sent()
+    discarded = await c.call("carol", "POST", f"/api/v1/changes/{sent['change_id']}/discard")
+    assert discarded.status_code == 200 and discarded.json()["state"] == "abandoned"
+    state = await c.approvals.get(ApprovalId(sent["approval_id"]))
+    assert state is not None and state.request.ended is not None
+
+    _, _, other = await c.sent()
+    await c.decide(other["approval_id"], "bob", "decline")
+    late = await c.call("carol", "POST", f"/api/v1/changes/{other['change_id']}/discard")
+    assert late.json()["state"] == "declined", "a no is kept as it is"
+
+
+async def test_a_copy_the_sandbox_lost_drops_the_change(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    del c.sandbox.n8n[copy_id]
+    lost = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert (lost.status_code, lost.json()["detail"]) == (409, COPY_GONE)
+    assert (await c.change(change["change_id"]))["state"] == "abandoned"
+
+
+async def test_a_change_to_who_can_use_a_system_needs_two_approvers_in_turn(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(changes_module, "approvers_for", lambda _: 2)
+    _, _, sent = await c.sent()
+    approval_id = sent["approval_id"]
+    assert sent["approvers"] == 2
+    assert (await c.decide(approval_id, "bob")).status_code == 201
+    assert (await c.change(sent["change_id"]))["state"] == "sent", "one yes is not enough"
+    again = await c.decide(approval_id, "bob")
+    assert again.status_code == 200, "Bob's yes again is his first one, never the second"
+    bob = await c.page(approval_id, "bob")
+    assert bob["you_can_decide"] is False, "nobody gives both"
+    assert (await c.change(sent["change_id"]))["state"] == "sent"
+    carol = await c.call("carol", "GET", f"/api/v1/setup-approvals/{approval_id}")
+    assert carol.json()["you_can_decide"] is False
+    decided = await c.call("carol", "POST", f"/api/v1/changes/{sent['change_id']}/discard")
+    assert (decided.status_code, decided.json()["detail"]) == (409, DECIDED)
+
+
+async def test_two_approvers_when_a_write_in_it_needs_two_on_each_run(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    first = await version_row(c.v.own, use_case_id, 1)
+    report = workflow_report(SetUp("n8n", first["document"], {}), await c.v.builder.todays_rules())
+    assert approvers_for(report) == 1
+    two = WriteApproval(quoted("Remove access"), EachRun(2), "")
+    assert approvers_for(replace(report, approves=(*report.approves, two))) == 2
+
+
+def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
+    live = {
+        "name": "Release check",
+        "nodes": [
+            {"name": "Every day", "type": "n8n-nodes-base.scheduleTrigger", "parameters": {}},
+            {"name": "Notify", "type": "n8n-nodes-base.noOp", "parameters": {"a": 1}},
+            {"name": "Gone", "type": "n8n-nodes-base.noOp", "parameters": {}},
+        ],
+        "connections": {},
+        "settings": {"timezone": "Asia/Singapore", "errorWorkflow": "wfError", "callers": "x"},
+        "pinData": {"Notify": [{"json": {"ok": True}}], "Gone": [{"json": {}}]},
+    }
+    copy = sandbox_form(live)
+    copy["nodes"] = [n for n in copy["nodes"] if n["name"] != "Gone"]
+    copy["nodes"][1]["parameters"] = {"a": 2}
+    copy["nodes"].append({"name": "Added", "type": "n8n-nodes-base.noOp", "parameters": {}})
+    copy["settings"]["timezone"] = "Europe/London"
+
+    candidate = candidate_of(copy, live, {})
+
+    assert candidate["settings"]["errorWorkflow"] == "wfError", "the platform's settings stay"
+    assert candidate["pinData"] == {"Notify": [{"json": {"ok": True}}]}
+    assert changes_between(live, candidate) == [
+        "Deleted “Gone”.",
+        "Changed “Notify”.",
+        "Added “Added”.",
+        "Changed its settings: the time zone.",
+    ]
+
+
+async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: ChangeLab):
+    use_case_id, workflow_id, sent = await c.sent()
+    live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
+    await c.decide(sent["approval_id"], "bob")
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.changes SET document = jsonb_set(document, '{name}', '\"Other\"')"
+            " WHERE change_id = %s",
+            (sent["change_id"],),
+        )
+
+    await c.approvals.work_once()
+
+    after = await c.change(sent["change_id"])
+    assert (after["state"], after["said"]) == ("test_failed", NOT_AS_APPROVED.format(base=1))
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
+    assert (await c.v.view(use_case_id))["version"] == 1

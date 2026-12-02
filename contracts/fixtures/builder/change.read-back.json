@@ -1,0 +1,36 @@
+{
+  "change_id": "chg_01JCHANGERELEASE",
+  "use_case_id": "uc_01JDRAFTRELEASE",
+  "name": "Release check",
+  "state": "read_back",
+  "said": "Read back from the sandbox. Trying it on practice systems.",
+  "base_version": 1,
+  "opened_by": "carol",
+  "opened_by_name": "Carol",
+  "opened_at": "2026-11-19T01:03:00Z",
+  "editor_url": null,
+  "changes": [
+    "Now runs every Monday at 17:00."
+  ],
+  "grade": "safe",
+  "findings": [],
+  "approvers": 1,
+  "simulation": {
+    "state": "running",
+    "started_at": "2026-11-17T01:03:00Z",
+    "case_seconds": 120,
+    "tried": 0,
+    "passed": 0,
+    "cases": [],
+    "not_tried": [],
+    "said": null,
+    "can_try_again": false
+  },
+  "approval_id": null,
+  "live_version": null,
+  "reason": null,
+  "can_done": false,
+  "can_send": false,
+  "why_not_send": "Trying it on practice systems.",
+  "can_discard": true
+}

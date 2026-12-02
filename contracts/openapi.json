@@ -3515,6 +3515,99 @@
         "title": "Change",
         "type": "object"
       },
+      "ChangeCheckView": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "enum": [
+              "every_scenario_passed",
+              "safety_check"
+            ],
+            "title": "Check",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "words": {
+            "description": "What code checked, in code's own words.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "check",
+          "passed",
+          "words"
+        ],
+        "title": "ChangeCheckView",
+        "type": "object"
+      },
+      "ChangeEvidenceView": {
+        "additionalProperties": false,
+        "description": "What the approval page shows first of a change to a live workflow (ADR 0058, decision 5):\nwhat differs from the live version, in plain words, then code's checks and the scenarios it\nran on practice systems. All of it is code's.",
+        "properties": {
+          "approvers": {
+            "description": "Two, one after the other, when it changes who can use a system.",
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Approvers",
+            "type": "integer"
+          },
+          "base_version": {
+            "description": "The version in use it was made from, which keeps running until an Approver says yes.",
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What differs from the live version, in plain words: each step added, deleted or changed, when it runs and its settings.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeCheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "made_by": {
+            "description": "The name of the person who changed the sandbox copy.",
+            "title": "Made By",
+            "type": "string"
+          },
+          "simulation": {
+            "$ref": "#/components/schemas/SimulationView",
+            "description": "Its scenarios on practice systems."
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "change_id",
+          "use_case_id",
+          "base_version",
+          "made_by",
+          "changes",
+          "approvers",
+          "checks",
+          "simulation"
+        ],
+        "title": "ChangeEvidenceView",
+        "type": "object"
+      },
       "ChangeLine": {
         "additionalProperties": false,
         "properties": {
@@ -3616,6 +3709,222 @@
           "status"
         ],
         "title": "ChangeOut",
+        "type": "object"
+      },
+      "ChangeState": {
+        "enum": [
+          "open",
+          "read_back",
+          "checked",
+          "sent",
+          "approved",
+          "tried",
+          "live",
+          "test_failed",
+          "declined",
+          "abandoned"
+        ],
+        "type": "string"
+      },
+      "ChangeView": {
+        "additionalProperties": false,
+        "description": "A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5).",
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its set-up approval, once it is sent.",
+            "title": "Approval Id"
+          },
+          "approvers": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many Approvers it needs, once it is read back: two, one after the other, when it changes who can use a system.",
+            "title": "Approvers"
+          },
+          "base_version": {
+            "description": "The version in use it was made from.",
+            "title": "Base Version",
+            "type": "integer"
+          },
+          "can_discard": {
+            "description": "Whether you can discard it now.",
+            "title": "Can Discard",
+            "type": "boolean"
+          },
+          "can_done": {
+            "description": "Whether you can press Done now: you opened it.",
+            "title": "Can Done",
+            "type": "boolean"
+          },
+          "can_send": {
+            "description": "Whether you can send it for approval now.",
+            "title": "Can Send",
+            "type": "boolean"
+          },
+          "change_id": {
+            "title": "Change Id",
+            "type": "string"
+          },
+          "changes": {
+            "description": "What differs from the live version, in plain words, once it is read back.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "editor_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The copy in the sandbox n8n's editor, for the person who opened it, while it is open.",
+            "title": "Editor Url"
+          },
+          "findings": {
+            "description": "Why it isn't safe, in the checker's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "grade": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Grade"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The safety checker's grade, once it is read back."
+          },
+          "live_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version it went live as.",
+            "title": "Live Version"
+          },
+          "name": {
+            "description": "The workflow's name.",
+            "title": "Name",
+            "type": "string"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "opened_by": {
+            "title": "Opened By",
+            "type": "string"
+          },
+          "opened_by_name": {
+            "title": "Opened By Name",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why an Approver declined it, from the short list.",
+            "title": "Reason"
+          },
+          "said": {
+            "description": "The state in code's own words.",
+            "title": "Said",
+            "type": "string"
+          },
+          "simulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimulationView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its scenarios on practice systems, once it is read back."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ChangeState",
+            "description": "open: the copy is open in the sandbox. read_back: Done read it back, and it is being tried on practice systems. checked: it can be sent. sent: waiting for approval. approved: an Approver said yes. tried: its test run, which writes nothing, is under way. live: it is the version in use. test_failed: the test run didn't pass, so the live version stays. declined: an Approver said no. abandoned: dropped, with said."
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "why_not_send": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be sent now, in words to show.",
+            "title": "Why Not Send"
+          }
+        },
+        "required": [
+          "change_id",
+          "use_case_id",
+          "name",
+          "state",
+          "said",
+          "base_version",
+          "opened_by",
+          "opened_by_name",
+          "opened_at",
+          "editor_url",
+          "changes",
+          "grade",
+          "findings",
+          "approvers",
+          "simulation",
+          "approval_id",
+          "live_version",
+          "reason",
+          "can_done",
+          "can_send",
+          "why_not_send",
+          "can_discard"
+        ],
+        "title": "ChangeView",
         "type": "object"
       },
       "ChangedInN8nReply": {
@@ -15102,6 +15411,17 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeEvidenceView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a change to a live workflow made in the sandbox n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
+          },
           "decline_reasons": {
             "items": {
               "type": "string"
@@ -17978,7 +18298,8 @@
           "rolled_back",
           "yes_put_back",
           "moved_to_n8n",
-          "fixed"
+          "fixed",
+          "changed"
         ],
         "type": "string"
       },
@@ -18736,6 +19057,52 @@
           "decline"
         ],
         "type": "string"
+      },
+      "WorkflowChangeOut": {
+        "additionalProperties": false,
+        "description": "Whether you can make a sandbox copy of the workflow to change it, and its newest change.",
+        "properties": {
+          "can_change": {
+            "description": "Whether Make a sandbox copy to change works for you now. It also opens your own change again to change it more.",
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its newest change, if it has one."
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why not, in words to show. Null when you can.",
+            "title": "Why Not"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "can_change",
+          "why_not",
+          "change"
+        ],
+        "title": "WorkflowChangeOut",
+        "type": "object"
       },
       "WorkflowExplained": {
         "additionalProperties": false,
@@ -20535,6 +20902,400 @@
           }
         ],
         "summary": "Capabilities",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/changes/{change_id}": {
+      "get": {
+        "description": "A change as it stands, in one state with code's words for it, and what differs from the live version once it is read back.",
+        "operationId": "read_a_change_api_v1_changes__change_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Changing a workflow through the sandbox isn't set up here."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Read A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/changes/{change_id}/discard": {
+      "post": {
+        "description": "Drops a change nobody has decided on yet, and its sandbox copy. The live version stays as it is.",
+        "operationId": "discard_a_change_api_v1_changes__change_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Discard A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/changes/{change_id}/done": {
+      "post": {
+        "description": "Reads the copy back from the sandbox n8n, with the platform's keys and settings put back, grades it with the safety checker and tries it on practice systems. Only the person who made the copy can. Pressing it again answers the change as it stands.",
+        "operationId": "done_with_a_change_api_v1_changes__change_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Done With A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/changes/{change_id}/send": {
+      "post": {
+        "description": "Sends the change for a set-up approval, once its scenarios ran and it passes the safety check. The person who made it and the sender can't approve it, and a change to who can use a system needs two Approvers, one after the other. Sending again answers the same.",
+        "operationId": "send_a_change_api_v1_changes__change_id__send_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Send A Change",
         "tags": [
           "builder"
         ]
@@ -26707,6 +27468,198 @@
           }
         ],
         "summary": "Add The Yes Back",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/use-cases/{use_case_id}/change": {
+      "get": {
+        "description": "Whether you can make a sandbox copy of the workflow to change it now, why not in words to show, and its newest change. Where there is no sandbox n8n it is never offered, and the words say so.",
+        "operationId": "workflow_change_api_v1_use_cases__use_case_id__change_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowChangeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow, or it is deleted"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Changing a workflow through the sandbox isn't set up here."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Workflow Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/use-cases/{use_case_id}/changes": {
+      "post": {
+        "description": "Make a sandbox copy to change: copies the version in use into the sandbox n8n, without its keys, into your own space there, and answers the copy's address in the editor. The live version keeps running until an Approver says yes. One open change for each workflow at a time. Asking again opens your own change again, as it is, to change it more. Only an Operator with n8n access can.",
+        "operationId": "open_a_change_api_v1_use_cases__use_case_id__changes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow, or it is deleted"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Open A Change",
         "tags": [
           "builder"
         ]

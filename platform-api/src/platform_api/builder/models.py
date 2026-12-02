@@ -712,6 +712,7 @@ type VersionMade = Literal[
     "yes_put_back",
     "moved_to_n8n",
     "fixed",
+    "changed",
 ]
 
 
