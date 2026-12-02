@@ -228,17 +228,33 @@ class SimulationClient:
         return SandboxDidntAnswer()
 
     async def move_draft_copy(
-        self, digest: str, email: str
+        self, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        """Moves the revision's copy into the person's own space in the sandbox n8n. None when
-        it holds no copy of the revision."""
+        """Moves the revision's copy into the person's own space in the sandbox n8n. With
+        `workflow_id`, only that workflow, and only while it is this digest's copy. None when it
+        holds no such copy."""
         path = f"{DRAFTS}/{digest}/move"
-        answer = await self._sandbox("POST", path, {"email": email}, DRAFT_SECONDS)
+        body = (
+            {"email": email}
+            if workflow_id is None
+            else {"email": email, "workflow_id": workflow_id}
+        )
+        answer = await self._sandbox("POST", path, body, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 404:
             return None
         if answer is not None and answer.status_code in (409, 422):
             return NoSandboxAccount()
         return _answered(DraftCopyOut, answer, 200)
+
+    async def return_draft_copy(self, digest: str, workflow_id: str) -> SandboxDidntAnswer | None:
+        """Moves the copy the builder kept back to the gateway's own space, so its person can't
+        keep editing it. Only that workflow. None when it is there, or the sandbox holds none."""
+        path = f"{_copy_path(digest, workflow_id)}/return"
+        answer = await self._sandbox("POST", path, None, DRAFT_SECONDS)
+        if answer is not None and answer.status_code in (204, 404):
+            return None
+        _didnt_answer(answer)
+        return SandboxDidntAnswer()
 
     async def sandbox_account(
         self, email: str

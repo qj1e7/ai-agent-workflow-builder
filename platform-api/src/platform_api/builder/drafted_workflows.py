@@ -159,8 +159,8 @@ PASTED_KEY: Final = KEY_SHAPE
 ever hold a pasted key."""
 KEY_PASTED: Final = "Don't paste keys here. An Operator adds keys in Settings."
 KEY_IN_N8N: Final = (
-    "A block in n8n holds something shaped like a key. Remove it in n8n, then press Done in n8n "
-    "again. An Operator adds keys in Settings."
+    "A block in the sandbox holds something shaped like a key. Remove it there, then press Done "
+    "in the sandbox again. An Operator adds keys in Settings."
 )
 COULDNT_DRAFT: Final = "I couldn't draft that."
 NO_MODEL: Final = "I couldn't draft that. No AI model is connected yet."
@@ -174,7 +174,7 @@ NO_LONGER_PASSES: Final = (
 )
 NOT_TAKEN: Final = "n8n didn't take it, so it isn't set up yet. Try again."
 NO_N8N: Final = "n8n isn't connected, so it can't be set up."
-NO_EDITING: Final = "Editing a draft in n8n isn't available here."
+NO_EDITING: Final = "Editing a draft in the sandbox isn't available here."
 """Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
 n8n is not offered where no sandbox n8n with its editor is linked (decision 6)."""
 REFUSED_THERE: Final = (
@@ -196,27 +196,28 @@ SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
 """The same words from the same Operator within this long are one request asked twice, as a
 retried send of the chat would ask it, so they answer the drafted workflow already started."""
 STILL_DRAFTING: Final = "It's still drafting."
-IN_N8N_NOW: Final = "It's open in n8n. Press Done in n8n first."
-NOT_IN_N8N: Final = "It isn't open in n8n."
+IN_N8N_NOW: Final = "It's open in the sandbox. Press Done in the sandbox first."
+NOT_IN_N8N: Final = "It isn't open in the sandbox."
+NOT_THIS_COPY: Final = "The sandbox moved another copy than this draft's, so nothing was opened."
 NO_SUCH_SETTING: Final = "It has no such setting."
-NOT_OPENED: Final = "n8n didn't take it, so it isn't open in n8n. Try again."
-NOT_READ: Final = "n8n didn't show it, so nothing changed. Try again."
+NOT_OPENED: Final = "The sandbox didn't take it, so it isn't open. Try again."
+NOT_READ: Final = "The sandbox didn't show it, so nothing changed. Try again."
 GONE_IN_N8N: Final = (
-    "n8n no longer has it, so nothing came back from n8n. The revision before stays as it was."
+    "The sandbox no longer has it, so nothing came back. The revision before stays as it was."
 )
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
-OPEN_IN_N8N: Final = "Open in your own n8n space, without its keys."
+OPEN_IN_N8N: Final = "Open in the sandbox editor, with practice keys only."
 REFINED: Final = "Refined on practice systems."
 """The words a refined revision keeps, as an answer's revision keeps the answer."""
 
 
 def opened_by(name: str, since: datetime, zone: str) -> str:
-    return f"{name} has it open in n8n since {since.astimezone(ZoneInfo(zone)):%H:%M}."
+    return f"{name} has it open in the sandbox since {since.astimezone(ZoneInfo(zone)):%H:%M}."
 
 
 def only_the_opener(name: str) -> str:
-    return f"Only {name}, who opened it in n8n, can press Done in n8n."
+    return f"Only {name}, who opened it in the sandbox, can press Done in the sandbox."
 
 
 def answer_first(needed: int) -> str:
@@ -868,9 +869,12 @@ class DraftedWorkflows:
                 return Refused(REFUSED_THERE)
             if isinstance(made, SandboxDidntAnswer):
                 return Unavailable(SandboxDown().words)
-            match await self._copies.move(newest.digest, editing.email):
-                case DraftCopyOut(workflow_id=workflow_id):
+            match await self._copies.move(newest.digest, editing.email, made):
+                case DraftCopyOut(workflow_id=workflow_id) if workflow_id == made:
                     pass
+                case DraftCopyOut():
+                    log.error("the sandbox moved another copy than %s's", drafted_id)
+                    return Refused(NOT_THIS_COPY)
                 case NoSandboxAccount():
                     return Refused(SANDBOX_NOT_MADE)
                 case SandboxDidntAnswer():

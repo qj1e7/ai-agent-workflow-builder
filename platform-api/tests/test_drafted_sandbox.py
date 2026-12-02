@@ -27,6 +27,7 @@ from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
     GONE_IN_N8N,
     NOT_READ,
+    NOT_THIS_COPY,
     REFUSED_THERE,
     DraftedWorkflows,
 )
@@ -501,6 +502,51 @@ async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     assert schedule_hour(held) == 17
     assert all(n["position"] != [123, 456] for n in held["nodes"]), "changed to the revision"
     assert after["sandbox"]["state"] == "built" and after["can_edit_in_n8n"] is False, "Bob reads"
+
+
+async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_it_kept(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    workflow_id = opened["sandbox"]["workflow_id"]
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+
+    await lab.done(view)
+
+    three = (await lab.revisions(view["drafted_id"]))[-1]
+    assert lab.sandbox.returns == [(three["digest"], workflow_id)], "only the kept id moves back"
+    assert lab.sandbox.spaces == {}, "Alice can no longer edit a copy the platform doesn't track"
+
+
+async def test_a_move_is_for_the_exact_copy_the_builder_asked_for(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    workflow_id = opened["sandbox"]["workflow_id"]
+    assert lab.sandbox.moves[-1][1] == workflow_id, "the move names the id ready() answered"
+    assert (await lab.read(view["drafted_id"]))["in_n8n"]["revision"] == opened["revision"]
+
+
+async def test_a_move_of_another_workflow_is_refused_and_recorded_nowhere(lab: Lab):
+    view = await lab.answer(await lab.start())
+    lab.sandbox.moves_to = "wfSomeoneElses"
+
+    refused = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n",
+        {"revision": view["revision"]},
+    )
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOT_THIS_COPY)
+    after = await lab.read(view["drafted_id"])
+    assert after["in_n8n"] is None
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT in_n8n_id FROM builder.drafted_workflows WHERE drafted_id = %s",
+                (view["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["in_n8n_id"] is None
 
 
 async def test_a_copy_the_sandbox_won_t_take_back_is_refused_and_removed(lab: Lab):

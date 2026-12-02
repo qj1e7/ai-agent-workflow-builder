@@ -180,6 +180,12 @@ class Sandbox:
     removed: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
     """Each removal: the digest, and the id the builder kept."""
     made: int = 0
+    moves: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    """Each move into a person's space: the digest, and the id the builder asked for."""
+    moves_to: str | None = None
+    """When set, the id the gateway answers a move with, as a gateway that moved another copy."""
+    returns: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    """Each move back to the gateway's own space: the digest, and the id the builder kept."""
 
     async def make_draft_copy(
         self,
@@ -225,17 +231,27 @@ class Sandbox:
         )
 
     async def move_draft_copy(
-        self, digest: str, email: str
+        self, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        self.moves.append((digest, workflow_id))
         if self.down:
             return SandboxDidntAnswer()
         found = self.index.get(digest)
         if found is None or found not in self.n8n:
             return None
+        if workflow_id is not None and workflow_id != found:
+            return None
         if email not in self.accounts:
             return NoSandboxAccount()
         self.spaces[found] = email
-        return self._out(digest, found, made=False)
+        return self._out(digest, self.moves_to or found, made=False)
+
+    async def return_draft_copy(self, digest: str, workflow_id: str) -> SandboxDidntAnswer | None:
+        self.returns.append((digest, workflow_id))
+        if self.down:
+            return SandboxDidntAnswer()
+        self.spaces.pop(workflow_id, None)
+        return None
 
     async def remove_draft_copy(
         self, digest: str, workflow_id: str | None = None

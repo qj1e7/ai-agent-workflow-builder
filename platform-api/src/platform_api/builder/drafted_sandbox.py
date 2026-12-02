@@ -124,8 +124,12 @@ class Copying(Protocol):
     ) -> HeldCopyOut | SandboxDidntAnswer | None: ...
 
     async def move_draft_copy(
-        self, digest: str, email: str
+        self, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None: ...
+
+    async def return_draft_copy(
+        self, digest: str, workflow_id: str
+    ) -> SandboxDidntAnswer | None: ...
 
     async def remove_draft_copy(
         self, digest: str, workflow_id: str | None = None
@@ -351,11 +355,12 @@ class SandboxCopies:
         return made.workflow_id
 
     async def move(
-        self, digest: str, email: str
+        self, digest: str, email: str, workflow_id: str
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        """Moves the revision's copy into the person's own space in the sandbox n8n."""
+        """Moves the revision's copy, exactly the workflow `ready` answered, into the person's
+        own space in the sandbox n8n."""
         assert self._gateway is not None
-        return await self._gateway.move_draft_copy(digest, email)
+        return await self._gateway.move_draft_copy(digest, email, workflow_id)
 
     async def held(self, digest: str, workflow_id: str) -> HeldCopyOut | SandboxDidntAnswer | None:
         """The copy a person has open, by the id the builder kept, as the sandbox n8n holds it
@@ -411,6 +416,8 @@ class SandboxCopies:
             async with self._db.transaction("builder") as uow:
                 await record(uow.conn, drafted_id, number, copy, uow.now)
             if isinstance(copy, CopyBuilt):
+                if adopt and kept is not None and copy.workflow_id == kept:
+                    await self._give_back(drafted_id, number, digest, kept)
                 await self._tidy(drafted_id)
         except Exception as error:
             # Only the error's type: its words could hold the revision's.
@@ -419,6 +426,18 @@ class SandboxCopies:
                 drafted_id,
                 number,
                 type(error).__name__,
+            )
+
+    async def _give_back(self, drafted_id: str, number: int, digest: str, kept: str) -> None:
+        """The copy a person edited is now the new revision's, so it goes back to the gateway's
+        own space, and the person can't keep editing a copy the platform no longer tracks. Only
+        the id that was kept moves. A copy that doesn't go stays where it is, and says so in the
+        log."""
+        gateway = self._gateway
+        assert gateway is not None
+        if await gateway.return_draft_copy(digest, kept) is not None:
+            log.warning(
+                "the sandbox n8n kept the edited copy of %s revision %d", drafted_id, number
             )
 
     async def _remove(self, drafted_id: str) -> None:

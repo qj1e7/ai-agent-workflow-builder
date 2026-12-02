@@ -936,6 +936,32 @@ def test_a_copy_is_read_moved_and_removed(gw: Gateway) -> None:
     assert signed_call(gw, "DELETE", path).status_code == 204
 
 
+def test_a_move_names_the_workflow_and_only_that_digests_copy_moves(gw: Gateway) -> None:
+    made = make_draft(gw).json()
+    move = f"{DRAFTS}/{DIGEST}/move"
+    signed_call(gw, "POST", "/simulation/v1/accounts", {"email": ALICE})
+    wrong = signed_call(gw, "POST", move, {"email": ALICE, "workflow_id": "wfSomeoneElses"})
+    assert wrong.status_code == 404, "another workflow is not this digest's copy"
+    held = signed_call(gw, "GET", f"{DRAFTS}/{DIGEST}")
+    assert held.json()["person"] is None, "nothing moved"
+    moved = signed_call(gw, "POST", move, {"email": ALICE, "workflow_id": made["workflow_id"]})
+    assert (moved.status_code, moved.json()["person"]) == (200, ALICE)
+
+
+def test_a_kept_copy_moves_back_to_the_gateways_space_and_only_that_one(gw: Gateway) -> None:
+    made = make_draft(gw).json()
+    signed_call(gw, "POST", "/simulation/v1/accounts", {"email": ALICE})
+    move = f"{DRAFTS}/{DIGEST}/move"
+    assert signed_call(gw, "POST", move, {"email": ALICE}).status_code == 200
+    path = f"{DRAFTS}/{DIGEST}/copies/{made['workflow_id']}/return"
+    other = f"{DRAFTS}/{DIGEST}/copies/wfSomeoneElses/return"
+    assert signed_call(gw, "POST", other).status_code == 404
+    assert signed_call(gw, "GET", f"{DRAFTS}/{DIGEST}").json()["person"] == ALICE
+    assert signed_call(gw, "POST", path).status_code == 204
+    assert signed_call(gw, "GET", f"{DRAFTS}/{DIGEST}").json()["person"] is None
+    assert signed_call(gw, "POST", path).status_code == 204, "again changes nothing"
+
+
 def test_a_copy_a_person_edited_is_adopted_in_place_by_the_next_revision(gw: Gateway) -> None:
     """Done in n8n (ADR 0058, decision 3): the copy a person edited becomes the new revision's,
     changed in place to it wherever it sits, so the drafted workflow keeps one copy."""
@@ -1092,6 +1118,11 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
     assert isinstance(account, AccountOut) and account.state == "invited"
     moved = await client.move_draft_copy(DIGEST, ALICE)
     assert isinstance(moved, DraftCopyOut) and moved.person == ALICE
+    assert await client.move_draft_copy(DIGEST, ALICE, "wfSomeoneElses") is None
+    assert await client.return_draft_copy(DIGEST, made.workflow_id) is None
+    back = await client.draft_copy(DIGEST, made.workflow_id)
+    assert isinstance(back, HeldCopyOut) and back.person is None
+    assert await client.move_draft_copy(DIGEST, ALICE, made.workflow_id) is not None
     assert await client.end_sandbox_account(ALICE) is None
     kept = await client.draft_copy(DIGEST, made.workflow_id)
     assert isinstance(kept, HeldCopyOut) and kept.workflow_id == made.workflow_id
@@ -1194,6 +1225,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/drafts",
         "/simulation/v1/drafts/{digest}",
         "/simulation/v1/drafts/{digest}/copies/{workflow_id}",
+        "/simulation/v1/drafts/{digest}/copies/{workflow_id}/return",
         "/simulation/v1/drafts/{digest}/move",
         "/simulation/v1/accounts",
         "/simulation/v1/accounts/end",

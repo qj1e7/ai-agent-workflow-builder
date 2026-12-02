@@ -356,13 +356,16 @@ class DraftCopies:
                 if copy.workflow_id == workflow_id:
                     del self._copies[held]
 
-    async def move(self, digest: str, email: str) -> DraftCopy | NoAccount | None:
+    async def move(
+        self, digest: str, email: str, workflow_id: str | None = None
+    ) -> DraftCopy | NoAccount | None:
         """Moves the copy into the person's own space, for them to edit. None when there is no
-        copy. n8n refuses to move a workflow to the project that holds it, so n8n is asked
-        where it is first."""
+        copy, or, with `workflow_id`, when the copy of this digest is another workflow. n8n
+        refuses to move a workflow to the project that holds it, so n8n is asked where it is
+        first."""
         async with self._lock:
             known = self._copies.get(digest)
-            if known is None:
+            if known is None or (workflow_id is not None and known.workflow_id != workflow_id):
                 return None
             held = await self._n8n.draft(known.workflow_id)
             if held is None:
@@ -377,6 +380,27 @@ class DraftCopies:
             moved = replace(known, person=email.strip().lower())
             self._copies[digest] = moved
             return moved
+
+    async def give_back(self, digest: str, workflow_id: str) -> bool:
+        """Moves the copy the builder kept back to the gateway's own space, the same move as when
+        an account ends, and only that workflow. False when n8n holds none with this id, or the
+        gateway knows it as another digest's copy."""
+        async with self._lock:
+            if any(
+                copy.workflow_id == workflow_id and held != digest
+                for held, copy in self._copies.items()
+            ):
+                return False
+            held = await self._n8n.draft(workflow_id)
+            if held is None:
+                return False
+            home = await self._n8n.personal_project()
+            if home_project(held) != home:
+                await self._n8n.transfer(workflow_id, home)
+            for key, copy in list(self._copies.items()):
+                if copy.workflow_id == workflow_id:
+                    self._copies[key] = replace(copy, person=None)
+            return True
 
     def returned(self, email: str) -> None:
         """The person's account ended, and n8n moved their copies to the gateway's own space."""

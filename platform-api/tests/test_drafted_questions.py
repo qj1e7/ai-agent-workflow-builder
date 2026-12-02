@@ -216,7 +216,7 @@ async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked
     carol_answers = await lab.answer(
         await lab.read(drafted_id), APPROVERS, "carol", choice=ANY_APPROVER, status=409
     )
-    assert carol_answers["detail"].startswith("Alice has it open in n8n since ")
+    assert carol_answers["detail"].startswith("Alice has it open in the sandbox since ")
     done = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
 
     assert done.status_code == 200, done.text

@@ -42,7 +42,10 @@ signed with the sandbox routes' own secret, SANDBOX_ROUTES_SECRET, rather than t
 - `DELETE /simulation/v1/drafts/{digest}` removes it, and
   `DELETE /simulation/v1/drafts/{digest}/copies/{workflow_id}` removes the copy the builder kept,
   by its id, so a gateway that restarted leaves no copy behind.
-- `POST /simulation/v1/drafts/{digest}/move` moves it into an Operator's own space.
+- `POST /simulation/v1/drafts/{digest}/move` moves it into an Operator's own space, only the
+  workflow named when the body names one, and
+  `POST /simulation/v1/drafts/{digest}/copies/{workflow_id}/return` moves that kept copy back
+  to the gateway's own space.
 - `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
   there, and `POST /simulation/v1/accounts/end` ends it.
 
@@ -547,6 +550,17 @@ class PersonIn(WireIn):
     email: Email
 
 
+class MoveIn(PersonIn):
+    workflow_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=WORKFLOW_ID_CHARS,
+        pattern=WORKFLOW_ID_PATTERN,
+        description="The workflow to move, which must be this digest's copy. Without it, the "
+        "gateway moves whichever copy it holds for the digest.",
+    )
+
+
 class AccountOut(WireModel):
     email: str
     n8n_user_id: str
@@ -938,11 +952,11 @@ async def move_draft(
     digest: DigestPath, body: SandboxSignedBody, drafts: CurrentDrafts
 ) -> DraftCopyOut | JSONResponse:
     try:
-        given = PersonIn.model_validate_json(body)
+        given = MoveIn.model_validate_json(body)
     except ValidationError as error:
         return _problems(error)
     try:
-        moved = await drafts.move(digest, given.email)
+        moved = await drafts.move(digest, given.email, given.workflow_id)
     except N8nError, httpx.HTTPError:
         return _sandbox_down("moved a draft's copy")
     match moved:
@@ -953,6 +967,26 @@ async def move_draft(
             return JSONResponse(status_code=409, content={"detail": detail})
         case DraftCopy():
             return _copy_out(moved, made=False)
+
+
+@control.post(
+    "/drafts/{digest}/copies/{workflow_id}/return",
+    status_code=204,
+    description="Moves the copy the builder kept back to the gateway's own space in the sandbox "
+    "n8n, as when an account ends, so the person who edited it can no longer change it. Only "
+    "that workflow moves.",
+    responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
+)
+async def return_kept_draft(
+    digest: DigestPath, workflow_id: WorkflowIdPath, _: SandboxSignedBody, drafts: CurrentDrafts
+) -> Response:
+    try:
+        found = await drafts.give_back(digest, workflow_id)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("returned a draft's copy")
+    if not found:
+        return JSONResponse(status_code=404, content={"detail": NO_COPY})
+    return Response(status_code=204)
 
 
 @control.post(
