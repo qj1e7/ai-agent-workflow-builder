@@ -3,9 +3,10 @@ drafted workflow, bound to that revision's digest.
 
 The gate is the one every run's request goes through (approvals.py): any Approver on the team who
 is not a party decides, a party is refused as own work, and a decision on another digest is
-refused. Only one step for now: a workflow that changes someone's access, which needs two, is held
-by the builder until build step 10. A request waits two working days, as ADR 0024 says, and a new
-revision replaces one that still waits.
+refused. One step, or two in order when the builder asks for two, as for a change to a live
+workflow that changes someone's access (ADR 0058). A drafted workflow that changes someone's
+access is still held by the builder until build step 10. A request waits two working days, as
+ADR 0024 says, and a new revision replaces one that still waits.
 
 After the person's own step the platform posts the request in Teams, shows its outcome there,
 and, once approved, has the use case builder set the approved revision up. Each is a job keyed by
@@ -73,6 +74,13 @@ ENDED_AS: Final[Mapping[str, Ended]] = {"expired": Ended.EXPIRED, "replaced": En
 STORED_AS: Final[Mapping[Ended, str]] = {Ended.EXPIRED: "expired", Ended.CANCELLED: "replaced"}
 
 type JobKind = Literal["announce", "outcome", "set_up"]
+STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
+    1: (ApprovalStep("Any Approver", AnyApprover()),),
+    2: (
+        ApprovalStep("First Approver", AnyApprover()),
+        ApprovalStep("Second Approver", AnyApprover()),
+    ),
+}
 
 
 def set_up_link(approval_id: ApprovalId) -> str:
@@ -91,6 +99,8 @@ class SetUpAsk:
     in_short: str
     parties: frozenset[UserId]
     sent_by: UserId
+    approvers: Literal[1, 2] = 1
+    """Two, one after the other, for a change to someone's access (ADR 0058, decision 4)."""
 
 
 @dataclass(frozen=True)
@@ -206,7 +216,11 @@ class SetUpApprovals:
         async with self._db.transaction("orchestration") as uow:
             for waiting in await _requests_of(uow, ask.drafted_id, lock=True):
                 if waiting.ended is None and not await _decisions(uow, waiting.id):
-                    if waiting.revision == ask.revision and waiting.digest == ask.digest:
+                    if (
+                        waiting.revision == ask.revision
+                        and waiting.digest == ask.digest
+                        and len(waiting.policy.steps) == ask.approvers
+                    ):
                         return waiting
                     await self._end(uow, waiting, Ended.CANCELLED)
             request = SetUpRequest(
@@ -216,7 +230,7 @@ class SetUpApprovals:
                 digest=ask.digest,
                 name=ask.name,
                 in_short=ask.in_short,
-                policy=ApprovalPolicy((ApprovalStep("Any Approver", AnyApprover()),)),
+                policy=ApprovalPolicy(STEPS[ask.approvers]),
                 parties=ask.parties,
                 sent_by=ask.sent_by,
                 created_at=uow.now,
