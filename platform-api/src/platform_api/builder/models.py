@@ -176,7 +176,7 @@ class UseCaseAgentView(WireModel):
     values: dict[str, str]
 
 
-type UseCaseState = Literal["draft", "on", "paused"]
+type UseCaseState = Literal["draft", "on", "paused", "changed_outside"]
 
 type ClockTime = Annotated[str, Field(pattern=AT_PATTERN, examples=["09:00"])]
 
@@ -279,10 +279,13 @@ class UseCaseView(WireModel):
     owner: UserId
     created_at: datetime
     state: UseCaseState = Field(
-        description="on, paused until an Operator resumes it, or draft until an Operator turns "
-        "it on (ADR 0044). A paused workflow starts no run, on its schedule or by hand. A draft "
-        "never runs on its schedule, and by hand only a test run, which stops before the approval "
-        "step and writes nothing. A deleted workflow is not shown."
+        description="on, paused until an Operator resumes it, draft until an Operator turns "
+        "it on (ADR 0044), or changed_outside: someone changed it in the platform's n8n outside "
+        "the platform, so the platform turned it off (ADR 0058, decision 5). A paused workflow "
+        "starts no run, on its schedule or by hand. A draft never runs on its schedule, and by "
+        "hand only a test run, which stops before the approval step and writes nothing. One "
+        "changed outside starts no run, and Resume does not turn it on: only a change through "
+        "the sandbox, once an Approver says yes, does. A deleted workflow is not shown."
     )
     next_run_at: datetime | None = Field(
         description="When the workflow next runs on its own. Null while it is a draft, while it "
@@ -369,6 +372,12 @@ class UseCaseView(WireModel):
         description="Who has it open in n8n now, for everyone to see. While someone does, the "
         "platform refuses every change that would publish over their work: a schedule change, "
         "Undo, roll back, Add the approval step back and Resume. Pause and Delete still work.",
+    )
+    changed_outside: list[str] = Field(
+        default_factory=list[str],
+        description="While state is changed_outside, what n8n ran differs in from the version an "
+        "Approver approved, in plain words, one per line. Its versions are as the platform kept "
+        "them: the change made in n8n is never kept as a version. Empty otherwise.",
     )
 
 
@@ -744,10 +753,11 @@ class VersionView(WireModel):
         description="How a version that is not a change of when it runs came about: "
         "published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version "
         "in n8n with its settings saved there and nothing published, which n8n runs with the new "
-        "settings at once; rolled_back to an earlier version; yes_put_back, which put Ask for "
-        "approval back before each write; moved_to_n8n, the version that moved it from the shared "
-        "n8n workflow to its own; or fixed, a fix an Approver approved that passed its test "
-        "run (ADR 0055). Null otherwise.",
+        "settings at once (both only on versions kept before the drift check, which never keeps "
+        "a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, "
+        "which put Ask for approval back before each write; moved_to_n8n, the version that "
+        "moved it from the shared n8n workflow to its own; or fixed, a fix an Approver approved "
+        "that passed its test run (ADR 0055). Null otherwise.",
     )
     grade: Grade | None = Field(
         default=None,
@@ -771,7 +781,10 @@ class VersionView(WireModel):
 
 
 class SweepOut(WireModel):
-    found: int = Field(description="How many versions published in n8n this look found and kept.")
+    found: int = Field(
+        description="How many workflows this look found changed outside the platform, and turned "
+        "off. A change made in n8n is never kept as a version."
+    )
 
 
 class VersionList(WireModel):

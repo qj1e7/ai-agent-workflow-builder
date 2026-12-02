@@ -178,10 +178,18 @@ def change_fixtures() -> dict[str, WireModel]:
     )
     return {
         "builder/workflow-change.json": WorkflowChangeOut(
-            use_case_id=USE_CASE_ID, can_change=True, why_not=None, change=None
+            use_case_id=USE_CASE_ID,
+            sandbox="available",
+            can_change=True,
+            why_not=None,
+            change=None,
         ),
         "builder/workflow-change.unavailable.json": WorkflowChangeOut(
-            use_case_id=USE_CASE_ID, can_change=False, why_not=NO_SANDBOX, change=None
+            use_case_id=USE_CASE_ID,
+            sandbox="unavailable",
+            can_change=False,
+            why_not=NO_SANDBOX,
+            change=None,
         ),
         "builder/change.open.json": opened,
         "builder/change.read-back.json": read_back,

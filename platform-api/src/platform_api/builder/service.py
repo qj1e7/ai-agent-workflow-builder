@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal, cast
@@ -23,6 +24,7 @@ from platform_api.builder.last_run import RunHistory, last_run_view
 from platform_api.builder.layout import REPO_INPUT, LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
+    ChangedOutside,
     Deleted,
     Draft,
     Lifecycle,
@@ -92,7 +94,7 @@ from platform_api.builder.planning import (
     plan,
 )
 from platform_api.builder.simulations import Claimed, Simulations
-from platform_api.builder.sweep import N8nAccounts, NoN8nAccounts, OpenRequests, VersionsSweep
+from platform_api.builder.sweep import N8nAccounts, OpenRequests, VersionsSweep
 from platform_api.builder.templates import (
     AGENT_CARDS,
     SOFTWARE_WATCHLIST,
@@ -119,10 +121,12 @@ from platform_api.builder.versions import (
     authors_of,
     changes_between,
     publish,
+    run_digest,
     schedule_of,
     undo,
     version_view,
     versions_of,
+    with_schedule,
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
@@ -169,7 +173,8 @@ log = logging.getLogger(__name__)
 
 _CURRENT_VERSION = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
-           u.draft, u.left_out, u.engine, u.n8n_workflow_id, u.deleted_in_n8n_at,
+           u.draft, u.changed_outside_at, u.changed_outside, u.left_out, u.engine,
+           u.n8n_workflow_id, u.deleted_in_n8n_at,
            u.move_refused, u.made_in_n8n_by, u.n8n_key_finding, u.held_by, u.held_since,
            v.version,
            v.template, v.name, v.instruction, v.params, v.created_at, v.document,
@@ -180,8 +185,9 @@ _CURRENT_VERSION = """
 """
 
 _USE_CASE_ROW = (
-    "SELECT current_version, paused_at, paused_by, deleted_at, deleted_by, draft, engine,"
-    " n8n_workflow_id, n8n_draft_id, deleted_in_n8n_at FROM builder.use_cases"
+    "SELECT current_version, paused_at, paused_by, deleted_at, deleted_by, draft,"
+    " changed_outside_at, changed_outside, engine, n8n_workflow_id, n8n_draft_id,"
+    " deleted_in_n8n_at FROM builder.use_cases"
     " WHERE use_case_id = %s"
 )
 _IN_N8N = (
@@ -269,6 +275,8 @@ def _state(state: Lifecycle) -> UseCaseState:
             return "draft"
         case On():
             return "on"
+        case ChangedOutside():
+            return "changed_outside"
         case Paused() | Deleted():
             return "paused"
 
@@ -285,7 +293,8 @@ def _view(
     needs_you: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
-    state = _state(lifecycle_of(row))
+    lifecycle = lifecycle_of(row)
+    state = _state(lifecycle)
     held = schedule is not None and schedule.held is not None
     plan = (
         plan_for_cards([a.card for a in agents]) or read_only_steps(row["document"])
@@ -329,6 +338,7 @@ def _view(
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
         held_in_n8n=holder,
+        changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
     )
 
 
@@ -386,6 +396,12 @@ class CardsRefused:
 @dataclass(frozen=True)
 class UseCasePaused:
     pass
+
+
+@dataclass(frozen=True)
+class TurnedOff:
+    """Changed outside the platform, so it is off until a change through the sandbox goes live
+    (ADR 0058, decision 5)."""
 
 
 @dataclass(frozen=True)
@@ -479,6 +495,16 @@ def _planned(card: CardView, values: Mapping[str, str]) -> PlannedAgent:
 NOT_TAKEN = "n8n did not take the change. Nothing changed. Try again."
 NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
+NO_ERROR_WORKFLOW = "n8n is not ready yet: its error workflow is not loaded."
+NOT_KEPT_BEFORE = "The version before isn't kept in n8n's form, so Undo can't put it back."
+NOT_ONE_SCHEDULE = (
+    "This workflow doesn't run on one schedule the Portal can change. Change it through the"
+    " sandbox."
+)
+TURNED_OFF = (
+    "It was changed outside the platform, so it was turned off. Change it through the sandbox"
+    " to run it again."
+)
 DELETED_IN_N8N = (
     "This workflow was deleted in n8n, so it can't run again. Its runs and versions are kept."
 )
@@ -544,7 +570,6 @@ class Builder:
                 db,
                 n8n,
                 self.facts,
-                accounts or NoN8nAccounts(),
                 requests,
                 self._zone,
                 simulations=self.simulations,
@@ -788,7 +813,7 @@ class Builder:
             state = lifecycle_of(row)
             if isinstance(state, Draft):
                 return VersionList(versions=[])
-            if not isinstance(state, On | Paused):
+            if not isinstance(state, On | Paused | ChangedOutside):
                 return None
             versions = await versions_of(conn, use_case_id)
         running = row["current_version"]
@@ -833,9 +858,11 @@ class Builder:
         version if its commit is lost. A draft has published no version, so a change to it
         saves its schedule and publishes none.
 
-        An own workflow is laid out again with the new schedule, checked, and written to n8n
-        under the version compare before anything here: live when it is on, as a draft else.
-        Each version keeps what n8n holds of it, so what runs is what was checked."""
+        An own workflow's new schedule changes only its Schedule Trigger's rule in the version
+        in use, and Undo puts back the version before as it was, so neither drops a step an
+        Approver approved (ADR 0058, point 4). The result is graded and written to n8n under the
+        version compare before anything here: live when it is on, as a draft else. Each version
+        keeps what n8n holds of it, so what runs is what was checked."""
         async with self._db.transaction("builder") as uow:
             # A delete holds this lock alone, so it waits until the schedule is stored, and a
             # delete that came first is seen here. The row lock puts changes in turn.
@@ -846,7 +873,7 @@ class Builder:
             if row is None:
                 return None
             state = lifecycle_of(row)
-            if not isinstance(state, Draft | On | Paused):
+            if not isinstance(state, Draft | On | Paused | ChangedOutside):
                 return None
             if expected is not None and row["current_version"] != expected:
                 return ChangedSince()
@@ -867,7 +894,10 @@ class Builder:
                 current = await (await uow.conn.execute(_IN_N8N, (use_case_id, version))).fetchone()
                 assert current is not None
                 row = {**row, **current}
-                in_n8n = await self._schedule_in_n8n(use_case_id, row, decided.after, is_on(state))
+                target = await self._rescheduled(use_case_id, row, versions, decided)
+                if isinstance(target, N8nNotReady):
+                    return target
+                in_n8n = await self._schedule_in_n8n(row, target, is_on(state))
                 if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldInN8n):
                     return in_n8n
             if draft and in_n8n is not None:
@@ -972,7 +1002,7 @@ class Builder:
             if row is None or not _own(row):
                 return None
             state = lifecycle_of(row)
-            if not isinstance(state, On | Paused):
+            if not isinstance(state, On | Paused | ChangedOutside):
                 return None
             if row["deleted_in_n8n_at"] is not None:
                 return DeletedInN8n()
@@ -1062,9 +1092,15 @@ class Builder:
             (saved.workflow_id, saved.version_id, use_case_id),
         )
         await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s"
+            "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s"
             " WHERE use_case_id = %s AND version = %s",
-            (saved.version_id, json(saved.document), use_case_id, row["current_version"]),
+            (
+                saved.version_id,
+                json(saved.document),
+                run_digest(saved.document),
+                use_case_id,
+                row["current_version"],
+            ),
         )
         return {
             **row,
@@ -1150,7 +1186,8 @@ class Builder:
             row = await (
                 await uow.conn.execute(
                     "SELECT u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, u.draft,"
-                    " u.engine, u.n8n_workflow_id, u.current_version, u.deleted_in_n8n_at,"
+                    " u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,"
+                    " u.current_version, u.deleted_in_n8n_at,"
                     " u.held_by, u.n8n_stranded_at, v.template, v.n8n_version_id, v.grade,"
                     " v.document"
                     " FROM builder.use_cases u JOIN builder.use_case_versions v"
@@ -1163,7 +1200,10 @@ class Builder:
                 return None
             before = lifecycle_of(row)
             after = move(before, row["template"], uow.now)
-            if isinstance(after, Draft | On | Paused | Deleted) and after != before:
+            if (
+                isinstance(after, Draft | On | Paused | ChangedOutside | Deleted)
+                and after != before
+            ):
                 away = row["held_by"] is not None or row["n8n_stranded_at"] is not None
                 if _own(row) and away and self.holding is not None:
                     if isinstance(after, Deleted):
@@ -1187,13 +1227,16 @@ class Builder:
                 columns = to_columns(after)
                 await uow.conn.execute(
                     "UPDATE builder.use_cases SET paused_at = %s, paused_by = %s,"
-                    " deleted_at = %s, deleted_by = %s, draft = %s WHERE use_case_id = %s",
+                    " deleted_at = %s, deleted_by = %s, draft = %s, changed_outside_at = %s,"
+                    " changed_outside = %s WHERE use_case_id = %s",
                     (
                         columns.paused_at,
                         columns.paused_by,
                         columns.deleted_at,
                         columns.deleted_by,
                         columns.draft,
+                        columns.changed_outside_at,
+                        None if columns.changed_outside is None else json(columns.changed_outside),
                         use_case_id,
                     ),
                 )
@@ -1201,28 +1244,50 @@ class Builder:
                     await _record(uow, use_case_id, recorded)
         return after
 
+    async def _rescheduled(
+        self,
+        use_case_id: str,
+        row: Mapping[str, Any],
+        versions: Sequence[Version],
+        decided: Publish,
+    ) -> dict[str, Any] | N8nNotReady:
+        """What n8n is to hold: for Undo, the version before as it was, and for a save, the
+        version in use with only its schedule changed."""
+        if decided.undid is not None:
+            before = next((v for v in versions if v.number == decided.undid - 1), None)
+            if before is None or before.held is None:
+                return N8nNotReady(NOT_KEPT_BEFORE)
+            return deepcopy(before.held.document)
+        assert self._n8n is not None and decided.after is not None
+        error_workflow = await self._n8n.error_workflow_id()
+        if error_workflow is None:
+            return N8nNotReady(NO_ERROR_WORKFLOW)
+        changed = with_schedule(row["document"], decided.after, use_case_id, error_workflow)
+        return N8nNotReady(NOT_ONE_SCHEDULE) if changed is None else changed
+
     async def _schedule_in_n8n(
-        self, use_case_id: str, row: Mapping[str, Any], schedule: Schedule | None, live: bool
+        self, row: Mapping[str, Any], target: dict[str, Any], live: bool
     ) -> Relaid | InN8nRefused | None:
-        """The workflow laid out again with this schedule, and saved in n8n over the version the
-        platform stored. None when n8n already holds that layout."""
-        laid = await self._laid_out_again(use_case_id, row, schedule)
-        if not isinstance(laid, Checked):
-            return laid
-        if laid.document == row["document"]:
+        """`target` saved in n8n over the version the platform stored, once it passes the safety
+        check now. None when n8n already holds it."""
+        if target == row["document"]:
             return None
         assert self._n8n is not None
         if row["deleted_in_n8n_at"] is not None:
             return N8nNotReady(DELETED_IN_N8N)
         if row["n8n_version_id"] is None:
             return N8nNotReady("This version is not saved in n8n, so it cannot be changed there.")
+        rules = await self.todays_rules()
+        graded = grade(target, rules.error_workflow, rules.time_zone, rules.known)
+        if graded.grade != "safe":
+            return DraftRefused(graded.findings)
         expected = row["n8n_draft_id"] or row["n8n_version_id"]
         written = await write_in_n8n(
-            self._n8n, row["n8n_workflow_id"], expected, row["n8n_version_id"], laid.document, live
+            self._n8n, row["n8n_workflow_id"], expected, row["n8n_version_id"], target, live
         )
         if not isinstance(written, Written):
             return written
-        return Relaid(written.version_id, written.document, laid.graded.grade)
+        return Relaid(written.version_id, written.document, graded.grade)
 
     async def _laid_out_again(
         self, use_case_id: str, row: Mapping[str, Any], schedule: Schedule | None
@@ -1435,7 +1500,7 @@ class Builder:
         assert self._n8n is not None
         error_workflow = await self._n8n.error_workflow_id()
         if error_workflow is None:
-            return N8nNotReady("n8n is not ready yet: its error workflow is not loaded.")
+            return N8nNotReady(NO_ERROR_WORKFLOW)
         plan = LayoutPlan(
             use_case_id,
             name,
@@ -1480,8 +1545,8 @@ class Builder:
             )
             await uow.conn.execute(
                 "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
-                " instruction, params, created_at, n8n_version_id, grade, document)"
-                " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " instruction, params, created_at, n8n_version_id, grade, document, digest)"
+                " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     use_case_id,
                     AGENT_CARDS.key,
@@ -1492,6 +1557,7 @@ class Builder:
                     None if drafted is None else drafted.saved.version_id,
                     None if drafted is None else drafted.graded.grade,
                     None if drafted is None else json(drafted.saved.document),
+                    None if drafted is None else run_digest(drafted.saved.document),
                 ),
             )
             for position, (card, values) in enumerate(chosen):
@@ -1590,6 +1656,7 @@ class Builder:
         | NothingToCheck
         | NoModelToRun
         | UseCasePaused
+        | TurnedOff
         | NotOnYet
         | NotMovedYet
         | NoTestRun
@@ -1614,6 +1681,8 @@ class Builder:
             return None
         if view.state == "paused":
             return UseCasePaused()
+        if view.state == "changed_outside":
+            return TurnedOff()
         if view.state == "draft" and not test:
             return NotOnYet()
         spec = await self._spec_of(view)
@@ -1647,6 +1716,8 @@ class Builder:
                     return None
                 case Paused():
                     return UseCasePaused()
+                case ChangedOutside():
+                    return TurnedOff()
                 case Draft() if not test:
                     return NotOnYet()
                 case Draft():
@@ -1674,7 +1745,8 @@ class Builder:
             row = await (
                 await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
             ).fetchone()
-            if row is None or not _own(row) or not isinstance(lifecycle_of(row), On | Paused):
+            off_or_on = On | Paused | ChangedOutside
+            if row is None or not _own(row) or not isinstance(lifecycle_of(row), off_or_on):
                 return NOT_TAKEN
             if row["current_version"] != stopped_version:
                 return STALE
@@ -1728,10 +1800,12 @@ class Builder:
         """Once its test run passed, the new version becomes the version in use: n8n publishes
         the draft the test run tried, under the version compare. Its authors are its parties and
         the authors of the version it replaces, so none of them approves its runs. A workflow an
-        Operator paused stays paused, with the new version ready for when someone resumes it.
-        Only while nobody holds it in n8n and the version it was made from is still in use,
-        checked under the workflow's lock in the transaction that adds the version: else STALE,
-        or the hold's words, and nothing changes. Answers why not in words."""
+        Operator paused stays paused, with the new version ready for when someone resumes it. One
+        the versions sweep turned off because it was changed outside the platform goes back on:
+        an Approver's yes to a version made from the approved one is the way back (ADR 0058,
+        decision 5). Only while nobody holds it in n8n and the version it was made from is still
+        in use, checked under the workflow's lock in the transaction that adds the version: else
+        STALE, or the hold's words, and nothing changes. Answers why not in words."""
         assert self._n8n is not None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1739,7 +1813,7 @@ class Builder:
                 await uow.conn.execute(_USE_CASE_ROW + " FOR UPDATE", (use_case_id,))
             ).fetchone()
             state = None if row is None else lifecycle_of(row)
-            if row is None or not isinstance(state, On | Paused):
+            if row is None or not isinstance(state, On | Paused | ChangedOutside):
                 return NOT_TAKEN
             if row["current_version"] != stopped_version:
                 return STALE
@@ -1749,8 +1823,9 @@ class Builder:
                     return held.words
             current = (await versions_of(uow.conn, use_case_id))[0]
             assert current.held is not None
-            live = is_on(state)
-            expected = Expected(trying.draft, current.held.version_id if live else None)
+            back_on = isinstance(state, ChangedOutside)
+            live = is_on(state) or back_on
+            expected = Expected(trying.draft, current.held.version_id if is_on(state) else None)
             try:
                 put = await self._n8n.put_back(
                     row["n8n_workflow_id"], expected, document, live, held=trying.draft
@@ -1773,6 +1848,12 @@ class Builder:
                 list(dict.fromkeys(also)),
                 put.draft,
             )
+            if back_on:
+                await uow.conn.execute(
+                    "UPDATE builder.use_cases SET changed_outside_at = NULL, changed_outside = NULL"
+                    " WHERE use_case_id = %s",
+                    (use_case_id,),
+                )
         log.info(
             "put the %s version of %s in use, by %s, paused: %s", made, use_case_id, by, not live
         )
@@ -1822,10 +1903,17 @@ async def _store_in_n8n(uow: UnitOfWork, use_case_id: str, version: int, relaid:
     """A layout the Planner made again from the plan, which nobody can edit in n8n, so it has
     no earlier authors and grades safe."""
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, grade = %s,"
-        " published_by = NULL, published_in = NULL, also = '[]'::jsonb, findings = NULL"
-        " WHERE use_case_id = %s AND version = %s",
-        (relaid.version_id, json(relaid.document), relaid.grade, use_case_id, version),
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
+        " grade = %s, published_by = NULL, published_in = NULL, also = '[]'::jsonb,"
+        " findings = NULL WHERE use_case_id = %s AND version = %s",
+        (
+            relaid.version_id,
+            json(relaid.document),
+            run_digest(relaid.document),
+            relaid.grade,
+            use_case_id,
+            version,
+        ),
     )
     await uow.conn.execute(
         "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
@@ -1838,7 +1926,8 @@ async def _carry_n8n(uow: UnitOfWork, use_case_id: str, newest: int) -> None:
     every author of that workflow and the checker's words for it."""
     await uow.conn.execute(
         "UPDATE builder.use_case_versions n SET n8n_version_id = o.n8n_version_id,"
-        " document = o.document, grade = o.grade, published_by = o.published_by,"
+        " document = o.document, digest = o.digest, grade = o.grade,"
+        " published_by = o.published_by,"
         " published_in = o.published_in, also = o.also, findings = o.findings"
         " FROM builder.use_case_versions o"
         " WHERE n.use_case_id = %s AND n.version = %s AND o.use_case_id = n.use_case_id"
@@ -1860,7 +1949,8 @@ async def _mark_published(uow: UnitOfWork, use_case_id: str, version: int, by: U
 async def _lifecycle_now(conn: Connection, use_case_id: str) -> Lifecycle | None:
     row = await (
         await conn.execute(
-            "SELECT paused_at, paused_by, deleted_at, deleted_by, draft FROM builder.use_cases"
+            "SELECT paused_at, paused_by, deleted_at, deleted_by, draft, changed_outside_at,"
+            " changed_outside FROM builder.use_cases"
             " WHERE use_case_id = %s",
             (use_case_id,),
         )

@@ -16,7 +16,7 @@ import psycopg
 import pytest
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
-from platform_api.builder import Builder, Home, TeamRequests
+from platform_api.builder import Builder
 from platform_api.builder.n8n_holds import (
     MOVE_GRACE,
     NO_SPACE,
@@ -26,7 +26,6 @@ from platform_api.builder.n8n_holds import (
 )
 from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner import HERE_IN_N8N, WHICH_IN_N8N, AnswerIn, PlannerFront
-from platform_api.orchestration import Publisher
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import N8nExecutions
 from platform_api.orchestration.n8n_run_view import RunsInN8n
@@ -48,11 +47,9 @@ from tests.conftest import PostgresUrls
 from tests.fake_n8n import OWNER_ID, FakeN8n
 from tests.support import NOW
 from tests.test_builder_lifecycle import Lab, ModelConnected
-from tests.test_connections import Rig
-from tests.test_home import NoTeams
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, N8nLab, lab
-from tests.test_n8n_lifecycle import Workflows, made, version_row
+from tests.test_n8n_lifecycle import Workflows, made
 from tests.test_people_http import model_settings_for
 
 pytestmark = pytest.mark.anyio
@@ -475,42 +472,6 @@ async def test_a_move_whose_answer_was_lost_is_read_back_not_taken_as_failed(s: 
     ), "n8n moved it, so the platform holds it on record"
 
 
-async def test_the_sweep_names_a_publish_by_the_stored_user_id_after_an_email_change(s: Staffed):
-    n8n_user = await s.member()
-    use_case_id, workflow_id = await held(s)
-    assert (await s.open("carol", use_case_id)).status_code == 200
-    s.n8n.change_email(n8n_user, "someone-else@example.test")
-
-    def later(workflow: dict[str, Any]) -> None:
-        workflow["nodes"][0]["notes"] = "changed by Carol in n8n"
-
-    s.n8n.publish_as(workflow_id, n8n_user, later)
-    assert s.lab.builder.sweep is not None
-    assert len(await s.lab.builder.sweep.sweep()) == 1
-    second = await version_row(s.own, use_case_id, 2)
-    assert (second["published_by"], second["published_in"]) == ("carol", "n8n")
-    ran = await s.lab.builder.facts.version(workflow_id, second["n8n_version_id"])
-    assert ran is not None and ran.publisher == Publisher(CAROL)
-    assert CAROL in ran.parties, "a run of their version is their work, so never theirs to approve"
-
-
-async def test_a_publish_by_an_account_since_ended_is_kept_with_nobody_guessed(s: Staffed):
-    n8n_user = await s.member()
-    use_case_id, workflow_id = await held(s)
-    assert (await s.open("carol", use_case_id)).status_code == 200
-
-    def later(workflow: dict[str, Any]) -> None:
-        workflow["nodes"][0]["notes"] = "changed by Carol in n8n"
-
-    s.n8n.publish_as(workflow_id, n8n_user, later)
-    assert (await s.give("carol", on=False)).status_code == 200
-    assert await s.settle() == [Ended(CAROL)]
-    assert s.lab.builder.sweep is not None
-    assert len(await s.lab.builder.sweep.sweep()) == 1
-    second = await version_row(s.own, use_case_id, 2)
-    assert (second["published_by"], second["published_in"]) == (None, "n8n")
-
-
 async def test_a_delete_takes_the_workflow_back_before_it_ends_the_hold(s: Staffed):
     await s.member()
     use_case_id, workflow_id = await held(s)
@@ -532,16 +493,9 @@ async def test_a_delete_takes_the_workflow_back_before_it_ends_the_hold(s: Staff
 
 
 async def test_platform_writes_wait_while_someone_holds_the_workflow(s: Staffed):
-    n8n_user = await s.member()
-    use_case_id, workflow_id = await held(s)
+    await s.member()
+    use_case_id, _ = await held(s)
     assert (await s.open("carol", use_case_id)).status_code == 200
-
-    def later(workflow: dict[str, Any]) -> None:
-        workflow["nodes"][0]["notes"] = "changed by Carol in n8n"
-
-    s.n8n.publish_as(workflow_id, n8n_user, later)
-    assert s.lab.builder.sweep is not None
-    assert len(await s.lab.builder.sweep.sweep()) == 1
     held_words = f"Carol has it open in n8n since {NOW.astimezone(s.holding._zone):%H:%M}."
     take_it_back = f"{held_words} Take it back to change it here."
     ask_for_it = f"{held_words} Ask Carol, or anyone with n8n access, to take it back."
@@ -549,28 +503,21 @@ async def test_platform_writes_wait_while_someone_holds_the_workflow(s: Staffed)
         f"/api/v1/use-cases/{use_case_id}/versions/1/rollback",
         f"/api/v1/use-cases/{use_case_id}/add-the-yes-back",
     ):
-        refused = await s.call("alice", "POST", path, {"via": "page", "in_use": 2})
+        refused = await s.call("alice", "POST", path, {"via": "page", "in_use": 1})
         assert (refused.status_code, refused.json()["detail"]) == (409, ask_for_it), (
             f"{path}: Alice has no n8n access, so Alice can't take it back"
         )
-        mine = await s.call("carol", "POST", path, {"via": "page", "in_use": 2})
+        mine = await s.call("carol", "POST", path, {"via": "page", "in_use": 1})
         assert (mine.status_code, mine.json()["detail"]) == (409, take_it_back), (
             f"{path}: Carol holds it, so they can"
         )
     assert (await s.lab.move("alice", "pause", use_case_id)).status_code == 200, "pause still"
     resumed = await s.lab.move("alice", "resume", use_case_id)
     assert (resumed.status_code, resumed.json()["detail"]) == (409, ask_for_it)
-    assert len(await version_rows(s, use_case_id)) == 2, "nothing was published over their work"
+    assert len(await version_rows(s, use_case_id)) == 1, "nothing was published over their work"
 
     assert (await s.take_back("carol", use_case_id)).status_code == 200
     assert (await s.lab.move("alice", "resume", use_case_id)).status_code == 200
-    rolled = await s.call(
-        "alice",
-        "POST",
-        f"/api/v1/use-cases/{use_case_id}/versions/1/rollback",
-        {"via": "page", "in_use": 2},
-    )
-    assert rolled.status_code == 200, rolled.text
 
 
 async def test_a_schedule_edit_is_refused_while_someone_holds_the_workflow(s: Staffed):
@@ -870,31 +817,3 @@ async def test_a_holder_nobody_can_name_is_a_colleague_never_an_id(s: Staffed):
     assert saved.json()["detail"].endswith(
         "Ask a colleague, or anyone with n8n access, to take it back."
     )
-
-
-async def test_home_names_whoever_published_in_n8n_from_the_people_list(s: Staffed):
-    dana = await s.operator("dana")
-    dana_in_n8n = await s.member(dana)
-    use_case_id, workflow_id = await held(s)
-    assert (await s.open(dana, use_case_id)).status_code == 200
-
-    def renamed(workflow: dict[str, Any]) -> None:
-        workflow["nodes"][-1]["name"] = "Raise the ticket"
-
-    s.n8n.publish_as(workflow_id, dana_in_n8n, renamed)
-    assert s.lab.builder.sweep is not None
-    assert len(await s.lab.builder.sweep.sweep()) == 1
-    h = s.lab.h
-    requests = TeamRequests(h.db, NoTeams(), h.orchestrator, h.log, "http://localhost:8000")
-    state = s.lab.app.state
-    state.home = Home(
-        s.lab.builder,
-        h.orchestrator,
-        state.people,
-        requests,
-        Rig(h.db).connections,
-        state.watchlist,
-    )
-    home = (await s.call("alice", "GET", "/api/v1/home")).json()
-    [card] = [c for c in home["changed_in_n8n"] if c["use_case_id"] == use_case_id]
-    assert (card["by"], card["by_name"]) == (dana, "Dana")

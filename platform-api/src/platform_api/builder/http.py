@@ -42,6 +42,7 @@ from platform_api.builder.paging import Place, parse_cursor
 from platform_api.builder.planning import NoModelConnected, RuntimeNotAnswering
 from platform_api.builder.service import (
     NO_START,
+    TURNED_OFF,
     AgentUseCaseRefused,
     Builder,
     CardsRefused,
@@ -52,6 +53,7 @@ from platform_api.builder.service import (
     NothingToCheck,
     NotMovedYet,
     NotOnYet,
+    TurnedOff,
     UseCasePaused,
 )
 from platform_api.builder.simulation_views import UseCaseSimulationIn, UseCaseSimulationView
@@ -337,6 +339,8 @@ async def start_run(
         raise HTTPException(409, NO_MODEL_TO_RUN)
     if isinstance(started, UseCasePaused):
         raise HTTPException(409, "This workflow is paused. Resume it to start a run.")
+    if isinstance(started, TurnedOff):
+        raise HTTPException(409, TURNED_OFF)
     if isinstance(started, NotOnYet):
         raise HTTPException(409, NOT_ON_YET)
     if isinstance(started, NotMovedYet | NoTestRun):

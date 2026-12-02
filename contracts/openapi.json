@@ -16691,7 +16691,7 @@
         "additionalProperties": false,
         "properties": {
           "found": {
-            "description": "How many versions published in n8n this look found and kept.",
+            "description": "How many workflows this look found changed outside the platform, and turned off. A change made in n8n is never kept as a version.",
             "title": "Found",
             "type": "integer"
           }
@@ -17921,7 +17921,8 @@
         "enum": [
           "draft",
           "on",
-          "paused"
+          "paused",
+          "changed_outside"
         ],
         "type": "string"
       },
@@ -17942,6 +17943,14 @@
               "$ref": "#/components/schemas/N8nBlockView"
             },
             "title": "Blocks",
+            "type": "array"
+          },
+          "changed_outside": {
+            "description": "While state is changed_outside, what n8n ran differs in from the version an Approver approved, in plain words, one per line. Its versions are as the platform kept them: the change made in n8n is never kept as a version. Empty otherwise.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Outside",
             "type": "array"
           },
           "created_at": {
@@ -18125,7 +18134,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/UseCaseState",
-            "description": "on, paused until an Operator resumes it, or draft until an Operator turns it on (ADR 0044). A paused workflow starts no run, on its schedule or by hand. A draft never runs on its schedule, and by hand only a test run, which stops before the approval step and writes nothing. A deleted workflow is not shown."
+            "description": "on, paused until an Operator resumes it, draft until an Operator turns it on (ADR 0044), or changed_outside: someone changed it in the platform's n8n outside the platform, so the platform turned it off (ADR 0058, decision 5). A paused workflow starts no run, on its schedule or by hand. A draft never runs on its schedule, and by hand only a test run, which stops before the approval step and writes nothing. One changed outside starts no run, and Resume does not turn it on: only a change through the sandbox, once an Approver says yes, does. A deleted workflow is not shown."
           },
           "template": {
             "title": "Template",
@@ -18424,7 +18433,7 @@
                 "type": "null"
               }
             ],
-            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once; rolled_back to an earlier version; yes_put_back, which put Ask for approval back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; or fixed, a fix an Approver approved that passed its test run (ADR 0055). Null otherwise."
+            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask for approval back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; or fixed, a fix an Approver approved that passed its test run (ADR 0055). Null otherwise."
           },
           "publisher_unknown": {
             "default": false,
@@ -19078,6 +19087,15 @@
             ],
             "description": "Its newest change, if it has one."
           },
+          "sandbox": {
+            "description": "available where a sandbox n8n with its editor is linked: a live workflow changes only through a sandbox copy, and nothing opens it in the platform's n8n. unavailable where there is none, as on Azure today (ADR 0058, decision 6).",
+            "enum": [
+              "available",
+              "unavailable"
+            ],
+            "title": "Sandbox",
+            "type": "string"
+          },
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
@@ -19097,6 +19115,7 @@
         },
         "required": [
           "use_case_id",
+          "sandbox",
           "can_change",
           "why_not",
           "change"

@@ -63,5 +63,6 @@
     "id": "carol",
     "name": "Carol",
     "since": "2026-11-09T02:02:00Z"
-  }
+  },
+  "changed_outside": []
 }

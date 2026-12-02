@@ -50,7 +50,7 @@ from platform_api.builder.templates import (
     WATCHLIST_NAME,
     WATCHLIST_PROJECT,
 )
-from platform_api.builder.versions import ChangedSince
+from platform_api.builder.versions import ChangedSince, run_digest
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     ATTENTION_ORDER,
@@ -400,7 +400,8 @@ def given_versions(record: WatchlistRecord) -> Mapping[SoftwareId, Given | None]
 
 _CURRENT = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
-           u.draft, u.engine, u.n8n_workflow_id, u.n8n_draft_id, v.version, v.params,
+           u.draft, u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,
+           u.n8n_draft_id, v.version, v.params,
            v.n8n_version_id, v.document
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
@@ -600,12 +601,14 @@ async def _keep_in_n8n(
         (held.version_id, use_case_id),
     )
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, grade = %s,"
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
+        " grade = %s,"
         " published_by = %s, published_in = %s, also = '[]'::jsonb, findings = NULL"
         " WHERE use_case_id = %s AND version = %s",
         (
             held.version_id,
             json(held.document),
+            run_digest(held.document),
             grade,
             published_by,
             None if published_by is None else "portal",
@@ -1069,7 +1072,8 @@ class Watchlist:
             row = await (
                 await conn.execute(
                     "SELECT u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, "
-                    "u.draft, v.params FROM builder.use_cases u "
+                    "u.draft, u.changed_outside_at, u.changed_outside, v.params "
+                    "FROM builder.use_cases u "
                     "JOIN builder.use_case_versions v ON v.use_case_id = u.use_case_id "
                     "WHERE u.use_case_id = %s AND v.version = %s",
                     (use_case_id, version),
@@ -1148,11 +1152,11 @@ class Watchlist:
         project = record.ticket_project if ticket_project is None else ticket_project
         await uow.conn.execute(
             "INSERT INTO builder.use_case_versions (use_case_id, version, template, name, "
-            "instruction, params, created_at, n8n_version_id, document, grade, published_by, "
-            "published_in, also, findings) "
+            "instruction, params, created_at, n8n_version_id, document, digest, grade, "
+            "published_by, published_in, also, findings) "
             "SELECT use_case_id, %s, template, name, instruction, "
             "jsonb_set(params, '{ticket_project}', to_jsonb(%s::text)), %s, n8n_version_id, "
-            "document, grade, published_by, published_in, also, findings "
+            "document, digest, grade, published_by, published_in, also, findings "
             "FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s",
             (version, project, uow.now, record.use_case_id, record.version),
         )

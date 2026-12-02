@@ -245,6 +245,14 @@ Creating an approved version in the platform's n8n with its real keys, and remov
 A person's change to a workflow that is on or paused, made in a sandbox copy of its version in use, never in the platform's n8n. Done reads the copy back and checks it, and only an Approver's yes, then a passed test run, puts it live as a new version. The live version keeps running until then. Each workflow has one open change at a time (ADR 0058, decision 5).
 _Avoid_: Edit in n8n, hold
 
+**Changed outside the platform**:
+A workflow whose run in the platform's n8n differs from the version an Approver approved, found by the drift check. The versions sweep turns it off and marks it with what changed. The change is never kept as a version, and Resume doesn't turn it on: only a change to a live workflow, made from the approved version and approved, puts it back on. Its pill reads Paused (ADR 0058, decision 5).
+_Avoid_: Drifted, published in n8n
+
+**Drift check**:
+The versions sweep's comparison, each minute, of what the platform's n8n runs with the run digest the platform recorded as it wrote the version in use (ADR 0058, decision 5).
+_Avoid_: Adoption, sync
+
 **Simulation gateway**:
 The service our blocks in the sandbox n8n call in place of platform-api. It answers them from a scenario: recorded or mock reads, a recorded agent reply, and the scenario's yes or no for Ask for approval, which asks nobody. It refuses every write and keeps what it would have written, and Tell sends nothing. It holds no real key and no database (ADR 0054).
 _Avoid_: Mock API, fake platform

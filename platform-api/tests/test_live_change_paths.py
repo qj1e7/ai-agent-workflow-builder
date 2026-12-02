@@ -144,3 +144,41 @@ def _all_calls() -> set[tuple[str, str]]:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 found.add((module, ast.unparse(node.func)))
     return found
+
+
+def test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version():
+    """ADR 0058, decision 5: the versions sweep turns a workflow changed outside the platform
+    off and marks it, and never adopts the change. No code makes a version published in n8n, or
+    one whose settings changed there, and the sweep writes no version."""
+    adopted = {"published_in_n8n", "settings_changed_in_n8n"}
+    made = {
+        (module, ast.unparse(node))
+        for module, node in _nodes(ast.Call)
+        if isinstance(node.func, ast.Name)
+        and node.func.id == "Made"
+        and any(isinstance(a, ast.Constant) and a.value in adopted for a in node.args)
+    }
+    assert made == set(), "a change made in n8n is never kept as a version"
+    sweep = (ROOT / "builder/sweep.py").read_text()
+    called = {
+        ast.unparse(node.func) for node in ast.walk(ast.parse(sweep)) if isinstance(node, ast.Call)
+    }
+    assert called.isdisjoint({"add_version", "publish"})
+    assert "INSERT INTO builder.use_case_versions" not in sweep
+    assert {call for call in called if call.startswith("self._n8n.")} == {
+        "self._n8n.look",
+        "self._n8n.as_run",
+        "self._n8n.go_off",
+        "self._n8n.error_workflow_id",
+        "self._n8n.recorded_error_workflow_id",
+    }, "the sweep only reads n8n and turns workflows off"
+
+
+def _nodes[T: ast.AST](kind: type[T]) -> list[tuple[str, T]]:
+    found: list[tuple[str, T]] = []
+    for path in sorted(ROOT.rglob("*.py")):
+        module = path.relative_to(ROOT).as_posix()
+        found.extend(
+            (module, n) for n in ast.walk(ast.parse(path.read_text())) if isinstance(n, kind)
+        )
+    return found

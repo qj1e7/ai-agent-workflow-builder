@@ -86,7 +86,7 @@ from platform_api.builder.simulations import (
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import Publication, authors_json
+from platform_api.builder.versions import Publication, authors_json, run_digest
 from platform_api.builder.workflow_report import (
     KEY_SHAPE,
     Drafted,
@@ -2109,9 +2109,9 @@ async def _insert_use_case(
     )
     await conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
-        " instruction, params, created_at, n8n_version_id, grade, document, findings,"
+        " instruction, params, created_at, n8n_version_id, grade, document, digest, findings,"
         " graded_by, published_by, published_in, also)"
-        " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, 'safe', %s, %s, %s, NULL, NULL, %s)",
+        " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, 'safe', %s, %s, %s, %s, NULL, NULL, %s)",
         (
             kept.use_case_id,
             AGENT_CARDS.key,
@@ -2121,6 +2121,7 @@ async def _insert_use_case(
             now,
             version_id,
             json(document),
+            run_digest(document),
             json([]),
             graded_by,
             authors_json(authors),

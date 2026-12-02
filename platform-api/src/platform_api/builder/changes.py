@@ -386,6 +386,11 @@ class WorkflowChangeOut(WireModel):
     """Whether you can make a sandbox copy of the workflow to change it, and its newest change."""
 
     use_case_id: str
+    sandbox: Literal["available", "unavailable"] = Field(
+        description="available where a sandbox n8n with its editor is linked: a live workflow "
+        "changes only through a sandbox copy, and nothing opens it in the platform's n8n. "
+        "unavailable where there is none, as on Azure today (ADR 0058, decision 6)."
+    )
     can_change: bool = Field(
         description="Whether Make a sandbox copy to change works for you now. It also opens your "
         "own change again to change it more."
@@ -476,6 +481,7 @@ class Changes:
         why_not = await self._why_not_open(live, row, viewer)
         return WorkflowChangeOut(
             use_case_id=use_case_id,
+            sandbox="available" if self.offered else "unavailable",
             can_change=why_not is None,
             why_not=why_not,
             change=None if row is None else await self._view_of(row, viewer),

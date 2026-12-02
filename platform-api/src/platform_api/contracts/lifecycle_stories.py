@@ -1,5 +1,5 @@
-"""A workflow paused, held, deleted, changed, set up as a draft and turned on, the watchlist
-paused, and a set-up card draft, as the API answers them."""
+"""A workflow paused, held, deleted, changed, changed outside the platform, set up as a draft and
+turned on, the watchlist paused, and a set-up card draft, as the API answers them."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -45,6 +45,14 @@ from platform_api.shared import TEAM_TIME_ZONE, UserId
 from platform_api.wire import WireModel
 
 PAUSED = USE_CASE.model_copy(update={"state": "paused", "next_run_at": None})
+CHANGED_OUTSIDE = USE_CASE.model_copy(
+    update={
+        "state": "changed_outside",
+        "next_run_at": None,
+        "changed_outside": ["Now runs every day at 7:30.", "Deleted “Ask for approval”."],
+    }
+)
+"""Changed in the platform's n8n outside the platform, so the versions sweep turned it off."""
 LAST_RUN = LastRunView(
     run_id=REJECTED.run_id,
     state="rejected",
@@ -267,6 +275,7 @@ TURNED_ON = DRAFT_USE_CASE.model_copy(
 def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
         "builder/use-case.paused.json": PAUSED,
+        "builder/use-case.changed-outside.json": CHANGED_OUTSIDE,
         "builder/use-case.held.json": HELD,
         "builder/use-case.declined.json": DECLINED,
         "builder/use-case.waiting.json": WAITING,

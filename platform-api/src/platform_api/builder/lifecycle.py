@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -25,17 +25,28 @@ class Paused:
 
 
 @dataclass(frozen=True)
+class ChangedOutside:
+    """Changed in the platform's n8n outside the platform, so the versions sweep turned it off
+    (ADR 0058, decision 5). Pause and Resume change nothing: only a change through the sandbox,
+    and an Approver's yes, puts it back on."""
+
+    at: datetime
+    changes: tuple[str, ...]
+    """What n8n runs differs in from the version an Approver approved, in plain words."""
+
+
+@dataclass(frozen=True)
 class Deleted:
     at: datetime
     by: UserId
-    before: Draft | On | Paused
+    before: Draft | On | Paused | ChangedOutside
 
     @property
     def restore_until(self) -> datetime:
         return self.at + RESTORE_WINDOW
 
 
-type Lifecycle = Draft | On | Paused | Deleted
+type Lifecycle = Draft | On | Paused | ChangedOutside | Deleted
 
 
 @dataclass(frozen=True)
@@ -56,18 +67,19 @@ def pause(state: Lifecycle, now: datetime, by: UserId) -> Lifecycle | AlreadyDel
     match state:
         case On():
             return Paused(now, by)
-        case Draft() | Paused():
+        case Draft() | Paused() | ChangedOutside():
             return state
         case Deleted():
             return AlreadyDeleted()
 
 
 def resume(state: Lifecycle) -> Lifecycle | AlreadyDeleted:
-    """A draft stays a draft: only turning it on publishes it."""
+    """A draft stays a draft: only turning it on publishes it. A workflow changed outside the
+    platform stays off until a change through the sandbox goes live."""
     match state:
         case On() | Paused():
             return On()
-        case Draft():
+        case Draft() | ChangedOutside():
             return state
         case Deleted():
             return AlreadyDeleted()
@@ -78,7 +90,21 @@ def turn_on(state: Lifecycle) -> Lifecycle | AlreadyDeleted:
     match state:
         case Draft():
             return On()
-        case On() | Paused():
+        case On() | Paused() | ChangedOutside():
+            return state
+        case Deleted():
+            return AlreadyDeleted()
+
+
+def changed_outside(
+    state: Lifecycle, now: datetime, changes: tuple[str, ...]
+) -> Lifecycle | AlreadyDeleted:
+    """The versions sweep found what n8n runs differs from the approved version. A draft has
+    nothing live to differ."""
+    match state:
+        case On() | Paused() | ChangedOutside():
+            return ChangedOutside(now, changes)
+        case Draft():
             return state
         case Deleted():
             return AlreadyDeleted()
@@ -86,7 +112,7 @@ def turn_on(state: Lifecycle) -> Lifecycle | AlreadyDeleted:
 
 def delete(state: Lifecycle, now: datetime, by: UserId) -> Deleted:
     match state:
-        case Draft() | On() | Paused():
+        case Draft() | On() | Paused() | ChangedOutside():
             return Deleted(now, by, state)
         case Deleted():
             return state
@@ -94,7 +120,7 @@ def delete(state: Lifecycle, now: datetime, by: UserId) -> Deleted:
 
 def restore(state: Lifecycle, now: datetime) -> Lifecycle | TooLate:
     match state:
-        case Draft() | On() | Paused():
+        case Draft() | On() | Paused() | ChangedOutside():
             return state
         case Deleted(before=before):
             return before if now <= state.restore_until else TooLate(state.restore_until)
@@ -107,6 +133,8 @@ class Columns:
     deleted_at: datetime | None
     deleted_by: UserId | None
     draft: bool = False
+    changed_outside_at: datetime | None = None
+    changed_outside: tuple[str, ...] | None = None
 
 
 def to_columns(state: Lifecycle) -> Columns:
@@ -117,23 +145,34 @@ def to_columns(state: Lifecycle) -> Columns:
             return Columns(None, None, None, None)
         case Paused(at, by):
             return Columns(at, by, None, None)
+        case ChangedOutside(at, changes):
+            return Columns(None, None, None, None, changed_outside_at=at, changed_outside=changes)
         case Deleted(at, by, before):
             kept = to_columns(before)
-            return Columns(kept.paused_at, kept.paused_by, at, by, kept.draft)
+            return replace(kept, deleted_at=at, deleted_by=by)
 
 
 def from_columns(columns: Columns) -> Lifecycle:
-    before: Draft | On | Paused = Draft() if columns.draft else On()
+    before: Draft | On | Paused | ChangedOutside = Draft() if columns.draft else On()
     if columns.paused_at is not None and columns.paused_by is not None:
         before = Paused(columns.paused_at, columns.paused_by)
+    if columns.changed_outside_at is not None and columns.changed_outside is not None:
+        before = ChangedOutside(columns.changed_outside_at, columns.changed_outside)
     if columns.deleted_at is not None and columns.deleted_by is not None:
         return Deleted(columns.deleted_at, columns.deleted_by, before)
     return before
 
 
 def lifecycle_of(row: Mapping[str, Any]) -> Lifecycle:
+    changes = row["changed_outside"]
     return from_columns(
         Columns(
-            row["paused_at"], row["paused_by"], row["deleted_at"], row["deleted_by"], row["draft"]
+            row["paused_at"],
+            row["paused_by"],
+            row["deleted_at"],
+            row["deleted_by"],
+            row["draft"],
+            row["changed_outside_at"],
+            None if changes is None else tuple(str(change) for change in changes),
         )
     )

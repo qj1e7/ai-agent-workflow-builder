@@ -1,15 +1,24 @@
 """A workflow's versions. Changing when it runs publishes a new version, and Undo publishes the
 version before again, so the list only grows. Version 1 is the one it was set up with. The
 watchlist publishes its own versions when its software changes (watchlist.py), with no change
-recorded here. For a workflow n8n carries, a version published in n8n's editor, a roll back and
-the yes put back are versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it."""
+recorded here. For a workflow n8n carries, a roll back, the yes put back, a fix and a change are
+versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it and its run digest. A
+change made in n8n is never kept as a version (ADR 0058, decision 5): versions published in
+n8n's editor are only those kept before the drift check."""
 
 from collections.abc import Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, cast
 
-from platform_api.builder.layout import CRON_DAYS
+from platform_api.builder.layout import (
+    CRON_DAYS,
+    ROW,
+    TYPE_VERSIONS,
+    schedule_rule,
+    when_label,
+)
 from platform_api.builder.models import (
     ScheduleChangeView,
     VersionChange,
@@ -20,13 +29,17 @@ from platform_api.builder.models import (
 )
 from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
+    TYPE_OF,
     Block,
     Day,
     Grade,
     Schedule,
     Unreadable,
+    block_id,
+    free_name,
     read_flow,
     schedule_intervals,
+    workflow_digest,
     zone_name,
 )
 from platform_api.shared import UserId
@@ -273,6 +286,57 @@ def _when(document: Mapping[str, Any] | None) -> tuple[Day, str] | None:
     return None
 
 
+def with_schedule(
+    document: Mapping[str, Any], schedule: Schedule, use_case_id: str, error_workflow: str
+) -> dict[str, Any] | None:
+    """The workflow with its one Schedule Trigger running on `schedule`, on the schedule's time
+    zone and the platform's error workflow, and every other block as it is, so saving a schedule
+    never drops a step an Approver approved (ADR 0058, point 4). A trigger named for the time it
+    ran at is named for the new one. With no trigger on yet, one goes beside Start from the
+    Portal, joined to what that starts. None when more than one is on, or when there is neither
+    one nor Start from the Portal to put one beside."""
+    changed = deepcopy(dict(document))
+    nodes = cast(list[dict[str, Any]], changed.setdefault("nodes", []))
+    connections = cast(dict[str, Any], changed.setdefault("connections", {}))
+    names = {str(node.get("name")) for node in nodes}
+    triggers = [n for n in nodes if n.get("type") == SCHEDULE_TYPE and not n.get("disabled")]
+    if len(triggers) > 1:
+        return None
+    if triggers:
+        trigger, was = triggers[0], _when(document)
+        old = str(trigger.get("name"))
+        trigger["parameters"] = {**_object(trigger.get("parameters")), **schedule_rule(schedule)}
+        named_for_its_time = was is not None and old == when_label(Schedule(*was, ""))
+        if named_for_its_time and when_label(schedule) not in names:
+            trigger["name"] = when_label(schedule)
+            if old in connections:
+                connections[trigger["name"]] = connections.pop(old)
+    else:
+        start = next((n for n in nodes if n.get("type") == TYPE_OF["start"]), None)
+        if start is None:
+            return None
+        name = free_name(when_label(schedule), names)
+        x, y = cast(list[float], start.get("position") or [0, 0])
+        nodes.append(
+            {
+                "id": block_id(use_case_id, name),
+                "name": name,
+                "type": SCHEDULE_TYPE,
+                "typeVersion": TYPE_VERSIONS["schedule"],
+                "position": [x, y - ROW],
+                "parameters": schedule_rule(schedule),
+            }
+        )
+        starts: dict[str, Any] = connections.get(str(start.get("name"))) or {"main": [[]]}
+        connections[name] = deepcopy(starts)
+    changed["settings"] = {
+        **_object(changed.get("settings")),
+        "timezone": schedule.time_zone,
+        "errorWorkflow": error_workflow,
+    }
+    return changed
+
+
 def _object(value: object) -> dict[str, Any]:
     return cast(dict[str, Any], value) if isinstance(value, dict) else {}
 
@@ -362,11 +426,29 @@ def settings_changed(
     return ", ".join([*(SETTING_WORDS[key] for key in named), *(f"“{key}”" for key in others)])
 
 
+NO_CHANGE = "Published again, with no change to its blocks."
+
+
+def run_digest(document: Mapping[str, Any]) -> str:
+    """The digest of a workflow as n8n runs it: its blocks, how they connect and its settings,
+    each with n8n's own value wherever it is left out. Its name and its pinned output are left
+    out, as n8n runs neither. The platform records it with each version it writes to its n8n,
+    and the versions sweep compares what n8n runs with it (ADR 0058, decision 5)."""
+    shown = _as_n8n_runs(document)
+    return workflow_digest(
+        {
+            "nodes": shown.get("nodes") or [],
+            "connections": shown.get("connections") or {},
+            "settings": _settings(_object(shown.get("settings"))),
+        }
+    )
+
+
 def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
-    """What a version published in n8n changed, in the Changed in n8n card's words: when it
-    runs, each block deleted, added, turned off or on, or changed by name, with a new version of
-    its block or a new key, then how the blocks connect and its settings. A plain comparison of
-    the two workflows as n8n runs them, never a guess at why."""
+    """What differs from one workflow to the next, in plain words: when it runs, each block
+    deleted, added, turned off or on, or changed by name, with a new version of its block or a
+    new key, then how the blocks connect and its settings. A plain comparison of the two
+    workflows as n8n runs them, never a guess at why."""
     after = _as_n8n_runs(after)
     before = None if before is None else _as_n8n_runs(before)
     try:
@@ -407,7 +489,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         lines.append("Changed how the blocks connect.")
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
-    return lines or ["Published again, with no change to its blocks."]
+    return lines or [NO_CHANGE]
 
 
 def _key_ids(block: Block) -> dict[str, object]:
@@ -510,16 +592,17 @@ async def add_version(
     version = newest + 1
     await uow.conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
-        " instruction, params, created_at, n8n_version_id, document, grade, published_by,"
+        " instruction, params, created_at, n8n_version_id, document, digest, grade, published_by,"
         " published_in, made, made_by, made_via, back_to, also, findings)"
         " SELECT use_case_id, %s, template, name, instruction, params, %s, %s, %s, %s, %s, %s,"
-        " %s, %s, %s, %s, %s, %s FROM builder.use_case_versions"
+        " %s, %s, %s, %s, %s, %s, %s FROM builder.use_case_versions"
         " WHERE use_case_id = %s AND version = %s",
         (
             version,
             uow.now,
             held.version_id,
             json(held.document),
+            run_digest(held.document),
             held.grade,
             None if published is None else published.by,
             None if published is None else published.where,

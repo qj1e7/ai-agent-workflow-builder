@@ -238,6 +238,7 @@ class KeySweep:
                     " WHEN n8n_workflow_id = ANY(%s) THEN %s WHEN n8n_workflow_id = ANY(%s) THEN %s"
                     " ELSE %s END, n8n_key_found_at = %s"
                     " WHERE n8n_workflow_id = ANY(%s) AND NOT draft AND paused_at IS NULL"
+                    " AND changed_outside_at IS NULL"
                     " AND deleted_at IS NULL AND held_by IS NULL AND n8n_stranded_at IS NULL"
                     " AND deleted_in_n8n_at IS NULL"
                     " AND (n8n_key_finding IS NULL OR n8n_workflow_id = ANY(%s))",
@@ -246,6 +247,7 @@ class KeySweep:
                 await uow.conn.execute(
                     "UPDATE builder.use_cases SET n8n_key_finding = NULL, n8n_key_found_at = NULL"
                     " WHERE n8n_workflow_id = ANY(%s) AND NOT draft AND paused_at IS NULL"
+                    " AND changed_outside_at IS NULL"
                     " AND deleted_at IS NULL AND held_by IS NULL AND n8n_stranded_at IS NULL"
                     " AND n8n_key_finding = ANY(%s)",
                     (checked, [TAKEN_OFF, OFF_IN_N8N, STILL_ON]),
@@ -253,7 +255,8 @@ class KeySweep:
                 await uow.conn.execute(
                     "UPDATE builder.use_cases SET n8n_key_finding = NULL, n8n_key_found_at = NULL"
                     " WHERE n8n_key_finding = %s"
-                    " AND (draft OR paused_at IS NOT NULL OR deleted_at IS NOT NULL)",
+                    " AND (draft OR paused_at IS NOT NULL OR changed_outside_at IS NOT NULL"
+                    " OR deleted_at IS NOT NULL)",
                     (OFF_IN_N8N,),
                 )
         except psycopg.errors.LockNotAvailable:

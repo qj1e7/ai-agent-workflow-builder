@@ -23,7 +23,7 @@ from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.n8n_draft import Checked, DraftRefused, N8nNotReady, NotSafe
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import Held, Made, Publication, add_version
+from platform_api.builder.versions import Held, Made, Publication, add_version, run_digest
 from platform_api.builder.watchlist import AlreadyOnN8n, MovedToN8n, WaitsForRun, Watchlist
 from platform_api.builder.watchlist import Move as WatchlistMove
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
@@ -93,8 +93,9 @@ type Restore = Restored | NotSafe | N8nNotReady
 
 _ROW = """
     SELECT u.use_case_id, u.owner, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by,
-           u.draft, u.engine, u.n8n_workflow_id, u.deleted_in_n8n_at, u.current_version,
-           u.move_refused, u.restoring_in_n8n, v.template, v.name, v.document, v.grade
+           u.draft, u.changed_outside_at, u.changed_outside, u.engine, u.n8n_workflow_id,
+           u.deleted_in_n8n_at, u.current_version, u.move_refused, u.restoring_in_n8n,
+           v.template, v.name, v.document, v.grade
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -435,7 +436,7 @@ async def _keep_restored(
         (draft.workflow_id, draft.version_id, use_case_id),
     )
     await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s"
+        "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s"
         " WHERE use_case_id = %s AND version = %s",
-        (draft.version_id, json(draft.document), use_case_id, version),
+        (draft.version_id, json(draft.document), run_digest(draft.document), use_case_id, version),
     )

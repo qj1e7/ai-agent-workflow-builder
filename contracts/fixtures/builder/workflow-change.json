@@ -1,5 +1,6 @@
 {
   "use_case_id": "uc_01JDRAFTRELEASE",
+  "sandbox": "available",
   "can_change": true,
   "why_not": null,
   "change": null

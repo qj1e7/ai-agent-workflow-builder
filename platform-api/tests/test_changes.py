@@ -30,8 +30,10 @@ from platform_api.builder.changes import (
 )
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.layout import READ_RELEASE, when_label
 from platform_api.builder.simulations import SIMULATING, Simulations
-from platform_api.builder.versions import changes_between
+from platform_api.builder.sweep import Drifted
+from platform_api.builder.versions import changes_between, run_digest
 from platform_api.builder.workflow_report import (
     EachRun,
     SetUp,
@@ -45,6 +47,7 @@ from platform_api.orchestration import (
     DraftCopyOut,
     HeldCopyOut,
     NotSimulated,
+    Schedule,
     copy_owner,
     sandbox_form,
     workflow_digest,
@@ -53,9 +56,10 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
 from platform_api.wiring import BuilderTries
+from tests.support import TEAM_ZONE
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
-from tests.test_n8n_versions import Versions, at_seven_thirty, lab, v, without_yes
+from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
 from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
@@ -521,3 +525,113 @@ async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: Ch
     assert (after["state"], after["said"]) == ("test_failed", NOT_AS_APPROVED.format(base=1))
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
+
+
+async def live_through(
+    c: ChangeLab, how: Callable[[dict[str, Any]], None]
+) -> tuple[str, str, dict[str, Any]]:
+    """Version 2 put live by a change through the sandbox, once Bob said yes and its test passed."""
+    use_case_id, workflow_id, sent = await c.sent(how)
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.approvals.work_once()
+    c.tries.outcome = "passed"
+    await c.changes.work_once()
+    assert (await c.change(sent["change_id"]))["state"] == "live"
+    return use_case_id, workflow_id, sent
+
+
+async def test_a_workflow_changed_outside_goes_back_on_only_through_a_change_from_the_approved_one(
+    c: ChangeLab,
+):
+    use_case_id, workflow_id = await c.live()
+    first = await version_row(c.v.own, use_case_id, 1)
+    c.v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
+    sweep = c.v.builder.sweep
+    assert sweep is not None
+    [drifted] = await sweep.sweep()
+    assert isinstance(drifted, Drifted)
+
+    change = await c.open(use_case_id)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the approved version"
+    c.edit(change, at_seven_thirty)
+    done = await c.done(change)
+    assert done["changes"] == ["Now runs every day at 7:30."], "from the approved version"
+    sent = await c.send(done)
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.approvals.work_once()
+    assert (await c.v.view(use_case_id))["state"] == "changed_outside", "off until it passes"
+    c.tries.outcome = "passed"
+    await c.changes.work_once()
+
+    view = await c.v.view(use_case_id)
+    assert (view["state"], view["changed_outside"], view["version"]) == ("on", [], 2)
+    second = await version_row(c.v.own, use_case_id, 2)
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == second["n8n_version_id"]
+    assert await sweep.sweep() == [], "the platform put it there"
+
+
+async def test_the_platform_s_own_draft_beside_the_live_version_is_never_flagged(c: ChangeLab):
+    """While a change is tried, its draft sits beside the live version, and n8n runs the live one
+    with the draft's settings. Those are the platform's, so only someone else's save is a change."""
+    use_case_id, workflow_id, sent = await c.sent()
+    await c.decide(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+    assert (await c.change(sent["change_id"]))["state"] == "tried"
+    held = c.v.n8n.workflows[workflow_id]
+    assert held["versionId"] != held["activeVersionId"], "the change's draft beside the live one"
+    held["settings"] = {**held["settings"], "saveManualExecutions": False}
+    assert await c.v.sweep() == 0
+
+    c.v.n8n.save_settings(workflow_id, lambda s: s.update(saveExecutionProgress=False))
+    assert c.v.builder.sweep is not None
+    [drifted] = await c.v.builder.sweep.sweep()
+    assert isinstance(drifted, Drifted) and drifted.use_case_id == use_case_id
+
+
+def renamed_read(workflow: dict[str, Any]) -> None:
+    """Renames the read in the sandbox's editor, which a layout from the cards never would."""
+    new = "Read the LangGraph release"
+    for node in workflow["nodes"]:
+        if node["name"] == READ_RELEASE:
+            node["name"] = new
+    connections = workflow["connections"]
+    connections[new] = connections.pop(READ_RELEASE)
+    for outputs in connections.values():
+        for targets in outputs["main"]:
+            for target in targets:
+                if target["node"] == READ_RELEASE:
+                    target["node"] = new
+
+
+async def test_save_schedule_keeps_a_change_approved_through_the_sandbox_and_undo_puts_it_back(
+    c: ChangeLab,
+):
+    use_case_id, workflow_id, _ = await live_through(c, renamed_read)
+    second = await version_row(c.v.own, use_case_id, 2)
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+
+    saved = await c.call("carol", "PUT", path, {**MONDAY_NINE, "expected_version": 2})
+
+    assert saved.status_code == 200, saved.text
+    schedule = saved.json()["schedule"]
+    assert (schedule["day"], schedule["at"]) == ("monday", "09:00")
+    third = await version_row(c.v.own, use_case_id, 3)
+    names = {n["name"] for n in third["document"]["nodes"]}
+    assert "Read the LangGraph release" in names, "the approved step stays"
+    monday = when_label(Schedule("monday", "09:00", TEAM_ZONE))
+    assert names - {n["name"] for n in second["document"]["nodes"]} == {monday}
+    assert changes_between(second["document"], third["document"])[0] == (
+        "Now runs every Monday at 9:00."
+    )
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == third["n8n_version_id"]
+    assert await c.v.sweep() == 0, "the platform's own save is never flagged"
+
+    undo = f"/api/v1/use-cases/{use_case_id}/versions/3/undo"
+    undone = await c.call("carol", "POST", undo, {"via": "page"})
+
+    assert undone.status_code == 200, undone.text
+    fourth = await version_row(c.v.own, use_case_id, 4)
+    assert run_digest(fourth["document"]) == run_digest(second["document"]), "version 2 again"
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == fourth["n8n_version_id"]
+    assert await c.v.sweep() == 0

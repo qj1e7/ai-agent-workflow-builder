@@ -1,6 +1,7 @@
 """A workflow the Planner builds from our blocks is tried on practice systems too (ADR 0054,
 section 1). Each version is tried once, by its digest, where the safety checker grades it: Set
-up, a new schedule, a version published in n8n. Its Check shows the same result a drafted
+up, a new schedule, a roll back. A change made in n8n is never kept as a version, so it is never
+tried. Its Check shows the same result a drafted
 workflow's card shows, and reading it never starts a try. A simulation is not a run, a pass
 turns nothing on, and only an Operator can try it again."""
 
@@ -28,11 +29,12 @@ from tests.test_drafted_simulations import SIX_FIVE, Driver
 from tests.test_n8n_builder import BODY, N8nLab, lab
 from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import (
+    DAVE,
     DAVE_IN_N8N,
     Accounts,
     Requests,
-    adding,
     at_seven_thirty,
+    kept_as_published_in_n8n,
     on_n8n,
     without_yes,
 )
@@ -195,29 +197,12 @@ async def test_a_new_schedule_of_a_workflow_that_is_on_tries_its_new_version(tri
     assert len(tried.driver.versions) == 2
 
 
-async def test_a_version_published_in_n8n_is_tried_once_the_sweep_grades_it(tried: Tried):
-    use_case_id, workflow_id = await made(tried.own, on=True)
-    await tried.simulations.settle()
-    tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, at_seven_thirty)
-
-    assert await tried.sweep() == 1
-
-    assert await tried.digests() == [
-        await tried.digest_of(use_case_id, 1),
-        await tried.digest_of(use_case_id, 2),
-    ]
-    await tried.simulations.settle()
-    check = await tried.check(use_case_id)
-    assert (check["version"], check["simulation"]["state"]) == (2, "done")
-
-
 @pytest.mark.parametrize(
-    ("change", "grade"),
-    [(adding("n8n-nodes-base.httpRequest"), "needs_a_fix"), (without_yes, "writes_refused")],
+    "change",
+    [at_seven_thirty, without_yes, lambda w: w["settings"].update(saveDataErrorExecution="all")],
 )
-async def test_a_version_published_in_n8n_that_isn_t_safe_is_never_tried(
-    tried: Tried, change: Any, grade: str
-):
+async def test_a_workflow_changed_outside_the_platform_is_never_tried(tried: Tried, change: Any):
+    """The change made in n8n is never kept as a version, so there is nothing new to try."""
     use_case_id, workflow_id = await made(tried.own, on=True)
     await tried.simulations.settle()
     tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, change)
@@ -225,30 +210,10 @@ async def test_a_version_published_in_n8n_that_isn_t_safe_is_never_tried(
     assert await tried.sweep() == 1
 
     view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
-    assert (view.json()["version"], view.json()["grade"]) == (2, grade)
+    assert (view.json()["version"], view.json()["state"]) == (1, "changed_outside")
     assert await tried.digests() == [await tried.digest_of(use_case_id, 1)]
-    check = await tried.check(use_case_id)
-    assert (check["version"], check["simulation"]) == (2, None)
+    await tried.simulations.settle()
     assert len(tried.driver.versions) == 1
-    nothing = await tried.again(use_case_id, 2)
-    assert nothing.status_code == 409
-
-
-async def test_settings_changed_in_n8n_are_tried_once_the_sweep_grades_them_safe(tried: Tried):
-    use_case_id, workflow_id = await made(tried.own, on=True)
-    await tried.simulations.settle()
-    tried.own.n8n.save_settings(workflow_id, lambda s: s.update(saveDataErrorExecution="all"))
-
-    assert await tried.sweep() == 1
-
-    view = await tried.own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
-    assert (view.json()["version"], view.json()["grade"]) == (2, "safe")
-    assert await tried.digests() == [
-        await tried.digest_of(use_case_id, 1),
-        await tried.digest_of(use_case_id, 2),
-    ]
-    await tried.simulations.settle()
-    assert len(tried.driver.versions) == 2
 
 
 async def test_a_move_to_n8n_tries_the_version_it_lays_out(lab: Lab, postgres: PostgresUrls):
@@ -290,9 +255,13 @@ async def test_a_restore_tries_the_version_it_puts_back(lab: Lab, postgres: Post
 async def test_putting_an_earlier_version_back_shows_its_result_and_tries_nothing_again(
     tried: Tried,
 ):
+    """Version 2 was published in n8n and kept before the drift check, so it was never tried."""
     use_case_id, workflow_id = await made(tried.own, on=True)
-    tried.own.n8n.publish_as(workflow_id, DAVE_IN_N8N, at_seven_thirty)
-    assert await tried.sweep() == 1
+    known = await tried.own.lab.builder.facts.known({})
+    db = tried.own.lab.h.db
+    await kept_as_published_in_n8n(
+        db, tried.own.n8n, known, use_case_id, workflow_id, at_seven_thirty, DAVE_IN_N8N, DAVE
+    )
     await tried.simulations.settle()
 
     back = await tried.own.lab.call(
@@ -303,10 +272,10 @@ async def test_putting_an_earlier_version_back_shows_its_result_and_tries_nothin
     )
 
     assert back.status_code == 200, back.text
-    assert len(await tried.digests()) == 2, "one try for each digest"
+    assert len(await tried.digests()) == 1, "one try for each digest"
     check = await tried.check(use_case_id)
     assert (check["version"], check["simulation"]["state"]) == (3, "done")
-    assert len(tried.driver.versions) == 2
+    assert len(tried.driver.versions) == 1
 
 
 async def test_a_pass_turns_nothing_on_and_is_never_a_run_or_in_the_activity_log(tried: Tried):

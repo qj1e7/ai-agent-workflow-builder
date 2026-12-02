@@ -10,7 +10,7 @@ ADR 0058 says nobody changes a live workflow in the platform's n8n by hand, and 
 
 The scan leaves out:
 
-- Stopping and removing (`go_off`, `remove`, `archive`), which change no document. Pause and Turn off stay instant (decision 5).
+- Stopping and removing (`go_off`, `remove`, `archive`), which change no document. Pause and Turn off stay instant (decision 5), and the drift check turns a workflow off this way.
 - `orchestration/n8n.py`, the client itself.
 - `orchestration/sandbox.py`, `orchestration/simulation_gateway.py` and `orchestration/mock_setup.py`, which run in the simulation gateway and reach only the sandbox n8n.
 
@@ -22,7 +22,7 @@ The scan leaves out:
 | `builder/drafted_workflows.py` | `DraftedWorkflows.set_up` | `n8n.save_draft` | Needs a yes, has it | A drafted workflow's set-up, run only by the job of an approved set-up approval (ADR 0051, step 9). |
 | `builder/in_n8n.py` | `write_in_n8n` | `n8n.change`, `put_back` | Helper | Classified by its callers below. |
 | `builder/in_n8n.py` | `put_back` | `n8n.go_live` | Helper | Puts the version the records hold live back after a write n8n did not finish. |
-| `builder/service.py` | `Builder._schedule_in_n8n` | `write_in_n8n` | Exempt | Save schedule and Undo: a Planner layout from our own blocks with a new run time (point 4). |
+| `builder/service.py` | `Builder._schedule_in_n8n` | `write_in_n8n` | Exempt | Save schedule changes only the Schedule Trigger's rule in the version in use, and Undo puts back the version before as it was, so neither drops an approved step (point 4). |
 | `builder/service.py` | `Builder._put_in_use` | `self._n8n.put_back`, `put_back` | Exempt | Roll back to a version an Approver approved before, and Add the yes back (point 4). |
 | `builder/service.py` | `Builder._bring_back` | `self._n8n.save_draft` | Exempt | Restore of a deleted workflow: the version in use, as the platform kept it. |
 | `builder/service.py` | `Builder._follow_in_n8n` | `self._n8n.go_live` | Exempt | Turn on and Resume of the version in use (point 4). Pause and Turn off take it off. |
@@ -36,10 +36,11 @@ The scan leaves out:
 | `builder/made_in_n8n.py` | `MadeInN8n._put_right` | `self._n8n.change` | S6 | Made in n8n's set-up of a workflow built in the platform's n8n. Point 6 moves it to the sandbox. |
 | `builder/n8n_holds.py` | `Holding._move`, `_home_again`, `_live_again`, `_keys_back`, `_kept_settings` | `move`, `triggers_live`, `go_live`, `keep_keys`, `keep_settings` | S6 | Open in n8n and Take back in the platform's n8n (ADR 0045). |
 
-Two more go in step S6 and write nothing, so the scan doesn't find them:
+`StaffAccounts` (`orchestration/n8n_staff.py`) makes staff accounts in the platform's n8n, and goes in step S6 too. It writes no workflow, so the scan doesn't find it.
 
-- `VersionsSweep` (`builder/sweep.py`) keeps a version published in the platform's n8n as a new version. S6 replaces it with the drift check (decision 5).
-- `StaffAccounts` (`orchestration/n8n_staff.py`) makes staff accounts in the platform's n8n.
+## The drift check
+
+`VersionsSweep` (`builder/sweep.py`) no longer keeps a version published in the platform's n8n as a new version. Each look compares the run digest of what n8n runs with the one the platform recorded as it wrote the version in use. On a difference the platform didn't make, it turns the workflow off, marks it changed outside the platform with what changed, and records the turn-off in the workflow's moves (decision 5). `test_the_drift_check_never_keeps_a_change_made_in_n8n_as_a_version` holds this: no code makes a version published in n8n, the sweep writes no version, and it only reads n8n and turns workflows off. The way back is a change through the sandbox, made from the approved version.
 
 ## Where people edit
 

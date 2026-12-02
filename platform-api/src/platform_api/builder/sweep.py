@@ -1,12 +1,24 @@
-"""The versions sweep (ENGINE-PLAN 2.5, D5, D7, D9). Every minute, and when the Portal asks, it
-looks at each workflow n8n carries. A version published in n8n's editor that our records do not
-hold is fetched, graded against what the editor's lists hold now, and kept as a new version
-published in n8n, with its publisher matched by the n8n user id we stored for the person, never
-guessed. A workflow n8n no longer has is marked deleted in n8n, its open request is cancelled,
-and its runs and versions stay.
+"""The versions sweep (ENGINE-PLAN 2.5, D7, D9). Every minute, and when the Portal asks, it looks
+at each workflow the platform's n8n carries.
 
-The sweep holds the use case's row while it looks, as every platform publish does, so a publish
-the Portal is making is never taken for one made in n8n.
+The drift check (ADR 0058, decision 5). Nobody changes a workflow in the platform's n8n by hand,
+so what n8n runs is always a version the platform wrote there. Each look compares the run digest
+of what n8n runs, the live version with the workflow's settings, with the one the platform
+recorded as it wrote the version in use. One that differs was changed outside the platform: it is
+turned off, marked changed outside with what changed in plain words, and kept beside the pauses
+and resumes in the workflow's moves. The change made in n8n is never kept as a version. The way
+back is a change through the sandbox, which starts from the version in use, the approved one, and
+goes live on an Approver's yes. While the platform's own draft sits beside the live version, as a
+fix or a change is tried, the workflow's settings are that draft's, so the live version is
+compared with the settings the platform kept. A version written before the platform recorded its
+digest gets one from what n8n holds, at its first look, and the log says so.
+
+n8n running a workflow the platform has off, with the blocks it approved, is turned off again.
+A workflow n8n no longer has is marked deleted in n8n, its open request is cancelled, and its runs
+and versions stay.
+
+The sweep holds the use case's row while it looks, as every platform write does, so a write the
+platform is making is never taken for one made outside it.
 
 Each look also grades again the version in use when its grade was made under other rules, or
 another error workflow, than the ones in force now, and marks it, so a rule that changed with a
@@ -22,20 +34,20 @@ import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Final, Protocol
 
 import httpx
 
+from platform_api.builder.lifecycle import (
+    ChangedOutside,
+    changed_outside,
+    is_on,
+    lifecycle_of,
+    to_columns,
+)
 from platform_api.builder.moves import RESTORE_ASK_LIVES
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import (
-    Held,
-    Made,
-    Publication,
-    add_version,
-    authors_from,
-    settings_changed,
-)
+from platform_api.builder.versions import NO_CHANGE, changes_between, run_digest
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import (
     GRADING_RULES,
@@ -45,9 +57,7 @@ from platform_api.orchestration import (
     N8nDrafts,
     N8nError,
     N8nWorkflow,
-    PublishEvent,
     grade,
-    publisher_of,
 )
 from platform_api.shared import UseCaseId, UserId
 
@@ -60,10 +70,15 @@ is not made again."""
 LOOK_SECONDS = 10.0
 """How long a look at one workflow may hold its row. n8n slower than this is looked at again at
 the next sweep, so it never holds up Undo or a schedule save for long."""
+UNNAMED: Final = "Changed in a way our platform can't name."
+"""What changed, when the blocks, the schedule and the settings read the same but n8n runs
+something else, such as a block's own options."""
 
 _OWN = """
-    SELECT u.use_case_id, u.current_version, u.n8n_workflow_id, v.n8n_version_id, v.document,
-           v.published_by, v.published_in, v.also, v.grade, v.findings, v.graded_by
+    SELECT u.use_case_id, u.current_version, u.n8n_workflow_id, u.n8n_draft_id, u.paused_at,
+           u.paused_by, u.deleted_at, u.deleted_by, u.draft, u.changed_outside_at,
+           u.changed_outside, v.n8n_version_id, v.document, v.digest, v.grade, v.findings,
+           v.graded_by
     FROM builder.use_cases u
     JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -73,17 +88,10 @@ _OWN = """
 
 
 class N8nAccounts(Protocol):
-    async def people_by_n8n_user(self) -> Mapping[str, UserId]:
-        """Each person the platform made an n8n account for, by that account's user id."""
-        ...
+    """Each person the platform made an n8n account for, by that account's user id. The sweep no
+    longer matches anyone: the builder still takes it until staff access goes (ADR 0058)."""
 
-
-class NoN8nAccounts:
-    """Nobody has an n8n account the platform made yet (ENGINE-PLAN E7), so no publish in n8n is
-    matched to a person, and a run of such a version stops until an Operator matches them."""
-
-    async def people_by_n8n_user(self) -> Mapping[str, UserId]:
-        return {}
+    async def people_by_n8n_user(self) -> Mapping[str, UserId]: ...
 
 
 class OpenRequests(Protocol):
@@ -98,9 +106,11 @@ class Graders(Protocol):
 
 
 @dataclass(frozen=True)
-class Found:
+class Drifted:
+    """Changed outside the platform, so it was turned off and marked."""
+
     use_case_id: str
-    version: int
+    changes: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -119,7 +129,7 @@ class Regraded:
     grade: Grade
 
 
-type Seen = Found | Gone | Regraded
+type Seen = Drifted | Gone | Regraded
 
 
 def grading_mark(error_workflow: str | None, zone: str) -> str:
@@ -128,17 +138,27 @@ def grading_mark(error_workflow: str | None, zone: str) -> str:
     return f"{GRADING_RULES} {error_workflow} {zone}"
 
 
-def last_activation(
-    version_id: str, timeline: Sequence[PublishEvent], platform: str | None = None
-) -> PublishEvent | None:
-    """The last time n8n put this version live. One a member put live and the platform put live
-    again, as a workflow came back to its project and passed the check (ADR 0045, as amended),
-    is still the member's."""
-    activated = [e for e in timeline if e.version_id == version_id and e.event == "activated"]
-    theirs = [e for e in activated if e.user_id != platform] or activated
-    if not theirs:
-        return None
-    return max(enumerate(theirs), key=lambda pair: (pair[1].at, pair[0]))[1]
+def drift(row: Mapping[str, Any], workflow: N8nWorkflow, running: Mapping[str, Any]) -> bool:
+    """Whether what n8n runs differs from the version the platform wrote. The workflow's settings
+    are the platform's own draft's while that draft sits beside the live version, so then the
+    live version is compared with the settings the platform kept."""
+    if run_digest(running) == row["digest"]:
+        return False
+    draft = row["n8n_draft_id"]
+    platforms_draft_beside = (
+        draft is not None
+        and workflow.version_id == draft
+        and workflow.active_version_id == row["n8n_version_id"] != draft
+    )
+    if not platforms_draft_beside:
+        return True
+    kept_settings = {**running, "settings": row["document"].get("settings")}
+    return run_digest(kept_settings) != row["digest"]
+
+
+def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
+    lines = changes_between(approved, running)
+    return tuple(UNNAMED if line == NO_CHANGE else line for line in lines)
 
 
 async def _restore_asked(uow: UnitOfWork, workflow_id: str) -> bool:
@@ -159,7 +179,6 @@ class VersionsSweep:
         db: Database,
         n8n: N8nDrafts,
         graders: Graders,
-        accounts: N8nAccounts,
         requests: OpenRequests | None,
         team_zone: str,
         look_seconds: float = LOOK_SECONDS,
@@ -171,7 +190,6 @@ class VersionsSweep:
         self._zone = team_zone
         self._n8n = n8n
         self._graders = graders
-        self._accounts = accounts
         self._requests = requests
         self._look_seconds = look_seconds
         self._lock = asyncio.Lock()
@@ -233,12 +251,12 @@ class VersionsSweep:
     async def _look(
         self, use_case_id: str, known: KnownOptions, error_workflow: str | None, mark: str
     ) -> Seen | None:
-        """A version the sweep grades, new or graded again, is tried on practice systems: its
-        row is kept in the same transaction, and its try starts once it commits (ADR 0054)."""
+        """A version the sweep grades again is tried on practice systems: its row is kept in the
+        same transaction, and its try starts once it commits (ADR 0054)."""
         claimed = None
         async with self._db.transaction("builder") as uow:
             seen = await self._seen(uow, use_case_id, known, error_workflow, mark)
-            if isinstance(seen, Found | Regraded):
+            if isinstance(seen, Regraded):
                 claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
         await self._simulations.start(claimed)
         return seen
@@ -267,105 +285,81 @@ class VersionsSweep:
             )
             log.warning("n8n no longer has %s, the workflow of %s", workflow_id, use_case_id)
             return Gone(use_case_id)
-        live = workflow.active_version_id
-        if live is not None and live != row["n8n_version_id"]:
-            return await self._keep(uow, row, live, workflow.version_id, known, error_workflow)
         if row["document"] is None:
             return None
-        kept: dict[str, Any] = row["document"]
-        settings: dict[str, Any] = workflow.document.get("settings") or {}
-        changed = settings_changed(kept.get("settings"), settings)
-        drifted = live is not None and changed is not None
-        if not drifted and row["graded_by"] == mark:
+        live = workflow.active_version_id
+        held = live or row["n8n_version_id"]
+        if held is not None and (live is not None or row["digest"] is None):
+            running = await self._n8n.as_run(workflow, held)
+            if running is None:
+                log.warning("n8n holds %s of %s but did not show it", held, workflow_id)
+                return None
+            if row["digest"] is None:
+                row = await _first_digest(uow, row, running)
+            elif live is not None and drift(row, workflow, running):
+                return await self._turn_off(uow, row, workflow, running)
+            if live is not None and not is_on(lifecycle_of(row)):
+                await self._n8n.go_off(workflow_id)
+                log.warning("n8n ran %s, which the platform has off: off again", use_case_id)
+        if row["graded_by"] == mark:
             return None
-        document = kept if live is None else {**kept, "settings": settings}
-        graded = grade(document, error_workflow, self._zone, known)
-        if drifted:
-            return await self._settings(uow, row, workflow, document, graded)
+        graded = grade(row["document"], error_workflow, self._zone, known)
         return await _regraded(uow, row, graded, mark)
 
-    async def _settings(
+    async def _turn_off(
         self,
         uow: UnitOfWork,
         row: Mapping[str, Any],
         workflow: N8nWorkflow,
-        document: dict[str, Any],
-        graded: Graded,
-    ) -> Found:
-        """n8n runs the live version with the workflow's settings now, which a save in the editor
-        changes with no publish. Different settings make a new version of the same workflow,
-        graded again, with whose work it was carried on: n8n names nobody for the save."""
-        use_case_id, newest = row["use_case_id"], row["current_version"]
-        findings = tuple(f.text for f in graded.findings)
-        publisher = row["published_in"]
-        version = await add_version(
-            uow,
-            use_case_id,
-            newest,
-            newest,
-            Held(row["n8n_version_id"], document, graded.grade, findings),
-            Made("settings_changed_in_n8n", None, None),
-            None if publisher is None else Publication(row["published_by"], publisher),
-            authors_from(row["also"]),
-            workflow.version_id,
+        running: Mapping[str, Any],
+    ) -> Drifted | None:
+        """Off in n8n first, so the mark never says off while n8n runs it. n8n's draft is the
+        one the platform has seen now, so the change through the sandbox can write over it. What
+        n8n holds is never kept as a version."""
+        use_case_id = row["use_case_id"]
+        changes = what_changed(row["document"], running)
+        state = changed_outside(lifecycle_of(row), uow.now, changes)
+        if not isinstance(state, ChangedOutside):
+            return None
+        await self._n8n.go_off(row["n8n_workflow_id"])
+        columns = to_columns(state)
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET paused_at = %s, paused_by = %s, changed_outside_at = %s,"
+            " changed_outside = %s, n8n_draft_id = %s WHERE use_case_id = %s",
+            (
+                columns.paused_at,
+                columns.paused_by,
+                columns.changed_outside_at,
+                json(list(changes)),
+                workflow.version_id,
+                use_case_id,
+            ),
         )
-        log.info(
-            "the settings of %s changed in n8n: version %d graded %s",
-            use_case_id,
-            version,
-            graded.grade,
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_moves (use_case_id, move, moved_by, via, moved_at,"
+            " changes) VALUES (%s, 'changed_outside', NULL, NULL, %s, %s)",
+            (use_case_id, uow.now, json(list(changes))),
         )
-        return Found(use_case_id, version)
+        log.warning(
+            "%s was changed in n8n outside the platform, so it was turned off: %s",
+            use_case_id,
+            " ".join(changes),
+        )
+        return Drifted(use_case_id, changes)
 
-    async def _keep(
-        self,
-        uow: UnitOfWork,
-        row: Mapping[str, Any],
-        live: str,
-        draft: str,
-        known: KnownOptions,
-        error_workflow: str | None,
-    ) -> Found | None:
-        """Keeps the version n8n has live as one published in n8n. One the platform published
-        itself and has no record of is left alone: its runs stop at their first block, because
-        no version on record matches it."""
-        use_case_id, workflow_id = row["use_case_id"], row["n8n_workflow_id"]
-        timeline = await self._n8n.timeline(workflow_id)
-        platform = await self._n8n.platform_user()
-        activated = last_activation(live, timeline, platform)
-        if activated is None:
-            return None
-        if activated.user_id == platform:
-            log.warning("n8n has %s of %s live, which the platform has no record of", live, row)
-            return None
-        document = await self._n8n.kept(workflow_id, live)
-        if document is None:
-            log.warning("n8n has %s of %s live but did not show it", live, workflow_id)
-            return None
-        people = await self._accounts.people_by_n8n_user()
-        publisher = publisher_of(live, "n8n", None, [activated], people)
-        assert publisher is not None
-        graded = grade(document, error_workflow, self._zone, known)
-        newest = row["current_version"]
-        version = await add_version(
-            uow,
-            use_case_id,
-            newest,
-            newest,
-            Held(live, document, graded.grade, tuple(f.text for f in graded.findings)),
-            Made("published_in_n8n", None, None),
-            Publication(publisher.person, "n8n"),
-            (),
-            draft,
-        )
-        log.info(
-            "version %d of %s was published in n8n by %s and graded %s",
-            version,
-            use_case_id,
-            publisher.person or "someone we don't know",
-            graded.grade,
-        )
-        return Found(use_case_id, version)
+
+async def _first_digest(
+    uow: UnitOfWork, row: Mapping[str, Any], running: Mapping[str, Any]
+) -> Mapping[str, Any]:
+    """A version written before the platform recorded digests takes one from what n8n holds."""
+    digest = run_digest(running)
+    use_case_id, version = row["use_case_id"], row["current_version"]
+    await uow.conn.execute(
+        "UPDATE builder.use_case_versions SET digest = %s WHERE use_case_id = %s AND version = %s",
+        (digest, use_case_id, version),
+    )
+    log.info("recorded the digest of version %d of %s from what n8n holds", version, use_case_id)
+    return {**row, "digest": digest}
 
 
 async def _regraded(
