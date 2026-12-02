@@ -645,8 +645,9 @@ class ExplainReply(Reply):
 class DraftStartedReply(Reply):
     """The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for
     a draft in words, as "draft an n8n workflow that ...", which code read before any model, or
-    the Planner found nothing of ours that covers the request (ADR 0053, item 5). The Portal
-    shows the drafted workflow's card and follows GET /api/v1/drafted-workflows/{drafted_id}."""
+    they ask for a task the Planner's rules can't lay out whole with our blocks (ADR 0057). The
+    Portal shows the drafted workflow's card and follows GET
+    /api/v1/drafted-workflows/{drafted_id}."""
 
     answer: Literal["draft_started"] = "draft_started"
     drafted_id: str | None = Field(description="Null when the words were refused.")
@@ -1046,22 +1047,22 @@ def _remark(part: PartView) -> PartView:
     return part
 
 
-def to_the_drafter(reply: PlannerReply) -> bool:
-    """The Planner picks how to build it (ADR 0053, item 5): a can't with nothing of ours close
-    to it goes to the Workflow drafter, which may use any n8n block, when every part is one the
-    registry names (`instead` marks it) and none is one the platform refuses. Anything else keeps
-    the can't and its link: a clause the Planner didn't follow, or an order no ability is close
-    to, which the runtime keeps as "I can't do this yet. I can only ..." when its free reply
-    fails or is off. Vague or off-topic words never start a draft on their own."""
-    return (
-        isinstance(reply, CantReply)
-        and reply.alternative is None
-        and bool(reply.cant)
-        and all(
-            row.needs is not None and row.instead is not None and not row.unsupported
-            for row in reply.cant
-        )
-    )
+def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
+    """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
+    something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
+    block, when the answer can't lay out the whole task with our blocks: a part card, a can't
+    or a free reply's can't. Whether the registry names each part doesn't matter. Everything
+    else stays with the Planner: a set-up card from our blocks, which keeps its quiet link, a
+    refusal, a clarifying question, and every answer to words that ask for no task, as help, a
+    question about what the Planner can do or about the person's own workflows, small talk,
+    off-topic words and nonsense."""
+    if not asks_for_a_task:
+        return False
+    match reply:
+        case PartReply() | CantReply() | FreeReply(form="cant"):
+            return True
+        case _:
+            return False
 
 
 def past_decisions(text: str) -> DecidedReply | None:
@@ -1153,14 +1154,14 @@ class PlannerFront:
         if decided is not None:
             return decided
         if body.text is not None:
-            reply = await self._typed(body.text, viewer, body.previous, body.chat)
+            reply, task = await self._typed(body.text, viewer, body.previous, body.chat)
         else:
             assert body.intent is not None
-            reply = await self._intent(body.intent, body.use_case_id)
+            reply, task = await self._intent(body.intent, body.use_case_id), False
         if isinstance(reply, NoSuchWorkflow):
             return reply
         if operator:
-            if self._drafted is not None and body.text is not None and to_the_drafter(reply):
+            if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
                 started = await self._draft(body.text, viewer, self._drafted)
                 return started.model_copy(update={"trace_id": reply.trace_id, "parts": reply.parts})
             return self._offer_draft(reply, body.text)
@@ -1215,7 +1216,9 @@ class PlannerFront:
 
     async def _typed(
         self, text: str, viewer: Principal, previous: PreviousIn | None, chat: str | None
-    ) -> PlannerReply:
+    ) -> tuple[PlannerReply, bool]:
+        """The answer to typed words, and whether the runtime's reading found they ask for a
+        task (ADR 0057). An offline answer found none."""
         earlier = (
             None if previous is None else PreviousTurn(**previous.model_dump(exclude={"trace_id"}))
         )
@@ -1233,20 +1236,20 @@ class PlannerFront:
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
-            return offline("too_slow")
+            return offline("too_slow"), False
         match result:
             case NoModel():
-                return offline("no_model")
+                return offline("no_model"), False
             case RuntimeDown(detail=detail):
                 log.warning("The Planner's answer fell back to the starters: %s", detail)
-                return offline("trouble")
+                return offline("trouble"), False
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the starters: %s", reason)
-                return offline("too_slow" if reason == "too_slow" else "trouble")
-            case Answered(answer=answer, parts=parts):
+                return offline("too_slow" if reason == "too_slow" else "trouble"), False
+            case Answered(answer=answer, parts=parts, asks_for_a_task=task):
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
-                return reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                return reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id}), task
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:

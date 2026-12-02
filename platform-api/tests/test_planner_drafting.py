@@ -1,11 +1,12 @@
-"""Starting a draft from the chat (ADR 0051, flow step 1, and ADR 0053, item 5): the words "draft
-an n8n workflow that ..." start one, read by code before any model. A can't our blocks don't cover
-at all goes to the drafter, so the person never picks a path, and every other card offers Build it
-with any n8n block. Only an Operator may draft."""
+"""Starting a draft from the chat (ADR 0051, flow step 1, and ADR 0057): the words "draft an n8n
+workflow that ..." start one, read by code before any model. Words the runtime's reading found ask
+for a task go to the drafter when the answer can't lay out the whole of it with our blocks, so the
+person never picks a path. A set-up card from our blocks, and a can't for words that ask for no
+task, offer Build it with any n8n block. Only an Operator may draft."""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import cast
+from typing import Literal, cast
 
 import httpx
 import pytest
@@ -14,12 +15,25 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, PlannerFront, Watchlist
 from platform_api.builder.drafted_workflows import KEY_PASTED, DraftedWorkflows
+from platform_api.builder.planner import (
+    AbilitiesReply,
+    CantReply,
+    CantRowView,
+    DidntFollowReply,
+    FreeReply,
+    PartReply,
+    PlannerReply,
+    RefusedReply,
+    SetupCardReply,
+    to_the_drafter,
+)
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.db import Database
 from platform_api.orchestration import (
     Answered,
     CantAnswer,
     CantRow,
+    FreeReplyAnswer,
     PartAnswer,
     RequestPart,
     ScheduleBook,
@@ -156,20 +170,89 @@ NO_ABILITY_ROW = CantRow(
     needs="new_tool",
     system="Jira",
 )
-"""The runtime's can't for an order no ability is close to, as it keeps it when the free reply
-fails or is off: `need_of` still names a need, but no registry entry fits, so no `instead`."""
+"""The runtime's can't for an order no ability is close to: no registry entry fits."""
 NOT_FOLLOWED_ROW = CantRow(
     kind="look_for", text="only the major releases", note="I didn't follow this part."
 )
+REFUSED_ROW = CantRow(
+    kind="do",
+    text="delete the old tickets",
+    note="I don't delete anything in Jira.",
+    needs="new_tool",
+    system="Jira",
+    instead="A Jira admin can do that.",
+    unsupported=True,
+)
+"""A part the platform won't do at all, which the registry names."""
+CARD = SetupCardReply(name="Friday summary", rows=[], similar=None)
 
 
-async def test_a_can_t_our_blocks_don_t_cover_goes_to_the_drafter_for_an_operator(chat: Chat):
-    """The Planner picks how to build it: nothing of ours covers email, so the drafter starts on
-    the words unchanged, with no button to press first (ADR 0053, item 5)."""
-    chat.answers.result = Answered(
-        answer=CantAnswer(cant=[EMAIL_ROW]),
-        parts=[RequestPart(text=EMAIL, mark="cant", reason="cant_do")],
+def cant(row: CantRow, alternative: SetupCardReply | None = None) -> CantReply:
+    return CantReply(cant=[CantRowView.model_validate(row.model_dump())], alternative=alternative)
+
+
+def free_reply(form: Literal["answer", "clarify", "cant"]) -> FreeReply:
+    choices = ["Weekly bugs", "Daily tickets"] if form == "clarify" else []
+    return FreeReply(
+        form=form, text="x", choices=choices, offer=None, looked_at=[], about=[], software=None
     )
+
+
+@pytest.mark.parametrize(
+    ("reply", "task", "drafted"),
+    [
+        (cant(EMAIL_ROW), True, True),
+        (cant(NOT_FOLLOWED_ROW), True, True),
+        (cant(NO_ABILITY_ROW), True, True),
+        (cant(REFUSED_ROW), True, True),
+        (cant(EMAIL_ROW, CARD), True, True),
+        (PartReply(name="Friday summary", rows=[], cant=[], similar=None), True, True),
+        (free_reply("cant"), True, True),
+        (CARD, True, False),
+        (free_reply("clarify"), True, False),
+        (free_reply("answer"), True, False),
+        (RefusedReply(reason="skip_approval", said="without a yes", rest=""), True, False),
+        (DidntFollowReply(), True, False),
+        (cant(EMAIL_ROW), False, False),
+        (PartReply(name="Friday summary", rows=[], cant=[], similar=None), False, False),
+        (free_reply("cant"), False, False),
+        (AbilitiesReply(), False, False),
+    ],
+    ids=[
+        "cant_the_registry_names",
+        "cant_not_followed",
+        "cant_no_ability_is_close_to",
+        "cant_the_platform_refuses",
+        "cant_with_a_card_close_to_it",
+        "part_card",
+        "free_reply_cant",
+        "set_up_card_from_our_blocks",
+        "clarifying_question",
+        "free_reply_answer",
+        "refusal",
+        "didnt_follow",
+        "cant_for_no_task",
+        "part_card_for_no_task",
+        "free_reply_cant_for_no_task",
+        "abilities",
+    ],
+)
+async def test_a_task_goes_to_the_drafter_only_where_the_answer_can_t_lay_it_out_whole(
+    reply: PlannerReply, task: bool, drafted: bool
+):
+    assert to_the_drafter(reply, task) is drafted
+
+
+def tasked(answer: CantAnswer | PartAnswer | SetupCardAnswer, words: str) -> Answered:
+    """The runtime's answer to words its reading found ask for a task."""
+    parts = [RequestPart(text=words, mark="cant", reason="cant_do")]
+    return Answered(answer=answer, parts=parts, asks_for_a_task=True)
+
+
+async def test_a_task_our_blocks_don_t_lay_out_goes_to_the_drafter_for_an_operator(chat: Chat):
+    """The Planner picks how to build it: nothing of ours covers email, so the drafter starts on
+    the words unchanged, with no button to press first (ADR 0057)."""
+    chat.answers.result = tasked(CantAnswer(cant=[EMAIL_ROW]), EMAIL)
 
     reply = await chat.say("carol", EMAIL)
     await chat.drafted.settle()
@@ -184,11 +267,39 @@ async def test_a_can_t_our_blocks_don_t_cover_goes_to_the_drafter_for_an_operato
     assert view is not None and view.state == "draft"
 
 
-async def test_an_approver_s_can_t_starts_nothing_and_offers_nothing(chat: Chat):
-    chat.answers.result = Answered(
-        answer=CantAnswer(cant=[EMAIL_ROW]),
-        parts=[RequestPart(text=EMAIL, mark="cant", reason="cant_do")],
-    )
+@pytest.mark.parametrize(
+    "answer",
+    [
+        CantAnswer(cant=[NOT_FOLLOWED_ROW]),
+        CantAnswer(cant=[NO_ABILITY_ROW]),
+        CantAnswer(cant=[REFUSED_ROW]),
+        CantAnswer(cant=[EMAIL_ROW], alternative=SetupCardAnswer(name="Notes", rows=FOUR_ROWS)),
+        PartAnswer(name="Friday summary", rows=FOUR_ROWS, cant=[EMAIL_ROW]),
+        FreeReplyAnswer(form="cant", text="I can't post in Slack yet. Tap Ask the team."),
+    ],
+    ids=["not_followed", "no_ability", "refused_outright", "with_a_card", "part", "free_reply"],
+)
+async def test_every_answer_that_can_t_lay_out_a_task_starts_a_draft_whatever_its_rows_say(
+    chat: Chat, answer: CantAnswer | PartAnswer | FreeReplyAnswer
+):
+    """Whether the registry names each part no longer matters (ADR 0057): a part the Planner
+    didn't follow, an order no ability is close to, a part the platform refuses, a can't with a
+    card close to it, a part card and a free reply's can't all go to the drafter, which decides
+    what it can't draft."""
+    words = "Every Monday post the top stories in Slack and tidy up the board"
+    parts = [RequestPart(text=words, mark="cant", reason="cant_do")]
+    chat.answers.result = Answered(answer=answer, parts=parts, asks_for_a_task=True)
+
+    reply = await chat.say("carol", words)
+    await chat.drafted.settle()
+
+    assert reply["answer"] == "draft_started"
+    [(asked, _, _)] = chat.drafter.asked
+    assert asked == words
+
+
+async def test_an_approver_s_task_starts_nothing_and_offers_nothing(chat: Chat):
+    chat.answers.result = tasked(CantAnswer(cant=[EMAIL_ROW]), EMAIL)
 
     reply = await chat.say("bob", EMAIL)
 
@@ -196,9 +307,26 @@ async def test_an_approver_s_can_t_starts_nothing_and_offers_nothing(chat: Chat)
     assert chat.drafter.asked == []
 
 
-async def test_a_can_t_with_something_close_keeps_it_and_offers_the_drafter(chat: Chat):
-    """Our blocks offer something close, so the card stays and Build it with any n8n block sends
-    the words unchanged when it is pressed."""
+async def test_a_question_whose_answer_is_a_can_t_starts_nothing_and_keeps_the_link(chat: Chat):
+    """ "Can you send emails?" is read as a question about what the Planner can do, though its
+    answer is the same can't a task gets, so it stays the Planner's (ADR 0057). The quiet link
+    still offers the drafter."""
+    words = "Can you send emails?"
+    chat.answers.result = Answered(
+        answer=CantAnswer(cant=[EMAIL_ROW]),
+        parts=[RequestPart(text=words, mark="cant", reason="cant_do")],
+    )
+
+    reply = await chat.say("carol", words)
+
+    assert reply["answer"] == "cant" and reply["draft_words"] == words
+    assert chat.drafter.asked == []
+
+
+async def test_words_about_software_keep_the_watchlist_and_offer_the_drafter(chat: Chat):
+    """A watch with a time of its own reads as words about software, which belong on the Software
+    watchlist, so the card stays and Build it with any n8n block sends the words unchanged when it
+    is pressed."""
     words = "Check LangGraph for new releases every weekday at 9"
     chat.answers.result = Answered(
         answer=CantAnswer(
@@ -222,75 +350,30 @@ async def test_a_can_t_with_something_close_keeps_it_and_offers_the_drafter(chat
     assert chat.drafter.asked == [], "nothing is drafted until the link is pressed"
 
 
-@pytest.mark.parametrize(
-    "cant",
-    [
-        [NOT_FOLLOWED_ROW],
-        [EMAIL_ROW, NOT_FOLLOWED_ROW],
-        [NO_ABILITY_ROW],
-        [EMAIL_ROW, NO_ABILITY_ROW],
-    ],
-    ids=["not_followed", "email_and_not_followed", "no_ability", "email_and_no_ability"],
-)
-async def test_a_can_t_that_names_nothing_the_registry_knows_starts_nothing(
-    chat: Chat, cant: list[CantRow]
-):
-    """Only a can't the registry names goes to the drafter on its own. A clause the Planner didn't
-    follow, or an order no ability is close to ("Write me a poem every Monday", kept when the
-    free reply fails or is off), never starts it, even beside one it names. The link still
-    offers it."""
-    words = "Check LangGraph, but only the major releases"
+async def test_a_card_from_our_blocks_lays_out_the_whole_task_and_offers_any_n8n_block(chat: Chat):
+    words = "Every Friday, sum up the tickets we closed this week"
+    card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS)
     chat.answers.result = Answered(
-        answer=CantAnswer(cant=cant),
-        parts=[RequestPart(text=row.text, mark="cant", reason="cant_do") for row in cant],
+        answer=card, parts=[RequestPart(text=words, mark="will_do")], asks_for_a_task=True
     )
 
     reply = await chat.say("carol", words)
 
-    assert reply["answer"] == "cant" and reply["draft_words"] == words
-    assert chat.drafter.asked == []
-
-
-@pytest.mark.parametrize(
-    "answer",
-    [
-        SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS),
-        PartAnswer(name="Friday summary", rows=FOUR_ROWS, cant=[EMAIL_ROW]),
-    ],
-    ids=["setup_card", "part"],
-)
-async def test_a_card_from_our_blocks_offers_build_it_with_any_n8n_block(
-    chat: Chat, answer: SetupCardAnswer | PartAnswer
-):
-    words = "Every Friday, sum up the tickets we closed this week"
-    chat.answers.result = Answered(answer=answer, parts=[RequestPart(text=words, mark="will_do")])
-
-    reply = await chat.say("carol", words)
-
-    assert reply["answer"] == answer.kind and reply["draft_words"] == words
+    assert reply["answer"] == "setup_card" and reply["draft_words"] == words
     assert chat.drafter.asked == [], "nothing is drafted until the link is pressed"
-    chat.answers.result = Answered(answer=answer, parts=[RequestPart(text=words, mark="will_do")])
     assert (await chat.say("bob", words)).get("draft_words") is None
 
 
-async def test_a_can_t_the_platform_refuses_outright_offers_no_draft(chat: Chat):
-    """A part the platform won't do at all, even one the registry names with a need and a way
-    instead, starts nothing and offers nothing."""
-    refused = CantRow(
-        kind="do",
-        text="delete the old tickets",
-        note="Only people do that here.",
-        needs="new_tool",
-        system="Jira",
-        instead="A Jira admin can do that.",
-        unsupported=True,
-    )
+async def test_a_question_the_platform_refuses_outright_offers_no_draft(chat: Chat):
+    """A part the platform won't do at all, asked about rather than asked for, starts nothing and
+    offers nothing."""
+    words = "Can you delete the old tickets?"
     chat.answers.result = Answered(
-        answer=CantAnswer(cant=[refused]),
-        parts=[RequestPart(text="delete the old tickets", mark="cant", reason="cant_do")],
+        answer=CantAnswer(cant=[REFUSED_ROW]),
+        parts=[RequestPart(text=words, mark="cant", reason="cant_do")],
     )
 
-    reply = await chat.say("carol", "delete the old tickets")
+    reply = await chat.say("carol", words)
 
     assert reply["answer"] == "cant" and reply["draft_words"] is None
     assert chat.drafter.asked == []

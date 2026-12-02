@@ -5376,7 +5376,7 @@
       },
       "DraftStartedReply": {
         "additionalProperties": false,
-        "description": "The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for\na draft in words, as \"draft an n8n workflow that ...\", which code read before any model, or\nthe Planner found nothing of ours that covers the request (ADR 0053, item 5). The Portal\nshows the drafted workflow's card and follows GET /api/v1/drafted-workflows/{drafted_id}.",
+        "description": "The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for\na draft in words, as \"draft an n8n workflow that ...\", which code read before any model, or\nthey ask for a task the Planner's rules can't lay out whole with our blocks (ADR 0057). The\nPortal shows the drafted workflow's card and follows GET\n/api/v1/drafted-workflows/{drafted_id}.",
         "properties": {
           "answer": {
             "const": "draft_started",
