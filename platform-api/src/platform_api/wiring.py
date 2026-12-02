@@ -355,6 +355,12 @@ class N8nParts:
     failures: N8nFailures
 
 
+def _n8n_http() -> httpx.AsyncClient:
+    """A client for the platform's n8n webhooks: starts, legs and wake-ups. Only wiring builds
+    one, so tests/test_live_change_paths.py can hold every way into the platform's n8n."""
+    return httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+
+
 def n8n_api_of(settings: Settings) -> N8nApi | None:
     """One per process: the owner's sign-in and API key are shared by every part that calls n8n."""
     return None if settings.n8n_owner is None else N8nApi(settings.n8n_base_url, settings.n8n_owner)
@@ -528,7 +534,7 @@ async def build(settings: Settings) -> Services:
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
     waker = None
     if settings.node_key is not None and box is not None:
-        waker = N8nWaker(settings.n8n_base_url, settings.node_key, box)
+        waker = N8nWaker(settings.n8n_base_url, settings.node_key, box, _n8n_http())
     confluence = confluence_pages(settings.confluence)
     connections, channel = connections_for(
         settings, db, jira, channel, agents, model_settings, confluence
@@ -539,12 +545,12 @@ async def build(settings: Settings) -> Services:
     starts = (
         None
         if n8n.api is None
-        else N8nStarts(db, n8n.api, settings.n8n_base_url, settings.start_secret)
+        else N8nStarts(db, n8n.api, settings.n8n_base_url, settings.start_secret, _n8n_http())
     )
     orchestrator = Orchestrator(
         db,
         activity,
-        N8nWebhooks(settings.n8n_base_url, path_for),
+        N8nWebhooks(settings.n8n_base_url, path_for, _n8n_http()),
         channel,
         agents,
         gateway,

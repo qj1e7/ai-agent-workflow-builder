@@ -83,13 +83,14 @@ class N8nStarts:
         api: N8nApi,
         base_url: str,
         start_secret: str | None,
-        client: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
     ) -> None:
+        """`client` reaches the platform's n8n, so only wiring.py builds it."""
         self._db = db
         self._api = api
         self._base_url = base_url.rstrip("/")
         self._secret = start_secret
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._client = client
 
     async def start(
         self, run_id: RunId, target: N8nTarget, kind: StartKind

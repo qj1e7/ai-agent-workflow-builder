@@ -264,11 +264,12 @@ class N8nWebhooks:
         self,
         base_url: str,
         path_for: Callable[[str, Leg], str],
-        client: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
     ) -> None:
+        """`client` reaches the platform's n8n, so only wiring.py builds it."""
         self._base_url = base_url.rstrip("/")
         self._path_for = path_for
-        self._client = client or httpx.AsyncClient(timeout=10.0)
+        self._client = client
 
     async def start_leg(self, workflow: str, leg: Leg, run_id: RunId) -> N8nExecutionId:
         url = f"{self._base_url}/webhook/{self._path_for(workflow, leg)}"
@@ -299,12 +300,13 @@ class N8nWaker:
         base_url: str,
         node_key: str,
         box: Sealer,
-        client: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
     ) -> None:
+        """`client` reaches an n8n, so only wiring.py and the simulation gateway build it."""
         self._base_url = base_url.rstrip("/")
         self._node_key = node_key
         self._box = box
-        self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._client = client
 
     async def wake(
         self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision

@@ -1134,7 +1134,12 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     _log()
     settings = gateway_settings_from_env(os.environ if env is None else env)
     n8n = N8nApi(settings.n8n_base_url, settings.n8n_owner, scopes=SIMULATION_API_SCOPES)
-    waker = N8nWaker(settings.n8n_base_url, settings.node_key, Unsealed())
+    waker = N8nWaker(
+        settings.n8n_base_url,
+        settings.node_key,
+        Unsealed(),
+        httpx.AsyncClient(timeout=10.0, follow_redirects=False),
+    )
     github = None if settings.mock_github_url is None else MockGitHub(settings.mock_github_url)
     calls = SimulatedCalls(n8n, waker, github)
     # The copies go to the simulation n8n alone, through its own owner's API key.
