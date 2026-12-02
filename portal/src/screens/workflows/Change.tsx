@@ -15,13 +15,15 @@ interface OpenProps {
   readonly offer: WorkflowChangeOut
   /** Whether this is the one main button of the page now. */
   readonly leads: boolean
+  /** Whether a live version keeps running meanwhile. Not for a workflow turned off because it was changed outside the platform. */
+  readonly running?: boolean
 }
 
 /**
  * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
  * the live version keeps running. It is drawn only where the platform says it works for this person.
  */
-export function MakeASandboxCopy({ useCaseId, offer, leads }: OpenProps) {
+export function MakeASandboxCopy({ useCaseId, offer, leads, running = true }: OpenProps) {
   const open = useOpenChange(useCaseId)
   const words = useErrorWords()
   const latch = useLatch()
@@ -63,7 +65,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads }: OpenProps) {
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       </WithN8nLogin>
-      <p className={styles['small']}>{KEEPS_RUNNING}</p>
+      {running ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}

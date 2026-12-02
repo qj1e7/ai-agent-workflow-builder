@@ -11,7 +11,8 @@ export { DONE_IN_SANDBOX }
 
 /**
  * Where a workflow's n8n access stands once the platform has answered (ADR 0058, decision 5). Until it answers nothing opens n8n,
- * so no press goes to the platform's own n8n by a gap. With no sandbox n8n, staff may still hold the workflow as before.
+ * so no press goes to the platform's own n8n by a gap. The platform says whether a sandbox n8n is linked, so the live workflow is
+ * never offered in the platform's own n8n where one is, whatever this person may do. With none, staff may still hold it as before.
  */
 export type Sandbox = { readonly kind: 'loading' } | { readonly kind: 'none' } | { readonly kind: 'offered'; readonly offer: WorkflowChangeOut }
 
@@ -19,7 +20,7 @@ export function sandboxOf(query: { readonly data?: WorkflowChangeOut | undefined
   if (query.isError) return { kind: 'none' }
   const offer = query.data
   if (!offer) return { kind: 'loading' }
-  return offer.can_change || offer.change !== null ? { kind: 'offered', offer } : { kind: 'none' }
+  return offer.sandbox === 'available' ? { kind: 'offered', offer } : { kind: 'none' }
 }
 
 /** The states the workflow page says something about. Live and dropped ones are over, and the versions say the rest. */

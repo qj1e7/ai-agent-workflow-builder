@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconCheck, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
 import { ADD_THE_YES_BACK, SAVE_AGAIN, UNDO } from './n8nChange'
@@ -34,6 +35,8 @@ interface BannerViewProps {
   /** Presses Add the yes back, Undo or Save the schedule again. The page asks the platform. */
   readonly onRepublish?: (action: Extract<NonNullable<Banner['action']>, { kind: 'yes' | 'undo' | 'resave' }>) => void
   readonly republishing?: boolean
+  /** Make a sandbox copy to change, which the page draws with what the platform offers this person. */
+  readonly sandboxCopy?: ReactNode
 }
 
 interface ButtonProps {
@@ -42,10 +45,11 @@ interface ButtonProps {
   readonly onResume: () => void
   readonly onRepublish: NonNullable<BannerViewProps['onRepublish']>
   readonly republishing: boolean
+  readonly sandboxCopy: ReactNode
 }
 
 /** A stop opens its run, as in the sketch. Retry and the troubleshooter's answers are on the run. */
-function BannerButton({ action, resuming, onResume, onRepublish, republishing }: ButtonProps) {
+function BannerButton({ action, resuming, onResume, onRepublish, republishing, sandboxCopy }: ButtonProps) {
   const variant = leadsThePage(action) ? 'primary' : 'secondary'
   switch (action.kind) {
     case 'resume':
@@ -84,18 +88,20 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing }:
           Open the run
         </ButtonLink>
       )
+    case 'sandbox':
+      return sandboxCopy
   }
 }
 
 /** One sentence on the state and the one action that moves it on. The tone is also in the words, never in colour alone. */
-export function StatusBanner({ banner, resuming, onResume, onRepublish = () => undefined, republishing = false }: BannerViewProps) {
+export function StatusBanner({ banner, resuming, onResume, onRepublish = () => undefined, republishing = false, sandboxCopy = null }: BannerViewProps) {
   const Mark = BANNER_ICON[banner.tone]
   const { action } = banner
   return (
     <div className={styles['banner']} data-tone={banner.tone}>
       <span className={styles['bannerMark']}>{Mark ? <Mark size={20} /> : null}</span>
       <p>{banner.text}</p>
-      {action ? <BannerButton action={action} resuming={resuming} onResume={onResume} onRepublish={onRepublish} republishing={republishing} /> : null}
+      {action ? <BannerButton action={action} resuming={resuming} onResume={onResume} onRepublish={onRepublish} republishing={republishing} sandboxCopy={sandboxCopy} /> : null}
     </div>
   )
 }

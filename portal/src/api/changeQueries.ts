@@ -11,10 +11,11 @@ export const changeMoving = (change: Pick<ChangeView, 'state'> | null | undefine
   change !== null && change !== undefined && ['read_back', 'sent', 'approved', 'tried'].includes(change.state)
 
 /** Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again while that change moves. */
-export function useWorkflowChange(useCaseId: string) {
+export function useWorkflowChange(useCaseId: string, { enabled = true }: { readonly enabled?: boolean } = {}) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
+    enabled,
     queryKey: keys.useCaseChange(user, useCaseId),
     queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/change', { params: { path: { use_case_id: useCaseId } } })),
     refetchInterval: (query) => (changeMoving(query.state.data?.change) ? CHANGE_POLL_MS : false),

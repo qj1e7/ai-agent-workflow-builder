@@ -11,8 +11,10 @@ import { Button } from '../../ui/Button'
 import { IconPause, IconPlay } from '../../ui/icons'
 import { useAfterPanelAction } from '../../ui/sidePanel'
 import { Troubleshooting } from '../run/Outcome'
+import { useWorkflowChange } from '../../api/changeQueries'
 import { StatusBanner } from './Banner'
 import { heldOf, heldWords } from './n8nHold'
+import { sandboxOf } from './sandboxChange'
 import { StatusPills } from './Status'
 import { bannerOf, changeProblem, changeWords, controlsOf, lastRunWords, leftOutWords, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
 import styles from './Workflows.module.css'
@@ -51,14 +53,16 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
   const nameOf = useDisplayName()
   const modelOff = useModelOff()
   const last = useCase.last_run
-  const whole = bannerOf({ useCase, viewer: viewerOf(me), now, nameOf })
+  // Only the drift mark's words depend on whether a sandbox n8n is linked.
+  const sandbox = sandboxOf(useWorkflowChange(useCase.use_case_id, { enabled: useCase.state === 'changed_outside' }))
+  const whole = bannerOf({ useCase, viewer: viewerOf(me), now, nameOf, sandbox: sandbox.kind === 'offered' })
   const held = heldOf(useCase, me)
   const stopped = stopOf(useCase, whole)
   const troubleshoot = useTroubleshoot(stopped?.run_id ?? '', stopped !== null, 0)
   // Resume is beside Pause, so the banner leaves it out. One primary action for the state.
-  // Add the yes back, Undo and Save the schedule again are on the workflow's page, so the panel shows none that it can't run.
+  // Add the yes back, Undo, Save the schedule again and the sandbox copy are on the workflow's page, so the panel shows none that it can't run.
   const kind = whole.action?.kind
-  const banner = kind === 'resume' || kind === 'yes' || kind === 'undo' || kind === 'resave' ? { ...whole, action: null } : whole
+  const banner = kind === 'resume' || kind === 'yes' || kind === 'undo' || kind === 'resave' || kind === 'sandbox' ? { ...whole, action: null } : whole
   return (
     <>
       <div>

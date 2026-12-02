@@ -14,26 +14,32 @@ import openInN8n from '../../../../contracts/fixtures/builder/use-case.open-in-n
 import undoneUseCase from '../../../../contracts/fixtures/builder/use-case.undone.json'
 import changed from '../../../../contracts/fixtures/builder/versions.json'
 import undone from '../../../../contracts/fixtures/builder/versions.undone.json'
-import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
+import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
 import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
 import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
 import changelive from '../../../../contracts/fixtures/builder/change.live.json'
 import changedeclined from '../../../../contracts/fixtures/builder/change.declined.json'
-import canChange from '../../../../contracts/fixtures/builder/workflow-change.json'
+import canChangeFixture from '../../../../contracts/fixtures/builder/workflow-change.json'
+import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
+import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
+import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { WorkflowChangeOut, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
+import type { WorkflowChangeOut, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
-import { formatterFactory } from './workflow'
+import { CHANGED_OUTSIDE, CHANGE_IT_IN_THE_SANDBOX, formatterFactory, NO_SANDBOX_TO_CHANGE_IT } from './workflow'
 import { saveScheduleOptions } from '../../api/workflowQueries'
 import { WhenEditor } from './When'
+
+const noSandbox = noSandboxFixture as WorkflowChangeOut
+const canChange = canChangeFixture as WorkflowChangeOut
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
@@ -65,9 +71,11 @@ interface Setup {
   readonly simulation?: SimulationView | null
   /** What GET /api/v1/use-cases/{id}/change answers. Left out, there is no sandbox n8n. */
   readonly change?: WorkflowChangeOut | null
+  /** The workflow in the platform's own n8n, as GET /api/v1/use-cases/{id}/n8n answers it. */
+  readonly n8n?: UseCaseN8nView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -79,6 +87,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   queryClient.setQueryData(['runs', scope], runs)
   if (watchlist) queryClient.setQueryData(['watchlist', scope], watchlist)
   if (change) queryClient.setQueryData(keys.useCaseChange(scope, useCaseId), change)
+  if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -755,7 +764,7 @@ describe('what a reader without a test to press sees of a draft’s Check', () =
 })
 
 
-const OFFER = canChange as WorkflowChangeOut
+const OFFER = canChange
 const asOffer = (change: unknown, over: Partial<WorkflowChangeOut> = {}): WorkflowChangeOut => ({ ...OFFER, change: change as WorkflowChangeOut['change'], ...over })
 const MAKE = 'Make a sandbox copy to change'
 const OPEN_LIVE = 'Open in n8n editor'
@@ -845,5 +854,45 @@ describe('the workflow page with a sandbox n8n', () => {
     const html = render({ me: BOB, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
     expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
     expect(buttons(html).filter((b) => b.startsWith(MAKE))).toEqual([])
+  })
+})
+
+describe('a workflow changed outside the platform', () => {
+  const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
+  const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
+
+  it('reads Paused, says what changed in n8n and the next step, and offers only a sandbox copy to change', () => {
+    const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
+    const words = text(mainOf(html))
+    expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${CHANGE_IT_IN_THE_SANDBOX}`)
+    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
+    expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)
+    expect(named(html)).not.toEqual(expect.arrayContaining(['Pause']))
+    expect(named(html).some((name) => name === 'Resume' || name === 'Run now' || name === 'Pause')).toBe(false)
+    expect(words).not.toContain(KEEPS)
+    expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+  })
+
+  it('says changing it isn’t available where there is no sandbox, and offers no way to change it', () => {
+    const html = render({ me: withN8n, useCase: DRIFTED })
+    expect(text(mainOf(html))).toContain(NO_SANDBOX_TO_CHANGE_IT)
+    expect(named(html)).not.toContain(MAKE)
+    expect(named(html).some((name) => name.startsWith('Open in n8n'))).toBe(false)
+  })
+
+  it('shows an Approver the mark and no button to change it', () => {
+    const html = render({ me: BOB, useCase: DRIFTED, change: asOffer(null, { can_change: false, why_not: 'Only an Operator changes a workflow.' }) })
+    expect(text(mainOf(html))).toContain(CHANGED_OUTSIDE)
+    expect(named(html)).not.toContain(MAKE)
+  })
+})
+
+describe('the platform’s own word on whether a sandbox n8n is linked', () => {
+  it('never offers the live workflow in n8n where there is one, even to someone who can’t change it now', () => {
+    const live = { useCase: turnedOn as UseCaseView, n8n: freeInN8n as UseCaseN8nView, me: withN8n }
+    expect(text(mainOf(render(live)))).toContain(OPEN_LIVE)
+    const html = render({ ...live, change: asOffer(null, { can_change: false, why_not: 'Only an Operator changes a workflow.' }) })
+    expect(text(mainOf(html))).not.toContain(OPEN_LIVE)
+    expect(mainOf(html)).not.toContain('data-held')
   })
 })

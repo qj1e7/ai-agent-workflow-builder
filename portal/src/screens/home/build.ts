@@ -134,7 +134,7 @@ export interface TestAsk {
  * reaches the same run, so it never sits waiting on an answer that went to a card no longer drawn.
  */
 export function testStep(ask: TestAsk | undefined, replayed: boolean, life: UseCaseState | undefined, askedHere = false): TestStep {
-  if (ask === undefined || ask.testRunId !== null || life === 'on' || life === 'paused') return 'none'
+  if (ask === undefined || ask.testRunId !== null || (life !== undefined && life !== 'draft')) return 'none'
   if (!replayed || life === undefined) return 'wait'
   return ask.testAsked === ask.testKey && askedHere ? 'none' : 'start'
 }

@@ -23,7 +23,11 @@ export interface Viewer {
   readonly approver: boolean
 }
 
-const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft' }
+/** A workflow changed outside the platform reads Paused, marked as a problem, as the sketch draws it (ADR 0058, decision 5). */
+const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft', changed_outside: 'Paused' }
+
+/** Starts no run: paused by a person, or turned off because it was changed outside the platform. */
+export const isOff = (state: UseCaseView['state']): boolean => state === 'paused' || state === 'changed_outside'
 
 export function lifeWords(state: UseCaseView['state']): string {
   return LIFE_WORDS[state]
@@ -62,6 +66,7 @@ export const LAST_RUN_STOPPED = 'On · last run stopped'
 export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>): Status {
   if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
   if (useCase.state === 'paused') return { four: 'paused', label: 'Paused', tone: undefined }
+  if (useCase.state === 'changed_outside') return { four: 'paused', label: 'Paused', tone: 'bad' }
   if (useCase.state === 'draft') return { four: 'draft', label: 'Draft', tone: undefined }
   const { last_run: last } = useCase
   switch (last?.state) {
@@ -177,7 +182,7 @@ export { firstRunWhen, formatterFactory, lineWhen, nextRunAt, runWhen, timesZone
 
 /** When the workflow runs next, while its schedule will start a run. Null while it is paused, held or has no schedule. */
 export function nextRunOf(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> | undefined): NextRun | null {
-  if (!useCase || useCase.state === 'paused' || useCase.schedule?.held || !useCase.next_run_at) return null
+  if (!useCase || isOff(useCase.state) || useCase.schedule?.held || !useCase.next_run_at) return null
   return { at: useCase.next_run_at, zone: useCase.schedule?.time_zone }
 }
 
@@ -190,7 +195,7 @@ type ByHandFacts = Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'st
 export const runsOnlyByHand = ({ state, schedule, start_refused: refused }: ByHandFacts): boolean => state === 'on' && !schedule && !refused
 
 export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused'>>, now: Date): string {
-  if (useCase.state === 'paused') return 'Paused'
+  if (isOff(useCase.state)) return 'Paused'
   if (useCase.schedule?.held || useCase.move_refused) return 'Not running'
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.next_run_at ? nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone) : 'Not scheduled'
@@ -252,9 +257,12 @@ export function mayChangeSchedule(useCase: Pick<UseCaseView, 'template'> & Parti
   return viewer.operator && !isWatchlist(useCase) && !useCase.made_in_n8n_by
 }
 
+export const SAVED_WHILE_OFF = 'Saved. It runs on this schedule once a change through the sandbox goes live.'
+
 /** The toast after a save: when it runs next. The owner is named under When, so the toast does not repeat it. */
 export function scheduleSavedWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'>, now: Date): string {
   if (useCase.state === 'paused') return 'Saved. It runs on this schedule once you resume it.'
+  if (useCase.state === 'changed_outside') return SAVED_WHILE_OFF
   return useCase.next_run_at ? `Saved. Next run ${nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone)}.` : 'Saved.'
 }
 
@@ -353,6 +361,8 @@ export function undoneWords(view: Pick<UseCaseView, 'name' | 'version' | 'state'
   const then =
     view.state === 'paused'
       ? `${view.name} is paused, so it won’t run until you resume it.`
+      : view.state === 'changed_outside'
+        ? `${view.name} is off, as it was changed outside the platform.`
       : view.schedule
         ? `${view.name} runs ${runsAt(view.schedule)} now.`
         : `${view.name} has no schedule now.`
@@ -408,7 +418,9 @@ export function controlsOf(useCase: Pick<UseCaseView, 'template' | 'state'> & Pa
         : ['test', 'delete']
       : useCase.state === 'paused'
         ? ['resume', 'delete']
-        : ['run', 'pause', 'delete']
+        : useCase.state === 'changed_outside'
+          ? ['delete']
+          : ['run', 'pause', 'delete']
   const allowed = useCase.start_refused ? offered.filter((control) => control !== 'run' && control !== 'test') : offered
   // Deleting the workflow would delete the list it checks, so the watchlist keeps no Delete.
   return isWatchlist(useCase) ? allowed.filter((control) => control !== 'delete') : allowed
@@ -553,6 +565,8 @@ export type BannerAction =
   | { readonly kind: 'undo'; readonly to: number; readonly inUse: number }
   /** Save the same schedule again: the platform lays the workflow out on the team time zone, which every earlier version misses. */
   | { readonly kind: 'resave'; readonly day: Day; readonly at: string }
+  /** Make a sandbox copy to change: the one way back for a workflow changed outside the platform (ADR 0058, decision 5). */
+  | { readonly kind: 'sandbox' }
 
 export interface Banner {
   readonly tone: BannerTone
@@ -562,10 +576,22 @@ export interface Banner {
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'held_in_n8n' | 'made_in_n8n_by' | 'start_refused'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'held_in_n8n' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
+  /** Whether a sandbox n8n is linked, so a change can be made through it. */
+  readonly sandbox?: boolean
+}
+
+export const CHANGED_OUTSIDE = 'It was changed outside the platform, so it was turned off.'
+export const CHANGE_IT_IN_THE_SANDBOX = 'Look at what changed, then change it through the sandbox.'
+export const NO_SANDBOX_TO_CHANGE_IT = 'Changing it through the sandbox isn’t available here, so it stays off.'
+
+/** The drift mark's banner, as the sketch says it: what happened, what n8n runs now that differs, and the next step. */
+export function changedOutsideBanner(changes: readonly string[], sandbox: boolean): string {
+  const what = changes.length > 0 ? ` In n8n: ${changes.join(' ')}` : ''
+  return `${CHANGED_OUTSIDE}${what} ${sandbox ? CHANGE_IT_IN_THE_SANDBOX : NO_SANDBOX_TO_CHANGE_IT}`
 }
 
 const atWords = (when: string) => when.replace(/^Today, /, 'today at ').replace(/^(.+), (\d+:\d+)$/, '$1 at $2')
@@ -606,7 +632,7 @@ export function bannerOf(facts: BannerFacts): Banner {
  * "Stopped today at 8:00. An agent could not finish its work.", "Lost today at 8:00. Approved, but the run stopped before it could make the change. Nothing was written.",
  * "Waiting for approval.", "Running now.". A run that settled, declined, got no answer or was skipped leaves the workflow On.
  */
-function bannerOfState({ useCase, viewer, now, nameOf }: BannerFacts): Banner {
+function bannerOfState({ useCase, viewer, now, nameOf, sandbox = false }: BannerFacts): Banner {
   const last = useCase.last_run
   if (useCase.deleted_in_n8n_at) return { tone: 'off', text: DELETED_IN_N8N, action: null }
   // Still on the shared run workflow, it starts no scheduled run, so why leads, before any run or pause.
@@ -615,6 +641,9 @@ function bannerOfState({ useCase, viewer, now, nameOf }: BannerFacts): Banner {
   // A version the safety checker graded unsafe leads, as in the sketch: it matters more than a pause or the last run.
   if (useCase.grade === 'writes_refused') return { tone: 'bad', text: refusedBanner(useCase.blocks), action: viewer.operator ? { kind: 'yes' } : null }
   if (useCase.grade === 'needs_a_fix') return needsFixOf(useCase, viewer, version)
+  if (useCase.state === 'changed_outside') {
+    return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox), action: sandbox && viewer.operator ? { kind: 'sandbox' } : null }
+  }
   if (useCase.state === 'paused') {
     return viewer.operator
       ? { tone: 'off', text: 'Paused. It won’t run until you resume it.', action: { kind: 'resume' } }

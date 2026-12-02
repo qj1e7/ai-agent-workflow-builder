@@ -30,7 +30,7 @@ import { StatusPills } from './Status'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
 import { draftItem, FollowingSection } from './Sections'
-import { changeProblem, changeWords, FILTERS, lastRunParts, meansOutOfDate, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
+import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rowsOf, runsOnlyByHand, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -100,7 +100,7 @@ export function WorkflowRow({ row, index, arrive, now, nameOf }: RowProps) {
       className={[styles['row'], arrive ? styles['arrive'] : ''].filter(Boolean).join(' ')}
       style={{ '--i': index } as CSSProperties}
       data-workflow-id={useCase.use_case_id}
-      data-paused={useCase.state === 'paused' || undefined}
+      data-paused={isOff(useCase.state) || undefined}
     >
       <OpenLink item={item} id={rowLinkId(useCase.use_case_id)} to={path} state={FROM_LIST} className={`${styles['rowLink']} ${styles['tableLink']}`} {...link}>
         <span id={`${ids}-pill`} className={styles['cState']}>

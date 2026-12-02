@@ -20,7 +20,7 @@ type Statused = Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseVi
 /** A workflow's one status as its pill draws it: its words and its tone. The pill and the slim list's mark both come from here. */
 export function statusPill(useCase: Statused): { readonly label: string; readonly tone: PillTone } {
   const { four, label, tone } = statusOf(useCase)
-  return { label, tone: tone === 'wait' ? 'wait' : four === 'needs' ? 'bad' : four === 'on' ? 'on' : 'off' }
+  return { label, tone: tone === 'wait' ? 'wait' : four === 'needs' || tone === 'bad' ? 'bad' : four === 'on' ? 'on' : 'off' }
 }
 
 /** One status, in the four words ADR 0053 allows: On, Paused, Draft or Needs you. A test run is marked beside it. */

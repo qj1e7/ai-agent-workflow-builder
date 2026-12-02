@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
-import canChange from '../../../../contracts/fixtures/builder/workflow-change.json'
+import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
+import canChangeFixture from '../../../../contracts/fixtures/builder/workflow-change.json'
 import held from '../../../../contracts/fixtures/builder/use-case.n8n.held.json'
 import free from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
@@ -15,6 +15,9 @@ import { createDevSession } from '../../api/session'
 import type { Me, PersonOut, WorkflowChangeOut, UseCaseN8nView, UseCaseView } from '../../api/types'
 import { TakeItBackHere } from './InN8n'
 import { DRAFT, NOT_LOADED, opensInN8nAs, SAFE_BLOCKS } from './n8nHold'
+
+const noSandbox = noSandboxFixture as WorkflowChangeOut
+const canChange = canChangeFixture as WorkflowChangeOut
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator'], n8n_access: true }
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'], n8n_access: true }
@@ -244,7 +247,7 @@ describe('the n8n login under Open in n8n editor', () => {
 
 
 describe('the In n8n tab with a sandbox n8n', () => {
-  const OFFER = canChange as WorkflowChangeOut
+  const OFFER = canChange
 
   it('has Make a sandbox copy to change as its one main button, and never Open in n8n editor or a hold', () => {
     const html = render({ change: OFFER, view: { ...HELD, editor_url: null } })

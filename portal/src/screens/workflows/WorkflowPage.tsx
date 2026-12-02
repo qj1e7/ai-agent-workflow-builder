@@ -43,6 +43,7 @@ import {
   changeProblem,
   changeWords,
   controlsOf,
+  isOff,
   isWatchlist,
   deleteWords,
   leftOutWords,
@@ -202,7 +203,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
 
   const recent = runsOf(runs.data ?? [], id)
   const flow = flowOf(useCase, useFlowRun(recent[0]), now)
-  const paused = useCase.state === 'paused'
+  const paused = isOff(useCase.state)
   const controls = controlsOf(useCase, viewer)
   const menuActions = menuActionsOf(useCase, viewer)
   // The watchlist's Run now checks its list, so it waits for software to check, and is never drawn dead.
@@ -212,7 +213,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const mayPause = controls.includes('pause')
   // The chat's edit card changes when it runs, the one thing the platform changes in a saved workflow. The watchlist and one made in n8n have their own places for it.
   const mayChange = mayChangeSchedule(useCase, viewer) && held === null
-  const banner = bannerOf({ useCase, viewer, now, nameOf })
+  const banner = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
   const gate = useCase.plan.some((block) => block.kind === 'approval')
   const draft = useDraft(useCase, viewer)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
@@ -332,7 +333,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
             {openable ? <OpenInN8nEditor useCaseId={id} hold={openable} variant="secondary" /> : null}
-            {offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
+            {offer && banner.action?.kind !== 'sandbox' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
@@ -352,7 +353,16 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           )}
           {held ? <HeldInN8n useCaseId={id} hold={held} now={now} say={say} /> : null}
           {draft ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{draft.words}</p> : null}
-          {showBanner ? <StatusBanner banner={banner} resuming={move.isPending} onResume={() => pauseOrResume('resume')} onRepublish={republish} republishing={rollback.isPending || addYes.isPending || saveAgain.isPending} /> : null}
+          {showBanner ? (
+            <StatusBanner
+              banner={banner}
+              resuming={move.isPending}
+              onResume={() => pauseOrResume('resume')}
+              onRepublish={republish}
+              republishing={rollback.isPending || addYes.isPending || saveAgain.isPending}
+              sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={!changeLeads} running={false} /> : null}
+            />
+          ) : null}
           {useCase.moving_to_n8n ? (
             <p className="muted" role="status">
               Moving to n8n after this run.

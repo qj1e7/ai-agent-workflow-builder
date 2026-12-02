@@ -3,6 +3,9 @@ import agentUseCase from '../../../../contracts/fixtures/cards/use-case.json'
 import watchlistUseCase from '../../../../contracts/fixtures/builder/use-case.json'
 import heldWatchlist from '../../../../contracts/fixtures/builder/use-case.held.json'
 import pausedWatchlist from '../../../../contracts/fixtures/builder/use-case.paused.json'
+import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
+import workflowChange from '../../../../contracts/fixtures/builder/workflow-change.json'
+import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
 import failed from '../../../../contracts/fixtures/views/failure.final.json'
 import working from '../../../../contracts/fixtures/views/failure.working.json'
 import declined from '../../../../contracts/fixtures/views/rejected.final.json'
@@ -14,11 +17,14 @@ import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held
 import { ApiError } from '../../api/client'
 import { errorWords } from '../../api/errors'
 import { createLatch } from '../../api/latch'
-import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView } from '../../api/types'
+import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
   bannerOf,
+  CHANGE_IT_IN_THE_SANDBOX,
+  CHANGED_OUTSIDE,
+  NO_SANDBOX_TO_CHANGE_IT,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
   changeProblem,
@@ -71,6 +77,8 @@ import {
   testPassed,
 } from './workflow'
 import { needsFix } from './n8nChange'
+import { sandboxOf } from './sandboxChange'
+import { statusPill } from './Status'
 import { runPill, stageWords } from '../run/words'
 
 const WATCHLIST = watchlistUseCase as UseCaseView
@@ -994,5 +1002,52 @@ describe('the sentence on the workflow page', () => {
     const other = { ...AGENTS, agents: [{ card_id: 'crd_other', card_version: 1, name: 'Other', values: {} }] }
     expect(sentenceOf(other)).toBe(AGENTS.instruction)
     expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(AGENTS.instruction)
+  })
+})
+
+describe('a workflow changed outside the platform (ADR 0058, decision 5)', () => {
+  const DRIFTED = { ...AGENTS, ...(changedOutside as UseCaseView), template: AGENTS.template, agents: AGENTS.agents }
+  const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
+  const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
+  const facts = { now: new Date('2026-12-03T09:00:00+08:00'), nameOf: (id: string) => id }
+
+  it('reads Paused, marked as a problem, and counts with the paused ones', () => {
+    expect(statusOf(DRIFTED)).toEqual({ four: 'paused', label: 'Paused', tone: 'bad' })
+    expect(statusPill(DRIFTED)).toEqual({ label: 'Paused', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, state: 'paused' })).toEqual({ label: 'Paused', tone: 'off' })
+    expect(lifeWords('changed_outside')).toBe('Paused')
+    expect(nextRunOf(DRIFTED)).toBeNull()
+    expect(nextRunWords(DRIFTED, facts.now)).toBe('Paused')
+  })
+
+  it('offers no Run now, Pause or Resume, only Delete', () => {
+    expect(controlsOf(DRIFTED, OPERATOR)).toEqual(['delete'])
+    expect(mainActionOf(DRIFTED, OPERATOR)).toBeNull()
+  })
+
+  it('says what changed and the next step, with Make a sandbox copy to change for an Operator', () => {
+    const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: true })
+    expect(banner).toEqual({
+      tone: 'bad',
+      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${CHANGE_IT_IN_THE_SANDBOX}`,
+      action: { kind: 'sandbox' },
+    })
+    expect(bannerOf({ useCase: DRIFTED, viewer: APPROVER, ...facts, sandbox: true }).action).toBeNull()
+  })
+
+  it('never claims a sandbox where there is none', () => {
+    const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: false })
+    expect(banner.text.endsWith(NO_SANDBOX_TO_CHANGE_IT)).toBe(true)
+    expect(banner.action).toBeNull()
+  })
+})
+
+describe('whether a sandbox n8n is linked, as the platform says it', () => {
+  it('is the platform’s own answer, not a guess from what this person may do', () => {
+    const cantChange: WorkflowChangeOut = { ...(workflowChange as WorkflowChangeOut), can_change: false, why_not: 'Only an Operator changes a workflow.', change: null }
+    expect(sandboxOf({ data: cantChange, isError: false })).toEqual({ kind: 'offered', offer: cantChange })
+    const none = noSandbox as WorkflowChangeOut
+    expect(sandboxOf({ data: { ...none, change: null }, isError: false })).toEqual({ kind: 'none' })
+    expect(sandboxOf({ data: undefined, isError: false })).toEqual({ kind: 'loading' })
   })
 })

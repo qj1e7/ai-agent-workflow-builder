@@ -2,7 +2,7 @@ import type { CantRowView, CapabilitiesView, CapabilityView, Day, OfflineReply, 
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
-import { isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, type Row } from '../workflows/workflow'
+import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, type Row } from '../workflows/workflow'
 import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, type PlanView, type RepoChoice } from './card'
 import { sayChanged } from './changed'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
@@ -368,7 +368,7 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
   if (rows.length === 0) return asker === 'operator' ? 'You have no workflows yet.' : 'There are no workflows yet. Operators set them up.'
   const stopped = rows.filter((row) => row.useCase.last_run?.state === 'failed').length
   const waiting = rows.filter((row) => row.useCase.last_run?.state === 'awaiting_approval').length
-  const paused = rows.filter((row) => row.useCase.state === 'paused').length
+  const paused = rows.filter((row) => isOff(row.useCase.state)).length
   // Counted from the same fact the row's Running pill reads, so the sentence never says more than the rows show.
   const running = rows.filter((row) => isRunning(row.useCase.last_run)).length
   const parts = [
@@ -390,7 +390,7 @@ export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf):
   const last = lastRunLine(useCase, now, nameOf)
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
-  const next = useCase.state === 'paused' ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
+  const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
   return `${quote(useCase.name)} is ${life}. ${ran}${next}`
 }
 

@@ -31,7 +31,7 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
     case 'draft':
       return inN8n ? IN_N8N : DRAFT
     case 'approved':
-      return life === 'on' ? ON : life === 'paused' ? PAUSED : DRAFT
+      return life === 'on' ? ON : life === 'paused' || life === 'changed_outside' ? PAUSED : DRAFT
     case 'waiting':
     case 'declined':
       return DRAFT
