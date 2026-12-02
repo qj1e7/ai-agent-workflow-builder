@@ -35,7 +35,7 @@ WRITES: Final = frozenset(
         "triggers_live",
     }
 )
-RECEIVERS: Final = frozenset({"_n8n", "n8n", "drafts", "_switch", "client"})
+RECEIVERS: Final = frozenset({"_n8n", "n8n", "drafts", "_switch", "client", "_api"})
 HELPERS: Final = frozenset({"write_in_n8n", "put_back"})
 NOT_THE_PLATFORMS: Final = frozenset(
     {
@@ -72,6 +72,9 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): "exempt",
     ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.save_draft"): "exempt",
     ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.go_live"): "exempt",
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._home", "self._api.transfer"): "exempt",
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._api.write"): "exempt",
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._n8n.go_live"): "exempt",
 }
 
 

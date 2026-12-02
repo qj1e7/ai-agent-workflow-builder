@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, HTTPException
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
 from platform_api.builder.lifecycle import TooLate
 from platform_api.builder.models import (
@@ -81,15 +82,17 @@ def refused_in_n8n(
             return HTTPException(409, CHANGED_IN_N8N)
         case NotSafe():
             return HTTPException(409, NOT_SAFE)
+        case HeldBefore(words):
+            return HTTPException(409, words)
         case DraftRefused(findings):
             return HTTPException(422, [{"loc": ["body"], "msg": f.text} for f in findings])
 
 
-def _moved(found: UseCaseView | N8nNotReady | NotSafe | None) -> UseCaseView:
+def _moved(found: UseCaseView | N8nNotReady | NotSafe | HeldBefore | None) -> UseCaseView:
     match found:
         case None:
             raise HTTPException(404, NO_SUCH)
-        case N8nNotReady() | NotSafe():
+        case N8nNotReady() | NotSafe() | HeldBefore():
             raise refused_in_n8n(found)
         case view:
             return view
@@ -158,7 +161,7 @@ async def delete_use_case(
             return deleted
         case WatchlistStays():
             raise HTTPException(409, WATCHLIST_STAYS)
-        case N8nNotReady() as refused:
+        case N8nNotReady() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -184,7 +187,7 @@ async def restore_use_case(
             raise HTTPException(
                 410, "This workflow was deleted more than a day ago, so it can't be put back."
             )
-        case N8nNotReady() | NotSafe() as refused:
+        case N8nNotReady() | NotSafe() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -221,7 +224,7 @@ async def save_schedule(
             raise HTTPException(409, SCHEDULE_IN_N8N)
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | ChangedInN8n() | DraftRefused() as refused:
+        case N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -273,7 +276,7 @@ async def undo_version(
             raise HTTPException(409, CHANGED_SINCE)
         case NotAScheduleChange():
             raise HTTPException(409, NOT_A_SCHEDULE_CHANGE)
-        case N8nNotReady() | ChangedInN8n() | DraftRefused() as refused:
+        case N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore() as refused:
             raise refused_in_n8n(refused)
         case view:
             return view

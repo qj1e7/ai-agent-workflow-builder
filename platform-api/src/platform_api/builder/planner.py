@@ -23,6 +23,7 @@ from pydantic.config import JsonDict
 from platform_api.builder import asks
 from platform_api.builder.drafted_workflows import SAME_WORDS_WITHIN, DraftedWorkflows
 from platform_api.builder.drafted_workflows import Refused as DraftRefused
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.models import (
     CardList,
     ClockTime,
@@ -840,11 +841,11 @@ class Workflows(Protocol):
 
     async def pause_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None: ...
 
     async def resume_use_case(
         self, use_case_id: str, principal: Principal, via: Via
-    ) -> UseCaseView | N8nNotReady | NotSafe | None: ...
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None: ...
 
 
 class Listed(Protocol):

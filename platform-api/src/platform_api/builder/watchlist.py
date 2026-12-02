@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from platform_api.builder import layout
+from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import discard, write_in_n8n
 from platform_api.builder.lifecycle import (
     RESTORE_WINDOW,
@@ -314,7 +315,7 @@ class NoWatchlist:
     pass
 
 
-type ScheduleRefused = N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince
+type ScheduleRefused = N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince | HeldBefore
 type Move = MovedToN8n | AlreadyOnN8n | WaitsForRun | NoWatchlist | N8nNotReady | DraftRefused
 
 
@@ -807,6 +808,8 @@ class Watchlist:
     ) -> ScheduleRefused | None:
         if self._n8n is None:
             return N8nNotReady("This platform is not connected to n8n.")
+        if (held := await held_before(uow.conn, record.use_case_id)) is not None:
+            return held
         laid = await self._laid_out(self._n8n, record.use_case_id, schedule)
         if not isinstance(laid, Laid):
             return laid

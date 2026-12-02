@@ -22,6 +22,7 @@ from platform_api.builder.simulations import Simulations
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.db import Database
+from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
     Copier,
@@ -172,6 +173,7 @@ class Services:
     in_n8n: InN8nViews | None = None
     keys: PlatformKeys | None = None
     key_sweep: KeySweep | None = None
+    legacy_drain: LegacyN8nDrain | None = None
     simulation_client: SimulationClient | None = None
     fix_parts: FixParts | None = None
     fixes: Fixes | None = None
@@ -774,6 +776,11 @@ async def build(settings: Settings) -> Services:
         in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
         key_sweep=key_sweep,
+        legacy_drain=(
+            None
+            if n8n_api is None or n8n.drafts is None or keys is None
+            else LegacyN8nDrain(db, n8n_api, n8n.drafts, keys)
+        ),
     )
 
 
@@ -807,6 +814,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(moves.move_forever(self._stop)))
         if (key_sweep := self._services.key_sweep) is not None:
             self._tasks.append(asyncio.create_task(key_sweep.sweep_forever(self._stop)))
+        if (drain := self._services.legacy_drain) is not None:
+            self._tasks.append(asyncio.create_task(drain.drain_forever(self._stop)))
         self._tasks.append(
             asyncio.create_task(self._services.connections.check_forever(self._stop))
         )
