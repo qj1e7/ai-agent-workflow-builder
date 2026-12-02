@@ -194,4 +194,5 @@ async def test_the_read_back_gets_the_platform_s_keys_back_which_the_copy_never_
     nodes = await revision_nodes(lab, after)
     [posts] = [n for n in nodes if n["name"] == slack]
     assert posts["credentials"]["slackApi"]["id"] == SLACK_KEY
-    assert (after["needed"], after["can_send"]) == (0, True)
+    assert after["needed"] == 0
+    assert (await lab.mine(after["drafted_id"]))["can_send"] is True, "once its copy is built"

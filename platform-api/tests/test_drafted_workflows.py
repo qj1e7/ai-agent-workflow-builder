@@ -179,6 +179,8 @@ class Sandbox:
     """n8n's words for the next asks, one ask each."""
     down: bool = False
     keeps_copies: bool = False
+    gate: asyncio.Event | None = None
+    """When set, each ask to make a copy waits for it, so the copy stays building."""
     removed: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
     """Each removal: the digest, and the id the builder kept."""
     made: int = 0
@@ -200,6 +202,8 @@ class Sandbox:
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
         self.owners.add(owner)
         self.asked.append((digest, workflow_id))
+        if self.gate is not None:
+            await self.gate.wait()
         if self.down:
             return SandboxDidntAnswer()
         if self.refuses:
@@ -460,7 +464,7 @@ async def test_the_drafter_gets_the_words_unchanged_and_the_team_s_facts_but_no_
 
 
 async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_sent(lab: Lab):
-    view = await lab.start()
+    view = await lab.mine((await lab.start())["drafted_id"])
 
     assert (view["state"], view["revision"], view["name"]) == ("draft", 2, "Release check")
     assert (view["made_by"], view["card_revision"]) == ("answer", 1)

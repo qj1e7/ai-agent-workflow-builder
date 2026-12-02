@@ -66,6 +66,7 @@ from platform_api.builder.drafted_views import (
     DraftedWorkflowView,
     FixEvidenceView,
     RefinementView,
+    SandboxState,
     SetUpApprovalView,
     SetUpDecisionIn,
     report_settings,
@@ -198,6 +199,17 @@ SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
 retried send of the chat would ask it, so they answer the drafted workflow already started."""
 STILL_DRAFTING: Final = "It's still drafting."
 IN_N8N_NOW: Final = "It's open in the sandbox. Press Done in the sandbox first."
+WAITING_FOR_SANDBOX: Final = "Waiting for the sandbox"
+ASK_FOR_CHANGE_FIRST: Final = "Ask for a change first"
+SANDBOX_DIDNT_ANSWER: Final = "The sandbox didn't answer. Try again."
+SANDBOX_HOLDS: Final[Mapping[SandboxState, str]] = {
+    "building": WAITING_FOR_SANDBOX,
+    "refused": ASK_FOR_CHANGE_FIRST,
+    "not_answered": SANDBOX_DIDNT_ANSWER,
+}
+"""Why a draft can't be sent while the sandbox n8n has no good copy of it, by its copy's state, in
+the card's words (ADR 0058, amended on 3 Dec 2026). The platform's n8n would refuse at set-up a
+revision the sandbox n8n refused. It comes after every other reason, as the card shows it."""
 NOT_IN_N8N: Final = "It isn't open in the sandbox."
 NOT_THIS_COPY: Final = "The sandbox moved another copy than this draft's, so nothing was opened."
 NO_SUCH_SETTING: Final = "It has no such setting."
@@ -1563,6 +1575,8 @@ class DraftedWorkflows:
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"
         question = next_question(checked.settings, options) if editing else None
+        if why is None and sandbox is not None:
+            why = SANDBOX_HOLDS.get(sandbox.state)
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
         # A blank would fail every case, so a revision that still needs a setting waits, and the

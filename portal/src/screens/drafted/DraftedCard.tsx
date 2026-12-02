@@ -29,8 +29,8 @@ import {
   inN8nWords,
   ONE_TIME_CHECK,
   revisionWords,
-  sandboxHold,
   sandboxLine,
+  sandboxTryAgain,
   setUpLine,
   settledWords,
   stationsOf,
@@ -214,18 +214,9 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
       )
     }
     if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
-    // Before the one-time check, Turn on sends the revision for its set-up approval (ADR 0051). While the sandbox has no good copy, it waits for the sandbox, asks for a change, or asks it again.
-    const hold = view.can_send ? sandboxHold(view) : null
+    // Before the one-time check, Turn on sends the revision for its set-up approval (ADR 0051). The platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, amended 3 Dec 2026).
     actions.push(
-      hold !== null ? (
-        hold.kind === 'again' ? (
-          <SandboxTryAgain key="sandbox-again" draftedId={view.drafted_id} />
-        ) : (
-          <span key="sandbox-hold" className={styles['stand']}>
-            {hold.words}
-          </span>
-        )
-      ) : view.can_send ? (
+      view.can_send ? (
         <Button
           key="send"
           variant={main}
@@ -234,6 +225,8 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
         >
           Turn on
         </Button>
+      ) : sandboxTryAgain(view) ? (
+        <SandboxTryAgain key="sandbox-again" draftedId={view.drafted_id} />
       ) : view.why_not_send ? (
         <span key="why" className={styles['stand']}>
           {view.why_not_send}

@@ -12,6 +12,7 @@ import { draftedKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
 import type { DraftedWorkflowView } from '../../api/types'
 import { ChatProvider } from '../home/ChatProvider'
+import { SANDBOX_DIDNT_ANSWER } from './drafted'
 import { DraftedCard } from './DraftedCard'
 
 const scope = createDevSession(null).cacheScope()
@@ -51,7 +52,7 @@ describe('the sandbox on the draft card', () => {
   })
 
   it('building: says so and waits for the sandbox, with no Turn on and no Edit in the sandbox', () => {
-    const html = card(withSandbox({ state: 'building', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false }))
+    const html = card(withSandbox({ state: 'building', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Waiting for the sandbox' }))
     expect(text(html)).toContain('Building it in the sandbox.')
     expect(text(html)).toContain('Waiting for the sandbox')
     expect(buttons(html)).toEqual(['Ask for a change'])
@@ -59,7 +60,7 @@ describe('the sandbox on the draft card', () => {
   })
 
   it('refused after a fix was tried: gives n8n’s words as advice and asks for a change first', () => {
-    const view = { ...(refused as DraftedWorkflowView), can_send: true, why_not_send: null }
+    const view = { ...(refused as DraftedWorkflowView), can_send: false, why_not_send: 'Ask for a change first' }
     const html = card(view)
     expect(text(html)).toContain('The sandbox refused it, even after I tried a fix. n8n said: “Could not find property option "every" for the block "Every Monday"”. Ask for a change and say what to do differently.')
     expect(text(html)).toContain('Ask for a change first')
@@ -80,10 +81,17 @@ describe('the sandbox on the draft card', () => {
   })
 
   it('no answer: says so and offers Try again in place of Turn on', () => {
-    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false }))
+    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: SANDBOX_DIDNT_ANSWER }))
     expect(text(html)).toContain('The sandbox didn’t answer.')
+    expect(text(html)).not.toContain(SANDBOX_DIDNT_ANSWER)
     expect(buttons(html)).toEqual(['Ask for a change', 'Try again'])
     expect(buttons(html)).not.toContain('Turn on')
+  })
+
+  it('no answer behind a question: the question comes first, as the platform says', () => {
+    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Answer 1 question first' }))
+    expect(text(html)).toContain('Answer 1 question first')
+    expect(buttons(html)).toEqual(['Ask for a change'])
   })
 
   it('unavailable: says nothing about a sandbox and offers no sandbox button', () => {

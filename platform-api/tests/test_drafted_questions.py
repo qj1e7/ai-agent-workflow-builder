@@ -67,7 +67,7 @@ async def test_the_approval_is_held_until_nothing_is_needed(lab: Lab):
     assert approvers["question"] == "Who approves “Make the ticket” on each run?"
     assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER]
 
-    view = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
+    view = await lab.mine((await lab.answer(view, APPROVERS, choice=ANY_APPROVER))["drafted_id"])
 
     assert (view["needed"], view["can_send"], view["question"]) == (0, True, None)
     assert (await lab.send(view["drafted_id"], view["revision"])).status_code == 200
@@ -222,7 +222,8 @@ async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked
     assert done.status_code == 200, done.text
     after = done.json()
     assert (after["made_by"], after["revision"], after["card_revision"]) == ("n8n", 3, 3)
-    assert after["in_n8n"] is None and after["can_send"] is True
+    assert after["in_n8n"] is None
+    assert (await lab.mine(drafted_id))["can_send"] is True, "once its copy is built"
     run_time = setting_of(after, "run_time")
     assert (run_time["value"], run_time["said"]) == ("every Monday at 17:00", "You typed it in n8n")
     assert setting_of(after, APPROVERS)["said"] == "You chose"

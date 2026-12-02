@@ -8,6 +8,7 @@ removed, and the copy a person edited becomes the revision Done keeps. Every cop
 drafted workflow is set up, and a copy that won't go never holds the set-up back. With no sandbox,
 nothing is asked."""
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -27,10 +28,13 @@ from platform_api.builder.drafted_sandbox import (
 )
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
+    ASK_FOR_CHANGE_FIRST,
     GONE_IN_N8N,
     NOT_READ,
     NOT_THIS_COPY,
     REFUSED_THERE,
+    SANDBOX_DIDNT_ANSWER,
+    WAITING_FOR_SANDBOX,
     DraftedWorkflows,
 )
 from platform_api.builder.workflow_report import HIDDEN
@@ -309,6 +313,9 @@ async def test_a_refusal_goes_back_to_the_drafter_once_and_the_next_one_is_kept(
     )
     assert await lab.sent_back(drafted_id) == 1
     assert (view["revision"], view["state"], view["words"]) == (2, "draft", sent_back)
+    assert (view["can_send"], view["why_not_send"]) == (False, "Answer 1 question first"), (
+        "a question comes before the sandbox's hold, as on the card"
+    )
     assert view["sandbox"] == {
         "state": "refused",
         "workflow_id": None,
@@ -347,13 +354,59 @@ async def test_a_revision_a_person_made_is_not_sent_back(lab: Lab):
         "sent_back": False,
     }
     assert await lab.sent_back(view["drafted_id"]) is None
-    assert view["can_send"] is True, "n8n's words are advice on the card, not a block"
+    assert (view["can_send"], view["why_not_send"]) == (False, ASK_FOR_CHANGE_FIRST)
+
+
+async def test_a_draft_can_t_be_sent_while_its_copy_is_building(lab: Lab):
+    first = await lab.start()
+    gate = lab.sandbox.gate = asyncio.Event()
+    path = f"/api/v1/drafted-workflows/{first['drafted_id']}"
+    body = {"revision": first["revision"], "setting": APPROVERS, "choice": ANY_APPROVER}
+    try:
+        assert (await lab.call("alice", "POST", f"{path}/answers", body)).status_code == 200
+        view = (await lab.call("bob", "GET", path)).json()
+        assert (view["sandbox"]["state"], view["needed"]) == ("building", 0)
+        assert (view["can_send"], view["why_not_send"]) == (False, WAITING_FOR_SANDBOX)
+        sent = await lab.call("carol", "POST", f"{path}/send", {"revision": view["revision"]})
+        assert (sent.status_code, sent.json()["detail"]) == (409, WAITING_FOR_SANDBOX)
+    finally:
+        gate.set()
+
+    await lab.drafted.settle()
+    built = await lab.read(first["drafted_id"])
+    assert (built["sandbox"]["state"], built["can_send"], built["why_not_send"]) == (
+        "built",
+        True,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("sandbox", "words"),
+    [("refused", ASK_FOR_CHANGE_FIRST), ("not_answered", SANDBOX_DIDNT_ANSWER)],
+)
+async def test_a_draft_the_sandbox_refused_or_didn_t_answer_for_can_t_be_sent(
+    lab: Lab, sandbox: str, words: str
+):
+    """The platform's n8n would refuse at set-up what the sandbox n8n refused (ADR 0058, amended
+    on 3 Dec 2026), and the card says the same words in place of Turn on."""
+    first = await lab.start()
+    lab.sandbox.refuses = [(SAYS_NO,)] if sandbox == "refused" else []
+    lab.sandbox.down = sandbox == "not_answered"
+
+    view = await lab.answer(first)
+
+    assert (view["sandbox"]["state"], view["needed"], view["flags"]) == (sandbox, 0, 0)
+    assert (view["can_send"], view["why_not_send"]) == (False, words)
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/send"
+    sent = await lab.call("carol", "POST", path, {"revision": view["revision"]})
+    assert (sent.status_code, sent.json()["detail"]) == (409, words)
+    assert (await lab.read(view["drafted_id"]))["approval"] is None
 
 
 async def test_a_refusal_is_not_sent_back_while_the_revision_waits_for_an_approver(lab: Lab):
     view = await lab.answer(await lab.start())
     drafted_id = view["drafted_id"]
-    lab.sandbox.down = True
     r = await lab.call(
         "alice",
         "POST",
@@ -363,11 +416,11 @@ async def test_a_refusal_is_not_sent_back_while_the_revision_waits_for_an_approv
     assert r.status_code == 202, r.text
     await lab.drafted.settle()
     changed = await lab.read(drafted_id)
-    assert (changed["made_by"], changed["sandbox"]["state"]) == ("drafter", "not_answered")
+    assert (changed["made_by"], changed["sandbox"]["state"]) == ("drafter", "built")
     path = f"/api/v1/drafted-workflows/{drafted_id}/send"
     sent = await lab.call("carol", "POST", path, {"revision": changed["revision"]})
     assert sent.status_code == 200, sent.text
-    lab.sandbox.down = False
+    lab.sandbox.n8n.clear()
     lab.sandbox.refuses = [(SAYS_NO,)]
     lab.clock.ahead += timedelta(minutes=2)
 
