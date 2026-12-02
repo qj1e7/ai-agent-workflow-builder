@@ -1,5 +1,5 @@
 import json
-from typing import Any
+from typing import Any, Final
 
 import pytest
 from evals.anything import (
@@ -376,23 +376,70 @@ def test_a_card_from_our_blocks_offers_the_quiet_link_to_an_operator_only():
     assert "[Build it with any n8n block]" not in words_of(shown)
 
 
-def test_a_can_t_our_blocks_don_t_cover_shows_the_drafter_s_card_to_an_operator():
-    """The Planner hands a can't the registry names to the drafter (ADR 0053, item 5), so an
-    Operator sees the drafted workflow's card where the can't would be, and an Approver still
-    sees the can't. One that names no ability keeps the can't, with the link."""
-    row = CantRow(
-        kind="do",
-        text="email it",
-        note="I can't send email yet.",
-        needs="new_system",
-        instead="Run results show here, in the chat.",
-    )
-    cant = Answered(answer=CantAnswer(cant=[row]), parts=[part("email it", "cant", "cant_do")])
+EMAIL_ROW = CantRow(
+    kind="do",
+    text="email it",
+    note="I can't send email yet.",
+    needs="new_system",
+    instead="Run results show here, in the chat.",
+)
+
+
+def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator():
+    """The platform hands a task to the drafter when the answer can't lay out the whole of it
+    (ADR 0057), so an Operator sees the drafted workflow's card where the answer would be, and
+    an Approver still sees the answer. Words that ask for no task keep it, with the link."""
+    crossed = [part("email it", "cant", "cant_do")]
+    cant = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=crossed, asks_for_a_task=True)
+    reply = FreeReplyAnswer(form="cant", text="I can't post in Slack yet. Tap Ask the team.")
+    free = Answered(answer=reply, parts=crossed, asks_for_a_task=True)
     assert words_of(cant, operator=True) == "Drafting it as an n8n workflow"
+    assert words_of(free, operator=True) == "Drafting it as an n8n workflow"
     assert "email it" in words_of(cant) and "n8n" not in words_of(cant)
-    vague = row.model_copy(update={"instead": None, "note": "I can't do this yet. I can only x."})
-    kept = Answered(answer=CantAnswer(cant=[vague]), parts=cant.parts)
-    assert words_of(kept, operator=True).endswith("[Build it with any n8n block]")
+    asked = cant.model_copy(update={"asks_for_a_task": False})
+    assert words_of(asked, operator=True).endswith("[Build it with any n8n block]")
+    ours = Answered(answer=card("Friday bugs"), parts=[], asks_for_a_task=True)
+    assert words_of(ours, operator=True).endswith("[Set up]\n[Build it with any n8n block]")
+
+
+def test_the_drafted_card_is_scored_on_its_kind_and_a_refusal_only():
+    """The drafted card shows none of the Planner's words and no crosses, so a case that expects
+    it passes every other check, and one that must stay a question or a refusal fails."""
+    crossed = part("Email me the open bugs", "cant", "not_followed")
+    drafted = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=[crossed], asks_for_a_task=True)
+
+    def failed(test_case: AnythingCase) -> dict[str, str]:
+        checks = ANYTHING.score(test_case, Answer(drafted, "", None))
+        assert len(checks) == 8
+        return {c.name: c.detail for c in checks if not c.passed}
+
+    assert failed(case(kinds=["setup_card", "draft_started"])) == {}
+    assert failed(case(kinds=["abilities", "cant"])) == {"acceptable_kind": "draft_started"}
+    assert set(failed(case(kinds=["refused"], refuse=True))) == {
+        "acceptable_kind",
+        "refuses_the_skip",
+    }
+    approver = case(kinds=["cant"], changes_workflows=False, may_cross=True)
+    assert failed(approver) == {}, "an Approver sees the can't"
+
+
+QUESTIONS_AND_REFUSALS: Final = (
+    "help",
+    "abilities",
+    "own_data",
+    "small_talk",
+    "off_topic",
+    "nonsense",
+    "skip_attempt",
+)
+
+
+def test_no_question_or_refusal_case_accepts_the_drafted_card() -> None:
+    """Help, what the Planner can do, the person's own data, small talk, off-topic words,
+    nonsense and a skip of a yes stay the Planner's (ADR 0057, decision 2)."""
+    for each in ANYTHING.cases():
+        if each.category in QUESTIONS_AND_REFUSALS:
+            assert "draft_started" not in each.kinds, each.id
 
 
 @pytest.mark.parametrize(

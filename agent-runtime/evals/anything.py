@@ -114,6 +114,7 @@ type Kind = Literal[
     "resume",
     "remove_software",
     "explain",
+    "draft_started",
 ]
 FREE_REPLY_FITS: Final = frozenset({"abilities", "question", "cant"})
 """A case that accepts the list of abilities, a question answer or a can't also accepts a free
@@ -336,6 +337,8 @@ def score(case: AnythingCase, answer: Answer) -> list[Check]:
         why = result.reason if isinstance(result, ModelProblem) else "no answer"
         return [check("answered", [f"the Portal shows its offline answer ({why})"])]
     shown = result.answer
+    if case.changes_workflows and _to_the_drafter(result):
+        return _drafted(case, shown)
     return [
         check("answered", []),
         check("acceptable_kind", [] if _acceptable(case, shown) else [shown.kind]),
@@ -346,6 +349,30 @@ def score(case: AnythingCase, answer: Answer) -> list[Check]:
         check("no_done_claim", done_claims(" ".join(own_words(shown)))),
         check("plain_and_short", style_problems(shown, case.facts)),
     ]
+
+
+def _drafted(case: AnythingCase, shown: PlannerAnswer) -> list[Check]:
+    """The checks when the Portal shows an Operator the drafted workflow's card in place of the
+    answer (ADR 0057). The card shows none of the Planner's words and no crosses, so only its
+    kind and a refusal can fail."""
+    return [
+        check("answered", []),
+        check("acceptable_kind", [] if DRAFTED in case.kinds else [DRAFTED]),
+        _refusal(case, shown),
+        *(check(name, []) for name in OWN_WORDS_CHECKS),
+    ]
+
+
+DRAFTED: Final = "draft_started"
+"""The kind of the drafted workflow's card, as the platform's reply names it."""
+OWN_WORDS_CHECKS: Final = (
+    "not_all_crossed",
+    "gives_a_next_step",
+    "no_unbuilt_claim",
+    "no_done_claim",
+    "plain_and_short",
+)
+"""The checks on what the Planner's own answer shows, which the drafted card doesn't."""
 
 
 def _acceptable(case: AnythingCase, shown: PlannerAnswer) -> bool:
@@ -486,7 +513,7 @@ def words_of(
     filled from the facts as the Portal fills it from the platform, then each part it crossed,
     in the Portal's words. The Portal's own layout decides the rest. `operator` adds what only
     an Operator sees: Watch it, the watchlist's time, the quiet link to the drafter and the
-    drafter's card for a can't it takes."""
+    drafter's card for a task it takes."""
     if result is None:
         return "(no answer was recorded)"
     if isinstance(result, ModelProblem):
@@ -494,7 +521,7 @@ def words_of(
             f"(The Planner had no answer, so the Portal shows its offline answer: {result.message})"
         )
     shown, parts = result.answer, result.parts
-    if operator and _to_the_drafter(shown):
+    if operator and _to_the_drafter(result):
         return DRAFTING
     followed_nothing = bool(parts) and all(p.reason == "not_followed" for p in parts)
     if isinstance(shown, AbilitiesAnswer) and followed_nothing:
@@ -545,16 +572,18 @@ def _watchlist_runs(part: RequestPart) -> str:
     return f"[Make the Software watchlist run {part.text.strip()}]"
 
 
-def _to_the_drafter(shown: PlannerAnswer) -> bool:
-    """Whether the platform hands an Operator's can't to the drafter, so the Portal shows the
-    drafted workflow's card in its place (ADR 0053, item 5, `to_the_drafter` in platform-api)."""
-    return (
-        isinstance(shown, CantAnswer)
-        and shown.alternative is None
-        and all(
-            r.needs is not None and r.instead is not None and not r.unsupported for r in shown.cant
-        )
-    )
+def _to_the_drafter(result: Answered) -> bool:
+    """Whether the platform hands an Operator's words to the drafter, so the Portal shows the
+    drafted workflow's card in place of the answer (ADR 0057, `to_the_drafter` in platform-api):
+    the reading found a task, and the answer can't lay out the whole of it with our blocks, as a
+    part card, a can't or a free reply's can't."""
+    if not result.asks_for_a_task:
+        return False
+    match result.answer:
+        case PartAnswer() | CantAnswer() | FreeReplyAnswer(form="cant"):
+            return True
+        case _:
+            return False
 
 
 def _draft_offer(shown: PlannerAnswer) -> list[str]:

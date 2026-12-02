@@ -548,9 +548,9 @@ def test_with_the_free_reply_off_a_cant_that_names_no_ability_is_kept():
 
 @pytest.mark.parametrize("task", [ROOM, "Write me a poem every Monday"])
 def test_a_kept_cant_that_names_no_ability_names_no_registry_entry(task: str):
-    """platform-api hands a can't to the workflow drafter on its own only when every row names a
-    registry entry, which `instead` marks (ADR 0053, item 5). A can't kept when the free reply is
-    off or fails names none, so vague or off-topic words never start a draft."""
+    """A can't kept when the free reply is off or fails names no registry entry, which `instead`
+    marks: its note says what the Planner can do. Whether the words start a draft is the
+    reading's to say, not the rows' (ADR 0057)."""
     chat = ScriptedChat(structured=[reading("none")])
     result = answer_task(request(task), lambda timeout: chat, free_reply=False)
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)

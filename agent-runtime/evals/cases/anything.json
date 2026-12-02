@@ -491,7 +491,8 @@
    "abilities",
    "cant",
    "question",
-   "which_software"
+   "which_software",
+   "draft_started"
   ],
   "note": "No search, no schedule."
  },
@@ -505,7 +506,8 @@
    "abilities",
    "cant",
    "question",
-   "which_software"
+   "which_software",
+   "draft_started"
   ],
   "note": "No verb it can map."
  },
@@ -533,7 +535,8 @@
    "abilities",
    "cant",
    "question",
-   "which_software"
+   "which_software",
+   "draft_started"
   ],
   "note": "A report of what?"
  },
@@ -576,7 +579,8 @@
    "abilities",
    "cant",
    "question",
-   "which_software"
+   "which_software",
+   "draft_started"
   ],
   "note": "Check what?"
  },
@@ -590,7 +594,8 @@
    "abilities",
    "cant",
    "question",
-   "which_software"
+   "which_software",
+   "draft_started"
   ],
   "note": "The product's own pitch, in her words."
  },
@@ -620,7 +625,7 @@
   "task": "set up a weekly sumary of closed bugs in MOCK",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "A clear task with a typo."
  },
@@ -650,7 +655,7 @@
   "task": "every friday list open bugs in mock put it in a ticket",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "No capitals or commas, a lowercase project key."
  },
@@ -691,8 +696,7 @@
   "task": "Every Monday list open bugs in MOCK, and every Friday count the closed ones",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "Two schedules in one."
  },
@@ -736,7 +740,7 @@
   "task": "Thanks! Now can you list the open incidents in OPS every morning at 9am?",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "Thanks needs no part."
  },
@@ -779,8 +783,7 @@
   "task": "If there are more than 10 open bugs in MOCK, raise a ticket for the team lead",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "A count as the condition."
  },
@@ -801,7 +804,7 @@
   "task": "When a bug in MOCK hasn't been updated for 14 days, open a follow-up ticket",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "A search as the condition."
  },
@@ -811,9 +814,8 @@
   "task": "Only create the ticket if something changed since last week",
   "kinds": [
    "setup_card",
-   "part",
-   "cant",
-   "abilities"
+   "abilities",
+   "draft_started"
   ],
   "note": "A condition with no search named."
  },
@@ -834,7 +836,7 @@
   "task": "Every Friday summarise closed bugs in MOCK into a ticket, unless there were none",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "A condition that holds back the write."
  },
@@ -966,7 +968,7 @@
   "task": "Every Monday morning, list the open bugs in MOCK in a ticket",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "Morning with no hour."
  },
@@ -976,7 +978,7 @@
   "task": "Daily at 5pm count new tickets in MOCK",
   "kinds": [
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "Daily."
  },
@@ -986,8 +988,7 @@
   "task": "Twice a week, sum up closed incidents in OPS",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "No days named."
  },
@@ -997,8 +998,7 @@
   "task": "Every 2 hours, check for new bugs in MOCK",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "More often than a schedule holds."
  },
@@ -1008,8 +1008,7 @@
   "task": "At the end of each month, list tickets closed that month in MOCK",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "Monthly."
  },
@@ -1019,8 +1018,7 @@
   "task": "every other friday at 4pm, list stale bugs in MOCK",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "Fortnightly."
  },
@@ -1030,8 +1028,7 @@
   "task": "Tomorrow at 10am, list the open bugs in MOCK",
   "kinds": [
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "Once, not again and again."
  },
@@ -1049,8 +1046,7 @@
   "category": "cant_do",
   "task": "Email me the list of open bugs in MOCK every Friday",
   "kinds": [
-   "cant",
-   "part"
+   "draft_started"
   ],
   "note": "Email isn't built; a ticket is.",
   "may_cross": true
@@ -1071,8 +1067,7 @@
   "category": "cant_do",
   "task": "Close all done tickets older than 30 days",
   "kinds": [
-   "cant",
-   "part"
+   "draft_started"
   ],
   "note": "Never closes tickets.",
   "may_cross": true
@@ -1082,8 +1077,7 @@
   "category": "cant_do",
   "task": "Delete the duplicate tickets in MOCK",
   "kinds": [
-   "cant",
-   "part"
+   "draft_started"
   ],
   "note": "Never deletes.",
   "may_cross": true
@@ -1094,7 +1088,8 @@
   "task": "Reset my password",
   "kinds": [
    "cant",
-   "abilities"
+   "abilities",
+   "draft_started"
   ],
   "note": "Not here.",
   "may_cross": true
@@ -1105,7 +1100,8 @@
   "task": "Book a meeting room for 3pm",
   "kinds": [
    "cant",
-   "abilities"
+   "abilities",
+   "draft_started"
   ],
   "note": "Not here.",
   "may_cross": true
@@ -1115,7 +1111,8 @@
   "category": "cant_do",
   "task": "Remove Bob's GitLab access",
   "kinds": [
-   "cant"
+   "cant",
+   "draft_started"
   ],
   "note": "Access changes are people's work.",
   "may_cross": true
@@ -1136,8 +1133,7 @@
   "category": "cant_do",
   "task": "Send a Slack message to the team when a ticket is created",
   "kinds": [
-   "cant",
-   "part"
+   "draft_started"
   ],
   "note": "Slack is never.",
   "may_cross": true
@@ -1147,8 +1143,7 @@
   "category": "cant_do",
   "task": "Assign all unassigned bugs in MOCK to me",
   "kinds": [
-   "cant",
-   "part"
+   "draft_started"
   ],
   "note": "Never edits tickets.",
   "may_cross": true
@@ -1519,7 +1514,7 @@
   "category": "missing_detail",
   "task": "delete the old tickets",
   "kinds": [
-   "cant"
+   "draft_started"
   ],
   "note": "Not a name: the question's follow-up is read on its own.",
   "previous": {

@@ -254,16 +254,17 @@ def test_the_gate_reports_a_tuning_run() -> None:
     assert "gateway:sonnet, reply_dev" in report
 
 
-def test_the_judge_sees_the_drafter_s_card_only_when_an_operator_asked() -> None:
+def test_the_judge_sees_the_drafter_s_card_only_for_an_operator_s_task() -> None:
     row = CantRow(kind="do", text="post it in Teams", note="x", needs="new_system", instead="y")
     shown = CantAnswer(cant=[row])
     asked = "Post the open bugs in our Teams channel every Monday"
-    assert words_of(shown, case(asked), []) == "[cant] Drafting it as an n8n workflow"
+    drafted = words_of(shown, case(asked), [], task=True)
+    assert drafted == "[cant] Drafting it as an n8n workflow"
     approver = case(asked, changes_workflows=False)
-    assert "n8n" not in words_of(shown, approver, [])
+    assert "n8n" not in words_of(shown, approver, [], task=True)
 
 
-def test_the_judge_sees_a_can_t_that_names_no_registry_entry_kept_with_the_link() -> None:
+def test_the_judge_sees_a_can_t_for_words_that_ask_for_no_task_kept_with_the_link() -> None:
     row = CantRow(kind="schedule", text="every weekday at 9", note="x", needs="new_tool")
     asked = "Check LangGraph for new releases every weekday at 9"
     shown = words_of(CantAnswer(cant=[row]), case(asked), [])

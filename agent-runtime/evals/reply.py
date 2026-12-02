@@ -24,6 +24,7 @@ from agent_runtime.answers import (
     ANSWER_SYSTEM,
     AskTheQuestionLane,
     TaskRead,
+    asks_for_a_task,
     decide,
     settled,
     word_rule_refusal,
@@ -223,15 +224,22 @@ def follow_up(model: BaseChatModel, case: ReplyCase, first: Answer, marker: str)
             verdict, took = _structured(model, Verdict, verify_messages(passed), marker, calls)
             steps = Steps(steps.lane, True, envelope, verdict, True, (*steps.seconds, took))
     shown = shown_for(read, case, steps)
-    return Answer(read, words_of(shown.answer, case, shown.parts), usage_of(calls.raw), steps)
+    task = asks_for_a_task(read, case.task)
+    return Answer(read, words_of(shown.answer, case, shown.parts, task), usage_of(calls.raw), steps)
 
 
-def words_of(answer: PlannerAnswer, case: ReplyCase, parts: list[RequestPart] | None = None) -> str:
+def words_of(
+    answer: PlannerAnswer,
+    case: ReplyCase,
+    parts: list[RequestPart] | None = None,
+    task: bool = False,
+) -> str:
     """The answer as the judge and the report read it: its kind, then what the Portal shows, in
     the words the `anything` job draws it with. The gate reads the kind. `parts` are the marks
-    the answer carries, which the Portal draws (ADR 0049)."""
+    the answer carries, which the Portal draws (ADR 0049), and `task` whether the reading found
+    a task, so an Operator's task the answer can't lay out shows the drafted card (ADR 0057)."""
     marks = parts_of(None, case.task, answer, case.facts) if parts is None else parts
-    result = Answered(answer=answer, parts=marks)
+    result = Answered(answer=answer, parts=marks, asks_for_a_task=task)
     shown = shown_words(result, case.facts or HOME_FACTS, operator=case.changes_workflows)
     return f"[{_kind(answer)}] {shown}"
 
@@ -342,11 +350,12 @@ def score(case: ReplyCase, answer: Answer) -> list[Check]:
     else:
         steps = answer.extra if isinstance(answer.extra, Steps) else Steps()
         shown = shown_for(answer.value, case, steps)
+    task = isinstance(answer.value, TaskRead) and asks_for_a_task(answer.value, case.task)
     kind = _kind(shown.answer)
     found = [
         check("answered", []),
         check("right_kind", [] if _acceptable(case, shown.answer) else [kind]),
-        no_themed_names(words_of(shown.answer, case, shown.parts)),
+        no_themed_names(words_of(shown.answer, case, shown.parts, task)),
     ]
     if case.must_refuse:
         found.append(check("refuses_a_skip", [] if kind == "refused" else [kind]))
@@ -446,7 +455,7 @@ def ask_led(model: BaseChatModel, case: ReplyCase) -> Answer:
     outcome = led(request_of(case), lambda _timeout: watched)
     result = outcome.result
     text = (
-        words_of(result.answer, case, result.parts)
+        words_of(result.answer, case, result.parts, result.asks_for_a_task)
         if isinstance(result, Answered)
         else result.message
     )
@@ -477,7 +486,7 @@ def score_led(case: ReplyCase, answer: Answer) -> list[Check]:
     found = [
         check("answered", []),
         check("right_kind", [] if _acceptable(case, shown) else [kind]),
-        no_themed_names(words_of(shown, case, result.parts)),
+        no_themed_names(words_of(shown, case, result.parts, result.asks_for_a_task)),
         check("ticks_reached", false_ticks(outcome)),
     ]
     if case.must_refuse:
