@@ -1,6 +1,7 @@
 """Each drafted revision's copy in the sandbox n8n (ADR 0058, decisions 1, 2, 4 and 6). platform-api
 reaches the sandbox n8n only through the simulation gateway, which makes a revision's copy once for
-its digest (orchestration/sandbox.py).
+its owner and digest (orchestration/sandbox.py). Every copy of a drafted workflow is owned by
+`drafted:<drafted_id>`, so two drafted workflows with the same plan never share one.
 
 A revision's building mark goes in the transaction that keeps it, and the gateway is asked once
 that commits, in the background, so no request waits for the sandbox. The builder's revision
@@ -35,11 +36,13 @@ from platform_api.builder.workflow_report import HIDDEN, KEY_SHAPE
 from platform_api.db import Connection, Database, json
 from platform_api.orchestration import (
     DRAFT_SECONDS,
+    CopyOwner,
     DraftCopyOut,
     HeldCopyOut,
     NoSandboxAccount,
     SandboxDidntAnswer,
     SandboxRefused,
+    copy_owner,
 )
 
 log = logging.getLogger(__name__)
@@ -112,6 +115,7 @@ class Copying(Protocol):
 
     async def make_draft_copy(
         self,
+        owner: CopyOwner,
         digest: str,
         version: Mapping[str, Any],
         workflow_id: str | None = None,
@@ -120,20 +124,25 @@ class Copying(Protocol):
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer: ...
 
     async def draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> HeldCopyOut | SandboxDidntAnswer | None: ...
 
     async def move_draft_copy(
-        self, digest: str, email: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None: ...
 
     async def return_draft_copy(
-        self, digest: str, workflow_id: str
+        self, owner: CopyOwner, digest: str, workflow_id: str
     ) -> SandboxDidntAnswer | None: ...
 
     async def remove_draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> SandboxDidntAnswer | None: ...
+
+
+def owner_of(drafted_id: str) -> CopyOwner:
+    """Whose copies they are in the sandbox n8n: the drafted workflow's."""
+    return copy_owner("drafted", drafted_id)
 
 
 type Refusing = Callable[[str, int, tuple[str, ...]], Awaitable[None]]
@@ -348,26 +357,30 @@ class SandboxCopies:
         gateway = self._gateway
         assert gateway is not None
         kept = copy.workflow_id if isinstance(copy, CopyBuilt | CopyNotAnswered) else None
-        made = await gateway.make_draft_copy(digest, document, kept, adopt=kept is not None)
+        made = await gateway.make_draft_copy(
+            owner_of(drafted_id), digest, document, kept, adopt=kept is not None
+        )
         if not isinstance(made, DraftCopyOut):
             return made
         await record(conn, drafted_id, number, CopyBuilt(made.workflow_id), now)
         return made.workflow_id
 
     async def move(
-        self, digest: str, email: str, workflow_id: str
+        self, drafted_id: str, digest: str, email: str, workflow_id: str
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
         """Moves the revision's copy, exactly the workflow `ready` answered, into the person's
         own space in the sandbox n8n."""
         assert self._gateway is not None
-        return await self._gateway.move_draft_copy(digest, email, workflow_id)
+        return await self._gateway.move_draft_copy(owner_of(drafted_id), digest, email, workflow_id)
 
-    async def held(self, digest: str, workflow_id: str) -> HeldCopyOut | SandboxDidntAnswer | None:
+    async def held(
+        self, drafted_id: str, digest: str, workflow_id: str
+    ) -> HeldCopyOut | SandboxDidntAnswer | None:
         """The copy a person has open, by the id the builder kept, as the sandbox n8n holds it
         now. None when it holds none, or there is no sandbox n8n any more."""
         if self._gateway is None:
             return None
-        return await self._gateway.draft_copy(digest, workflow_id)
+        return await self._gateway.draft_copy(owner_of(drafted_id), digest, workflow_id)
 
     def going(self) -> list[asyncio.Task[None]]:
         tasks = [*self._going.values(), *self._removing.values()]
@@ -403,7 +416,8 @@ class SandboxCopies:
                 return
             digest = str(row["digest"])
             document = cast(dict[str, Any], row["document"])
-            match await gateway.make_draft_copy(digest, document, kept, adopt=adopt):
+            owner = owner_of(drafted_id)
+            match await gateway.make_draft_copy(owner, digest, document, kept, adopt=adopt):
                 case DraftCopyOut(workflow_id=workflow_id):
                     copy: SandboxCopy = CopyBuilt(workflow_id)
                 case SandboxRefused() as refused:
@@ -435,7 +449,7 @@ class SandboxCopies:
         log."""
         gateway = self._gateway
         assert gateway is not None
-        if await gateway.return_draft_copy(digest, kept) is not None:
+        if await gateway.return_draft_copy(owner_of(drafted_id), digest, kept) is not None:
             log.warning(
                 "the sandbox n8n kept the edited copy of %s revision %d", drafted_id, number
             )
@@ -500,16 +514,17 @@ class SandboxCopies:
         once. One that won't go is kept as it is, to be tried again."""
         gateway = self._gateway
         assert gateway is not None
+        owner = owner_of(drafted_id)
         asked: dict[str, bool] = {}
         for row in rows:
             number, digest = int(row["revision"]), str(row["digest"])
             workflow_id: str | None = row["sandbox_workflow_id"]
             if workflow_id is None:
-                went = await gateway.remove_draft_copy(digest) is None
+                went = await gateway.remove_draft_copy(owner, digest) is None
             elif workflow_id in asked:
                 went = asked[workflow_id]
             else:
-                went = await gateway.remove_draft_copy(digest, workflow_id) is None
+                went = await gateway.remove_draft_copy(owner, digest, workflow_id) is None
                 asked[workflow_id] = went
             if not went:
                 log.warning("the sandbox n8n kept the copy of %s revision %d", drafted_id, number)

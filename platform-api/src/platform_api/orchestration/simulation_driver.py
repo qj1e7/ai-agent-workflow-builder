@@ -11,8 +11,9 @@ grade stays the verdict.
 A simulation is not a run: nothing here writes a run or an activity event.
 
 The same client reaches the gateway's routes for drafts built in the sandbox n8n (ADR 0058): a
-revision's copy there, and each Operator's account there. It signs those with the sandbox routes'
-own secret, which the sandbox n8n never holds, as people sign in to its editor."""
+revision's copy there, kept by its owner and digest, and each Operator's account there. It signs
+those with the sandbox routes' own secret, which the sandbox n8n never holds, as people sign in to
+its editor."""
 
 import json
 import logging
@@ -25,6 +26,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from platform_api.orchestration.sandbox import CopyOwner
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import KINDS, ScenarioSpec
 from platform_api.orchestration.simulation_gateway import (
@@ -180,22 +182,23 @@ class SimulationClient:
 
     async def make_draft_copy(
         self,
+        owner: CopyOwner,
         digest: str,
         version: Mapping[str, Any],
         workflow_id: str | None = None,
         *,
         adopt: bool = False,
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
-        """The revision's copy in the sandbox n8n, made once for its digest (ADR 0058). With
-        `workflow_id`, the copy's id as the builder kept it, a gateway that restarted takes that
-        copy back rather than make a second one. With `adopt` too, that copy, which a person may
-        have edited, becomes this revision's, changed in place to it."""
-        body: dict[str, Any] = {"digest": digest, "version": version_of(version)}
+        """The owner's copy of the revision in the sandbox n8n, made once for its digest (ADR
+        0058). With `workflow_id`, the copy's id as the builder kept it, a gateway that restarted
+        takes that copy back rather than make a second one. With `adopt` too, that copy, which a
+        person may have edited, becomes this revision's, changed in place to it."""
+        body: dict[str, Any] = {"version": version_of(version)}
         if workflow_id is not None:
             body["workflow_id"] = workflow_id
             if adopt:
                 body["adopt"] = True
-        answer = await self._sandbox("POST", DRAFTS, body, DRAFT_SECONDS)
+        answer = await self._sandbox("POST", _copy_path(owner, digest), body, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 422:
             try:
                 refused = DraftRefusedOut.model_validate_json(answer.content)
@@ -206,21 +209,23 @@ class SimulationClient:
         return _answered(DraftCopyOut, answer, 200, 201)
 
     async def draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> HeldCopyOut | SandboxDidntAnswer | None:
-        """The revision's copy as the sandbox n8n holds it now. With `workflow_id`, the copy the
-        builder kept, found by its id even after the gateway restarts. None when it holds none."""
-        answer = await self._sandbox("GET", _copy_path(digest, workflow_id), None, DRAFT_SECONDS)
+        """The owner's copy of the revision as the sandbox n8n holds it now. With `workflow_id`,
+        the copy the builder kept, found by its id even after the gateway restarts. None when it
+        holds none."""
+        path = _copy_path(owner, digest, workflow_id)
+        answer = await self._sandbox("GET", path, None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 404:
             return None
         return _answered(HeldCopyOut, answer, 200)
 
     async def remove_draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> SandboxDidntAnswer | None:
         """With `workflow_id`, the copy the builder kept, removed by its id, so a gateway that
         restarted and knows no copy leaves none behind."""
-        path = _copy_path(digest, workflow_id)
+        path = _copy_path(owner, digest, workflow_id)
         answer = await self._sandbox("DELETE", path, None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 204:
             return None
@@ -228,12 +233,12 @@ class SimulationClient:
         return SandboxDidntAnswer()
 
     async def move_draft_copy(
-        self, digest: str, email: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        """Moves the revision's copy into the person's own space in the sandbox n8n. With
-        `workflow_id`, only that workflow, and only while it is this digest's copy. None when it
-        holds no such copy."""
-        path = f"{DRAFTS}/{digest}/move"
+        """Moves the owner's copy of the revision into the person's own space in the sandbox
+        n8n. With `workflow_id`, only that workflow, and only while it is this owner's copy of
+        this digest. None when it holds no such copy."""
+        path = f"{_copy_path(owner, digest)}/move"
         body = (
             {"email": email}
             if workflow_id is None
@@ -246,10 +251,13 @@ class SimulationClient:
             return NoSandboxAccount()
         return _answered(DraftCopyOut, answer, 200)
 
-    async def return_draft_copy(self, digest: str, workflow_id: str) -> SandboxDidntAnswer | None:
+    async def return_draft_copy(
+        self, owner: CopyOwner, digest: str, workflow_id: str
+    ) -> SandboxDidntAnswer | None:
         """Moves the copy the builder kept back to the gateway's own space, so its person can't
-        keep editing it. Only that workflow. None when it is there, or the sandbox holds none."""
-        path = f"{_copy_path(digest, workflow_id)}/return"
+        keep editing it. Only that workflow, and only the owner's. None when it is there, or the
+        sandbox holds none for the owner."""
+        path = f"{_copy_path(owner, digest, workflow_id)}/return"
         answer = await self._sandbox("POST", path, None, DRAFT_SECONDS)
         if answer is not None and answer.status_code in (204, 404):
             return None
@@ -323,11 +331,12 @@ class SimulationClient:
             return None
 
 
-def _copy_path(digest: str, workflow_id: str | None) -> str:
-    """A kept id stays one path segment, which the gateway checks is a workflow id."""
+def _copy_path(owner: CopyOwner, digest: str, workflow_id: str | None = None) -> str:
+    """The owner and a kept id each stay one path segment, which the gateway checks."""
+    draft = f"{DRAFTS}/{quote(owner, safe=':')}/{quote(digest, safe='')}"
     if workflow_id is None:
-        return f"{DRAFTS}/{digest}"
-    return f"{DRAFTS}/{digest}/copies/{quote(workflow_id, safe='')}"
+        return draft
+    return f"{draft}/copies/{quote(workflow_id, safe='')}"
 
 
 def _didnt_answer(answer: httpx.Response | None) -> None:

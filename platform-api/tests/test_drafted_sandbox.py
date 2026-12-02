@@ -8,6 +8,7 @@ removed, and the copy a person edited becomes the revision Done keeps. Every cop
 drafted workflow is set up, and a copy that won't go never holds the set-up back. With no sandbox,
 nothing is asked."""
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,6 +21,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.drafted_sandbox import (
     FINDINGS_KEPT,
+    Copying,
     findings_of,
     sent_back_words,
 )
@@ -33,11 +35,13 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.workflow_report import HIDDEN
 from platform_api.db import Database, utcnow
-from platform_api.orchestration import SandboxRefused
+from platform_api.orchestration import SandboxRefused, SimulationClient
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.sandbox import SandboxAccount
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls, truncate_all
+from tests.fake_n8n import OWNER_PROJECT
 from tests.support import LOCAL_ENV
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import (
@@ -50,6 +54,7 @@ from tests.test_drafted_workflows import (
     drafted,
 )
 from tests.test_setup_approvals import Channel
+from tests.test_simulation_gateway import SANDBOX_SECRET, START_SECRET, Gateway, sandbox_of
 
 pytestmark = pytest.mark.anyio
 
@@ -157,7 +162,9 @@ class Lab:
         return row["sandbox_sent_back"]
 
 
-async def lab_of(postgres: PostgresUrls, sandbox: Sandbox | None) -> AsyncIterator[Lab]:
+async def lab_of(
+    postgres: PostgresUrls, sandbox: Sandbox | None, gateway: Copying | None = None
+) -> AsyncIterator[Lab]:
     truncate_all(postgres.owner)
     clock = Clock()
     db = Database(postgres.contexts, clock=clock)
@@ -176,7 +183,7 @@ async def lab_of(postgres: PostgresUrls, sandbox: Sandbox | None) -> AsyncIterat
         TEAM_TIME_ZONE.key,
         Channels(),
         Editors(),
-        sandbox=sandbox,
+        sandbox=sandbox if gateway is None else gateway,
     )
     approvals.serve(drafted_workflows)
     app = create_app(LOCAL_ENV)
@@ -211,6 +218,42 @@ async def bare(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         yield made
 
 
+@dataclass
+class Gatewayed:
+    """The builder with the real simulation gateway, over its signed routes, in front of a fake
+    sandbox n8n."""
+
+    lab: Lab
+    gateway: Gateway
+
+    def restart(self) -> None:
+        """The gateway starts again, knowing no copy."""
+        _, accounts, drafts = sandbox_of(self.gateway.sandbox)
+        self.gateway.app.state.drafts, self.gateway.app.state.accounts = drafts, accounts
+
+    def stored(self, workflow_id: str) -> str:
+        return json.dumps(self.gateway.sandbox.workflows[workflow_id], sort_keys=True)
+
+
+@pytest.fixture
+async def gatewayed(postgres: PostgresUrls) -> AsyncIterator[Gatewayed]:
+    gateway = Gateway()
+    transport = httpx.ASGITransport(app=gateway.app)
+    client = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    assert isinstance(await gateway.accounts.ensure("alice@example.test"), SandboxAccount)
+    try:
+        async for made in lab_of(postgres, None, client):
+            made.drafter.answers = [drafted(release_check()), drafted(release_check())]
+            yield Gatewayed(made, gateway)
+    finally:
+        await client.close()
+
+
 async def test_each_new_revision_gets_a_copy_and_the_builder_keeps_its_id(lab: Lab):
     first = await lab.start()
     view = await lab.answer(first)
@@ -222,6 +265,7 @@ async def test_each_new_revision_gets_a_copy_and_the_builder_keeps_its_id(lab: L
     assert one["digest"] == two["digest"], "who says yes is not in the document"
     assert (one["sandbox"], one["sandbox_workflow_id"]) == ("built", "wfSandbox1")
     assert (two["sandbox"], two["sandbox_workflow_id"]) == ("built", "wfSandbox1")
+    assert lab.sandbox.owners == {f"drafted:{drafted_id}"}, "every copy is the drafted workflow's"
     assert view["sandbox"] == {
         "state": "built",
         "workflow_id": "wfSandbox1",
@@ -359,7 +403,8 @@ async def test_a_lost_copy_is_made_again_and_a_restarted_gateway_takes_its_copy_
     lab.clock.ahead += timedelta(minutes=2)
     await lab.read(drafted_id)
     assert lab.sandbox.asked[-1] == (one["digest"], "wfSandbox2")
-    assert (lab.sandbox.made, lab.sandbox.index) == (2, {one["digest"]: "wfSandbox2"})
+    owner = f"drafted:{drafted_id}"
+    assert (lab.sandbox.made, lab.sandbox.index) == (2, {(owner, one["digest"]): "wfSandbox2"})
 
 
 async def test_a_sandbox_that_didn_t_answer_is_asked_again_and_on_trying_again(lab: Lab):
@@ -438,6 +483,44 @@ async def test_with_no_sandbox_nothing_is_asked_and_the_card_says_unavailable(ba
     assert bare.sandbox.asked == []
 
 
+async def test_two_drafted_workflows_with_one_digest_never_touch_each_others_copy(
+    gatewayed: Gatewayed,
+):
+    """The same words drafted twice give the same plan and digest. Each drafted workflow gets its
+    own copy, and one's Edit, Done, move back, restart and removal leave the other's as it was."""
+    lab, sandbox = gatewayed.lab, gatewayed.gateway.sandbox
+    mine = await lab.answer(await lab.start())
+    theirs = await lab.answer(await lab.start())
+    [*_, my_newest] = await lab.revisions(mine["drafted_id"])
+    [*_, their_newest] = await lab.revisions(theirs["drafted_id"])
+    assert my_newest["digest"] == their_newest["digest"]
+    my_copy, their_copy = mine["sandbox"]["workflow_id"], theirs["sandbox"]["workflow_id"]
+    assert None not in (my_copy, their_copy) and my_copy != their_copy
+    before = gatewayed.stored(their_copy)
+
+    gatewayed.restart()
+    lab.clock.ahead += timedelta(minutes=2)
+    for view in (mine, theirs):
+        assert (await lab.read(view["drafted_id"]))["sandbox"] == view["sandbox"]
+    assert sandbox.calls.count("POST /api/v1/workflows") == 2, "each took its own back"
+
+    opened = await lab.open(mine)
+    assert opened["sandbox"]["workflow_id"] == my_copy
+    sandbox.save_draft(my_copy, lambda w: w["nodes"][0].update(notes="Alice's change"))
+    done = await lab.done(mine)
+    assert (done["made_by"], done["sandbox"]["workflow_id"]) == ("n8n", my_copy)
+    assert sandbox.home_of(my_copy) == OWNER_PROJECT, "moved back once Done"
+    assert gatewayed.stored(their_copy) == before
+    assert not any(their_copy in call for call in sandbox.calls if call.startswith("PUT")), (
+        "never written or moved"
+    )
+
+    await lab.set_up(theirs)
+    assert their_copy not in sandbox.workflows
+    assert (await lab.read(mine["drafted_id"]))["sandbox"]["workflow_id"] == my_copy
+    assert my_copy in sandbox.workflows
+
+
 def test_n8n_s_words_are_kept_short_with_any_key_hidden():
     key = "token=" + "k3y" * 6
     kept = findings_of(SandboxRefused((f"It holds {key} here", "", *(["x" * 900] * 9))))
@@ -497,7 +580,7 @@ async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     assert lab.sandbox.asked[-1] == (three["digest"], workflow_id)
     assert lab.sandbox.adopted == [workflow_id, workflow_id], "on Edit, then on Done"
     assert lab.sandbox.made == 1 and lab.sandbox.removed == [], "one copy all along"
-    assert lab.sandbox.index == {three["digest"]: workflow_id}
+    assert lab.sandbox.index == {(f"drafted:{view['drafted_id']}", three["digest"]): workflow_id}
     held = lab.sandbox.held[workflow_id]
     assert schedule_hour(held) == 17
     assert all(n["position"] != [123, 456] for n in held["nodes"]), "changed to the revision"

@@ -221,7 +221,7 @@ from platform_api.orchestration.planning import (
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, KEYS, KeySpec, attach_keys
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
-from platform_api.orchestration.sandbox import sandbox_digest, sandbox_form
+from platform_api.orchestration.sandbox import CopyOwner, copy_owner, sandbox_digest, sandbox_form
 from platform_api.orchestration.sandbox_staff import (
     NO_SANDBOX,
     CanEdit,
@@ -377,6 +377,8 @@ __all__ = [
     "SimulationDriver",
     "SimulationOut",
     "DRAFT_SECONDS",
+    "CopyOwner",
+    "copy_owner",
     "DraftCopyOut",
     "HeldCopyOut",
     "NoSandboxAccount",

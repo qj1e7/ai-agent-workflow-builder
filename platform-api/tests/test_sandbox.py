@@ -6,6 +6,7 @@ n8n restarts, since its database is in memory."""
 
 import json
 import logging
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ from platform_api.orchestration.sandbox import (
     NotMade,
     SandboxAccount,
     SandboxAccounts,
+    copy_owner,
     sandbox_digest,
     sandbox_form,
 )
@@ -46,6 +48,8 @@ def drafted() -> dict[str, Any]:
 
 DIGEST = workflow_digest(drafted())
 OTHER = workflow_digest(version())
+MINE = copy_owner("drafted", "dw_01JZ0000000000000000000001")
+THEIRS = copy_owner("drafted", "dw_01JZ0000000000000000000002")
 
 
 class Sandbox:
@@ -57,7 +61,7 @@ class Sandbox:
         self.drafts = DraftCopies(self.api, self.accounts)
 
     async def made(self, digest: str = DIGEST, given: dict[str, Any] | None = None) -> DraftCopy:
-        done = await self.drafts.make(digest, drafted() if given is None else given)
+        done = await self.drafts.make(MINE, digest, drafted() if given is None else given)
         assert isinstance(done, CopyMade), done
         return done.copy
 
@@ -120,11 +124,11 @@ def test_the_sandbox_digest_counts_what_the_copy_keeps_and_nothing_else() -> Non
 
 async def test_a_drafts_copy_is_made_once_for_its_digest_and_never_run() -> None:
     sb = Sandbox()
-    first = await sb.drafts.make(DIGEST, drafted())
+    first = await sb.drafts.make(MINE, DIGEST, drafted())
     assert isinstance(first, CopyMade)
     assert first.made
-    assert first.copy == DraftCopy(DIGEST, first.copy.workflow_id, None)
-    again = await sb.drafts.make(DIGEST, drafted())
+    assert first.copy == DraftCopy(MINE, DIGEST, first.copy.workflow_id, None)
+    again = await sb.drafts.make(MINE, DIGEST, drafted())
     assert again == CopyMade(first.copy, made=False)
     assert sb.asked("POST /api/v1/workflows") == 1
     stored = sb.n8n.workflows[first.copy.workflow_id]
@@ -155,18 +159,18 @@ async def test_a_copy_deleted_behind_the_gateways_back_is_made_again() -> None:
     sb = Sandbox()
     first = await sb.made()
     del sb.n8n.workflows[first.workflow_id]
-    again = await sb.drafts.make(DIGEST, drafted())
+    again = await sb.drafts.make(MINE, DIGEST, drafted())
     assert isinstance(again, CopyMade)
     assert again.made
     assert again.copy.workflow_id != first.workflow_id
-    assert await sb.drafts.make(DIGEST, drafted()) == CopyMade(again.copy, made=False)
+    assert await sb.drafts.make(MINE, DIGEST, drafted()) == CopyMade(again.copy, made=False)
 
 
 async def test_after_the_sandbox_restarts_each_copy_is_made_again_from_its_revision() -> None:
     sb = Sandbox()
     first = await sb.made()
     sb.restart()
-    assert await sb.drafts.read(DIGEST) is None
+    assert await sb.drafts.read(MINE, DIGEST) is None
     again = await sb.made()
     assert again.workflow_id != first.workflow_id
     assert again.workflow_id in sb.n8n.workflows
@@ -176,10 +180,10 @@ async def test_after_the_gateway_restarts_it_takes_back_the_copy_the_builder_kep
     sb = Sandbox()
     first = await sb.made()
     restarted = DraftCopies(sb.api, sb.accounts)
-    again = await restarted.make(DIGEST, drafted(), first.workflow_id)
-    assert again == CopyMade(DraftCopy(DIGEST, first.workflow_id), made=False)
+    again = await restarted.make(MINE, DIGEST, drafted(), first.workflow_id)
+    assert again == CopyMade(DraftCopy(MINE, DIGEST, first.workflow_id), made=False)
     assert sb.asked("POST /api/v1/workflows") == 1
-    held = await restarted.read(DIGEST)
+    held = await restarted.read(MINE, DIGEST)
     assert held is not None and held.copy.workflow_id == first.workflow_id
 
 
@@ -187,18 +191,18 @@ async def test_a_kept_copy_is_not_taken_back_when_it_is_gone_changed_or_another_
     sb = Sandbox()
     first = await sb.made()
     restarted = DraftCopies(sb.api, sb.accounts)
-    other = await restarted.make(OTHER, version(), first.workflow_id)
+    other = await restarted.make(MINE, OTHER, version(), first.workflow_id)
     assert isinstance(other, CopyMade) and other.made, "another revision's copy is its own"
     assert other.copy.workflow_id != first.workflow_id
-    taken = await restarted.make(DIGEST, drafted(), other.copy.workflow_id)
+    taken = await restarted.make(MINE, DIGEST, drafted(), other.copy.workflow_id)
     assert isinstance(taken, CopyMade) and taken.made, "never a copy another digest holds"
     sb.n8n.workflows[first.workflow_id]["nodes"][0]["parameters"] = {"changed": "in n8n"}
     third = DraftCopies(sb.api, sb.accounts)
-    changed = await third.make(DIGEST, drafted(), first.workflow_id)
+    changed = await third.make(MINE, DIGEST, drafted(), first.workflow_id)
     assert isinstance(changed, CopyMade) and changed.made
     assert changed.copy.workflow_id not in (first.workflow_id, taken.copy.workflow_id)
     sb.restart()
-    gone = await DraftCopies(sb.api, sb.accounts).make(DIGEST, drafted(), first.workflow_id)
+    gone = await DraftCopies(sb.api, sb.accounts).make(MINE, DIGEST, drafted(), first.workflow_id)
     assert isinstance(gone, CopyMade) and gone.made
 
 
@@ -212,12 +216,12 @@ async def test_a_copy_n8n_did_not_keep_as_sent_is_removed_and_named() -> None:
         return document
 
     sb.n8n.keeps = changes_a_block
-    refused = await sb.drafts.make(DIGEST, drafted())
+    refused = await sb.drafts.make(MINE, DIGEST, drafted())
     assert refused == DraftRefused(
         (f'{NOT_KEPT[:-1]}: it changed the block "Is it new".',),
     )
     assert sb.n8n.workflows == {}
-    assert await sb.drafts.read(DIGEST) is None
+    assert await sb.drafts.read(MINE, DIGEST) is None
     sb.n8n.keeps = lambda document: document
     assert (await sb.made()).workflow_id in sb.n8n.workflows
 
@@ -225,7 +229,7 @@ async def test_a_copy_n8n_did_not_keep_as_sent_is_removed_and_named() -> None:
 async def test_a_copy_n8n_changed_the_settings_of_is_refused_too() -> None:
     sb = Sandbox()
     sb.n8n.keeps = lambda document: {**document, "settings": {"executionOrder": "v0"}}
-    refused = await sb.drafts.make(DIGEST, drafted())
+    refused = await sb.drafts.make(MINE, DIGEST, drafted())
     assert refused == DraftRefused((f"{NOT_KEPT[:-1]}: it changed its settings.",))
     assert sb.n8n.workflows == {}
 
@@ -242,7 +246,7 @@ async def test_a_draft_n8n_refuses_comes_back_with_n8ns_words_and_leaves_nothing
 
     sb = Sandbox(httpx.AsyncClient(transport=httpx.MockTransport(refuses), base_url="http://n8n"))
     sb.n8n = fake
-    assert await sb.drafts.make(DIGEST, drafted()) == DraftRefused((words,))
+    assert await sb.drafts.make(MINE, DIGEST, drafted()) == DraftRefused((words,))
     assert fake.calls.count("refused") == 1
     assert fake.workflows == {}
 
@@ -254,13 +258,13 @@ async def test_a_copy_is_read_back_as_the_sandbox_holds_it_now() -> None:
     sb = Sandbox()
     copy = await sb.made()
     sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="changed by Alice"))
-    held = await sb.drafts.read(DIGEST)
+    held = await sb.drafts.read(MINE, DIGEST)
     assert held is not None
     assert held.copy == copy
     assert held.version_id == sb.n8n.workflows[copy.workflow_id]["versionId"]
     assert held.document["nodes"][3]["notes"] == "changed by Alice"
     assert set(held.document) == {"name", "nodes", "connections", "settings"}
-    assert await sb.drafts.read(OTHER) is None
+    assert await sb.drafts.read(MINE, OTHER) is None
 
 
 async def test_a_copy_is_removed_even_when_someone_published_it() -> None:
@@ -268,11 +272,11 @@ async def test_a_copy_is_removed_even_when_someone_published_it() -> None:
     copy = await sb.made()
     stored = sb.n8n.workflows[copy.workflow_id]
     stored.update(active=True, activeVersionId=stored["versionId"])
-    await sb.drafts.remove(DIGEST)
+    await sb.drafts.remove(MINE, DIGEST)
     assert copy.workflow_id not in sb.n8n.workflows
     assert copy.workflow_id in sb.n8n.archived
-    assert await sb.drafts.read(DIGEST) is None
-    await sb.drafts.remove(DIGEST)
+    assert await sb.drafts.read(MINE, DIGEST) is None
+    await sb.drafts.remove(MINE, DIGEST)
     assert (await sb.made()).workflow_id != copy.workflow_id
 
 
@@ -281,14 +285,14 @@ async def test_the_copy_the_builder_kept_is_read_and_removed_by_its_id_after_a_r
     copy = await sb.made()
     sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="changed by Alice"))
     restarted = DraftCopies(sb.api, sb.accounts)
-    assert await restarted.read(DIGEST) is None, "it knows no copy"
-    held = await restarted.read(DIGEST, copy.workflow_id)
+    assert await restarted.read(MINE, DIGEST) is None, "it knows no copy"
+    held = await restarted.read(MINE, DIGEST, copy.workflow_id)
     assert held is not None and held.copy == copy
     assert held.document["nodes"][3]["notes"] == "changed by Alice"
-    await restarted.remove(DIGEST, copy.workflow_id)
+    await restarted.remove(MINE, DIGEST, copy.workflow_id)
     assert copy.workflow_id not in sb.n8n.workflows
-    assert await restarted.read(DIGEST, copy.workflow_id) is None
-    await restarted.remove(DIGEST, copy.workflow_id)
+    assert await restarted.read(MINE, DIGEST, copy.workflow_id) is None
+    await restarted.remove(MINE, DIGEST, copy.workflow_id)
 
 
 # A copy a person edited becomes the next revision's
@@ -302,27 +306,27 @@ async def test_the_copy_a_person_edited_becomes_the_next_revisions_changed_in_pl
     sb = Sandbox()
     copy = await sb.made()
     assert isinstance(await sb.accounts.ensure(ALICE), SandboxAccount)
-    assert await sb.drafts.move(DIGEST, ALICE) is not None
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) is not None
     sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="moved by Alice"))
 
-    adopted = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+    adopted = await sb.drafts.make(MINE, NEXT, READ_BACK, copy.workflow_id, adopt=True)
 
-    assert adopted == CopyMade(DraftCopy(NEXT, copy.workflow_id, ALICE), made=False)
+    assert adopted == CopyMade(DraftCopy(MINE, NEXT, copy.workflow_id, ALICE), made=False)
     stored = sb.n8n.workflows[copy.workflow_id]
     assert sandbox_digest(stored) == sandbox_digest(READ_BACK)
     assert "notes" not in stored["nodes"][3]
     assert sb.asked("POST /api/v1/workflows") == 1, "one copy for the drafted workflow"
-    assert await sb.drafts.read(DIGEST) is None
-    held = await sb.drafts.read(NEXT)
+    assert await sb.drafts.read(MINE, DIGEST) is None
+    held = await sb.drafts.read(MINE, NEXT)
     assert held is not None and held.copy.workflow_id == copy.workflow_id
-    assert await sb.drafts.make(NEXT, READ_BACK) == adopted
+    assert await sb.drafts.make(MINE, NEXT, READ_BACK) == adopted
 
 
 async def test_a_copy_already_as_the_revision_is_adopted_without_a_write() -> None:
     sb = Sandbox()
     copy = await sb.made()
     restarted = DraftCopies(sb.api, sb.accounts)
-    again = await restarted.make(DIGEST, drafted(), copy.workflow_id, adopt=True)
+    again = await restarted.make(MINE, DIGEST, drafted(), copy.workflow_id, adopt=True)
     assert again == CopyMade(copy, made=False)
     assert sb.asked(f"PUT /api/v1/workflows/{copy.workflow_id}") == 0
 
@@ -331,7 +335,7 @@ async def test_a_copy_gone_before_it_is_adopted_is_made_again() -> None:
     sb = Sandbox()
     copy = await sb.made()
     del sb.n8n.workflows[copy.workflow_id]
-    again = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+    again = await sb.drafts.make(MINE, NEXT, READ_BACK, copy.workflow_id, adopt=True)
     assert isinstance(again, CopyMade) and again.made
     assert again.copy.workflow_id != copy.workflow_id
 
@@ -340,27 +344,27 @@ async def test_a_copy_n8n_won_t_take_the_next_revision_into_is_refused_with_its_
     sb = Sandbox()
     copy = await sb.made()
     sb.n8n.keeps = lambda document: {**document, "connections": {}}
-    refused = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+    refused = await sb.drafts.make(MINE, NEXT, READ_BACK, copy.workflow_id, adopt=True)
     assert refused == DraftRefused((f"{NOT_KEPT[:-1]}: it changed its connections.",))
     assert copy.workflow_id in sb.n8n.workflows, "the builder removes the copy it kept"
-    assert await sb.drafts.read(NEXT) is None
+    assert await sb.drafts.read(MINE, NEXT) is None
 
 
 async def test_a_copy_moves_into_an_operators_own_space_once() -> None:
     sb = Sandbox()
     copy = await sb.made()
-    assert await sb.drafts.move(DIGEST, ALICE) == NoAccount()
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) == NoAccount()
     account = await sb.accounts.ensure(ALICE)
     assert isinstance(account, SandboxAccount)
-    moved = await sb.drafts.move(DIGEST, ALICE)
-    assert moved == DraftCopy(DIGEST, copy.workflow_id, ALICE)
+    moved = await sb.drafts.move(MINE, DIGEST, ALICE)
+    assert moved == DraftCopy(MINE, DIGEST, copy.workflow_id, ALICE)
     space = sb.n8n.personal_project(account.n8n_user_id)
     assert sb.n8n.home_of(copy.workflow_id) == space
-    assert await sb.drafts.move(DIGEST, ALICE) == moved
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) == moved
     assert sb.asked(f"PUT /api/v1/workflows/{copy.workflow_id}/transfer") == 1
-    held = await sb.drafts.read(DIGEST)
+    held = await sb.drafts.read(MINE, DIGEST)
     assert held is not None and held.copy.person == ALICE
-    assert await sb.drafts.move(OTHER, ALICE) is None
+    assert await sb.drafts.move(MINE, OTHER, ALICE) is None
 
 
 async def test_a_copy_moves_from_one_operators_space_to_anothers() -> None:
@@ -368,10 +372,110 @@ async def test_a_copy_moves_from_one_operators_space_to_anothers() -> None:
     copy = await sb.made()
     for person in (ALICE, BOB):
         assert isinstance(await sb.accounts.ensure(person), SandboxAccount)
-        assert await sb.drafts.move(DIGEST, person) == DraftCopy(DIGEST, copy.workflow_id, person)
+        assert await sb.drafts.move(MINE, DIGEST, person) == DraftCopy(
+            MINE, DIGEST, copy.workflow_id, person
+        )
     bob = await sb.accounts.find(BOB)
     assert bob is not None
     assert sb.n8n.home_of(copy.workflow_id) == sb.n8n.personal_project(bob)
+
+
+# Two owners of one digest
+
+
+async def test_two_owners_of_one_digest_get_two_copies_and_never_touch_each_other() -> None:
+    """Two drafted workflows with the same plan and settings share a digest. Each gets its own
+    copy, and one's Edit, Done, move back and removal leave the other's copy as it was."""
+    sb = Sandbox()
+    mine = await sb.made()
+    made = await sb.drafts.make(THEIRS, DIGEST, drafted())
+    assert isinstance(made, CopyMade) and made.made
+    theirs = made.copy
+    assert theirs == DraftCopy(THEIRS, DIGEST, theirs.workflow_id)
+    assert mine.workflow_id != theirs.workflow_id
+    assert sb.asked("POST /api/v1/workflows") == 2
+    before = json.dumps(sb.n8n.workflows[theirs.workflow_id], sort_keys=True)
+
+    account = await sb.accounts.ensure(ALICE)
+    assert isinstance(account, SandboxAccount)
+    assert await sb.drafts.move(MINE, DIGEST, ALICE, theirs.workflow_id) is None
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) == replace(mine, person=ALICE)
+    sb.n8n.save_draft(mine.workflow_id, lambda w: w["nodes"][3].update(notes="Alice's edit"))
+    adopted = await sb.drafts.make(MINE, NEXT, READ_BACK, mine.workflow_id, adopt=True)
+    assert adopted == CopyMade(DraftCopy(MINE, NEXT, mine.workflow_id, ALICE), made=False)
+    assert await sb.drafts.give_back(MINE, NEXT, theirs.workflow_id) is False
+    assert await sb.drafts.give_back(MINE, NEXT, mine.workflow_id) is True
+    assert sb.n8n.home_of(mine.workflow_id) == OWNER_PROJECT
+    await sb.drafts.remove(MINE, NEXT)
+
+    assert mine.workflow_id not in sb.n8n.workflows
+    assert json.dumps(sb.n8n.workflows[theirs.workflow_id], sort_keys=True) == before
+    held = await sb.drafts.read(THEIRS, DIGEST)
+    assert held is not None and held.copy == theirs
+    assert sb.asked(f"PUT /api/v1/workflows/{theirs.workflow_id}") == 0
+    assert sb.asked(f"PUT /api/v1/workflows/{theirs.workflow_id}/transfer") == 0
+
+
+async def test_an_owner_never_reads_adopts_returns_or_removes_anothers_copy_by_its_id() -> None:
+    sb = Sandbox()
+    mine = await sb.made()
+    made = await sb.drafts.make(THEIRS, DIGEST, drafted())
+    assert isinstance(made, CopyMade)
+    theirs = made.copy.workflow_id
+
+    assert await sb.drafts.read(MINE, DIGEST, theirs) is None
+    assert await sb.drafts.give_back(MINE, DIGEST, theirs) is False
+    await sb.drafts.remove(MINE, DIGEST, theirs)
+    assert theirs in sb.n8n.workflows
+    taken = await sb.drafts.make(MINE, NEXT, READ_BACK, theirs, adopt=True)
+    assert isinstance(taken, CopyMade) and taken.made, "a copy of its own, never theirs"
+    assert taken.copy.workflow_id not in (mine.workflow_id, theirs)
+    assert sandbox_digest(sb.n8n.workflows[theirs]) == sandbox_digest(drafted())
+    held = await sb.drafts.read(THEIRS, DIGEST)
+    assert held is not None and held.copy.workflow_id == theirs
+
+
+async def test_after_the_gateway_restarts_each_owner_takes_back_its_own_copy() -> None:
+    sb = Sandbox()
+    mine = await sb.made()
+    made = await sb.drafts.make(THEIRS, DIGEST, drafted())
+    assert isinstance(made, CopyMade)
+    theirs = made.copy
+
+    restarted = DraftCopies(sb.api, sb.accounts)
+    again = await restarted.make(MINE, DIGEST, drafted(), mine.workflow_id)
+    assert again == CopyMade(mine, made=False)
+    also = await restarted.make(THEIRS, DIGEST, drafted(), theirs.workflow_id)
+    assert also == CopyMade(theirs, made=False)
+    assert sb.asked("POST /api/v1/workflows") == 2
+    for owner, copy in ((MINE, mine), (THEIRS, theirs)):
+        held = await restarted.read(owner, DIGEST)
+        assert held is not None and held.copy == copy
+    wrong = await restarted.make(MINE, DIGEST, drafted(), theirs.workflow_id, adopt=True)
+    assert wrong == CopyMade(mine, made=False), "theirs is known now, so never taken over"
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [
+        ("drafted", ""),
+        ("drafted", "a/b"),
+        ("drafted", "a:b"),
+        ("drafted", "a%2F"),
+        ("drafted", "a?b"),
+        ("drafted", "x" * 65),
+        ("", "dw_1"),
+        ("Drafted", "dw_1"),
+        ("k" * 17, "dw_1"),
+    ],
+)
+def test_an_owner_key_holds_only_a_kind_and_an_id(kind: str, key: str) -> None:
+    with pytest.raises(ValueError, match="owner key"):
+        copy_owner(kind, key)
+
+
+def test_an_owner_key_names_its_kind_and_id() -> None:
+    assert copy_owner("change", "ch_01JZ-x") == "change:ch_01JZ-x"
 
 
 # Operators' accounts
@@ -440,15 +544,15 @@ async def test_ending_an_account_moves_its_copies_to_the_gateways_own_space() ->
     account = await sb.accounts.ensure(ALICE)
     assert isinstance(account, SandboxAccount)
     copy = await sb.made()
-    assert await sb.drafts.move(DIGEST, ALICE) is not None
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) is not None
     assert await sb.accounts.end(ALICE) is True
     sb.drafts.returned(ALICE)
     assert sb.n8n.deleted_users == [(account.n8n_user_id, OWNER_PROJECT)]
     assert sb.n8n.home_of(copy.workflow_id) == OWNER_PROJECT
-    held = await sb.drafts.read(DIGEST)
+    held = await sb.drafts.read(MINE, DIGEST)
     assert held is not None and held.copy.person is None
     assert await sb.accounts.end(ALICE) is False
-    assert await sb.drafts.move(DIGEST, ALICE) == NoAccount()
+    assert await sb.drafts.move(MINE, DIGEST, ALICE) == NoAccount()
 
 
 async def test_no_link_is_ever_logged(caplog: pytest.LogCaptureFixture) -> None:

@@ -51,7 +51,7 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.sandbox import sandbox_form
+from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_gateway import DocumentOut
@@ -162,12 +162,14 @@ class N8n:
 class Sandbox:
     """The gateway's routes for a draft's copy, faked. `n8n` is what the sandbox n8n holds, a
     digest by workflow id, `held` each copy as it holds it now, `spaces` whose own space each
-    sits in, and `index` what the gateway remembers, a workflow id by digest."""
+    sits in, and `index` what the gateway remembers, a workflow id by owner and digest."""
 
     n8n: dict[str, str] = field(default_factory=dict[str, str])
     held: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
     spaces: dict[str, str] = field(default_factory=dict[str, str])
-    index: dict[str, str] = field(default_factory=dict[str, str])
+    index: dict[tuple[str, str], str] = field(default_factory=dict[tuple[str, str], str])
+    owners: set[str] = field(default_factory=set[str])
+    """Every owner a call named."""
     accounts: frozenset[str] = frozenset({"alice@example.test", "carol@example.test"})
     asked: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
     """Each ask to make a copy: the digest, and the id the builder kept."""
@@ -189,12 +191,14 @@ class Sandbox:
 
     async def make_draft_copy(
         self,
+        owner: CopyOwner,
         digest: str,
         version: Mapping[str, Any],
         workflow_id: str | None = None,
         *,
         adopt: bool = False,
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        self.owners.add(owner)
         self.asked.append((digest, workflow_id))
         if self.down:
             return SandboxDidntAnswer()
@@ -202,27 +206,29 @@ class Sandbox:
             return SandboxRefused(self.refuses.pop(0))
         if adopt and workflow_id in self.n8n:
             self.adopted.append(workflow_id)
-            for known in [d for d, held in self.index.items() if held == workflow_id]:
+            for known in [k for k, held in self.index.items() if held == workflow_id]:
                 del self.index[known]
-            return self._keep(digest, workflow_id, version, made=False)
-        held = self.index.get(digest)
+            return self._keep(owner, digest, workflow_id, version, made=False)
+        held = self.index.get((owner, digest))
         if held is not None and held in self.n8n:
-            return self._out(digest, held, made=False)
+            return self._out(owner, digest, held, made=False)
         if workflow_id is not None and self.n8n.get(workflow_id) == digest:
-            self.index[digest] = workflow_id
-            return self._out(digest, workflow_id, made=False)
+            self.index[owner, digest] = workflow_id
+            return self._out(owner, digest, workflow_id, made=False)
         self.made += 1
-        return self._keep(digest, f"wfSandbox{self.made}", version, made=True)
+        return self._keep(owner, digest, f"wfSandbox{self.made}", version, made=True)
 
     async def draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> HeldCopyOut | SandboxDidntAnswer | None:
+        self.owners.add(owner)
         if self.down:
             return SandboxDidntAnswer()
-        found = workflow_id or self.index.get(digest)
+        found = workflow_id or self.index.get((owner, digest))
         if found is None or found not in self.n8n:
             return None
         return HeldCopyOut(
+            owner=owner,
             digest=digest,
             workflow_id=found,
             person=self.spaces.get(found),
@@ -231,12 +237,13 @@ class Sandbox:
         )
 
     async def move_draft_copy(
-        self, digest: str, email: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, email: str, workflow_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        self.owners.add(owner)
         self.moves.append((digest, workflow_id))
         if self.down:
             return SandboxDidntAnswer()
-        found = self.index.get(digest)
+        found = self.index.get((owner, digest))
         if found is None or found not in self.n8n:
             return None
         if workflow_id is not None and workflow_id != found:
@@ -244,9 +251,12 @@ class Sandbox:
         if email not in self.accounts:
             return NoSandboxAccount()
         self.spaces[found] = email
-        return self._out(digest, self.moves_to or found, made=False)
+        return self._out(owner, digest, self.moves_to or found, made=False)
 
-    async def return_draft_copy(self, digest: str, workflow_id: str) -> SandboxDidntAnswer | None:
+    async def return_draft_copy(
+        self, owner: CopyOwner, digest: str, workflow_id: str
+    ) -> SandboxDidntAnswer | None:
+        self.owners.add(owner)
         self.returns.append((digest, workflow_id))
         if self.down:
             return SandboxDidntAnswer()
@@ -254,13 +264,14 @@ class Sandbox:
         return None
 
     async def remove_draft_copy(
-        self, digest: str, workflow_id: str | None = None
+        self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> SandboxDidntAnswer | None:
+        self.owners.add(owner)
         if self.keeps_copies:
             return SandboxDidntAnswer()
         self.removed.append((digest, workflow_id))
-        found = self.index.pop(digest, None) if workflow_id is None else workflow_id
-        for known in [d for d, held in self.index.items() if held == found]:
+        found = self.index.pop((owner, digest), None) if workflow_id is None else workflow_id
+        for known in [k for k, held in self.index.items() if held == found]:
             del self.index[known]
         if found is not None:
             for kept in (self.n8n, self.held, self.spaces):
@@ -268,16 +279,23 @@ class Sandbox:
         return None
 
     def _keep(
-        self, digest: str, workflow_id: str, version: Mapping[str, Any], made: bool
+        self,
+        owner: CopyOwner,
+        digest: str,
+        workflow_id: str,
+        version: Mapping[str, Any],
+        made: bool,
     ) -> DraftCopyOut:
         self.n8n[workflow_id] = digest
         self.held[workflow_id] = sandbox_form(version)
-        self.index[digest] = workflow_id
-        return self._out(digest, workflow_id, made)
+        self.index[owner, digest] = workflow_id
+        return self._out(owner, digest, workflow_id, made)
 
-    def _out(self, digest: str, workflow_id: str, made: bool) -> DraftCopyOut:
+    def _out(self, owner: CopyOwner, digest: str, workflow_id: str, made: bool) -> DraftCopyOut:
         person = self.spaces.get(workflow_id)
-        return DraftCopyOut(digest=digest, workflow_id=workflow_id, person=person, made=made)
+        return DraftCopyOut(
+            owner=owner, digest=digest, workflow_id=workflow_id, person=person, made=made
+        )
 
 
 @dataclass

@@ -877,7 +877,7 @@ class DraftedWorkflows:
                 return Refused(REFUSED_THERE)
             if isinstance(made, SandboxDidntAnswer):
                 return Unavailable(SandboxDown().words)
-            match await self._copies.move(newest.digest, editing.email, made):
+            match await self._copies.move(drafted_id, newest.digest, editing.email, made):
                 case DraftCopyOut(workflow_id=workflow_id) if workflow_id == made:
                     pass
                 case DraftCopyOut():
@@ -919,7 +919,7 @@ class DraftedWorkflows:
             opened = kept.revision(held.revision)
             assert opened.plan is not None and opened.document is not None
             assert opened.digest is not None
-            copy = await self._copies.held(opened.digest, held.workflow_id)
+            copy = await self._copies.held(drafted_id, opened.digest, held.workflow_id)
             if isinstance(copy, SandboxDidntAnswer):
                 return Unavailable(NOT_READ)
             if copy is None:
