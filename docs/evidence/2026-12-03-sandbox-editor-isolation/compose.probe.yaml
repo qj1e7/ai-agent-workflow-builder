@@ -1,0 +1,17 @@
+# Laid over deploy/compose.simulation.yaml for this probe alone. The sim images on the machine were
+# built before the gateway's sandbox routes (ADR 0058), and the probe builds no image, so the
+# gateway and bootstrap run this checkout's platform_api package in place of the image's. Nothing
+# else changes: the same n8n, task runner, PostgreSQL, mocks, networks and settings.
+services:
+  gateway:
+    volumes:
+      - type: bind
+        source: ${PROBE_SOURCE:?run run.sh}
+        target: /opt/venv/lib/python3.14/site-packages/platform_api
+        read_only: true
+  bootstrap:
+    volumes:
+      - type: bind
+        source: ${PROBE_SOURCE:?run run.sh}
+        target: /opt/venv/lib/python3.14/site-packages/platform_api
+        read_only: true

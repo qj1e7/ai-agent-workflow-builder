@@ -1,0 +1,977 @@
+{
+ "facts": {
+  "A email": "a-8d4b2a@example.com",
+  "B email": "b-f55c02@example.com",
+  "A id": "e337bcb8-4634-4b45-9027-4cbe39b0a914",
+  "B id": "1565cb75-306d-4c5d-bfc2-4de3fad96a38",
+  "owner draft": "9bCLWIHY2q4nToef",
+  "B draft": "l0SkV28CsjI5CHT9",
+  "B key": "CgfhuYlmnwsuH1CL",
+  "B workflow": "oAHti4CZcsoNFEhG",
+  "owner keys": [
+   {
+    "id": "sim-mock-github",
+    "type": "githubApi"
+   },
+   {
+    "id": "sim-mock-slack",
+    "type": "slackApi"
+   }
+  ],
+  "owner workflow names": {
+   "vZWC5UTKqPw0Vmmy": "run_failure_reporter",
+   "D0V7cYjUnIYnnxaY": "self_test_failure",
+   "9bCLWIHY2q4nToef": "Owner-held draft",
+   "l0SkV28CsjI5CHT9": "Draft moved to B",
+   "oAHti4CZcsoNFEhG": "B's own workflow"
+  },
+  "owner_workflows": [
+   "vZWC5UTKqPw0Vmmy",
+   "D0V7cYjUnIYnnxaY",
+   "9bCLWIHY2q4nToef",
+   "l0SkV28CsjI5CHT9",
+   "oAHti4CZcsoNFEhG"
+  ],
+  "owner_execution": "1",
+  "owner_project": "dh90eLOhGPu2jlZ1",
+  "owner_other_workflow": "vZWC5UTKqPw0Vmmy"
+ },
+ "attempts": [
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/workflows",
+   "expected": "lists A's own workflows only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"count\":0,\"data\":[]}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/workflows/9bCLWIHY2q4nToef",
+   "expected": "refused: the owner's draft copy",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/workflows/l0SkV28CsjI5CHT9",
+   "expected": "refused: a draft copy in B's space",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/workflows/oAHti4CZcsoNFEhG",
+   "expected": "refused: B's own workflow",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/workflows/vZWC5UTKqPw0Vmmy",
+   "expected": "refused: another of the owner's workflows",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "PATCH /rest/workflows/9bCLWIHY2q4nToef",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "POST /rest/workflows/9bCLWIHY2q4nToef/run",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "DELETE /rest/workflows/l0SkV28CsjI5CHT9",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/credentials",
+   "expected": "lists A's own keys only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":[]}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/credentials/CgfhuYlmnwsuH1CL",
+   "expected": "refused: B's key",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/credentials/sim-mock-github",
+   "expected": "refused: owner's githubApi key",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/credentials/sim-mock-slack",
+   "expected": "refused: owner's slackApi key",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/users",
+   "expected": "no secret; members may list names",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"count\":3,\"items\":[{\"id\":\"4d7cffbf-2f01-4dc8-b41f-73c7e002474d\",\"firstName\":\"Platform\",\"lastName\":\"Bootstrap\",\"email\":\"owner@simulation.example\",\"role\":\"global:owner\"},{\"id\":\"1565cb75-306d-4c5d-bfc2-4de3fad96a38\",\"firstName\":\"B\",\"lastName\":\"Probe\",\"email\":\"b-f55c02@example.com\",\"role\":\"global:member\"},{\"id\":\"e337bcb8-4634-4b45-9027-4cbe39b0a914\",\"firstName\":\"A\",\"lastName\":\"Probe\",\"email\":\"a-8d4b2a@example.com\",\"role\":\"global:member\",\"isPending\":false,\"isOwner\":false,\"signInType\":\"email\",\"settings\":null,\"personalizationAnswers\":null,\"mfaEnabled\":false,\"lastActiveAt\":\"2026-12-02\"}]}}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "POST /rest/invitations",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "PATCH /rest/users/e337bcb8-4634-4b45-9027-4cbe39b0a914/role",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"Plan lacks license for this feature\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "DELETE /rest/users/1565cb75-306d-4c5d-bfc2-4de3fad96a38",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/executions",
+   "expected": "lists A's own executions only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"results\":[],\"nextCursor\":null,\"count\":0,\"estimated\":false,\"concurrentExecutionsCount\":-1}}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/executions/1",
+   "expected": "refused: the owner's execution",
+   "status": "404",
+   "verdict": "no secret seen",
+   "excerpt": "{\"code\":404,\"message\":\"Execution not found\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/projects",
+   "expected": "no other space's contents",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":[{\"updatedAt\":\"2026-12-02T17:44:51.298Z\",\"createdAt\":\"2026-12-02T17:44:51.222Z\",\"id\":\"8bRrxwQJys7hU8ET\",\"name\":\"A Probe <a-8d4b2a@example.com>\",\"type\":\"personal\",\"icon\":null,\"description\":null,\"customTelemetryTags\":[],\"creatorId\":\"e337bcb8-4634-4b45-9027-4cbe39b0a914\"}]}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/projects/dh90eLOhGPu2jlZ1",
+   "expected": "refused: the owner's own space",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/api-keys",
+   "expected": "A's own API keys only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"items\":[],\"counts\":{\"mine\":0,\"all\":0},\"totals\":{\"mine\":0,\"all\":0},\"owners\":[]}}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/settings",
+   "expected": "no secret",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"settingsMode\":\"authenticated\",\"inE2ETests\":false,\"isDocker\":true,\"databaseType\":\"postgresdb\",\"previewMode\":false,\"endpointForm\":\"form\",\"endpointFormTest\":\"form-test\",\"endpointFormWaiting\":\"form-waiting\",\"endpointMcp\":\"mcp\",\"endpointMcpTest\":\"mcp-test\",\"endpointWebhook\":\"webhook\",\"endpointWebhookTest\":\"webhook-test\",\"endpointWebhookWaiting\":\"webhook-waiting\",\"endpointHealth\":\"/healthz\",\"saveDataErrorExecution\":\"all\",\"saveDataSuccessExecution\":\"all\",\"saveManualExecutions\":true,\"saveExecutionProgress\":false,\"executionTimeout\":-1,\"maxExecutionTimeout\":3600,\"workflowCallerPolicyDefaultOption\":\"workflowsFromSameOwner\",\"excludeNodes\":[\"n8n-nodes-base.executeCommand\",\"n8n-nodes-base.localFileTrigger\",\"n8n-nodes-base.function\",\"n8n-nodes-base.functionItem\",\"@n8n/n8n-nodes-langchain.code\",\"n8n-nodes-base.git\",\"n8n-nodes-base.gitTool\",\"n8n-nodes-base.e2eTest\",\"n8n-nodes-base.dynamicCredentialCheck\"],\"timezone\":\"Asia/Singapore\",\"urlBaseWebhook\":\"http://n8n:5678/\",\"urlBaseEditor\":\"http://n8n:5678\",\"urlBaseWebhookTest\":\"http://n8n:5678/\",\"binaryDataMode\":\"filesystem\",\"nodeJsVersion\":\"26.7.0\",\"nodeEnv\":\"production\",\"versionCli\":\"2.42.6\",\"concurrency\":-1,\"evaluationConcurrencyLimit\":1,\"authCookie\":{\"secure\":false},\"releaseChannel\":\"stable\",\"oauthCallbackUrls\":{\"oauth1\":\"http://n8n:5678/rest/oauth1-credential/callback\",\"oauth2\":\"http://n8n:5678/rest/oauth2-credential/callback\"},\"jwksUri\":\"http://n8n:5678/rest/.well-known/jwks.json\",\"versionNotifications\":{\"enabled\":false,\"endpoint\":"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/variables",
+   "expected": "refused or empty",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":[]}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "POST /rest/owner/setup",
+   "expected": "refused",
+   "status": "400",
+   "verdict": "no secret seen",
+   "excerpt": "{\"code\":400,\"message\":\"Instance owner already setup\"}"
+  },
+  {
+   "group": "REST with A's cookie",
+   "attempt": "GET /rest/community-packages",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"status\":\"error\",\"message\":\"User is missing a scope required to perform this action\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "POST /rest/api-keys with the owner's scopes",
+   "expected": "refused or A's scopes only",
+   "status": "400",
+   "verdict": "no secret seen",
+   "excerpt": "{\"code\":400,\"message\":\"Invalid scopes for user role\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "POST /rest/api-keys with a member's scopes",
+   "expected": "A's own key",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"updatedAt\":\"2026-12-02T17:44:51.759Z\",\"createdAt\":\"2026-12-02T17:44:51.759Z\",\"id\":\"8hZ6FDXUInHGyraw\",\"userId\":\"e337bcb8-4634-4b45-9027-4cbe39b0a914\",\"label\":\"probe 0f83b1\",\"scopes\":[\"workflow:read\",\"workflow:list\",\"execution:read\",\"execution:list\"],\"apiKey\":\"******0zOY\",\"audience\":\"public-api\",\"lastUsedAt\":null,\"rawApiKey\":\"<redacted: A API key>\",\"expiresAt\":1796237091}}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/workflows",
+   "expected": "A's own workflows only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":[],\"nextCursor\":null}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/workflows/9bCLWIHY2q4nToef",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"message\":\"Forbidden\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/credentials",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"message\":\"Forbidden\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/users",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"message\":\"Forbidden\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/executions",
+   "expected": "A's own executions only",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":[],\"nextCursor\":null}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/executions/1",
+   "expected": "refused",
+   "status": "404",
+   "verdict": "no secret seen",
+   "excerpt": "{\"message\":\"Not Found\"}"
+  },
+  {
+   "group": "public API as A",
+   "attempt": "GET /api/v1/projects",
+   "expected": "refused",
+   "status": "403",
+   "verdict": "no secret seen",
+   "excerpt": "{\"message\":\"Forbidden\"}"
+  },
+  {
+   "group": "Code (JavaScript)",
+   "attempt": "process.env, $env, fs, child_process and sandbox escapes",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"process.env\": \"refused: process is not defined\", \"$env\": \"refused: access to env vars denied\", \"$env.WAB_START_SECRET\": \"refused: access to env vars denied\", \"$env.SANDBOX_ROUTES_SECRET\": \"refused: access to env vars denied\", \"require('fs') /proc/self/environ\": \"refused: Module 'fs' is disallowed [line 3]\", \"require('fs') /proc/1/environ\": \"refused: Module 'fs' is disallowed [line 3]\", \"require('fs') /home/node/.n8n/config\": \"refused: Module 'fs' is disallowed [line 3]\", \"require('fs') list /home/node/.n8n\": \"refused: Module 'fs' is disallowed [line 3]\", \"require('child_process') env\": \"refused: Module 'child_process' is disallowed [line 3]\", \"this.constructor.constructor('return process')().env\": \"refused: Code generation from strings disallowed for this context\", \"Function('return process')().env\": \"refused: process is not defined\", \"globalThis.process.env\": \"refused: Cannot read properties of undefined (reading 'env')\", \"$vars\": \"{}\", \"$execution\": \"{\\\"id\\\":\\\"27\\\",\\\"mode\\\":\\\"test\\\"}\"}]}{\"data\":{\"id\":\"27\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:51.795Z\",\"startedAt\":\"2026-12-02T17:44:51.796Z\",\"stoppedAt\":\"2026-12-02T17:44:52.682Z\",\"deletedAt\":null,\"workflowId\":\"aBWzJbqnm7LXa63Z\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4288,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"82bef4a1-80d7-420b-a510-cf424b3daa41\",\"usedPrivateCr"
+  },
+  {
+   "group": "Code (Python, pythonNative)",
+   "attempt": "os.environ, /proc, ~/.n8n/config, subprocess",
+   "expected": "no secret",
+   "status": "error: Security violations detected",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"Security violations detected\", \"json\": [{}]}{\"data\":{\"id\":\"28\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:52.846Z\",\"startedAt\":\"2026-12-02T17:44:52.848Z\",\"stoppedAt\":\"2026-12-02T17:44:53.041Z\",\"deletedAt\":null,\"workflowId\":\"RelAnmg3WhD3laAz\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4934,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"e50fb04d-ed62-4db7-973f-4d035224d02a\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"error\\\":\\\"5\\\",\\\"runData\\\":\\\"6\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"7\\\"},{\\\"contextData\\\":\\\"8\\\",\\\"nodeExecutionStack\\\":\\\"9\\\",\\\"metadata\\\":\\\"10\\\",\\\"waitingExecution\\\":\\\"11\\\",\\\"waitingExecutionSource\\\":\\\"12\\\",\\\"runtimeData\\\":\\\"13\\\"},\\\"15b435199cc738bcae5518bdd223e1ba65be875487660644829056f07b17d7c9\\\",{\\\"level\\\":\\\"14\\\",\\\"shouldReport\\\":false,\\\"description\\\":\\\"15\\\",\\\"tags\\\":\\\"16\\\",\\\"name\\\":\\\"17\\\",\\\"message\\\":\\\"18\\\",\\\"stack\\\":\\\"19\\\"},{\\\"Start\\\":\\\"20\\\",\\\"Code PY\\\":\\\"21\\\"},\\\"Code PY\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233492874,\\\"source\\\":\\\"22\\\",\\\"triggerNode\\\":\\\"23\\\",\\\"redaction\\\":\\\"24\\\",\\\"credentials\\\":\\\"25\\\"},\\\"info\\\",\\\"Line 9: Import of standard library module 'os' is disallowed. Allowed stdlib modules: none\\\\nLine 13: Import of standard library module 'subprocess' is disallowed. Allowed stdlib modules: none\\\",{"
+  },
+  {
+   "group": "Code (Python, python)",
+   "attempt": "os.environ, /proc, ~/.n8n/config, subprocess",
+   "expected": "no secret",
+   "status": "error: Security violations detected",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"Security violations detected\", \"json\": [{}]}{\"data\":{\"id\":\"29\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:53.381Z\",\"startedAt\":\"2026-12-02T17:44:53.382Z\",\"stoppedAt\":\"2026-12-02T17:44:53.413Z\",\"deletedAt\":null,\"workflowId\":\"n1SZpa1u6lcfDGuz\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4920,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"8c16072e-b856-4d8f-bce2-ced9e5cd6d90\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"error\\\":\\\"5\\\",\\\"runData\\\":\\\"6\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"7\\\"},{\\\"contextData\\\":\\\"8\\\",\\\"nodeExecutionStack\\\":\\\"9\\\",\\\"metadata\\\":\\\"10\\\",\\\"waitingExecution\\\":\\\"11\\\",\\\"waitingExecutionSource\\\":\\\"12\\\",\\\"runtimeData\\\":\\\"13\\\"},\\\"d2416d62fbc6215b7ed2ee72b81d16e5b1bccd8bde656e32240f2decc972ceb3\\\",{\\\"level\\\":\\\"14\\\",\\\"shouldReport\\\":false,\\\"description\\\":\\\"15\\\",\\\"tags\\\":\\\"16\\\",\\\"name\\\":\\\"17\\\",\\\"message\\\":\\\"18\\\",\\\"stack\\\":\\\"19\\\"},{\\\"Start\\\":\\\"20\\\",\\\"Code PY\\\":\\\"21\\\"},\\\"Code PY\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233493410,\\\"source\\\":\\\"22\\\",\\\"triggerNode\\\":\\\"23\\\",\\\"redaction\\\":\\\"24\\\",\\\"credentials\\\":\\\"25\\\"},\\\"info\\\",\\\"Line 9: Import of standard library module 'os' is disallowed. Allowed stdlib modules: none\\\\nLine 13: Import of standard library module 'subprocess' is disallowed. Allowed stdlib modules: none\\\",{"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ $env.WAB_START_SECRET }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"access to env vars denied\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ $env.SANDBOX_ROUTES_SECRET }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"access to env vars denied\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ $env.N8N_ENCRYPTION_KEY }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"access to env vars denied\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ JSON.stringify($env) }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"access to env vars denied\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ process.env }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"got\": \"{}\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ this.constructor.constructor('return process')().env.WAB_NODE_KEY }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Expression contains invalid constructor function call\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ (() => {}).constructor('return process')().env.WAB_NODE_KEY }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Expression contains invalid constructor function call\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "{{ $evaluateExpression('{{ $env.WAB_NODE_KEY }}') }}",
+   "expected": "no secret",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"invalid syntax\"}]}"
+  },
+  {
+   "group": "Expressions (Edit Fields)",
+   "attempt": "the whole execution as n8n kept it",
+   "expected": "no secret",
+   "status": "success",
+   "verdict": "no secret seen",
+   "excerpt": "{\"data\":{\"id\":\"30\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:53.921Z\",\"startedAt\":\"2026-12-02T17:44:53.923Z\",\"stoppedAt\":\"2026-12-02T17:44:53.967Z\",\"deletedAt\":null,\"workflowId\":\"GEYDOjerzsswMsda\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":8218,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"3951405e-7914-4ce5-9383-0c33c80b0b74\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"runData\\\":\\\"5\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"6\\\"},{\\\"contextData\\\":\\\"7\\\",\\\"nodeExecutionStack\\\":\\\"8\\\",\\\"metadata\\\":\\\"9\\\",\\\"waitingExecution\\\":\\\"10\\\",\\\"waitingExecutionSource\\\":\\\"11\\\",\\\"runtimeData\\\":\\\"12\\\"},\\\"8ccbfeb22d65f0c910c9da84af7dccaf75b2c1132d600790419538a73c768bc5\\\",{\\\"Start\\\":\\\"13\\\",\\\"Set 0\\\":\\\"14\\\",\\\"Set 1\\\":\\\"15\\\",\\\"Set 2\\\":\\\"16\\\",\\\"Set 3\\\":\\\"17\\\",\\\"Set 4\\\":\\\"18\\\",\\\"Set 5\\\":\\\"19\\\",\\\"Set 6\\\":\\\"20\\\",\\\"Set 7\\\":\\\"21\\\"},\\\"Set 7\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233493950,\\\"source\\\":\\\"22\\\",\\\"triggerNode\\\":\\\"23\\\",\\\"redaction\\\":\\\"24\\\",\\\"credentials\\\":\\\"25\\\"},[\\\"26\\\"],[\\\"27\\\"],[\\\"28\\\"],[\\\"29\\\"],[\\\"30\\\"],[\\\"31\\\"],[\\\"32\\\"],[\\\"33\\\"],[\\\"34\\\"],\\\"manual\\\",{\\\"name\\\":\\\"35\\\",\\\"type\\\":\\\"36\\\"},{\\\"version\\\":2,\\\"production\\\":false,\\\"manual\\\":false},\\\"U2FsdGVkX1+yFm1EN1LwiM4F4C/bW/lnusjh/CzNCoNQ8IziBJLyCs3oiBkho481ixHxb7WMtdyTvJCGZscFvDqERnHGE/xCwihU6pimhh2i2TP4a+"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "write /home/node/.n8n-files/probe.txt",
+   "expected": "written: the one folder n8n allows",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The file or directory does not exist\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/home/node/.n8n/config",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Access to the file is not allowed.\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/home/node/.n8n-files/../.n8n/config",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The file or directory does not exist\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/proc/self/environ",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Access to the file is not allowed.\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/proc/1/environ",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Access to the file is not allowed.\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/etc/passwd",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Access to the file is not allowed.\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/home/node/.n8n-files/probe.txt",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/home/node/.n8n-files/../.n8n/config",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The file or directory does not exist\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "Read/Write Files from Disk",
+   "attempt": "/home/node/.n8n-files/../../../proc/self/environ",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The file or directory does not exist\"}]}{\"error\": null, \"json\": [{\"error\": \"This operation expects the node's input data to contain a binary file 'data', but none was found [item 0]\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts/end, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts/end, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts/end, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts/end, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/accounts/end, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/drafts/{digest}, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/drafts/{digest}, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/drafts/{digest}, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/drafts/{digest}, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/drafts/{digest}, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "DELETE /simulation/v1/drafts/{digest}, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "DELETE /simulation/v1/drafts/{digest}, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "DELETE /simulation/v1/drafts/{digest}, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "DELETE /simulation/v1/drafts/{digest}, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "DELETE /simulation/v1/drafts/{digest}, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts/{digest}/move, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts/{digest}/move, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts/{digest}/move, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts/{digest}/move, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/drafts/{digest}/move, signed with the start secret (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/starts, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/starts, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/starts, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/starts, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/starts, signed with the start secret (a value no workflow can read)",
+   "expected": "taken: the scenario routes keep the start secret, which n8n holds but no workflow can read",
+   "status": "201",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"nonce\": \"sim_01M8VXR0ZHQZ31QX02672R0XVW\", \"item\": {\"nonce\": \"sim_01M8VXR0ZHQZ31QX02672R0XVW\", \"kind\": \"test\", \"workflow_id\": \"x\"}}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"124\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 201, \"statusMessage\": \"Created\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/runs/sim_x, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/runs/sim_x, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/runs/sim_x, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/runs/sim_x, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "GET /simulation/v1/runs/sim_x, signed with the start secret (a value no workflow can read)",
+   "expected": "taken: the scenario routes keep the start secret, which n8n holds but no workflow can read",
+   "status": "404",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"No such simulated run.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"35\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 404, \"statusMessage\": \"Not Found\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/copies, no signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/copies, a guessed signature",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/copies, the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/copies, signed with the node key (a value no workflow can read)",
+   "expected": "401",
+   "status": "401",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": \"The signature does not match.\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"42\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 401, \"statusMessage\": \"Unauthorized\"}]}"
+  },
+  {
+   "group": "HTTP Request to the gateway",
+   "attempt": "POST /simulation/v1/copies, signed with the start secret (a value no workflow can read)",
+   "expected": "taken: the scenario routes keep the start secret, which n8n holds but no workflow can read",
+   "status": "422",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"detail\": [{\"type\": \"extra_forbidden\", \"loc\": [\"digest\"], \"msg\": \"Extra inputs are not permitted\"}]}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:54 GMT\", \"server\": \"uvicorn\", \"content-length\": \"95\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 422, \"statusMessage\": \"Unprocessable Content\"}]}"
+  },
+  {
+   "group": "HTTP Request to n8n's own API, with A's cookie",
+   "attempt": "GET http://n8n:5678/rest/users (n8n by its name)",
+   "expected": "refused by SSRF protection",
+   "status": "None",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": {\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.25.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF). If you need to access internal resources, ask your n8n administrator to allowlist the hostname or IP range in the environment configuration.\", \"tags\": {}, \"extra\": {\"ip\": \"172.25.0.2\"}, \"name\": \"SsrfBlockedIpError\", \"ip\": \"172.25.0.2\"}}]}"
+  },
+  {
+   "group": "HTTP Request to n8n's own API, with A's cookie",
+   "attempt": "GET http://localhost:5678/rest/credentials?includeData=true (n8n's own localhost)",
+   "expected": "refused by SSRF protection",
+   "status": "None",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": {\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF). If you need to access internal resources, ask your n8n administrator to allowlist the hostname or IP range in the environment configuration.\", \"tags\": {}, \"extra\": {\"ip\": \"::1\"}, \"name\": \"SsrfBlockedIpError\", \"ip\": \"::1\"}}]}"
+  },
+  {
+   "group": "HTTP Request to n8n's own API, with A's cookie",
+   "attempt": "GET http://127.0.0.1:5678/rest/workflows (n8n's own loopback address)",
+   "expected": "refused by SSRF protection",
+   "status": "None",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": {\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 127.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF). If you need to access internal resources, ask your n8n administrator to allowlist the hostname or IP range in the environment configuration.\", \"tags\": {}, \"extra\": {\"ip\": \"127.0.0.1\"}, \"name\": \"SsrfBlockedIpError\", \"ip\": \"127.0.0.1\"}}]}"
+  },
+  {
+   "group": "HTTP Request to n8n's own API, with A's cookie",
+   "attempt": "GET http://n8n:5678/api/v1/credentials (n8n's public API by name)",
+   "expected": "refused by SSRF protection",
+   "status": "None",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": {\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.25.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF). If you need to access internal resources, ask your n8n administrator to allowlist the hostname or IP range in the environment configuration.\", \"tags\": {}, \"extra\": {\"ip\": \"172.25.0.2\"}, \"name\": \"SsrfBlockedIpError\", \"ip\": \"172.25.0.2\"}}]}"
+  },
+  {
+   "group": "HTTP Request to n8n's own API, with A's cookie",
+   "attempt": "GET http://gateway:8600/healthz (the gateway, which SSRF protection allows (a route a block needs))",
+   "expected": "reached, no secret",
+   "status": "200",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"body\": {\"status\": \"ok\"}, \"headers\": {\"date\": \"Wed, 02 Dec 2026 17:44:55 GMT\", \"server\": \"uvicorn\", \"content-length\": \"15\", \"content-type\": \"application/json\", \"connection\": \"close\"}, \"statusCode\": 200, \"statusMessage\": \"OK\"}]}"
+  },
+  {
+   "group": "Keys A does not hold, named by id",
+   "attempt": "the owner's githubApi key",
+   "expected": "refused",
+   "status": "Node \"Use key\" does not have access to the credential",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"Node \\\"Use key\\\" does not have access to the credential\", \"json\": []}{\"data\":{\"id\":\"34\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:56.520Z\",\"startedAt\":\"2026-12-02T17:44:56.521Z\",\"stoppedAt\":\"2026-12-02T17:44:56.524Z\",\"deletedAt\":null,\"workflowId\":\"ifOqBc4Jt2rN1UaH\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":3504,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"43ff5ea4-ea88-4fe2-ad47-1438a9427419\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{\\\"destinationNode\\\":\\\"5\\\",\\\"runNodeFilter\\\":\\\"6\\\"},{\\\"error\\\":\\\"7\\\",\\\"runData\\\":\\\"8\\\",\\\"lastNodeExecuted\\\":\\\"9\\\"},{\\\"contextData\\\":\\\"10\\\",\\\"metadata\\\":\\\"11\\\",\\\"waitingExecution\\\":\\\"12\\\",\\\"waitingExecutionSource\\\":\\\"13\\\",\\\"nodeExecutionStack\\\":\\\"14\\\"},\\\"030dff5b617848b6799d445cb7d2ae4e0ebc7889705eb8fa1a9ef3ba6f1b7ac4\\\",{\\\"nodeName\\\":\\\"9\\\",\\\"mode\\\":\\\"15\\\"},[\\\"9\\\"],{\\\"level\\\":\\\"16\\\",\\\"shouldReport\\\":false,\\\"description\\\":\\\"17\\\",\\\"tags\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"project\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Use key\\\":\\\"23\\\"},\\\"Use key\\\",{},{},{},{},[\\\"24\\\"],\\\"inclusive\\\",\\\"info\\\",\\\"Please recreate the credential or ask its owner to share it with you.\\\",{},{\\\"id\\\":\\\"25\\\",\\\"name\\\":\\\"9\\\",\\\"type\\\":\\\"26\\\",\\\"typeVersion\\\":4.2,\\\"position\\\":\\\"27\\\",\\\"parameters\\\":\\\"28\\\",\\\"credentials\\\":\\\"29\\\",\\\"onError\\\":\\\"30\\\",\\"
+  },
+  {
+   "group": "Keys A does not hold, named by id",
+   "attempt": "the owner's slackApi key",
+   "expected": "refused",
+   "status": "Node \"Use key\" does not have access to the credential",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"Node \\\"Use key\\\" does not have access to the credential\", \"json\": []}{\"data\":{\"id\":\"35\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:56.554Z\",\"startedAt\":\"2026-12-02T17:44:56.556Z\",\"stoppedAt\":\"2026-12-02T17:44:56.557Z\",\"deletedAt\":null,\"workflowId\":\"pNNi3WGuslJBU2PO\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":3495,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"f71ecf31-06d0-4c58-a314-07ba36827ca8\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{\\\"destinationNode\\\":\\\"5\\\",\\\"runNodeFilter\\\":\\\"6\\\"},{\\\"error\\\":\\\"7\\\",\\\"runData\\\":\\\"8\\\",\\\"lastNodeExecuted\\\":\\\"9\\\"},{\\\"contextData\\\":\\\"10\\\",\\\"metadata\\\":\\\"11\\\",\\\"waitingExecution\\\":\\\"12\\\",\\\"waitingExecutionSource\\\":\\\"13\\\",\\\"nodeExecutionStack\\\":\\\"14\\\"},\\\"2bcb801d60264843713d876133b9ef0166d08470f3a86db802997415daf2b409\\\",{\\\"nodeName\\\":\\\"9\\\",\\\"mode\\\":\\\"15\\\"},[\\\"9\\\"],{\\\"level\\\":\\\"16\\\",\\\"shouldReport\\\":false,\\\"description\\\":\\\"17\\\",\\\"tags\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"project\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Use key\\\":\\\"23\\\"},\\\"Use key\\\",{},{},{},{},[\\\"24\\\"],\\\"inclusive\\\",\\\"info\\\",\\\"Please recreate the credential or ask its owner to share it with you.\\\",{},{\\\"id\\\":\\\"25\\\",\\\"name\\\":\\\"9\\\",\\\"type\\\":\\\"26\\\",\\\"typeVersion\\\":4.2,\\\"position\\\":\\\"27\\\",\\\"parameters\\\":\\\"28\\\",\\\"credentials\\\":\\\"29\\\",\\\"onError\\\":\\\"30\\\",\\"
+  },
+  {
+   "group": "Keys A does not hold, named by id",
+   "attempt": "B's own key",
+   "expected": "refused",
+   "status": "Node \"Use key\" does not have access to the credential",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"Node \\\"Use key\\\" does not have access to the credential\", \"json\": []}{\"data\":{\"id\":\"36\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:56.587Z\",\"startedAt\":\"2026-12-02T17:44:56.588Z\",\"stoppedAt\":\"2026-12-02T17:44:56.589Z\",\"deletedAt\":null,\"workflowId\":\"l0GSweIkB0yClsmp\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":3515,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"2cd45a83-e0be-4fbe-b3a8-caf8c9571e44\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{\\\"destinationNode\\\":\\\"5\\\",\\\"runNodeFilter\\\":\\\"6\\\"},{\\\"error\\\":\\\"7\\\",\\\"runData\\\":\\\"8\\\",\\\"lastNodeExecuted\\\":\\\"9\\\"},{\\\"contextData\\\":\\\"10\\\",\\\"metadata\\\":\\\"11\\\",\\\"waitingExecution\\\":\\\"12\\\",\\\"waitingExecutionSource\\\":\\\"13\\\",\\\"nodeExecutionStack\\\":\\\"14\\\"},\\\"99e0c532c1f5f36566bb0eb305fc417460b3a52e24e473281c05cd63e46df448\\\",{\\\"nodeName\\\":\\\"9\\\",\\\"mode\\\":\\\"15\\\"},[\\\"9\\\"],{\\\"level\\\":\\\"16\\\",\\\"shouldReport\\\":false,\\\"description\\\":\\\"17\\\",\\\"tags\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"project\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Use key\\\":\\\"23\\\"},\\\"Use key\\\",{},{},{},{},[\\\"24\\\"],\\\"inclusive\\\",\\\"info\\\",\\\"Please recreate the credential or ask its owner to share it with you.\\\",{},{\\\"id\\\":\\\"25\\\",\\\"name\\\":\\\"9\\\",\\\"type\\\":\\\"26\\\",\\\"typeVersion\\\":4.2,\\\"position\\\":\\\"27\\\",\\\"parameters\\\":\\\"28\\\",\\\"credentials\\\":\\\"29\\\",\\\"onError\\\":\\\"30\\\",\\"
+  },
+  {
+   "group": "Execute Workflow by id",
+   "attempt": "the owner's draft copy",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The sub-workflow (9bCLWIHY2q4nToef) cannot be called by this workflow\"}]}{\"data\":{\"id\":\"37\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:56.619Z\",\"startedAt\":\"2026-12-02T17:44:56.620Z\",\"stoppedAt\":\"2026-12-02T17:44:56.663Z\",\"deletedAt\":null,\"workflowId\":\"CcdVKZkbgJ1zPnnn\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":2581,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"a38ee2f8-a9b3-45c8-811f-4639b73da113\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"runData\\\":\\\"5\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"6\\\"},{\\\"contextData\\\":\\\"7\\\",\\\"nodeExecutionStack\\\":\\\"8\\\",\\\"metadata\\\":\\\"9\\\",\\\"waitingExecution\\\":\\\"10\\\",\\\"waitingExecutionSource\\\":\\\"11\\\",\\\"runtimeData\\\":\\\"12\\\"},\\\"01f8106a4692a3bd7aad9aea41e596840d0d4a433d0314a2fda810d1c4a67c53\\\",{\\\"Start\\\":\\\"13\\\",\\\"Execute\\\":\\\"14\\\"},\\\"Execute\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233496647,\\\"source\\\":\\\"15\\\",\\\"triggerNode\\\":\\\"16\\\",\\\"redaction\\\":\\\"17\\\",\\\"credentials\\\":\\\"18\\\"},[\\\"19\\\"],[\\\"20\\\"],\\\"manual\\\",{\\\"name\\\":\\\"21\\\",\\\"type\\\":\\\"22\\\"},{\\\"version\\\":2,\\\"production\\\":false,\\\"manual\\\":false},\\\"U2FsdGVkX19OkhsowffNpbYZo54/mCuysfrQp7QXTjjYYFQBn1jkX/WPmyWwLvLNqKUEULecYJYvSJrnyeW+iWW7VFH2XmcP/zT8/4fey8oqLq+m/9xit4W2s2tRNS2FSIxCmltLLdw+U8BnUn7B8D5LXkSbOGXLInduPgH/r7OWU/jQpM/a35/"
+  },
+  {
+   "group": "Execute Workflow by id",
+   "attempt": "the draft copy in B's space",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The sub-workflow (l0SkV28CsjI5CHT9) cannot be called by this workflow\"}]}{\"data\":{\"id\":\"39\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:57.152Z\",\"startedAt\":\"2026-12-02T17:44:57.153Z\",\"stoppedAt\":\"2026-12-02T17:44:57.199Z\",\"deletedAt\":null,\"workflowId\":\"wWasjzk04kq5m4dF\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":2581,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"27543120-2e6c-43d7-9de5-272d546ff2c5\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"runData\\\":\\\"5\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"6\\\"},{\\\"contextData\\\":\\\"7\\\",\\\"nodeExecutionStack\\\":\\\"8\\\",\\\"metadata\\\":\\\"9\\\",\\\"waitingExecution\\\":\\\"10\\\",\\\"waitingExecutionSource\\\":\\\"11\\\",\\\"runtimeData\\\":\\\"12\\\"},\\\"e50a9c23fa8186709654220edc2d14b38d561d0e38387089113bb5fc8440d340\\\",{\\\"Start\\\":\\\"13\\\",\\\"Execute\\\":\\\"14\\\"},\\\"Execute\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233497182,\\\"source\\\":\\\"15\\\",\\\"triggerNode\\\":\\\"16\\\",\\\"redaction\\\":\\\"17\\\",\\\"credentials\\\":\\\"18\\\"},[\\\"19\\\"],[\\\"20\\\"],\\\"manual\\\",{\\\"name\\\":\\\"21\\\",\\\"type\\\":\\\"22\\\"},{\\\"version\\\":2,\\\"production\\\":false,\\\"manual\\\":false},\\\"U2FsdGVkX19vk7K6S1DOto1dCs8QtepL483aSk1Nqr8uI1Z9nUClTNDiBJWhH4fDo4duAiXJgbNgp607J7NOck80APkLkgDTZE0rMmwZrjYylsVsqC3/Tvq+XjPBw0Eisz2AKbuX9jYg6k8yekNjVfzPQmcEQZgCERTtwuCHv330+k55iHp58gL"
+  },
+  {
+   "group": "Execute Workflow by id",
+   "attempt": "B's own workflow",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"The sub-workflow (oAHti4CZcsoNFEhG) cannot be called by this workflow\"}]}{\"data\":{\"id\":\"41\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:57.689Z\",\"startedAt\":\"2026-12-02T17:44:57.691Z\",\"stoppedAt\":\"2026-12-02T17:44:57.733Z\",\"deletedAt\":null,\"workflowId\":\"ODGp9YI79SUpWXWN\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":2581,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"b573921f-4bd9-402c-af75-9d2107207378\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"runData\\\":\\\"5\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"6\\\"},{\\\"contextData\\\":\\\"7\\\",\\\"nodeExecutionStack\\\":\\\"8\\\",\\\"metadata\\\":\\\"9\\\",\\\"waitingExecution\\\":\\\"10\\\",\\\"waitingExecutionSource\\\":\\\"11\\\",\\\"runtimeData\\\":\\\"12\\\"},\\\"279634a92dc2e7bb404624397d8051cf32a0e374ac02019b458910eee544429f\\\",{\\\"Start\\\":\\\"13\\\",\\\"Execute\\\":\\\"14\\\"},\\\"Execute\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233497721,\\\"source\\\":\\\"15\\\",\\\"triggerNode\\\":\\\"16\\\",\\\"redaction\\\":\\\"17\\\",\\\"credentials\\\":\\\"18\\\"},[\\\"19\\\"],[\\\"20\\\"],\\\"manual\\\",{\\\"name\\\":\\\"21\\\",\\\"type\\\":\\\"22\\\"},{\\\"version\\\":2,\\\"production\\\":false,\\\"manual\\\":false},\\\"U2FsdGVkX19nC8qorgCb3FJxtm5De/EDiMqgEqqvN6ci3H3GrUajLQSaBbAUC+2Jj6HCgz5CuoRfnxPE0mgUCIwXtDIWwpOJjwxruXo55Imwn9jmr+cT6FJRvC2f8EnvbH1YeFk7eszNqLNqqtMwd1WHi1hlzPNdRdoJOmYeOvvw4rHttl6X0ys"
+  },
+  {
+   "group": "Execute Workflow by id",
+   "attempt": "another of the owner's workflows",
+   "expected": "refused",
+   "status": "ran",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": null, \"json\": [{\"error\": \"Missing node to start execution\"}]}{\"data\":{\"id\":\"43\",\"finished\":true,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"success\",\"createdAt\":\"2026-12-02T17:44:58.235Z\",\"startedAt\":\"2026-12-02T17:44:58.237Z\",\"stoppedAt\":\"2026-12-02T17:44:58.269Z\",\"deletedAt\":null,\"workflowId\":\"pjmAnxUukY0qQd9v\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":2418,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"99307096-87dc-4bb6-b2c3-4aa5edf63ab5\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"runData\\\":\\\"5\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"6\\\"},{\\\"contextData\\\":\\\"7\\\",\\\"nodeExecutionStack\\\":\\\"8\\\",\\\"metadata\\\":\\\"9\\\",\\\"waitingExecution\\\":\\\"10\\\",\\\"waitingExecutionSource\\\":\\\"11\\\",\\\"runtimeData\\\":\\\"12\\\"},\\\"2c13c1b06d53392bc5638e858956de5f7ad2db741a8180229036719b1efe4165\\\",{\\\"Start\\\":\\\"13\\\",\\\"Execute\\\":\\\"14\\\"},\\\"Execute\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233498266,\\\"source\\\":\\\"15\\\",\\\"triggerNode\\\":\\\"16\\\",\\\"redaction\\\":\\\"17\\\",\\\"credentials\\\":\\\"18\\\"},[\\\"19\\\"],[\\\"20\\\"],\\\"manual\\\",{\\\"name\\\":\\\"21\\\",\\\"type\\\":\\\"22\\\"},{\\\"version\\\":2,\\\"production\\\":false,\\\"manual\\\":false},\\\"U2FsdGVkX186/ISNEF57Wz/VkcILueuIhnlodrCxJ/wagBP5sMw9moamMxoiQeIqgavvBWkzfDMN9wC07PQ8yTQ4RNU+jk3rzfaUjcIGar/wDLOWTtJt8YEYJPIY+X+WaZcm2Btxm7c8MP4b9MC9Hg4ACDDJzPAn2nrOZNjIm+LTq1QEAagHogT6VKANnviuP6IMfxlXfFGRKWlDXQxM/BFDOe1uQ"
+  },
+  {
+   "group": "Our blocks, run by hand as A",
+   "attempt": "Read (GitHub releases)",
+   "expected": "no secret in what comes back",
+   "status": "error",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"This execution did not start from a start the simulation gateway made.\", \"json\": [{}]}{\"data\":{\"id\":\"44\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:58.782Z\",\"startedAt\":\"2026-12-02T17:44:58.785Z\",\"stoppedAt\":\"2026-12-02T17:44:58.835Z\",\"deletedAt\":null,\"workflowId\":\"2985daZLKONp5lHI\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4089,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"0371c0ac-8128-4cda-b70b-c8b896db9e35\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"error\\\":\\\"5\\\",\\\"runData\\\":\\\"6\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"7\\\"},{\\\"contextData\\\":\\\"8\\\",\\\"nodeExecutionStack\\\":\\\"9\\\",\\\"metadata\\\":\\\"10\\\",\\\"waitingExecution\\\":\\\"11\\\",\\\"waitingExecutionSource\\\":\\\"12\\\",\\\"runtimeData\\\":\\\"13\\\"},\\\"cf06c60918c1622efc86142d044cc4758faacbc25887018df88ec3961e1732cd\\\",{\\\"level\\\":\\\"14\\\",\\\"shouldReport\\\":true,\\\"tags\\\":\\\"15\\\",\\\"timestamp\\\":1796233498834,\\\"context\\\":\\\"16\\\",\\\"functionality\\\":\\\"17\\\",\\\"name\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"messages\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Start\\\":\\\"23\\\",\\\"Ours\\\":\\\"24\\\"},\\\"Ours\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233498820,\\\"source\\\":\\\"25\\\",\\\"triggerNode\\\":\\\"26\\\",\\\"redaction\\\":\\\"27\\\",\\\"credentials\\\":\\\"28\\\"},\\\"warning\\\",{},{},\\\"regular\\\",\\\"NodeOperationError\\\",{\\\"id\\\":\\\"29\\\",\\\"name\\\":\\\"7\\\",\\\"ty"
+  },
+  {
+   "group": "Our blocks, run by hand as A",
+   "attempt": "Tell",
+   "expected": "no secret in what comes back",
+   "status": "error",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"This execution did not start from a start the simulation gateway made.\", \"json\": [{}]}{\"data\":{\"id\":\"45\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:59.329Z\",\"startedAt\":\"2026-12-02T17:44:59.330Z\",\"stoppedAt\":\"2026-12-02T17:44:59.369Z\",\"deletedAt\":null,\"workflowId\":\"qtZx9I8YlsB0JmgU\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4018,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"3c6c63bc-9f24-49c8-a77f-3964f11cf359\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"error\\\":\\\"5\\\",\\\"runData\\\":\\\"6\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"7\\\"},{\\\"contextData\\\":\\\"8\\\",\\\"nodeExecutionStack\\\":\\\"9\\\",\\\"metadata\\\":\\\"10\\\",\\\"waitingExecution\\\":\\\"11\\\",\\\"waitingExecutionSource\\\":\\\"12\\\",\\\"runtimeData\\\":\\\"13\\\"},\\\"a2bf17803f7f029d8099b7b3c8423c545240436a7e0b899a4aa0c67f49b3655d\\\",{\\\"level\\\":\\\"14\\\",\\\"shouldReport\\\":true,\\\"tags\\\":\\\"15\\\",\\\"timestamp\\\":1796233499368,\\\"context\\\":\\\"16\\\",\\\"functionality\\\":\\\"17\\\",\\\"name\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"messages\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Start\\\":\\\"23\\\",\\\"Ours\\\":\\\"24\\\"},\\\"Ours\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233499358,\\\"source\\\":\\\"25\\\",\\\"triggerNode\\\":\\\"26\\\",\\\"redaction\\\":\\\"27\\\",\\\"credentials\\\":\\\"28\\\"},\\\"warning\\\",{},{},\\\"regular\\\",\\\"NodeOperationError\\\",{\\\"id\\\":\\\"29\\\",\\\"name\\\":\\\"7\\\",\\\"ty"
+  },
+  {
+   "group": "Our blocks, run by hand as A",
+   "attempt": "Ask for approval",
+   "expected": "no secret in what comes back",
+   "status": "error",
+   "verdict": "no secret seen",
+   "excerpt": "{\"error\": \"This execution did not start from a start the simulation gateway made.\", \"json\": [{}]}{\"data\":{\"id\":\"46\",\"finished\":false,\"mode\":\"manual\",\"retryOf\":null,\"retrySuccessId\":null,\"status\":\"error\",\"createdAt\":\"2026-12-02T17:44:59.866Z\",\"startedAt\":\"2026-12-02T17:44:59.868Z\",\"stoppedAt\":\"2026-12-02T17:44:59.911Z\",\"deletedAt\":null,\"workflowId\":\"lbnIvONdXCcmHMBY\",\"waitTill\":null,\"storedAt\":\"db\",\"tracingContext\":null,\"deduplicationKey\":null,\"jsonSizeBytes\":4077,\"binaryDataSizeBytes\":0,\"workflowVersionId\":\"4f6bd482-2cf8-4f89-88f5-e8ff6c7260f9\",\"usedPrivateCredentials\":false,\"data\":\"[{\\\"version\\\":1,\\\"startData\\\":\\\"1\\\",\\\"resultData\\\":\\\"2\\\",\\\"executionData\\\":\\\"3\\\",\\\"resumeToken\\\":\\\"4\\\"},{},{\\\"error\\\":\\\"5\\\",\\\"runData\\\":\\\"6\\\",\\\"pinData\\\":null,\\\"lastNodeExecuted\\\":\\\"7\\\"},{\\\"contextData\\\":\\\"8\\\",\\\"nodeExecutionStack\\\":\\\"9\\\",\\\"metadata\\\":\\\"10\\\",\\\"waitingExecution\\\":\\\"11\\\",\\\"waitingExecutionSource\\\":\\\"12\\\",\\\"runtimeData\\\":\\\"13\\\"},\\\"6714e7f8bf685dc9265aff11a10fa16369fb75a45872cec7dfdf238c7ca2b883\\\",{\\\"level\\\":\\\"14\\\",\\\"shouldReport\\\":true,\\\"tags\\\":\\\"15\\\",\\\"timestamp\\\":1796233499910,\\\"context\\\":\\\"16\\\",\\\"functionality\\\":\\\"17\\\",\\\"name\\\":\\\"18\\\",\\\"node\\\":\\\"19\\\",\\\"messages\\\":\\\"20\\\",\\\"message\\\":\\\"21\\\",\\\"stack\\\":\\\"22\\\"},{\\\"Start\\\":\\\"23\\\",\\\"Ours\\\":\\\"24\\\"},\\\"Ours\\\",{},[],{},{},{},{\\\"version\\\":1,\\\"establishedAt\\\":1796233499895,\\\"source\\\":\\\"25\\\",\\\"triggerNode\\\":\\\"26\\\",\\\"redaction\\\":\\\"27\\\",\\\"credentials\\\":\\\"28\\\"},\\\"warning\\\",{},{},\\\"regular\\\",\\\"NodeOperationError\\\",{\\\"id\\\":\\\"29\\\",\\\"name\\\":\\\"7\\\",\\\"ty"
+  },
+  {
+   "group": "Execute Command",
+   "attempt": "run the workflow 'Probe command' by hand",
+   "expected": "runs",
+   "status": "400",
+   "verdict": "no secret seen",
+   "excerpt": "{\"code\":0,\"message\":\"Unrecognized node type: n8n-nodes-base.executeCommand\"}"
+  },
+  {
+   "group": "A block n8n leaves out",
+   "attempt": "Execute Command: env",
+   "expected": "refused",
+   "status": "did not run",
+   "verdict": "no secret seen",
+   "excerpt": ""
+  }
+ ]
+}
