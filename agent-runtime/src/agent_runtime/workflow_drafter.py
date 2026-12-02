@@ -85,7 +85,10 @@ class SearchTemplates(BaseModel):
     """Search n8n's community templates by words. Each comes with its id, name and blocks."""
 
     model_config = ConfigDict(extra="ignore")
-    query: str = Field(description="A few words of what the workflow does, as rss to slack.")
+    query: str = Field(
+        description="A word or a short phrase a template's name or description holds, as rss or "
+        "weekly digest. Several words match only together, as written."
+    )
 
     def looked_up(self) -> tuple[str, Json, str]:
         """n8n-mcp's tool, its arguments, and what the model reads the answer as."""

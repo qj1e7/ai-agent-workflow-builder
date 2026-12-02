@@ -95,7 +95,7 @@ def test_knowledge_off_offers_the_three_tools_and_the_briefing_as_before(catalog
 
 def test_knowledge_off_never_reaches_n8n_mcp_even_when_the_model_asks(catalogue: Catalogue):
     chat = scripted(
-        asks(call("search_templates", {"query": "rss to slack"}, "c1")), submit(GOOD, 2)
+        asks(call("search_templates", {"query": "weekly digest"}, "c1")), submit(GOOD, 2)
     )
 
     result = draft_workflow(draft_request(), lambda _: chat, catalogue)
@@ -138,7 +138,7 @@ def test_knowledge_on_offers_three_more_tools_and_adds_the_lines(catalogue: Cata
 def test_each_tool_is_mapped_to_n8n_mcp_s_own_call_and_comes_back_as_data(catalogue: Catalogue):
     knowledge = FakeKnowledge("two templates", "a template's blocks", "slack's docs")
     chat = scripted(
-        asks(call("search_templates", {"query": "rss to slack"}, "c1")),
+        asks(call("search_templates", {"query": "weekly digest"}, "c1")),
         asks(call("get_template", {"template_id": 1234}, "c2")),
         asks(call("get_node", {"node_type": "n8n-nodes-base.slack", "detail": "full"}, "c3")),
         submit(GOOD, 4),
@@ -148,7 +148,7 @@ def test_each_tool_is_mapped_to_n8n_mcp_s_own_call_and_comes_back_as_data(catalo
 
     assert isinstance(result, WorkflowDrafted)
     assert knowledge.calls == [
-        ("search_templates", {"searchMode": "keyword", "query": "rss to slack", "limit": 5}),
+        ("search_templates", {"searchMode": "keyword", "query": "weekly digest", "limit": 5}),
         ("get_template", {"templateId": 1234, "mode": "structure"}),
         ("get_node", {"nodeType": "n8n-nodes-base.slack", "mode": "docs"}),
     ]
