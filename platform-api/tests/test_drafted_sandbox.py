@@ -1,12 +1,15 @@
-"""Drafts built in the sandbox n8n, as the builder keeps them (ADR 0058, decisions 1, 2, 4 and 6).
+"""Drafts built in the sandbox n8n, as the builder keeps them (ADR 0058, decisions 1 to 4 and 6).
 Each new revision's copy is asked for in the background once the revision is kept, and the
 builder keeps the copy's id with the revision. A copy the sandbox n8n refuses goes back to the
 drafter once for each drafted workflow, as an Edit with n8n's words. A copy lost to a restart is
-made again, or taken back by its kept id. Every copy goes once the drafted workflow is set up, and
-a copy that won't go never holds the set-up back. With no sandbox, nothing is asked."""
+made again, or taken back by its kept id. Each drafted workflow keeps one live copy, so a new
+revision's copy removes the one before, by its id. A copy open for editing is never made again or
+removed, and the copy a person edited becomes the revision Done keeps. Every copy goes once the
+drafted workflow is set up, and a copy that won't go never holds the set-up back. With no sandbox,
+nothing is asked."""
 
-from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -21,21 +24,30 @@ from platform_api.builder.drafted_sandbox import (
     sent_back_words,
 )
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
-from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.drafted_workflows import (
+    GONE_IN_N8N,
+    NOT_READ,
+    REFUSED_THERE,
+    DraftedWorkflows,
+)
 from platform_api.builder.workflow_report import HIDDEN
 from platform_api.db import Database, utcnow
-from platform_api.orchestration import (
-    DraftCopyOut,
-    SandboxDidntAnswer,
-    SandboxRefused,
-)
+from platform_api.orchestration import SandboxRefused
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls, truncate_all
 from tests.support import LOCAL_ENV
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, N8n, Staff, drafted
+from tests.test_drafted_workflows import (
+    Channels,
+    Drafter,
+    Editors,
+    Facts,
+    N8n,
+    Sandbox,
+    drafted,
+)
 from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
@@ -57,52 +69,6 @@ class Clock:
 
 
 @dataclass
-class Sandbox:
-    """The gateway's routes for a draft's copy, faked. `n8n` is what the sandbox n8n holds, a
-    digest by workflow id, and `index` what the gateway remembers, a workflow id by digest."""
-
-    n8n: dict[str, str] = field(default_factory=dict[str, str])
-    index: dict[str, str] = field(default_factory=dict[str, str])
-    asked: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
-    """Each ask to make a copy: the digest, and the id the builder kept."""
-    refuses: list[tuple[str, ...]] = field(default_factory=list[tuple[str, ...]])
-    """n8n's words for the next asks, one ask each."""
-    down: bool = False
-    keeps_copies: bool = False
-    removed: list[str] = field(default_factory=list[str])
-    made: int = 0
-
-    async def make_draft_copy(
-        self, digest: str, version: Mapping[str, Any], workflow_id: str | None = None
-    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
-        self.asked.append((digest, workflow_id))
-        if self.down:
-            return SandboxDidntAnswer()
-        if self.refuses:
-            return SandboxRefused(self.refuses.pop(0))
-        held = self.index.get(digest)
-        if held is not None and held in self.n8n:
-            return DraftCopyOut(digest=digest, workflow_id=held, person=None, made=False)
-        if workflow_id is not None and self.n8n.get(workflow_id) == digest:
-            self.index[digest] = workflow_id
-            return DraftCopyOut(digest=digest, workflow_id=workflow_id, person=None, made=False)
-        self.made += 1
-        made = f"wfSandbox{self.made}"
-        self.n8n[made] = digest
-        self.index[digest] = made
-        return DraftCopyOut(digest=digest, workflow_id=made, person=None, made=True)
-
-    async def remove_draft_copy(self, digest: str) -> SandboxDidntAnswer | None:
-        if self.keeps_copies:
-            return SandboxDidntAnswer()
-        self.removed.append(digest)
-        held = self.index.pop(digest, None)
-        if held is not None:
-            self.n8n.pop(held, None)
-        return None
-
-
-@dataclass
 class Lab:
     db: Database
     clock: Clock
@@ -114,6 +80,21 @@ class Lab:
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
+
+    async def open(self, view: dict[str, Any]) -> dict[str, Any]:
+        """Alice opens the newest revision's copy in the sandbox n8n."""
+        path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n"
+        r = await self.call("alice", "POST", path, {"revision": view["revision"]})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def done(self, view: dict[str, Any]) -> dict[str, Any]:
+        r = await self.call(
+            "alice", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+        )
+        assert r.status_code == 200, r.text
+        await self.drafted.settle()
+        return await self.read(view["drafted_id"])
 
     async def start(self) -> dict[str, Any]:
         r = await self.call("alice", "POST", "/api/v1/drafted-workflows", {"words": WORDS})
@@ -193,8 +174,7 @@ async def lab_of(postgres: PostgresUrls, sandbox: Sandbox | None) -> AsyncIterat
         "https://portal.example",
         TEAM_TIME_ZONE.key,
         Channels(),
-        Staff(),
-        "https://n8n.example",
+        Editors(),
         sandbox=sandbox,
     )
     approvals.serve(drafted_workflows)
@@ -257,9 +237,12 @@ async def test_each_new_revision_gets_a_copy_and_the_builder_keeps_its_id(lab: L
     )
     assert r.status_code == 202, r.text
     await lab.drafted.settle()
-    three = (await lab.revisions(drafted_id))[2]
+    one, two, three = await lab.revisions(drafted_id)
     assert three["digest"] != one["digest"]
     assert (three["sandbox"], three["sandbox_workflow_id"]) == ("built", "wfSandbox2")
+    assert lab.sandbox.removed == [(one["digest"], "wfSandbox1")], "one copy, removed by its id"
+    assert (one["sandbox"], two["sandbox"]) == ("removed", "removed")
+    assert set(lab.sandbox.n8n) == {"wfSandbox2"}
 
 
 async def test_a_refusal_goes_back_to_the_drafter_once_and_the_next_one_is_kept(lab: Lab):
@@ -403,7 +386,7 @@ async def test_set_up_removes_every_copy_of_the_drafted_workflow(lab: Lab):
 
     await lab.set_up(view)
 
-    assert lab.sandbox.removed == [one["digest"], two["digest"]], "both share one copy"
+    assert lab.sandbox.removed == [(one["digest"], "wfSandbox1")], "both share one copy"
     assert lab.sandbox.n8n == {}
     assert [r["sandbox"] for r in await lab.revisions(view["drafted_id"])] == [
         "removed",
@@ -463,3 +446,110 @@ def test_n8n_s_words_are_kept_short_with_any_key_hidden():
     assert all(len(f) <= 500 for f in kept)
     assert findings_of(SandboxRefused(())) == ("n8n gave no reason.",)
     assert len(sent_back_words(kept)) <= 2000
+
+
+# Edit in n8n and Done in n8n, in the sandbox (ADR 0058, decision 3)
+
+
+def schedule_hour(document: dict[str, Any]) -> int:
+    trigger = next(n for n in document["nodes"] if n["name"] == "Every Monday")
+    return trigger["parameters"]["rule"]["interval"][0]["triggerAtHour"]
+
+
+async def test_an_open_copy_is_never_made_again_or_removed_until_done(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    workflow_id = opened["sandbox"]["workflow_id"]
+    lab.sandbox.held[workflow_id]["nodes"][0]["notes"] = "Alice is changing this"
+    asked = len(lab.sandbox.asked)
+
+    lab.sandbox.index.clear()
+    for _ in range(3):
+        lab.clock.ahead += timedelta(minutes=2)
+        await lab.read(view["drafted_id"])
+    await lab.drafted.copies.sweep()
+
+    assert len(lab.sandbox.asked) == asked, "a gateway that restarted is never asked again"
+    assert lab.sandbox.removed == []
+    assert lab.sandbox.held[workflow_id]["nodes"][0]["notes"] == "Alice is changing this"
+    after = await lab.done(view)
+    assert (after["made_by"], after["in_n8n"]) == ("n8n", None), "read by the id it kept"
+
+
+async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    workflow_id = opened["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["name"] == "Every Monday":
+            node["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
+        node["position"] = [123, 456]
+
+    after = await lab.done(view)
+
+    one, two, three = await lab.revisions(view["drafted_id"])
+    assert (three["made_by"], three["sandbox"], three["sandbox_workflow_id"]) == (
+        "n8n",
+        "built",
+        workflow_id,
+    )
+    assert lab.sandbox.asked[-1] == (three["digest"], workflow_id)
+    assert lab.sandbox.adopted == [workflow_id, workflow_id], "on Edit, then on Done"
+    assert lab.sandbox.made == 1 and lab.sandbox.removed == [], "one copy all along"
+    assert lab.sandbox.index == {three["digest"]: workflow_id}
+    held = lab.sandbox.held[workflow_id]
+    assert schedule_hour(held) == 17
+    assert all(n["position"] != [123, 456] for n in held["nodes"]), "changed to the revision"
+    assert after["sandbox"]["state"] == "built" and after["can_edit_in_n8n"] is False, "Bob reads"
+
+
+async def test_a_copy_the_sandbox_won_t_take_back_is_refused_and_removed(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    workflow_id = opened["sandbox"]["workflow_id"]
+    lab.sandbox.refuses = [(SAYS_NO,)]
+
+    after = await lab.done(view)
+
+    assert (after["made_by"], after["revision"]) == ("n8n", 3)
+    assert after["sandbox"] == {
+        "state": "refused",
+        "workflow_id": None,
+        "findings": [SAYS_NO],
+        "sent_back": False,
+    }
+    assert len(lab.drafter.asked) == 1, "a person's revision never goes back to the drafter"
+    assert [removed for _, removed in lab.sandbox.removed] == [workflow_id]
+    assert lab.sandbox.n8n == {}
+    refused = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n",
+        {"revision": after["revision"]},
+    )
+    assert (refused.status_code, refused.json()["detail"]) == (409, REFUSED_THERE)
+
+
+async def test_a_copy_lost_while_open_says_so_and_frees_the_draft(lab: Lab):
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    lab.sandbox.n8n.pop(opened["sandbox"]["workflow_id"])
+
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    gone = await lab.call("alice", "POST", path)
+
+    assert (gone.status_code, gone.json()["detail"]) == (409, GONE_IN_N8N)
+    after = await lab.read(view["drafted_id"])
+    assert (after["in_n8n"], after["revision"]) == (None, 2)
+
+
+async def test_a_sandbox_that_doesn_t_answer_on_done_changes_nothing(lab: Lab):
+    view = await lab.answer(await lab.start())
+    await lab.open(view)
+    lab.sandbox.down = True
+
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    down = await lab.call("alice", "POST", path)
+
+    assert (down.status_code, down.json()["detail"]) == (503, NOT_READ)
+    assert (await lab.read(view["drafted_id"]))["in_n8n"] is not None

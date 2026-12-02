@@ -26,17 +26,24 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.db import Database
 from platform_api.orchestration import (
-    CanOpen,
+    CanEdit,
+    DraftCopyOut,
     DrafterFacts,
+    HeldCopyOut,
     KnownOptions,
     ListedWorkflow,
     ModelProblem,
     N8nWorkflow,
     NoModel,
     NoN8nAccess,
+    NoSandboxAccount,
+    NotYet,
     RuntimeDown,
+    SandboxDidntAnswer,
+    SandboxEditing,
+    SandboxRefused,
     SavedDraft,
-    StaffAccess,
+    StaffClosed,
     WorkflowDrafted,
     WorkflowDraftResult,
     WorkflowNotDrafted,
@@ -44,7 +51,10 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.sandbox import sandbox_form
+from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
 from platform_api.orchestration.setup_approvals import SetUpApprovals
+from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, UserId
 from tests.conftest import PostgresUrls
@@ -55,6 +65,7 @@ from tests.test_setup_approvals import Channel
 pytestmark = pytest.mark.anyio
 
 ERROR_WORKFLOW = "wfErrorReporter01"
+EDITOR = "http://sandbox.localhost:5690"
 WORDS = (
     "Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new "
     "release and raises a ticket in MOCK"
@@ -146,28 +157,135 @@ class N8n:
         self.held.pop(workflow_id, None)
         self.projects.pop(workflow_id, None)
 
-    async def remove_for_good(self, workflow_id: str) -> None:
-        await self.remove(workflow_id)
 
-    async def member_project(self, n8n_user_id: str) -> str | None:
-        return f"space-{n8n_user_id}"
+@dataclass
+class Sandbox:
+    """The gateway's routes for a draft's copy, faked. `n8n` is what the sandbox n8n holds, a
+    digest by workflow id, `held` each copy as it holds it now, `spaces` whose own space each
+    sits in, and `index` what the gateway remembers, a workflow id by digest."""
 
-    async def move(self, workflow_id: str, project_id: str) -> None:
+    n8n: dict[str, str] = field(default_factory=dict[str, str])
+    held: dict[str, dict[str, Any]] = field(default_factory=dict[str, dict[str, Any]])
+    spaces: dict[str, str] = field(default_factory=dict[str, str])
+    index: dict[str, str] = field(default_factory=dict[str, str])
+    accounts: frozenset[str] = frozenset({"alice@example.test", "carol@example.test"})
+    asked: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    """Each ask to make a copy: the digest, and the id the builder kept."""
+    adopted: list[str] = field(default_factory=list[str])
+    """Each copy taken over, changed in place, by the revision asked for."""
+    refuses: list[tuple[str, ...]] = field(default_factory=list[tuple[str, ...]])
+    """n8n's words for the next asks, one ask each."""
+    down: bool = False
+    keeps_copies: bool = False
+    removed: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    """Each removal: the digest, and the id the builder kept."""
+    made: int = 0
+
+    async def make_draft_copy(
+        self,
+        digest: str,
+        version: Mapping[str, Any],
+        workflow_id: str | None = None,
+        *,
+        adopt: bool = False,
+    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        self.asked.append((digest, workflow_id))
         if self.down:
-            raise httpx.ConnectError("n8n is down")
-        self.projects[workflow_id] = project_id
+            return SandboxDidntAnswer()
+        if self.refuses:
+            return SandboxRefused(self.refuses.pop(0))
+        if adopt and workflow_id in self.n8n:
+            self.adopted.append(workflow_id)
+            for known in [d for d, held in self.index.items() if held == workflow_id]:
+                del self.index[known]
+            return self._keep(digest, workflow_id, version, made=False)
+        held = self.index.get(digest)
+        if held is not None and held in self.n8n:
+            return self._out(digest, held, made=False)
+        if workflow_id is not None and self.n8n.get(workflow_id) == digest:
+            self.index[digest] = workflow_id
+            return self._out(digest, workflow_id, made=False)
+        self.made += 1
+        return self._keep(digest, f"wfSandbox{self.made}", version, made=True)
+
+    async def draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> HeldCopyOut | SandboxDidntAnswer | None:
+        if self.down:
+            return SandboxDidntAnswer()
+        found = workflow_id or self.index.get(digest)
+        if found is None or found not in self.n8n:
+            return None
+        return HeldCopyOut(
+            digest=digest,
+            workflow_id=found,
+            person=self.spaces.get(found),
+            version_id="v1",
+            document=DocumentOut.model_validate(self.held[found]),
+        )
+
+    async def move_draft_copy(
+        self, digest: str, email: str
+    ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        if self.down:
+            return SandboxDidntAnswer()
+        found = self.index.get(digest)
+        if found is None or found not in self.n8n:
+            return None
+        if email not in self.accounts:
+            return NoSandboxAccount()
+        self.spaces[found] = email
+        return self._out(digest, found, made=False)
+
+    async def remove_draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> SandboxDidntAnswer | None:
+        if self.keeps_copies:
+            return SandboxDidntAnswer()
+        self.removed.append((digest, workflow_id))
+        found = self.index.pop(digest, None) if workflow_id is None else workflow_id
+        for known in [d for d, held in self.index.items() if held == found]:
+            del self.index[known]
+        if found is not None:
+            for kept in (self.n8n, self.held, self.spaces):
+                kept.pop(found, None)
+        return None
+
+    def _keep(
+        self, digest: str, workflow_id: str, version: Mapping[str, Any], made: bool
+    ) -> DraftCopyOut:
+        self.n8n[workflow_id] = digest
+        self.held[workflow_id] = sandbox_form(version)
+        self.index[digest] = workflow_id
+        return self._out(digest, workflow_id, made)
+
+    def _out(self, digest: str, workflow_id: str, made: bool) -> DraftCopyOut:
+        person = self.spaces.get(workflow_id)
+        return DraftCopyOut(digest=digest, workflow_id=workflow_id, person=person, made=made)
 
 
 @dataclass
-class Staff:
-    """Alice and Carol have n8n access, as Operators with an account there."""
+class Editors:
+    """Operators' accounts in the sandbox n8n, faked: Alice and Carol have n8n access, and an
+    account there ready to edit in."""
 
     with_access: frozenset[str] = frozenset({"alice", "carol"})
+    waiting: frozenset[str] = frozenset()
+    """Whose account still waits for its password."""
+    offered: bool = True
+    editor_url: str | None = EDITOR
 
-    async def access(self, person: UserId) -> StaffAccess:
-        if person in self.with_access:
-            return CanOpen(person, f"n8n-{person}")
-        return NoN8nAccess()
+    async def may_edit(self, person: UserId) -> bool:
+        return self.offered and person in self.with_access
+
+    async def editing(self, person: UserId) -> SandboxEditing:
+        if person not in self.with_access:
+            return NoN8nAccess()
+        if not self.offered:
+            return StaffClosed(NO_SANDBOX)
+        if person in self.waiting:
+            return NotYet(SET_PASSWORD)
+        return CanEdit(person, f"{person}@example.test")
 
 
 @dataclass
@@ -201,9 +319,19 @@ class Lab:
     n8n: N8n
     channel: Channel
     client: httpx.AsyncClient
+    sandbox: Sandbox = field(default_factory=Sandbox)
+    editors: Editors = field(default_factory=Editors)
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
+
+    async def mine(self, drafted_id: str, user: str = "alice") -> dict[str, Any]:
+        """The drafted workflow as this person reads it, once its copy is asked for."""
+        await self.drafted.settle()
+        r = await self.call(user, "GET", f"/api/v1/drafted-workflows/{drafted_id}")
+        assert r.status_code == 200, r.text
+        await self.drafted.settle()
+        return r.json()
 
     async def start(
         self, user: str = "alice", words: str = WORDS, answered: bool = True
@@ -260,6 +388,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
     channel, drafter, n8n = Channel(), Drafter(), N8n()
+    sandbox, editors = Sandbox(), Editors()
     approvals = SetUpApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db,
@@ -270,8 +399,8 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
         "https://portal.example",
         TEAM_TIME_ZONE.key,
         Channels(),
-        Staff(),
-        "https://n8n.example",
+        editors,
+        sandbox=sandbox,
     )
     approvals.serve(drafted)
     app = create_app(LOCAL_ENV)
@@ -279,7 +408,8 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     app.state.drafted = drafted
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, drafted, approvals, drafter, n8n, channel, client)
+        yield Lab(db, drafted, approvals, drafter, n8n, channel, client, sandbox, editors)
+    await drafted.settle()
 
 
 async def test_the_drafter_gets_the_words_unchanged_and_the_team_s_facts_but_no_approver(

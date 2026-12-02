@@ -96,13 +96,17 @@ class DraftSettingView(WireModel):
 
 
 class DraftedInN8nView(WireModel):
+    """A draft's copy open for editing in the sandbox n8n, in its person's own space there (ADR
+    0058, decision 3). Nothing changes the drafted workflow, or makes its copy again, until they
+    press Done."""
+
     by: UserId
     by_name: str
     since: datetime
-    revision: int = Field(description="The revision that was opened in n8n.")
+    revision: int = Field(description="The revision that was opened in the sandbox n8n.")
     editor_url: str | None = Field(
-        description="Where it is in n8n's editor, for the person who has it open. Null for "
-        "anyone else, or when the editor's address isn't set."
+        description="Where the copy is in the sandbox n8n's editor, for the person who has it "
+        "open. Null for anyone else, or when the editor's address isn't set."
     )
 
 
@@ -204,12 +208,14 @@ class DraftedWorkflowView(WireModel):
         "channel typed there that the platform can't post in, in words to show on the card."
     )
     in_n8n: DraftedInN8nView | None = Field(
-        description="Who has it open in their own n8n space, without its keys. Done in n8n reads "
-        "it back as a new revision."
+        description="Who has its copy open in their own space in the sandbox n8n, without the "
+        "platform's keys. Done in n8n reads it back as a new revision."
     )
     can_edit_in_n8n: bool = Field(
-        description="Whether Edit in n8n works for this person now: an Operator with n8n access, "
-        "on a draft nobody has open in n8n."
+        description="Whether Edit in n8n shows for this person now: an Operator with n8n access, "
+        "where a sandbox n8n with its editor is linked, on the newest revision of a draft that "
+        "nobody has open and no approval waits for, once its copy is built there. False, and "
+        "hidden, where there is no sandbox n8n."
     )
     can_send: bool
     why_not_send: str | None = Field(

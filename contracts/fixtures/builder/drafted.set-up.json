@@ -567,7 +567,7 @@
   },
   "refinement": null,
   "sandbox": {
-    "state": "unavailable",
+    "state": "removed",
     "workflow_id": null,
     "findings": [],
     "sent_back": false

@@ -10,13 +10,16 @@ yes before each write by our blocks, puts the keys on and grades the result (`la
 when no setting is still needed and the check found nothing: approving a flagged workflow, and the
 second Approver of a workflow that changes someone's access, come with build step 10.
 
+Edit in n8n opens the newest revision's copy in the sandbox n8n, in the person's own space there,
+and Done in n8n reads it back as a new revision (ADR 0058, decision 3). The platform's own n8n
+never holds a draft. Where there is no sandbox n8n, nobody edits a draft in n8n.
+
 The words go to the drafter unchanged, and never to a log. Words shaped like a key are refused
 before anything is kept or sent."""
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -94,14 +97,16 @@ from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
+    SANDBOX_NOT_MADE,
     TYPE_OF,
     WATCHLIST_PLACE,
     Approved,
     ApprovedSetUp,
-    CanOpen,
+    CanEdit,
     ChannelList,
     Closed,
     Declined,
+    DraftCopyOut,
     DrafterFacts,
     Ended,
     KeyPasted,
@@ -112,9 +117,15 @@ from platform_api.orchestration import (
     N8nWorkflow,
     NoModel,
     NoN8nAccess,
+    NoSandboxAccount,
     NotKeptAsSent,
+    NotYet,
     Refusal,
     RuntimeDown,
+    SandboxDidntAnswer,
+    SandboxDown,
+    SandboxEditing,
+    SandboxRefused,
     SavedDraft,
     SetUpApprovals,
     SetUpAsk,
@@ -122,7 +133,7 @@ from platform_api.orchestration import (
     SetUpFinished,
     SetUpRefused,
     SetUpState,
-    StaffAccess,
+    StaffClosed,
     TryAgain,
     Verdict,
     WorkflowDrafted,
@@ -165,7 +176,10 @@ NOT_TAKEN: Final = "n8n didn't take it, so it isn't set up yet. Try again."
 NO_N8N: Final = "n8n isn't connected, so it can't be set up."
 NO_EDITING: Final = "Editing a draft in n8n isn't available here."
 """Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
-n8n is not offered where no staff access is given to this service."""
+n8n is not offered where no sandbox n8n with its editor is linked (decision 6)."""
+REFUSED_THERE: Final = (
+    "The sandbox n8n refused this draft, so it can't be edited there. Ask for a change first."
+)
 ACCESS_LATER: Final = (
     "It changes who can use a system, so its set-up needs two Approvers. That comes in a later "
     "step."
@@ -185,7 +199,6 @@ STILL_DRAFTING: Final = "It's still drafting."
 IN_N8N_NOW: Final = "It's open in n8n. Press Done in n8n first."
 NOT_IN_N8N: Final = "It isn't open in n8n."
 NO_SUCH_SETTING: Final = "It has no such setting."
-NO_SPACE: Final = "n8n did not say where your n8n space is. Nothing changed. Try again."
 NOT_OPENED: Final = "n8n didn't take it, so it isn't open in n8n. Try again."
 NOT_READ: Final = "n8n didn't show it, so nothing changed. Try again."
 GONE_IN_N8N: Final = (
@@ -332,21 +345,26 @@ class Channels(Protocol):
         ...
 
 
-class Staff(Protocol):
-    async def access(self, person: UserId) -> StaffAccess: ...
+class Editors(Protocol):
+    """Operators' accounts in the sandbox n8n, where drafts are edited (ADR 0058, decision 3), as
+    SandboxStaff keeps them."""
+
+    @property
+    def offered(self) -> bool:
+        """A sandbox n8n is linked, with an editor people open."""
+        ...
+
+    @property
+    def editor_url(self) -> str | None: ...
+
+    async def may_edit(self, person: UserId) -> bool: ...
+
+    async def editing(self, person: UserId) -> SandboxEditing: ...
 
 
 class SettingUp(Protocol):
-    """What the set-up and Edit in n8n need of n8n: N8nWorkflows, which reads a workflow back
-    after creating it."""
-
-    async def member_project(self, n8n_user_id: str) -> str | None: ...
-
-    async def move(self, workflow_id: str, project_id: str) -> None: ...
-
-    async def remove_for_good(self, workflow_id: str) -> None:
-        """Archives it, which unpublishes it, then deletes it with its executions."""
-        ...
+    """What the set-up needs of the platform's n8n: N8nWorkflows, which reads a workflow back
+    after creating it. A draft is never put there to edit (ADR 0058, decision 3)."""
 
     async def error_workflow_id(self) -> str | None: ...
 
@@ -485,8 +503,7 @@ class DraftedWorkflows:
         public_base_url: str,
         time_zone: str,
         channels: Channels | None = None,
-        staff: Staff | None = None,
-        editor_url: str | None = None,
+        editors: Editors | None = None,
         *,
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
@@ -499,8 +516,7 @@ class DraftedWorkflows:
         self._public_base_url = public_base_url.rstrip("/")
         self._zone = time_zone
         self._channels = channels
-        self._staff = staff
-        self._editor_url = None if editor_url is None else editor_url.rstrip("/")
+        self._editors = editors
         self._cards = CardLibrary(db)
         self._running: set[asyncio.Task[None]] = set()
         self._simulations = simulations or Simulations(db, None)
@@ -714,9 +730,10 @@ class DraftedWorkflows:
 
     def _ensure_copy(self, kept: Kept) -> None:
         """Asks again for the newest revision's copy, which a restart may have lost (ADR 0058,
-        decision 2). Not once its drafted workflow is set up, as its copies went then."""
+        decision 2). Not once its drafted workflow is set up, as its copies went then, and never
+        while someone has it open for editing, which would lose what they changed."""
         newest = kept.newest
-        if newest.document is not None and kept.set_up_at is None:
+        if newest.document is not None and kept.set_up_at is None and kept.in_n8n is None:
             self._copies.ensure(kept.drafted_id, newest.number, newest.sandbox)
 
     async def send(
@@ -814,18 +831,17 @@ class DraftedWorkflows:
     async def open_in_n8n(
         self, drafted_id: str, person: Principal, revision: int
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
-        """Puts the newest revision in the person's own n8n space, without its keys, as Open in
-        n8n does (ADR 0045, amendment 3). Only an Operator with n8n access may. Nothing else
-        changes it until Done in n8n reads it back."""
-        if self._staff is None:
+        """Edit in n8n (ADR 0058, decision 3): opens the newest revision's copy in the sandbox
+        n8n, in the person's own space there, without the platform's keys. The copy is made, or
+        changed back in place to the revision should anyone have changed it since, then moved
+        into their space. Only an Operator with n8n access and a ready account there may. Nothing
+        else changes the drafted workflow, and nothing makes its copy again or removes it, until
+        Done in n8n reads it back."""
+        if self._editors is None or not self._editors.offered or not self._copies.available:
             return Refused(NO_EDITING)
-        if self._n8n is None:
-            return Refused(NO_N8N)
-        access = await self._staff.access(person.user_id)
-        if not isinstance(access, CanOpen):
-            refusal = access.words
-            return Forbidden(refusal) if isinstance(access, NoN8nAccess) else Refused(refusal)
-        n8n = self._n8n
+        editing = await self._editors.editing(person.user_id)
+        if not isinstance(editing, CanEdit):
+            return _cant_edit(editing)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -836,42 +852,47 @@ class DraftedWorkflows:
             if (refused := await self._not_a_draft(kept, person, revision)) is not None:
                 return refused
             newest = kept.newest
-            assert newest.document is not None
-            try:
-                project = await n8n.member_project(access.n8n_user_id)
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not list its projects: %s", type(error).__name__)
-                project = None
-            if project is None:
-                return Unavailable(NO_SPACE)
-            try:
-                saved = await n8n.save_draft(_without_keys(newest.document))
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not take %s: %s", drafted_id, type(error).__name__)
-                return Unavailable(NOT_OPENED)
-            try:
-                await n8n.move(saved.workflow_id, project)
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not move %s: %s", drafted_id, type(error).__name__)
-                await n8n.remove(saved.workflow_id)
-                return Unavailable(NOT_OPENED)
+            assert newest.document is not None and newest.digest is not None
+            if isinstance(newest.sandbox, CopyRefused):
+                return Refused(REFUSED_THERE)
+            made = await self._copies.ready(
+                uow.conn,
+                drafted_id,
+                newest.number,
+                newest.digest,
+                newest.document,
+                newest.sandbox,
+                uow.now,
+            )
+            if isinstance(made, SandboxRefused):
+                return Refused(REFUSED_THERE)
+            if isinstance(made, SandboxDidntAnswer):
+                return Unavailable(SandboxDown().words)
+            match await self._copies.move(newest.digest, editing.email):
+                case DraftCopyOut(workflow_id=workflow_id):
+                    pass
+                case NoSandboxAccount():
+                    return Refused(SANDBOX_NOT_MADE)
+                case SandboxDidntAnswer():
+                    return Unavailable(SandboxDown().words)
+                case None:
+                    return Unavailable(NOT_OPENED)
             await uow.conn.execute(
                 "UPDATE builder.drafted_workflows SET in_n8n_id = %s, in_n8n_by = %s,"
                 " in_n8n_since = %s, in_n8n_revision = %s WHERE drafted_id = %s",
-                (saved.workflow_id, person.user_id, uow.now, newest.number, drafted_id),
+                (workflow_id, person.user_id, uow.now, newest.number, drafted_id),
             )
-        log.info("%s opened %s in n8n as %s", person.user_id, drafted_id, saved.workflow_id)
+        log.info("%s opened %s in the sandbox n8n as %s", person.user_id, drafted_id, workflow_id)
         return await self._viewed(drafted_id, person)
 
     async def done_in_n8n(
         self, drafted_id: str, person: Principal
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
-        """Reads what n8n holds back as a new revision, checked again, and takes it out of the
-        person's n8n space. What the plan can't hold comes back as words, and it stays in n8n to
-        put right."""
-        if self._n8n is None:
-            return Refused(NO_N8N)
-        n8n = self._n8n
+        """Done in n8n: reads the copy the person edited in the sandbox n8n back as a new
+        revision they made, laid out again with the platform's keys put back, checked again and
+        tried on practice systems again. Their copy becomes the new revision's copy. What a plan
+        can't hold, or anything shaped like a key, comes back as words, and the copy stays open
+        to put right."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -883,24 +904,24 @@ class DraftedWorkflows:
             if held.by != person.user_id:
                 names = await self._approvals.names([held.by])
                 return Forbidden(only_the_opener(names[held.by]))
-            try:
-                whole = await n8n.look(held.workflow_id)
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not show %s: %s", held.workflow_id, type(error).__name__)
-                return Unavailable(NOT_READ)
-            if whole is None:
-                await _out_of_n8n(uow.conn, drafted_id)
-                return Refused(GONE_IN_N8N)
-            if _holds_a_key(whole.document):
-                # Never the value, nor where it is: only that the read-back was refused.
-                log.warning("refused to read %s back from n8n: it holds a key", drafted_id)
-                return Refused(KEY_IN_N8N)
-            if (error_workflow := await n8n.error_workflow_id()) is None:
-                return Refused(N8N_NOT_READY)
             opened = kept.revision(held.revision)
             assert opened.plan is not None and opened.document is not None
+            assert opened.digest is not None
+            copy = await self._copies.held(opened.digest, held.workflow_id)
+            if isinstance(copy, SandboxDidntAnswer):
+                return Unavailable(NOT_READ)
+            if copy is None:
+                await _out_of_n8n(uow.conn, drafted_id)
+                return Refused(GONE_IN_N8N)
+            document = copy.document.model_dump(mode="json")
+            if _holds_a_key(document):
+                # Never the value, nor where it is: only that the read-back was refused.
+                log.warning("refused to read %s back from the sandbox: it holds a key", drafted_id)
+                return Refused(KEY_IN_N8N)
+            if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
+                return Refused(N8N_NOT_READY)
             read = read_back(
-                whole.document,
+                document,
                 opened.plan,
                 opened.document,
                 await self._options(),
@@ -926,13 +947,8 @@ class DraftedWorkflows:
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
-        try:
-            await n8n.remove_for_good(held.workflow_id)
-        except (N8nError, httpx.HTTPError) as error:
-            # The revision is kept. A copy n8n kept is the person's own, and holds no key.
-            log.warning("n8n kept %s after Done in n8n: %s", held.workflow_id, type(error).__name__)
-        log.info("%s read %s back from n8n", person.user_id, drafted_id)
-        await self._started(drafted_id, new)
+        log.info("%s read %s back from the sandbox n8n", person.user_id, drafted_id)
+        await self._started(drafted_id, new, adopt=held.workflow_id)
         return await self._viewed(drafted_id, person)
 
     async def _not_a_draft(self, kept: Kept, person: Principal, revision: int) -> Refused | None:
@@ -988,11 +1004,12 @@ class DraftedWorkflows:
             return NewRevision(number, None)
         return NewRevision(number, await self._simulations.claim(conn, laid.document, now))
 
-    async def _started(self, drafted_id: str, new: NewRevision) -> None:
+    async def _started(self, drafted_id: str, new: NewRevision, adopt: str | None = None) -> None:
         """Once the transaction that kept a revision commits: its try on practice systems and
-        its copy in the sandbox n8n, both in the background."""
+        its copy in the sandbox n8n, both in the background. With `adopt`, the copy a person
+        edited becomes the new revision's."""
         await self._simulations.start(new.claimed)
-        self._copies.start(drafted_id, new.number)
+        self._copies.start(drafted_id, new.number, adopt)
 
     async def _sandbox_refused(
         self, drafted_id: str, number: int, findings: tuple[str, ...]
@@ -1528,6 +1545,8 @@ class DraftedWorkflows:
                 case _:
                     lived = "waiting"
         editing = lived == "draft" and kept.in_n8n is None
+        sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
+        built = sandbox is not None and sandbox.state == "built"
         question = next_question(checked.settings, options) if editing else None
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
@@ -1554,11 +1573,11 @@ class DraftedWorkflows:
                 ),
                 "question": None if question is None else question.id,
                 "notes": list(newest.notes),
-                "can_edit_in_n8n": editing and await self._may_edit_in_n8n(viewer),
+                "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
                 "can_send": editing and why is None,
                 "why_not_send": why if lived == "draft" else _not_now(lived),
                 "simulation": simulation,
-                "sandbox": self._copies.view(newest.sandbox, kept.set_up_at is not None),
+                "sandbox": sandbox,
                 "refinement": None
                 if self._refinements is None
                 else await self._refinements.view(
@@ -1578,7 +1597,8 @@ class DraftedWorkflows:
             return None
         names = await self._approvals.names([held.by])
         yours = viewer is not None and viewer.user_id == held.by
-        url = None if self._editor_url is None or not yours else self._link(held.workflow_id)
+        editor = None if self._editors is None else self._editors.editor_url
+        url = None if editor is None or not yours else f"{editor}/workflow/{held.workflow_id}"
         return DraftedInN8nView(
             by=held.by,
             by_name=names[held.by],
@@ -1587,15 +1607,14 @@ class DraftedWorkflows:
             editor_url=url,
         )
 
-    def _link(self, workflow_id: str) -> str:
-        return f"{self._editor_url}/workflow/{workflow_id}"
-
     async def _may_edit_in_n8n(self, viewer: Principal | None) -> bool:
-        if viewer is None or self._staff is None or self._n8n is None:
+        """An Operator with n8n access, where a sandbox n8n with its editor is linked. An
+        Approver never holds an account there, so never edits a draft they could approve."""
+        if viewer is None or self._editors is None or not self._copies.available:
             return False
         if Role.OPERATOR not in viewer.roles:
             return False
-        return isinstance(await self._staff.access(viewer.user_id), CanOpen)
+        return await self._editors.may_edit(viewer.user_id)
 
     async def _options(self) -> DrafterFacts:
         """The team's own data the questions offer, and the drafter may use, without the cards."""
@@ -1683,12 +1702,17 @@ def _strings(value: object) -> Iterable[str]:
             return
 
 
-def _without_keys(document: Mapping[str, Any]) -> dict[str, Any]:
-    """The document as it opens in a person's own n8n space: no block names a key."""
-    copied = deepcopy(dict(document))
-    for node in cast(list[dict[str, Any]], copied.get("nodes") or []):
-        node.pop("credentials", None)
-    return copied
+def _cant_edit(
+    editing: NoN8nAccess | StaffClosed | NotYet | SandboxDown,
+) -> Refused | Forbidden | Unavailable:
+    """Why the person can't edit in the sandbox n8n now, in the words Settings shows."""
+    match editing:
+        case NoN8nAccess(words=words):
+            return Forbidden(words)
+        case SandboxDown(words=words):
+            return Unavailable(words)
+        case StaffClosed(words=words) | NotYet(words=words):
+            return Refused(words)
 
 
 async def _out_of_n8n(conn: Connection, drafted_id: str) -> None:

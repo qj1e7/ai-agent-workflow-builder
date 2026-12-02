@@ -1,17 +1,24 @@
 """A drafted workflow's questions and Edit in n8n (ADR 0051, build step 7), in platform-api with
-the drafter, n8n and Teams faked: one question at a time, each answer a new revision made by code
-with no model, the never-guessed kinds read only by code, the approval held until nothing is
-needed, and a workflow changed in n8n read back and checked again."""
+the drafter, n8n, the sandbox n8n and Teams faked: one question at a time, each answer a new
+revision made by code with no model, the never-guessed kinds read only by code, the approval held
+until nothing is needed, and a copy changed in the sandbox n8n read back and checked again (ADR
+0058, decision 3)."""
 
 from typing import Any
 
 import pytest
 
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
-from platform_api.builder.drafted_workflows import IN_N8N_NOW, KEY_IN_N8N, KEY_PASTED
+from platform_api.builder.drafted_workflows import (
+    IN_N8N_NOW,
+    KEY_IN_N8N,
+    KEY_PASTED,
+    NO_EDITING,
+)
 from platform_api.orchestration import WorkflowPlan
+from platform_api.orchestration.sandbox_staff import DIDNT_ANSWER, SET_PASSWORD
 from tests.test_drafted_layout import block, release_check, wire
-from tests.test_drafted_workflows import Lab, drafted, lab
+from tests.test_drafted_workflows import EDITOR, Lab, drafted, lab
 
 pytestmark = pytest.mark.anyio
 
@@ -158,23 +165,37 @@ async def test_a_write_by_one_of_n8n_s_own_blocks_waits_for_a_write_key_and_is_n
     assert view["why_not_send"] is not None and "flag" in view["why_not_send"]
 
 
-async def test_edit_in_n8n_opens_it_without_keys_and_done_reads_it_back_checked_again(lab: Lab):
-    view = await lab.start()
-    drafted_id = view["drafted_id"]
-    assert view["can_edit_in_n8n"] is True
-
-    opened = await lab.call(
-        "alice",
+async def opened(lab: Lab, view: dict[str, Any], user: str = "alice") -> dict[str, Any]:
+    r = await lab.call(
+        user,
         "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/n8n",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n",
         {"revision": view["revision"]},
     )
-    assert opened.status_code == 200, opened.text
-    held = opened.json()["in_n8n"]
-    assert held["by"] == "alice" and held["editor_url"] == "https://n8n.example/workflow/wf1"
-    assert lab.n8n.projects["wf1"] == "space-n8n-alice"
-    assert all("credentials" not in node for node in lab.n8n.saved[0]["nodes"])
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def copy_of(lab: Lab, view: dict[str, Any]) -> dict[str, Any]:
+    """The copy open in the sandbox n8n, as it holds it now, for a test to change."""
+    return lab.sandbox.held[view["sandbox"]["workflow_id"]]
+
+
+async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked_again(lab: Lab):
+    view = await lab.mine((await lab.start())["drafted_id"])
+    drafted_id = view["drafted_id"]
+    assert (view["can_edit_in_n8n"], view["sandbox"]["state"]) == (True, "built")
+    assert (await lab.read(drafted_id))["can_edit_in_n8n"] is False, "Bob is an Approver"
+
+    workflow_id = view["sandbox"]["workflow_id"]
+    held = (await opened(lab, view))["in_n8n"]
+    assert held["by"] == "alice" and held["editor_url"] == f"{EDITOR}/workflow/{workflow_id}"
+    assert lab.sandbox.spaces[workflow_id] == "alice@example.test", "in her own space there"
+    assert all("credentials" not in node for node in copy_of(lab, view)["nodes"])
+    assert lab.n8n.saved == [], "never the platform's n8n"
     assert (await lab.read(drafted_id))["in_n8n"]["editor_url"] is None, "only for the opener"
+    again = await opened(lab, view)
+    assert again["in_n8n"]["since"] == held["since"], "opening it again changes nothing"
 
     for refused in (
         await lab.send(drafted_id, view["revision"]),
@@ -187,7 +208,7 @@ async def test_edit_in_n8n_opens_it_without_keys_and_done_reads_it_back_checked_
     ):
         assert (refused.status_code, refused.json()["detail"]) == (409, IN_N8N_NOW)
 
-    for node in lab.n8n.held["wf1"].document["nodes"]:
+    for node in copy_of(lab, view)["nodes"]:
         if node["name"] == "Every Monday":
             node["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
     by_carol = await lab.call("carol", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
@@ -205,29 +226,27 @@ async def test_edit_in_n8n_opens_it_without_keys_and_done_reads_it_back_checked_
     run_time = setting_of(after, "run_time")
     assert (run_time["value"], run_time["said"]) == ("every Monday at 17:00", "You typed it in n8n")
     assert setting_of(after, APPROVERS)["said"] == "You chose"
-    assert lab.n8n.removed == ["wf1"]
     assert len(lab.drafter.asked) == 1, "a read-back never asks the model"
+    final = await lab.mine(drafted_id)
+    assert final["sandbox"]["workflow_id"] == workflow_id, "her copy is the new revision's"
+    assert final["can_edit_in_n8n"] is True
+    assert lab.sandbox.removed == [] and lab.n8n.saved == []
 
 
 async def test_what_n8n_holds_that_a_plan_can_t_comes_back_as_words_and_stays_there(lab: Lab):
-    view = await lab.start()
-    drafted_id = view["drafted_id"]
-    await lab.call(
-        "alice",
-        "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/n8n",
-        {"revision": view["revision"]},
-    )
-    for node in lab.n8n.held["wf1"].document["nodes"]:
+    view = await lab.mine((await lab.start())["drafted_id"])
+    await opened(lab, view)
+    for node in copy_of(lab, view)["nodes"]:
         if node["name"] == "Read new releases":
             node["onError"] = "continueRegularOutput"
 
-    done = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    done = await lab.call("alice", "POST", path)
 
     assert done.status_code == 409
     assert "onError" in done.json()["detail"]
-    assert (await lab.read(drafted_id))["in_n8n"] is not None
-    assert lab.n8n.removed == []
+    assert (await lab.read(view["drafted_id"]))["in_n8n"] is not None
+    assert lab.sandbox.removed == [] and len(lab.sandbox.adopted) <= 1
 
 
 TOKEN = "ghp_" + "Zx9" * 12
@@ -286,16 +305,11 @@ def in_a_name(nodes: list[dict[str, Any]]) -> None:
 
 
 @pytest.mark.parametrize("hide", [nested, in_a_header, in_code, in_an_expression, in_a_name])
-async def test_a_key_typed_in_n8n_is_never_read_back_kept_or_echoed(lab: Lab, hide: Any):
-    view = await lab.start()
+async def test_a_key_typed_in_the_sandbox_is_never_read_back_kept_or_echoed(lab: Lab, hide: Any):
+    view = await lab.mine((await lab.start())["drafted_id"])
     drafted_id = view["drafted_id"]
-    await lab.call(
-        "alice",
-        "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/n8n",
-        {"revision": view["revision"]},
-    )
-    hide(lab.n8n.held["wf1"].document["nodes"])
+    await opened(lab, view)
+    hide(copy_of(lab, view)["nodes"])
     async with lab.db.connection("builder") as conn:
         before = await (
             await conn.execute("SELECT count(*) AS n FROM builder.drafted_revisions")
@@ -310,7 +324,7 @@ async def test_a_key_typed_in_n8n_is_never_read_back_kept_or_echoed(lab: Lab, hi
         rows = await (await conn.execute("SELECT * FROM builder.drafted_revisions")).fetchall()
     assert before is not None and len(rows) == before["n"], "nothing new was kept"
     assert all(TOKEN not in str(dict(row)) for row in rows)
-    assert lab.n8n.removed == [], "it stays in n8n, to be put right there"
+    assert lab.sandbox.removed == [], "it stays in the sandbox, to be put right there"
     assert (await lab.read(drafted_id))["in_n8n"] is not None
 
 
@@ -325,8 +339,24 @@ async def test_a_value_shaped_like_a_key_is_never_shown_even_if_one_slips_in(lab
 
 
 async def test_only_an_operator_with_n8n_access_can_edit_in_n8n(lab: Lab):
-    lab.drafted._staff.with_access = frozenset({"carol"})  # type: ignore[attr-defined]
-    view = await lab.start()
+    lab.editors.with_access = frozenset({"carol"})
+    view = await lab.mine((await lab.start())["drafted_id"])
+
+    assert view["can_edit_in_n8n"] is False
+    assert (await lab.mine(view["drafted_id"], "carol"))["can_edit_in_n8n"] is True
+    refused = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n",
+        {"revision": view["revision"]},
+    )
+    assert refused.status_code == 403
+    assert lab.sandbox.spaces == {} and lab.n8n.saved == []
+
+
+async def test_edit_in_n8n_isn_t_offered_or_taken_where_there_is_no_sandbox(lab: Lab):
+    lab.editors.offered = False
+    view = await lab.mine((await lab.start())["drafted_id"])
 
     assert view["can_edit_in_n8n"] is False
     refused = await lab.call(
@@ -335,5 +365,38 @@ async def test_only_an_operator_with_n8n_access_can_edit_in_n8n(lab: Lab):
         f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n",
         {"revision": view["revision"]},
     )
-    assert refused.status_code == 403
-    assert lab.n8n.saved == []
+    assert (refused.status_code, refused.json()["detail"]) == (409, NO_EDITING)
+    assert lab.sandbox.spaces == {} and lab.n8n.saved == []
+
+
+async def test_edit_in_n8n_waits_for_a_ready_account_and_says_why(lab: Lab):
+    lab.editors.waiting = frozenset({"alice"})
+    view = await lab.mine((await lab.start())["drafted_id"])
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n"
+    body = {"revision": view["revision"]}
+
+    assert view["can_edit_in_n8n"] is True, "the button says why when pressed"
+    waiting = await lab.call("alice", "POST", path, body)
+    assert (waiting.status_code, waiting.json()["detail"]) == (409, SET_PASSWORD)
+    lab.editors.waiting = frozenset()
+    lab.sandbox.accounts = frozenset()
+    gone = await lab.call("alice", "POST", path, body)
+    assert gone.status_code == 409 and "made no account" in gone.json()["detail"]
+    lab.sandbox.down = True
+    down = await lab.call("alice", "POST", path, body)
+    assert (down.status_code, down.json()["detail"]) == (503, DIDNT_ANSWER)
+    assert (await lab.read(view["drafted_id"]))["in_n8n"] is None
+
+
+async def test_a_copy_lost_since_it_was_built_is_made_again_when_opened(lab: Lab):
+    view = await lab.mine((await lab.start())["drafted_id"])
+    lost = view["sandbox"]["workflow_id"]
+    lab.sandbox.n8n.pop(lost)
+
+    held = (await opened(lab, view))["in_n8n"]
+
+    assert held["editor_url"] != f"{EDITOR}/workflow/{lost}"
+    after = await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{view['drafted_id']}")
+    workflow_id = after.json()["sandbox"]["workflow_id"]
+    assert held["editor_url"] == f"{EDITOR}/workflow/{workflow_id}"
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}

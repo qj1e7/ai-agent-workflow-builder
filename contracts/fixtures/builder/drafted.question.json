@@ -538,8 +538,8 @@
   },
   "refinement": null,
   "sandbox": {
-    "state": "unavailable",
-    "workflow_id": null,
+    "state": "built",
+    "workflow_id": "wfSandboxCopy01",
     "findings": [],
     "sent_back": false
   }

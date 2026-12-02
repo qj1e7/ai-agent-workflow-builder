@@ -69,7 +69,7 @@ from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, Staff
+from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n
 from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
@@ -372,8 +372,6 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             "https://portal.example",
             TEAM_TIME_ZONE.key,
             Channels(),
-            Staff(),
-            "https://n8n.example",
         )
         approvals.serve(drafted)
         log = ActivityLog(timed)

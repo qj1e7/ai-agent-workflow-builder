@@ -164,16 +164,18 @@ async def answer_drafted(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n",
-    description="Edit in n8n: puts the newest revision in your own n8n space, without its keys, "
-    "and answers where it is in n8n's editor. Only an Operator with n8n access can. Nothing else "
-    "changes it until Done in n8n reads it back. Opening it again changes nothing. 403 without "
-    "n8n access, 409 while it isn't a draft or editing a draft in n8n isn't available, 503 when "
-    "n8n didn't take it. The platform's own n8n no longer takes drafts (ADR 0058, decision 3), "
-    "so today it is always 409.",
+    description="Edit in n8n: opens the newest revision's copy in the sandbox n8n, in your own "
+    "space there, without the platform's keys, and answers where it is in the sandbox n8n's "
+    "editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should "
+    "anyone have changed it since. Only an Operator with n8n access and a ready account in the "
+    "sandbox n8n can. Nothing else changes it until Done in n8n reads it back. Opening it again "
+    "changes nothing. 403 without n8n access, 409 while it isn't a draft, the sandbox refused "
+    "it, your account there isn't ready, or there is no sandbox n8n here, 503 when the sandbox "
+    "n8n didn't answer. The platform's own n8n never takes a draft.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
-        503: error_response("n8n didn't take it"),
+        503: error_response("The sandbox n8n didn't answer"),
     },
 )
 async def edit_drafted_in_n8n(
@@ -187,15 +189,17 @@ async def edit_drafted_in_n8n(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n/done",
-    description="Done in n8n: reads what n8n holds back as a new revision, laid out and checked "
-    "again, and takes it out of your n8n space. A value typed in n8n counts as filled once it "
-    "passes the same check as in the chat, and a placeholder left there is still needed. Only "
-    "the person who opened it can. 409, with what n8n holds that the platform can't read back, "
-    "and it stays in n8n to put right. 503 when n8n didn't show it.",
+    description="Done in n8n: reads the copy you edited in the sandbox n8n back as a new "
+    "revision, laid out again with the platform's keys and checked again, and tries it on "
+    "practice systems again. Your copy becomes the new revision's copy. A value typed there "
+    "counts as filled once it passes the same check as in the chat, and a placeholder left there "
+    "is still needed. Only the person who opened it can. 409, with what the copy holds that the "
+    "platform can't read back, such as something shaped like a key, and it stays open to put "
+    "right. 503 when the sandbox n8n didn't show it.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
-        503: error_response("n8n didn't show it"),
+        503: error_response("The sandbox n8n didn't show it"),
     },
 )
 async def done_drafted_in_n8n(

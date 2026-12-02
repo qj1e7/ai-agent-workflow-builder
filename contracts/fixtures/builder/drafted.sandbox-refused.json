@@ -528,7 +528,7 @@
   "question": "approvers",
   "notes": [],
   "in_n8n": null,
-  "can_edit_in_n8n": true,
+  "can_edit_in_n8n": false,
   "can_send": false,
   "why_not_send": "Answer 1 question first",
   "replaced_waiting": false,

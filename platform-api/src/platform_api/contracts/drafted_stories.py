@@ -1,8 +1,10 @@
 """A drafted release check (ADR 0051, build steps 6 and 7), as the draft card and the set-up
 approval page read it: drafting, with a question left, ready to send, open in n8n, waiting for a
-yes as Alice and as Bob see it, and set up. Its copy in the sandbox n8n (ADR 0058) is built, or
+yes as Alice and as Bob see it, and set up. Its copy in the sandbox n8n (ADR 0058) is built and
+editable, open for editing there, read back by Done as a new revision whose copy it stays, or
 refused after n8n's words went back to the drafter once, or unavailable where there is no sandbox
-n8n. Built from the same layout, settings and report code the routes use."""
+n8n, which hides Edit in n8n. Built from the same layout, settings and report code the routes
+use."""
 
 from datetime import UTC, datetime, timedelta
 
@@ -17,6 +19,7 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import DraftedSandboxView
 from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
+    READ_BACK,
     STILL_DRAFTING,
     DraftedApprovalView,
     DraftedInN8nView,
@@ -78,6 +81,9 @@ OPTIONS = DrafterFacts(
     channels=["#support", "#eng-housekeeping"],
 )
 CAROL = UserId("carol")
+SANDBOX_COPY = "wfSandboxCopy01"
+SANDBOX_EDITOR = "http://sandbox.localhost:5690"
+"""Where people open the sandbox n8n's editor on a laptop (compose.simulation-editor.yaml)."""
 NAMES = {CAROL: "Carol"}
 
 
@@ -238,12 +244,20 @@ SIMULATED = _simulation(
 )
 
 
-def _view(run_time: str | None, answered: bool = True, **changes: object) -> DraftedWorkflowView:
-    """Carol's drafted release check. Her words named the run time, or only its day, and she
-    chose who says yes on each run, or hasn't yet."""
+def _view(
+    run_time: str | None,
+    answered: bool = True,
+    typed_in_n8n: tuple[str, ...] = (),
+    **changes: object,
+) -> DraftedWorkflowView:
+    """Carol's drafted release check, its copy built in the sandbox n8n. Her words named the run
+    time, or only its day, or she typed a setting in the sandbox n8n, and she chose who says yes
+    on each run, or hasn't yet."""
     plan, document = _drafted(run_time)
     sources = {
-        s.id: Source(str(s.value), "words", CAROL) for s in plan.settings if s.mark == "filled"
+        s.id: Source(str(s.value), "n8n" if s.id in typed_in_n8n else "words", CAROL)
+        for s in plan.settings
+        if s.mark == "filled"
     }
     if answered:
         sources[APPROVERS] = Source(ANY_APPROVER, "chose", CAROL)
@@ -279,7 +293,7 @@ def _view(run_time: str | None, answered: bool = True, **changes: object) -> Dra
         approval=None,
         set_up=None,
         simulation=_simulation("waiting") if needed else _simulation("unavailable"),
-        sandbox=_sandbox(),
+        sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
     return view.model_copy(update=changes)
 
@@ -323,6 +337,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             "why_not_send": "Approved.",
             "approval": _approval("approved"),
             "set_up": DraftedSetUpView(state="set_up", use_case_id=USE_CASE_ID, words=None),
+            "sandbox": _sandbox(state="removed"),
         }
     )
     page = SetUpApprovalView(
@@ -359,8 +374,29 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/drafted.ready.json": ready,
-        "builder/drafted.sandbox-built.json": ready.model_copy(
-            update={"sandbox": _sandbox(state="built", workflow_id="wfSandboxCopy01")}
+        "builder/drafted.sandbox-built.json": ready,
+        "builder/drafted.sandbox-open.json": ready.model_copy(
+            update={
+                "in_n8n": DraftedInN8nView(
+                    by=CAROL,
+                    by_name="Carol",
+                    since=SENT,
+                    revision=2,
+                    editor_url=f"{SANDBOX_EDITOR}/workflow/{SANDBOX_COPY}",
+                ),
+                "can_edit_in_n8n": False,
+                "can_send": False,
+                "why_not_send": IN_N8N_NOW,
+            }
+        ),
+        "builder/drafted.sandbox-read-back.json": _view(
+            "monday 17:00",
+            typed_in_n8n=("run_time",),
+            revision=3,
+            card_revision=3,
+            made_by="n8n",
+            words=READ_BACK,
+            simulation=_simulation("running"),
         ),
         "builder/drafted.sandbox-refused.json": _view(
             "monday 09:00",
@@ -368,7 +404,11 @@ def drafted_fixtures() -> dict[str, WireModel]:
             revision=2,
             card_revision=2,
             words=sent_back_words((N8N_SAYS,)),
+            can_edit_in_n8n=False,
             sandbox=_sandbox(state="refused", findings=[N8N_SAYS], sent_back=True),
+        ),
+        "builder/drafted.sandbox-unavailable.json": ready.model_copy(
+            update={"can_edit_in_n8n": False, "sandbox": _sandbox()}
         ),
         "builder/drafted.simulating.json": ready.model_copy(
             update={"simulation": _simulation("running")}

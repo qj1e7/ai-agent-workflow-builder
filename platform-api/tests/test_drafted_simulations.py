@@ -39,7 +39,7 @@ from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, Staff, drafted
+from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, drafted
 from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
@@ -176,8 +176,6 @@ async def bench_of(
         "https://portal.example",
         TEAM_TIME_ZONE.key,
         Channels(),
-        Staff(),
-        "https://n8n.example",
         simulations=simulations,
     )
     approvals.serve(drafted_workflows)

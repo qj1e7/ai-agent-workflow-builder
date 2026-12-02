@@ -183,9 +183,11 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
 
 
 def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None):
-    """ADR 0058, decision 3: people edit a draft in the sandbox n8n, never the platform's. So even
-    an Operator with n8n access in the platform's n8n isn't offered Edit in n8n on a draft, and
-    asking for it is refused with nothing put in n8n."""
+    """ADR 0058, decisions 3 and 6: people edit a draft's copy in the sandbox n8n, never in the
+    platform's. This stack links no sandbox editor (neither the default stack nor
+    E2E_SIMULATION=on sets SANDBOX_EDITOR_URL), so even an Operator with n8n access in the
+    platform's n8n isn't offered Edit in n8n on a draft, and asking for it is refused with nothing
+    put in n8n. platform-api's own tests cover Edit and Done in the sandbox."""
     erin = staff_member(api, "Erin")
     view = drafted_by(api, erin.person, NO_TIME)
     view = answer(api, erin.person, view, "run_time", choice="09:00")

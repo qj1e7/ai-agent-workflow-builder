@@ -673,10 +673,9 @@ async def build(settings: Settings) -> Services:
         settings.public_base_url,
         settings.team_time_zone.key,
         SlackChannels(settings.n8n_keys.get("slack")),
-        # No Edit in n8n on a draft through the platform's n8n (ADR 0058, decision 3). Its copy in
-        # the sandbox n8n is where people will edit it.
-        None,
-        None,
+        # People edit a draft's copy in the sandbox n8n, never the platform's (ADR 0058, decision
+        # 3), and only where its editor is linked.
+        sandbox_staff,
         simulations=simulations,
         sandbox=simulation_client,
     )

@@ -8,6 +8,12 @@ stays the record. It keeps the copy's id, and asks again with that id when someo
 drafted workflow or tries it again on practice systems, so a copy lost to a restart of the
 sandbox n8n is made again, and one the gateway lost track of is taken back.
 
+A person edits the newest revision's copy in their own space there (decision 3). While it is open
+for editing, nothing here makes it again or removes it. Their copy becomes the revision Done keeps:
+the gateway changes it in place to that revision. Each drafted workflow keeps one live copy, so
+once a revision's copy is built or refused, every older revision's copy goes, removed by the id
+the builder kept, unless the newest revision shares it.
+
 Once a drafted workflow is set up, the platform's n8n holds the approved version, and every copy
 of it goes (decision 4). A copy that won't go is tried again by the sweep and never holds the
 set-up back. Where there is no sandbox n8n, as on Azure today, nothing is asked and the state is
@@ -19,7 +25,7 @@ hidden before they are kept, and they never go to a log."""
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Protocol, cast
@@ -30,6 +36,8 @@ from platform_api.db import Connection, Database, json
 from platform_api.orchestration import (
     DRAFT_SECONDS,
     DraftCopyOut,
+    HeldCopyOut,
+    NoSandboxAccount,
     SandboxDidntAnswer,
     SandboxRefused,
 )
@@ -103,10 +111,25 @@ class Copying(Protocol):
     """The gateway's routes for a draft's copy, as SimulationClient calls them."""
 
     async def make_draft_copy(
-        self, digest: str, version: Mapping[str, Any], workflow_id: str | None = None
+        self,
+        digest: str,
+        version: Mapping[str, Any],
+        workflow_id: str | None = None,
+        *,
+        adopt: bool = False,
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer: ...
 
-    async def remove_draft_copy(self, digest: str) -> SandboxDidntAnswer | None: ...
+    async def draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> HeldCopyOut | SandboxDidntAnswer | None: ...
+
+    async def move_draft_copy(
+        self, digest: str, email: str
+    ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None: ...
+
+    async def remove_draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> SandboxDidntAnswer | None: ...
 
 
 type Refusing = Callable[[str, int, tuple[str, ...]], Awaitable[None]]
@@ -241,14 +264,16 @@ class SandboxCopies:
             state=state, workflow_id=workflow_id, findings=findings, sent_back=sent_back
         )
 
-    def start(self, drafted_id: str, number: int) -> None:
-        """Asks for a new revision's copy, once the transaction that kept it commits."""
+    def start(self, drafted_id: str, number: int, adopt: str | None = None) -> None:
+        """Asks for a new revision's copy, once the transaction that kept it commits. With
+        `adopt`, the copy a person edited, which becomes this revision's."""
         if self.available:
-            self._ask(drafted_id, number, None)
+            self._ask(drafted_id, number, adopt, adopt=adopt is not None)
 
     def ensure(self, drafted_id: str, number: int, copy: SandboxCopy | None) -> None:
         """Asks again for a revision's copy that may be lost, by its id when it has one, at most
-        once a minute (decision 2). A refused or removed one is left as it is."""
+        once a minute (decision 2). A refused or removed one is left as it is, and so is one open
+        for editing, which the caller never passes here."""
         if not self.available:
             return
         now = self._db.clock()
@@ -303,6 +328,42 @@ class SandboxCopies:
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(stop.wait(), every.total_seconds())
 
+    async def ready(
+        self,
+        conn: Connection,
+        drafted_id: str,
+        number: int,
+        digest: str,
+        document: Mapping[str, Any],
+        copy: SandboxCopy | None,
+        now: datetime,
+    ) -> str | SandboxRefused | SandboxDidntAnswer:
+        """The revision's copy, there now and as the revision is, for a person to open: the one
+        it keeps, changed back in place should anyone have changed it since, else a new one. Kept
+        as built in the caller's transaction."""
+        gateway = self._gateway
+        assert gateway is not None
+        kept = copy.workflow_id if isinstance(copy, CopyBuilt | CopyNotAnswered) else None
+        made = await gateway.make_draft_copy(digest, document, kept, adopt=kept is not None)
+        if not isinstance(made, DraftCopyOut):
+            return made
+        await record(conn, drafted_id, number, CopyBuilt(made.workflow_id), now)
+        return made.workflow_id
+
+    async def move(
+        self, digest: str, email: str
+    ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
+        """Moves the revision's copy into the person's own space in the sandbox n8n."""
+        assert self._gateway is not None
+        return await self._gateway.move_draft_copy(digest, email)
+
+    async def held(self, digest: str, workflow_id: str) -> HeldCopyOut | SandboxDidntAnswer | None:
+        """The copy a person has open, by the id the builder kept, as the sandbox n8n holds it
+        now. None when it holds none, or there is no sandbox n8n any more."""
+        if self._gateway is None:
+            return None
+        return await self._gateway.draft_copy(digest, workflow_id)
+
     def going(self) -> list[asyncio.Task[None]]:
         tasks = [*self._going.values(), *self._removing.values()]
         return [task for task in tasks if not task.done()]
@@ -312,16 +373,16 @@ class SandboxCopies:
         while going := self.going():
             await asyncio.gather(*going, return_exceptions=True)
 
-    def _ask(self, drafted_id: str, number: int, kept: str | None) -> None:
+    def _ask(self, drafted_id: str, number: int, kept: str | None, *, adopt: bool = False) -> None:
         key = (drafted_id, number)
         if key in self._going:
             return
         self._asked[key] = self._db.clock()
-        task = asyncio.create_task(self._make(drafted_id, number, kept))
+        task = asyncio.create_task(self._make(drafted_id, number, kept, adopt))
         self._going[key] = task
         task.add_done_callback(lambda _: self._going.pop(key, None))
 
-    async def _make(self, drafted_id: str, number: int, kept: str | None) -> None:
+    async def _make(self, drafted_id: str, number: int, kept: str | None, adopt: bool) -> None:
         gateway, refusing = self._gateway, self._refusing
         assert gateway is not None and refusing is not None
         try:
@@ -337,17 +398,20 @@ class SandboxCopies:
                 return
             digest = str(row["digest"])
             document = cast(dict[str, Any], row["document"])
-            match await gateway.make_draft_copy(digest, document, kept):
+            match await gateway.make_draft_copy(digest, document, kept, adopt=adopt):
                 case DraftCopyOut(workflow_id=workflow_id):
                     copy: SandboxCopy = CopyBuilt(workflow_id)
                 case SandboxRefused() as refused:
                     log.info("the sandbox n8n refused %s revision %d", drafted_id, number)
                     await refusing(drafted_id, number, findings_of(refused))
+                    await self._tidy(drafted_id)
                     return
                 case SandboxDidntAnswer():
                     copy = CopyNotAnswered(self._db.clock(), kept)
             async with self._db.transaction("builder") as uow:
                 await record(uow.conn, drafted_id, number, copy, uow.now)
+            if isinstance(copy, CopyBuilt):
+                await self._tidy(drafted_id)
         except Exception as error:
             # Only the error's type: its words could hold the revision's.
             log.error(
@@ -358,27 +422,78 @@ class SandboxCopies:
             )
 
     async def _remove(self, drafted_id: str) -> None:
-        gateway = self._gateway
-        assert gateway is not None
         try:
             async with self._db.connection("builder") as conn:
                 rows = await (
                     await conn.execute(
-                        "SELECT revision, digest FROM builder.drafted_revisions"
+                        "SELECT revision, digest, sandbox_workflow_id"
+                        " FROM builder.drafted_revisions"
                         " WHERE drafted_id = %s AND sandbox = ANY(%s) ORDER BY revision",
                         (drafted_id, list(LEFT)),
                     )
                 ).fetchall()
-            for row in rows:
-                number = int(row["revision"])
-                if await gateway.remove_draft_copy(str(row["digest"])) is not None:
-                    log.warning(
-                        "the sandbox n8n kept the copy of %s revision %d", drafted_id, number
-                    )
-                    continue
-                async with self._db.transaction("builder") as uow:
-                    await record(uow.conn, drafted_id, number, CopyRemoved(), uow.now)
+            await self._gone(drafted_id, rows)
         except Exception as error:
             log.error(
                 "could not remove the sandbox copies of %s: %s", drafted_id, type(error).__name__
             )
+
+    async def _tidy(self, drafted_id: str) -> None:
+        """One live copy for each drafted workflow: every older revision's copy goes, unless the
+        newest revision or the person who has it open for editing holds it. Not while the newest
+        revision's copy is still asked for, as that ask tidies once it is answered."""
+        try:
+            await self._tidied(drafted_id)
+        except Exception as error:
+            log.error(
+                "could not remove the older sandbox copies of %s: %s",
+                drafted_id,
+                type(error).__name__,
+            )
+
+    async def _tidied(self, drafted_id: str) -> None:
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT r.revision, r.digest, r.sandbox, r.sandbox_workflow_id, d.in_n8n_id"
+                    " FROM builder.drafted_revisions r"
+                    " JOIN builder.drafted_workflows d USING (drafted_id)"
+                    " WHERE r.drafted_id = %s ORDER BY r.revision",
+                    (drafted_id,),
+                )
+            ).fetchall()
+        if not rows or rows[-1]["sandbox"] == "building":
+            return
+        newest = rows[-1]
+        held = {newest["sandbox_workflow_id"], newest["in_n8n_id"]} - {None}
+        older = [
+            row
+            for row in rows[:-1]
+            if row["sandbox"] in LEFT
+            and row["sandbox_workflow_id"] not in held
+            and (row["sandbox_workflow_id"] is not None or row["digest"] != newest["digest"])
+        ]
+        await self._gone(drafted_id, older)
+
+    async def _gone(self, drafted_id: str, rows: Sequence[Mapping[str, Any]]) -> None:
+        """Removes each revision's copy, by the id the builder kept when it has one, so a gateway
+        that restarted leaves none behind, and marks it removed. Revisions that share a copy ask
+        once. One that won't go is kept as it is, to be tried again."""
+        gateway = self._gateway
+        assert gateway is not None
+        asked: dict[str, bool] = {}
+        for row in rows:
+            number, digest = int(row["revision"]), str(row["digest"])
+            workflow_id: str | None = row["sandbox_workflow_id"]
+            if workflow_id is None:
+                went = await gateway.remove_draft_copy(digest) is None
+            elif workflow_id in asked:
+                went = asked[workflow_id]
+            else:
+                went = await gateway.remove_draft_copy(digest, workflow_id) is None
+                asked[workflow_id] = went
+            if not went:
+                log.warning("the sandbox n8n kept the copy of %s revision %d", drafted_id, number)
+                continue
+            async with self._db.transaction("builder") as uow:
+                await record(uow.conn, drafted_id, number, CopyRemoved(), uow.now)
