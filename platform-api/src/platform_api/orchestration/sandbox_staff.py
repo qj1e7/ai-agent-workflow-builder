@@ -13,6 +13,9 @@ minute. An account whose person may no longer hold one is ended through the gate
 loop. Nothing here reaches the platform's n8n.
 
 Where there is no sandbox, as on Azure today, nothing is asked and the words say so (decision 6).
+
+Edit in n8n on a draft asks `editing` first: the person's ready account, or why they can't edit
+there now, in the same words Settings shows.
 """
 
 import asyncio
@@ -25,7 +28,14 @@ from typing import Any, Final, Protocol
 
 from platform_api.db import Database
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.n8n_staff import MyN8n, at_editor, no_access_words
+from platform_api.orchestration.n8n_staff import (
+    MyN8n,
+    NoN8nAccess,
+    NotYet,
+    StaffClosed,
+    at_editor,
+    no_access_words,
+)
 from platform_api.orchestration.simulation_driver import NoSandboxAccount, SandboxDidntAnswer
 from platform_api.orchestration.simulation_gateway import AccountOut
 from platform_api.shared import UserId
@@ -41,6 +51,24 @@ SET_PASSWORD: Final = (
 )
 NOT_MADE: Final = "The sandbox n8n made no account for you. Try again in a minute."
 DIDNT_ANSWER: Final = "The sandbox n8n didn't answer. Try again in a minute."
+
+
+@dataclass(frozen=True)
+class CanEdit:
+    """The person may edit in the sandbox n8n now, where they sign in with this email."""
+
+    person: UserId
+    email: str
+
+
+@dataclass(frozen=True)
+class SandboxDown:
+    words: str = DIDNT_ANSWER
+
+
+type SandboxEditing = NoN8nAccess | StaffClosed | NotYet | SandboxDown | CanEdit
+"""Whether a person may edit in the sandbox n8n now, and the words when not: 403 without access,
+409 where there is no sandbox or their account isn't ready, 503 when the sandbox didn't answer."""
 
 
 class SandboxGateway(Protocol):
@@ -132,6 +160,30 @@ class SandboxStaff:
         opened = self._box.open(kept.sealed_link)
         link = None if opened is None else at_editor(opened, self.editor_url)
         return MyN8n(True, "invited", link, False, SET_PASSWORD, None)
+
+    async def may_edit(self, person: UserId) -> bool:
+        """Whether the People list lets the person edit in the sandbox n8n, which is linked. It
+        asks nothing of the gateway, so a card can say it on every read."""
+        if not self.offered:
+            return False
+        row = await self._person(person)
+        return row is not None and row.may_hold
+
+    async def editing(self, person: UserId) -> SandboxEditing:
+        """The person's account, ready for them to edit in, or why they can't now."""
+        row = await self._person(person)
+        if row is None or not row.may_hold:
+            return NoN8nAccess(no_access_words(row is not None and row.approver))
+        if not self.offered:
+            return StaffClosed(NO_SANDBOX)
+        kept = await self._account(row)
+        if kept == DIDNT_ANSWER:
+            return SandboxDown()
+        if isinstance(kept, str):
+            return NotYet(kept)
+        if kept.sealed_link is not None:
+            return NotYet(SET_PASSWORD)
+        return CanEdit(row.id, kept.email)
 
     async def login_of(self, person: UserId) -> str | None:
         """The email the person signs in to the sandbox n8n with, as the gateway last answered.

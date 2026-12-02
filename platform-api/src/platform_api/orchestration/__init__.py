@@ -191,7 +191,9 @@ from platform_api.orchestration.n8n_staff import (
     OFF,
     CanOpen,
     NoN8nAccess,
+    NotYet,
     StaffAccess,
+    StaffClosed,
     no_access_words,
 )
 from platform_api.orchestration.node_classes import NODE_CLASSES, Off, OnType, Runs, Use
@@ -219,6 +221,8 @@ from platform_api.orchestration.planning import (
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, KEYS, KeySpec, attach_keys
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
+from platform_api.orchestration.sandbox_staff import NOT_MADE as SANDBOX_NOT_MADE
+from platform_api.orchestration.sandbox_staff import CanEdit, SandboxDown, SandboxEditing
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import ScenarioKind, ScenarioSpec
 from platform_api.orchestration.schedule import (
@@ -254,6 +258,7 @@ from platform_api.orchestration.simulation_driver import (
     DONT_FIT,
     DRAFT_SECONDS,
     SIMULATION_SECONDS,
+    NoSandboxAccount,
     NotSimulated,
     SandboxDidntAnswer,
     SandboxRefused,
@@ -264,6 +269,7 @@ from platform_api.orchestration.simulation_driver import (
 )
 from platform_api.orchestration.simulation_gateway import (
     DraftCopyOut,
+    HeldCopyOut,
     PlanOut,
     ResultOut,
     SimulationOut,
@@ -366,8 +372,14 @@ __all__ = [
     "SimulationOut",
     "DRAFT_SECONDS",
     "DraftCopyOut",
+    "HeldCopyOut",
+    "NoSandboxAccount",
     "SandboxDidntAnswer",
     "SandboxRefused",
+    "CanEdit",
+    "SANDBOX_NOT_MADE",
+    "SandboxDown",
+    "SandboxEditing",
     "PlanOut",
     "ResultOut",
     "DONT_FIT",
@@ -445,6 +457,8 @@ __all__ = [
     "OFF",
     "CanOpen",
     "NoN8nAccess",
+    "NotYet",
+    "StaffClosed",
     "NodeState",
     "RunInN8n",
     "StaffAccess",

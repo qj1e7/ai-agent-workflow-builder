@@ -20,6 +20,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -178,14 +179,22 @@ class SimulationClient:
             return NotSimulated(DIDNT_ANSWER, again=True)
 
     async def make_draft_copy(
-        self, digest: str, version: Mapping[str, Any], workflow_id: str | None = None
+        self,
+        digest: str,
+        version: Mapping[str, Any],
+        workflow_id: str | None = None,
+        *,
+        adopt: bool = False,
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
         """The revision's copy in the sandbox n8n, made once for its digest (ADR 0058). With
         `workflow_id`, the copy's id as the builder kept it, a gateway that restarted takes that
-        copy back rather than make a second one."""
+        copy back rather than make a second one. With `adopt` too, that copy, which a person may
+        have edited, becomes this revision's, changed in place to it."""
         body: dict[str, Any] = {"digest": digest, "version": version_of(version)}
         if workflow_id is not None:
             body["workflow_id"] = workflow_id
+            if adopt:
+                body["adopt"] = True
         answer = await self._sandbox("POST", DRAFTS, body, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 422:
             try:
@@ -196,15 +205,23 @@ class SimulationClient:
             return SandboxRefused(tuple(refused.findings))
         return _answered(DraftCopyOut, answer, 200, 201)
 
-    async def draft_copy(self, digest: str) -> HeldCopyOut | SandboxDidntAnswer | None:
-        """The revision's copy as the sandbox n8n holds it now. None when it holds none."""
-        answer = await self._sandbox("GET", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+    async def draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> HeldCopyOut | SandboxDidntAnswer | None:
+        """The revision's copy as the sandbox n8n holds it now. With `workflow_id`, the copy the
+        builder kept, found by its id even after the gateway restarts. None when it holds none."""
+        answer = await self._sandbox("GET", _copy_path(digest, workflow_id), None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 404:
             return None
         return _answered(HeldCopyOut, answer, 200)
 
-    async def remove_draft_copy(self, digest: str) -> SandboxDidntAnswer | None:
-        answer = await self._sandbox("DELETE", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+    async def remove_draft_copy(
+        self, digest: str, workflow_id: str | None = None
+    ) -> SandboxDidntAnswer | None:
+        """With `workflow_id`, the copy the builder kept, removed by its id, so a gateway that
+        restarted and knows no copy leaves none behind."""
+        path = _copy_path(digest, workflow_id)
+        answer = await self._sandbox("DELETE", path, None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 204:
             return None
         _didnt_answer(answer)
@@ -288,6 +305,13 @@ class SimulationClient:
         except httpx.HTTPError as error:
             log.warning("the simulation gateway did not answer: %s", type(error).__name__)
             return None
+
+
+def _copy_path(digest: str, workflow_id: str | None) -> str:
+    """A kept id stays one path segment, which the gateway checks is a workflow id."""
+    if workflow_id is None:
+        return f"{DRAFTS}/{digest}"
+    return f"{DRAFTS}/{digest}/copies/{quote(workflow_id, safe='')}"
 
 
 def _didnt_answer(answer: httpx.Response | None) -> None:

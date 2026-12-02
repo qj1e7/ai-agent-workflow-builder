@@ -936,6 +936,57 @@ def test_a_copy_is_read_moved_and_removed(gw: Gateway) -> None:
     assert signed_call(gw, "DELETE", path).status_code == 204
 
 
+def test_a_copy_a_person_edited_is_adopted_in_place_by_the_next_revision(gw: Gateway) -> None:
+    """Done in n8n (ADR 0058, decision 3): the copy a person edited becomes the new revision's,
+    changed in place to it wherever it sits, so the drafted workflow keeps one copy."""
+    made = make_draft(gw).json()
+    workflow_id = made["workflow_id"]
+    gw.sandbox.save_draft(workflow_id, lambda w: w["nodes"][0].update(notes="moved by Alice"))
+    after = {**DRAFTED, "name": "Release check, read back"}
+    body = {
+        "digest": workflow_digest(after),
+        "version": after,
+        "workflow_id": workflow_id,
+        "adopt": True,
+    }
+    adopted = signed_call(gw, "POST", DRAFTS, body)
+    assert (adopted.status_code, adopted.json()["workflow_id"]) == (200, workflow_id)
+    assert adopted.json()["made"] is False
+    stored = gw.sandbox.workflows[workflow_id]
+    assert stored["name"] == "Release check, read back"
+    assert "notes" not in stored["nodes"][0], "changed back to the new revision as it is"
+    assert gw.sandbox.calls.count("POST /api/v1/workflows") == 1
+    old = signed_call(gw, "GET", f"{DRAFTS}/{DIGEST}")
+    assert old.status_code == 404, "no longer the old revision's"
+    held = signed_call(gw, "GET", f"{DRAFTS}/{workflow_digest(after)}")
+    assert held.json()["workflow_id"] == workflow_id
+    refused = signed_call(gw, "POST", DRAFTS, {**body, "workflow_id": None})
+    assert refused.status_code == 422, "adopt names the copy it adopts"
+
+
+def test_the_copy_the_builder_kept_is_read_and_removed_by_its_id_after_a_restart(
+    gw: Gateway,
+) -> None:
+    made = make_draft(gw).json()
+    workflow_id = made["workflow_id"]
+    gw.sandbox.save_draft(workflow_id, lambda w: w["nodes"][0].update(notes="changed by Alice"))
+    api, accounts, drafts = sandbox_of(gw.sandbox)
+    gw.app.state.drafts, gw.app.state.accounts = drafts, accounts
+    kept = f"{DRAFTS}/{DIGEST}/copies/{workflow_id}"
+    assert signed_call(gw, "GET", f"{DRAFTS}/{DIGEST}").status_code == 404, "it knows no copy"
+    held = signed_call(gw, "GET", kept)
+    assert held.status_code == 200, held.text
+    assert held.json()["document"]["nodes"][0]["notes"] == "changed by Alice"
+    assert signed_call(gw, "DELETE", kept).status_code == 204
+    assert workflow_id not in gw.sandbox.workflows
+    assert signed_call(gw, "GET", kept).status_code == 404
+    assert signed_call(gw, "DELETE", kept).status_code == 204, "nothing left to do"
+    calls = len(gw.sandbox.calls)
+    for bad in ("a" * 65, "w-1", "w.1"):
+        assert signed_call(gw, "DELETE", f"{DRAFTS}/{DIGEST}/copies/{bad}").status_code == 422
+    assert len(gw.sandbox.calls) == calls
+
+
 def test_an_account_is_made_once_and_ended(gw: Gateway) -> None:
     accounts = "/simulation/v1/accounts"
     first = signed_call(gw, "POST", accounts, {"email": ALICE}).json()
@@ -956,8 +1007,11 @@ def test_an_account_is_made_once_and_ended(gw: Gateway) -> None:
 
 SANDBOX_CALLS = [
     ("POST", DRAFTS, {"digest": "0" * 64, "version": version()}),
+    ("POST", DRAFTS, {"digest": "0" * 64, "version": version(), "workflow_id": "w", "adopt": True}),
     ("GET", f"{DRAFTS}/{'0' * 64}", None),
+    ("GET", f"{DRAFTS}/{'0' * 64}/copies/wfKept1", None),
     ("DELETE", f"{DRAFTS}/{'0' * 64}", None),
+    ("DELETE", f"{DRAFTS}/{'0' * 64}/copies/wfKept1", None),
     ("POST", f"{DRAFTS}/{'0' * 64}/move", {"email": ALICE}),
     ("POST", "/simulation/v1/accounts", {"email": ALICE}),
     ("POST", "/simulation/v1/accounts/end", {"email": ALICE}),
@@ -1039,6 +1093,15 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
     moved = await client.move_draft_copy(DIGEST, ALICE)
     assert isinstance(moved, DraftCopyOut) and moved.person == ALICE
     assert await client.end_sandbox_account(ALICE) is None
+    kept = await client.draft_copy(DIGEST, made.workflow_id)
+    assert isinstance(kept, HeldCopyOut) and kept.workflow_id == made.workflow_id
+    after = {**DRAFTED, "name": "Read back"}
+    adopted = await client.make_draft_copy(
+        workflow_digest(after), after, made.workflow_id, adopt=True
+    )
+    assert isinstance(adopted, DraftCopyOut) and adopted.workflow_id == made.workflow_id
+    assert await client.remove_draft_copy(workflow_digest(after), made.workflow_id) is None
+    assert await client.draft_copy(workflow_digest(after), made.workflow_id) is None
     assert await client.remove_draft_copy(DIGEST) is None
     assert await client.draft_copy(DIGEST) is None
     gateway.sandbox.keeps = lambda document: {**document, "connections": {}}
@@ -1130,6 +1193,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/plans",
         "/simulation/v1/drafts",
         "/simulation/v1/drafts/{digest}",
+        "/simulation/v1/drafts/{digest}/copies/{workflow_id}",
         "/simulation/v1/drafts/{digest}/move",
         "/simulation/v1/accounts",
         "/simulation/v1/accounts/end",

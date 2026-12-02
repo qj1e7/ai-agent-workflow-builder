@@ -276,6 +276,76 @@ async def test_a_copy_is_removed_even_when_someone_published_it() -> None:
     assert (await sb.made()).workflow_id != copy.workflow_id
 
 
+async def test_the_copy_the_builder_kept_is_read_and_removed_by_its_id_after_a_restart() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="changed by Alice"))
+    restarted = DraftCopies(sb.api, sb.accounts)
+    assert await restarted.read(DIGEST) is None, "it knows no copy"
+    held = await restarted.read(DIGEST, copy.workflow_id)
+    assert held is not None and held.copy == copy
+    assert held.document["nodes"][3]["notes"] == "changed by Alice"
+    await restarted.remove(DIGEST, copy.workflow_id)
+    assert copy.workflow_id not in sb.n8n.workflows
+    assert await restarted.read(DIGEST, copy.workflow_id) is None
+    await restarted.remove(DIGEST, copy.workflow_id)
+
+
+# A copy a person edited becomes the next revision's
+
+
+READ_BACK = {**drafted(), "name": "Release check, read back"}
+NEXT = workflow_digest(READ_BACK)
+
+
+async def test_the_copy_a_person_edited_becomes_the_next_revisions_changed_in_place() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    assert isinstance(await sb.accounts.ensure(ALICE), SandboxAccount)
+    assert await sb.drafts.move(DIGEST, ALICE) is not None
+    sb.n8n.save_draft(copy.workflow_id, lambda w: w["nodes"][3].update(notes="moved by Alice"))
+
+    adopted = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+
+    assert adopted == CopyMade(DraftCopy(NEXT, copy.workflow_id, ALICE), made=False)
+    stored = sb.n8n.workflows[copy.workflow_id]
+    assert sandbox_digest(stored) == sandbox_digest(READ_BACK)
+    assert "notes" not in stored["nodes"][3]
+    assert sb.asked("POST /api/v1/workflows") == 1, "one copy for the drafted workflow"
+    assert await sb.drafts.read(DIGEST) is None
+    held = await sb.drafts.read(NEXT)
+    assert held is not None and held.copy.workflow_id == copy.workflow_id
+    assert await sb.drafts.make(NEXT, READ_BACK) == adopted
+
+
+async def test_a_copy_already_as_the_revision_is_adopted_without_a_write() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    restarted = DraftCopies(sb.api, sb.accounts)
+    again = await restarted.make(DIGEST, drafted(), copy.workflow_id, adopt=True)
+    assert again == CopyMade(copy, made=False)
+    assert sb.asked(f"PUT /api/v1/workflows/{copy.workflow_id}") == 0
+
+
+async def test_a_copy_gone_before_it_is_adopted_is_made_again() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    del sb.n8n.workflows[copy.workflow_id]
+    again = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+    assert isinstance(again, CopyMade) and again.made
+    assert again.copy.workflow_id != copy.workflow_id
+
+
+async def test_a_copy_n8n_won_t_take_the_next_revision_into_is_refused_with_its_words() -> None:
+    sb = Sandbox()
+    copy = await sb.made()
+    sb.n8n.keeps = lambda document: {**document, "connections": {}}
+    refused = await sb.drafts.make(NEXT, READ_BACK, copy.workflow_id, adopt=True)
+    assert refused == DraftRefused((f"{NOT_KEPT[:-1]}: it changed its connections.",))
+    assert copy.workflow_id in sb.n8n.workflows, "the builder removes the copy it kept"
+    assert await sb.drafts.read(NEXT) is None
+
+
 async def test_a_copy_moves_into_an_operators_own_space_once() -> None:
     sb = Sandbox()
     copy = await sb.made()

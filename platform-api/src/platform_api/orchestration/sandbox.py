@@ -16,6 +16,11 @@ restarts, it knows no copy. The builder keeps each copy's id with its revision a
 its next ask, and the gateway takes that copy back when the sandbox n8n still holds it as the
 revision is, rather than make a second one. It finds each account it made again by its email,
 since only the gateway's owner makes accounts there.
+
+A person edits a copy in their own space (decision 3). When they press Done, the builder keeps
+what they made as a new revision, and that copy becomes the new revision's: the gateway changes it
+in place to the new revision, wherever it sits, so one drafted workflow keeps one copy. The
+builder reads and removes a copy by the id it kept, which still works after the gateway restarts.
 """
 
 import asyncio
@@ -29,6 +34,7 @@ from typing import Any, Final, cast
 
 from platform_api.orchestration.mock_setup import KEPT_SETTINGS
 from platform_api.orchestration.n8n import (
+    ChangedInN8n,
     N8nApi,
     N8nError,
     N8nUser,
@@ -218,12 +224,26 @@ class DraftCopies:
         self._lock = asyncio.Lock()
 
     async def make(
-        self, digest: str, version: Mapping[str, Any], kept: str | None = None
+        self,
+        digest: str,
+        version: Mapping[str, Any],
+        kept: str | None = None,
+        *,
+        adopt: bool = False,
     ) -> CopyMade | DraftRefused:
         """The revision's copy, made when the sandbox n8n holds none. It is read back and
         compared in sandbox form, and a copy n8n did not keep as sent is removed again. `kept` is
-        the copy's id as the builder kept it, which the gateway takes back after it restarts."""
+        the copy's id as the builder kept it, which the gateway takes back after it restarts.
+
+        With `adopt`, the copy named by `kept` becomes this revision's copy, changed in place to
+        this version wherever it sits, as when a person pressed Done on it or opens it again. A new
+        one is made only when the sandbox n8n no longer holds it, or someone saved it again while
+        it was being changed."""
         async with self._lock:
+            if adopt and kept is not None:
+                taken = await self._take_over(digest, version, kept)
+                if taken is not None:
+                    return taken
             known = self._copies.get(digest)
             if known is not None:
                 if await self._n8n.workflow(known.workflow_id) is not None:
@@ -267,9 +287,50 @@ class DraftCopies:
         log.info("took back the sandbox copy of %s", digest[:12])
         return copy
 
-    async def read(self, digest: str) -> HeldCopy | None:
-        """None when there is no copy, as after the sandbox n8n restarts."""
+    async def _take_over(
+        self, digest: str, version: Mapping[str, Any], workflow_id: str
+    ) -> CopyMade | DraftRefused | None:
+        """The copy named, changed in place to this version when it holds anything else, and
+        known from now on as this revision's alone. None when n8n no longer holds it, or it
+        changed while it was written."""
+        held = await self._n8n.workflow(workflow_id)
+        if held is None:
+            return None
+        sent = sandbox_form(version)
+        if sandbox_digest(held.document) != sandbox_digest(sent):
+            try:
+                written = await self._n8n.write(
+                    workflow_id, held.version_id, lambda _: sent, publish=False
+                )
+            except N8nError as error:
+                if error.status != 400:
+                    raise
+                return DraftRefused((_n8n_words(error),))
+            if isinstance(written, ChangedInN8n):
+                return None
+        before = [d for d, copy in self._copies.items() if copy.workflow_id == workflow_id]
+        person = next((self._copies[d].person for d in before), None)
+        for d in before:
+            del self._copies[d]
+        copy = DraftCopy(digest, workflow_id, person)
+        self._copies[digest] = copy
+        log.info("a copy kept in the sandbox now holds %s", digest[:12])
+        return CopyMade(copy, made=False)
+
+    async def read(self, digest: str, workflow_id: str | None = None) -> HeldCopy | None:
+        """None when there is no copy, as after the sandbox n8n restarts. With `workflow_id`,
+        the copy the builder kept for the revision, read even after the gateway restarts."""
         async with self._lock:
+            if workflow_id is not None:
+                held = await self._n8n.workflow(workflow_id)
+                if held is None:
+                    return None
+                person = next(
+                    (c.person for c in self._copies.values() if c.workflow_id == workflow_id),
+                    None,
+                )
+                copy = DraftCopy(digest, workflow_id, person)
+                return HeldCopy(copy, held.version_id, held.document)
             known = self._copies.get(digest)
             if known is None:
                 return None
@@ -279,16 +340,21 @@ class DraftCopies:
                 return None
             return HeldCopy(known, held.version_id, held.document)
 
-    async def remove(self, digest: str) -> None:
+    async def remove(self, digest: str, workflow_id: str | None = None) -> None:
         """Archives first, which takes it off should someone have published it, then deletes it.
+        With `workflow_id`, the copy the builder kept, which the gateway may no longer know.
         When n8n refuses, the gateway keeps the copy, so the next remove tries again."""
         async with self._lock:
-            known = self._copies.get(digest)
-            if known is None:
-                return
-            await self._n8n.archive(known.workflow_id)
-            await self._n8n.delete_archived(known.workflow_id)
-            del self._copies[digest]
+            if workflow_id is None:
+                known = self._copies.get(digest)
+                if known is None:
+                    return
+                workflow_id = known.workflow_id
+            await self._n8n.archive(workflow_id)
+            await self._n8n.delete_archived(workflow_id)
+            for held, copy in list(self._copies.items()):
+                if copy.workflow_id == workflow_id:
+                    del self._copies[held]
 
     async def move(self, digest: str, email: str) -> DraftCopy | NoAccount | None:
         """Moves the copy into the person's own space, for them to edit. None when there is no

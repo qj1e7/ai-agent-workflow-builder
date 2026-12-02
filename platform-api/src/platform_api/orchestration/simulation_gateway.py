@@ -30,14 +30,18 @@ The simulation's driver uses five more routes, each signed with the simulation's
   n8n's run by hand.
 - `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader.
 
-The builder uses six more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
+The builder uses eight more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
 signed with the sandbox routes' own secret, SANDBOX_ROUTES_SECRET, rather than the start secret:
 
 - `POST /simulation/v1/drafts` takes a revision's digest and its document, and makes its copy for
   editing, or answers the copy made for that digest already. With the copy's id as the builder
-  kept it, it takes that copy back after the gateway restarts.
-- `GET /simulation/v1/drafts/{digest}` answers the copy as the sandbox n8n holds it now.
-- `DELETE /simulation/v1/drafts/{digest}` removes it.
+  kept it, it takes that copy back after the gateway restarts. With adopt too, that copy, which a
+  person edited, becomes this revision's, changed in place to it.
+- `GET /simulation/v1/drafts/{digest}` answers the copy as the sandbox n8n holds it now, and
+  `GET /simulation/v1/drafts/{digest}/copies/{workflow_id}` the copy the builder kept, by its id.
+- `DELETE /simulation/v1/drafts/{digest}` removes it, and
+  `DELETE /simulation/v1/drafts/{digest}/copies/{workflow_id}` removes the copy the builder kept,
+  by its id, so a gateway that restarted leaves no copy behind.
 - `POST /simulation/v1/drafts/{digest}/move` moves it into an Operator's own space.
 - `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
   there, and `POST /simulation/v1/accounts/end` ends it.
@@ -52,7 +56,7 @@ People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build
 whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret
 the sandbox n8n and its task runner never hold: SANDBOX_ROUTES_SECRET, which only platform-api
 and the gateway hold. A request signed with the start secret, or one that sends the node key, is
-refused there. Without that secret those six routes refuse every request.
+refused there. Without that secret those eight routes refuse every request.
 
 A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with its routes' secret, over
 the method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed
@@ -69,13 +73,13 @@ import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal, Self, cast
 
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import Field, JsonValue, ValidationError, model_validator
 
 from platform_api.auth import ConfigError
 from platform_api.body_guard import RefuseDeepJson, refuse_invalid_request
@@ -98,6 +102,7 @@ from platform_api.orchestration.sandbox import (
     DraftCopies,
     DraftCopy,
     DraftRefused,
+    HeldCopy,
     NoAccount,
     NotMade,
     SandboxAccounts,
@@ -478,17 +483,32 @@ Email = Annotated[
 ]
 
 
+WORKFLOW_ID_PATTERN = r"^[A-Za-z0-9]+$"
+WORKFLOW_ID_CHARS = 64
+
+
 class DraftIn(WireIn):
     digest: Digest
     version: VersionIn
     workflow_id: str | None = Field(
         default=None,
         min_length=1,
-        max_length=64,
-        pattern=r"^[A-Za-z0-9]+$",
+        max_length=WORKFLOW_ID_CHARS,
+        pattern=WORKFLOW_ID_PATTERN,
         description="The copy's id as the builder kept it. After the gateway restarts, it takes "
         "that copy back when the sandbox n8n still holds it as the revision is.",
     )
+    adopt: bool = Field(
+        default=False,
+        description="With workflow_id: that copy, which a person may have edited, becomes this "
+        "revision's copy, changed in place to this version wherever it sits.",
+    )
+
+    @model_validator(mode="after")
+    def _adopts_a_copy(self) -> Self:
+        if self.adopt and self.workflow_id is None:
+            raise ValueError("adopt needs the workflow_id of the copy to adopt")
+        return self
 
 
 class DraftCopyOut(WireModel):
@@ -768,6 +788,9 @@ async def record(nonce: str, _: SignedBody, calls: CurrentCalls) -> SimulatedRun
 # Drafts built in the sandbox n8n (ADR 0058)
 
 DigestPath = Annotated[str, Path(pattern=DIGEST_PATTERN)]
+WorkflowIdPath = Annotated[
+    str, Path(min_length=1, max_length=WORKFLOW_ID_CHARS, pattern=WORKFLOW_ID_PATTERN)
+]
 NO_COPY = "The sandbox n8n holds no copy of this revision."
 
 
@@ -790,7 +813,8 @@ def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
     "every block, no key, no pinned output. It reads the copy back and compares it in sandbox "
     "form. A second call for the digest answers the copy there with 200, and makes it again when "
     "the sandbox n8n no longer holds it. After the gateway restarts, it answers with 200 the copy "
-    "named by workflow_id when the sandbox n8n still holds it as the revision is.",
+    "named by workflow_id when the sandbox n8n still holds it as the revision is. With adopt, "
+    "it answers with 200 the copy named by workflow_id, changed in place to this version.",
     responses={
         **SANDBOX_REFUSED,
         200: {"model": DraftCopyOut, "description": "The copy was there already"},
@@ -805,7 +829,7 @@ async def make_draft(body: SandboxSignedBody, drafts: CurrentDrafts) -> DraftCop
         return _problems(error)
     version = given.version.model_dump(by_alias=True, exclude_none=True)
     try:
-        done = await drafts.make(given.digest, version, given.workflow_id)
+        done = await drafts.make(given.digest, version, given.workflow_id, adopt=given.adopt)
     except N8nError, httpx.HTTPError:
         return _sandbox_down("made a draft's copy")
     match done:
@@ -833,6 +857,29 @@ async def read_draft(
         return _sandbox_down("read a draft's copy")
     if held is None:
         return JSONResponse(status_code=404, content={"detail": NO_COPY})
+    return _held_out(held)
+
+
+@control.get(
+    "/drafts/{digest}/copies/{workflow_id}",
+    response_model=HeldCopyOut,
+    description="The copy the builder kept for a revision, by its id, as the sandbox n8n holds it "
+    "now, with what a person changed. It is found even after the gateway restarts.",
+    responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
+)
+async def read_kept_draft(
+    digest: DigestPath, workflow_id: WorkflowIdPath, _: SandboxSignedBody, drafts: CurrentDrafts
+) -> HeldCopyOut | JSONResponse:
+    try:
+        held = await drafts.read(digest, workflow_id)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("read a draft's copy")
+    if held is None:
+        return JSONResponse(status_code=404, content={"detail": NO_COPY})
+    return _held_out(held)
+
+
+def _held_out(held: HeldCopy) -> HeldCopyOut:
     copy = held.copy
     return HeldCopyOut(
         digest=copy.digest,
@@ -853,6 +900,23 @@ async def read_draft(
 async def remove_draft(digest: DigestPath, _: SandboxSignedBody, drafts: CurrentDrafts) -> Response:
     try:
         await drafts.remove(digest)
+    except N8nError, httpx.HTTPError:
+        return _sandbox_down("removed a draft's copy")
+    return Response(status_code=204)
+
+
+@control.delete(
+    "/drafts/{digest}/copies/{workflow_id}",
+    status_code=204,
+    description="Removes the copy the builder kept for a revision, by its id, even after the "
+    "gateway restarts and knows no copy. Nothing to do when the sandbox n8n holds none.",
+    responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
+)
+async def remove_kept_draft(
+    digest: DigestPath, workflow_id: WorkflowIdPath, _: SandboxSignedBody, drafts: CurrentDrafts
+) -> Response:
+    try:
+        await drafts.remove(digest, workflow_id)
     except N8nError, httpx.HTTPError:
         return _sandbox_down("removed a draft's copy")
     return Response(status_code=204)

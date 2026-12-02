@@ -16,12 +16,15 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database, utcnow
 from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration.n8n_staff import NoN8nAccess, NotYet, StaffClosed
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox_staff import (
     DIDNT_ANSWER,
     NO_SANDBOX,
     NOT_MADE,
     SET_PASSWORD,
+    CanEdit,
+    SandboxDown,
     SandboxStaff,
 )
 from platform_api.orchestration.simulation_driver import NoSandboxAccount, SandboxDidntAnswer
@@ -289,6 +292,33 @@ async def test_with_no_sandbox_nothing_is_asked_and_editing_is_unavailable(bare:
     )
     assert await bare.staff.login_of(CAROL) is None
     assert await bare.staff.settle() == []
+    assert bare.gateway.asked == []
+
+
+async def test_editing_needs_a_ready_account_and_says_why_not_in_settings_words(lab: Lab):
+    """Edit in n8n on a draft asks this first (ADR 0058, decision 3)."""
+    assert await lab.staff.may_edit(CAROL) is False
+    assert isinstance(await lab.staff.editing(CAROL), NoN8nAccess)
+    refused = await lab.staff.editing(UserId("bob"))
+    assert isinstance(refused, NoN8nAccess) and "Approvers" in refused.words
+    await lab.give(CAROL)
+    assert await lab.staff.may_edit(CAROL) is True
+    assert lab.gateway.asked == [], "may_edit asks nothing of the gateway"
+    assert await lab.staff.editing(CAROL) == NotYet(SET_PASSWORD)
+    lab.gateway.accept("carol@example.test")
+    lab.clock.ahead = timedelta(minutes=2)
+    assert await lab.staff.editing(CAROL) == CanEdit(CAROL, "carol@example.test")
+    lab.gateway.down = True
+    lab.clock.ahead = timedelta(minutes=4)
+    assert await lab.staff.editing(CAROL) == SandboxDown()
+    lab.gateway.down, lab.gateway.refuses = False, True
+    assert await lab.staff.editing(CAROL) == NotYet(NOT_MADE)
+
+
+async def test_with_no_sandbox_nobody_may_edit(bare: Lab):
+    await bare.give(CAROL)
+    assert await bare.staff.may_edit(CAROL) is False
+    assert await bare.staff.editing(CAROL) == StaffClosed(NO_SANDBOX)
     assert bare.gateway.asked == []
 
 
