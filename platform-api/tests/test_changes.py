@@ -26,9 +26,9 @@ from platform_api.builder.changes import (
     Changes,
     approvers_for,
     candidate_of,
-    copy_key,
     only_the_opener,
 )
+from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.versions import changes_between
@@ -40,7 +40,15 @@ from platform_api.builder.workflow_report import (
     workflow_report,
 )
 from platform_api.db import hold_workflow
-from platform_api.orchestration import NO_SANDBOX, NotSimulated, sandbox_form
+from platform_api.orchestration import (
+    NO_SANDBOX,
+    DraftCopyOut,
+    HeldCopyOut,
+    NotSimulated,
+    copy_owner,
+    sandbox_form,
+    workflow_digest,
+)
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
@@ -132,6 +140,12 @@ class ChangeLab:
             user, "POST", f"/api/v1/setup-approvals/{approval_id}/decisions", body
         )
 
+    def copy_of(self, change_id: str) -> str | None:
+        """The copy the gateway holds for the change, under the change as its owner."""
+        owner = copy_owner("change", change_id)
+        held = (wf for (o, _), wf in self.sandbox.index.items() if o == owner)
+        return next((wf for wf in held if wf in self.sandbox.n8n), None)
+
     async def change(self, change_id: str, user: str = "alice") -> dict[str, Any]:
         r = await self.call(user, "GET", f"/api/v1/changes/{change_id}")
         assert r.status_code == 200, r.text
@@ -192,7 +206,8 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
     copy_id = change["editor_url"].rsplit("/", 1)[-1]
     assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the live version, no keys"
     assert c.sandbox.spaces[copy_id] == "alice@example.test"
-    assert c.sandbox.n8n[copy_id] == copy_key(change["change_id"])
+    assert c.copy_of(change["change_id"]) == copy_id
+    assert c.sandbox.n8n[copy_id] == workflow_digest(first["document"]), "the live version's"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "the live one keeps running"
     assert await c.open(use_case_id) == change, "opening it again answers the same change"
 
@@ -313,7 +328,7 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
         use_case_id,
     )
     assert made_row == {"made": "changed"}
-    assert c.sandbox.removed and c.sandbox.removed[-1][0] == copy_key(sent["change_id"])
+    assert c.sandbox.removed and c.copy_of(sent["change_id"]) is None, "its copy went"
     assert {"alice"} <= await c.v.parties(use_case_id, 2, workflow_id)
 
 
@@ -345,7 +360,7 @@ async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeL
     assert (after["state"], after["reason"]) == ("declined", "Not needed")
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
-    assert c.sandbox.removed[-1][0] == copy_key(sent["change_id"]), "its copy went"
+    assert c.sandbox.removed and c.copy_of(sent["change_id"]) is None, "its copy went"
 
 
 async def test_pause_never_waits_for_a_change_and_keeps_it(c: ChangeLab):
@@ -395,6 +410,29 @@ async def test_a_sent_change_can_be_discarded_until_someone_decides(c: ChangeLab
     await c.decide(other["approval_id"], "bob", "decline")
     late = await c.call("carol", "POST", f"/api/v1/changes/{other['change_id']}/discard")
     assert late.json()["state"] == "declined", "a no is kept as it is"
+
+
+async def test_a_change_s_copy_is_its_own_beside_a_drafted_copy_of_the_same_digest(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    first = await version_row(c.v.own, use_case_id, 1)
+    digest = workflow_digest(first["document"])
+    drafted = await c.sandbox.make_draft_copy(owner_of("dw_same"), digest, first["document"])
+    assert isinstance(drafted, DraftCopyOut)
+
+    change = await c.open(use_case_id)
+
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    assert copy_id != drafted.workflow_id, "never the drafted workflow's copy"
+    assert c.sandbox.n8n[copy_id] == c.sandbox.n8n[drafted.workflow_id] == digest
+    assert c.sandbox.spaces.get(drafted.workflow_id) is None, "only the change's copy moved"
+
+    discarded = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/discard")
+    assert discarded.json()["state"] == "abandoned"
+    await c.changes.work_once()
+
+    assert c.copy_of(change["change_id"]) is None, "the change's copy went"
+    held = await c.sandbox.draft_copy(owner_of("dw_same"), digest)
+    assert isinstance(held, HeldCopyOut) and held.workflow_id == drafted.workflow_id, "it stays"
 
 
 async def test_a_copy_the_sandbox_lost_drops_the_change(c: ChangeLab):

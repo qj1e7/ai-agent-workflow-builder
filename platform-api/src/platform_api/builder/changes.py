@@ -28,7 +28,6 @@ Where there is no sandbox n8n, as on Azure today, nothing is offered and the wor
 (decision 6)."""
 
 import asyncio
-import hashlib
 import logging
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
@@ -94,6 +93,7 @@ from platform_api.orchestration import (
     SetUpState,
     TryAgain,
     attach_keys,
+    copy_owner,
     grade,
     sandbox_digest,
     sandbox_form,
@@ -308,33 +308,32 @@ def candidate_of(
 # The copy in the sandbox n8n
 
 
-def copy_key(change_id: str) -> str:
-    """The key the gateway keeps a change's copy under. Its own id makes it, so no other change
-    and no drafted revision ever shares the copy, even one with the same digest."""
-    return hashlib.sha256(f"change:{change_id}".encode()).hexdigest()
-
-
 class ChangeCopies:
-    """Every call this module makes to the gateway for a change's copy, by the change's id."""
+    """Every call this module makes to the gateway for a change's copy, owned by the change and
+    keyed by the digest of the version it was copied from. The owner keeps it apart from every
+    other change's copy and every drafted workflow's, even one of the same digest."""
 
     def __init__(self, gateway: Copying) -> None:
         self._gateway = gateway
 
     async def make(
-        self, change_id: str, live: Mapping[str, Any]
+        self, change_id: str, digest: str, live: Mapping[str, Any]
     ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
-        return await self._gateway.make_draft_copy(copy_key(change_id), live)
+        return await self._gateway.make_draft_copy(copy_owner("change", change_id), digest, live)
 
     async def move(
-        self, change_id: str, email: str
+        self, change_id: str, digest: str, email: str
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        return await self._gateway.move_draft_copy(copy_key(change_id), email)
+        return await self._gateway.move_draft_copy(copy_owner("change", change_id), digest, email)
 
-    async def read(self, change_id: str, copy_id: str) -> HeldCopyOut | SandboxDidntAnswer | None:
-        return await self._gateway.draft_copy(copy_key(change_id), copy_id)
+    async def read(
+        self, change_id: str, digest: str, copy_id: str
+    ) -> HeldCopyOut | SandboxDidntAnswer | None:
+        return await self._gateway.draft_copy(copy_owner("change", change_id), digest, copy_id)
 
-    async def remove(self, change_id: str, copy_id: str) -> bool:
-        return await self._gateway.remove_draft_copy(copy_key(change_id), copy_id) is None
+    async def remove(self, change_id: str, digest: str, copy_id: str) -> bool:
+        owner = copy_owner("change", change_id)
+        return await self._gateway.remove_draft_copy(owner, digest, copy_id) is None
 
 
 # What the routes answer
@@ -521,19 +520,20 @@ class Changes:
                 change_id = current.change_id
             else:
                 change_id = new_id("chg")
-                made = await self._copies.make(change_id, live.document)
+                base_digest = workflow_digest(live.document)
+                made = await self._copies.make(change_id, base_digest, live.document)
                 if isinstance(made, SandboxRefused):
                     return Refused(COPY_REFUSED)
                 if isinstance(made, SandboxDidntAnswer):
                     return Unavailable(SandboxDown().words)
-                match await self._copies.move(change_id, editing.email):
+                match await self._copies.move(change_id, base_digest, editing.email):
                     case DraftCopyOut(workflow_id=copy_id):
                         pass
                     case NoSandboxAccount():
-                        await self._copies.remove(change_id, made.workflow_id)
+                        await self._copies.remove(change_id, base_digest, made.workflow_id)
                         return Refused(SANDBOX_NOT_MADE)
                     case SandboxDidntAnswer() | None:
-                        await self._copies.remove(change_id, made.workflow_id)
+                        await self._copies.remove(change_id, base_digest, made.workflow_id)
                         return Unavailable(NOT_OPENED)
                 await uow.conn.execute(
                     "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
@@ -544,7 +544,7 @@ class Changes:
                         use_case_id,
                         live.name,
                         live.version,
-                        workflow_digest(live.document),
+                        base_digest,
                         person.user_id,
                         uow.now,
                         copy_id,
@@ -572,7 +572,7 @@ class Changes:
         if row.opened_by != person.user_id:
             names = await self._approvals.names([row.opened_by])
             return Forbidden(only_the_opener(names[row.opened_by]))
-        held = await self._copies.read(change_id, row.copy_id)
+        held = await self._copies.read(change_id, row.base_digest, row.copy_id)
         if isinstance(held, SandboxDidntAnswer):
             return Unavailable(NOT_READ)
         if held is None:
@@ -789,7 +789,11 @@ class Changes:
             row = await self._row(change_id)
             assert row is not None
         over = change_state(row, False) in OVER
-        if over and self._copies is not None and await self._copies.remove(change_id, row.copy_id):
+        if (
+            over
+            and self._copies is not None
+            and await self._copies.remove(change_id, row.base_digest, row.copy_id)
+        ):
             await self._mark(change_id, "copy_removed_at = %(now)s")
 
     async def _put_live(self, row: ChangeRow) -> None:
