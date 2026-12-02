@@ -65,8 +65,12 @@ What the draft card asks to fill one setting still needed, one at a time, in cod
 _Avoid_: Clarifying question (that is the Planner's)
 
 **Edit in n8n**:
-Opening a drafted workflow in your own n8n space, without its keys, to change it there. Done in n8n reads it back as the next revision and checks it again. Only an Operator with n8n access can (ADR 0051).
-_Avoid_: Open in n8n (that is a set-up workflow's)
+Opening a drafted workflow's copy in your own space in the sandbox n8n, with practice keys only, to change it there. Done in n8n reads it back as the next revision and checks it again. Only an Operator with n8n access can, and only where a sandbox n8n is linked (ADR 0051, ADR 0058).
+_Avoid_: Open in n8n (nobody opens a workflow in the platform's n8n any more)
+
+**Build it in the sandbox**:
+Starting a drafted workflow from nothing in your own space in the sandbox n8n. Done in n8n reads it back like any drafted workflow, so it gets the same checks and the same set-up approval. It took the place of Made in n8n (ADR 0058, point 6).
+_Avoid_: Made in n8n
 
 **Set-up approval**:
 An Approver's approval to set up one revision of a drafted workflow, bound to its digest. Any Approver who is not a party decides it: not the person who described it, changed it, answered its questions or sent it. It comes to Teams with a link to its own page, and is in Needs you for each Approver who may decide it (ADR 0051). The app calls it the one-time check: one line on the drafted workflow's card, which Turn on asks for (ADR 0053). A fix needs one too, whatever its flags, and the person who asked for the fix is a party to it (ADR 0055).
@@ -159,7 +163,7 @@ The node pack's trigger. It starts a workflow when someone presses Run now, Test
 _Avoid_: Webhook
 
 **Holder**:
-The person who has a workflow open in n8n, in their own n8n project. A run they start by hand in n8n is their work, so they cannot approve it. Take back ends the hold (ADR 0027).
+The person who had a workflow open in the platform's n8n, in their own n8n project, before ADR 0058. Nobody opens one there any more: a live workflow changes through a change to a live workflow. The platform takes back a hold left from before by itself (ADR 0027, ADR 0058).
 
 **Version compare**:
 The check around every change our platform makes to a workflow in n8n. The workflow must still be the version the Portal last stored, and the change must read back as sent. When someone changed it in n8n since, the platform shows "Changed again since, in n8n." (ADR 0027). Planned.
@@ -173,12 +177,8 @@ The check the platform makes around every change it makes to a workflow's n8n wo
 _Avoid_: Lock
 
 **Made in n8n**:
-A workflow someone with n8n access built in their own n8n space, rather than one the Planner laid out. It runs on the platform only once an Operator with n8n access sets it up on Workflows, which moves it to the platform's n8n project. Its maker is matched by the n8n account the platform made for them, never by a name. Neither its maker nor the person who set it up can approve its runs, and any other Approver decides them (ADR 0027).
+A workflow someone built in their own space in the platform's n8n and set up on Workflows, before ADR 0058. Its maker stays on record. A new one is built in the sandbox instead (Build it in the sandbox).
 _Avoid_: External workflow, imported workflow
-
-**Holder**:
-The Operator with n8n access who has a workflow open in n8n. Open in n8n moves the workflow into their own space in n8n, because n8n's free edition lets only one person's space hold it. While someone holds a workflow, the platform changes it only to undo or to add the approval step back, and Take it back returns it.
-_Avoid_: Owner (the platform's n8n account), editor
 
 ### Keeping software up to date
 
@@ -537,5 +537,5 @@ The platform's own record of who may use it and which roles they hold. Sign-in o
 _Avoid_: Users, accounts, app roles
 
 **n8n access**:
-A mark on an Operator in the People list that lets them see a workflow's n8n blocks and open it in n8n, where they can change it. Only Operators can have it, because a change made in n8n changes a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's n8n account with the same email, and matches them later by n8n's id for that account, never by email. Everyone else sees the workflow's plain steps. It is not a third role (ADR 0043, ENGINE-PLAN 2.9).
+A mark on an Operator in the People list that lets them see a workflow's n8n blocks and edit copies in the sandbox n8n, where a sandbox is linked. Only Operators can have it, because what they change there can become a workflow, and Approvers never can: gaining the Approver role ends it. The platform makes the person's account in the sandbox n8n with the same email, and never one in the platform's own n8n. Everyone else sees the workflow's plain steps. It is not a third role (ADR 0043, ADR 0058).
 _Avoid_: n8n role, admin
