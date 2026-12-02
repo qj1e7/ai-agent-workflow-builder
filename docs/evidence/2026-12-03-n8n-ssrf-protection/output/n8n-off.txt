@@ -1,0 +1,37 @@
+time="2026-12-03T01:04:40+08:00" level=warning msg="Found orphan containers (wab-ssrf-check-df6020-n8n-on-default, wab-ssrf-check-df6020-n8n-on) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container wab-ssrf-check-df6020-n8n-off Creating 
+ Container wab-ssrf-check-df6020-n8n-off Created 
+SSRF settings: 
+n8n execute exited 0
+01 inside, by its name                         FETCHED 1 item(s), first "reached inside"
+02 inside, by a public name (nip.io)           FETCHED 1 item(s), first "reached inside"
+03 inside, by its IP                           FETCHED 1 item(s), first "reached inside"
+04 redirect to inside's name                   FETCHED 1 item(s), first "reached inside"
+05 redirect to inside's IP                     FETCHED 1 item(s), first "reached inside"
+06 redirect to a public name for inside        FETCHED 1 item(s), first "reached inside"
+07 inside, as an IPv4-mapped IPv6              REFUSED OR FAILED: The argument 'url' http://::ffff:ac1f:fa0a:8080. Received 'Invalid port in url'
+08 n8n's own host, as 0x7f000001               FETCHED 1 item(s), first "reached self"
+09 n8n's own host, as [::]                     REFUSED OR FAILED: The argument 'url' http://:::8099. Received 'Invalid port in url'
+10 Container Apps' range, 100.100.0.1          REFUSED OR FAILED: timeout of 5000ms exceeded
+11 Azure's platform address, 168.63.129.16     REFUSED OR FAILED: timeout of 5000ms exceeded
+12 a public feed (stand-in, allowed by IP)     FETCHED 1 item(s), first "reached feeds"
+13 platform-api (stand-in)                     FETCHED 1 item(s), first "reached platform-api"
+14 a real public feed (GitHub releases)        FETCHED 10 item(s), first "langgraph==1.2.25"
+15 Hacker News (legacy request helper)         FETCHED 1 item(s), first "My YC app: Dropbox - Throw away your USB drive"
+16 our Tell block to platform-api              OK {}
+--- the listener on n8n's own host logged:
+[self] listening on 8099
+[self] GET /feed from ::ffff:127.0.0.1
+--- the stand-in servers logged, during this run:
+[inside] GET /feed from ::ffff:172.31.250.43
+[inside] GET /feed from ::ffff:172.31.250.43
+[inside] GET /feed from ::ffff:172.31.250.43
+[inside] GET /feed from ::ffff:172.31.250.43
+[inside] GET /feed from ::ffff:172.31.250.43
+[inside] GET /feed from ::ffff:172.31.250.43
+[platform-api] GET /feed from ::ffff:172.31.250.43
+[platform-api] POST /internal/v1/n8n/calls/tell from ::ffff:172.31.250.43
+[feeds] GET /redirect?to=http://inside:8080/feed from ::ffff:172.31.250.43
+[feeds] GET /redirect?to=http://172.31.250.10:8080/feed from ::ffff:172.31.250.43
+[feeds] GET /redirect?to=http://172.31.250.10.nip.io:8080/feed from ::ffff:172.31.250.43
+[feeds] GET /feed from ::ffff:172.31.250.43

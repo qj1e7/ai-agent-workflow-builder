@@ -1,0 +1,20 @@
+tests/langfuse.tftest.hcl... in progress
+  run "langfuse_off_changes_nothing"... pass
+  run "langfuse_on_traces_both_apps"... pass
+tests/langfuse.tftest.hcl... tearing down
+tests/langfuse.tftest.hcl... pass
+tests/n8n.tftest.hcl... in progress
+  run "n8n_and_bootstrap_get_the_same_guards_and_n8n_has_no_allow_list"... pass
+  run "the_task_runner_holds_none_of_n8n_s_secrets_and_no_identity"... pass
+  run "n8n_s_editor_opens_to_every_address_without_a_list"... pass
+  run "n8n_s_editor_stays_internal_while_the_switch_is_off"... pass
+  run "n8n_s_editor_opens_to_the_addresses_listed"... pass
+tests/n8n.tftest.hcl... tearing down
+tests/n8n.tftest.hcl... pass
+tests/simulation.tftest.hcl... in progress
+  run "simulation_off_makes_nothing"... pass
+  run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet"... pass
+tests/simulation.tftest.hcl... tearing down
+tests/simulation.tftest.hcl... pass
+
+Success! 9 passed, 0 failed.

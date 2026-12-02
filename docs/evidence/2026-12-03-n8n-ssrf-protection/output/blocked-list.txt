@@ -1,0 +1,13 @@
+entries: 23 issues: []
+100.100.0.1        blocked
+168.63.129.16      blocked
+239.1.2.3          blocked
+255.255.255.255    blocked
+::                 blocked
+ff02::1            blocked
+64:ff9b::a00:4     blocked
+2002:a00:4::       blocked
+::ffff:10.0.0.4    blocked
+::ffff:7f00:1      blocked
+8.8.8.8            allowed
+2606:4700::1111    allowed

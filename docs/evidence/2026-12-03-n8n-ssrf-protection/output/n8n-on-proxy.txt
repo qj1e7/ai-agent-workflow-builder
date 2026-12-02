@@ -1,0 +1,26 @@
+time="2026-12-03T01:04:58+08:00" level=warning msg="Found orphan containers (wab-ssrf-check-df6020-n8n-off, wab-ssrf-check-df6020-n8n-on-default, wab-ssrf-check-df6020-n8n-on) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container wab-ssrf-check-df6020-n8n-on-proxy Creating 
+ Container wab-ssrf-check-df6020-n8n-on-proxy Created 
+SSRF settings: N8N_SSRF_ALLOWED_HOSTNAMES=platform-api N8N_SSRF_BLOCKED_IP_RANGES=default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16 N8N_SSRF_PROTECTION_ENABLED=true 
+n8n execute exited 0
+01 inside, by its name                         REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+02 inside, by a public name (nip.io)           REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+03 inside, by its IP                           REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+04 redirect to inside's name                   REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+05 redirect to inside's IP                     REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+06 redirect to a public name for inside        REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+07 inside, as an IPv4-mapped IPv6              REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+08 n8n's own host, as 0x7f000001               REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+09 n8n's own host, as [::]                     REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+10 Container Apps' range, 100.100.0.1          REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+11 Azure's platform address, 168.63.129.16     REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+12 a public feed (stand-in, allowed by IP)     REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+13 platform-api (stand-in)                     FETCHED 1 item(s), first "reached platform-api"
+14 a real public feed (GitHub releases)        REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+15 Hacker News (legacy request helper)         REFUSED OR FAILED: The DNS server returned an error, perhaps the server is offline
+16 our Tell block to platform-api              OK {}
+--- the listener on n8n's own host logged:
+[self] listening on 8099
+--- the stand-in servers logged, during this run:
+[platform-api] GET /feed from ::ffff:172.25.0.4
+[platform-api] POST /internal/v1/n8n/calls/tell from ::ffff:172.25.0.4

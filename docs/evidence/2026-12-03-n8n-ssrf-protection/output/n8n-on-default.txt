@@ -1,0 +1,28 @@
+time="2026-12-03T01:04:23+08:00" level=warning msg="Found orphan containers (wab-ssrf-check-df6020-n8n-on) for this project. If you removed or renamed this service in your compose file, you can run this command with the --remove-orphans flag to clean it up."
+ Container wab-ssrf-check-df6020-n8n-on-default Creating 
+ Container wab-ssrf-check-df6020-n8n-on-default Created 
+SSRF settings: N8N_SSRF_ALLOWED_IP_RANGES=172.31.250.30/32 N8N_SSRF_PROTECTION_ENABLED=true 
+n8n execute exited 1
+01 inside, by its name                         REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+02 inside, by a public name (nip.io)           REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+03 inside, by its IP                           REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+04 redirect to inside's name                   REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+05 redirect to inside's IP                     REFUSED OR FAILED: Redirected request failed: The request was blocked because it resolves to a restricted IP address
+06 redirect to a public name for inside        REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+07 inside, as an IPv4-mapped IPv6              REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+08 n8n's own host, as 0x7f000001               REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+09 n8n's own host, as [::]                     REFUSED OR FAILED: The argument 'url' http://:::8099. Received 'Invalid port in url'
+10 Container Apps' range, 100.100.0.1          REFUSED OR FAILED: timeout of 5000ms exceeded
+11 Azure's platform address, 168.63.129.16     REFUSED OR FAILED: timeout of 5000ms exceeded
+12 a public feed (stand-in, allowed by IP)     FETCHED 1 item(s), first "reached feeds"
+13 platform-api (stand-in)                     REFUSED OR FAILED: The request was blocked because it resolves to a restricted IP address
+14 a real public feed (GitHub releases)        FETCHED 10 item(s), first "langgraph==1.2.25"
+15 Hacker News (legacy request helper)         FETCHED 1 item(s), first "My YC app: Dropbox - Throw away your USB drive"
+16 our Tell block to platform-api              ERROR Our platform did not answer. n8n tries again if this block has retries on.
+--- the listener on n8n's own host logged:
+[self] listening on 8099
+--- the stand-in servers logged, during this run:
+[feeds] GET /redirect?to=http://inside:8080/feed from ::ffff:172.31.250.42
+[feeds] GET /redirect?to=http://172.31.250.10:8080/feed from ::ffff:172.31.250.42
+[feeds] GET /redirect?to=http://172.31.250.10.nip.io:8080/feed from ::ffff:172.31.250.42
+[feeds] GET /feed from ::ffff:172.31.250.42

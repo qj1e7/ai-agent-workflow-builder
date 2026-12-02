@@ -1,0 +1,7 @@
+project wab-ssrf-check-df6020
+removing containers: c437f7ad908e 514e71f43511 bdb9d1c6eb80 de44a91a257d ed3d35855434 5dac9fecdd1e 4afc34ac75b2 3396be882819 224c16be280c
+removing networks: fb6bf5e43252 c638daf1f4b5
+left behind (each list should be empty):
+containers: []
+networks:   []
+volumes:    []
