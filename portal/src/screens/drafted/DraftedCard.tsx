@@ -24,9 +24,13 @@ import {
   draftedPill,
   draftedTitle,
   flagsWords,
+  DONE_IN_SANDBOX,
+  EDIT_IN_SANDBOX,
   inN8nWords,
   ONE_TIME_CHECK,
   revisionWords,
+  sandboxHold,
+  sandboxLine,
   setUpLine,
   settledWords,
   stationsOf,
@@ -115,7 +119,7 @@ function SetUpLines({ view, life }: { view: DraftedWorkflowView; life?: UseCaseS
   )
 }
 
-/** The buttons while the draft is open in n8n: for the person who opened it, a link to it and Done in n8n. Anyone else has the words in the status. */
+/** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor and Done in the sandbox. Anyone else has the words in the status. */
 function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const main = useMainButton()
   const words = useErrorWords()
@@ -127,7 +131,7 @@ function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProble
   return (
     <>
       <WithN8nLogin key="open-n8n">
-        <ButtonAnchor href={editor}>Open n8n</ButtonAnchor>
+        <ButtonAnchor href={editor}>{EDIT_IN_SANDBOX}</ButtonAnchor>
       </WithN8nLogin>
       <Button
         key="done"
@@ -143,7 +147,7 @@ function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProble
           })
         }
       >
-        Done in n8n
+        {DONE_IN_SANDBOX}
       </Button>
     </>
   )
@@ -157,9 +161,27 @@ function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: 
     <Button
       key="edit-n8n"
       loading={edit.isPending}
-      onClick={() => pressOnce(latch, (outcome) => edit.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
+      onClick={() =>
+        pressOnce<DraftedWorkflowView>(latch, (outcome) => edit.mutate(view.revision, outcome), {
+          onSuccess: (next) => {
+            onProblem(null)
+            if (next.in_n8n?.editor_url) window.open(next.in_n8n.editor_url, '_blank', 'noopener')
+          },
+          onError: (error) => onProblem(words(error)),
+        })
+      }
     >
-      Edit in n8n
+      {EDIT_IN_SANDBOX}
+    </Button>
+  )
+}
+
+/** The sandbox did not answer: reading the draft again asks it again (ADR 0058, decision 2). */
+function SandboxTryAgain({ draftedId }: { draftedId: string }) {
+  const query = useDrafted(draftedId)
+  return (
+    <Button loading={query.isFetching} onClick={() => void query.refetch()}>
+      Try again
     </Button>
   )
 }
@@ -192,9 +214,18 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
       )
     }
     if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
-    // Before the one-time check, Turn on sends the revision for its set-up approval (ADR 0051).
+    // Before the one-time check, Turn on sends the revision for its set-up approval (ADR 0051). While the sandbox has no good copy, it waits for the sandbox, asks for a change, or asks it again.
+    const hold = view.can_send ? sandboxHold(view) : null
     actions.push(
-      view.can_send ? (
+      hold !== null ? (
+        hold.kind === 'again' ? (
+          <SandboxTryAgain key="sandbox-again" draftedId={view.drafted_id} />
+        ) : (
+          <span key="sandbox-hold" className={styles['stand']}>
+            {hold.words}
+          </span>
+        )
+      ) : view.can_send ? (
         <Button
           key="send"
           variant={main}
@@ -243,6 +274,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
   if (setUpId !== null && pressed) return <Building useCaseId={setUpId} title={draftedTitle(view)} parts={[]} newAgents={[]} draftKept={false} />
   const report = view.report
   const stations = stationsOf(view.blocks)
+  const sandbox = sandboxLine(view)
   const added = report ? addedWords(report.fixed.length) : null
   return (
     <Card
@@ -258,6 +290,11 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
         </p>
       ) : null}
       {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} /> : null}
+      {sandbox ? (
+        <p className={sandbox.refused ? styles['said'] : styles['note']} data-sandbox>
+          {sandbox.words}
+        </p>
+      ) : null}
       {view.refinement ? <Refinement view={view} refinement={view.refinement} /> : null}
       {added ? <p className={styles['note']}>{added}</p> : null}
       {view.flags > 0 ? (

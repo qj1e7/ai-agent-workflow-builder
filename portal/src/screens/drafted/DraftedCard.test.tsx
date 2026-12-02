@@ -82,7 +82,7 @@ describe('the drafted workflow card', () => {
     expect(words).toMatch(/Added \d+ things? every workflow needs\./)
     expect(html).toContain('data-check')
     expect(words.split(CHECK)).toHaveLength(2)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in n8n', 'Turn on'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on'])
     expect(words).not.toContain('Send for approval')
   })
 
@@ -91,7 +91,7 @@ describe('the drafted workflow card', () => {
     expect(text(html)).toContain('Answer 2 questions first')
     expect(text(html)).toContain(CHECK)
     expect(buttons(html)).toEqual(expect.not.arrayContaining(['Turn on', 'Send for approval']))
-    expect(buttons(html).at(-1)).toBe('Edit in n8n')
+    expect(buttons(html).at(-1)).toBe('Edit in the sandbox')
     expect(html).not.toContain('disabled')
   })
 

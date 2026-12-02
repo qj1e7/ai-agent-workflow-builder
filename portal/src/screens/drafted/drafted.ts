@@ -56,8 +56,58 @@ export const revisionWords = (revision: number): string => `Revision ${String(re
 /** An older revision's card settles into this one line, so only the newest card asks anything. */
 export const settledWords = (revision: number, newest: number): string => `${revisionWords(revision)}. ${revisionWords(newest)} is below.`
 
-export const IN_N8N_WORDS = 'Open in your own n8n space, without its keys.'
-export const inN8nByWords = (name: string): string => `${name} has it open in n8n.`
+export const IN_N8N_WORDS = 'Open in the sandbox editor, with practice keys only.'
+export const inN8nByWords = (name: string): string => `${name} has it open in the sandbox.`
+
+export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
+export const DONE_IN_SANDBOX = 'Done in the sandbox'
+const SANDBOX_BUILDING = 'Building it in the sandbox.'
+const SANDBOX_BUILT = 'Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.'
+const SANDBOX_NO_ANSWER = 'The sandbox didn’t answer.'
+const REFUSED_ADVICE = 'Ask for a change and say what to do differently.'
+export const WAITING_FOR_SANDBOX = 'Waiting for the sandbox'
+export const ASK_FOR_CHANGE_FIRST = 'Ask for a change first'
+
+export interface SandboxLine {
+  readonly words: string
+  readonly refused: boolean
+}
+
+/** Where the draft stands in the sandbox n8n (ADR 0058), as the platform reports it. Nothing where there is no sandbox, or it has no say now. */
+export function sandboxLine(view: Pick<DraftedWorkflowView, 'state' | 'sandbox'>): SandboxLine | null {
+  const sandbox = view.sandbox
+  if (view.state !== 'draft' || sandbox === null || sandbox === undefined) return null
+  switch (sandbox.state) {
+    case 'building':
+      return { words: SANDBOX_BUILDING, refused: false }
+    case 'built':
+      return { words: SANDBOX_BUILT, refused: false }
+    case 'not_answered':
+      return { words: SANDBOX_NO_ANSWER, refused: false }
+    case 'refused': {
+      const said = sandbox.findings.map((finding) => `n8n said: “${finding.replace(/\.$/, '')}”.`).join(' ')
+      const first = sandbox.sent_back ? 'The sandbox refused it, even after I tried a fix.' : 'The sandbox refused it.'
+      return { words: `${first} ${said} ${REFUSED_ADVICE}`, refused: true }
+    }
+    case 'removed':
+    case 'unavailable':
+      return null
+  }
+}
+
+/** What stands where Turn on would be while the sandbox has no good copy of the draft. Null when the sandbox has no say. */
+export function sandboxHold(view: Pick<DraftedWorkflowView, 'sandbox'>): { readonly kind: 'wait' | 'ask' | 'again'; readonly words: string } | null {
+  switch (view.sandbox?.state) {
+    case 'building':
+      return { kind: 'wait', words: WAITING_FOR_SANDBOX }
+    case 'refused':
+      return { kind: 'ask', words: ASK_FOR_CHANGE_FIRST }
+    case 'not_answered':
+      return { kind: 'again', words: 'Try again' }
+    default:
+      return null
+  }
+}
 
 /** What a draft open in n8n says at the left of its foot: how to use it for the person who opened it, and who has it for anyone else. Null when it is not open there. */
 export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>): string | null {

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import inN8n from '../../../../contracts/fixtures/builder/drafted.in-n8n.json'
+import sandboxOpen from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import { ApiProvider } from '../../api/context'
@@ -18,7 +18,7 @@ import { draftedPill, inN8nWords, questionOf, typedPlaceholder } from './drafted
 const scope = createDevSession(null).cacheScope()
 const QUESTION = question as DraftedWorkflowView
 const READY = ready as DraftedWorkflowView
-const IN_N8N = inN8n as DraftedWorkflowView
+const IN_N8N = sandboxOpen as DraftedWorkflowView
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
@@ -128,19 +128,19 @@ describe('a guess, and a setting that waits', () => {
   })
 })
 
-describe('Edit in n8n', () => {
+describe('Edit in the sandbox', () => {
   it('shows only when the platform says this person can', () => {
-    expect(buttons(card(READY))).toContain('Edit in n8n')
-    expect(buttons(card({ ...READY, can_edit_in_n8n: false }))).not.toContain('Edit in n8n')
+    expect(buttons(card(READY))).toContain('Edit in the sandbox')
+    expect(buttons(card({ ...READY, can_edit_in_n8n: false }))).not.toContain('Edit in the sandbox')
   })
 
-  it('shows the person who opened it a link to n8n and Done in n8n, in place of Send and Ask for a change', () => {
+  it('shows the person who opened it a link to the sandbox editor and Done in the sandbox, in place of Send and Ask for a change', () => {
     const html = card(IN_N8N)
     expect(text(html)).toContain('Revision 2 In n8n')
-    expect(text(html)).toContain('Open in your own n8n space, without its keys.')
-    expect(html).toContain('href="https://n8n.example/workflow/wfDraftEdit01"')
+    expect(text(html)).toContain('Open in the sandbox editor, with practice keys only.')
+    expect(html).toContain('href="http://sandbox.localhost:5690/workflow/wfSandboxCopy01"')
     expect(html).toContain('target="_blank"')
-    expect(buttons(html)).toEqual(['Open n8n (opens in a new tab)', 'Done in n8n'])
+    expect(buttons(html)).toEqual(['Edit in the sandbox (opens in a new tab)', 'Done in the sandbox'])
     expect(text(html)).not.toContain('Answer')
   })
 
@@ -152,13 +152,13 @@ describe('Edit in n8n', () => {
     expect(text(html)).toContain('Opens in n8n as dana.n8ntest@example.test.')
     queryClient.setQueryData(['n8n-login', scope], null)
     const unknown = within(<DraftedCard draftedId={IN_N8N.drafted_id} revision={IN_N8N.card_revision} />, queryClient)
-    expect(unknown).toContain('Open n8n')
+    expect(unknown).toContain('Edit in the sandbox')
     expect(text(unknown)).not.toMatch(/Opens in n8n as/)
   })
 
   it('tells anyone else who has it open, with no buttons for it', () => {
     const html = card({ ...IN_N8N, in_n8n: { ...IN_N8N.in_n8n!, editor_url: null } })
-    expect(text(html)).toContain('Carol has it open in n8n.')
+    expect(text(html)).toContain('Carol has it open in the sandbox.')
     expect(buttons(html), 'nothing for its author to press').toEqual([])
   })
 
