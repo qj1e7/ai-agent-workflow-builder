@@ -282,6 +282,12 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
     return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
 
 
+def _who_can_decide(notice: SetUpNotice) -> str:
+    if notice.approvers == 2:
+        return "Two Approvers, one after the other, who are not part of this workflow"
+    return "Any Approver who is not part of this workflow"
+
+
 def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
     """A set-up approval: code's own In short, then who can decide. Nothing is set up until an
     Approver approves it on the page the button opens."""
@@ -308,7 +314,7 @@ def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
             ),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
             TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text="Any Approver who is not part of this workflow")),
+            _runs(TextRun(text=_who_can_decide(notice))),
             *not_deciding,
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],

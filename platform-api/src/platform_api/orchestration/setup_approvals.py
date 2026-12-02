@@ -432,6 +432,7 @@ class SetUpApprovals:
                     link=set_up_link(request.id),
                     open_url=f"{self._public_base_url}{set_up_link(request.id)}",
                     not_deciding=tuple(sorted({names[p] for p in request.parties})),
+                    approvers=2 if len(request.policy.steps) == 2 else 1,
                 )
                 ref = await self._channel.announce_set_up(notice)
                 async with self._db.transaction("orchestration") as uow:

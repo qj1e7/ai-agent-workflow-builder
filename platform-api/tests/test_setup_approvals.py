@@ -1,7 +1,7 @@
 """Set-up approvals (ADR 0051, flow steps 7 to 9): the run gate's rules, a Teams card, and the
 builder's set-up once approved, each job keyed by our own request id."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 
 import psycopg
@@ -118,6 +118,14 @@ async def test_a_sent_revision_is_posted_in_teams_with_who_can_t_decide(lab: Lab
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.post == "sent"
     assert isinstance(state.status, Open)
+
+
+async def test_the_card_says_when_two_approvers_are_needed_in_turn(lab: Lab):
+    await lab.approvals.send(replace(ASK, drafted_id="dw_2", approvers=2))
+    await lab.approvals.send(ASK)
+    await lab.approvals.work_once()
+
+    assert sorted(n.approvers for n in lab.channel.posted) == [1, 2]
 
 
 async def test_only_an_approver_who_may_decide_it_sees_it_waiting_for_them(lab: Lab):

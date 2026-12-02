@@ -184,6 +184,8 @@ class SetUpNotice:
     link: str
     open_url: str
     not_deciding: tuple[str, ...] = ()
+    approvers: Literal[1, 2] = 1
+    """Two, one after the other, for a change to who can use a system (ADR 0058, decision 4)."""
 
 
 Identity = NewType("Identity", str)
