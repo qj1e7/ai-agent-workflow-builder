@@ -4,7 +4,7 @@ import { useChangePress, useOpenChange } from '../../api/changeQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
-import { IconAlert, IconExternal, IconLock, IconPause } from '../../ui/icons'
+import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { changeLink, changeWords, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SEND_FOR_APPROVAL, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './n8nHold'
 import { WithN8nLogin } from './N8nLoginHint'
@@ -73,7 +73,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads }: OpenProps) {
   )
 }
 
-const MARK = { wait: IconLock, bad: IconAlert, off: IconPause } as const
+const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Send for approval and
