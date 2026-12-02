@@ -42,6 +42,7 @@ pytestmark = pytest.mark.anyio
 
 # Made up at run time, so no key shape sits in the file.
 SECRET = "-".join(["sim", "start", uuid.uuid4().hex])
+SANDBOX_SECRET = "-".join(["sandbox", "routes", uuid.uuid4().hex])
 BASE = "http://gateway:8600"
 VERSION: dict[str, Any] = {
     "id": "wfDrafted01",
@@ -96,8 +97,13 @@ class Gateway:
         expires = int(request.headers["X-Wab-Expires"])
         now = int(time.time())
         assert now - PAST <= expires <= now + 360
+        sandbox = request.url.path.startswith(("/simulation/v1/drafts", "/simulation/v1/accounts"))
         assert request.headers["X-Wab-Signature"] == control_signature(
-            SECRET, request.method, request.url.path, expires, request.content
+            SANDBOX_SECRET if sandbox else SECRET,
+            request.method,
+            request.url.path,
+            expires,
+            request.content,
         )
         body = json.loads(request.content) if request.content else None
         self.seen.append((f"{request.method} {request.url.path}", body))
@@ -110,7 +116,10 @@ class Gateway:
 
 def client_of(gateway: Gateway) -> SimulationClient:
     return SimulationClient(
-        BASE, SECRET, client=httpx.AsyncClient(transport=httpx.MockTransport(gateway))
+        BASE,
+        SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(gateway)),
     )
 
 
@@ -227,7 +236,10 @@ async def test_a_gateway_that_can_t_be_reached_can_be_tried_again():
         raise httpx.ConnectError("no route", request=request)
 
     client = SimulationClient(
-        BASE, SECRET, client=httpx.AsyncClient(transport=httpx.MockTransport(down))
+        BASE,
+        SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(down)),
     )
 
     assert await SimulationDriver(client).run(VERSION) == NotSimulated(DIDNT_ANSWER, again=True)
@@ -328,7 +340,10 @@ async def test_a_sandbox_that_can_t_be_reached_can_be_tried_again():
         raise httpx.ConnectError("no route", request=request)
 
     client = SimulationClient(
-        BASE, SECRET, client=httpx.AsyncClient(transport=httpx.MockTransport(down))
+        BASE,
+        SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=httpx.MockTransport(down)),
     )
 
     assert await client.make_draft_copy(DIGEST, VERSION) == SandboxDidntAnswer()

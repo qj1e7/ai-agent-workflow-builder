@@ -10,6 +10,9 @@ With no argument it checks deploy/compose.simulation.yaml, as compose renders it
   its mocks, itself, or the simulation gateway;
 - the simulation gateway runs platform-api's image as its own service, with its own command, on
   the simulation's network and the link, which no other service here joins;
+- the sandbox routes' secret, which signs the gateway's routes for drafts' copies and Operators'
+  accounts (ADR 0058), is the gateway's alone: no other service, and never the sandbox n8n or its
+  task runner, whose editor people sign in to, holds it under any name;
 - every network is internal, nothing publishes a port, no service joins another network or the
   host's, and no volume belongs to another stack;
 - deploy/compose.simulation-link.yaml, laid over deploy/compose.yaml, changes platform-api alone:
@@ -17,14 +20,16 @@ With no argument it checks deploy/compose.simulation.yaml, as compose renders it
   secret from deploy/.env (ADR 0054, "What the link chose");
 - it runs the platform n8n's image, task runner, PostgreSQL and bootstrap, with the same guards
   and SSRF protection (deploy/compose.yaml). The hosts n8n's SSRF protection allows by name are
-  addresses too, so each names a service on the simulation's own network. It builds each image from the platform's sources under its own tag, sim,
-  so it never replaces an image the platform's stack runs.
+  addresses too, so each names a service on the simulation's own network. It builds each image
+  from the platform's sources under its own tag, sim, so it never replaces an image the
+  platform's stack runs.
 
 With --project NAME, the compose project scripts/simulation.sh started, it also checks that stack:
 - bootstrap ended ready;
 - each container holds only the settings listed for its service, and its image's own;
 - no container holds the value of one of the platform's keys: those in deploy/.env, and any key,
   token, secret, password, webhook or database address in the caller's environment;
+- no container but the gateway, and no key n8n holds, holds the gateway's sandbox routes' secret;
 - every key n8n holds is a mock key: none holds a platform key's value, and each address in one
   names a service on the simulation's network;
 - from inside n8n and the gateway the internet, the host and the platform's stack are out of
@@ -45,9 +50,10 @@ from inside the running containers of both stacks:
   runtime reach the gateway at none of its addresses;
 - each container that probes reaches a service of its own stack by address, which shows its probe
   can see a route.
-The start secret is the one value the two stacks share: deploy/.env's SIMULATION_START_SECRET, of
-at least 32 characters, may be the start secret of the simulation n8n and of the gateway, and
-nothing else.
+The start secret and the sandbox routes' secret are the values the two stacks share, each of at
+least 32 characters: deploy/.env's SIMULATION_START_SECRET may be the start secret of the
+simulation n8n and of the gateway, and its SANDBOX_ROUTES_SECRET the gateway's sandbox routes'
+secret, and nothing else.
 
 It prints names and addresses, never a key's value, as the CI log is public.
 
@@ -171,6 +177,7 @@ SERVICES = {
             {
                 "WAB_NODE_KEY",
                 "WAB_START_SECRET",
+                "SANDBOX_ROUTES_SECRET",
                 "N8N_BASE_URL",
                 "N8N_OWNER_EMAIL",
                 "N8N_OWNER_PASSWORD",
@@ -196,11 +203,18 @@ LINK_ALIAS = "simulation-gateway"
 LINKED = "platform-api"
 """The one service of a platform that may sit on the link."""
 SHARED = "SIMULATION_START_SECRET"
-"""The one value a linked platform shares with the simulation, from deploy/.env: the start secret
-platform-api signs the gateway's routes with."""
-SHARED_AS = frozenset({("n8n", "WAB_START_SECRET"), ("gateway", "WAB_START_SECRET")})
-"""The settings that may hold it: the start secret of the simulation n8n and of the gateway."""
-LINK_SETTINGS = frozenset({"SIMULATION_URL", SHARED})
+"""A value a linked platform shares with the simulation, from deploy/.env: the start secret
+platform-api signs the gateway's scenario routes with."""
+SANDBOX_SECRET = "SANDBOX_ROUTES_SECRET"
+"""The other value it shares, from deploy/.env: the secret platform-api signs the gateway's routes
+for drafts' copies and Operators' accounts with (ADR 0058). The gateway holds it by this name."""
+SHARED_AS = {
+    SHARED: frozenset({("n8n", "WAB_START_SECRET"), (GATEWAY, "WAB_START_SECRET")}),
+    SANDBOX_SECRET: frozenset({(GATEWAY, SANDBOX_SECRET)}),
+}
+"""The settings that may hold each shared value. The sandbox n8n never holds the second, since
+people sign in to its editor."""
+LINK_SETTINGS = frozenset({"SIMULATION_URL", SHARED, SANDBOX_SECRET})
 """What the link file gives platform-api."""
 GATEWAY_COMMAND = [
     "uvicorn",
@@ -476,6 +490,7 @@ def compose_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> lis
     gateway = services.get(GATEWAY)
     if gateway is not None and gateway.get("command") != GATEWAY_COMMAND:
         findings.append(f"the gateway runs {gateway.get('command')}, not the simulation gateway")
+    findings += sandbox_secret_findings(services)
     return findings + network_findings(sim) + platform_findings(sim, platform)
 
 
@@ -517,8 +532,9 @@ def link_findings(
     host = urlsplit(str(env.get("SIMULATION_URL") or "")).hostname
     if host not in names:
         findings.append(f"{LINKED}'s SIMULATION_URL points at {host}, not the gateway on the link")
-    if not str(env.get(SHARED) or "").startswith(MADE_UP + SHARED):
-        findings.append(f"{LINKED}'s {SHARED} is not read from deploy/.env")
+    for shared in (SHARED, SANDBOX_SECRET):
+        if not str(env.get(shared) or "").startswith(MADE_UP + shared):
+            findings.append(f"{LINKED}'s {shared} is not read from deploy/.env")
     rest = {k: v for k, v in api.items() if k not in ("networks", "environment")}
     rest_before = {k: v for k, v in api_before.items() if k not in ("networks", "environment")}
     if rest != rest_before:
@@ -549,15 +565,76 @@ def secret_values(env_file: str, environ: Mapping[str, str]) -> dict[str, str]:
 def held_findings(
     where: str, held: Mapping[str, str], secrets: Mapping[str, str], *, service: str = ""
 ) -> list[str]:
-    """Each platform key a value holds, but the start secret where a linked simulation's service
-    holds it as its own start secret."""
+    """Each platform key a value holds, but a shared value where a linked simulation's service
+    holds it by the name it may: the start secret as its own start secret, and the sandbox
+    routes' secret as the gateway's."""
     return [
         f"{where} holds the platform's {secret} in {name}"
         for name, value in sorted(held.items())
         for secret, secret_value in sorted(secrets.items())
         if secret_value in value
-        and not (secret == SHARED and (service, name) in SHARED_AS and value == secret_value)
+        and not ((service, name) in SHARED_AS.get(secret, ()) and value == secret_value)
     ]
+
+
+def sandbox_secret_findings(services: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """The gateway holds the sandbox routes' secret, from a setting of its own, and no other
+    service holds its value under any name. Each SIM_ setting renders as a value of its own, so
+    a value another service holds names the same setting."""
+    env = (services.get(GATEWAY) or {}).get("environment") or {}
+    secret = str(env.get(SANDBOX_SECRET) or "")
+    if not secret:
+        return [f"the gateway holds no {SANDBOX_SECRET}, so it refuses every draft and account"]
+    findings: list[str] = []
+    for name, service in sorted(services.items()):
+        for setting, value in sorted(((service or {}).get("environment") or {}).items()):
+            if (name, setting) != (GATEWAY, SANDBOX_SECRET) and secret in str(value or ""):
+                findings.append(
+                    f"{name}'s {setting} holds the gateway's {SANDBOX_SECRET}, which only the "
+                    "gateway may hold"
+                )
+    return findings
+
+
+def held_sandbox_secret_findings(containers: list[Mapping[str, Any]]) -> list[str]:
+    """No running container but the gateway holds the value of the gateway's sandbox routes'
+    secret, under any name."""
+    gateway = [c for c in containers if labels(c)[1] == GATEWAY]
+    secrets = {
+        value
+        for c in gateway
+        for name, _, value in (item.partition("=") for item in c["Config"].get("Env") or [])
+        if name == SANDBOX_SECRET and value
+    }
+    if not gateway:
+        return []
+    if not secrets:
+        return [f"the gateway holds no {SANDBOX_SECRET}, so it refuses every draft and account"]
+    findings: list[str] = []
+    for container in containers:
+        service = labels(container)[1]
+        for item in container["Config"].get("Env") or []:
+            name, _, value = item.partition("=")
+            if (service, name) == (GATEWAY, SANDBOX_SECRET):
+                continue
+            if any(secret in value for secret in secrets):
+                findings.append(
+                    f"{container['Name'].lstrip('/')} holds the gateway's {SANDBOX_SECRET} in "
+                    f"{name}"
+                )
+    return findings
+
+
+def gateway_sandbox_secret(containers: list[Mapping[str, Any]]) -> dict[str, str]:
+    """The gateway's sandbox routes' secret by name, for the check of n8n's keys."""
+    for container in containers:
+        if labels(container)[1] != GATEWAY:
+            continue
+        for item in container["Config"].get("Env") or []:
+            name, _, value = item.partition("=")
+            if name == SANDBOX_SECRET and value:
+                return {f"gateway's {SANDBOX_SECRET}": value}
+    return {}
 
 
 def strings(value: Any, path: str = "") -> Iterator[tuple[str, str]]:
@@ -770,13 +847,20 @@ def host_ports(platform: Mapping[str, Mapping[str, Any]]) -> list[int]:
 
 
 def shared_secret_findings(secrets: Mapping[str, str]) -> list[str]:
-    """A linked platform's start secret, from deploy/.env, as long as both sides insist."""
-    secret = secrets.get(SHARED)
-    if secret is None:
-        return [f"deploy/.env has no {SHARED}. Run deploy/make-env.sh."]
-    if len(secret) < SHORTEST_START_SECRET:
-        return [f"deploy/.env's {SHARED} is shorter than {SHORTEST_START_SECRET} characters"]
-    return []
+    """A linked platform's two shared secrets, from deploy/.env, each as long as both sides insist,
+    and not the same, as the simulation n8n holds the start secret."""
+    findings: list[str] = []
+    for shared in (SHARED, SANDBOX_SECRET):
+        secret = secrets.get(shared)
+        if secret is None:
+            findings.append(f"deploy/.env has no {shared}. Run deploy/make-env.sh.")
+        elif len(secret) < SHORTEST_START_SECRET:
+            findings.append(
+                f"deploy/.env's {shared} is shorter than {SHORTEST_START_SECRET} characters"
+            )
+    if secrets.get(SHARED) is not None and secrets.get(SHARED) == secrets.get(SANDBOX_SECRET):
+        findings.append(f"deploy/.env's {SANDBOX_SECRET} is its {SHARED}, which n8n holds")
+    return findings
 
 
 def probe_findings(results: list[tuple[Probe, bool, str]]) -> list[str]:
@@ -946,6 +1030,7 @@ def live_findings(project: str, platform: str | None = None) -> list[str]:
     findings += container_findings(
         containers, networks, image_env, secrets, strangers=strangers, platform=platform
     )
+    findings += held_sandbox_secret_findings(containers)
 
     gateway = by_service.get(GATEWAY)
     if gateway is not None and gateway["Config"].get("Cmd") != GATEWAY_COMMAND:
@@ -962,7 +1047,8 @@ def live_findings(project: str, platform: str | None = None) -> list[str]:
         return findings
     hosts = sim_hosts(render(SIM_FILE))
     credentials = n8n_credentials(running["n8n"]["Id"])
-    findings += credential_findings(credentials, secrets, hosts)
+    kept_from_n8n = {**secrets, **gateway_sandbox_secret(containers)}
+    findings += credential_findings(credentials, kept_from_n8n, hosts)
     routes = 0
     for service, container in sorted(running.items()):
         out_of_reach, in_reach = ROUTES[service]

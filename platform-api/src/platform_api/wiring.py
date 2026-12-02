@@ -188,7 +188,8 @@ def simulations_for(
     cases only with SIMULATION_MODEL on, since each is a paid call."""
     if settings.simulation is None:
         return None, Simulations(db, None)
-    client = SimulationClient(settings.simulation.url, settings.simulation.start_secret)
+    simulation = settings.simulation
+    client = SimulationClient(simulation.url, simulation.start_secret, simulation.sandbox_secret)
     driver = SimulationDriver(client, model if settings.simulation.uses_model else None)
     return client, Simulations(db, driver)
 

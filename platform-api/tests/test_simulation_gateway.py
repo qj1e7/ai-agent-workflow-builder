@@ -8,6 +8,7 @@ import json
 import secrets
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -76,6 +77,7 @@ from tests.test_mock_setup import REAL, FakeSimulationN8n, http_request, version
 # Made up at run time. None is a real key.
 NODE_KEY = secrets.token_hex(24)
 START_SECRET = secrets.token_hex(24)
+SANDBOX_SECRET = secrets.token_hex(24)
 OTHER_SECRET = secrets.token_hex(24)
 SLACK_TOKEN = secrets.token_hex(16)
 SETTINGS = GatewaySettings(
@@ -85,6 +87,7 @@ SETTINGS = GatewaySettings(
     n8n_owner=N8nOwner("owner@simulation.example", secrets.token_hex(12)),
     mock_github_url="http://mock-github:8200",
     mock_slack_token=SLACK_TOKEN,
+    sandbox_secret=SANDBOX_SECRET,
 )
 WORKFLOW = "wf_sim"
 RELEASE = {"kind": "release", "id": "1.2.16", "name": "1.2.16", "published_at": "2026-10-28"}
@@ -188,7 +191,12 @@ def sandbox_of(n8n: fake_n8n.FakeN8n) -> tuple[N8nApi, SandboxAccounts, DraftCop
 
 
 class Gateway:
-    def __init__(self, github: FakeGitHub | None = None, waker: FakeWaker | None = None) -> None:
+    def __init__(
+        self,
+        github: FakeGitHub | None = None,
+        waker: FakeWaker | None = None,
+        settings: GatewaySettings = SETTINGS,
+    ) -> None:
         self.n8n = FakeN8n()
         self.waker = waker or FakeWaker()
         self.github = github or FakeGitHub([RELEASE])
@@ -203,7 +211,7 @@ class Gateway:
         self.sandbox = fake_n8n.FakeN8n()
         api, self.accounts, self.drafts = sandbox_of(self.sandbox)
         self.app = gateway_app(
-            SETTINGS,
+            settings,
             self.calls,
             self.setups,
             simulations,
@@ -853,14 +861,14 @@ ALICE = "alice@example.com"
 
 
 def signed_call(
-    gw: Gateway, method: str, path: str, given: Any = None, secret: str = START_SECRET
+    gw: Gateway, method: str, path: str, given: Any = None, secret: str = SANDBOX_SECRET
 ) -> httpx.Response:
     body = b"" if given is None else json.dumps(given).encode()
     headers = signed(method, path, body, secret)
     return gw.client.request(method, path, content=body, headers=headers)
 
 
-def make_draft(gw: Gateway, secret: str = START_SECRET) -> httpx.Response:
+def make_draft(gw: Gateway, secret: str = SANDBOX_SECRET) -> httpx.Response:
     return signed_call(gw, "POST", DRAFTS, {"digest": DIGEST, "version": DRAFTED}, secret)
 
 
@@ -957,16 +965,49 @@ SANDBOX_CALLS = [
 
 
 @pytest.mark.parametrize(("method", "path", "given"), SANDBOX_CALLS)
-def test_a_sandbox_call_not_signed_with_the_start_secret_does_nothing(
+def test_a_sandbox_call_not_signed_with_the_sandbox_routes_secret_does_nothing(
     gw: Gateway, method: str, path: str, given: Any
 ) -> None:
     assert signed_call(gw, method, path, given, OTHER_SECRET).status_code == 401
     body = b"" if given is None else json.dumps(given).encode()
     unsigned = gw.client.request(method, path, content=body)
     assert unsigned.status_code == 401
-    changed = signed(method, path, body + b" " if body else b"x")
+    changed = signed(method, path, body + b" " if body else b"x", SANDBOX_SECRET)
     assert gw.client.request(method, path, content=body, headers=changed).status_code == 401
     assert gw.sandbox.calls == []
+
+
+@pytest.mark.parametrize(("method", "path", "given"), SANDBOX_CALLS)
+def test_the_start_secret_and_the_node_key_the_sandbox_n8n_holds_open_no_sandbox_route(
+    gw: Gateway, method: str, path: str, given: Any
+) -> None:
+    """The sandbox n8n holds the start secret and the node key, and people sign in to its editor,
+    so neither may make a draft's copy or an account (ADR 0058, decision 3)."""
+    assert signed_call(gw, method, path, given, START_SECRET).status_code == 401
+    body = b"" if given is None else json.dumps(given).encode()
+    for headers in (KEY, {**KEY, **signed(method, path, body, NODE_KEY)}):
+        sent = gw.client.request(method, path, content=body, headers=headers)
+        assert sent.status_code == 401, headers
+    assert gw.sandbox.calls == []
+
+
+def test_the_scenario_routes_still_take_only_the_start_secret(gw: Gateway) -> None:
+    body = json.dumps({"workflow_id": WORKFLOW, "scenario": scenario()}).encode()
+    path = "/simulation/v1/starts"
+    for secret in (SANDBOX_SECRET, NODE_KEY):
+        refused = gw.client.post(path, content=body, headers=signed("POST", path, body, secret))
+        assert refused.status_code == 401
+    assert gw.client.post(path, content=body, headers=signed("POST", path, body)).status_code == 201
+
+
+@pytest.mark.parametrize(("method", "path", "given"), SANDBOX_CALLS)
+def test_a_gateway_without_the_sandbox_routes_secret_refuses_every_sandbox_call(
+    method: str, path: str, given: Any
+) -> None:
+    closed = Gateway(settings=replace(SETTINGS, sandbox_secret=None))
+    for secret in (SANDBOX_SECRET, START_SECRET):
+        assert signed_call(closed, method, path, given, secret).status_code == 401
+    assert closed.sandbox.calls == []
 
 
 def test_a_bad_digest_or_email_is_refused_without_echo(gw: Gateway) -> None:
@@ -985,6 +1026,7 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
     client = SimulationClient(
         "http://gateway:8600",
         START_SECRET,
+        SANDBOX_SECRET,
         client=httpx.AsyncClient(transport=transport),
     )
     made = await client.make_draft_copy(DIGEST, DRAFTED)
@@ -1020,6 +1062,7 @@ def test_the_gateway_reads_only_its_own_settings() -> None:
         "MOCK_GITHUB_URL": "http://mock-github:8200",
         "MOCK_JIRA_URL": "http://mock-jira:8700/",
         "MOCK_SLACK_TOKEN": SLACK_TOKEN,
+        "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
         "DATABASE_URL": "postgresql://someone@elsewhere/platform",
     }
     settings = gateway_settings_from_env(env)
@@ -1031,10 +1074,23 @@ def test_the_gateway_reads_only_its_own_settings() -> None:
         "http://mock-github:8200",
         "http://mock-jira:8700",
         SLACK_TOKEN,
+        SANDBOX_SECRET,
     )
     assert NODE_KEY not in repr(settings)
     assert START_SECRET not in repr(settings)
     assert SLACK_TOKEN not in repr(settings)
+    assert SANDBOX_SECRET not in repr(settings)
+    closed = gateway_settings_from_env(
+        {k: v for k, v in env.items() if k != "SANDBOX_ROUTES_SECRET"}
+    )
+    assert closed.sandbox_secret is None
+    short = SANDBOX_SECRET[:31]
+    with pytest.raises(ConfigError, match="SANDBOX_ROUTES_SECRET") as refused:
+        gateway_settings_from_env({**env, "SANDBOX_ROUTES_SECRET": short})
+    assert short not in str(refused.value)
+    for held in (START_SECRET, NODE_KEY):
+        with pytest.raises(ConfigError, match="must differ"):
+            gateway_settings_from_env({**env, "SANDBOX_ROUTES_SECRET": held, "WAB_NODE_KEY": held})
     for name in ("WAB_NODE_KEY", "WAB_START_SECRET", "N8N_BASE_URL", "N8N_OWNER_PASSWORD"):
         with pytest.raises(ConfigError, match=name):
             gateway_settings_from_env({k: v for k, v in env.items() if k != name})

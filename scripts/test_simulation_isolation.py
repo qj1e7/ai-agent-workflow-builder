@@ -104,6 +104,7 @@ def good_sim() -> dict[str, Any]:
                 "environment": {
                     "WAB_NODE_KEY": made_up("SIM_NODE_KEY"),
                     "WAB_START_SECRET": made_up("SIM_START_SECRET"),
+                    "SANDBOX_ROUTES_SECRET": made_up("SIM_SANDBOX_ROUTES_SECRET"),
                     "N8N_BASE_URL": "http://n8n:5678",
                     "N8N_OWNER_EMAIL": "owner@simulation.example",
                     "N8N_OWNER_PASSWORD": made_up("SIM_N8N_OWNER_PASSWORD"),
@@ -187,6 +188,41 @@ class ComposeTest(unittest.TestCase):
                 sim = good_sim()
                 sim["services"]["gateway"]["environment"][name] = made_up("SIM_X")
                 self.assertIn(f"gateway holds {name}", " ".join(findings(sim)))
+
+    def test_the_sandbox_routes_secret_is_the_gateways_alone(self) -> None:
+        """People sign in to the sandbox n8n's editor (ADR 0058), so neither n8n nor its task
+        runner may hold the secret of the routes that make drafts' copies and accounts, by that
+        name or any other."""
+        for service, name in (
+            ("n8n", "SANDBOX_ROUTES_SECRET"),
+            ("n8n", "WAB_START_SECRET"),
+            ("n8n", "WAB_NODE_KEY"),
+            ("n8n-runners", "N8N_RUNNERS_AUTH_TOKEN"),
+            ("n8n-runners", "SANDBOX_ROUTES_SECRET"),
+            ("bootstrap", "STEP_KEY"),
+            ("mock-slack", "MOCK_SLACK_TOKEN"),
+        ):
+            with self.subTest(service=service, name=name):
+                sim = good_sim()
+                sim["services"][service].setdefault("environment", {})[name] = made_up(
+                    "SIM_SANDBOX_ROUTES_SECRET"
+                )
+                found = " ".join(findings(sim))
+                self.assertIn(
+                    f"{service}'s {name} holds the gateway's SANDBOX_ROUTES_SECRET", found
+                )
+
+    def test_a_sandbox_routes_secret_n8n_holds_too_fails(self) -> None:
+        for shared in ("SIM_START_SECRET", "SIM_NODE_KEY"):
+            with self.subTest(shared=shared):
+                sim = good_sim()
+                sim["services"]["gateway"]["environment"]["SANDBOX_ROUTES_SECRET"] = made_up(shared)
+                self.assertIn("n8n's", " ".join(findings(sim)))
+
+    def test_a_gateway_without_the_sandbox_routes_secret_fails(self) -> None:
+        sim = good_sim()
+        del sim["services"]["gateway"]["environment"]["SANDBOX_ROUTES_SECRET"]
+        self.assertIn("holds no SANDBOX_ROUTES_SECRET", " ".join(findings(sim)))
 
     def test_a_key_not_made_up_for_the_simulation_fails(self) -> None:
         for service, name, value in (
@@ -366,6 +402,7 @@ def linked_files() -> dict[str, Any]:
     api["environment"] |= {
         "SIMULATION_URL": "http://simulation-gateway:8600",
         "SIMULATION_START_SECRET": made_up("SIMULATION_START_SECRET"),
+        "SANDBOX_ROUTES_SECRET": made_up("SANDBOX_ROUTES_SECRET"),
     }
     linked["networks"]["simulation-link"] = {"name": "simn8n_link", "external": True}
     return linked
@@ -424,9 +461,16 @@ class LinkFileTest(unittest.TestCase):
         self.assertEqual(link_findings(linked), [])
 
     def test_a_start_secret_written_in_the_file_fails(self) -> None:
+        for name in ("SIMULATION_START_SECRET", "SANDBOX_ROUTES_SECRET"):
+            with self.subTest(name=name):
+                linked = linked_files()
+                linked["services"]["platform-api"]["environment"][name] = "abc123"
+                self.assertIn(name, " ".join(link_findings(linked)))
+
+    def test_a_link_without_the_sandbox_routes_secret_fails(self) -> None:
         linked = linked_files()
-        linked["services"]["platform-api"]["environment"]["SIMULATION_START_SECRET"] = "abc123"
-        self.assertIn("SIMULATION_START_SECRET", " ".join(link_findings(linked)))
+        del linked["services"]["platform-api"]["environment"]["SANDBOX_ROUTES_SECRET"]
+        self.assertIn("SANDBOX_ROUTES_SECRET", " ".join(link_findings(linked)))
 
     def test_the_link_file_changes_platform_api_and_nothing_else(self) -> None:
         cases = {
@@ -645,10 +689,43 @@ def simulation_running() -> dict[str, dict]:
     }
 
 
+SANDBOX_SECRET = "sr" + "9d4f2b" * 8
+"""The sandbox routes' secret, as deploy/make-env.sh makes it."""
+
+
 class LinkedTest(unittest.TestCase):
     def secrets(self) -> dict[str, str]:
-        env_file = f"N8N_ENCRYPTION_KEY={PLATFORM_KEY}\nSIMULATION_START_SECRET={START_SECRET}\n"
+        env_file = (
+            f"N8N_ENCRYPTION_KEY={PLATFORM_KEY}\nSIMULATION_START_SECRET={START_SECRET}\n"
+            f"SANDBOX_ROUTES_SECRET={SANDBOX_SECRET}\n"
+        )
         return check.secret_values(env_file, {})
+
+    def test_the_sandbox_routes_secret_is_shared_only_as_the_gateways(self) -> None:
+        secrets = self.secrets()
+        held = {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET}
+        self.assertEqual(check.held_findings("gateway", held, secrets, service="gateway"), [])
+        for service, name in (
+            ("n8n", "SANDBOX_ROUTES_SECRET"),
+            ("n8n", "WAB_START_SECRET"),
+            ("n8n-runners", "N8N_RUNNERS_AUTH_TOKEN"),
+            ("gateway", "WAB_START_SECRET"),
+        ):
+            with self.subTest(service=service, name=name):
+                found = check.held_findings(
+                    service, {name: SANDBOX_SECRET}, secrets, service=service
+                )
+                self.assertEqual(
+                    found, [f"{service} holds the platform's SANDBOX_ROUTES_SECRET in {name}"]
+                )
+                self.assertNotIn(SANDBOX_SECRET, " ".join(found))
+
+    def test_n8n_never_holds_the_sandbox_routes_secret_as_a_key(self) -> None:
+        hosts = check.sim_hosts(good_sim())
+        key = [{"name": "Hook", "type": "httpHeaderAuth", "data": {"value": SANDBOX_SECRET}}]
+        found = check.credential_findings(key, self.secrets(), hosts)
+        self.assertIn("SANDBOX_ROUTES_SECRET", " ".join(found))
+        self.assertNotIn(SANDBOX_SECRET, " ".join(found))
 
     def test_the_start_secret_is_shared_only_as_the_start_secret(self) -> None:
         secrets = self.secrets()
@@ -799,15 +876,82 @@ class LinkedTest(unittest.TestCase):
 
     def test_the_start_secret_has_at_least_32_characters(self) -> None:
         self.assertEqual(check.shared_secret_findings(self.secrets()), [])
+        sandbox = f"SANDBOX_ROUTES_SECRET={SANDBOX_SECRET}\n"
         for env_file, said in (
-            ("SIMULATION_START_SECRET=" + "a1" * 15 + "b\n", "shorter than 32"),
-            ("SIMULATION_START_SECRET=\n", "no SIMULATION_START_SECRET"),
-            ("", "no SIMULATION_START_SECRET"),
+            ("SIMULATION_START_SECRET=" + "a1" * 15 + "b\n" + sandbox, "shorter than 32"),
+            ("SIMULATION_START_SECRET=\n" + sandbox, "no SIMULATION_START_SECRET"),
+            (sandbox, "no SIMULATION_START_SECRET"),
+            (f"SIMULATION_START_SECRET={START_SECRET}\n", "no SANDBOX_ROUTES_SECRET"),
+            (
+                f"SIMULATION_START_SECRET={START_SECRET}\nSANDBOX_ROUTES_SECRET=" + "a1" * 15,
+                "SANDBOX_ROUTES_SECRET is shorter than 32",
+            ),
+            (
+                f"SIMULATION_START_SECRET={START_SECRET}\nSANDBOX_ROUTES_SECRET={START_SECRET}",
+                "which n8n holds",
+            ),
         ):
             with self.subTest(said=said):
                 found = check.shared_secret_findings(check.secret_values(env_file, {}))
                 self.assertIn(said, " ".join(found))
                 self.assertNotIn("a1" * 15, " ".join(found))
+
+
+def container_with(service: str, env: dict[str, str]) -> dict[str, Any]:
+    container = platform_container(f"c-{service}", service, "simn8n", {})
+    container["Config"]["Env"] = [f"{name}={value}" for name, value in env.items()]
+    return container
+
+
+class SandboxSecretRunningTest(unittest.TestCase):
+    """The running stack: only the gateway holds its sandbox routes' secret."""
+
+    def stack(self, **extra: dict[str, str]) -> list[dict[str, Any]]:
+        envs = {
+            "gateway": {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET, "WAB_START_SECRET": START_SECRET},
+            "n8n": {"WAB_START_SECRET": START_SECRET, "WAB_NODE_KEY": SIM_KEY},
+            "n8n-runners": {"N8N_RUNNERS_AUTH_TOKEN": "rt" + "0" * 30},
+        }
+        for service, env in extra.items():
+            envs[service.replace("_", "-")] = {**envs.get(service.replace("_", "-"), {}), **env}
+        return [container_with(service, env) for service, env in envs.items()]
+
+    def test_the_gateway_alone_holding_it_passes(self) -> None:
+        self.assertEqual(check.held_sandbox_secret_findings(self.stack()), [])
+
+    def test_n8n_or_its_runner_holding_it_under_any_name_fails(self) -> None:
+        for service, name in (
+            ("n8n", "SANDBOX_ROUTES_SECRET"),
+            ("n8n", "N8N_CUSTOM"),
+            ("n8n_runners", "N8N_RUNNERS_AUTH_TOKEN"),
+            ("n8n_runners", "N8N_RUNNERS_ALLOWED_ENV"),
+        ):
+            with self.subTest(service=service, name=name):
+                found = check.held_sandbox_secret_findings(
+                    self.stack(**{service: {name: f"x{SANDBOX_SECRET}x"}})
+                )
+                self.assertEqual(
+                    found,
+                    [
+                        f"simn8n-{service.replace('_', '-')}-1 holds the gateway's "
+                        f"SANDBOX_ROUTES_SECRET in {name}"
+                    ],
+                )
+                self.assertNotIn(SANDBOX_SECRET, " ".join(found))
+
+    def test_a_gateway_without_it_fails(self) -> None:
+        stack = self.stack(gateway={"SANDBOX_ROUTES_SECRET": ""})
+        self.assertIn(
+            "holds no SANDBOX_ROUTES_SECRET", " ".join(check.held_sandbox_secret_findings(stack))
+        )
+
+    def test_n8n_keys_are_checked_against_it(self) -> None:
+        secret = check.gateway_sandbox_secret(self.stack())
+        self.assertEqual(list(secret.values()), [SANDBOX_SECRET])
+        key = [{"name": "Hook", "type": "httpHeaderAuth", "data": {"value": SANDBOX_SECRET}}]
+        found = check.credential_findings(key, secret, check.sim_hosts(good_sim()))
+        self.assertIn("SANDBOX_ROUTES_SECRET", " ".join(found))
+        self.assertNotIn(SANDBOX_SECRET, " ".join(found))
 
 
 def simulation_networks() -> list[dict[str, Any]]:

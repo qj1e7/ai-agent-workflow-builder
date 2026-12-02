@@ -3,8 +3,9 @@
 # platform-api joins the simulation's link network, which only the gateway sits on, and drives
 # simulations there. The platform's n8n, PostgreSQL and agent runtime stay off it, so the gateway
 # can't reach them, and the simulation n8n sits on no network the platform does.
-# SIMULATION_START_SECRET comes from deploy/.env, where deploy/make-env.sh makes it, and
-# scripts/simulation.sh hands the same value to the simulation. SIMULATION_LINK_NETWORK names the
+# SIMULATION_START_SECRET and SANDBOX_ROUTES_SECRET come from deploy/.env, where
+# deploy/make-env.sh makes them, and scripts/simulation.sh hands the same values to the
+# simulation: the first to its n8n and gateway, the second to its gateway alone. SIMULATION_LINK_NETWORK names the
 # link of another simulation project than wab-sim. scripts/simulation_isolation.py checks that
 # this file changes platform-api alone.
 services:
@@ -12,6 +13,7 @@ services:
     environment:
       SIMULATION_URL: http://simulation-gateway:8600
       SIMULATION_START_SECRET: ${SIMULATION_START_SECRET:?run deploy/make-env.sh}
+      SANDBOX_ROUTES_SECRET: ${SANDBOX_ROUTES_SECRET:?run deploy/make-env.sh}
     networks:
       default: {}
       simulation-link: {}

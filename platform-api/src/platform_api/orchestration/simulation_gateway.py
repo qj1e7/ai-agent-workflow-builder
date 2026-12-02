@@ -30,7 +30,8 @@ The simulation's driver uses five more routes, each signed with the simulation's
   n8n's run by hand.
 - `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader.
 
-The builder uses six more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py):
+The builder uses six more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
+signed with the sandbox routes' own secret, SANDBOX_ROUTES_SECRET, rather than the start secret:
 
 - `POST /simulation/v1/drafts` takes a revision's digest and its document, and makes its copy for
   editing, or answers the copy made for that digest already. With the copy's id as the builder
@@ -47,10 +48,16 @@ expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), Code ru
 external task runner, which holds none of n8n's settings, and the mock setup refuses HTTP Request
 and Code, as the class file turns both off. A draft's copy keeps them, but nothing runs it.
 
-A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with the start secret, over the
-method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed by a
-line break. Expires may be up to a minute past and six minutes ahead, as a start to Start from the
-Portal may.
+People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build and run there
+whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret
+the sandbox n8n and its task runner never hold: SANDBOX_ROUTES_SECRET, which only platform-api
+and the gateway hold. A request signed with the start secret, or one that sends the node key, is
+refused there. Without that secret those six routes refuse every request.
+
+A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with its routes' secret, over
+the method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed
+by a line break. Expires may be up to a minute past and six minutes ahead, as a start to Start
+from the Portal may.
 """
 
 import hashlib
@@ -146,6 +153,9 @@ class GatewaySettings:
     mock_slack_token: str | None = field(default=None, repr=False)
     """MOCK_SLACK_TOKEN: the key mock Slack takes, which its stack makes up at each start. Set only
     where mock Slack answers as slack.com, so n8n's own Slack block in a copy posts to it."""
+    sandbox_secret: str | None = field(default=None, repr=False)
+    """SANDBOX_ROUTES_SECRET: signs the routes for drafts' copies and Operators' accounts. The
+    sandbox n8n never holds it. Unset, those routes refuse every request."""
 
 
 def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
@@ -159,15 +169,30 @@ def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
             raise ConfigError(f"{name} needs at least {shortest} characters.")
         return value
 
+    start_secret = required("WAB_START_SECRET", SHORTEST_START_SECRET)
+    sandbox_secret = _optional_secret(env, "SANDBOX_ROUTES_SECRET")
+    if sandbox_secret is not None and sandbox_secret in (start_secret, env.get("WAB_NODE_KEY")):
+        raise ConfigError(
+            "SANDBOX_ROUTES_SECRET must differ from the start secret and the node key, which the "
+            "sandbox n8n holds."
+        )
     return GatewaySettings(
         node_key=required("WAB_NODE_KEY"),
-        start_secret=required("WAB_START_SECRET", SHORTEST_START_SECRET),
+        start_secret=start_secret,
         n8n_base_url=required("N8N_BASE_URL").rstrip("/"),
         n8n_owner=N8nOwner(required("N8N_OWNER_EMAIL"), required("N8N_OWNER_PASSWORD")),
         mock_github_url=env.get("MOCK_GITHUB_URL", "").strip().rstrip("/") or None,
         mock_jira_url=env.get("MOCK_JIRA_URL", "").strip().rstrip("/") or None,
         mock_slack_token=env.get("MOCK_SLACK_TOKEN", "").strip() or None,
+        sandbox_secret=sandbox_secret,
     )
+
+
+def _optional_secret(env: Mapping[str, str], name: str) -> str | None:
+    value = env.get(name, "").strip()
+    if value and len(value) < SHORTEST_START_SECRET:
+        raise ConfigError(f"{name} needs at least {SHORTEST_START_SECRET} characters.")
+    return value or None
 
 
 def control_signature(secret: str, method: str, path: str, expires: int, body: bytes) -> str:
@@ -179,6 +204,19 @@ async def signed_body(request: Request) -> bytes:
     """The request's body, once its signature checks out with the start secret. Refused with
     401 before the body is read as JSON."""
     settings: GatewaySettings = request.app.state.settings
+    return await _checked_body(request, settings.start_secret)
+
+
+async def sandbox_signed_body(request: Request) -> bytes:
+    """As signed_body, with the sandbox routes' own secret, which the sandbox n8n never holds. A
+    gateway without it refuses every request here."""
+    settings: GatewaySettings = request.app.state.settings
+    if settings.sandbox_secret is None:
+        raise HTTPException(status_code=401, detail=BAD_SIGNATURE)
+    return await _checked_body(request, settings.sandbox_secret)
+
+
+async def _checked_body(request: Request, secret: str) -> bytes:
     body = await request.body()
     given = request.headers.get(SIGNATURE_HEADER, "")
     expires_text = request.headers.get(EXPIRES_HEADER, "")
@@ -188,15 +226,14 @@ async def signed_body(request: Request) -> bytes:
     now = int(time.time())
     if not now - PAST <= expires <= now + AHEAD:
         raise HTTPException(status_code=401, detail="This request has expired.")
-    expected = control_signature(
-        settings.start_secret, request.method, request.url.path, expires, body
-    )
+    expected = control_signature(secret, request.method, request.url.path, expires, body)
     if not hmac.compare_digest(given.encode(), expected.encode()):
         raise HTTPException(status_code=401, detail=BAD_SIGNATURE)
     return body
 
 
 SignedBody = Annotated[bytes, Depends(signed_body)]
+SandboxSignedBody = Annotated[bytes, Depends(sandbox_signed_body)]
 
 
 def current_calls(request: Request) -> SimulatedCalls:
@@ -507,6 +544,7 @@ class Health(WireModel):
 
 
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
+SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
 SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
@@ -754,13 +792,13 @@ def _copy_out(copy: DraftCopy, made: bool) -> DraftCopyOut:
     "the sandbox n8n no longer holds it. After the gateway restarts, it answers with 200 the copy "
     "named by workflow_id when the sandbox n8n still holds it as the revision is.",
     responses={
-        **REFUSED,
+        **SANDBOX_REFUSED,
         200: {"model": DraftCopyOut, "description": "The copy was there already"},
         422: {"model": DraftRefusedOut, "description": "n8n refused the draft or changed it"},
         503: SANDBOX_DOWN,
     },
 )
-async def make_draft(body: SignedBody, drafts: CurrentDrafts) -> DraftCopyOut | JSONResponse:
+async def make_draft(body: SandboxSignedBody, drafts: CurrentDrafts) -> DraftCopyOut | JSONResponse:
     try:
         given = DraftIn.model_validate_json(body)
     except ValidationError as error:
@@ -784,10 +822,10 @@ async def make_draft(body: SignedBody, drafts: CurrentDrafts) -> DraftCopyOut | 
     "/drafts/{digest}",
     response_model=HeldCopyOut,
     description="A revision's copy as the sandbox n8n holds it now, with what a person changed.",
-    responses={**REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
+    responses={**SANDBOX_REFUSED, 404: error_response(NO_COPY), 503: SANDBOX_DOWN},
 )
 async def read_draft(
-    digest: DigestPath, _: SignedBody, drafts: CurrentDrafts
+    digest: DigestPath, _: SandboxSignedBody, drafts: CurrentDrafts
 ) -> HeldCopyOut | JSONResponse:
     try:
         held = await drafts.read(digest)
@@ -810,9 +848,9 @@ async def read_draft(
     status_code=204,
     description="Removes a revision's copy from the sandbox n8n, as when its version moves to "
     "the platform's n8n. Nothing to do when there is none.",
-    responses={**REFUSED, 503: SANDBOX_DOWN},
+    responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
 )
-async def remove_draft(digest: DigestPath, _: SignedBody, drafts: CurrentDrafts) -> Response:
+async def remove_draft(digest: DigestPath, _: SandboxSignedBody, drafts: CurrentDrafts) -> Response:
     try:
         await drafts.remove(digest)
     except N8nError, httpx.HTTPError:
@@ -826,14 +864,14 @@ async def remove_draft(digest: DigestPath, _: SignedBody, drafts: CurrentDrafts)
     description="Moves a revision's copy into an Operator's own space in the sandbox n8n, for them "
     "to edit. Their account must be there first.",
     responses={
-        **REFUSED,
+        **SANDBOX_REFUSED,
         404: error_response(NO_COPY),
         409: error_response("The sandbox n8n holds no account for this person"),
         503: SANDBOX_DOWN,
     },
 )
 async def move_draft(
-    digest: DigestPath, body: SignedBody, drafts: CurrentDrafts
+    digest: DigestPath, body: SandboxSignedBody, drafts: CurrentDrafts
 ) -> DraftCopyOut | JSONResponse:
     try:
         given = PersonIn.model_validate_json(body)
@@ -859,12 +897,14 @@ async def move_draft(
     description="Makes an Operator's member account in the sandbox n8n, keyed by their email, or "
     "answers the one there. While it waits for its password, the answer holds a link to set it.",
     responses={
-        **REFUSED,
+        **SANDBOX_REFUSED,
         409: error_response("n8n made no account for this email"),
         503: SANDBOX_DOWN,
     },
 )
-async def ensure_account(body: SignedBody, accounts: CurrentAccounts) -> AccountOut | JSONResponse:
+async def ensure_account(
+    body: SandboxSignedBody, accounts: CurrentAccounts
+) -> AccountOut | JSONResponse:
     try:
         given = PersonIn.model_validate_json(body)
     except ValidationError as error:
@@ -889,10 +929,10 @@ async def ensure_account(body: SignedBody, accounts: CurrentAccounts) -> Account
     status_code=204,
     description="Ends an Operator's account in the sandbox n8n. The copies in their own space move "
     "to the gateway's own. Nothing to do when there is none.",
-    responses={**REFUSED, 503: SANDBOX_DOWN},
+    responses={**SANDBOX_REFUSED, 503: SANDBOX_DOWN},
 )
 async def end_account(
-    body: SignedBody, accounts: CurrentAccounts, drafts: CurrentDrafts
+    body: SandboxSignedBody, accounts: CurrentAccounts, drafts: CurrentDrafts
 ) -> Response:
     try:
         given = PersonIn.model_validate_json(body)

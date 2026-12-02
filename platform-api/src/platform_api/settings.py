@@ -130,6 +130,10 @@ class SimulationSettings:
 
     url: str
     start_secret: str = field(repr=False)
+    sandbox_secret: str = field(repr=False)
+    """SANDBOX_ROUTES_SECRET, which signs the gateway's routes for drafts' copies and Operators'
+    accounts in the sandbox n8n (ADR 0058). Only platform-api and the gateway hold it, never the
+    sandbox n8n, whose editor people sign in to."""
     uses_model: bool = False
     """SIMULATION_MODEL. Off, code's six templates run and no model is asked. On, the scenario
     writer writes the scenarios and the explainer explains each failure, both paid calls."""
@@ -624,19 +628,31 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
             uses_model = False
         case other:
             raise ConfigError(f"SIMULATION_MODEL takes on or off, not {other!r}.")
-    if not raw_url and secret is None:
+    if not raw_url and secret is None and _secret(env, "SANDBOX_ROUTES_SECRET") is None:
         if uses_model:
             raise ConfigError("SIMULATION_MODEL=on needs SIMULATION_URL and its start secret.")
         return None
-    if not raw_url or secret is None:
-        raise ConfigError("SIMULATION_URL and SIMULATION_START_SECRET go together.")
-    if len(secret) < SHORTEST_START_SECRET:
+    sandbox_secret = _secret(env, "SANDBOX_ROUTES_SECRET")
+    if not raw_url or secret is None or sandbox_secret is None:
         raise ConfigError(
-            f"SIMULATION_START_SECRET needs at least {SHORTEST_START_SECRET} characters. "
-            "Run deploy/make-env.sh for a new one."
+            "SIMULATION_URL, SIMULATION_START_SECRET and SANDBOX_ROUTES_SECRET go together."
+        )
+    for name, value in (
+        ("SIMULATION_START_SECRET", secret),
+        ("SANDBOX_ROUTES_SECRET", sandbox_secret),
+    ):
+        if len(value) < SHORTEST_START_SECRET:
+            raise ConfigError(
+                f"{name} needs at least {SHORTEST_START_SECRET} characters. "
+                "Run deploy/make-env.sh for a new one."
+            )
+    if sandbox_secret == secret:
+        raise ConfigError(
+            "SANDBOX_ROUTES_SECRET must differ from SIMULATION_START_SECRET, which the sandbox "
+            "n8n holds. Run deploy/make-env.sh for a new one."
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
-    return SimulationSettings(url, secret, uses_model)
+    return SimulationSettings(url, secret, sandbox_secret, uses_model)
 
 
 def fix_model_from_env(env: Mapping[str, str]) -> bool:

@@ -10,8 +10,8 @@
 # joins when deploy/compose.simulation-link.yaml is laid over the platform's stack, so platform-api
 # can drive a simulation and the simulation n8n still reaches nothing of the platform's. Every
 # setting it reads starts SIM_, and scripts/simulation.sh makes each up at every start, so no key
-# from deploy/.env can reach it. Linked, the start secret is the one value both sides hold
-# (SIM_LINK in scripts/simulation.sh). It builds the platform's images from the same sources under
+# from deploy/.env can reach it. Linked, the start secret and the sandbox routes' secret are the
+# values both sides hold (SIM_LINK in scripts/simulation.sh), and only the gateway holds the second. It builds the platform's images from the same sources under
 # its own tag, sim, so a start never replaces the images the platform's stack runs.
 # scripts/simulation_isolation.py checks all of this. Start it with scripts/simulation.sh up.
 name: wab-sim
@@ -157,10 +157,10 @@ services:
 
   # The simulation gateway (ADR 0054, PR 3): our blocks here call it in place of platform-api. It
   # runs platform-api's image, but only its own app, and holds only the simulation's node key and
-  # start secret and the simulation n8n's owner. It has no database and no Jira, Teams, Slack or
-  # model key. It sits on the sim network and on the link, which only platform-api joins, so the
-  # platform's n8n can never reach it. It runs the image bootstrap builds, so the image is built
-  # once.
+  # start secret, the sandbox routes' secret and the simulation n8n's owner. It has no database
+  # and no Jira, Teams, Slack or model key. It sits on the sim network and on the link, which only
+  # platform-api joins, so the platform's n8n can never reach it. It runs the image bootstrap
+  # builds, so the image is built once.
   gateway:
     image: wab/platform-api:sim
     command:
@@ -174,6 +174,9 @@ services:
     environment:
       WAB_NODE_KEY: ${SIM_NODE_KEY:?run scripts/simulation.sh}
       WAB_START_SECRET: ${SIM_START_SECRET:?run scripts/simulation.sh}
+      # Signs the routes for drafts' copies and Operators' accounts (ADR 0058). People sign in to
+      # the sandbox n8n's editor, so n8n and its task runner never hold it.
+      SANDBOX_ROUTES_SECRET: ${SIM_SANDBOX_ROUTES_SECRET:?run scripts/simulation.sh}
       N8N_BASE_URL: http://n8n:5678
       N8N_OWNER_EMAIL: owner@simulation.example
       N8N_OWNER_PASSWORD: ${SIM_N8N_OWNER_PASSWORD:?run scripts/simulation.sh}

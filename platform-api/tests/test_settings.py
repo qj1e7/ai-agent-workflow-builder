@@ -315,6 +315,7 @@ def test_no_secret_shows_in_the_bootstrap_settings_repr():
 
 # Made up at run time, so no key shape sits in the file.
 SIM_SECRET = "".join(["sim", "secret", "0123456789abcdef" * 2])
+SANDBOX_SECRET = "".join(["sandbox", "routes", "fedcba9876543210" * 2])
 
 
 def test_with_no_simulation_settings_there_is_no_simulation_n8n_here():
@@ -326,10 +327,14 @@ def test_the_simulation_gateway_and_its_start_secret_turn_simulation_on_with_no_
         **LOCAL_ENV,
         "SIMULATION_URL": "http://gateway:8600/",
         "SIMULATION_START_SECRET": SIM_SECRET,
+        "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
     }
     simulation = settings_from_env(env).simulation
-    assert simulation == SimulationSettings("http://gateway:8600", SIM_SECRET, uses_model=False)
+    assert simulation == SimulationSettings(
+        "http://gateway:8600", SIM_SECRET, SANDBOX_SECRET, uses_model=False
+    )
     assert SIM_SECRET not in repr(simulation)
+    assert SANDBOX_SECRET not in repr(simulation)
 
 
 def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
@@ -344,6 +349,7 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         **LOCAL_ENV,
         "SIMULATION_URL": "http://gateway:8600",
         "SIMULATION_START_SECRET": SIM_SECRET,
+        "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
         "SIMULATION_MODEL": "on",
     }
     simulation = settings_from_env(env).simulation
@@ -371,9 +377,41 @@ def test_the_model_writes_and_explains_cases_only_when_its_setting_is_on():
         ),
         pytest.param({"SIMULATION_MODEL": "on"}, "SIMULATION_URL", id="model without a gateway"),
         pytest.param(
-            {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET[:31]},
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET[:31],
+                "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET,
+            },
             "SIMULATION_START_SECRET.*32",
             id="a start secret shorter than 32 characters",
+        ),
+        pytest.param(
+            {"SIMULATION_URL": "http://gateway:8600", "SIMULATION_START_SECRET": SIM_SECRET},
+            "SANDBOX_ROUTES_SECRET go together",
+            id="no sandbox routes secret",
+        ),
+        pytest.param(
+            {"SANDBOX_ROUTES_SECRET": SANDBOX_SECRET},
+            "go together",
+            id="a sandbox routes secret alone",
+        ),
+        pytest.param(
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET,
+                "SANDBOX_ROUTES_SECRET": SANDBOX_SECRET[:31],
+            },
+            "SANDBOX_ROUTES_SECRET.*32",
+            id="a sandbox routes secret shorter than 32 characters",
+        ),
+        pytest.param(
+            {
+                "SIMULATION_URL": "http://gateway:8600",
+                "SIMULATION_START_SECRET": SIM_SECRET,
+                "SANDBOX_ROUTES_SECRET": SIM_SECRET,
+            },
+            "must differ",
+            id="the start secret as the sandbox routes secret",
         ),
     ],
 )

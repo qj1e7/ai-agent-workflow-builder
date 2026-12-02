@@ -14,12 +14,14 @@
 # images an earlier start built, and builds nothing.
 # SIM_LINK names the platform's compose project, such as wab, when platform-api is linked to the
 # gateway (deploy/compose.simulation-link.yaml, ADR 0054, "What the link chose"). Then up gives
-# the simulation the start secret platform-api signs the gateway's routes with, which
-# deploy/make-env.sh made as SIMULATION_START_SECRET in deploy/.env, and check also checks the
-# linked platform from inside its containers.
+# the simulation the two secrets platform-api signs the gateway's routes with, which
+# deploy/make-env.sh made in deploy/.env: SIMULATION_START_SECRET, for the scenario routes, which
+# the simulation n8n holds too, and SANDBOX_ROUTES_SECRET, for drafts' copies and Operators'
+# accounts, which only the gateway holds (ADR 0058). check also checks the linked platform from
+# inside its containers.
 # Every other key is made up here with openssl and lives only in the containers' settings, never in
 # a file. The database is in memory, so a new start is a new simulation n8n with new keys.
-# It reads deploy/.env only for that start secret, with SIM_LINK set, and never prints it. It
+# It reads deploy/.env only for those two secrets, with SIM_LINK set, and never prints them. It
 # touches no other compose project. It builds the platform's images under their own tag, sim, so it
 # never replaces an image the platform's stack runs.
 set -euo pipefail
@@ -40,12 +42,12 @@ made_up_keys() {
   export SIM_N8N_OWNER_PASSWORD="Aa1$(openssl rand -hex 20)"
 }
 
-# The start secret platform-api holds, from deploy/.env, for a linked simulation.
-shared_start_secret() {
-  local value
-  value=$(grep -E '^SIMULATION_START_SECRET=' deploy/.env 2>/dev/null | tail -n 1 | cut -d= -f2-)
+# A secret platform-api holds, from deploy/.env, for a linked simulation.
+shared_secret() {
+  local name=$1 value
+  value=$(grep -E "^$name=" deploy/.env 2>/dev/null | tail -n 1 | cut -d= -f2-)
   if [ -z "$value" ]; then
-    echo "FAIL: SIM_LINK needs SIMULATION_START_SECRET in deploy/.env. Run deploy/make-env.sh." >&2
+    echo "FAIL: SIM_LINK needs $name in deploy/.env. Run deploy/make-env.sh." >&2
     return 1
   fi
   printf '%s' "$value"
@@ -62,7 +64,8 @@ placeholders() {
 up() {
   made_up_keys
   if [ -n "${SIM_LINK:-}" ]; then
-    SIM_START_SECRET=$(shared_start_secret)
+    SIM_START_SECRET=$(shared_secret SIMULATION_START_SECRET)
+    SIM_SANDBOX_ROUTES_SECRET=$(shared_secret SANDBOX_ROUTES_SECRET)
   fi
   if [ "${SIM_BUILD:-1}" = 1 ]; then
     "${compose[@]}" build --quiet

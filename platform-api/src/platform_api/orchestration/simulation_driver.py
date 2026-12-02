@@ -11,7 +11,8 @@ grade stays the verdict.
 A simulation is not a run: nothing here writes a run or an activity event.
 
 The same client reaches the gateway's routes for drafts built in the sandbox n8n (ADR 0058): a
-revision's copy there, and each Operator's account there."""
+revision's copy there, and each Operator's account there. It signs those with the sandbox routes'
+own secret, which the sandbox n8n never holds, as people sign in to its editor."""
 
 import json
 import logging
@@ -121,12 +122,14 @@ def _quoted(names: Sequence[str]) -> str:
 
 
 class SimulationClient:
-    """The gateway's control routes, each signed with the simulation's start secret."""
+    """The gateway's control routes: a simulation's signed with the simulation's start secret,
+    and a draft's copy's and an account's with the sandbox routes' secret."""
 
     def __init__(
         self,
         base_url: str,
         start_secret: str,
+        sandbox_secret: str,
         *,
         client: httpx.AsyncClient | None = None,
         timeout: float = SIMULATION_SECONDS,
@@ -134,6 +137,7 @@ class SimulationClient:
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._secret = start_secret
+        self._sandbox_secret = sandbox_secret
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._clock = clock
 
@@ -182,7 +186,7 @@ class SimulationClient:
         body: dict[str, Any] = {"digest": digest, "version": version_of(version)}
         if workflow_id is not None:
             body["workflow_id"] = workflow_id
-        answer = await self._send("POST", DRAFTS, body, DRAFT_SECONDS)
+        answer = await self._sandbox("POST", DRAFTS, body, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 422:
             try:
                 refused = DraftRefusedOut.model_validate_json(answer.content)
@@ -194,13 +198,13 @@ class SimulationClient:
 
     async def draft_copy(self, digest: str) -> HeldCopyOut | SandboxDidntAnswer | None:
         """The revision's copy as the sandbox n8n holds it now. None when it holds none."""
-        answer = await self._send("GET", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+        answer = await self._sandbox("GET", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 404:
             return None
         return _answered(HeldCopyOut, answer, 200)
 
     async def remove_draft_copy(self, digest: str) -> SandboxDidntAnswer | None:
-        answer = await self._send("DELETE", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
+        answer = await self._sandbox("DELETE", f"{DRAFTS}/{digest}", None, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 204:
             return None
         _didnt_answer(answer)
@@ -212,7 +216,7 @@ class SimulationClient:
         """Moves the revision's copy into the person's own space in the sandbox n8n. None when
         it holds no copy of the revision."""
         path = f"{DRAFTS}/{digest}/move"
-        answer = await self._send("POST", path, {"email": email}, DRAFT_SECONDS)
+        answer = await self._sandbox("POST", path, {"email": email}, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 404:
             return None
         if answer is not None and answer.status_code in (409, 422):
@@ -224,13 +228,13 @@ class SimulationClient:
     ) -> AccountOut | NoSandboxAccount | SandboxDidntAnswer:
         """The person's account in the sandbox n8n, made when it holds none. While it waits for
         its password, the answer holds n8n's link to set it, which is a secret."""
-        answer = await self._send("POST", ACCOUNTS, {"email": email}, DRAFT_SECONDS)
+        answer = await self._sandbox("POST", ACCOUNTS, {"email": email}, DRAFT_SECONDS)
         if answer is not None and answer.status_code in (409, 422):
             return NoSandboxAccount()
         return _answered(AccountOut, answer, 200)
 
     async def end_sandbox_account(self, email: str) -> SandboxDidntAnswer | None:
-        answer = await self._send("POST", f"{ACCOUNTS}/end", {"email": email}, DRAFT_SECONDS)
+        answer = await self._sandbox("POST", f"{ACCOUNTS}/end", {"email": email}, DRAFT_SECONDS)
         if answer is not None and answer.status_code == 204:
             return None
         _didnt_answer(answer)
@@ -247,19 +251,29 @@ class SimulationClient:
             return NotSimulated(DIDNT_ANSWER, again=True)
         return answer
 
+    async def _sandbox(
+        self, method: str, path: str, body: Mapping[str, Any] | None, timeout: float
+    ) -> httpx.Response | None:
+        """Signed with the sandbox routes' secret."""
+        return await self._send(method, path, body, timeout, secret=self._sandbox_secret)
+
     async def _send(
         self,
         method: str,
         path: str,
         body: Mapping[str, Any] | None,
         timeout: float | None = None,
+        *,
+        secret: str | None = None,
     ) -> httpx.Response | None:
-        """Signed with the start secret. None when the gateway could not be reached."""
+        """Signed with the start secret unless another is given. None when the gateway could not
+        be reached."""
         content = b"" if body is None else json.dumps(body, separators=(",", ":")).encode()
         expires = int(self._clock()) + AHEAD // 2
+        key = self._secret if secret is None else secret
         headers = {
             EXPIRES_HEADER: str(expires),
-            SIGNATURE_HEADER: control_signature(self._secret, method, path, expires, content),
+            SIGNATURE_HEADER: control_signature(key, method, path, expires, content),
         }
         if body is not None:
             headers["Content-Type"] = "application/json"
