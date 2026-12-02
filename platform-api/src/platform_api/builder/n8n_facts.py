@@ -11,6 +11,7 @@ from typing import Protocol
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import card_spec
+from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
 from platform_api.db import Database
@@ -148,8 +149,8 @@ class BuilderWorkflowFacts:
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT use_case_id, held_by, draft, paused_at, changed_outside_at"
-                    " FROM builder.use_cases"
+                    "SELECT use_case_id, held_by, draft, paused_at, paused_by, deleted_at,"
+                    " deleted_by, changed_outside_at, changed_outside FROM builder.use_cases"
                     " WHERE n8n_workflow_id = %s AND engine = 'own' AND deleted_at IS NULL",
                     (n8n_workflow_id,),
                 )
@@ -162,8 +163,7 @@ class BuilderWorkflowFacts:
         if not isinstance(spec, RunSpec):
             return NothingToRun(NOTHING_ON_THE_LIST)
         holder = None if row["held_by"] is None else UserId(row["held_by"])
-        on = not row["draft"] and row["paused_at"] is None and row["changed_outside_at"] is None
-        return OwnWorkflow(spec, holder, on=on)
+        return OwnWorkflow(spec, holder, on=is_on(lifecycle_of(row)))
 
     async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
         """The grade the newest version holding this n8n version was stored with, and its

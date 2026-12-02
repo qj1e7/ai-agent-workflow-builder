@@ -43,7 +43,12 @@ from platform_api.orchestration import (
     Schedule,
     grade,
 )
-from platform_api.orchestration.n8n_calls import VERSION_FAILED, ExecutionFacts, decide_link
+from platform_api.orchestration.n8n_calls import (
+    VERSION_FAILED,
+    ExecutionFacts,
+    OwnWorkflow,
+    decide_link,
+)
 from platform_api.orchestration.n8n_schedule import SCHEDULE_TRIGGER
 from platform_api.orchestration.schedule import DAYS
 from platform_api.shared import UseCaseId, UserId
@@ -374,6 +379,8 @@ async def test_safety_a_workflow_changed_in_n8n_is_turned_off_marked_and_never_k
         "changes": [*changes],
     }
     assert f"{use_case_id} was changed in n8n outside the platform" in caplog.text
+    own = await v.builder.facts.workflow(workflow_id)
+    assert isinstance(own, OwnWorkflow) and not own.on, "its schedule starts no run"
     assert await v.sweep() == 0, "off, so nothing runs that could differ"
     resumed = await move(v.own, "resume", use_case_id)
     assert (resumed.status_code, resumed.json()["state"]) == (200, "changed_outside")
