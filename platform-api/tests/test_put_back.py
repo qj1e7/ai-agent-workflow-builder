@@ -180,3 +180,14 @@ async def test_only_an_operator_puts_it_back(v: Versions):
     use_case_id, _ = await drifted(v)
     assert (await put_back(v, use_case_id, "bob")).status_code == 403
     assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_a_pause_made_while_it_is_marked_is_kept_through_put_back(v: Versions):
+    use_case_id, workflow_id = await drifted(v)
+
+    paused = await move(v.own, "pause", use_case_id)
+
+    assert (paused.status_code, paused.json()["state"]) == (200, "changed_outside")
+    answer = await put_back(v, use_case_id)
+    assert (answer.status_code, answer.json()["state"]) == (200, "paused")
+    assert await running_digest(v, workflow_id) is None, "the pause made while marked is kept"

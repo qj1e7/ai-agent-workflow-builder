@@ -67,13 +67,28 @@ def is_on(state: Lifecycle) -> bool:
 
 
 def pause(state: Lifecycle, now: datetime, by: UserId) -> Lifecycle | AlreadyDeleted:
+    """A workflow changed outside the platform is off already, so its pause is kept inside the
+    mark, for when Put back or a new version puts it back: it stays paused then."""
     match state:
         case On():
             return Paused(now, by)
+        case ChangedOutside(paused=None):
+            return replace(state, paused=Paused(now, by))
         case Draft() | Paused() | ChangedOutside():
             return state
         case Deleted():
             return AlreadyDeleted()
+
+
+def only_stops(before: Lifecycle, after: Lifecycle) -> bool:
+    """The move is a pause, which changes no document, so nothing may hold it back."""
+    match before, after:
+        case On(), Paused():
+            return True
+        case ChangedOutside(paused=None), ChangedOutside(paused=Paused()):
+            return True
+        case _:
+            return False
 
 
 def resume(state: Lifecycle) -> Lifecycle | AlreadyDeleted:

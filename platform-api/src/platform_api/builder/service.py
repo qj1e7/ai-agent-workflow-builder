@@ -35,6 +35,7 @@ from platform_api.builder.lifecycle import (
     delete,
     is_on,
     lifecycle_of,
+    only_stops,
     pause,
     restore,
     resume,
@@ -1309,9 +1310,10 @@ class Builder:
                 isinstance(after, Draft | On | Paused | ChangedOutside | Deleted)
                 and after != before
             ):
-                # Pause still works: stopping changes no document.
-                stops = isinstance(after, Paused) and is_on(before)
-                if not stops and (held := await held_before(uow.conn, use_case_id)) is not None:
+                if (
+                    not only_stops(before, after)
+                    and (held := await held_before(uow.conn, use_case_id)) is not None
+                ):
                     return held
                 if _own(row) and isinstance(before, Deleted) and not isinstance(after, Deleted):
                     back = await self._bring_back(uow, use_case_id, row)
