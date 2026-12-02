@@ -30,7 +30,7 @@ from platform_api.builder.changes import (
 )
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.layout import READ_RELEASE, when_label
+from platform_api.builder.layout import READ_RELEASE, schedule_rule, when_label
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
@@ -53,7 +53,7 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.setup_approvals import SetUpApprovals
+from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
@@ -635,3 +635,87 @@ async def test_save_schedule_keeps_a_change_approved_through_the_sandbox_and_und
     assert run_digest(fourth["document"]) == run_digest(second["document"]), "version 2 again"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == fourth["n8n_version_id"]
     assert await c.v.sweep() == 0
+
+
+def at_nine_on_monday(workflow: dict[str, Any]) -> None:
+    for node in workflow["nodes"]:
+        if node["type"] == "n8n-nodes-base.scheduleTrigger":
+            node["parameters"] = schedule_rule(Schedule("monday", "09:00", TEAM_ZONE))
+
+
+async def waits_for_a_lock_or_ends(c: ChangeLab, task: asyncio.Task[Any]) -> None:
+    """Returns once the task ended, or once it waits for a lock this database holds."""
+    for _ in range(500):
+        if task.done():
+            return
+        waiting = await c.v.own.row(
+            "SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
+            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+        )
+        if waiting is not None and waiting["n"] > 0:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("the task neither ended nor waited for a lock")
+
+
+async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_another_candidate(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """Alice opens her checked change again and presses Done while her send is asking for the
+    approval. The request names the candidate the change holds as it is marked sent, so a yes is
+    never taken on a candidate nobody saw."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    send = c.approvals.send
+    raced: list[asyncio.Task[int]] = []
+
+    async def reopened_and_done() -> int:
+        opened = await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+        if opened.status_code != 200:
+            return opened.status_code
+        c.edit(opened.json(), at_nine_on_monday)
+        done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+        return done.status_code
+
+    async def asked_while_racing(ask: SetUpAsk) -> SetUpRequest:
+        raced.append(asyncio.ensure_future(reopened_and_done()))
+        await waits_for_a_lock_or_ends(c, raced[0])
+        return await send(ask)
+
+    monkeypatch.setattr(c.approvals, "send", asked_while_racing)
+    sent = await c.send(change)
+    assert await asyncio.wait_for(raced[0], 10) == 409, "Open waited, then found it sent"
+
+    request = await c.approvals.get(ApprovalId(sent["approval_id"]))
+    held = await c.v.own.row(
+        "SELECT digest FROM builder.changes WHERE change_id = %s", change["change_id"]
+    )
+    assert request is not None and held is not None
+    assert held["digest"] == request.request.digest, "the request names the candidate it holds"
+    after = await c.change(change["change_id"])
+    assert (after["state"], after["changes"]) == ("sent", ["Now runs every day at 7:30."])
+
+
+async def test_a_change_whose_request_names_another_candidate_ends_and_frees_the_workflow(
+    c: ChangeLab,
+):
+    """A change sent before Send took its lock could hold another candidate than its request
+    names. No yes to that request can be taken on it, so it ends, and a new change can start."""
+    use_case_id, _, sent = await c.sent()
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.changes SET digest = 'another candidate' WHERE change_id = %s",
+            (sent["change_id"],),
+        )
+    page = await c.page(sent["approval_id"], "bob")
+    assert (page["you_can_decide"], page["why_not"]) == (False, STALE)
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 403
+
+    await c.changes.work_once()
+
+    after = await c.change(sent["change_id"])
+    assert (after["state"], after["said"]) == ("abandoned", STALE)
+    again = await c.open(use_case_id)
+    assert again["change_id"] != sent["change_id"], "a new change can start"

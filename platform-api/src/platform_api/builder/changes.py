@@ -623,13 +623,25 @@ class Changes:
     async def send(self, change_id: str, sender: Principal) -> ChangeView | Refused | NotFound:
         """Sends the candidate for a set-up approval keyed by the change's id. Its parties are
         the person who changed the copy and the sender. Two Approvers, one after the other, when
-        it changes who can use a system. Sending again while it waits answers the same."""
+        it changes who can use a system. Sending again while it waits answers the same. It holds
+        the change's lock, as Open and Done do, so the request names the candidate the change
+        holds as it is marked sent."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
+            refused = await self._send_held(uow.conn, change_id, sender, uow.now)
+        return refused or await self._viewed(change_id, sender)
+
+    async def _send_held(
+        self, conn: Connection, change_id: str, sender: Principal, now: datetime
+    ) -> Refused | None:
+        row = await _row(conn, change_id, lock=True)
+        assert row is not None
         state = change_state(row, await self._simulating(row))
         if state == "sent":
-            return await self._view_of(row, sender)
+            return None
         if (why := await self._why_not_send(row, state)) is not None:
             return Refused(why)
         assert row.document is not None and row.digest is not None
@@ -649,14 +661,13 @@ class Changes:
                 approvers=approvers_for(report),
             )
         )
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.changes SET sent_by = %s, sent_at = %s, approval_id = %s"
-                " WHERE change_id = %s AND sent_at IS NULL",
-                (sender.user_id, uow.now, request.id, change_id),
-            )
+        await conn.execute(
+            "UPDATE builder.changes SET sent_by = %s, sent_at = %s, approval_id = %s"
+            " WHERE change_id = %s AND sent_at IS NULL AND digest = %s",
+            (sender.user_id, now, request.id, change_id, row.digest),
+        )
         log.info("%s sent change %s for approval %s", sender.user_id, change_id, request.id)
-        return await self._viewed(change_id, sender)
+        return None
 
     async def discard(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
         """Drops a change nobody has decided on yet: its waiting request ends, and its copy
@@ -695,15 +706,16 @@ class Changes:
             name=row.name,
             use_case_id=row.use_case_id,
             report=view_of(report, row.use_case_id, row.name),
-            held=self._held(row, report),
+            held=STALE if row.digest != state.request.digest else self._held(row, report),
             change=await self._evidence(row, report),
         )
 
     async def held_now(self, state: SetUpState) -> str | None:
-        """Why a yes can't be taken on the change today: it ended, a new version came first, or
-        today's rules find a flag in it."""
+        """Why a yes can't be taken on the change today: it ended, a new version came first, it
+        holds another candidate than the one the request names, or today's rules find a flag in
+        it."""
         row = await self._settled(state.request.drafted_id)
-        if row is None or row.document is None:
+        if row is None or row.document is None or row.digest != state.request.digest:
             return STALE
         return self._held(row, await self._report(row))
 
@@ -962,15 +974,21 @@ class Changes:
 
     async def _settle(self, row: ChangeRow) -> ChangeRow:
         """The change as it stands now, with what its approval and the workflow say: dropped once
-        declined, expired or stale. A change already tried is left to its test run, which checks
-        the version in use under the workflow's lock."""
+        declined, expired or stale. One whose request names another candidate than it holds is
+        stale too, since no yes to that request can be taken on it. A change already tried is
+        left to its test run, which checks the version in use under the workflow's lock."""
         if change_state(row, False) in OVER or row.tried_at is not None:
             return row
         status = None
+        other_candidate = False
         if row.approval_id is not None:
             approval = await self._approvals.get(ApprovalId(row.approval_id))
             status = None if approval is None else approval.status
-        if isinstance(status, Declined):
+            other_candidate = approval is not None and approval.request.digest != row.digest
+        if other_candidate:
+            await self._approvals.replace_waiting(row.change_id)
+            await self._end(row.change_id, "stale", None)
+        elif isinstance(status, Declined):
             reason = await self._decline_reason(row)
             await self._end(row.change_id, "declined", reason)
         elif isinstance(status, Closed):
