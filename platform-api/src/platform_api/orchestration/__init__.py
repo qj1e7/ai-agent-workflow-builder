@@ -252,14 +252,22 @@ from platform_api.orchestration.setup_approvals import DecisionRefused as SetUpR
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
+    DRAFT_SECONDS,
     SIMULATION_SECONDS,
     NotSimulated,
+    SandboxDidntAnswer,
+    SandboxRefused,
     Simulated,
     SimulationClient,
     SimulationDriver,
     version_of,
 )
-from platform_api.orchestration.simulation_gateway import PlanOut, ResultOut, SimulationOut
+from platform_api.orchestration.simulation_gateway import (
+    DraftCopyOut,
+    PlanOut,
+    ResultOut,
+    SimulationOut,
+)
 from platform_api.orchestration.slack_channels import ChannelList, SlackChannels
 from platform_api.orchestration.spec import (
     PACKAGE_VERSION_PATTERN,
@@ -356,6 +364,10 @@ __all__ = [
     "SimulationClient",
     "SimulationDriver",
     "SimulationOut",
+    "DRAFT_SECONDS",
+    "DraftCopyOut",
+    "SandboxDidntAnswer",
+    "SandboxRefused",
     "PlanOut",
     "ResultOut",
     "DONT_FIT",

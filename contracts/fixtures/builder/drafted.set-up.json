@@ -565,5 +565,11 @@
     "said": null,
     "can_try_again": false
   },
-  "refinement": null
+  "refinement": null,
+  "sandbox": {
+    "state": "unavailable",
+    "workflow_id": null,
+    "findings": [],
+    "sent_back": false
+  }
 }

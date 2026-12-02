@@ -1,10 +1,12 @@
 """A drafted release check (ADR 0051, build steps 6 and 7), as the draft card and the set-up
 approval page read it: drafting, with a question left, ready to send, open in n8n, waiting for a
-yes as Alice and as Bob see it, and set up. Built from the same layout, settings and report code
-the routes use."""
+yes as Alice and as Bob see it, and set up. Its copy in the sandbox n8n (ADR 0058) is built, or
+refused after n8n's words went back to the drafter once, or unavailable where there is no sandbox
+n8n. Built from the same layout, settings and report code the routes use."""
 
 from datetime import UTC, datetime, timedelta
 
+from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
@@ -12,6 +14,7 @@ from platform_api.builder.drafted_settings import (
     next_question,
     settings_of,
 )
+from platform_api.builder.drafted_views import DraftedSandboxView
 from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     STILL_DRAFTING,
@@ -190,6 +193,16 @@ def _simulation(state: SimulationState, **changes: object) -> SimulationView:
     return view.model_copy(update=changes)
 
 
+def _sandbox(**changes: object) -> DraftedSandboxView:
+    """The newest revision's copy in the sandbox n8n. Unavailable is where there is none, as on
+    Azure today."""
+    view = DraftedSandboxView(state="unavailable", workflow_id=None, findings=[], sent_back=False)
+    return view.model_copy(update=changes)
+
+
+N8N_SAYS = 'Could not find property option "every" for the block "Every Monday".'
+
+
 def _case(kind: str, verdict: str, happened: str, note: str | None = None) -> SimulatedCaseView:
     return SimulatedCaseView.model_validate(
         {
@@ -266,6 +279,7 @@ def _view(run_time: str | None, answered: bool = True, **changes: object) -> Dra
         approval=None,
         set_up=None,
         simulation=_simulation("waiting") if needed else _simulation("unavailable"),
+        sandbox=_sandbox(),
     )
     return view.model_copy(update=changes)
 
@@ -341,9 +355,21 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
+                "sandbox": None,
             }
         ),
         "builder/drafted.ready.json": ready,
+        "builder/drafted.sandbox-built.json": ready.model_copy(
+            update={"sandbox": _sandbox(state="built", workflow_id="wfSandboxCopy01")}
+        ),
+        "builder/drafted.sandbox-refused.json": _view(
+            "monday 09:00",
+            answered=False,
+            revision=2,
+            card_revision=2,
+            words=sent_back_words((N8N_SAYS,)),
+            sandbox=_sandbox(state="refused", findings=[N8N_SAYS], sent_back=True),
+        ),
         "builder/drafted.simulating.json": ready.model_copy(
             update={"simulation": _simulation("running")}
         ),
@@ -381,6 +407,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
+                "sandbox": None,
             }
         ),
         "builder/drafted.waiting.json": waiting,

@@ -5671,6 +5671,49 @@
         "title": "DraftedInN8nView",
         "type": "object"
       },
+      "DraftedSandboxView": {
+        "additionalProperties": false,
+        "description": "The newest revision's copy in the sandbox n8n, where drafts are built and changed (ADR\n0058). The builder's revision stays the record, and its copy is made again whenever it is\nmissing. The card's words for each state wait for the team lead's OK (point 9).",
+        "properties": {
+          "findings": {
+            "description": "n8n's words, when refused.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "sent_back": {
+            "description": "When refused: n8n's words went back to the drafter once already for this drafted workflow, so none go back on their own again and these stay as advice.",
+            "title": "Sent Back",
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/SandboxState",
+            "description": "building: asked for, with no answer yet. built: the sandbox n8n took it, and its read-back matched the revision. refused: n8n refused it or kept something else, with findings. not_answered: the sandbox didn't answer, so it is asked again when someone next reads the drafted workflow. removed: its version moved to the platform's n8n, so the copy went. unavailable: there is no sandbox n8n here, so the card says nothing about it."
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The copy's id in the sandbox n8n, once built.",
+            "title": "Workflow Id"
+          }
+        },
+        "required": [
+          "state",
+          "workflow_id",
+          "findings",
+          "sent_back"
+        ],
+        "title": "DraftedSandboxView",
+        "type": "object"
+      },
       "DraftedSetUpView": {
         "additionalProperties": false,
         "properties": {
@@ -5876,6 +5919,17 @@
             ],
             "description": "Why it wasn't drafted, in words to show.",
             "title": "Said"
+          },
+          "sandbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftedSandboxView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest revision's copy in the sandbox n8n (ADR 0058). Null while drafting or when not drafted."
           },
           "set_up": {
             "anyOf": [
@@ -14632,6 +14686,17 @@
             "$ref": "#/components/schemas/LostView"
           }
         ]
+      },
+      "SandboxState": {
+        "enum": [
+          "building",
+          "built",
+          "refused",
+          "not_answered",
+          "removed",
+          "unavailable"
+        ],
+        "type": "string"
       },
       "SaveIn": {
         "additionalProperties": false,

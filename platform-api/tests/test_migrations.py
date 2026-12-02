@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import psycopg
 import pytest
+from psycopg.types.json import Jsonb
 
 from platform_api.bootstrap import OLD_RUN_WORKFLOW
 from platform_api.db import Database
@@ -1404,6 +1405,64 @@ def test_migration_0029_keeps_set_up_approvals_apart_and_a_decline_says_why(
             ).fetchone() == (0,)
         finally:
             upgrade("orchestration", postgres.owner)
+
+
+def test_builder_migration_0029_keeps_where_each_revision_s_sandbox_copy_is_and_goes_back(
+    postgres: PostgresUrls,
+):
+    drafted = (
+        "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+        " VALUES ('dw_s', 'alice', %s, 'uc_s')"
+    )
+    revision = (
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+        " started_at, state, sandbox, sandbox_at, sandbox_workflow_id, sandbox_findings)"
+        " VALUES ('dw_s', %s, 'alice', 'w', %s, 'drafting', %s, %s, %s, %s)"
+    )
+    said = Jsonb(["n8n says no"])
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(drafted, (NOW,))
+            for number, kept in enumerate(
+                [
+                    (None, None, None, None),
+                    ("building", NOW, None, None),
+                    ("built", NOW, "wf1", None),
+                    ("refused", NOW, None, said),
+                    ("not_answered", NOW, "wf1", None),
+                    ("removed", NOW, "wf1", None),
+                ],
+                start=1,
+            ):
+                conn.execute(revision, (number, NOW, *kept))
+            for wrong in (
+                ("built", NOW, None, None),
+                ("refused", NOW, "wf1", said),
+                ("refused", NOW, None, None),
+                ("built", None, "wf1", None),
+                ("building", NOW, None, said),
+                (None, None, "wf1", None),
+                (None, NOW, None, None),
+                ("lost", NOW, None, None),
+            ):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(revision, (9, NOW, *wrong))
+            conn.execute(
+                "UPDATE builder.drafted_workflows SET sandbox_sent_back = 4"
+                " WHERE drafted_id = 'dw_s'"
+            )
+            downgrade("builder", postgres.owner, "0028")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND table_name LIKE 'drafted_%' AND column_name LIKE 'sandbox%'"
+            ).fetchone() == (0,)
+            assert conn.execute(
+                "SELECT count(*) FROM builder.drafted_revisions WHERE drafted_id = 'dw_s'"
+            ).fetchone() == (6,)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_s'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_s'")
 
 
 def test_builder_migration_0025_copies_one_try_for_each_digest_and_keeps_the_drafted_table(

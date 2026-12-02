@@ -28,6 +28,15 @@ from psycopg.types.json import Jsonb
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back
+from platform_api.builder.drafted_sandbox import (
+    Copying,
+    CopyRefused,
+    SandboxCopies,
+    SandboxCopy,
+    copy_of,
+    record,
+    sent_back_words,
+)
 from platform_api.builder.drafted_settings import (
     NOT_A_CHOICE,
     Answered,
@@ -246,6 +255,8 @@ class Revision:
     sources: Sources = field(default_factory=dict[str, Source])
     catalogue: str | None = None
     notes: tuple[str, ...] = ()
+    sandbox: SandboxCopy | None = None
+    """Where its copy in the sandbox n8n is (ADR 0058). None when it was never asked for."""
 
 
 @dataclass(frozen=True)
@@ -273,6 +284,8 @@ class Kept:
     set_up_problem: str | None
     revisions: tuple[Revision, ...]
     in_n8n: InN8n | None = None
+    sandbox_sent_back: int | None = None
+    """The revision whose refusal by the sandbox n8n went back to the drafter, once at most."""
 
     @property
     def newest(self) -> Revision:
@@ -365,6 +378,14 @@ class Made:
     catalogue: str | None
     notes: tuple[str, ...] = ()
     """What came back from n8n that didn't count, in words for the card."""
+
+
+@dataclass(frozen=True)
+class NewRevision:
+    """A revision code kept, with its try on practice systems claimed in the same transaction."""
+
+    number: int
+    claimed: Claimed | None
 
 
 @dataclass(frozen=True)
@@ -465,6 +486,7 @@ class DraftedWorkflows:
         editor_url: str | None = None,
         *,
         simulations: Simulations | None = None,
+        sandbox: Copying | None = None,
     ) -> None:
         self._db = db
         self._drafting = drafting
@@ -482,6 +504,13 @@ class DraftedWorkflows:
         self._versions = UseCaseSimulations(db, self._simulations)
         self._fixes: FixSide | None = None
         self._refinements: RefineSide | None = None
+        self._copies = SandboxCopies(db, sandbox)
+        self._copies.serve(self._sandbox_refused)
+
+    @property
+    def copies(self) -> SandboxCopies:
+        """Each revision's copy in the sandbox n8n (ADR 0058), whose sweep the runner starts."""
+        return self._copies
 
     def serve_fixes(self, fixes: FixSide) -> None:
         """Fix it for me's side, bound once both are built."""
@@ -534,9 +563,9 @@ class DraftedWorkflows:
                 carried(newest.sources, plan, {}, by),
                 newest.catalogue,
             )
-            claimed = await self._keep(uow.conn, kept, made, laid, uow.now)
-        await self._simulations.start(claimed)
-        return number + 1, workflow_digest(laid.document)
+            new = await self._keep(uow.conn, kept, made, laid, uow.now)
+        await self._started(drafted_id, new)
+        return new.number, workflow_digest(laid.document)
 
     async def set_up_plan(self, use_case_id: str) -> SetUpPlan | None:
         """The drafted revision the workflow was set up from, or None for a workflow no drafted
@@ -675,7 +704,17 @@ class DraftedWorkflows:
     ) -> DraftedWorkflowView | None:
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, drafted_id)
-        return None if kept is None else await self._view(kept, viewer)
+        if kept is None:
+            return None
+        self._ensure_copy(kept)
+        return await self._view(kept, viewer)
+
+    def _ensure_copy(self, kept: Kept) -> None:
+        """Asks again for the newest revision's copy, which a restart may have lost (ADR 0058,
+        decision 2). Not once its drafted workflow is set up, as its copies went then."""
+        newest = kept.newest
+        if newest.document is not None and kept.set_up_at is None:
+            self._copies.ensure(kept.drafted_id, newest.number, newest.sandbox)
 
     async def send(
         self, drafted_id: str, sender: Principal, revision: int
@@ -752,7 +791,7 @@ class DraftedWorkflows:
             how: How = "chose" if answer.choice is not None else "typed"
             given = {setting.id: Source(read.value, how, person.user_id)} if read.filled else {}
             before = {k: v for k, v in newest.sources.items() if k != setting.id}
-            claimed = await self._keep(
+            new = await self._keep(
                 uow.conn,
                 kept,
                 Made(
@@ -766,7 +805,7 @@ class DraftedWorkflows:
                 await self._laid(kept, plan, error_workflow),
                 uow.now,
             )
-        await self._simulations.start(claimed)
+        await self._started(drafted_id, new)
         return await self._viewed(drafted_id, person)
 
     async def open_in_n8n(
@@ -866,7 +905,7 @@ class DraftedWorkflows:
             if isinstance(read, NotReadBack):
                 return Refused(read.words)
             plan = never_guessed(read.plan)
-            claimed = await self._keep(
+            new = await self._keep(
                 uow.conn,
                 kept,
                 Made(
@@ -888,7 +927,7 @@ class DraftedWorkflows:
             # The revision is kept. A copy n8n kept is the person's own, and holds no key.
             log.warning("n8n kept %s after Done in n8n: %s", held.workflow_id, type(error).__name__)
         log.info("%s read %s back from n8n", person.user_id, drafted_id)
-        await self._simulations.start(claimed)
+        await self._started(drafted_id, new)
         return await self._viewed(drafted_id, person)
 
     async def _not_a_draft(self, kept: Kept, person: Principal, revision: int) -> Refused | None:
@@ -907,16 +946,19 @@ class DraftedWorkflows:
 
     async def _keep(
         self, conn: Connection, kept: Kept, made: Made, laid: Laid, now: datetime
-    ) -> Claimed | None:
+    ) -> NewRevision:
         """A revision code made, with no model: from an answer or read back from n8n. With
-        nothing still needed, its simulation's running row goes in the same transaction."""
+        nothing still needed, its simulation's running row goes in the same transaction. Where
+        there is a sandbox n8n, its copy's building mark always does."""
         number = kept.newest.number + 1
         digest = workflow_digest(laid.document)
+        building = self._copies.building
         await conn.execute(
             "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
             " started_at, state, finished_at, plan, catalogue, document, digest, grade,"
-            " findings, made_by, sources, notes)"
-            " VALUES (%s, %s, %s, %s, %s, 'drafted', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            " findings, made_by, sources, notes, sandbox, sandbox_at)"
+            " VALUES (%s, %s, %s, %s, %s, 'drafted', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+            " %s, %s)",
             (
                 kept.drafted_id,
                 number,
@@ -933,11 +975,62 @@ class DraftedWorkflows:
                 made.how,
                 _sources_json(made.sources),
                 json(list(made.notes)),
+                building,
+                None if building is None else now,
             ),
         )
         if not needs_nothing(made.plan, made.sources):
-            return None
-        return await self._simulations.claim(conn, laid.document, now)
+            return NewRevision(number, None)
+        return NewRevision(number, await self._simulations.claim(conn, laid.document, now))
+
+    async def _started(self, drafted_id: str, new: NewRevision) -> None:
+        """Once the transaction that kept a revision commits: its try on practice systems and
+        its copy in the sandbox n8n, both in the background."""
+        await self._simulations.start(new.claimed)
+        self._copies.start(drafted_id, new.number)
+
+    async def _sandbox_refused(
+        self, drafted_id: str, number: int, findings: tuple[str, ...]
+    ) -> None:
+        """The sandbox n8n refused a revision's copy (ADR 0058, decision 1). A revision the
+        drafter wrote goes back to it as an Edit with n8n's words (ADR 0051, section 1, step 6),
+        once for each drafted workflow, while it is still the newest and a draft nobody sent or
+        has open in n8n. Any other is kept, with n8n's words on the card as advice: a person's,
+        or one after the drafter had its go."""
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+            kept = await _kept(uow.conn, drafted_id)
+            if kept is None:
+                return
+            await record(uow.conn, drafted_id, number, CopyRefused(findings, False), uow.now)
+            revision = kept.revision(number)
+            if not await self._sends_back(kept, revision):
+                return
+            sent = await uow.conn.execute(
+                "UPDATE builder.drafted_workflows SET sandbox_sent_back = %s"
+                " WHERE drafted_id = %s AND sandbox_sent_back IS NULL",
+                (number, drafted_id),
+            )
+            if sent.rowcount != 1:
+                return
+            words = sent_back_words(findings)
+            await _begin(uow.conn, drafted_id, number + 1, revision.asked_by, words, uow.now)
+        log.info("sent %s revision %d back to the drafter with n8n's words", drafted_id, number)
+        self._draft_in_the_background(drafted_id, number + 1)
+
+    async def _sends_back(self, kept: Kept, revision: Revision) -> bool:
+        if revision.made_by != "drafter" or kept.sandbox_sent_back is not None:
+            return False
+        if revision.number != kept.newest.number or kept.set_up_at is not None:
+            return False
+        if kept.in_n8n is not None:
+            return False
+        state = await self._approvals.latest(kept.drafted_id)
+        return (
+            state is None
+            or state.request.revision != revision.number
+            or isinstance(state.status, Closed)
+        )
 
     async def set_up_again(
         self, drafted_id: str, asker: Principal
@@ -1104,6 +1197,9 @@ class DraftedWorkflows:
             # that revision never was, such as one that waited for a write key (ADR 0054).
             claimed = await self._versions.claim(uow.conn, kept.use_case_id, uow.now)
         await self._simulations.start(claimed)
+        # The platform's n8n holds the approved version now (ADR 0058, decision 4). A copy that
+        # won't go is left for the sweep, and never holds the set-up back.
+        self._copies.remove(approved.drafted_id)
         log.info(
             "set up %s revision %d as %s, a draft, on %s's approval %s",
             approved.drafted_id,
@@ -1136,10 +1232,11 @@ class DraftedWorkflows:
             )
 
     async def settle(self) -> None:
-        """Waits for every draft this process started, as a test or a shutdown does. It waits only
-        for drafts still going: an ended one leaves the set in a callback that needs a turn of the
-        loop, and gather() on ended drafts gives it none."""
-        while going := [task for task in self._running if not task.done()]:
+        """Waits for every draft and every ask about a sandbox copy this process started, as a
+        test or a shutdown does. Each can start the other, as a refusal sends a draft back. It
+        waits only for those still going: an ended one leaves the set in a callback that needs a
+        turn of the loop, and gather() on ended ones gives it none."""
+        while going := [task for task in self._running if not task.done()] + self._copies.going():
             await asyncio.gather(*going, return_exceptions=True)
         await self._simulations.settle()
 
@@ -1212,8 +1309,9 @@ class DraftedWorkflows:
             findings=laid.findings,
             sources=sources,
             simulations=self._simulations if needs_nothing(plan, sources) else None,
+            sandbox=self._copies.building,
         )
-        await self._simulations.start(claimed)
+        await self._started(kept.drafted_id, NewRevision(number, claimed))
 
     async def simulate_again(
         self, drafted_id: str, person: Principal, revision: int
@@ -1224,6 +1322,7 @@ class DraftedWorkflows:
             kept = await _kept(conn, drafted_id)
         if kept is None:
             return NotFound()
+        self._ensure_copy(kept)
         newest = kept.newest
         if revision != newest.number:
             return Refused(NEWER_BELOW)
@@ -1454,6 +1553,7 @@ class DraftedWorkflows:
                 "can_send": editing and why is None,
                 "why_not_send": why if lived == "draft" else _not_now(lived),
                 "simulation": simulation,
+                "sandbox": self._copies.view(newest.sandbox, kept.set_up_at is not None),
                 "refinement": None
                 if self._refinements is None
                 else await self._refinements.view(
@@ -1716,15 +1816,19 @@ async def _finish(
     findings: list[dict[str, Any]] | None = None,
     sources: Sources | None = None,
     simulations: Simulations | None = None,
+    sandbox: str | None = None,
 ) -> Claimed | None:
     """Ends a drafting revision. With simulations, a drafted one's try is claimed in the same
-    transaction, and comes back for the caller to start."""
+    transaction, and comes back for the caller to start. With sandbox, a drafted one's copy is
+    marked as building in it."""
     drafted = document is not None
+    building = sandbox if drafted else None
     async with db.transaction("builder") as uow:
         finished = await uow.conn.execute(
             "UPDATE builder.drafted_revisions SET state = %s, finished_at = %s, plan = %s,"
             " catalogue = %s, document = %s, digest = %s, grade = %s, findings = %s, said = %s,"
-            " sources = %s WHERE drafted_id = %s AND revision = %s AND state = 'drafting'",
+            " sources = %s, sandbox = %s, sandbox_at = %s"
+            " WHERE drafted_id = %s AND revision = %s AND state = 'drafting'",
             (
                 "drafted" if drafted else "not_drafted",
                 uow.now,
@@ -1736,6 +1840,8 @@ async def _finish(
                 None if findings is None else json(findings),
                 None if drafted else said or COULDNT_DRAFT,
                 _sources_json(sources or {}),
+                building,
+                None if building is None else uow.now,
                 drafted_id,
                 number,
             ),
@@ -1832,7 +1938,8 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT drafted_id, owner, use_case_id, set_up_at, set_up_approval,"
             " set_up_trying_at, set_up_n8n_id, set_up_problem, in_n8n_id, in_n8n_by,"
-            " in_n8n_since, in_n8n_revision FROM builder.drafted_workflows WHERE drafted_id = %s",
+            " in_n8n_since, in_n8n_revision, sandbox_sent_back"
+            " FROM builder.drafted_workflows WHERE drafted_id = %s",
             (drafted_id,),
         )
     ).fetchone()
@@ -1841,8 +1948,9 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
     rows = await (
         await conn.execute(
             "SELECT revision, asked_by, words, started_at, state, plan, document, digest, said,"
-            " made_by, sources, catalogue, notes"
-            " FROM builder.drafted_revisions WHERE drafted_id = %s ORDER BY revision",
+            " made_by, sources, catalogue, notes, sandbox, sandbox_at, sandbox_workflow_id,"
+            " sandbox_findings FROM builder.drafted_revisions WHERE drafted_id = %s"
+            " ORDER BY revision",
             (drafted_id,),
         )
     ).fetchall()
@@ -1861,6 +1969,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
             _sources_of(r["sources"]),
             r["catalogue"],
             tuple(str(n) for n in r["notes"] or ()),
+            copy_of(r, row["sandbox_sent_back"]),
         )
         for r in rows
     )
@@ -1885,6 +1994,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         row["set_up_problem"],
         revisions,
         in_n8n,
+        row["sandbox_sent_back"],
     )
 
 

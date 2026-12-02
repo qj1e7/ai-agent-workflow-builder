@@ -647,6 +647,7 @@ async def build(settings: Settings) -> Services:
         staff,
         settings.n8n_editor_url,
         simulations=simulations,
+        sandbox=simulation_client,
     )
     setup_approvals.serve(drafted)
     fixes = Fixes(
@@ -809,6 +810,8 @@ class Runner:
         )
         if (fixes := self._services.fixes) is not None:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
+        if (copies := self._services.drafted.copies).available:
+            self._tasks.append(asyncio.create_task(copies.sweep_forever(self._stop)))
 
     async def stop(self) -> None:
         self._stop.set()

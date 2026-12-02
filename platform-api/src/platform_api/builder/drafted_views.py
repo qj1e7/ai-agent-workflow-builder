@@ -106,6 +106,32 @@ class DraftedInN8nView(WireModel):
     )
 
 
+type SandboxState = Literal[
+    "building", "built", "refused", "not_answered", "removed", "unavailable"
+]
+
+
+class DraftedSandboxView(WireModel):
+    """The newest revision's copy in the sandbox n8n, where drafts are built and changed (ADR
+    0058). The builder's revision stays the record, and its copy is made again whenever it is
+    missing. The card's words for each state wait for the team lead's OK (point 9)."""
+
+    state: SandboxState = Field(
+        description="building: asked for, with no answer yet. built: the sandbox n8n took it, "
+        "and its read-back matched the revision. refused: n8n refused it or kept something "
+        "else, with findings. not_answered: the sandbox didn't answer, so it is asked again when "
+        "someone next reads the drafted workflow. removed: its version moved to the platform's "
+        "n8n, so the copy went. unavailable: there is no sandbox n8n here, so the card says "
+        "nothing about it."
+    )
+    workflow_id: str | None = Field(description="The copy's id in the sandbox n8n, once built.")
+    findings: list[str] = Field(description="n8n's words, when refused.")
+    sent_back: bool = Field(
+        description="When refused: n8n's words went back to the drafter once already for this "
+        "drafted workflow, so none go back on their own again and these stay as advice."
+    )
+
+
 type RefinementState = Literal["offered", "refining", "refined", "unchanged", "gave_up"]
 
 
@@ -205,6 +231,11 @@ class DraftedWorkflowView(WireModel):
         description="Refining the newest revision's Check on practice systems (ADR 0054, "
         "section 7): offered to an Operator, under way, refined, or given up with why. Null when "
         "there is nothing to refine, or refining isn't turned on here.",
+    )
+    sandbox: DraftedSandboxView | None = Field(
+        default=None,
+        description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
+        "drafting or when not drafted.",
     )
 
 
