@@ -2132,6 +2132,11 @@ function fixYes(id) {
   newVersion(id, { sched: W.wf[id].sched, yes: true }, 'Put “Ask for approval” back');
   toast(`Version ${W.wf[id].ver} has the approval step back.`);
 }
+/* No new version: n8n runs the approved one again, and a workflow an Operator paused stays paused. */
+function putBack(id) {
+  setDrift(false);
+  toast(`Version ${W.wf[id].ver} is back as approved. ${W.paused[id] ? 'It stays paused.' : 'It’s on again.'}`);
+}
 /* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5). */
 const chgLines = (n, sched, yes) => [
   !sameS(sched, n.sched) ? ['Changed', `the run time. It now runs ${lower(long(sched))}, not ${lower(long(n.sched))}.`] : null,
@@ -2289,7 +2294,7 @@ function patchWf(el) {
   const b = $('[data-live="wf-banner"]', el);
   b.dataset.tone = '';
   if (flagged(id)) { b.dataset.tone = 'err'; b.innerHTML = `<span>Writes refused: there’s no approval step before the ticket.</span>${canEdit() ? `<button class="btn sm" type="button" data-fixyes="${id}">Add the approval step back</button>` : ''}`; }
-  else if (drifted(id)) { b.dataset.tone = 'err'; b.innerHTML = `<span>${nw('It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask for approval” is gone. Look at what changed, then change it through the sandbox.')}</span>${canEdit() && sbxOn() ? `<button class="btn sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}`; }
+  else if (drifted(id)) { const next = !canEdit() ? 'An Operator can put back the approved version.' : sbxOn() ? 'Put back the approved version, or change it through the sandbox.' : 'Put back the approved version to undo the change.'; b.dataset.tone = 'err'; b.innerHTML = `<span>${nw(`It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask for approval” is gone. ${next}`)}</span>${canEdit() ? `<span class="c-act"><button class="btn sm" type="button" data-putback="${id}">${nw('Put back the approved version')}</button>${sbxOn() ? `<button class="btn ghost sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}</span>` : ''}`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
@@ -4081,6 +4086,7 @@ app.addEventListener('click', (e) => {
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); const card = pick('[data-chg]'); rollback(id, +v); if (card) settleChg(card); return; }
   if (pick('[data-fixyes]')) { const card = pick('[data-chg]'); fixYes(pick('[data-fixyes]').dataset.fixyes); if (card) settleChg(card); return; }
+  if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
   if (pick('[data-fix]')) {
     const a = pick('[data-fix]').dataset.fix;
     if (a === 'ask') quiet(fixAsk());
