@@ -257,6 +257,25 @@ async def test_a_changed_email_ends_the_account_under_the_old_one(lab: Lab):
     assert stored is not None and stored["email"] == "carol.new@example.test"
 
 
+async def test_a_changed_email_makes_no_new_account_until_the_old_one_is_ended(lab: Lab):
+    await lab.give(CAROL)
+    await lab.staff.mine(CAROL)
+    async with lab.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET email = 'carol.new@example.test' WHERE id = 'carol'"
+        )
+    lab.gateway.down = True
+    await lab.staff.mine(CAROL)
+    assert "carol.new@example.test" not in lab.gateway.asked
+    stored = await lab.stored()
+    assert stored is not None and stored["email"] == "carol@example.test", "the old one stays"
+    lab.gateway.down = False
+    await lab.staff.mine(CAROL)
+    assert lab.gateway.ended == ["carol@example.test"]
+    stored = await lab.stored()
+    assert stored is not None and stored["email"] == "carol.new@example.test"
+
+
 async def test_with_no_sandbox_nothing_is_asked_and_editing_is_unavailable(bare: Lab):
     await bare.give(CAROL)
     assert bare.staff.offered is False

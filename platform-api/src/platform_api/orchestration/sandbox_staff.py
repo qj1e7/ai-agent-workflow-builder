@@ -186,9 +186,11 @@ class SandboxStaff:
         kept = await self._kept(row.id)
         login = row.email.strip().lower()
         if kept is not None and kept.email != login:
-            # Their email changed on the People list, so the account under the old one goes.
-            if await self._gateway.end_sandbox_account(kept.email) is None:
-                await self._forget(row.id)
+            # Their email changed on the People list, so the account under the old one goes first.
+            # Until the gateway ends it, the row stays, so no new account is made beside it.
+            if await self._gateway.end_sandbox_account(kept.email) is not None:
+                return DIDNT_ANSWER
+            await self._forget(row.id)
             kept = None
         if kept is not None and self._db.clock() - kept.checked_at < ASK_AGAIN_AFTER:
             return kept
