@@ -369,7 +369,7 @@ SANDBOX_ENV = {
     ("env", "mode"),
     [
         pytest.param({}, "none", id="nothing"),
-        pytest.param({"N8N_STAFF_ACCESS": "on"}, "platform", id="the old staff access"),
+        pytest.param({"N8N_STAFF_ACCESS": "on"}, "none", id="the old staff access is gone"),
         pytest.param(SANDBOX_ENV, "sandbox", id="a sandbox"),
         pytest.param({**SANDBOX_ENV, "N8N_STAFF_ACCESS": "on"}, "sandbox", id="both"),
         pytest.param(

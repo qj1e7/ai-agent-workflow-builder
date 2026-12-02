@@ -6,10 +6,10 @@ or moves it no further. The platform takes back by itself every workflow held by
 hold none now: whose n8n access ended, or while staff access is off or bootstrap has not
 proved n8n's blocks and guards (ADR 0051).
 
-It works only where people edit in the platform's own n8n: N8N_STAFF_ACCESS is on and no sandbox
-n8n with its editor is linked, as in the end-to-end stack. Where a sandbox is linked, a live
-workflow changes only through a sandbox copy and an Approver's yes (changes.py, ADR 0058), and
-step S6 removes this."""
+Nobody opens a workflow in the platform's n8n any more (ADR 0058, decision 5). The platform
+makes no staff account there, so Open in n8n always refuses, and the settle loop takes back each
+hold left from before. A live workflow changes only through a sandbox copy and an Approver's yes
+(changes.py). What builder/service.py still names of this goes once ADR 0058's drift check lands."""
 
 import logging
 from collections.abc import Mapping

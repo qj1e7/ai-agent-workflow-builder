@@ -96,7 +96,6 @@ services:
   # tokens, not secrets; the Jira key is the practice Jira's browse-only account.
   platform-api:
     environment:
-      N8N_STAFF_ACCESS: "on"
       N8N_KEY_GITHUB_TOKEN: mock-github-reader
       N8N_KEY_GITHUB_URL: http://mock-github:8200
       N8N_KEY_SLACK_TOKEN: mock-slack-token

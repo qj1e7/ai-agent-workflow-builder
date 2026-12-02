@@ -47,9 +47,9 @@ NOT_THE_PLATFORMS: Final = frozenset(
 )
 """The n8n client, and the gateway's side, which reaches only the sandbox n8n (ADR 0054)."""
 
-type Why = Literal["exempt", "yes", "helper", "S6"]
+type Why = Literal["exempt", "yes", "helper"]
 """exempt: changes nothing an Approver must see (point 4). yes: runs only after an Approver's
-yes. helper: classified by its callers. S6: goes in step S6 (the drift check)."""
+yes. helper: classified by its callers."""
 
 PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("bootstrap.py", "_upsert", "place.client.save_workflow"): "exempt",
@@ -61,11 +61,11 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("builder/moves.py", "Moves.move", "self._n8n.go_live"): "exempt",
     ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): "exempt",
     ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): "exempt",
-    ("builder/n8n_holds.py", "Holding._home_again", "self._n8n.go_live"): "S6",
-    ("builder/n8n_holds.py", "Holding._keys_back", "self._n8n.keep_keys"): "S6",
-    ("builder/n8n_holds.py", "Holding._move", "self._n8n.move"): "S6",
-    ("builder/n8n_holds.py", "Holding._move", "self._n8n.triggers_live"): "S6",
-    ("builder/n8n_holds.py", "Holding._kept_settings", "self._n8n.keep_settings"): "S6",
+    ("builder/n8n_holds.py", "Holding._home_again", "self._n8n.go_live"): "exempt",
+    ("builder/n8n_holds.py", "Holding._keys_back", "self._n8n.keep_keys"): "exempt",
+    ("builder/n8n_holds.py", "Holding._move", "self._n8n.move"): "exempt",
+    ("builder/n8n_holds.py", "Holding._move", "self._n8n.triggers_live"): "exempt",
+    ("builder/n8n_holds.py", "Holding._kept_settings", "self._n8n.keep_settings"): "exempt",
     ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): "exempt",
     ("builder/service.py", "Builder._put_in_use", "put_back"): "exempt",
     ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): "exempt",

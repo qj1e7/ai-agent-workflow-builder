@@ -1,15 +1,14 @@
 """A workflow drafted from Carol's words with the mock model, its questions answered one at a time,
 sent for a set-up approval, approved by Bob, and set up in the real n8n as a Draft whose digest is
 the approved one (ADR 0051, build steps 6 and 7). The drafter runs in the agent runtime against the
-pinned catalogue. A draft edited in n8n by an Operator with n8n access is read back and checked
-again."""
+pinned catalogue. Where no sandbox n8n is linked, nobody edits a draft in n8n."""
 
+import secrets
 import time
 import uuid
 from typing import Any
 
 from harness import N8N_OWNER, Api, Json, fail
-from test_n8n_versions import staff_member
 
 WORDS = (
     "Draft an n8n workflow that every Monday at 09:00 checks langchain-ai/langgraph for a new "
@@ -182,22 +181,36 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     assert "".join(s["text"] for s in view["report"]["in_short"]).startswith("Every Monday at 9:00")
 
 
+def with_n8n_access(api: Api, name: str) -> tuple[str, str]:
+    """A new Operator to whom Alice gives n8n access on the People list: their id and email."""
+    email = f"{name.lower()}-{secrets.token_hex(4)}@example.test"
+    body = {"email": email, "display": name, "operator": True}
+    person = str(api.post("alice", "/api/v1/people", body, expect=(201,)).json()["id"])
+    path = f"/api/v1/people/{person}/n8n-access"
+    api.request("alice", "PUT", path, expect=(200,), json_body={"n8n_access": True})
+    return person, email
+
+
 def test_a_draft_is_never_edited_in_the_platforms_n8n(api: Api, mock_model: None):
-    """ADR 0058, decisions 3 and 6: people edit a draft's copy in the sandbox n8n, never in the
-    platform's. This stack links no sandbox editor (neither the default stack nor
-    E2E_SIMULATION=on sets SANDBOX_EDITOR_URL), so even an Operator with n8n access in the
-    platform's n8n isn't offered Edit in n8n on a draft, and asking for it is refused with nothing
-    put in n8n. platform-api's own tests cover Edit and Done in the sandbox."""
-    erin = staff_member(api, "Erin")
-    view = drafted_by(api, erin.person, NO_TIME)
-    view = answer(api, erin.person, view, "run_time", choice="09:00")
+    """ADR 0058, decisions 3, 5 and 6: people edit a draft's copy in the sandbox n8n, never in the
+    platform's, where nobody has an account but the platform. This stack links no sandbox editor
+    (neither the default stack nor E2E_SIMULATION=on sets SANDBOX_EDITOR_URL), so even an
+    Operator with n8n access isn't offered Edit in n8n or Build it in the sandbox, and asking for
+    either is refused with nothing put in n8n. platform-api's own tests cover both in the
+    sandbox."""
+    erin, _ = with_n8n_access(api, "Erin")
+    assert api.get(erin, "/api/v1/me")["n8n_access"] is False, "no n8n to edit in here"
+    view = drafted_by(api, erin, NO_TIME)
+    view = answer(api, erin, view, "run_time", choice="09:00")
     drafted_id = view["drafted_id"]
     assert view["can_edit_in_n8n"] is False
     refused = api.post(
-        erin.person,
+        erin,
         f"/api/v1/drafted-workflows/{drafted_id}/n8n",
         {"revision": view["revision"]},
         expect=(409,),
     )
-    assert refused.json()["detail"] == "Editing a draft in n8n isn't available here."
-    assert api.get(erin.person, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
+    assert refused.json()["detail"] == "Editing a draft in the sandbox isn't available here."
+    assert api.get(erin, f"/api/v1/drafted-workflows/{drafted_id}")["in_n8n"] is None
+    built = api.post(erin, "/api/v1/drafted-workflows/in-sandbox", expect=(409,))
+    assert built.json()["detail"] == "Editing a draft in the sandbox isn't available here."

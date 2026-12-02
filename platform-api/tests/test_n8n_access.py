@@ -272,6 +272,57 @@ async def test_gaining_the_approver_role_ends_n8n_access_takes_back_and_ends_the
     assert (await s.person("carol"))["n8n_user_id"] is None
 
 
+async def test_the_platform_switched_off_ends_each_account_it_made_and_takes_off_its_space(
+    s: Staffed,
+):
+    """ADR 0058, decision 5: nobody but the platform works in its n8n, so the platform runs this
+    switched off. An account it made before ends once its hold is taken back, and a workflow its
+    person left on in their own space is taken off before n8n moves it to the platform's project."""
+    n8n_user = await s.member()
+    use_case_id, workflow_id = await held(s)
+    assert (await s.open("carol", use_case_id)).status_code == 200
+    their_own(s, workflow_id, n8n_user)
+    off = staff_for(s.lab, s.n8n, switched_on=False)
+    s.holding = Holding(s.lab.h.db, Workflows(s.n8n, s.lab.h.db), off)
+    s.staff = off
+
+    assert await s.settle() == [Ended(CAROL)]
+
+    assert await s.held_by(use_case_id) is None, "the hold is taken back first"
+    assert s.n8n.home_of(workflow_id) == PLATFORM_PROJECT
+    assert s.n8n.workflows["wfTheirOwn"]["activeVersionId"] is None, "off before it moves"
+    assert s.n8n.deleted_users == [(n8n_user, PLATFORM_PROJECT)], "nothing deleted with it"
+    assert (await s.person("carol"))["n8n_user_id"] is None
+    assert await s.settle() == [], "and no account is made again"
+
+
+async def test_an_account_whose_space_n8n_won_t_take_off_waits_for_the_next_settle(s: Staffed):
+    n8n_user = await s.member()
+    _, workflow_id = await made(s.own, on=True)
+    their_own(s, workflow_id, n8n_user)
+    s.staff = staff_for(s.lab, s.n8n, switched_on=False)
+    s.n8n.unpublish_answers = [502]
+
+    assert await s.staff.settle(s.holding.holds) == []
+    assert n8n_user in s.n8n.users, "kept while its space can't be taken off"
+    assert await s.staff.settle(s.holding.holds) == [Ended(CAROL)]
+    assert s.n8n.workflows["wfTheirOwn"]["activeVersionId"] is None
+
+
+def their_own(s: Staffed, like: str, n8n_user: str) -> None:
+    """A workflow the person built and left on in their own space, which no use case names."""
+    space = s.n8n.personal_project(n8n_user)
+    source = s.n8n.workflows[like]
+    s.n8n.workflows["wfTheirOwn"] = {
+        **source,
+        "id": "wfTheirOwn",
+        "projectId": space,
+        "shared": [{"projectId": space, "role": "workflow:owner"}],
+        "active": True,
+    }
+    s.n8n.history["wfTheirOwn"] = dict(s.n8n.history[like])
+
+
 async def test_approvers_get_403_on_open_in_n8n(s: Staffed):
     use_case_id, workflow_id = await held(s)
     assert (await s.open("bob", use_case_id)).status_code == 403

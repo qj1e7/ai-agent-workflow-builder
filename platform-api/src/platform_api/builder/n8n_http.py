@@ -60,13 +60,9 @@ N8nViewer = Annotated[Principal, Depends(_with_access)]
 
 @router.post(
     "/use-cases/{use_case_id}/open-in-n8n",
-    description="Moves the workflow to your own n8n space and answers its address in n8n's "
-    "editor (ENGINE-PLAN 2.5). Only an Operator with n8n access can, and never an Approver. "
-    "While you hold it, anything you publish there is a new version, which the safety check "
-    "grades, with you as its publisher, who can never approve its runs. Opening it again "
-    "changes nothing. 409 while staff access to n8n is off, bootstrap has not proved n8n's "
-    "blocks and guards, or "
-    "someone else holds it.",
+    description="Answers 403 or 409 with why, and opens nothing: nobody opens a workflow in the "
+    "platform's n8n any more (ADR 0058, decision 5). A live workflow changes through a sandbox "
+    "copy (POST /api/v1/use-cases/{use_case_id}/changes), once an Approver approves it.",
     responses={**OPERATORS_ONLY, 404: NOT_FOUND, **REFUSED},
 )
 async def open_in_n8n(

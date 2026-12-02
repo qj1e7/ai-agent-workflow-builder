@@ -10786,7 +10786,7 @@
       },
       "N8nReply": {
         "additionalProperties": false,
-        "description": "Asked to open n8n (ENGINE-PLAN 2.9). Only an Operator with n8n access, while staff access\nto n8n is on and bootstrap has proved n8n's blocks and guards, can: said tells everyone\nelse why not.",
+        "description": "Asked to open n8n (ENGINE-PLAN 2.9). Nobody opens the platform's n8n any more (ADR 0058,\ndecision 5), so said tells why not, and points to the chat.",
         "properties": {
           "answer": {
             "const": "n8n",
@@ -24245,7 +24245,7 @@
     },
     "/api/v1/people/{person_id}/n8n-access": {
       "put": {
-        "description": "Gives or ends n8n access. The platform makes or ends the person's n8n account within a minute, and only while staff access to n8n is on.",
+        "description": "Gives or ends n8n access, which lets an Operator edit in the sandbox n8n where one is linked (ADR 0058). The platform makes their account there when they ask for it, and ends it within a minute of their access ending. It never makes one in its own n8n.",
         "operationId": "set_n8n_access_api_v1_people__person_id__n8n_access_put",
         "parameters": [
           {
@@ -27583,7 +27583,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/open-in-n8n": {
       "post": {
-        "description": "Moves the workflow to your own n8n space and answers its address in n8n's editor (ENGINE-PLAN 2.5). Only an Operator with n8n access can, and never an Approver. While you hold it, anything you publish there is a new version, which the safety check grades, with you as its publisher, who can never approve its runs. Opening it again changes nothing. 409 while staff access to n8n is off, bootstrap has not proved n8n's blocks and guards, or someone else holds it.",
+        "description": "Answers 403 or 409 with why, and opens nothing: nobody opens a workflow in the platform's n8n any more (ADR 0058, decision 5). A live workflow changes through a sandbox copy (POST /api/v1/use-cases/{use_case_id}/changes), once an Approver approves it.",
         "operationId": "open_in_n8n_api_v1_use_cases__use_case_id__open_in_n8n_post",
         "parameters": [
           {
@@ -27645,7 +27645,7 @@
                 }
               }
             },
-            "description": "Opening n8n from here isn't turned on. The person who runs the platform can turn it on. Or: someone else has it open in n8n, in words to show"
+            "description": "Workflows don't open in the platform's n8n any more. Ask for a change in the chat. Or: someone else has it open in n8n, in words to show"
           },
           "422": {
             "content": {
@@ -28492,7 +28492,7 @@
                 }
               }
             },
-            "description": "Opening n8n from here isn't turned on. The person who runs the platform can turn it on. Or: someone else has it open in n8n, in words to show"
+            "description": "Workflows don't open in the platform's n8n any more. Ask for a change in the chat. Or: someone else has it open in n8n, in words to show"
           },
           "422": {
             "content": {

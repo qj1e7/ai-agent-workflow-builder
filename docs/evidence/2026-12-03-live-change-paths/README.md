@@ -2,7 +2,7 @@
 
 ADR 0058 says nobody changes a live workflow in the platform's n8n by hand, and only an Approver's yes moves a new version there (decisions 4 and 5). Point 4 of "Decided on 2 Dec 2026" lists what may still change the platform's n8n with no new yes. This page lists every call in platform-api that writes a workflow in the platform's n8n, and which of those it is.
 
-**Result.** Every call is one of three kinds. Most change nothing an Approver must see (point 4). Three run only after an Approver's yes. The rest belong to Open in n8n and Made in n8n, which work only where a person edits in the platform's own n8n, and step S6 removes them. No call lets a person's change reach a live workflow without a yes when a sandbox n8n is linked.
+**Result.** Every call is one of two kinds. Most change nothing an Approver must see (point 4). Three run only after an Approver's yes. Step S6 removed the rest: Made in n8n went, and staff access to the platform's n8n went, so nobody opens a workflow there any more. No call lets a person's change reach a live workflow without a yes, with or without a sandbox n8n.
 
 ## How it was found
 
@@ -33,10 +33,11 @@ The scan leaves out:
 | `builder/moves.py` | `Moves.restore` | `self._n8n.save_draft`, `self._n8n.go_live` | Exempt | Restore to n8n: the version in use, as the platform kept it. |
 | `builder/watchlist.py` | `Watchlist._schedule_in_n8n` | `write_in_n8n` | Exempt | The Software watchlist laid out again from our own blocks when its schedule or software changes (point 4). |
 | `builder/watchlist.py` | `Watchlist.move_to_n8n` | `on.drafts.save_draft`, `on.drafts.go_live` | Exempt | The watchlist's move onto its own Planner layout (point 4). |
-| `builder/made_in_n8n.py` | `MadeInN8n._put_right` | `self._n8n.change` | S6 | Made in n8n's set-up of a workflow built in the platform's n8n. Point 6 moves it to the sandbox. |
-| `builder/n8n_holds.py` | `Holding._move`, `_home_again`, `_live_again`, `_keys_back`, `_kept_settings` | `move`, `triggers_live`, `go_live`, `keep_keys`, `keep_settings` | S6 | Open in n8n and Take back in the platform's n8n (ADR 0045). |
+| `builder/n8n_holds.py` | `Holding._move`, `_home_again`, `_keys_back`, `_kept_settings` | `move`, `triggers_live`, `go_live`, `keep_keys`, `keep_settings` | Exempt | Take back of a hold left from before staff access went. The workflow comes home off, the platform's keys go back on its draft, and only the version in use, as the platform kept it, goes live again. No new hold can be made: Open in n8n always refuses. |
 
-`StaffAccounts` (`orchestration/n8n_staff.py`) makes staff accounts in the platform's n8n, and goes in step S6 too. It writes no workflow, so the scan doesn't find it.
+`StaffAccounts` (`orchestration/n8n_staff.py`) writes no workflow, so the scan doesn't find it. It no longer makes staff accounts in the platform's n8n. It ends each one it made before, once its hold is taken back, and takes off any workflow on in that person's space first, which changes no document (decision 5).
+
+The holds code, `Holding` in `builder/n8n_holds.py` and what `builder/service.py` names of it, stays only to take back holds left from before. It can go now that the drift check has landed.
 
 ## The drift check
 
@@ -44,8 +45,7 @@ The scan leaves out:
 
 ## Where people edit
 
-`wiring.n8n_editing_of` decides it.
+`wiring.n8n_editing_of` decides it. The platform's own n8n is never one of the answers, and `N8N_STAFF_ACCESS` is gone.
 
-- Where a sandbox n8n with its editor is linked, people edit only there. The platform's n8n makes no staff account, whatever `N8N_STAFF_ACCESS` says, so Open in n8n on a live workflow answers 409. A live workflow changes through the change record (`builder/changes.py`): a sandbox copy, Done, Send, an Approver's yes, the test run, then live.
-- Where there is none and `N8N_STAFF_ACCESS` is on, as in the end-to-end stack, Open in n8n and Made in n8n still work in the platform's n8n. That is the only case the S6 rows run in, and S6 removes them.
-- Where there is neither, as on Azure today, nothing is offered. The change view says "Editing in n8n isn't available here." (decision 6).
+- Where a sandbox n8n with its editor is linked, people edit only there. A live workflow changes through the change record (`builder/changes.py`): a sandbox copy, Done, Send, an Approver's yes, the test run, then live. A new workflow from nothing starts with Build it in the sandbox (point 6), and Done reads it back as a drafted workflow.
+- Where there is none, as on Azure today, nothing is offered. The change view says "Editing in n8n isn't available here." (decision 6).

@@ -2,17 +2,13 @@
 every built-in block but the ones that reach its own secrets, disk or host, and won't run Function,
 which runs code in its own process. Code runs in n8n's external task runner, in JavaScript and in
 Python: the n8n image has no Python, so a Python block that runs at all ran there, and code there
-can't read the runner's environment. Only the runner reaches n8n's broker. A block n8n loads that
-the class file turns off, published by a member, is graded Needs a fix by the platform, so its run
-stops at the first block and writes nothing."""
+can't read the runner's environment. Only the runner reaches n8n's broker."""
 
 import json
 import socket
 from typing import Any, cast
 
 from harness import N8N_OWNER, Api, Json
-from test_n8n_engine import set_up, ticket_count
-from test_n8n_versions import held_by, staff_member, swept
 
 LOADED = (
     "n8n-nodes-base.httpRequest",
@@ -192,38 +188,3 @@ def test_only_the_task_runner_reaches_n8n_s_broker(api: Api, mock_model: None):
     except OSError:
         return
     raise AssertionError("n8n's broker answers on the default network")
-
-
-def by_sql(nodes: list[Json], connections: Json) -> None:
-    """A Merge block, which n8n loads, set to its SQL mode, which the class file turns off."""
-    nodes.append(
-        {
-            "id": "all-blocks-merge",
-            "name": "Join by SQL",
-            "type": "n8n-nodes-base.merge",
-            "typeVersion": 3.2,
-            "position": [440, 600],
-            "parameters": {"mode": "combineBySql"},
-        }
-    )
-
-
-def test_a_block_the_class_file_turns_off_stops_the_run_in_the_platform_s_project(
-    api: Api, mock_model: None
-):
-    created = set_up(api, "e2e all blocks", on=True)
-    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
-    erin = staff_member(api, "Erin")
-    held_by(api, erin, use_case_id, workflow_id)
-    erin.member.publish(workflow_id, by_sql)
-    view = swept(api, use_case_id, 2)
-    assert view["grade"] == "needs_a_fix"
-    assert view["findings"] == ['"Join by SQL" does something that is off: combineBySql.']
-
-    tickets = ticket_count(api)
-    run_id, started = api.start_run("carol", use_case_id)
-    assert started.status_code == 201, started.text
-    stopped = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval", "succeeded"})
-    assert stopped["state"] == "failed", stopped
-    assert ticket_count(api) == tickets, "a version that fails the check writes nothing"
-    api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))

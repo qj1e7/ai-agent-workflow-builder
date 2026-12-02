@@ -9,7 +9,10 @@ import { devContext, OUT, shot } from './support/ui'
 
 // ENGINE-PLAN E8: the In n8n tabs, for people with n8n access only. The sketch's "Alice, with n8n access" is Carol here: the
 // stack's Alice is an Approver too, and an Approver can never hold n8n access. Alice gives Carol n8n access for this file and
-// takes it away again at the end, so no other spec meets a Carol who has it.
+// takes it away again at the end, so no other spec meets a Carol who has it. People have n8n access only where they can edit
+// in the sandbox n8n (ADR 0058, decision 6), so on a stack with no sandbox editor linked these are skipped.
+
+const NO_SANDBOX = 'needs a stack whose sandbox n8n editor is linked (SANDBOX_EDITOR_URL): only there does n8n access show'
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
 const SAFE_BLOCKS = 'Only our blocks and n8n’s safe ones are on, so every write waits for approval.'
@@ -30,11 +33,17 @@ async function noSideways(page: Page): Promise<void> {
 test.describe('the In n8n tabs', () => {
   let useCaseId = ''
   let runId = ''
+  let editable = false
 
   test.beforeAll(async ({ backend }) => {
     useCaseId = (await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS }, undefined, [201])).use_case_id
     runId = (await backend.waitingRun('alice')).runId
     await n8nAccess(backend, true)
+    editable = (await backend.get<{ n8n_access?: boolean }>('carol', '/api/v1/me')).n8n_access === true
+  })
+
+  test.beforeEach(() => {
+    test.skip(!editable, NO_SANDBOX)
   })
 
   test.afterAll(async ({ backend }) => {
@@ -60,9 +69,9 @@ test.describe('the In n8n tabs', () => {
     await expect(main).toContainText(/Version 1, (published|saved as a draft) by Alice, /)
     await expect(main).toContainText(SAFE_BLOCKS)
     await expect(canvasTitle(page)).toHaveText(/ in n8n: .*Ask for approval/)
-    const open = main.getByRole('button', { name: /^Open in n8n editor/ })
-    const why = main.getByText(/Set your n8n password first|n8n account isn’t made yet|n8n account isn't made yet|Turn it on first/)
-    await expect(open.or(why).first(), 'Open in n8n editor, or the reason it can’t open yet, never a dead button').toBeVisible()
+    const copy = main.getByRole('button', { name: /^Make a sandbox copy to change/ })
+    await expect(copy, 'a live workflow changes through a sandbox copy, never in the platform’s n8n').toBeVisible()
+    await expect(main.getByRole('button', { name: /^Open in n8n editor/ })).toHaveCount(0)
     await expect(main.locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]')).toHaveCount(0)
     await expectAccessible(page, path.join(OUT, 'axe'), 'e8-workflow-in-n8n')
     await shot(page, info, 'e8-workflow-in-n8n-carol')

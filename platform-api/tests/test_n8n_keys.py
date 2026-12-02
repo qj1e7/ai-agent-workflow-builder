@@ -590,11 +590,12 @@ async def test_member_hand_run_with_own_key_is_swept(k: Keyed):
     assert hers not in k.n8n.credentials
 
 
-async def test_a_workflow_an_ended_account_left_running_with_its_maker_s_key_is_taken_off(
+async def test_a_workflow_an_ended_account_left_running_with_its_maker_s_key_comes_in_off(
     k: Keyed,
 ):
     """In the platform's project n8n lets a workflow use every key there is, so a published one
-    that names a key the platform did not make must not stay on."""
+    that names a key the platform did not make must not stay on. The account takes it off before
+    n8n moves it there, and the sweep would take it off too."""
     await settled(k)
     carol = await k.s.member()
     space = k.n8n.personal_project(carol)
@@ -611,10 +612,9 @@ async def test_a_workflow_an_ended_account_left_running_with_its_maker_s_key_is_
     await k.keys.quarantine(space, carol)
     assert (await k.s.give("carol", on=False)).status_code == 200
     await k.s.settle()
-    assert k.n8n.home_of(left) == PLATFORM_PROJECT and k.n8n.workflows[left]["active"]
+    assert k.n8n.home_of(left) == PLATFORM_PROJECT and not k.n8n.workflows[left]["active"]
     swept = await k.sweep.sweep()
-    assert swept.taken_off == (left,)
-    assert not k.n8n.workflows[left]["active"]
+    assert swept.taken_off == (), "it never ran in the platform's project"
     assert hers in k.n8n.credentials, "the key stays, unused"
     assert k.n8n.workflows[laid_out]["active"], "a use case's workflow is never taken off here"
 

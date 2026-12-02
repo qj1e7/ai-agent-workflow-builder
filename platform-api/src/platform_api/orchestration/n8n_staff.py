@@ -1,13 +1,16 @@
-"""Staff n8n accounts (ENGINE-PLAN 2.9, D17, M5). The People list decides who has n8n access; the
-platform makes and ends each person's n8n account to match, and keeps n8n's user id for it, which
-every later match uses. An account is made only while N8N_STAFF_ACCESS is on and the last
-bootstrap proved n8n's blocks and guards (ADR 0051), so no staff account exists until it has.
+"""Staff accounts in the platform's own n8n (ENGINE-PLAN 2.9, D17, M5), which ADR 0058 ends:
+nobody but the platform works in its n8n (decision 5), and people edit in the sandbox n8n instead
+(sandbox_staff.py). The platform runs this switched off, so it makes no account, and each settle
+ends every account it made before once its person holds no workflow. The settle loop takes their
+holds back first (n8n_holds.py). What builder/service.py still names of the holds goes with this
+module once ADR 0058's drift check lands.
 
-The account follows the flag on its own: each settle reads the list and n8n and does only what
-differs, so a settle cut off anywhere is finished by the next. An account is ended only once its
-person holds no workflow, and whatever its own space still holds moves to the platform's
-project, so nothing is deleted with it. The password-set link is sealed at rest, shown only to
-its person at the address people open n8n from, and dropped once used. It is never logged."""
+Each settle reads the People list and n8n and does only what differs, so a settle cut off anywhere
+is finished by the next. As an account ends, each workflow on in its own space is taken off, and
+n8n moves the space to the platform's project, so nothing runs there that no Approver approved
+and nothing is deleted. A failure keeps the account for the next settle. Switched on, as only
+tests run it, it makes an account for each person with n8n access, with a password-set link sealed
+at rest and shown only to its person, never logged."""
 
 import asyncio
 import contextlib
@@ -40,7 +43,7 @@ def no_access_words(approver: bool) -> str:
     return APPROVERS_NO_ACCESS if approver else NO_ACCESS
 
 
-OFF = "Opening n8n from here isn't turned on. The person who runs the platform can turn it on."
+OFF = "Workflows don't open in the platform's n8n any more. Ask for a change in the chat."
 NOT_READY = (
     "n8n can't be opened from here until its block list is checked again. Your own n8n space "
     "stays, without any of the team's workflows."
@@ -66,7 +69,7 @@ class Quarantine(Protocol):
 @dataclass(frozen=True)
 class StaffGate:
     switched_on: bool
-    """N8N_STAFF_ACCESS."""
+    """Always off on the platform (ADR 0058, decision 5)."""
     ready: bool
     """The last bootstrap was ready, so it proved that n8n loads every built-in block but
     the seven left out, and runs with the guards that keep a workflow's code from n8n's secrets."""
@@ -106,22 +109,6 @@ type StaffAccess = NoN8nAccess | StaffClosed | NotYet | CanOpen
 """Whether a person may hold a workflow in n8n now, and the words when not."""
 
 type AccountState = Literal["none", "invited", "ready"]
-
-
-class N8nEditing(Protocol):
-    """Where people edit in n8n, as Settings and the signed-in person's own view show it: the
-    sandbox n8n's accounts (sandbox_staff.py), or, where no sandbox is and N8N_STAFF_ACCESS still
-    keeps them, these staff accounts in the platform's own n8n, until ADR 0058's live-workflow
-    step removes them."""
-
-    @property
-    def offered(self) -> bool:
-        """Whether this platform lets anyone edit in n8n at all."""
-        ...
-
-    async def mine(self, person: UserId) -> MyN8n: ...
-
-    async def login_of(self, person: UserId) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -247,7 +234,6 @@ class StaffAccounts:
 
     @property
     def offered(self) -> bool:
-        """N8N_STAFF_ACCESS, as the platform was started with it."""
         return self._switched_on
 
     async def gate(self) -> StaffGate:
@@ -373,7 +359,7 @@ class StaffAccounts:
     async def _settle_one(
         self, row: _Row, gate: StaffGate, holds: Callable[[UserId], Awaitable[bool]]
     ) -> Settled | None:
-        wants = row.may_hold
+        wants = row.may_hold and self._switched_on
         if wants and row.n8n_user_id is None and gate.closed is None:
             return await self._make(row)
         if not wants and row.n8n_user_id is not None and not await holds(row.id):
@@ -446,10 +432,10 @@ class StaffAccounts:
         return Made(row.id)
 
     async def _end(self, row: _Row) -> Ended:
-        """Ends the account whatever the note does. A delete n8n refuses raises, and the person
-        stays marked for ending, so the next settle tries again."""
+        """Ends the account once each workflow on in its space is off. An answer n8n doesn't give
+        raises, and the person stays marked for ending, so the next settle tries again."""
         assert row.n8n_user_id is not None
-        await self._note_space(row)
+        await self._leave_space(row)
         await self._delete(row.n8n_user_id)
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
@@ -460,19 +446,19 @@ class StaffAccounts:
         log.info("ended the n8n account of %s", row.id)
         return Ended(row.id)
 
-    async def _note_space(self, row: _Row) -> None:
-        """n8n moves the keys the account's own space still holds to the platform's project as
-        the account ends, so each is noted first, and the credential sweep keeps it there unused.
-        Best effort: when n8n can't say, the account ends anyway."""
+    async def _leave_space(self, row: _Row) -> None:
+        """n8n moves what the account's own space holds to the platform's project as the account
+        ends, where n8n lets a workflow use every key there is. So each workflow on there is taken
+        off first, and each key there is noted, which the credential sweep then keeps unused."""
         assert row.n8n_user_id is not None and self._api is not None
-        if self.keys is None:
-            return
-        try:
-            space = (await personal_spaces(self._api)).get(row.n8n_user_id)
-        except (N8nError, httpx.HTTPError) as error:
-            log.warning("could not find an ending n8n account's space: %s", type(error).__name__)
-            return
+        space = (await personal_spaces(self._api)).get(row.n8n_user_id)
         if space is None:
+            return
+        for listed in await self._api.workflows_in(space):
+            if listed.workflow.active_version_id is not None:
+                await self._api.unpublish(listed.workflow.id)
+                log.info("took %s off before its maker's n8n account ends", listed.workflow.id)
+        if self.keys is None:
             return
         try:
             kept = await self.keys.quarantine(space, row.n8n_user_id)

@@ -24,7 +24,6 @@ from platform_api.orchestration.model_settings import (
     PendingChanged,
     SettingsOff,
 )
-from platform_api.orchestration.n8n_staff import N8nEditing, StaffAccounts
 from platform_api.orchestration.people import (
     MAX_DISPLAY_CHARS,
     MAX_EMAIL_CHARS,
@@ -41,6 +40,7 @@ from platform_api.orchestration.people_store import (
     People,
     PersonRow,
 )
+from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.settings_http import CurrentModelSettings
 from platform_api.shared import Principal, UserId
 from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
@@ -180,13 +180,8 @@ class MyN8nOut(WireModel):
     )
 
 
-def current_staff(request: Request) -> StaffAccounts:
-    staff: StaffAccounts = request.app.state.staff
-    return staff
-
-
-def current_n8n_editing(request: Request) -> N8nEditing:
-    editing: N8nEditing = request.app.state.n8n_editing
+def current_n8n_editing(request: Request) -> SandboxStaff:
+    editing: SandboxStaff = request.app.state.n8n_editing
     return editing
 
 
@@ -302,7 +297,7 @@ def _answer(outcome: Person | PersonRow | Refused | NotFound) -> PersonOut | JSO
     responses=SIGNED_IN,
 )
 async def my_n8n(
-    principal: CurrentPrincipal, editing: Annotated[N8nEditing, Depends(current_n8n_editing)]
+    principal: CurrentPrincipal, editing: Annotated[SandboxStaff, Depends(current_n8n_editing)]
 ) -> JSONResponse:
     mine = await editing.mine(principal.user_id)
     body = MyN8nOut(
@@ -353,8 +348,9 @@ async def set_operator(
     "/api/v1/people/{person_id}/n8n-access",
     tags=["people"],
     response_model=PersonOut,
-    description="Gives or ends n8n access. The platform makes or ends the person's n8n account "
-    "within a minute, and only while staff access to n8n is on.",
+    description="Gives or ends n8n access, which lets an Operator edit in the sandbox n8n where "
+    "one is linked (ADR 0058). The platform makes their account there when they ask for it, and "
+    "ends it within a minute of their access ending. It never makes one in its own n8n.",
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_n8n_access(

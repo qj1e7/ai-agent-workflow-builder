@@ -88,7 +88,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.n8n_run_view import RunsInN8n
-from platform_api.orchestration.n8n_staff import N8nEditing, StaffAccounts
+from platform_api.orchestration.n8n_staff import StaffAccounts
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.planning import (
@@ -163,7 +163,6 @@ class Services:
     confluence: ConfluencePages
     staff: StaffAccounts
     sandbox_staff: SandboxStaff
-    n8n_editing: N8nEditing
     trace_scores: TraceScores
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
@@ -197,18 +196,16 @@ def simulations_for(
     return client, Simulations(db, driver)
 
 
-type N8nEditingMode = Literal["sandbox", "platform", "none"]
+type N8nEditingMode = Literal["sandbox", "none"]
 
 
 def n8n_editing_of(settings: Settings) -> N8nEditingMode:
-    """Where people edit in n8n. In the sandbox n8n where one is linked with an editor (ADR 0058,
-    decision 3), and then the platform's own n8n makes no staff account, whatever
-    N8N_STAFF_ACCESS says. Without one, in the platform's own n8n only while N8N_STAFF_ACCESS
-    keeps it, until ADR 0058's live-workflow step removes it. Else nowhere."""
+    """Where people edit in n8n: in the sandbox n8n where one is linked with an editor (ADR 0058,
+    decision 3), else nowhere. Never in the platform's own n8n (decision 5)."""
     simulation = settings.simulation
     if simulation is not None and simulation.editor_url and settings.settings_encryption_key:
         return "sandbox"
-    return "platform" if settings.n8n_staff_access else "none"
+    return "none"
 
 
 JIRA_TIMEOUT_SECONDS = 10.0
@@ -269,7 +266,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.people = services.people
     app.state.confluence = services.confluence
     app.state.staff = services.staff
-    app.state.n8n_editing = services.n8n_editing
+    app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
     app.state.fixes = services.fixes
@@ -531,7 +528,9 @@ async def build(settings: Settings) -> Services:
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
-    staff = StaffAccounts(db, n8n_api, box, editing == "platform", settings.n8n_editor_url, keys)
+    # No staff account in the platform's n8n any more (ADR 0058, decision 5). StaffAccounts only
+    # ends the ones it made before, once the holds they keep are taken back.
+    staff = StaffAccounts(db, n8n_api, box, switched_on=False, keys=keys)
     waker = None
     if settings.node_key is not None and box is not None:
         waker = N8nWaker(settings.n8n_base_url, settings.node_key, box)
@@ -594,7 +593,6 @@ async def build(settings: Settings) -> Services:
         sandbox_staff.nudge()
 
     people.changed = access_changed
-    n8n_editing: N8nEditing = staff if staff.offered else sandbox_staff
     use_case_simulations = UseCaseSimulations(db, simulations)
     builder = Builder(
         db,
@@ -787,7 +785,6 @@ async def build(settings: Settings) -> Services:
         confluence=confluence,
         staff=staff,
         sandbox_staff=sandbox_staff,
-        n8n_editing=n8n_editing,
         trace_scores=trace_scores,
         copier=copier,
         cosmos=cosmos,
@@ -804,7 +801,7 @@ async def build(settings: Settings) -> Services:
                 holding,
                 staff,
                 RunsInN8n(db, n8n.landing),
-                settings.n8n_editor_url,
+                editor_url=None,
             )
         ),
         keys=keys,
