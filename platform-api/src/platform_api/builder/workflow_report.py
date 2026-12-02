@@ -919,6 +919,10 @@ def _n8n_settings(flow: Flow, name: str, said: str) -> list[Setting]:
         return []
     on, use = row
     at = _n8n_place(block, use)
+    named = any(_shown(_at(block.parameters, path)) for path in use.target)
+    if on == "read" and not named:
+        # A read that names nothing, such as Hacker News's stories, reads its system as a whole.
+        return []
     verb = " reads" if on == "read" else " posts"
     value: Words = ("a place the run's data picks",) if at is None else (at,)
     return [Setting(("Where ", _quote(name), verb), value, "set", said)]

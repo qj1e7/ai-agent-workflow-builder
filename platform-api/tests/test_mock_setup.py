@@ -224,6 +224,10 @@ def http_request() -> dict[str, Any]:
             node("Picked later", "n8n-nodes-base.github", 1.1, {"resource": "={{ $json.r }}"}),
             "expression",
         ),
+        (
+            node("Read a feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
+            "address an expression picks",
+        ),
         (node(START, "n8n-nodes-base.noOp"), "Two blocks"),
     ],
 )

@@ -231,6 +231,8 @@ def _why_off(node_type: str, entry: OnType | OffType | None, off: Off | None) ->
             return f"Its version {version} is not on the allow list."
         case ("expression", _):
             return "It picks what it does with an expression, which could pick anything."
+        case ("address", _):
+            return "It reads an address an expression picks, which could be anywhere."
         case ("operation", what):
             return f"What it is set to do, {what}, is off."
         case _:

@@ -74,6 +74,9 @@ KEYS: Mapping[KeySystem, KeySpec] = {
     ),
 }
 KEY_FOR_TYPE: Mapping[str, KeySpec] = {spec.node_type: spec for spec in KEYS.values()}
+NO_KEY: frozenset[str] = frozenset({"n8n-nodes-base.hackerNews", "n8n-nodes-base.rssFeedRead"})
+"""n8n's own blocks for a system that reach it with no key at all, as a public API or feed takes
+none. The platform makes none for them, and they name none (ADR 0059)."""
 
 
 def attach_keys(document: Mapping[str, Any], made: Mapping[str, str]) -> dict[str, Any]:

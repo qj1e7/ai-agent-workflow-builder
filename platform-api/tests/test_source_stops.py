@@ -187,6 +187,36 @@ def test_an_http_request_with_a_written_host_and_an_expression_after_it_names_th
     )
 
 
+FEED = "https://azure.microsoft.com/en-us/updates/feed/"
+
+
+@pytest.mark.parametrize(
+    ("node", "said"),
+    [
+        (
+            block("Top stories", "n8n-nodes-base.hackerNews", 1, {"resource": "all"}),
+            'Hacker News didn\'t answer within 30 seconds, so "Top stories" stopped.',
+        ),
+        (
+            block("Read feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": FEED}),
+            'azure.microsoft.com didn\'t answer within 30 seconds, so "Read feed" stopped.',
+        ),
+        (
+            block("Read feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
+            'The source didn\'t answer in time, so "Read feed" stopped.',
+        ),
+    ],
+    ids=["hacker-news", "a-feed-names-its-host", "a-feed-an-expression-picks"],
+)
+def test_a_read_that_needs_no_key_names_its_system_or_the_host_it_writes(
+    node: dict[str, Any], said: str
+):
+    """ADR 0059. RSS Read reads the address written in it, so its host is the source, as HTTP
+    Request's is. Both send a GET, so a try waits our 30 seconds. A feed an expression picks is
+    off, so nothing says how long it waited."""
+    assert stopped(node, ABORTED).startswith(said)
+
+
 @pytest.mark.parametrize(
     "url", ["={{ $json.url }}", "=https://{{ $json.host }}/v1", "", "not a web address"]
 )

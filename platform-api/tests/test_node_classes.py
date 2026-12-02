@@ -15,6 +15,7 @@ from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
     NodeClasses,
     Off,
+    OnType,
     Runs,
 )
 from platform_api.orchestration.workflow_check import TYPE_OF
@@ -70,21 +71,26 @@ def test_the_file_classes_our_pack_n8n_s_triggers_flow_and_data_nodes_and_names_
     assert not OFF & included
     assert set(the_file()) > OFF, "each is named off, with why"
     assert included > SYSTEMS
-    assert len(included) == 37
+    assert len(included) == 40
 
 
-SYSTEMS = {
-    f"n8n-nodes-base.{name}"
-    for name in ("jira", "github", "microsoftTeams", "microsoftOutlook", "gmail", "slack")
+POSTS = {
+    f"n8n-nodes-base.{name}" for name in ("microsoftTeams", "microsoftOutlook", "gmail", "slack")
 }
-"""n8n's own nodes for outside systems that may read or post a notice (ADR 0045, E16)."""
+"""n8n's own nodes for outside systems that may post a notice, of which n8n also makes a tool
+that sends and waits for a person's answer."""
+SYSTEMS = POSTS | {
+    f"n8n-nodes-base.{name}" for name in ("jira", "github", "hackerNews", "rssFeedRead")
+}
+"""n8n's own nodes for outside systems that may read or post a notice (ADR 0045, E16, and ADR
+0059)."""
 
 
 def test_the_ai_tools_n8n_makes_of_the_classed_blocks_are_each_off():
     """n8n makes a tool of each block marked usable by an AI agent. AI agents are off (ADR 0023),
     so the file names each tool off."""
     made = {name for name in the_file() if name.endswith("Tool")}
-    hitl = {f"{name}HitlTool" for name in SYSTEMS if "jira" not in name and "github" not in name}
+    hitl = {f"{name}HitlTool" for name in POSTS}
     tools = {f"{name}Tool" for name in SYSTEMS}
     assert made == {"n8n-nodes-base.dateTimeTool", *tools, *hitl}
     for tool in made:
@@ -103,6 +109,11 @@ def test_the_ai_tools_n8n_makes_of_the_classed_blocks_are_each_off():
         ("microsoftTeams", 2, {"resource": "channelMessage", "operation": "create"}, "notice"),
         ("microsoftOutlook", 2, {"operation": "send"}, "notice"),
         ("gmail", 2.2, {"resource": "message", "operation": "send"}, "notice"),
+        ("hackerNews", 1, {"resource": "all", "operation": "getAll"}, "read"),
+        ("hackerNews", 1, {}, "read"),
+        ("hackerNews", 1, {"resource": "user", "operation": "get"}, "read"),
+        ("rssFeedRead", 1.2, {"url": "https://azure.microsoft.com/en-us/updates/feed/"}, "read"),
+        ("rssFeedRead", 1, {"url": "https://feeds.example/a.xml", "options": {}}, "read"),
     ],
 )
 def test_a_system_block_runs_for_what_its_row_classes(
@@ -155,14 +166,44 @@ def test_a_system_block_runs_for_what_its_row_classes(
             {"resource": "release", "operation": "__CUSTOM_API_CALL__"},
             Off("operation", "release __CUSTOM_API_CALL__"),
         ),
+        ("hackerNews", 1, {"resource": "comment"}, Off("operation", "comment")),
+        ("hackerNews", 1, {"operation": "={{ 'get' }}"}, Off("expression", "={{ 'get' }}")),
+        ("rssFeedRead", 1.2, {"url": "={{ $json.link }}"}, Off("address", "={{ $json.link }}")),
+        (
+            "rssFeedRead",
+            1.1,
+            {"url": "=https://feeds.example/{{ $json.summary }}"},
+            Off("address", "=https://feeds.example/{{ $json.summary }}"),
+        ),
+        ("rssFeedRead", 2, {"url": "https://feeds.example/a.xml"}, Off("version", "2")),
     ],
 )
 def test_a_system_block_is_off_for_anything_else(
     node_type: str, version: float, parameters: dict[str, Any], off: Off
 ):
     """A write on a node classed for reads, or anything its row leaves off, is off, and so is an
-    expression where it picks what it does, which could pick a write when it runs."""
+    expression where it picks what it does, which could pick a write when it runs, or in the
+    address it reads, which could send what a run read anywhere (ADR 0059)."""
     assert NODE_CLASSES.verdict(f"n8n-nodes-base.{node_type}", version, parameters) == off
+    assert NODE_CLASSES.doing(f"n8n-nodes-base.{node_type}", version, parameters) is None
+
+
+@pytest.mark.parametrize(
+    ("node_type", "system"),
+    [
+        ("jira", "Jira"),
+        ("github", "GitHub"),
+        ("microsoftTeams", "Teams"),
+        ("microsoftOutlook", "Outlook"),
+        ("gmail", "Gmail"),
+        ("slack", "Slack"),
+        ("hackerNews", "Hacker News"),
+        ("rssFeedRead", "an RSS feed"),
+    ],
+)
+def test_a_system_block_names_its_system_in_full(node_type: str, system: str):
+    entry = NODE_CLASSES.entry(f"n8n-nodes-base.{node_type}")
+    assert isinstance(entry, OnType) and entry.system == system
 
 
 def test_the_schedule_block_is_the_type_the_schedule_reader_knows():
@@ -373,6 +414,10 @@ def a_tag_without_the_rest(raw: Raw) -> None:
     del raw["n8n-nodes-base.github"]["rows"][0]["says"]
 
 
+def an_address_on_a_row_that_says_nothing(raw: Raw) -> None:
+    raw["n8n-nodes-base.limit"]["rows"][0]["address"] = ["url"]
+
+
 def a_shape_that_says(raw: Raw) -> None:
     raw["n8n-nodes-base.limit"]["rows"][0].update(
         tag="Posts", says="Posts", target=["x"], approvers_min=1
@@ -433,6 +478,7 @@ def a_pin_without_why(raw: Raw) -> None:
         a_system_block_that_says_nothing,
         a_tag_without_the_rest,
         a_shape_that_says,
+        an_address_on_a_row_that_says_nothing,
         three_approvers,
         a_resource_default_unclassed,
         picked_by_three,

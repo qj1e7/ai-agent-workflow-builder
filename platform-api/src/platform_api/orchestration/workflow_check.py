@@ -47,7 +47,7 @@ from platform_api.orchestration.node_classes import (
     Runs,
     Use,
 )
-from platform_api.orchestration.platform_keys import KEY_FOR_TYPE
+from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY
 
 type Document = dict[str, Any]
 
@@ -507,6 +507,7 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
     "version": "version_off",
     "expression": "picked_by_expression",
     "operation": "operation_off",
+    "address": "picked_by_expression",
 }
 
 
@@ -740,11 +741,13 @@ def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
     """Only the platform makes keys in n8n (ADR 0045). A block that names any other key would
     run with it, and in the platform's own n8n project n8n lets a workflow use every key there
     is, a member's too. A block for a system names the platform's key for it, or it cannot run:
-    Teams, Outlook and Gmail have none."""
+    Teams, Outlook and Gmail have none. A block that reaches its system with no key at all, such
+    as Hacker News, names none."""
     for block in flow.blocks.values():
         spec = KEY_FOR_TYPE.get(block.type)
         runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
-        if block.spec is not None and block.spec.kind == "system" and isinstance(runs, Runs):
+        system = block.spec is not None and block.spec.kind == "system"
+        if system and block.type not in NO_KEY and isinstance(runs, Runs):
             if spec is None or spec.id not in keys:
                 yield _fix(
                     "no_platform_key",
@@ -787,6 +790,8 @@ def _off_words(block: Block, off: Off) -> str:
             return f'"{block.name}" picks what it does with an expression, so it is off.'
         case "operation":
             return f'"{block.name}" does something that is off: {off.value}.'
+        case "address":
+            return f'"{block.name}" reads an address an expression picks, so it is off.'
 
 
 def _triggers(flow: Flow) -> Iterable[Finding]:

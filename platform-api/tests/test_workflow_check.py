@@ -19,6 +19,14 @@ from platform_api.orchestration import (
     add_yes,
     grade,
 )
+from platform_api.orchestration.node_classes import (
+    NODE_CLASSES,
+    Classed,
+    OnType,
+    Operations,
+    Resources,
+)
+from platform_api.orchestration.platform_keys import NO_KEY
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import (
     OURS_FIRST,
@@ -232,8 +240,10 @@ DATA_NODES = {
     "Markdown": ("n8n-nodes-base.markdown", 1),
     "Execution Data": ("n8n-nodes-base.executionData", 1.1),
     "Stop and Error": ("n8n-nodes-base.stopAndError", 1),
+    "Extract from File": ("n8n-nodes-base.extractFromFile", 1.1),
 }
-"""P7 Q10's data nodes, which only reshape items, at their newest version in the pinned n8n."""
+"""P7 Q10's data nodes, which only reshape items, at their newest version in the pinned n8n, and
+Extract from File, which only turns a file the run already holds into data (ADR 0059)."""
 
 
 @pytest.mark.parametrize(("block_type", "version"), DATA_NODES.values(), ids=list(DATA_NODES))
@@ -897,6 +907,95 @@ def test_a_block_with_its_key_taken_off_does_not_use_the_platform_s_key() -> Non
     document = release_notice()
     del node(document, "Tell Slack")["credentials"]
     assert notice_findings(document) == [('"Tell Slack" does not use the platform\'s key.', False)]
+
+
+FEED = "https://azure.microsoft.com/en-us/updates/feed/"
+
+
+def n8n_read(block_type: str, version: float, parameters: dict[str, Any], name: str) -> Doc:
+    """One of n8n's own reads after our steps, in the release check that tells Slack."""
+    return with_block(release_notice(), block_type, name, "Compare", version, parameters)
+
+
+def run_findings(document: Doc) -> list[tuple[str, str, bool]]:
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, with_keys())
+    return [(f.rule, f.text, f.runs_anyway) for f in graded.findings]
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        (
+            "n8n-nodes-base.hackerNews",
+            1,
+            {"resource": "all", "operation": "getAll", "additionalFields": {"tags": ["story"]}},
+        ),
+        ("n8n-nodes-base.hackerNews", 1, {"articleId": "={{ $json.id }}"}),
+        ("n8n-nodes-base.hackerNews", 1, {"resource": "user", "username": "pg"}),
+        ("n8n-nodes-base.rssFeedRead", 1.2, {"url": FEED}),
+        ("n8n-nodes-base.rssFeedRead", 1, {"url": FEED, "options": {"customFields": "author"}}),
+    ],
+    ids=["top-stories", "an-article-the-run-names", "a-user", "a-feed", "a-feed-in-version-1"],
+)
+def test_a_read_that_needs_no_key_is_safe_without_one(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """ADR 0059: Hacker News and RSS Read only read, and reach their system with no key at all,
+    so the class file and the key rules leave them be."""
+    assert run_findings(n8n_read(block_type, version, parameters, "Read it")) == []
+
+
+def test_a_read_that_needs_no_key_still_comes_after_one_of_our_steps() -> None:
+    document = n8n_read("n8n-nodes-base.hackerNews", 1, {"resource": "all"}, "Top stories")
+    link(document, "Daily 8:00", "Top stories")
+    assert run_findings(document) == [("runs_before_ours", FIRST.format("Top stories"), True)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "={{ $json.link }}",
+        "=https://feeds.example/?q={{ $json.summary }}",
+        "={{ 'https://feeds.example/a.xml' }}",
+    ],
+    ids=["from-the-run", "with-what-the-run-read", "written-as-an-expression"],
+)
+def test_a_feed_whose_address_an_expression_picks_is_off(url: str) -> None:
+    """ADR 0059, decision 1: a read can't send what a run read to an address the workflow doesn't
+    write out in full. n8n would read it all the same, so it runs anyway."""
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
+    assert run_findings(document) == [
+        (
+            "picked_by_expression",
+            '"Read feed" reads an address an expression picks, so it is off.',
+            True,
+        )
+    ]
+
+
+def test_a_key_on_a_block_that_needs_none_is_one_the_platform_did_not_make() -> None:
+    document = n8n_read("n8n-nodes-base.hackerNews", 1, {"resource": "all"}, "Top stories")
+    node(document, "Top stories")["credentials"] = {"httpHeaderAuth": {"id": "alice", "name": "x"}}
+    assert run_findings(document) == [
+        ("key_not_made", '"Top stories" uses a key the platform did not make.', True)
+    ]
+
+
+def test_only_a_block_for_a_system_that_only_reads_goes_without_a_key() -> None:
+    for name in NO_KEY:
+        entry = NODE_CLASSES.entry(name)
+        assert isinstance(entry, OnType) and entry.block == "system", name
+        assert set().union(*map(classes_of, entry.versions.values())) <= {"read", "off"}, name
+
+
+def classes_of(classed: Classed) -> set[str]:
+    match classed:
+        case str():
+            return {classed}
+        case Operations(classes=classes):
+            return set(classes.values())
+        case Resources(operations=operations):
+            return set().union(*(classes_of(o) for o in operations.values()))
 
 
 FIRST = '"{}" runs before any of our steps. Add one of our steps first, so each run is recorded.'

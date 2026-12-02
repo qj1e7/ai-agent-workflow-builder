@@ -100,6 +100,30 @@
     "rows": [{"versions": [1, 1.1], "by": "operation", "default": "save", "operations": {"save": "read"}}]
   },
   "n8n-nodes-base.stopAndError": {"block": "shape", "rows": [{"versions": [1], "class": "read"}]},
+  "n8n-nodes-base.extractFromFile": {
+    "block": "shape",
+    "rows": [
+      {
+        "versions": [1, 1.1],
+        "by": "operation",
+        "default": "csv",
+        "operations": {
+          "binaryToPropery": "read",
+          "csv": "read",
+          "fromIcs": "read",
+          "fromJson": "read",
+          "html": "read",
+          "ods": "read",
+          "pdf": "read",
+          "rtf": "read",
+          "text": "read",
+          "xls": "read",
+          "xlsx": "read",
+          "xml": "read"
+        }
+      }
+    ]
+  },
 
   "n8n-nodes-base.jira": {
     "block": "system",
@@ -257,6 +281,41 @@
       {"versions": [1], "class": "off"}
     ]
   },
+  "n8n-nodes-base.hackerNews": {
+    "block": "system",
+    "simulated": {"pinned": "Hacker News is read at a fixed address with no key, and no mock stands in for it yet."},
+    "rows": [
+      {
+        "versions": [1],
+        "by": ["resource", "operation"],
+        "default": "article",
+        "resources": {
+          "all": {"default": "getAll", "operations": {"getAll": "read"}},
+          "article": {"default": "get", "operations": {"get": "read"}},
+          "user": {"default": "get", "operations": {"get": "read"}}
+        },
+        "tag": "Reads Hacker News",
+        "says": "Reads Hacker News",
+        "target": ["articleId", "username", "additionalFields.keyword", "additionalFields.tags"],
+        "approvers_min": 1
+      }
+    ]
+  },
+  "n8n-nodes-base.rssFeedRead": {
+    "block": "system",
+    "simulated": {"pinned": "RSS Read reads the address written in it, and no mock feed stands in for it yet."},
+    "rows": [
+      {
+        "versions": [1, 1.1, 1.2],
+        "class": "read",
+        "tag": "Reads an RSS feed",
+        "says": "Reads the items of an RSS feed",
+        "target": ["url"],
+        "address": ["url"],
+        "approvers_min": 1
+      }
+    ]
+  },
 
   "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5)."},
   "n8n-nodes-base.code": {"off": "It runs code a person writes."},
@@ -273,6 +332,8 @@
   "n8n-nodes-base.microsoftOutlookTool": {"off": "An AI agent's tool, which n8n makes from Microsoft Outlook. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailTool": {"off": "An AI agent's tool, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.slackTool": {"off": "An AI agent's tool, which n8n makes from Slack. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.hackerNewsTool": {"off": "An AI agent's tool, which n8n makes from Hacker News. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.rssFeedReadTool": {"off": "An AI agent's tool, which n8n makes from RSS Read. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftOutlookHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Outlook. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftTeamsHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Teams. AI agents are off (ADR 0023)."},

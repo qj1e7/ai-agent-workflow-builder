@@ -648,6 +648,46 @@ def test_a_read_says_its_system_and_place_and_a_post_names_its_platform_key() ->
     assert read.key is None
 
 
+def with_reads_after_compare(document: Doc, *reads: tuple[str, str, float, Doc]) -> Doc:
+    for name, node_type, version, parameters in reads:
+        document["nodes"].append(
+            {"name": name, "type": node_type, "typeVersion": version, "parameters": parameters}
+        )
+        document["connections"]["Compare"]["main"][0].append(
+            {"node": name, "type": "main", "index": 0}
+        )
+    return document
+
+
+def test_a_read_that_needs_no_key_names_its_system_in_full_and_needs_no_flag() -> None:
+    """ADR 0059: n8n's Hacker News and RSS Read blocks only read, and need no key."""
+    document = with_reads_after_compare(
+        react(),
+        ("Top stories", "n8n-nodes-base.hackerNews", 1, {"resource": "all", "operation": "getAll"}),
+        ("Azure updates", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "https://az.example/feed"}),
+        ("Read the file", "n8n-nodes-base.extractFromFile", 1.1, {"operation": "pdf"}),
+    )
+    report = report_of(document)
+    assert (report.grade, report.flags) == ("safe", ())
+    tags = {step.name.text: step.tag for step in report.steps}
+    assert [tags["Top stories"], tags["Azure updates"], tags["Read the file"]] == [
+        "Reads Hacker News",
+        "Reads an RSS feed",
+        "Shapes the data",
+    ]
+    assert text(report.in_short).startswith(
+        "Every Monday at 9:00, it reads GitHub “facebook/react”, Jira “WEB”, Hacker News and an "
+        "RSS feed “https://az.example/feed”."
+    )
+    reads = {t.block.text: (t.system, t.key) for t in report.touches if t.action == "reads"}
+    assert reads["Top stories"] == ("Hacker News", None)
+    assert reads["Azure updates"] == ("an RSS feed", None)
+    where = [text(s.value) for s in report.settings if "reads" in text(s.label)]
+    assert where == ["“facebook/react”", "“https://az.example/feed”"], (
+        "Hacker News's stories are read from no place a person names"
+    )
+
+
 def test_a_made_in_n8n_workflow_says_in_short_what_each_of_n8n_s_blocks_can_do() -> None:
     assert text(report_of(made_in_n8n(), "n8n").in_short) == (
         "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "

@@ -40,12 +40,17 @@ _AUTHORITY: Final = re.compile(r"(?P<host>\[[0-9a-f:.]+\]|[^\[\]:]+)(?::[0-9]{1,
 
 def source_of(block: Mapping[str, Any], classes: NodeClasses = NODE_CLASSES) -> str | None:
     """The system the allow list names for one of n8n's own blocks, such as GitHub, or the host
-    an HTTP Request block names in its written address."""
+    an HTTP Request block, or one that reads the address written in it such as RSS Read, names
+    in its written address."""
     node_type = str(block.get("type"))
     if node_type == HTTP_REQUEST:
         return _host(_parameters(block).get("url"))
     entry = classes.entry(node_type)
-    return entry.system if isinstance(entry, OnType) else None
+    if not isinstance(entry, OnType):
+        return None
+    if addresses := {path for use in entry.uses.values() for path in use.address}:
+        return _host(_parameters(block).get(min(addresses)))
+    return entry.system
 
 
 def _mapping(value: object) -> Mapping[str, Any]:
