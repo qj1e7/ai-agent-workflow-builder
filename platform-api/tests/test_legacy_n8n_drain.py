@@ -21,6 +21,7 @@ from tests.test_n8n_access import PLATFORM_PROJECT, in_the_platforms_project, la
 from tests.test_n8n_api import api_for
 from tests.test_n8n_keys import Keyed, k, member, settled
 from tests.test_n8n_lifecycle import Workflows, version_row
+from tests.test_n8n_versions import at_seven_thirty
 
 pytestmark = pytest.mark.anyio
 
@@ -306,3 +307,20 @@ async def test_safety_a_workflow_published_between_the_turn_off_and_the_delete_e
         assert k.n8n.workflows[workflow_id]["activeVersionId"] is None, workflow_id
     assert k.n8n.workflows[laid_out]["activeVersionId"] is not None, "a use case's stays on"
     assert await account_of(k) is None
+
+
+async def test_safety_a_held_workflow_whose_version_in_use_n8n_changed_comes_home_off(
+    k: Keyed, caplog: pytest.LogCaptureFixture
+):
+    """n8n holds the version in use by its id, but someone could have changed what that id runs.
+    The drain compares what n8n would run with the run digest the platform recorded, and leaves
+    the workflow off when they differ."""
+    use_case_id, workflow_id, _ = await held_by_carol(k)
+    in_use = (await version_row(k.s.own, use_case_id, 1))["n8n_version_id"]
+    at_seven_thirty(k.n8n.history[workflow_id][in_use])
+
+    assert (await drain_of(k).drain()).taken_back == (use_case_id,)
+
+    assert k.n8n.home_of(workflow_id) == PLATFORM_PROJECT
+    assert k.n8n.workflows[workflow_id]["activeVersionId"] is None, "it stays off"
+    assert f"left {workflow_id} off in n8n: what n8n would run isn't" in caplog.text

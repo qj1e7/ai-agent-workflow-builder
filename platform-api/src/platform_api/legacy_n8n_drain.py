@@ -35,6 +35,7 @@ from typing import Any, Final, Protocol
 import httpx
 
 from platform_api.builder.lifecycle import is_on, lifecycle_of
+from platform_api.builder.versions import run_digest
 from platform_api.db import Database, UnitOfWork, hold_workflow
 from platform_api.orchestration import ChangedInN8n, attach_keys, unchecked
 from platform_api.orchestration.n8n import (
@@ -51,7 +52,7 @@ DRAIN_EVERY: Final = timedelta(minutes=1)
 _HELD = """
     SELECT u.use_case_id, u.n8n_workflow_id, u.deleted_in_n8n_at, u.held_by, u.n8n_stranded_at,
            u.draft, u.paused_at, u.paused_by, u.deleted_at, u.deleted_by, u.changed_outside_at,
-           u.changed_outside, v.n8n_version_id, v.document
+           u.changed_outside, v.n8n_version_id, v.document, v.digest
     FROM builder.use_cases u
     LEFT JOIN builder.use_case_versions v
       ON v.use_case_id = u.use_case_id AND v.version = u.current_version
@@ -164,8 +165,9 @@ class LegacyN8nDrain:
 
     async def _back_on(self, row: Mapping[str, Any], workflow_id: str) -> None:
         """The draft names the platform's keys and runs with the version in use's settings
-        again. Only the version in use goes live, and only while the records say on and n8n would
-        run nothing in it unchecked. One left off is marked by the credential sweep."""
+        again. Only the version in use goes live, and only while the records say on, n8n would
+        run nothing in it unchecked, and what n8n would run has the run digest the platform
+        recorded for it. One left off is marked by the credential sweep."""
         made = await self._keys.made()
         draft = await self._api.workflow(workflow_id)
         if draft is None:
@@ -187,6 +189,13 @@ class LegacyN8nDrain:
         found = None if version is None else unchecked(version, made)
         if version is None or found:
             log.warning("left %s off in n8n: its version in use can't be checked now", workflow_id)
+            return
+        if run_digest(version) != _recorded_digest(row):
+            log.warning(
+                "left %s off in n8n: what n8n would run isn't the version in use the platform"
+                " recorded",
+                workflow_id,
+            )
             return
         await self._n8n.go_live(workflow_id, in_use)
 
@@ -316,6 +325,15 @@ class LegacyN8nDrain:
             ).fetchone()
         assert held is not None and accounts is not None
         return int(held["n"]) + int(accounts["n"])
+
+
+def _recorded_digest(row: Mapping[str, Any]) -> str | None:
+    """The run digest recorded as the platform wrote the version in use, else one from the
+    platform's own record of it, as the drift check takes it."""
+    document = row["document"]
+    if row["digest"] is not None or document is None:
+        return row["digest"]
+    return run_digest(document)
 
 
 async def _let_go(uow: UnitOfWork, use_case_id: str) -> None:
