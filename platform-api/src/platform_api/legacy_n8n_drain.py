@@ -92,8 +92,9 @@ class Drained:
 
 
 class LegacyN8nDrain:
-    def __init__(self, db: Database, api: N8nApi, n8n: Drafts, keys: Keys) -> None:
+    def __init__(self, db: Database, api: N8nApi, n8n: Drafts, keys: Keys, time_zone: str) -> None:
         self._db = db
+        self._zone = time_zone
         self._api = api
         self._n8n = n8n
         self._keys = keys
@@ -218,7 +219,9 @@ class LegacyN8nDrain:
             at_home = await self._api.workflows_in(home)
             from_space |= {item.workflow.id for item in at_home} - before
             # A restart may have lost the list of what the space held, so every stranger goes.
-            await self._all_off(from_space | await strangers(self._db, self._n8n, at_home))
+            await self._all_off(
+                from_space | await strangers(self._db, self._n8n, at_home, self._zone)
+            )
         except (N8nError, httpx.HTTPError, NotYet) as error:
             log.warning("could not end the staff account of %s yet: %s", person, error)
             return False

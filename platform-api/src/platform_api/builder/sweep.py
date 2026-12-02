@@ -58,7 +58,6 @@ from platform_api.builder.versions import NO_CHANGE, changes_between, run_digest
 from platform_api.db import Database, UnitOfWork, json
 from platform_api.orchestration import (
     GRADING_RULES,
-    PLATFORM_SHAPES,
     Grade,
     Graded,
     KnownOptions,
@@ -66,6 +65,7 @@ from platform_api.orchestration import (
     N8nDrafts,
     N8nError,
     N8nWorkflow,
+    check_platform,
     grade,
 )
 from platform_api.shared import UseCaseId
@@ -119,12 +119,21 @@ class PlatformsOwn(Protocol):
     async def own_workflow_ids(self) -> set[str]: ...
 
 
-async def strangers(db: Database, own: PlatformsOwn, listed: Sequence[ListedWorkflow]) -> set[str]:
+def in_platform_shape(document: Mapping[str, Any], time_zone: str) -> bool:
+    """Whether a workflow is exactly one of the platform's own as bootstrap loads it. A name alone
+    never spares a workflow, since anyone who can edit in n8n can set one. Only the error
+    workflow setting is left unchecked, because bootstrap may not have recorded that id yet."""
+    return all(f.rule == "no_error_workflow" for f in check_platform(document, None, time_zone))
+
+
+async def strangers(
+    db: Database, own: PlatformsOwn, listed: Sequence[ListedWorkflow], time_zone: str
+) -> set[str]:
     """Each workflow live in the platform's n8n project, as n8n listed them, that is neither a
-    use case's nor the platform's own: one the last bootstrap recorded, or one with the name
-    bootstrap gives its own, as bootstrap finds them. A deleted use case's workflow counts as a
-    stranger. The use cases are read after the list, so one put live before n8n listed it is
-    counted."""
+    use case's nor the platform's own: one the last bootstrap recorded, or one exactly in the
+    shape bootstrap loads its own in (`in_platform_shape`), for the moment before it records it.
+    A deleted use case's workflow counts as a stranger. The use cases are read after the list, so
+    one put live before n8n listed it is counted."""
     live = [item.workflow for item in listed if item.workflow.active_version_id is not None]
     if not live:
         return set()
@@ -141,7 +150,7 @@ async def strangers(db: Database, own: PlatformsOwn, listed: Sequence[ListedWork
     return {
         workflow.id
         for workflow in live
-        if workflow.id not in known and workflow.document.get("name") not in PLATFORM_SHAPES
+        if workflow.id not in known and not in_platform_shape(workflow.document, time_zone)
     }
 
 
@@ -273,7 +282,7 @@ class VersionsSweep:
             if home is None:
                 return
             listed = await self._n8n.workflows_in(home)
-            for workflow_id in sorted(await strangers(self._db, self._n8n, listed)):
+            for workflow_id in sorted(await strangers(self._db, self._n8n, listed, self._zone)):
                 await self._n8n.go_off(workflow_id)
                 log.warning(
                     "took %s off: it was live in the platform's n8n project, and is neither a"

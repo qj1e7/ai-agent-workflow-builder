@@ -15,7 +15,7 @@ import pytest
 from platform_api.builder.held_before import HELD_BEFORE
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.settings import Context
-from platform_api.shared import Principal, Role, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UserId
 from tests.test_draft_turn_on import RUNS_PATH
 from tests.test_n8n_access import PLATFORM_PROJECT, in_the_platforms_project, lab, s
 from tests.test_n8n_api import api_for
@@ -32,7 +32,9 @@ ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice")
 
 
 def drain_of(k: Keyed) -> LegacyN8nDrain:
-    return LegacyN8nDrain(k.s.lab.h.db, api_for(k.n8n), Workflows(k.n8n, k.s.lab.h.db), k.keys)
+    return LegacyN8nDrain(
+        k.s.lab.h.db, api_for(k.n8n), Workflows(k.n8n, k.s.lab.h.db), k.keys, TEAM_TIME_ZONE.key
+    )
 
 
 def in_project(k: Keyed, workflow_id: str, project: str) -> None:
@@ -294,7 +296,9 @@ async def test_safety_a_workflow_published_between_the_turn_off_and_the_delete_e
         await delete(user_id, transfer_to)
 
     monkeypatch.setattr(api, "delete_user", published_just_before)
-    drain = LegacyN8nDrain(k.s.lab.h.db, api, Workflows(k.n8n, k.s.lab.h.db), k.keys)
+    drain = LegacyN8nDrain(
+        k.s.lab.h.db, api, Workflows(k.n8n, k.s.lab.h.db), k.keys, TEAM_TIME_ZONE.key
+    )
     assert (await drain.drain()).ended == ()
     assert await account_of(k) == carol, "kept until n8n shows each one off"
     assert k.n8n.deleted_users == [(carol, PLATFORM_PROJECT)]

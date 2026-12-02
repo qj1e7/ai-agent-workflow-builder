@@ -785,7 +785,7 @@ async def build(settings: Settings) -> Services:
         legacy_drain=(
             None
             if n8n_api is None or n8n.drafts is None or keys is None
-            else LegacyN8nDrain(db, n8n_api, n8n.drafts, keys)
+            else LegacyN8nDrain(db, n8n_api, n8n.drafts, keys, settings.team_time_zone.key)
         ),
     )
 

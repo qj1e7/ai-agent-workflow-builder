@@ -10,6 +10,8 @@ import pytest
 from platform_api.bootstrap import LoadedWorkflow, record_status
 from platform_api.builder.sweep import VersionsSweep, strangers
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
+from platform_api.orchestration.workflow_check import platform_document
+from platform_api.shared import TEAM_TIME_ZONE
 from tests.fake_n8n import OWNER_ID
 from tests.test_n8n_access import PLATFORM_PROJECT, InN8n, in_the_platforms_project, s
 from tests.test_n8n_builder import ERROR_WORKFLOW
@@ -51,6 +53,11 @@ async def test_safety_a_live_workflow_neither_a_workflow_s_nor_the_platform_s_is
         PLATFORM_PROJECT, document_of(s, ours, "Left by staff"), published_by=OWNER_ID
     )
     error = s.n8n.make_in(
+        PLATFORM_PROJECT,
+        dict(platform_document(ERROR_WORKFLOW_NAME, None, TEAM_TIME_ZONE.key)),
+        published_by=OWNER_ID,
+    )
+    spoof = s.n8n.make_in(
         PLATFORM_PROJECT, document_of(s, ours, ERROR_WORKFLOW_NAME), published_by=OWNER_ID
     )
     recorded = s.n8n.make_in(
@@ -73,6 +80,9 @@ async def test_safety_a_live_workflow_neither_a_workflow_s_nor_the_platform_s_is
 
     assert s.n8n.workflows[stranger]["activeVersionId"] is None
     assert f"took {stranger} off: it was live in the platform's n8n project" in caplog.text
+    assert s.n8n.workflows[spoof]["activeVersionId"] is None, (
+        "the error workflow's name alone spares nothing"
+    )
     for kept in (ours, error, recorded):
         assert s.n8n.workflows[kept]["activeVersionId"] is not None, kept
 
@@ -117,7 +127,9 @@ async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(
             " deleted_by = NULL WHERE use_case_id = %s",
             (restored, restoring),
         )
-        finding = asyncio.ensure_future(strangers(s.lab.h.db, workflows, listed))
+        finding = asyncio.ensure_future(
+            strangers(s.lab.h.db, workflows, listed, TEAM_TIME_ZONE.key)
+        )
         for _ in range(500):
             waiting = await s.own.row(
                 "SELECT count(*) AS n FROM pg_locks WHERE NOT granted"
