@@ -11,7 +11,10 @@ back is a change through the sandbox, which starts from the version in use, the 
 goes live on an Approver's yes. While the platform's own draft sits beside the live version, as a
 fix or a change is tried, the workflow's settings are that draft's, so the live version is
 compared with the settings the platform kept. A version written before the platform recorded its
-digest gets one from what n8n holds, at its first look, and the log says so.
+digest takes one at its first look from the platform's own record of it, the workflow it wrote,
+never from what n8n holds then, which someone may have changed already. Only a version with no
+record the platform can read takes n8n's, and only while n8n runs the very version the platform
+wrote: another one there was changed outside the platform. The log says which.
 
 n8n running a workflow the platform has off, with the blocks it approved, is turned off again.
 A workflow n8n no longer has is marked deleted in n8n, its open request is cancelled, and its runs
@@ -281,23 +284,69 @@ class VersionsSweep:
         if row["document"] is None:
             return None
         live = workflow.active_version_id
-        held = live or row["n8n_version_id"]
-        if held is not None and (live is not None or row["digest"] is None):
-            running = await self._n8n.as_run(workflow, held)
-            if running is None:
-                log.warning("n8n holds %s of %s but did not show it", held, workflow_id)
-                return None
-            if row["digest"] is None:
-                row = await _first_digest(uow, row, running)
-            elif live is not None and drift(row, workflow, running):
+        running = None if live is None else await self._n8n.as_run(workflow, live)
+        if live is not None and running is None:
+            log.warning("n8n holds %s of %s but did not show it", live, workflow_id)
+            return None
+        if row["digest"] is None:
+            first = await self._first_digest(uow, row, workflow, running)
+            if not isinstance(first, Mapping):
+                return first
+            row = first
+        if running is not None:
+            if drift(row, workflow, running):
                 return await self._turn_off(uow, row, workflow, running)
-            if live is not None and not is_on(lifecycle_of(row)):
+            if not is_on(lifecycle_of(row)):
                 await self._n8n.go_off(workflow_id)
                 log.warning("n8n ran %s, which the platform has off: off again", use_case_id)
         if row["graded_by"] == mark:
             return None
         graded = grade(row["document"], error_workflow, self._zone, known)
         return await _regraded(uow, row, graded, mark)
+
+    async def _first_digest(
+        self,
+        uow: UnitOfWork,
+        row: Mapping[str, Any],
+        workflow: N8nWorkflow,
+        running: Mapping[str, Any] | None,
+    ) -> Mapping[str, Any] | Drifted | None:
+        """The row with the digest of a version written before the platform recorded digests,
+        recorded now: its record's, or with no record to read, what n8n runs while that is the
+        version the platform wrote. n8n running another version turns the workflow off, with no
+        digest."""
+        use_case_id, version = row["use_case_id"], row["current_version"]
+        if _readable(row["document"]):
+            digest = run_digest(row["document"])
+            source = "the platform's own record of it"
+        elif running is None:
+            log.warning(
+                "version %d of %s has no record the platform can read and n8n runs none of it,"
+                " so it has no digest yet",
+                version,
+                use_case_id,
+            )
+            return None
+        elif workflow.active_version_id != row["n8n_version_id"]:
+            log.warning(
+                "version %d of %s has no record the platform can read, and n8n runs %s, not %s,"
+                " the version the platform wrote",
+                version,
+                use_case_id,
+                workflow.active_version_id,
+                row["n8n_version_id"],
+            )
+            return await self._turn_off(uow, row, workflow, running)
+        else:
+            digest = run_digest(running)
+            source = "what n8n runs, the version the platform wrote"
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET digest = %s"
+            " WHERE use_case_id = %s AND version = %s",
+            (digest, use_case_id, version),
+        )
+        log.info("recorded the digest of version %d of %s from %s", version, use_case_id, source)
+        return {**row, "digest": digest}
 
     async def _turn_off(
         self,
@@ -341,18 +390,9 @@ class VersionsSweep:
         return Drifted(use_case_id, changes)
 
 
-async def _first_digest(
-    uow: UnitOfWork, row: Mapping[str, Any], running: Mapping[str, Any]
-) -> Mapping[str, Any]:
-    """A version written before the platform recorded digests takes one from what n8n holds."""
-    digest = run_digest(running)
-    use_case_id, version = row["use_case_id"], row["current_version"]
-    await uow.conn.execute(
-        "UPDATE builder.use_case_versions SET digest = %s WHERE use_case_id = %s AND version = %s",
-        (digest, use_case_id, version),
-    )
-    log.info("recorded the digest of version %d of %s from what n8n holds", version, use_case_id)
-    return {**row, "digest": digest}
+def _readable(document: Mapping[str, Any]) -> bool:
+    """A record of the workflow the platform wrote: its blocks at least."""
+    return isinstance(document.get("nodes"), list)
 
 
 async def _regraded(

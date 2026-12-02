@@ -7,7 +7,7 @@ down_revision = "0031"
 def upgrade() -> None:
     # digest: the version as n8n runs it, recorded when the platform writes it to its n8n. The
     # versions sweep compares what n8n runs with it (ADR 0058, decision 5). Null until the next
-    # sweep records it from what n8n holds, for a version written before this.
+    # sweep records it from the platform's own record of the version, for one written before this.
     #
     # changed_outside_at, changed_outside: the workflow was changed in the platform's n8n outside
     # the platform, so the sweep turned it off. changed_outside is what changed, in plain words.

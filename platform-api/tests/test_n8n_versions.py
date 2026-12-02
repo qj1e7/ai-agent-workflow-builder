@@ -485,34 +485,118 @@ async def test_n8n_running_a_workflow_the_platform_has_off_is_turned_off_again(v
     assert (await v.view(use_case_id))["state"] == "paused"
 
 
-async def test_a_version_kept_before_digests_gets_one_from_what_n8n_holds(
-    v: Versions, caplog: pytest.LogCaptureFixture
-):
-    caplog.set_level(logging.INFO, "platform_api.builder.sweep")
-    use_case_id, workflow_id = await made(v.own, on=True)
+async def kept_before_digests(v: Versions, use_case_id: str, unreadable: bool = False) -> None:
+    """Its versions as the platform kept them before it recorded digests (migration 0032), and
+    with `unreadable`, with no record of the workflow the platform can read."""
     async with v.own.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET digest = NULL WHERE use_case_id = %s",
             (use_case_id,),
         )
-    v.n8n.save_settings(workflow_id, lambda s: s.update(saveManualExecutions=False))
-    assert await v.sweep() == 0, "nothing to compare with yet"
-    live = v.n8n.workflows[workflow_id]["activeVersionId"]
-    held = await Workflows(v.n8n, v.own.lab.h.db).kept(workflow_id, live)
-    assert held is not None
-    recorded = await v.own.row(
-        "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s", use_case_id
+        if unreadable:
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET document = '{}'::jsonb"
+                " WHERE use_case_id = %s",
+                (use_case_id,),
+            )
+
+
+async def recorded_digest(v: Versions, use_case_id: str) -> str | None:
+    row = await v.own.row(
+        "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
+        use_case_id,
     )
-    assert recorded == {"digest": run_digest(held)}
-    assert f"recorded the digest of version 1 of {use_case_id} from what n8n holds" in caplog.text
+    assert row is not None
+    return row["digest"]
+
+
+def published_without_yes(n8n: FakeN8n, workflow_id: str) -> None:
+    n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
+
+
+def settings_saved_in_n8n(n8n: FakeN8n, workflow_id: str) -> None:
+    """Settings saved in n8n's editor with no publish: n8n runs the same version id with them."""
+    n8n.save_settings(workflow_id, lambda s: s.update(saveManualExecutions=False))
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (published_without_yes, ("Deleted “Ask for approval”.",)),
+        (settings_saved_in_n8n, ("Changed its settings: keeping its test runs.",)),
+    ],
+)
+async def test_safety_a_version_kept_before_digests_changed_in_n8n_before_its_first_look_is_flagged(
+    v: Versions,
+    caplog: pytest.LogCaptureFixture,
+    change: Callable[[FakeN8n, str], None],
+    said: tuple[str, ...],
+):
+    """Its digest comes from the platform's own record of it, never from what n8n holds now,
+    which someone may have changed already."""
+    caplog.set_level(logging.INFO, "platform_api.builder.sweep")
+    use_case_id, workflow_id = await made(v.own, on=True)
+    first = await version_row(v.own, use_case_id, 1)
+    await kept_before_digests(v, use_case_id)
+    change(v.n8n, workflow_id)
+    assert v.builder.sweep is not None
+    assert await v.builder.sweep.sweep() == [Drifted(use_case_id, said)]
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "off in n8n"
+    view = await v.view(use_case_id)
+    assert (view["state"], view["changed_outside"]) == ("changed_outside", list(said))
+    assert await recorded_digest(v, use_case_id) == run_digest(first["document"])
+    assert f"digest of version 1 of {use_case_id} from the platform's own record" in caplog.text
+
+
+async def test_a_version_kept_before_digests_that_n8n_runs_as_written_takes_the_record_s_digest(
+    v: Versions, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO, "platform_api.builder.sweep")
+    use_case_id, workflow_id = await made(v.own, on=True)
+    first = await version_row(v.own, use_case_id, 1)
+    await kept_before_digests(v, use_case_id)
+    assert await v.sweep() == 0
+    assert await recorded_digest(v, use_case_id) == run_digest(first["document"])
+    assert f"digest of version 1 of {use_case_id} from the platform's own record" in caplog.text
+    assert (await v.view(use_case_id))["state"] == "on"
     v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
     assert v.builder.sweep is not None
     [drifted] = await v.builder.sweep.sweep()
-    assert isinstance(drifted, Drifted)
-    assert drifted.changes == (
-        "Deleted “Ask for approval”.",
-        "Changed its settings: keeping its test runs.",
-    ), "what differs from the version an Approver approved"
+    assert drifted == Drifted(use_case_id, ("Deleted “Ask for approval”.",))
+
+
+async def test_with_no_record_to_read_the_digest_is_n8n_s_only_while_it_runs_the_version_written(
+    v: Versions, caplog: pytest.LogCaptureFixture
+):
+    caplog.set_level(logging.INFO, "platform_api.builder.sweep")
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await kept_before_digests(v, use_case_id, unreadable=True)
+    assert v.builder.sweep is not None
+    assert not [seen for seen in await v.builder.sweep.sweep() if isinstance(seen, Drifted)]
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+    held = await Workflows(v.n8n, v.own.lab.h.db).kept(workflow_id, live)
+    assert held is not None
+    assert await recorded_digest(v, use_case_id) == run_digest(held)
+    assert f"digest of version 1 of {use_case_id} from what n8n runs" in caplog.text
+
+
+async def test_safety_with_no_record_to_read_n8n_running_another_version_is_flagged(
+    v: Versions, caplog: pytest.LogCaptureFixture
+):
+    use_case_id, workflow_id = await made(v.own, on=True)
+    written = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    await kept_before_digests(v, use_case_id, unreadable=True)
+    other = v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
+    assert v.builder.sweep is not None
+    [drifted] = await v.builder.sweep.sweep()
+    assert isinstance(drifted, Drifted) and drifted.use_case_id == use_case_id
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "off in n8n"
+    assert await recorded_digest(v, use_case_id) is None, "what n8n runs is never the baseline"
+    marked = await v.own.row(
+        "SELECT changed_outside_at FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert marked is not None and marked["changed_outside_at"] is not None
+    assert f"n8n runs {other}, not {written}" in caplog.text
 
 
 async def test_safety_undo_puts_the_version_before_back_as_n8n_still_holds_it(v: Versions):
