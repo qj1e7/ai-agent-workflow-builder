@@ -674,15 +674,28 @@ async def test_safety_roll_back_writes_the_kept_workflow_once_n8n_has_forgotten_
     assert [n["name"] for n in held["nodes"]] == [n["name"] for n in first["document"]["nodes"]]
 
 
+async def monday_at_nine(v: Versions, use_case_id: str, expected: int, user: str = "carol") -> None:
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    body = {**MONDAY_AT_NINE, "expected_version": expected}
+    saved = await v.call(user, "PUT", path, body)
+    assert saved.status_code == 200, saved.text
+
+
+MONDAY_AT_NINE = {"day": "monday", "at": "09:00"}
+
+
 async def test_safety_a_version_that_is_not_safe_is_never_put_back(v: Versions):
-    use_case_id, workflow_id = await on_and_changed(v)
-    await v.rollback("carol", use_case_id, 1, in_use=2)
+    """Version 1 was approved, but runs on Singapore time, and the team's time zone is London's
+    now, so it doesn't pass today's safety check."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await monday_at_nine(v, use_case_id, 1)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
-    refused = await v.rollback("carol", use_case_id, 2, in_use=3)
+    on_n8n(v.own.lab, v.n8n, v.requests, "Europe/London")
+    refused = await v.rollback("carol", use_case_id, 1, in_use=2)
     assert refused.status_code == 409
     assert refused.json()["detail"].startswith("This version did not pass the safety check")
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == live
-    assert (await v.view(use_case_id))["version"] == 3
+    assert (await v.view(use_case_id))["version"] == 2
 
 
 async def test_safety_add_the_yes_back_puts_a_yes_before_the_write_and_publishes(v: Versions):
@@ -721,25 +734,29 @@ async def test_safety_a_change_in_n8n_the_sweep_has_not_seen_is_never_overwritte
 
 
 async def test_safety_every_author_of_the_n8n_version_a_run_used_is_a_party(v: Versions):
-    """Dave published in n8n, Carol put the yes back, Alice undid it, and Carol put Carol's
-    version back: n8n publishes the version it still holds, so the run is Dave's work too."""
+    """Dave published in n8n and Carol put the yes back, so its runs are Dave's work too. Alice
+    published version 1, and Carol rolled back to it: n8n publishes the version it still holds,
+    so its runs are Alice's work too."""
     use_case_id, workflow_id = await on_and_changed(v)
     assert (await v.add_yes("carol", use_case_id, in_use=2)).status_code == 200
-    assert (await v.rollback("alice", use_case_id, 1, in_use=3)).status_code == 200
-    assert (await v.rollback("carol", use_case_id, 3, in_use=4)).status_code == 200
-    assert {UserId("carol"), DAVE} <= await v.parties(use_case_id, 5, workflow_id)
+    assert {UserId("carol"), DAVE} <= await v.parties(use_case_id, 3, workflow_id)
+    assert (await v.rollback("carol", use_case_id, 1, in_use=3)).status_code == 200
+    assert {UserId("alice"), UserId("carol")} <= await v.parties(use_case_id, 4, workflow_id)
 
 
 async def test_safety_every_author_is_kept_when_the_kept_workflow_is_written_again(v: Versions):
-    use_case_id, workflow_id = await on_and_changed(v)
-    assert (await v.add_yes("carol", use_case_id, in_use=2)).status_code == 200
-    assert (await v.rollback("alice", use_case_id, 1, in_use=3)).status_code == 200
+    """Carol rolled back to Alice's version 1, so version 3 is the work of both. Once n8n has
+    forgotten it, rolling back to version 3 writes it again, and both stay its authors."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await monday_at_nine(v, use_case_id, 1)
+    assert (await v.rollback("carol", use_case_id, 1, in_use=2)).status_code == 200
+    assert (await v.rollback("alice", use_case_id, 2, in_use=3)).status_code == 200
     v.n8n.history[workflow_id].clear()
     assert (await v.rollback("alice", use_case_id, 3, in_use=4)).status_code == 200
     fifth = await version_row(v.own, use_case_id, 5)
     third = await version_row(v.own, use_case_id, 3)
     assert fifth["n8n_version_id"] != third["n8n_version_id"], "written again, a new version"
-    assert {UserId("alice"), UserId("carol"), DAVE} <= await v.parties(use_case_id, 5, workflow_id)
+    assert {UserId("alice"), UserId("carol")} <= await v.parties(use_case_id, 5, workflow_id)
 
 
 async def test_safety_a_version_that_carries_the_same_workflow_keeps_every_author(v: Versions):

@@ -169,12 +169,75 @@ class DeletedInN8n:
     """n8n no longer has the workflow, so nothing can change there."""
 
 
-type Undo = Publish | AlreadyUndone | NoSuchVersion | NotAScheduleChange | ChangedSince
+@dataclass(frozen=True)
+class NotApproved:
+    """No Approver approved the version, and ADR 0058's point 4 doesn't let the platform write it
+    with no yes either, so Roll back, Undo and Put back leave it out of the platform's n8n."""
 
 
-def undo(versions: Sequence[Version], asked: int) -> Undo:
+@dataclass(frozen=True)
+class SameAs:
+    """The version is version `number` with only its schedule, or a yes before each write,
+    changed, so it counts as that one does."""
+
+    number: int
+
+
+type Standing = Literal["approved", "never", "as_set_up"] | SameAs
+"""How a version counts under ADR 0058's point 4. as_set_up: version 1, which counts as the
+workflow was set up."""
+
+
+def standing(version: Version) -> Standing:
+    """approved: an Approver's yes to a fix (ADR 0055) or a change (ADR 0058, decision 5), then
+    its test run, or a move onto a Planner layout from our own blocks. never: a change kept from
+    n8n's editor before the drift check. Save schedule, Undo, Roll back and Add the yes back
+    count as the version they were made from."""
+    change, made = version.change, version.made
+    if change is not None:
+        return SameAs(version.number - 1 if change.undid is None else change.undid - 1)
+    if made is None:
+        return "as_set_up"
+    match made.kind:
+        case "fixed" | "changed" | "moved_to_n8n":
+            return "approved"
+        case "published_in_n8n" | "settings_changed_in_n8n":
+            return "never"
+        case "rolled_back":
+            return "never" if made.back_to is None else SameAs(made.back_to)
+        case "yes_put_back":
+            return SameAs(version.number - 1)
+
+
+def approved(versions: Sequence[Version], number: int, set_up_approved: bool) -> bool:
+    """Whether version `number` is one an Approver approved, or one point 4 lets the platform
+    write with no new yes. `set_up_approved` says how version 1 came about: a set-up approval or
+    a Planner layout from our own blocks, never a workflow made in n8n's editor."""
+    by_number = {version.number: version for version in versions}
+    while (version := by_number.get(number)) is not None:
+        match standing(version):
+            case "approved":
+                return True
+            case "never":
+                return False
+            case "as_set_up":
+                return set_up_approved
+            case SameAs(number=earlier) if earlier < number:
+                number = earlier
+            case SameAs():
+                return False
+    return False
+
+
+type Undo = (
+    Publish | AlreadyUndone | NoSuchVersion | NotAScheduleChange | ChangedSince | NotApproved
+)
+
+
+def undo(versions: Sequence[Version], asked: int, set_up_approved: bool) -> Undo:
     """What Undo of version `asked` does, given the versions newest first. Only the newest
-    version is undone, so Undo never throws away someone else's later change."""
+    version is undone, so Undo never throws away someone else's later change. It puts back the
+    version before, so only one an Approver approved (see `approved`)."""
     target = next((version for version in versions if version.number == asked), None)
     if target is None:
         return NoSuchVersion()
@@ -182,6 +245,8 @@ def undo(versions: Sequence[Version], asked: int) -> Undo:
         return NotAScheduleChange()
     newest = versions[0]
     if newest.number == asked:
+        if not approved(versions, asked - 1, set_up_approved):
+            return NotApproved()
         return Publish(target.change.before, undid=asked)
     if newest.change is not None and newest.change.undid == asked:
         return AlreadyUndone()

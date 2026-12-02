@@ -109,6 +109,7 @@ from platform_api.builder.versions import (
     InUseChanged,
     Made,
     NoSuchVersion,
+    NotApproved,
     NotAScheduleChange,
     NotSafeToPublish,
     Publication,
@@ -117,6 +118,7 @@ from platform_api.builder.versions import (
     Undo,
     Version,
     add_version,
+    approved,
     authors_of,
     publish,
     run_digest,
@@ -185,7 +187,7 @@ _CURRENT_VERSION = """
 _USE_CASE_ROW = (
     "SELECT current_version, paused_at, paused_by, deleted_at, deleted_by, draft,"
     " changed_outside_at, changed_outside, engine, n8n_workflow_id, n8n_draft_id,"
-    " deleted_in_n8n_at FROM builder.use_cases"
+    " deleted_in_n8n_at, made_in_n8n_by FROM builder.use_cases"
     " WHERE use_case_id = %s"
 )
 _IN_N8N = (
@@ -217,6 +219,12 @@ def _schedule_view(
         held=None if saved is None else saved.held,
         held_words=None if saved is None else saved.held_words,
     )
+
+
+def _set_up_approved(row: Mapping[str, Any]) -> bool:
+    """Version 1 came from a set-up approval or a Planner layout from our own blocks, never from
+    n8n's editor as a workflow made in n8n was (ADR 0058, point 4)."""
+    return row["made_in_n8n_by"] is None
 
 
 def _own(row: Mapping[str, Any]) -> bool:
@@ -389,7 +397,12 @@ class NoApprovedRecord:
 
 
 type PutBackRefused = (
-    NotChangedOutside | NoApprovedRecord | DeletedInN8n | NotSafeToPublish | InN8nRefused
+    NotChangedOutside
+    | NoApprovedRecord
+    | NotApproved
+    | DeletedInN8n
+    | NotSafeToPublish
+    | InN8nRefused
 )
 """Why Put back the approved version changed nothing."""
 
@@ -402,7 +415,13 @@ NOT_PUT_BACK = "n8n didn't take the approved version, so it stays off. Try again
 NOT_AS_APPROVED = "n8n didn't keep the approved version as written, so it stays off. Try again."
 
 type Republished = (
-    UseCaseView | NoSuchVersion | InUseChanged | NotSafeToPublish | DeletedInN8n | InN8nRefused
+    UseCaseView
+    | NoSuchVersion
+    | NotApproved
+    | InUseChanged
+    | NotSafeToPublish
+    | DeletedInN8n
+    | InN8nRefused
 )
 """What a roll back or the yes put back did: the workflow as it is now, or why nothing changed."""
 
@@ -794,7 +813,7 @@ class Builder:
             return ScheduleInN8n()
         after = Schedule(body.day, body.at, self._zone)
         match await self._publish(
-            use_case_id, principal, body.via, lambda _: Publish(after), body.expected_version
+            use_case_id, principal, body.via, lambda _, __: Publish(after), body.expected_version
         ):
             case None:
                 return None
@@ -835,10 +854,20 @@ class Builder:
 
     async def undo_version(
         self, use_case_id: str, version: int, principal: Principal, body: UndoIn
-    ) -> UseCaseView | NoSuchVersion | NotAScheduleChange | ChangedSince | InN8nRefused | None:
+    ) -> (
+        UseCaseView
+        | NoSuchVersion
+        | NotAScheduleChange
+        | ChangedSince
+        | NotApproved
+        | InN8nRefused
+        | None
+    ):
         """Publishes the schedule of the version before `version` again, as a new version.
         Asking again once it is undone answers the same."""
-        match await self._publish(use_case_id, principal, body.via, lambda vs: undo(vs, version)):
+        match await self._publish(
+            use_case_id, principal, body.via, lambda vs, set_up: undo(vs, version, set_up)
+        ):
             case None:
                 return None
             case Publish() | AlreadyUndone():
@@ -851,7 +880,7 @@ class Builder:
         use_case_id: str,
         principal: Principal,
         via: Via,
-        decide: Callable[[Sequence[Version]], Undo],
+        decide: Callable[[Sequence[Version], bool], Undo],
         expected: int | None = None,
     ) -> Undo | InN8nRefused | None:
         """Publishes what `decide` makes of the versions, and saves its schedule. The builder
@@ -887,7 +916,7 @@ class Builder:
                 return ChangedSince()
             draft = isinstance(state, Draft)
             versions = [] if draft else await versions_of(uow.conn, use_case_id)
-            decided = decide(versions)
+            decided = decide(versions, _set_up_approved(row))
             if not isinstance(decided, Publish):
                 return decided
             in_n8n = None
@@ -942,12 +971,17 @@ class Builder:
         self, use_case_id: str, version: int, principal: Principal, body: RepublishIn
     ) -> Republished | None:
         """Puts version `version` back in use as a new version, under the version compare
-        (ENGINE-PLAN 2.5). Only a version that passes the safety check now is put back."""
+        (ENGINE-PLAN 2.5). Only a version an Approver approved, and that passes the safety check
+        now, is put back (ADR 0058, point 4)."""
 
-        def back_to(versions: Sequence[Version]) -> tuple[Version, Held] | NoSuchVersion:
+        def back_to(
+            versions: Sequence[Version], set_up_approved: bool
+        ) -> tuple[Version, Held] | NoSuchVersion | NotApproved:
             target = next((v for v in versions if v.number == version), None)
             if target is None or target.held is None:
                 return NoSuchVersion()
+            if not approved(versions, version, set_up_approved):
+                return NotApproved()
             return target, target.held
 
         return await self._republish(
@@ -965,7 +999,7 @@ class Builder:
         """Puts Ask for approval back before each write in the version in use, and publishes that
         as a new version under the version compare."""
 
-        def with_yes(versions: Sequence[Version]) -> tuple[Version, Held] | NoSuchVersion:
+        def with_yes(versions: Sequence[Version], _: bool) -> tuple[Version, Held] | NoSuchVersion:
             current = versions[0]
             if current.held is None:
                 return NoSuchVersion()
@@ -988,7 +1022,9 @@ class Builder:
         use_case_id: str,
         principal: Principal,
         body: RepublishIn,
-        pick: Callable[[Sequence[Version]], tuple[Version, Held] | NoSuchVersion],
+        pick: Callable[
+            [Sequence[Version], bool], tuple[Version, Held] | NoSuchVersion | NotApproved
+        ],
         done_already: Callable[[Version], bool],
         made: Callable[[UserId], Made],
     ) -> Republished | None:
@@ -1014,8 +1050,8 @@ class Builder:
                 return held
             versions = await versions_of(uow.conn, use_case_id)
             current = versions[0]
-            picked = pick(versions)
-            if isinstance(picked, NoSuchVersion):
+            picked = pick(versions, _set_up_approved(row))
+            if isinstance(picked, NoSuchVersion | NotApproved):
                 return picked
             source, held = picked
             stale = body.in_use is not None and body.in_use != current.number
@@ -1050,8 +1086,9 @@ class Builder:
         an Approver approved, as the platform kept it, written over whatever n8n holds now, since
         nobody may change it there, and read back by its run digest. The mark clears, and the
         workflow is as it was before it was changed outside: on, or paused if an Operator had
-        paused it. It makes no new version and needs no sandbox n8n. Asked again once done, it
-        answers the same."""
+        paused it. It makes no new version and needs no sandbox n8n. A version in use that no
+        Approver approved, such as one kept from n8n's editor before the drift check, is never
+        put back. Asked again once done, it answers the same."""
         if self._n8n is None:
             return N8nNotReady(NOT_CONNECTED)
         async with self._db.transaction("builder") as uow:
@@ -1085,21 +1122,24 @@ class Builder:
             return DeletedInN8n()
         if (held := await held_before(uow.conn, use_case_id)) is not None:
             return held
-        current = (await versions_of(uow.conn, use_case_id))[0]
-        approved = current.held
-        if approved is None or not isinstance(approved.document.get("nodes"), list):
+        versions = await versions_of(uow.conn, use_case_id)
+        current = versions[0]
+        if not approved(versions, current.number, _set_up_approved(row)):
+            return NotApproved()
+        kept = current.held
+        if kept is None or not isinstance(kept.document.get("nodes"), list):
             return NoApprovedRecord()
         rules = await self.todays_rules()
-        graded = grade(approved.document, rules.error_workflow, rules.time_zone, rules.known)
+        graded = grade(kept.document, rules.error_workflow, rules.time_zone, rules.known)
         if graded.grade != "safe":
             return NotSafeToPublish(tuple(f.text for f in graded.findings))
         recorded = await _digest_of(uow.conn, use_case_id, current.number)
-        digest = recorded or run_digest(approved.document)
+        digest = recorded or run_digest(kept.document)
         after = went_live(state)
         live = is_on(after)
         workflow_id = row["n8n_workflow_id"]
         try:
-            put = await self._write_approved(workflow_id, approved, live)
+            put = await self._write_approved(workflow_id, kept, live)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("n8n did not take the approved version of %s: %s", use_case_id, error)
             await self._take_off(workflow_id)
@@ -1130,7 +1170,7 @@ class Builder:
         return None
 
     async def _write_approved(
-        self, workflow_id: str, approved: Held, live: bool
+        self, workflow_id: str, kept: Held, live: bool
     ) -> PutBack | ChangedInN8n | None:
         """Over whatever n8n holds now, live when `live`. A workflow that stays paused is taken off
         first, so nothing someone published since runs. None when n8n no longer has it."""
@@ -1143,7 +1183,7 @@ class Builder:
             return None
         expected = Expected(now.version_id, now.active_version_id)
         return await self._n8n.put_back(
-            workflow_id, expected, approved.document, live, held=approved.version_id
+            workflow_id, expected, kept.document, live, held=kept.version_id
         )
 
     async def _put_in_use(
