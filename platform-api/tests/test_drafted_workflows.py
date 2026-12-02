@@ -190,6 +190,8 @@ class Sandbox:
     """When set, the id the gateway answers a move with, as a gateway that moved another copy."""
     returns: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     """Each move back to the gateway's own space: the digest, and the id the builder kept."""
+    keeps_in_spaces: bool = False
+    """When set, a copy doesn't move back to the gateway's own space."""
 
     async def make_draft_copy(
         self,
@@ -262,7 +264,7 @@ class Sandbox:
     ) -> SandboxDidntAnswer | None:
         self.owners.add(owner)
         self.returns.append((digest, workflow_id))
-        if self.down:
+        if self.down or self.keeps_in_spaces:
             return SandboxDidntAnswer()
         self.spaces.pop(workflow_id, None)
         return None

@@ -1465,6 +1465,49 @@ def test_builder_migration_0029_keeps_where_each_revision_s_sandbox_copy_is_and_
             conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_s'")
 
 
+def test_builder_migration_0031_marks_only_a_built_copy_to_move_back_and_goes_back(
+    postgres: PostgresUrls,
+):
+    revision = (
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+        " started_at, state, sandbox, sandbox_at, sandbox_workflow_id, sandbox_move_back)"
+        " VALUES ('dw_m', %s, 'alice', 'w', %s, 'drafting', %s, %s, %s, %s)"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+                " VALUES ('dw_m', 'alice', %s, 'uc_m')",
+                (NOW,),
+            )
+            conn.execute(revision, (1, NOW, "built", NOW, "wf1", True))
+            conn.execute(
+                "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+                " started_at, state) VALUES ('dw_m', 2, 'alice', 'w', %s, 'drafting')",
+                (NOW,),
+            )
+            for wrong in (("not_answered", NOW, "wf1", True), ("removed", NOW, "wf1", True)):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(revision, (9, NOW, *wrong))
+            assert conn.execute(
+                "SELECT revision, sandbox_move_back FROM builder.drafted_revisions"
+                " WHERE drafted_id = 'dw_m' ORDER BY revision"
+            ).fetchall() == [(1, True), (2, False)]
+            downgrade("builder", postgres.owner, "0030")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND column_name = 'sandbox_move_back'"
+            ).fetchone() == (0,)
+            assert conn.execute(
+                "SELECT sandbox, sandbox_workflow_id FROM builder.drafted_revisions"
+                " WHERE drafted_id = 'dw_m' AND revision = 1"
+            ).fetchone() == ("built", "wf1")
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_m'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_m'")
+
+
 def test_builder_migration_0025_copies_one_try_for_each_digest_and_keeps_the_drafted_table(
     postgres: PostgresUrls,
 ):

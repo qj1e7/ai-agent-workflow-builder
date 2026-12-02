@@ -154,6 +154,18 @@ class Lab:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    async def moving_back(self, drafted_id: str) -> list[int]:
+        """The revisions whose copy a person edited still waits to go back."""
+        async with self.db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT revision FROM builder.drafted_revisions"
+                    " WHERE drafted_id = %s AND sandbox_move_back ORDER BY revision",
+                    (drafted_id,),
+                )
+            ).fetchall()
+        return [int(row["revision"]) for row in rows]
+
     async def sent_back(self, drafted_id: str) -> int | None:
         async with self.db.connection("builder") as conn:
             row = await (
@@ -651,6 +663,46 @@ async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_i
     three = (await lab.revisions(view["drafted_id"]))[-1]
     assert lab.sandbox.returns == [(three["digest"], workflow_id)], "only the kept id moves back"
     assert lab.sandbox.spaces == {}, "Alice can no longer edit a copy the platform doesn't track"
+
+
+async def test_a_copy_that_didn_t_move_back_on_done_is_moved_back_by_the_sweep(lab: Lab):
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    lab.sandbox.keeps_in_spaces = True
+
+    await lab.done(view)
+    await lab.drafted.copies.sweep()
+
+    three = (await lab.revisions(view["drafted_id"]))[-1]
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+    assert await lab.moving_back(view["drafted_id"]) == [3]
+    assert lab.sandbox.returns == [(three["digest"], workflow_id)] * 2, "on Done, then the sweep"
+
+    lab.sandbox.keeps_in_spaces = False
+    await lab.drafted.copies.sweep()
+    await lab.drafted.copies.sweep()
+
+    assert lab.sandbox.spaces == {}
+    assert await lab.moving_back(view["drafted_id"]) == []
+    assert len(lab.sandbox.returns) == 3, "once back, never moved again"
+
+
+async def test_the_sweep_never_moves_back_a_copy_open_for_editing_again(lab: Lab):
+    view = await lab.answer(await lab.start())
+    await lab.open(view)
+    lab.sandbox.keeps_in_spaces = True
+    after = await lab.done(view)
+    workflow_id = (await lab.open(after))["sandbox"]["workflow_id"]
+    lab.sandbox.keeps_in_spaces = False
+
+    await lab.drafted.copies.sweep()
+
+    assert len(lab.sandbox.returns) == 1, "only Done's try, before it was opened again"
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+    assert await lab.moving_back(view["drafted_id"]) == []
+    done = await lab.done(after)
+    assert lab.sandbox.spaces == {} and await lab.moving_back(view["drafted_id"]) == []
+    assert done["revision"] == 4
 
 
 async def test_a_move_is_for_the_exact_copy_the_builder_asked_for(lab: Lab):

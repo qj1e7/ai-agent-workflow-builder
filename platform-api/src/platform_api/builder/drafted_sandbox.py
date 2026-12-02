@@ -11,9 +11,10 @@ sandbox n8n is made again, and one the gateway lost track of is taken back.
 
 A person edits the newest revision's copy in their own space there (decision 3). While it is open
 for editing, nothing here makes it again or removes it. Their copy becomes the revision Done keeps:
-the gateway changes it in place to that revision. Each drafted workflow keeps one live copy, so
-once a revision's copy is built or refused, every older revision's copy goes, removed by the id
-the builder kept, unless the newest revision shares it.
+the gateway changes it in place to that revision, and it goes back to the gateway's own space. A
+copy that doesn't go back keeps a mark, and the sweep tries again each minute. Each drafted
+workflow keeps one live copy, so once a revision's copy is built or refused, every older revision's
+copy goes, removed by the id the builder kept, unless the newest revision shares it.
 
 Once a drafted workflow is set up, the platform's n8n holds the approved version, and every copy
 of it goes (decision 4). A copy that won't go is tried again by the sweep and never holds the
@@ -33,7 +34,7 @@ from typing import Any, Final, Protocol, cast
 
 from platform_api.builder.drafted_views import DraftedSandboxView
 from platform_api.builder.workflow_report import HIDDEN, KEY_SHAPE
-from platform_api.db import Connection, Database, json
+from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DRAFT_SECONDS,
     CopyOwner,
@@ -192,10 +193,20 @@ def _sentence(text: str) -> str:
 
 
 async def record(
-    conn: Connection, drafted_id: str, number: int, copy: SandboxCopy, now: datetime
+    conn: Connection,
+    drafted_id: str,
+    number: int,
+    copy: SandboxCopy,
+    now: datetime,
+    *,
+    move_back: bool = False,
 ) -> None:
     """Keeps where a revision's copy is. A copy's id stays after it is lost, for the gateway to
-    take back, and goes once n8n refused it, as it then holds none."""
+    take back, and goes once n8n refused it, as it then holds none. With `move_back`, a built
+    copy a person edited still sits in their space, to go back to the gateway's own. Every other
+    record clears that mark, as when the copy is opened for editing again."""
+    if move_back and not isinstance(copy, CopyBuilt):
+        raise ValueError("only a built copy moves back")
     state: str
     workflow_id: str | None = None
     findings: list[str] | None = None
@@ -214,13 +225,14 @@ async def record(
         "UPDATE builder.drafted_revisions SET sandbox = %s, sandbox_at = %s,"
         " sandbox_workflow_id = CASE WHEN %s THEN NULL"
         " ELSE coalesce(%s::text, sandbox_workflow_id) END,"
-        " sandbox_findings = %s WHERE drafted_id = %s AND revision = %s",
+        " sandbox_findings = %s, sandbox_move_back = %s WHERE drafted_id = %s AND revision = %s",
         (
             state,
             now,
             findings is not None,
             workflow_id,
             None if findings is None else json(findings),
+            move_back,
             drafted_id,
             number,
         ),
@@ -315,7 +327,8 @@ class SandboxCopies:
         task.add_done_callback(lambda _: self._removing.pop(drafted_id, None))
 
     async def sweep(self) -> None:
-        """Removes every copy left of a drafted workflow that was set up."""
+        """Removes every copy left of a drafted workflow that was set up, and moves back each
+        copy a person edited that Done kept and that didn't go back."""
         if not self.available:
             return
         async with self._db.connection("builder") as conn:
@@ -327,8 +340,25 @@ class SandboxCopies:
                     (list(LEFT),),
                 )
             ).fetchall()
+            due = await (
+                await conn.execute(
+                    "SELECT drafted_id, revision FROM builder.drafted_revisions"
+                    " WHERE sandbox_move_back"
+                )
+            ).fetchall()
         for row in rows:
             self.remove(str(row["drafted_id"]))
+        for row in due:
+            drafted_id, number = str(row["drafted_id"]), int(row["revision"])
+            try:
+                await self._move_back(drafted_id, number)
+            except Exception as error:
+                log.error(
+                    "could not move back the edited copy of %s revision %d: %s",
+                    drafted_id,
+                    number,
+                    type(error).__name__,
+                )
         while removing := [task for task in self._removing.values() if not task.done()]:
             await asyncio.gather(*removing, return_exceptions=True)
 
@@ -427,11 +457,12 @@ class SandboxCopies:
                     return
                 case SandboxDidntAnswer():
                     copy = CopyNotAnswered(self._db.clock(), kept)
+            adopted = adopt and isinstance(copy, CopyBuilt) and copy.workflow_id == kept
             async with self._db.transaction("builder") as uow:
-                await record(uow.conn, drafted_id, number, copy, uow.now)
+                await record(uow.conn, drafted_id, number, copy, uow.now, move_back=adopted)
             if isinstance(copy, CopyBuilt):
-                if adopt and kept is not None and copy.workflow_id == kept:
-                    await self._give_back(drafted_id, number, digest, kept)
+                if adopted:
+                    await self._move_back(drafted_id, number)
                 await self._tidy(drafted_id)
         except Exception as error:
             # Only the error's type: its words could hold the revision's.
@@ -442,16 +473,37 @@ class SandboxCopies:
                 type(error).__name__,
             )
 
-    async def _give_back(self, drafted_id: str, number: int, digest: str, kept: str) -> None:
-        """The copy a person edited is now the new revision's, so it goes back to the gateway's
-        own space, and the person can't keep editing a copy the platform no longer tracks. Only
-        the id that was kept moves. A copy that doesn't go stays where it is, and says so in the
-        log."""
+    async def _move_back(self, drafted_id: str, number: int) -> None:
+        """The copy a person edited is now the revision's, so it goes back to the gateway's own
+        space, and the person can't keep editing a copy the platform no longer tracks. Only the id
+        that was kept moves, and never while the drafted workflow is open for editing again: the
+        lock orders this after Edit in n8n, which clears the mark. A copy that doesn't go keeps
+        its mark, for the sweep to try again."""
         gateway = self._gateway
         assert gateway is not None
-        if await gateway.return_draft_copy(owner_of(drafted_id), digest, kept) is not None:
-            log.warning(
-                "the sandbox n8n kept the edited copy of %s revision %d", drafted_id, number
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+            row = await (
+                await uow.conn.execute(
+                    "SELECT r.digest, r.sandbox_workflow_id FROM builder.drafted_revisions r"
+                    " JOIN builder.drafted_workflows d USING (drafted_id)"
+                    " WHERE r.drafted_id = %s AND r.revision = %s AND r.sandbox_move_back"
+                    " AND d.in_n8n_id IS NULL",
+                    (drafted_id, number),
+                )
+            ).fetchone()
+            if row is None:
+                return
+            owner, digest, kept = owner_of(drafted_id), row["digest"], row["sandbox_workflow_id"]
+            if await gateway.return_draft_copy(owner, digest, kept) is not None:
+                log.warning(
+                    "the sandbox n8n kept the edited copy of %s revision %d", drafted_id, number
+                )
+                return
+            await uow.conn.execute(
+                "UPDATE builder.drafted_revisions SET sandbox_move_back = false"
+                " WHERE drafted_id = %s AND revision = %s",
+                (drafted_id, number),
             )
 
     async def _remove(self, drafted_id: str) -> None:
