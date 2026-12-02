@@ -1,0 +1,65 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { unwrap } from './client'
+import { useApiClient, useCacheScope } from './context'
+import { keys } from './queries'
+import type { ChangeView, WorkflowChangeOut } from './types'
+
+export const CHANGE_POLL_MS = 3000
+
+/** True while the platform moves a change on its own: its copy is read back and tried, or it waits for an Approver, or it is going live. */
+export const changeMoving = (change: Pick<ChangeView, 'state'> | null | undefined): boolean =>
+  change !== null && change !== undefined && ['read_back', 'sent', 'approved', 'tried'].includes(change.state)
+
+/** Whether the person can make a sandbox copy of the workflow to change it, and its newest change. Read again while that change moves. */
+export function useWorkflowChange(useCaseId: string) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.useCaseChange(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/change', { params: { path: { use_case_id: useCaseId } } })),
+    refetchInterval: (query) => (changeMoving(query.state.data?.change) ? CHANGE_POLL_MS : false),
+    retry: false,
+  })
+}
+
+/** What a change answered is the workflow's newest change now, so the page shows it before the next read. */
+function useKeepChange(useCaseId: string) {
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return (change: ChangeView) => {
+    queryClient.setQueryData<WorkflowChangeOut>(keys.useCaseChange(user, useCaseId), (before) => (before ? { ...before, change } : before))
+    for (const key of ['use-case', 'use-cases', 'setup-approval', 'home']) void queryClient.invalidateQueries({ queryKey: [key] })
+  }
+}
+
+/** Make a sandbox copy to change: opens the change, or opens the person's own again. */
+export function useOpenChange(useCaseId: string) {
+  const client = useApiClient()
+  const keep = useKeepChange(useCaseId)
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/changes', { params: { path: { use_case_id: useCaseId } } })),
+    onSuccess: keep,
+  })
+}
+
+type Press = 'done' | 'send' | 'discard'
+
+/** Done, Send for approval and Discard on one change. */
+export function useChangePress(useCaseId: string, changeId: string) {
+  const client = useApiClient()
+  const keep = useKeepChange(useCaseId)
+  return useMutation({
+    mutationFn: async (press: Press) => {
+      const params = { params: { path: { change_id: changeId } } }
+      switch (press) {
+        case 'done':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/done', params))
+        case 'send':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/send', params))
+        case 'discard':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/discard', params))
+      }
+    },
+    onSuccess: keep,
+  })
+}

@@ -1,0 +1,147 @@
+import { useEffect, useRef, useState } from 'react'
+import { useErrorWords } from '../../api/context'
+import { useChangePress, useOpenChange } from '../../api/changeQueries'
+import { pressOnce, useLatch } from '../../api/latch'
+import type { ChangeView, WorkflowChangeOut } from '../../api/types'
+import { Button, ButtonLink } from '../../ui/Button'
+import { IconAlert, IconExternal, IconLock, IconPause } from '../../ui/icons'
+import { changeLink, changeWords, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SEND_FOR_APPROVAL, SURE_DISCARD } from './sandboxChange'
+import { openEditorTab, type EditorTab } from './n8nHold'
+import { WithN8nLogin } from './N8nLoginHint'
+import styles from './Workflows.module.css'
+
+interface OpenProps {
+  readonly useCaseId: string
+  readonly offer: WorkflowChangeOut
+  /** Whether this is the one main button of the page now. */
+  readonly leads: boolean
+}
+
+/**
+ * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
+ * the live version keeps running. It is drawn only where the platform says it works for this person.
+ */
+export function MakeASandboxCopy({ useCaseId, offer, leads }: OpenProps) {
+  const open = useOpenChange(useCaseId)
+  const words = useErrorWords()
+  const latch = useLatch()
+  const [problem, setProblem] = useState<string | null>(null)
+  const waiting = useRef<EditorTab | null>(null)
+  useEffect(() => {
+    const close = () => waiting.current?.close()
+    window.addEventListener('pagehide', close)
+    return () => {
+      window.removeEventListener('pagehide', close)
+      close()
+    }
+  }, [])
+  if (!offer.can_change) return null
+  const press = () => {
+    const tab = openEditorTab(window)
+    waiting.current = tab
+    setProblem(null)
+    pressOnce<ChangeView>(latch, (outcome) => open.mutate(undefined, outcome), {
+      onSuccess: (change) => {
+        if (change.editor_url) tab?.go(change.editor_url)
+        else tab?.close()
+      },
+      onError: (error) => {
+        tab?.close()
+        setProblem(words(error))
+      },
+      onSettled: () => {
+        waiting.current = null
+      },
+    })
+  }
+  return (
+    <div className={styles['sandboxOpen']}>
+      <WithN8nLogin>
+        <Button variant={leads ? 'primary' : 'secondary'} loading={open.isPending} onClick={press}>
+          {openWords(offer.change)}
+          <IconExternal size={16} />
+          <span className="visually-hidden"> (opens in a new tab)</span>
+        </Button>
+      </WithN8nLogin>
+      <p className={styles['small']}>{KEEPS_RUNNING}</p>
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+const MARK = { wait: IconLock, bad: IconAlert, off: IconPause } as const
+
+/**
+ * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Send for approval and
+ * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
+ */
+export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
+  const { change } = offer
+  const said = changeWords(offer)
+  if (!change || !said) return null
+  const Mark = MARK[said.tone]
+  const lead = primary ? leadingPress(change) : null
+  return (
+    <div className={styles['banner']} data-tone={said.tone} data-change={change.state}>
+      <span className={styles['bannerMark']}>
+        <Mark size={20} />
+      </span>
+      <p>{said.text}</p>
+      <div className={styles['bannerButtons']}>
+        <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
+      </div>
+      {!change.can_send && change.why_not_send && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_send}</p> : null}
+    </div>
+  )
+}
+
+function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string; readonly change: ChangeView; readonly lead: 'done' | 'send' | null }) {
+  const press = useChangePress(useCaseId, change.change_id)
+  const latch = useLatch()
+  const words = useErrorWords()
+  const [problem, setProblem] = useState<string | null>(null)
+  const [asking, setAsking] = useState(false)
+  const go = (what: 'done' | 'send' | 'discard') => {
+    setProblem(null)
+    pressOnce<ChangeView>(latch, (outcome) => press.mutate(what, outcome), { onError: (error) => setProblem(words(error)) })
+  }
+  const pending = (what: string) => press.isPending && press.variables === what
+  return (
+    <>
+      {change.can_done ? (
+        <Button variant={lead === 'done' ? 'primary' : 'secondary'} loading={pending('done')} onClick={() => go('done')}>
+          {DONE_IN_SANDBOX}
+        </Button>
+      ) : null}
+      {change.can_send ? (
+        <Button variant={lead === 'send' ? 'primary' : 'secondary'} loading={pending('send')} onClick={() => go('send')}>
+          {SEND_FOR_APPROVAL}
+        </Button>
+      ) : null}
+      {change.state === 'sent' && change.approval_id ? <ButtonLink to={changeLink(change.approval_id)}>{SEE_WHAT_CHANGED}</ButtonLink> : null}
+      {change.can_discard && !asking ? (
+        <Button variant="danger-outline" onClick={() => setAsking(true)}>
+          {DISCARD}
+        </Button>
+      ) : null}
+      {change.can_discard && asking ? (
+        <>
+          <span>{SURE_DISCARD}</span>
+          <Button variant="danger-outline" loading={pending('discard')} onClick={() => go('discard')}>
+            {DISCARD}
+          </Button>
+          <Button onClick={() => setAsking(false)}>Cancel</Button>
+        </>
+      ) : null}
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </>
+  )
+}

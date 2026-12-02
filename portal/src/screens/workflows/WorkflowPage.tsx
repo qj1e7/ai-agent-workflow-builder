@@ -31,6 +31,9 @@ import { StatusPills } from './Status'
 import { Versions } from './Versions'
 import { useDraft } from './DraftActions'
 import { UseCaseSimulation } from './UseCaseSimulation'
+import { ChangeBanner, MakeASandboxCopy } from './Change'
+import { leadingPress, sandboxOf } from './sandboxChange'
+import { useWorkflowChange } from '../../api/changeQueries'
 import { HeldInN8n, OpenInN8nEditor, WorkflowInN8n } from './InN8n'
 import { cantChangeWords, heldOf, holdOf, mayOpen, openingOf } from './n8nHold'
 import { NextRun, When } from './When'
@@ -188,9 +191,12 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const [view, showView] = useView()
   const shownView = n8nAccess ? view : 'main'
   const inN8n = useUseCaseInN8n(id, { enabled: n8nAccess, poll: REFRESH_MS })
-  const held = heldOf(useCase, me, n8nAccess ? openingOf(inN8n) : null)
-  const hold = n8nAccess && inN8n.data ? holdOf(inN8n.data, useCase, me) : null
+  const sandbox = sandboxOf(useWorkflowChange(id))
+  // With a sandbox n8n nobody opens the live workflow in n8n or holds it. The old hold stays only where the platform has no sandbox.
+  const held = sandbox.kind === 'offered' ? null : heldOf(useCase, me, n8nAccess ? openingOf(inN8n) : null)
+  const hold = n8nAccess && sandbox.kind === 'none' && inN8n.data ? holdOf(inN8n.data, useCase, me) : null
   const openable = hold !== null && mayOpen(hold) ? hold : null
+  const offer = sandbox.kind === 'offered' ? sandbox.offer : null
   useArrivalScroll()
   useSweepOnFocus(viewer.operator, id)
 
@@ -211,6 +217,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const draft = useDraft(useCase, viewer)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
   const runAction = banner.action !== null && titleRowAction(banner.action) ? banner.action : null
+  // The page has one main button. A change's Done or Send takes it from Run now, and gives way to a Resume or a decision the page leads with.
+  const changeLeads = offer !== null && leadingPress(offer.change) !== null && !leadsThePage(banner.action) && runAction?.kind !== 'resume'
 
   // The control that took the press leaves the page, so focus follows to its replacement: Resume or Pause in the title row.
   useEffect(() => {
@@ -313,7 +321,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </ButtonLink>
             ) : null}
             {runNowLeads ? (
-              <Button variant={listed || leadsThePage(banner.action) ? 'secondary' : 'primary'} icon={IconPlay} data-place={placeOf('run')} loading={runNow.pending} onClick={runNow.press}>
+              <Button variant={listed || changeLeads || leadsThePage(banner.action) ? 'secondary' : 'primary'} icon={IconPlay} data-place={placeOf('run')} loading={runNow.pending} onClick={runNow.press}>
                 Run now
               </Button>
             ) : null}
@@ -324,13 +332,15 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
             {openable ? <OpenInN8nEditor useCaseId={id} hold={openable} variant="secondary" /> : null}
+            {offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}
       </div>
+      {offer ? <ChangeBanner useCaseId={id} offer={offer} primary={changeLeads} /> : null}
       {n8nAccess ? <ViewTabs main="Summary" shown={shownView} onShow={showView} className={styles['views']} /> : null}
       {shownView === 'n8n' ? (
-        <WorkflowInN8n useCase={useCase} inN8n={inN8n} me={me} now={now} say={say} />
+        <WorkflowInN8n useCase={useCase} inN8n={inN8n} me={me} now={now} say={say} sandbox={sandbox} leadsWith={changeLeads ? 'change' : null} />
       ) : (
         <>
           <p className={styles['sentence']}>{sentenceOf(useCase)}</p>

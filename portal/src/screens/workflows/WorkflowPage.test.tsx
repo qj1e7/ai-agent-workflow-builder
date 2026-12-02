@@ -14,12 +14,20 @@ import openInN8n from '../../../../contracts/fixtures/builder/use-case.open-in-n
 import undoneUseCase from '../../../../contracts/fixtures/builder/use-case.undone.json'
 import changed from '../../../../contracts/fixtures/builder/versions.json'
 import undone from '../../../../contracts/fixtures/builder/versions.undone.json'
+import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
+import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
+import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
+import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
+import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
+import changelive from '../../../../contracts/fixtures/builder/change.live.json'
+import changedeclined from '../../../../contracts/fixtures/builder/change.declined.json'
+import canChange from '../../../../contracts/fixtures/builder/workflow-change.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
+import type { WorkflowChangeOut, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
@@ -55,9 +63,11 @@ interface Setup {
   readonly path?: string | undefined
   /** Its version tried on practice systems, as GET /api/v1/use-cases/{id}/simulation answers it. */
   readonly simulation?: SimulationView | null
+  /** What GET /api/v1/use-cases/{id}/change answers. Left out, there is no sandbox n8n. */
+  readonly change?: WorkflowChangeOut | null
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -68,6 +78,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   queryClient.setQueryData(['people', scope], TEAM)
   queryClient.setQueryData(['runs', scope], runs)
   if (watchlist) queryClient.setQueryData(['watchlist', scope], watchlist)
+  if (change) queryClient.setQueryData(keys.useCaseChange(scope, useCaseId), change)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -740,5 +751,99 @@ describe('what a reader without a test to press sees of a draft’s Check', () =
   it('keeps the line that a test run still comes first, since the draft’s own line is not shown to them', () => {
     const words = text(mainOf(render({ me: BOB, useCase: { ...AGENTS, state: 'draft' }, simulation: (simulated as DraftedWorkflowView).simulation as SimulationView })))
     expect(words).toContain('Turn on still runs the real test, which writes nothing.')
+  })
+})
+
+
+const OFFER = canChange as WorkflowChangeOut
+const asOffer = (change: unknown, over: Partial<WorkflowChangeOut> = {}): WorkflowChangeOut => ({ ...OFFER, change: change as WorkflowChangeOut['change'], ...over })
+const MAKE = 'Make a sandbox copy to change'
+const OPEN_LIVE = 'Open in n8n editor'
+const withN8n: Me = { ...ALICE, n8n_access: true }
+const KEEPS = 'The live version keeps running until an Approver says yes.'
+
+describe('the workflow page with a sandbox n8n', () => {
+  it('offers Make a sandbox copy to change in place of Open in n8n, with the sketch’s line under it', () => {
+    const html = render({ me: withN8n, change: OFFER })
+    expect(buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))).toContain(MAKE)
+    expect(text(mainOf(html))).toContain(KEEPS)
+    expect(text(mainOf(html))).not.toContain(OPEN_LIVE)
+    expect(mainOf(html)).not.toContain('data-held')
+  })
+
+  it('says nothing about a sandbox where there is none, and keeps the live Open in n8n for staff', () => {
+    const html = render({ me: withN8n })
+    expect(text(mainOf(html))).not.toMatch(/sandbox/i)
+    expect(text(mainOf(html))).not.toContain(KEEPS)
+  })
+
+  it('draws no Open in n8n while the platform has not said whether there is a sandbox', () => {
+    const html = render({ me: withN8n, change: null, path: undefined })
+    expect(buttons(html).some((b) => b.startsWith('Open in n8n'))).toBe(false)
+    expect(text(mainOf(html))).not.toContain(MAKE)
+  })
+
+  it('shows an open copy with Done in the sandbox as its one main button, Discard asking first, and no Send', () => {
+    const html = render({ me: withN8n, change: asOffer(changeopen) })
+    expect(text(mainOf(html))).toContain('Open in your sandbox copy. Version 1 keeps running until an Approver says yes.')
+    const names = buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
+    expect(names).toEqual(expect.arrayContaining(['Done in the sandbox', 'Discard', 'Edit in the sandbox']))
+    expect(names).not.toContain('Send for approval')
+    expect(names).not.toContain(MAKE)
+    expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+  })
+
+  it('shows a copy being tried with Discard only, and says why it can’t be sent yet', () => {
+    const html = render({ me: withN8n, change: asOffer(changereadback) })
+    expect(text(mainOf(html))).toContain('Read back from the sandbox. Trying it on practice systems.')
+    expect(text(mainOf(html))).toContain('Trying it on practice systems.')
+    const names = buttons(html)
+    expect(names).toContain('Discard')
+    expect(names).not.toContain('Send for approval')
+    expect(names.some((b) => b.startsWith('Done'))).toBe(false)
+  })
+
+  it('shows a checked copy with Send for approval as the one main button', () => {
+    const html = render({ me: withN8n, change: asOffer(changechecked) })
+    expect(text(mainOf(html))).toContain('Checked on practice systems. Send it for approval when it’s ready.'.replace('’', "'"))
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Send for approval', 'Discard']))
+    expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+  })
+
+  it('shows a sent change waiting, with a link to what changed and no Make a sandbox copy', () => {
+    const html = render({ me: withN8n, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
+    expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
+    expect(mainOf(html)).toContain('href="/setup-approvals/apr_01JCHANGERELEASE"')
+    expect(text(mainOf(html))).toContain('See what changed')
+    expect(buttons(html)).not.toContain(MAKE)
+    expect(buttons(html)).not.toContain('Send for approval')
+    expect(mainOf(html)).not.toContain('data-held')
+  })
+
+  it('shows a declined change in the platform’s words, and offers a new copy', () => {
+    const html = render({ me: withN8n, change: asOffer(changedeclined) })
+    expect(text(mainOf(html))).toContain('Declined. Version 1 keeps running.')
+    expect(buttons(html).some((b) => b.startsWith(MAKE))).toBe(true)
+    expect(buttons(html)).not.toContain('Discard')
+  })
+
+  it('says nothing of a change that went live, and offers a new copy', () => {
+    const html = render({ me: withN8n, change: asOffer(changelive) })
+    expect(text(mainOf(html))).not.toContain('Version 2 is live.')
+    expect(buttons(html).some((b) => b.startsWith(MAKE))).toBe(true)
+  })
+
+  it('names who has the copy when it is someone else’s, and draws no button to change it', () => {
+    const theirs = { ...changeopen, can_done: false, can_discard: false, editor_url: null }
+    const html = render({ me: withN8n, change: asOffer(theirs, { can_change: false, why_not: 'Carol is changing it in the sandbox since 09:03.' }) })
+    expect(text(mainOf(html))).toContain('Carol is changing it in the sandbox since 09:03.')
+    expect(text(mainOf(html))).not.toContain('Open in your sandbox copy')
+    expect(buttons(html).filter((b) => b.startsWith(MAKE) || b === 'Discard' || b.startsWith('Done'))).toEqual([])
+  })
+
+  it('shows an Approver the waiting change, and no button to change it', () => {
+    const html = render({ me: BOB, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
+    expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
+    expect(buttons(html).filter((b) => b.startsWith(MAKE))).toEqual([])
   })
 })

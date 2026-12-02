@@ -8,6 +8,8 @@ import { Button, ButtonAnchor, type ButtonVariant } from '../../ui/Button'
 import { Canvas } from '../../ui/Canvas'
 import { IconExternal, IconLock } from '../../ui/icons'
 import { editorAddressOf, heldLine, heldOf, holdOf, inUseLine, mayOpen, mayTakeBack, n8nRefusalWords, NOT_LOADED, NOT_OWN, OPEN_IN_N8N, openEditorTab, openingOf, SAFE_BLOCKS, TAKE_IT_BACK, takenBackWords, theirsNote, type EditorTab, type Held, type Hold } from './n8nHold'
+import { MakeASandboxCopy } from './Change'
+import type { Sandbox } from './sandboxChange'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
 
@@ -167,13 +169,16 @@ interface PaneProps {
   readonly me: Pick<Me, 'id' | 'n8n_access'>
   readonly now: Date
   readonly say: (text: string) => void
+  readonly sandbox: Sandbox
+  /** The change's main button, when it has one: then the sandbox copy button is a plain one. */
+  readonly leadsWith: 'change' | null
 }
 
 /**
  * The workflow page's In n8n tab, as the sketch draws it: the version in use and who published it, the canvas, and Open in n8n
  * editor. It asks the platform to look in n8n as it opens, so a version just published there shows at once.
  */
-export function WorkflowInN8n({ useCase, inN8n, me, now, say }: PaneProps) {
+export function WorkflowInN8n({ useCase, inN8n, me, now, say, sandbox, leadsWith }: PaneProps) {
   useSweepOnOpen(useCase.use_case_id)
   const view = inN8n.data
   if (!view) {
@@ -195,13 +200,17 @@ export function WorkflowInN8n({ useCase, inN8n, me, now, say }: PaneProps) {
         <b>{inUseLine(view, useCase.state === 'draft', now)}</b>
         <span className={styles['small']}>{SAFE_BLOCKS}</span>
       </div>
-      {hold.kind === 'mine' || hold.kind === 'theirs' ? <HeldInN8n useCaseId={useCase.use_case_id} hold={hold} now={now} say={say} /> : null}
+      {sandbox.kind === 'none' && (hold.kind === 'mine' || hold.kind === 'theirs') ? <HeldInN8n useCaseId={useCase.use_case_id} hold={hold} now={now} say={say} /> : null}
       {blocks.length > 0 ? <Canvas blocks={blocks} name={useCase.name} /> : <p>{NOT_OWN}</p>}
-      {mayOpen(hold) ? (
+      {sandbox.kind === 'offered' ? (
+        <div className={styles['actions']}>
+          <MakeASandboxCopy useCaseId={useCase.use_case_id} offer={sandbox.offer} leads={leadsWith === null} />
+        </div>
+      ) : sandbox.kind === 'none' && mayOpen(hold) ? (
         <div className={styles['actions']}>
           <OpenInN8nEditor useCaseId={useCase.use_case_id} hold={hold} variant="primary" />
         </div>
-      ) : hold.kind === 'shut' ? (
+      ) : sandbox.kind === 'none' && hold.kind === 'shut' ? (
         <p className={styles['small']}>{hold.words}</p>
       ) : null}
     </div>

@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
+import canChange from '../../../../contracts/fixtures/builder/workflow-change.json'
 import held from '../../../../contracts/fixtures/builder/use-case.n8n.held.json'
 import free from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
@@ -10,7 +12,7 @@ import peopleList from '../../../../contracts/fixtures/people/list.json'
 import { App } from '../../App'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { Me, PersonOut, UseCaseN8nView, UseCaseView } from '../../api/types'
+import type { Me, PersonOut, WorkflowChangeOut, UseCaseN8nView, UseCaseView } from '../../api/types'
 import { TakeItBackHere } from './InN8n'
 import { DRAFT, NOT_LOADED, opensInN8nAs, SAFE_BLOCKS } from './n8nHold'
 
@@ -31,14 +33,17 @@ interface Setup {
   readonly path?: string
   /** What `/me/n8n` says the n8n login is. Left out, the read has not come back. */
   readonly login?: string | null
+  /** What the platform says of a sandbox change. Left out, there is no sandbox n8n. */
+  readonly change?: WorkflowChangeOut | null
 }
 
-function render({ me = ALICE, view = FREE, useCase = ON, path = `/workflows/${ON.use_case_id}?view=n8n`, login }: Setup = {}): string {
+function render({ me = ALICE, view = FREE, useCase = ON, path = `/workflows/${ON.use_case_id}?view=n8n`, login, change = noSandbox }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
   if (login !== undefined) queryClient.setQueryData(['n8n-login', scope], login)
+  if (change) queryClient.setQueryData(['use-case', scope, useCase.use_case_id, 'change'], change)
   queryClient.setQueryData(['dev-users'], [ALICE, BOB, CAROL])
   queryClient.setQueryData(['people', scope], TEAM)
   queryClient.setQueryData(['runs', scope], [])
@@ -234,5 +239,23 @@ describe('the n8n login under Open in n8n editor', () => {
     const css = readFileSync(new URL('./N8nLoginHint.module.css', import.meta.url), 'utf8')
     expect(css).toMatch(/\.hint\s*{[^}]*overflow-wrap:\s*anywhere/)
     expect(css).toMatch(/\.wrap\s*{[^}]*min-width:\s*0/)
+  })
+})
+
+
+describe('the In n8n tab with a sandbox n8n', () => {
+  const OFFER = canChange as WorkflowChangeOut
+
+  it('has Make a sandbox copy to change as its one main button, and never Open in n8n editor or a hold', () => {
+    const html = render({ change: OFFER, view: { ...HELD, editor_url: null } })
+    expect(buttons(html).map((b) => b.replace(' (opens in a new tab)', ''))).toEqual(['Make a sandbox copy to change'])
+    expect(primaries(html)).toBe(1)
+    expect(text(main(html))).toContain('The live version keeps running until an Approver says yes.')
+    expect(text(main(html))).not.toContain('has it open in n8n')
+  })
+
+  it('draws nothing to open while the platform has not said whether there is a sandbox', () => {
+    const html = render({ change: null })
+    expect(buttons(html)).toEqual([])
   })
 })

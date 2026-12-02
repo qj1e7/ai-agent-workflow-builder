@@ -11,6 +11,7 @@ import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { approvedWords, declinedWords, setUpLine, type PillWords } from './drafted'
+import { approvalOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import styles from './Drafted.module.css'
 
@@ -129,11 +130,12 @@ export function SetUpApproval({ view }: { view: SetUpApprovalView }) {
     <div className={styles['page']}>
       <div className={styles['pageHead']}>
         <div>
-          <p className={styles['kind']}>{view.fix ? `Set-up approval, from ${view.fix.asked_by}’s request for a fix` : `Set-up approval, from ${view.approval.sent_by}’s draft`}</p>
+          <p className={styles['kind']}>{view.change ? approvalOfAChange(view.change.made_by) : view.fix ? `Set-up approval, from ${view.fix.asked_by}’s request for a fix` : `Set-up approval, from ${view.approval.sent_by}’s draft`}</p>
           <h1 tabIndex={-1}>{view.name}</h1>
         </div>
         <DraftPill label={pill.label} tone={pill.tone} />
       </div>
+      {view.change ? <ChangeEvidence change={view.change} /> : null}
       <p className={styles['said']} data-in-short>
         <Words segments={report.in_short} />
       </p>
