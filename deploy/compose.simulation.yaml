@@ -26,6 +26,11 @@ x-n8n-guards: &n8n-guards
   N8N_RESTRICT_FILE_ACCESS_TO: /home/node/.n8n-files
   N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
 
+# The same as deploy/compose.yaml's x-n8n-ssrf, which scripts/n8n-guards.sh compares.
+x-n8n-ssrf: &n8n-ssrf
+  N8N_SSRF_PROTECTION_ENABLED: "true"
+  N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
+
 services:
   postgres:
     image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
@@ -59,7 +64,7 @@ services:
       mock-slack:
         condition: service_healthy
     environment:
-      <<: *n8n-guards
+      <<: [*n8n-guards, *n8n-ssrf]
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: "5432"
@@ -83,6 +88,9 @@ services:
       WAB_API_URL: http://gateway:8600
       WAB_NODE_KEY: ${SIM_NODE_KEY:?run scripts/simulation.sh}
       WAB_START_SECRET: ${SIM_START_SECRET:?run scripts/simulation.sh}
+      # SSRF protection allows by name the gateway, which our blocks call, and the mocks n8n's own
+      # GitHub and Slack blocks call.
+      N8N_SSRF_ALLOWED_HOSTNAMES: gateway,mock-github,slack.com
       # Trusts mock Slack's certificate authority, as in deploy/compose.e2e.yaml.
       NODE_EXTRA_CA_CERTS: /wab-test-ca/ca.pem
     # The task runner's broker listens only on n8n's address on the runners network, as in

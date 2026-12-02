@@ -65,6 +65,9 @@ def good_sim() -> dict[str, Any]:
                     "WAB_START_SECRET": made_up("SIM_START_SECRET"),
                     "NODE_EXTRA_CA_CERTS": "/wab-test-ca/ca.pem",
                     "WAB_REQUEST_TIMEOUT_SECONDS": "30",
+                    "N8N_SSRF_PROTECTION_ENABLED": "true",
+                    "N8N_SSRF_BLOCKED_IP_RANGES": "default,100.64.0.0/10",
+                    "N8N_SSRF_ALLOWED_HOSTNAMES": "gateway,mock-github,slack.com",
                 },
                 "networks": {"sim": None, "runners": {"aliases": ["n8n-broker"]}},
                 "volumes": [{"type": "volume", "source": "slack-ca", "target": "/wab-test-ca"}],
@@ -140,7 +143,9 @@ def platform_of(sim: dict[str, Any]) -> dict[str, Any]:
     for name, theirs in check.SAME_AS_PLATFORM.items():
         service = {
             "image": services[name]["image"].replace(":sim", ":dev"),
-            "environment": {g: services["n8n"]["environment"][g] for g in check.GUARDS},
+            "environment": {
+                g: services["n8n"]["environment"][g] for g in check.GUARDS | check.SSRF
+            },
         }
         built = builders.get(services[name]["image"], services[name])
         if "build" in built:
@@ -213,6 +218,8 @@ class ComposeTest(unittest.TestCase):
             ("n8n-runners", "N8N_RUNNERS_TASK_BROKER_URI", "http://n8n.internal.example:5679"),
             ("gateway", "N8N_BASE_URL", "http://wab-n8n-1:5678"),
             ("gateway", "MOCK_GITHUB_URL", "https://api.github.com"),
+            ("n8n", "N8N_SSRF_ALLOWED_HOSTNAMES", "gateway,platform-api"),
+            ("n8n", "N8N_SSRF_ALLOWED_HOSTNAMES", "gateway,mock-github,api.github.com"),
         ):
             with self.subTest(name=name):
                 sim = good_sim()
@@ -290,6 +297,14 @@ class ComposeTest(unittest.TestCase):
         sim = good_sim()
         sim["services"]["bootstrap"]["environment"]["NODES_EXCLUDE"] = "[]"
         self.assertIn("checks another n8n", " ".join(findings(sim)))
+        for name, value in (
+            ("N8N_SSRF_PROTECTION_ENABLED", "false"),
+            ("N8N_SSRF_BLOCKED_IP_RANGES", "default"),
+        ):
+            with self.subTest(name=name):
+                sim = good_sim()
+                sim["services"]["n8n"]["environment"][name] = value
+                self.assertIn(f"{name} differ from the platform", " ".join(findings(sim)))
 
     def test_an_image_built_under_the_platforms_tag_fails(self) -> None:
         for name, image in (

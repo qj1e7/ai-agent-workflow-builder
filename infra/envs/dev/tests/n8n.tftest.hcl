@@ -183,6 +183,22 @@ run "n8n_and_bootstrap_get_the_same_guards_and_n8n_has_no_allow_list" {
     condition     = local.apps.n8n.env.WAB_REQUEST_TIMEOUT_SECONDS == "30"
     error_message = "n8n's own blocks must give up on a read after 30 seconds a try, as platform-api's stop words say (ADR 0056)."
   }
+
+  assert {
+    condition = (
+      local.apps.n8n.env.N8N_SSRF_PROTECTION_ENABLED == "true" &&
+      startswith(local.apps.n8n.env.N8N_SSRF_BLOCKED_IP_RANGES, "default,") &&
+      alltrue([
+        for range in ["100.64.0.0/10", "168.63.129.16/32", "224.0.0.0/4", "240.0.0.0/4", "::/128"] :
+        contains(split(",", local.apps.n8n.env.N8N_SSRF_BLOCKED_IP_RANGES), range)
+      ]) &&
+      local.apps.n8n.env.N8N_SSRF_ALLOWED_HOSTNAMES == "platform-api.example.southeastasia.azurecontainerapps.io" &&
+      "https://${local.apps.n8n.env.N8N_SSRF_ALLOWED_HOSTNAMES}" == local.apps.n8n.env.WAB_API_URL &&
+      !contains(keys(local.apps.n8n.env), "N8N_SSRF_ALLOWED_IP_RANGES") &&
+      !contains(keys(local.jobs.bootstrap.env), "N8N_SSRF_PROTECTION_ENABLED")
+    )
+    error_message = "n8n's SSRF protection must be on, refuse n8n's own ranges and the checker's, and allow only our API's host, by name (ADR 0059)."
+  }
 }
 
 run "the_task_runner_holds_none_of_n8n_s_secrets_and_no_identity" {

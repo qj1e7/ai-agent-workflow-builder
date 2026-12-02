@@ -82,6 +82,9 @@ services:
   n8n:
     environment:
       NODE_EXTRA_CA_CERTS: /wab-test-ca/ca.pem
+      # n8n's GitHub and Slack blocks call the mocks here, which sit inside the network, so SSRF
+      # protection allows them by name, besides our API.
+      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api,mock-github,slack.com
     volumes:
       - slack-ca:/wab-test-ca:ro
     depends_on:

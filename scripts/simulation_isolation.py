@@ -16,7 +16,8 @@ With no argument it checks deploy/compose.simulation.yaml, as compose renders it
   it joins the link the simulation makes, calls the gateway by its name there, and reads its start
   secret from deploy/.env (ADR 0054, "What the link chose");
 - it runs the platform n8n's image, task runner, PostgreSQL and bootstrap, with the same guards
-  (deploy/compose.yaml). It builds each image from the platform's sources under its own tag, sim,
+  and SSRF protection (deploy/compose.yaml). The hosts n8n's SSRF protection allows by name are
+  addresses too, so each names a service on the simulation's own network. It builds each image from the platform's sources under its own tag, sim,
   so it never replaces an image the platform's stack runs.
 
 With --project NAME, the compose project scripts/simulation.sh started, it also checks that stack:
@@ -86,6 +87,9 @@ GUARDS = frozenset(
         "N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES",
     }
 )
+# deploy/compose.yaml's x-n8n-ssrf (ADR 0059). The simulation n8n must hold the platform n8n's
+# values. Its N8N_SSRF_ALLOWED_HOSTNAMES is its own, and may name only the simulation's hosts.
+SSRF = frozenset({"N8N_SSRF_PROTECTION_ENABLED", "N8N_SSRF_BLOCKED_IP_RANGES"})
 
 
 @dataclass(frozen=True)
@@ -110,7 +114,9 @@ SERVICES = {
     ),
     "n8n": Service(
         GUARDS
+        | SSRF
         | {
+            "N8N_SSRF_ALLOWED_HOSTNAMES",
             "DB_TYPE",
             "DB_POSTGRESDB_HOST",
             "DB_POSTGRESDB_PORT",
@@ -335,17 +341,20 @@ def sim_hosts(config: Mapping[str, Any]) -> set[str]:
 
 
 def addresses(field: str, value: str) -> Iterator[str]:
-    """The hosts a value names: those of the URLs in it, else the value itself when the field's
-    name says it holds an address and the value looks like a host."""
+    """The hosts a value names: those of the URLs in it, else each of its comma-separated parts
+    when the field's name says it holds an address and the part looks like a host."""
     found = [urlsplit(url).hostname or "" for url in URL.findall(value)]
     yield from found
     names = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", field)
     last = names[-1] if names else ""
-    bare = re.split(r"[/:]", value.strip(), maxsplit=1)[0].lower()
-    if found or not bare or re.search(r"\s", bare) or not ADDRESS_FIELD.search(last):
+    if found or not ADDRESS_FIELD.search(last):
         return
-    if "." in bare or last.upper().endswith("HOST"):
-        yield bare
+    for part in value.split(","):
+        bare = re.split(r"[/:]", part.strip(), maxsplit=1)[0].lower()
+        if not bare or re.search(r"\s", bare):
+            continue
+        if "." in bare or last.upper().endswith(("HOST", "HOSTNAMES")):
+            yield bare
 
 
 def service_findings(name: str, service: Mapping[str, Any], hosts: set[str]) -> list[str]:
@@ -439,7 +448,9 @@ def platform_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> li
     sim_n8n = sim_services.get("n8n", {}).get("environment") or {}
     platform_n8n = platform_services.get("n8n", {}).get("environment") or {}
     bootstrap = sim_services.get("bootstrap", {}).get("environment") or {}
-    differ = sorted(g for g in GUARDS if g not in sim_n8n or sim_n8n[g] != platform_n8n.get(g))
+    differ = sorted(
+        g for g in GUARDS | SSRF if g not in sim_n8n or sim_n8n[g] != platform_n8n.get(g)
+    )
     if differ:
         findings.append(f"n8n's {', '.join(differ)} differ from the platform n8n's")
     unchecked = sorted(g for g in GUARDS if bootstrap.get(g) != sim_n8n.get(g))

@@ -10,7 +10,10 @@
 # - n8n-runners runs the runner pin in infra/public-images.json, holds none of n8n's secrets, and
 #   sits only on the runners network, which has no way out;
 # - n8n's limit for each try of a block's read is the one platform-api's stop words say, here, in
-#   deploy/compose.simulation.yaml and in Terraform.
+#   deploy/compose.simulation.yaml and in Terraform;
+# - n8n's SSRF protection (ADR 0059, amended 3 Dec 2026) is on, with one blocked list, in this file,
+#   with deploy/compose.e2e.yaml laid over it, in deploy/compose.simulation.yaml and in Terraform,
+#   and each n8n allows by name only the host its blocks' API is at and that stack's mocks.
 # infra/envs/dev/tests/n8n.tftest.hcl checks the same of Terraform. Needs Docker, jq and python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -119,6 +122,50 @@ if [ "$limit" = "$said" ] && [ "$sim" = "$said" ] && [ "$terraform" = "$said" ] 
   pass "n8n and the simulation n8n give up on a read after $said seconds a try, in compose and Terraform, as the stop words say."
 else
   fail "The stop words say $said seconds a try, but n8n has $limit and the simulation n8n $sim in compose, and Terraform has ${terraform:-unset} for $used of its 2 n8n apps."
+fi
+
+# n8n's SSRF protection (ADR 0059, amended 3 Dec 2026). The e2e stack renders with the same made-up
+# settings, and those compose.e2e.yaml insists on.
+grep -ohE '\$\{[A-Z0-9_]+:\?' deploy/compose.yaml deploy/compose.e2e.yaml | sort -u | sed -E 's/^\$\{([A-Z0-9_]+):\?$/\1=made-up/' >"$work/e2e.env"
+docker compose --env-file "$work/e2e.env" -f deploy/compose.yaml -f deploy/compose.e2e.yaml config --format json >"$work/e2e.json"
+blocked=$(jq -r '.services.n8n.environment.N8N_SSRF_BLOCKED_IP_RANGES // "unset"' "$work/config.json")
+if [[ "$blocked" == default,* ]] && [[ ",$blocked," == *,100.64.0.0/10,* ]] && [[ ",$blocked," == *,168.63.129.16/32,* ]]; then
+  pass "n8n's SSRF protection refuses n8n's own ranges, Container Apps' shared range and Azure's platform address."
+else
+  fail "n8n's SSRF blocked list is $blocked, which lacks n8n's default, 100.64.0.0/10 or 168.63.129.16/32."
+fi
+# Each stack's n8n: protection on, the platform's blocked list, no address let through by its
+# range, and only its API's host and its own mocks (a service named mock-*, or an alias of one)
+# allowed by name.
+for stack in config sim e2e; do
+  label=${stack/config/platform}
+  found=$(jq -r --arg blocked "$blocked" '
+    .services as $s
+    | ($s.n8n.environment // {}) as $env
+    | ($env.WAB_API_URL // "" | capture("^https?://(?<h>[^:/]+)").h // "none") as $api
+    | ([$s | to_entries[] | select(.key | startswith("mock-")) | .key, (.value.networks // {} | .[]? | .aliases? // [] | .[])]) as $mocks
+    | ($env.N8N_SSRF_ALLOWED_HOSTNAMES // "" | split(",") | map(select(. != ""))) as $allowed
+    | [ (if $env.N8N_SSRF_PROTECTION_ENABLED == "true" then empty else "protection is not on" end),
+        (if $env.N8N_SSRF_BLOCKED_IP_RANGES == $blocked then empty else "its blocked list differs from the platform n8n'"'"'s" end),
+        (if $env.N8N_SSRF_ALLOWED_IP_RANGES == null then empty else "it lets addresses through by range" end),
+        (if ($allowed | index($api)) != null then empty else "it does not allow its API'"'"'s host \($api)" end),
+        ($allowed - [$api] - $mocks | if length == 0 then empty else "it also allows \(join(","))" end) ]
+    | join("; ")' "$work/$stack.json")
+  if [ -z "$found" ]; then
+    pass "The $label n8n has SSRF protection on, allowing by name only $(jq -r '.services.n8n.environment.N8N_SSRF_ALLOWED_HOSTNAMES' "$work/$stack.json")."
+  else
+    fail "The $label n8n's SSRF protection: $found."
+  fi
+done
+# Terraform's two n8n apps both merge the one local, which holds the same blocked list.
+terraform_blocked=$(sed -nE 's/^ *N8N_SSRF_BLOCKED_IP_RANGES *= *"([^"]+)".*/\1/p' infra/envs/dev/main.tf)
+terraform_on=$(sed -nE 's/^ *N8N_SSRF_PROTECTION_ENABLED *= *"([^"]+)".*/\1/p' infra/envs/dev/main.tf)
+merged=$(cat infra/envs/dev/main.tf infra/envs/dev/simulation.tf | grep -cE '^ *(env = merge\(local\.n8n_guards, )?local\.n8n_ssrf,' || true)
+allowed=$(cat infra/envs/dev/main.tf infra/envs/dev/simulation.tf | grep -cE '^ *N8N_SSRF_ALLOWED_HOSTNAMES *=' || true)
+if [ "$terraform_on" = true ] && [ "$terraform_blocked" = "$blocked" ] && [ "$merged" = 2 ] && [ "$allowed" = 2 ]; then
+  pass "Terraform's 2 n8n apps get the same SSRF protection, each with its own allowed hosts."
+else
+  fail "Terraform's SSRF protection is ${terraform_on:-unset} with ${terraform_blocked:-no list}, merged into $merged and given allowed hosts in $allowed of its 2 n8n apps."
 fi
 
 exit "$status"

@@ -194,13 +194,13 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
   assert {
     condition = (
       toset(concat(keys(local.simulation_apps["sim-n8n"].env), keys(local.simulation_apps["sim-n8n"].secrets))) ==
-      toset(concat(keys(local.n8n_guards), [
+      toset(concat(keys(local.n8n_guards), keys(local.n8n_ssrf), [
         "DB_TYPE", "DB_POSTGRESDB_HOST", "DB_POSTGRESDB_PORT", "DB_POSTGRESDB_DATABASE", "DB_POSTGRESDB_USER",
         "DB_POSTGRESDB_PASSWORD", "WEBHOOK_URL", "GENERIC_TIMEZONE", "N8N_ENCRYPTION_KEY",
         "N8N_DIAGNOSTICS_ENABLED", "N8N_VERSION_NOTIFICATIONS_ENABLED", "N8N_PERSONALIZATION_ENABLED",
         "N8N_HIRING_BANNER_ENABLED", "N8N_DISABLED_MODULES", "N8N_RUNNERS_BROKER_LISTEN_ADDRESS",
         "N8N_RUNNERS_AUTH_TOKEN", "EXECUTIONS_DATA_SAVE_ON_SUCCESS", "WAB_API_URL", "WAB_NODE_KEY", "WAB_START_SECRET",
-        "WAB_REQUEST_TIMEOUT_SECONDS",
+        "WAB_REQUEST_TIMEOUT_SECONDS", "N8N_SSRF_ALLOWED_HOSTNAMES",
       ]))
     )
     error_message = "The simulation n8n may hold only the settings listed here, so a real key added later fails this test."
@@ -284,6 +284,14 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
   assert {
     condition     = local.simulation_apps["sim-n8n"].env.WAB_REQUEST_TIMEOUT_SECONDS == local.apps.n8n.env.WAB_REQUEST_TIMEOUT_SECONDS
     error_message = "The simulation n8n must give up on a read as soon as the platform's n8n does (ADR 0056)."
+  }
+
+  assert {
+    condition = (
+      alltrue([for name, value in local.n8n_ssrf : local.simulation_apps["sim-n8n"].env[name] == value && local.apps.n8n.env[name] == value]) &&
+      local.simulation_apps["sim-n8n"].env.N8N_SSRF_ALLOWED_HOSTNAMES == "sim-gateway.internal.sim.southeastasia.azurecontainerapps.io,sim-mock-github.internal.sim.southeastasia.azurecontainerapps.io"
+    )
+    error_message = "The simulation n8n must have the platform n8n's SSRF protection, and allow only the gateway and mock GitHub inside its own environment (ADR 0059)."
   }
 
   assert {

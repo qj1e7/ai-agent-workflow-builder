@@ -64,7 +64,7 @@ locals {
         ingress      = { external = false, target_port = 5678 }
         # The broker its task runner calls, which only apps in this environment reach.
         internal_ports = [5679]
-        env = merge(local.n8n_guards, {
+        env = merge(local.n8n_guards, local.n8n_ssrf, {
           DB_TYPE                           = "postgresdb"
           DB_POSTGRESDB_HOST                = "sim-postgres"
           DB_POSTGRESDB_PORT                = "5432"
@@ -81,6 +81,9 @@ locals {
           EXECUTIONS_DATA_SAVE_ON_SUCCESS   = "all"
           WAB_REQUEST_TIMEOUT_SECONDS       = local.n8n_request_timeout_seconds
           WAB_API_URL                       = local.simulation_url["sim-gateway"]
+          # SSRF protection allows by name the gateway, which our blocks call, and mock GitHub,
+          # which n8n's own GitHub block calls here.
+          N8N_SSRF_ALLOWED_HOSTNAMES = join(",", [for name in ["sim-gateway", "sim-mock-github"] : trimprefix(local.simulation_url[name], "https://")])
         })
         secrets = {
           DB_POSTGRESDB_PASSWORD = "n8n-db-password"

@@ -70,6 +70,10 @@ services:
     environment: *through-the-proxy
     ports: !reset []
     # Its health check in compose.yaml already turns the proxy off (wget -Y off).
+    # n8n's SSRF protection (compose.yaml) resolves each host in n8n before it calls the proxy, and
+    # this network has no outside DNS, so here n8n's own blocks reach no public host, only our API
+    # (docs/evidence/2026-12-03-n8n-ssrf-protection, n8n-on-proxy). DevNet must give n8n DNS for
+    # public names before such a block can run there (ADR 0059, amended on 3 Dec 2026).
 
   agent-runtime:
     environment: *through-the-proxy

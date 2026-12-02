@@ -66,6 +66,17 @@ x-n8n-guards: &n8n-guards
   N8N_RESTRICT_FILE_ACCESS_TO: /home/node/.n8n-files
   N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES: "true"
 
+# n8n's own SSRF protection (ADR 0059, amended 3 Dec 2026). Before each call a block makes, and on
+# each redirect, n8n resolves the host itself and refuses an address in these ranges, so a public
+# name or a redirect can't lead a read inside the network. n8n's "default" list lacks some ranges
+# the safety checker refuses, so they are added: shared 100.64.0.0/10 (Container Apps' own
+# addresses), Azure's platform address, multicast and reserved IPv4, and the IPv6 forms of none or
+# of an IPv4 address. Each n8n then allows by name only the hosts its own blocks must call (its
+# N8N_SSRF_ALLOWED_HOSTNAMES). scripts/n8n-guards.sh checks every stack and Terraform hold this.
+x-n8n-ssrf: &n8n-ssrf
+  N8N_SSRF_PROTECTION_ENABLED: "true"
+  N8N_SSRF_BLOCKED_IP_RANGES: default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16
+
 # The Cosmos DB emulator's published key.
 x-cosmos: &cosmos-account
   COSMOS_ENDPOINT: http://cosmos:8081
@@ -122,7 +133,7 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      <<: *n8n-guards
+      <<: [*n8n-guards, *n8n-ssrf]
       DB_TYPE: postgresdb
       DB_POSTGRESDB_HOST: postgres
       DB_POSTGRESDB_PORT: "5432"
@@ -157,6 +168,10 @@ services:
       WAB_API_URL: http://platform-api:8000
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
+      # SSRF protection lets n8n call only this inside host, our API, which our blocks call. An n8n
+      # key pointed at another service on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs
+      # that service's name here too, as compose.e2e.yaml adds the mocks.
+      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api
     # The task runner's broker listens on port 5679 of n8n's address on the runners network alone,
     # so no other service reaches it. Docker gives that address only as n8n starts, so n8n looks up
     # its own name there, n8n-broker, first, and doesn't start without it.

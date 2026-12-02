@@ -394,6 +394,17 @@ locals {
     N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES = "true"
   }
 
+  # n8n's own SSRF protection (ADR 0059, amended 3 Dec 2026). Before each call a block makes, and
+  # on each redirect, n8n resolves the host itself and refuses an address in these ranges: n8n's
+  # own list, plus what the safety checker also refuses, shared 100.64.0.0/10 (where Container
+  # Apps' own addresses sit), Azure's platform address, multicast and reserved IPv4, and the IPv6
+  # forms of none or of an IPv4 address. The platform's n8n and the simulation n8n both get it,
+  # each with its own N8N_SSRF_ALLOWED_HOSTNAMES. deploy/compose.yaml's x-n8n-ssrf holds the same.
+  n8n_ssrf = {
+    N8N_SSRF_PROTECTION_ENABLED = "true"
+    N8N_SSRF_BLOCKED_IP_RANGES  = "default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,2002::/16"
+  }
+
   # How long a read by n8n's own blocks waits on a source for each try, not n8n's 300 s (ADR
   # 0056). Our image makes n8n read it, for a GET, HEAD or OPTIONS only. The platform's n8n and
   # the simulation n8n both get it, and platform-api's stop words say it.
@@ -540,6 +551,7 @@ locals {
       # team's, as platform-api reads it.
       env = merge(
         local.n8n_guards,
+        local.n8n_ssrf,
         {
           DB_TYPE                           = "postgresdb"
           DB_POSTGRESDB_HOST                = module.postgres.fqdn
@@ -568,6 +580,9 @@ locals {
           EXECUTIONS_DATA_SAVE_ON_SUCCESS = "all"
           WAB_REQUEST_TIMEOUT_SECONDS     = local.n8n_request_timeout_seconds
           WAB_API_URL                     = local.url["platform-api"]
+          # SSRF protection lets every name past it that this list names, whatever it resolves to.
+          # Our blocks call our API, so its host is the one entry.
+          N8N_SSRF_ALLOWED_HOSTNAMES = trimprefix(local.url["platform-api"], "https://")
         },
         var.n8n_editor_external ? {
           N8N_PROTOCOL                      = "https"
