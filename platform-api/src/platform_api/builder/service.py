@@ -39,6 +39,7 @@ from platform_api.builder.lifecycle import (
     resume,
     to_columns,
     turn_on,
+    went_live,
 )
 from platform_api.builder.models import (
     BuildLineView,
@@ -1800,11 +1801,12 @@ class Builder:
         the draft the test run tried, under the version compare. Its authors are its parties and
         the authors of the version it replaces, so none of them approves its runs. A workflow an
         Operator paused stays paused, with the new version ready for when someone resumes it. One
-        the versions sweep turned off because it was changed outside the platform goes back on:
-        an Approver's yes to a version made from the approved one is the way back (ADR 0058,
-        decision 5). Only while nobody holds it in n8n and the version it was made from is still
-        in use, checked under the workflow's lock in the transaction that adds the version: else
-        STALE, or the hold's words, and nothing changes. Answers why not in words."""
+        the versions sweep turned off because it was changed outside the platform goes back to
+        how it was before, on, or paused if an Operator had paused it: an Approver's yes to a
+        version made from the approved one is the way back (ADR 0058, decision 5). Only while
+        nobody holds it in n8n and the version it was made from is still in use, checked under the
+        workflow's lock in the transaction that adds the version: else STALE, or the hold's words,
+        and nothing changes. Answers why not in words."""
         assert self._n8n is not None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1822,8 +1824,8 @@ class Builder:
                     return held.words
             current = (await versions_of(uow.conn, use_case_id))[0]
             assert current.held is not None
-            back_on = isinstance(state, ChangedOutside)
-            live = is_on(state) or back_on
+            after = went_live(state)
+            live = is_on(after)
             expected = Expected(trying.draft, current.held.version_id if is_on(state) else None)
             try:
                 put = await self._n8n.put_back(
@@ -1847,11 +1849,12 @@ class Builder:
                 list(dict.fromkeys(also)),
                 put.draft,
             )
-            if back_on:
+            if after != state:
+                columns = to_columns(after)
                 await uow.conn.execute(
-                    "UPDATE builder.use_cases SET changed_outside_at = NULL, changed_outside = NULL"
-                    " WHERE use_case_id = %s",
-                    (use_case_id,),
+                    "UPDATE builder.use_cases SET paused_at = %s, paused_by = %s,"
+                    " changed_outside_at = NULL, changed_outside = NULL WHERE use_case_id = %s",
+                    (columns.paused_at, columns.paused_by, use_case_id),
                 )
         log.info(
             "put the %s version of %s in use, by %s, paused: %s", made, use_case_id, by, not live

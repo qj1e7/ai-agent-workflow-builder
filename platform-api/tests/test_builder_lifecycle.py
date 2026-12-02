@@ -17,12 +17,14 @@ from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.lifecycle import (
     RESTORE_WINDOW,
     AlreadyDeleted,
+    ChangedOutside,
     Columns,
     Deleted,
     Lifecycle,
     On,
     Paused,
     TooLate,
+    changed_outside,
     delete,
     from_columns,
     is_on,
@@ -30,6 +32,7 @@ from platform_api.builder.lifecycle import (
     restore,
     resume,
     to_columns,
+    went_live,
 )
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.versions import ChangedSince
@@ -68,6 +71,7 @@ WORK = N8nExecutionId("41")
 DRAFT = {"step": 2, "content": {"intent": "Nudge owners of stale tickets", "days": 14}}
 DRAFT_PATH = "/api/v1/drafts/{draft_id}"
 OPERATORS_ONLY = {"detail": "Only an Operator can change workflows."}
+CHANGES = ("Deleted “Ask for approval”.",)
 
 
 def test_pausing_keeps_who_paused_and_when_and_a_second_pause_changes_nothing():
@@ -111,9 +115,34 @@ def test_restoring_one_that_is_not_deleted_changes_nothing():
     assert restore(Paused(NOW, ALICE_ID), LATER) == Paused(NOW, ALICE_ID)
 
 
+def test_a_change_outside_keeps_an_earlier_pause_until_a_new_version_goes_live():
+    paused = Paused(NOW, ALICE_ID)
+    marked = ChangedOutside(LATER, CHANGES, paused)
+    assert changed_outside(paused, LATER, CHANGES) == marked
+    assert pause(marked, LATER, CAROL_ID) == marked
+    assert resume(marked) == marked
+    again = LATER + timedelta(minutes=1)
+    assert changed_outside(marked, again, CHANGES) == ChangedOutside(again, CHANGES, paused)
+    assert restore(delete(marked, again, CAROL_ID), again) == marked
+    assert went_live(marked) == paused
+
+
+def test_a_new_version_puts_a_workflow_changed_outside_back_on_and_leaves_any_other_as_it_was():
+    marked = ChangedOutside(NOW, CHANGES)
+    assert changed_outside(On(), NOW, CHANGES) == marked
+    assert went_live(marked) == On()
+    for state in (On(), Paused(NOW, ALICE_ID)):
+        assert went_live(state) == state
+
+
 @pytest.mark.parametrize(
     ("state", "running"),
-    [(On(), True), (Paused(NOW, ALICE_ID), False), (Deleted(NOW, ALICE_ID, On()), False)],
+    [
+        (On(), True),
+        (Paused(NOW, ALICE_ID), False),
+        (ChangedOutside(NOW, CHANGES), False),
+        (Deleted(NOW, ALICE_ID, On()), False),
+    ],
 )
 def test_only_a_use_case_that_is_on_runs(state: Lifecycle, running: bool):
     assert is_on(state) is running
@@ -126,6 +155,9 @@ def test_only_a_use_case_that_is_on_runs(state: Lifecycle, running: bool):
         Paused(NOW, ALICE_ID),
         Deleted(LATER, CAROL_ID, On()),
         Deleted(LATER, CAROL_ID, Paused(NOW, ALICE_ID)),
+        ChangedOutside(LATER, CHANGES),
+        ChangedOutside(LATER, CHANGES, Paused(NOW, ALICE_ID)),
+        Deleted(LATER, CAROL_ID, ChangedOutside(NOW, CHANGES, Paused(NOW, ALICE_ID))),
     ],
 )
 def test_every_state_round_trips_through_its_columns(state: Lifecycle):

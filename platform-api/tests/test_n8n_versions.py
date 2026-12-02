@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from platform_api.builder import Builder
+from platform_api.builder.fixes import Trying, WentLive
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
 from platform_api.builder.service import NO_START, TURNED_OFF
@@ -379,6 +380,39 @@ async def test_safety_a_workflow_changed_in_n8n_is_turned_off_marked_and_never_k
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "Resume doesn't turn it on"
     refused = await v.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs")
     assert (refused.status_code, refused.json()["detail"]) == (409, TURNED_OFF)
+
+
+@pytest.mark.parametrize("paused", [True, False], ids=["paused before", "on before"])
+async def test_safety_a_version_through_the_platform_puts_back_the_pause_a_change_outside_found(
+    v: Versions, paused: bool
+):
+    """A workflow an Operator paused before someone changed it in n8n stays paused when a fix or
+    a change through the sandbox goes live, with the pause they made; one that was on goes on."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    if paused:
+        assert (await move(v.own, "pause", use_case_id)).status_code == 200
+    v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
+    assert v.builder.sweep is not None
+    [drifted] = await v.builder.sweep.sweep()
+    assert isinstance(drifted, Drifted)
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+    first = await version_row(v.own, use_case_id, 1)
+    fixed = deepcopy(first["document"])
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL, stopped_version=1)
+    assert isinstance(trying, Trying), trying
+
+    put = await v.builder.put_tried_live(
+        use_case_id, trying, fixed, CAROL.user_id, frozenset({CAROL.user_id}), stopped_version=1
+    )
+
+    assert put == WentLive(paused=paused, version=2)
+    view = await v.view(use_case_id)
+    assert (view["state"], view["changed_outside"]) == ("paused" if paused else "on", [])
+    assert (v.n8n.workflows[workflow_id]["activeVersionId"] is None) is paused
+    row = await v.own.row(
+        "SELECT paused_by FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert row == {"paused_by": "alice" if paused else None}, "the pause the Operator made"
 
 
 def yes_turned_off(workflow: dict[str, Any]) -> None:

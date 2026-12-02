@@ -33,6 +33,9 @@ class ChangedOutside:
     at: datetime
     changes: tuple[str, ...]
     """What n8n runs differs in from the version an Approver approved, in plain words."""
+    paused: Paused | None = None
+    """The pause an Operator made before it was changed outside, kept for when a new version goes
+    live: it goes live paused."""
 
 
 @dataclass(frozen=True)
@@ -102,12 +105,27 @@ def changed_outside(
     """The versions sweep found what n8n runs differs from the approved version. A draft has
     nothing live to differ."""
     match state:
-        case On() | Paused() | ChangedOutside():
+        case On():
             return ChangedOutside(now, changes)
+        case Paused():
+            return ChangedOutside(now, changes, state)
+        case ChangedOutside(paused=paused):
+            return ChangedOutside(now, changes, paused)
         case Draft():
             return state
         case Deleted():
             return AlreadyDeleted()
+
+
+def went_live(state: Lifecycle) -> Lifecycle:
+    """A new version went live on an Approver's yes, a fix's or a change's through the sandbox.
+    A workflow changed outside the platform is as it was before: paused if an Operator had
+    paused it, else on."""
+    match state:
+        case ChangedOutside(paused=paused):
+            return On() if paused is None else paused
+        case Draft() | On() | Paused() | Deleted():
+            return state
 
 
 def delete(state: Lifecycle, now: datetime, by: UserId) -> Deleted:
@@ -145,8 +163,9 @@ def to_columns(state: Lifecycle) -> Columns:
             return Columns(None, None, None, None)
         case Paused(at, by):
             return Columns(at, by, None, None)
-        case ChangedOutside(at, changes):
-            return Columns(None, None, None, None, changed_outside_at=at, changed_outside=changes)
+        case ChangedOutside(at, changes, paused):
+            kept = to_columns(On() if paused is None else paused)
+            return replace(kept, changed_outside_at=at, changed_outside=changes)
         case Deleted(at, by, before):
             kept = to_columns(before)
             return replace(kept, deleted_at=at, deleted_by=by)
@@ -157,7 +176,8 @@ def from_columns(columns: Columns) -> Lifecycle:
     if columns.paused_at is not None and columns.paused_by is not None:
         before = Paused(columns.paused_at, columns.paused_by)
     if columns.changed_outside_at is not None and columns.changed_outside is not None:
-        before = ChangedOutside(columns.changed_outside_at, columns.changed_outside)
+        paused = before if isinstance(before, Paused) else None
+        before = ChangedOutside(columns.changed_outside_at, columns.changed_outside, paused)
     if columns.deleted_at is not None and columns.deleted_by is not None:
         return Deleted(columns.deleted_at, columns.deleted_by, before)
     return before
