@@ -235,8 +235,8 @@ run "n8n_s_editor_opens_to_every_address_without_a_list" {
   }
 
   assert {
-    condition     = local.apps["platform-api"].env["N8N_STAFF_ACCESS"] == "on"
-    error_message = "Staff get n8n accounts while its editor is open."
+    condition     = length(setintersection(keys(local.apps["platform-api"].env), ["N8N_STAFF_ACCESS", "N8N_EDITOR_URL"])) == 0
+    error_message = "Staff get no accounts in the platform's n8n, even with its editor open (ADR 0058, decision 5)."
   }
 }
 
@@ -244,8 +244,8 @@ run "n8n_s_editor_stays_internal_while_the_switch_is_off" {
   command = apply
 
   assert {
-    condition     = !local.ingress.n8n.external && output.n8n_editor_url == "" && !contains(keys(local.apps["platform-api"].env), "N8N_STAFF_ACCESS")
-    error_message = "With the switch off, n8n stays internal and staff get no n8n accounts."
+    condition     = !local.ingress.n8n.external && output.n8n_editor_url == ""
+    error_message = "With the switch off, n8n stays internal."
   }
 }
 
