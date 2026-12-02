@@ -316,6 +316,74 @@
       }
     ]
   },
+  "n8n-nodes-base.googleDrive": {
+    "block": "system",
+    "simulated": {"pinned": "Google Drive calls Google at a fixed address and signs in with Google, so no mock stands in for it yet."},
+    "rows": [
+      {
+        "versions": [3],
+        "by": ["resource", "operation"],
+        "default": "file",
+        "resources": {
+          "__CUSTOM_API_CALL__": "off",
+          "drive": {"default": "create", "operations": {"create": "off", "deleteDrive": "off", "get": "read", "list": "read", "update": "off", "__CUSTOM_API_CALL__": "off"}},
+          "file": {"default": "upload", "operations": {"copy": "off", "createFromText": "off", "deleteFile": "off", "download": "read", "move": "off", "share": "off", "update": "off", "upload": "off", "__CUSTOM_API_CALL__": "off"}},
+          "fileFolder": {"default": "search", "operations": {"search": "read", "__CUSTOM_API_CALL__": "off"}},
+          "folder": {"default": "create", "operations": {"create": "off", "deleteFolder": "off", "share": "off", "__CUSTOM_API_CALL__": "off"}}
+        },
+        "tag": "Reads Google Drive",
+        "says": "Reads files in Google Drive",
+        "target": ["fileId", "driveId", "queryString", "filter.driveId", "filter.folderId"],
+        "approvers_min": 1
+      },
+      {
+        "versions": [1, 2],
+        "by": ["resource", "operation"],
+        "default": "file",
+        "resources": {
+          "drive": {"default": "create", "operations": {"create": "off", "delete": "off", "get": "read", "list": "read", "update": "off"}},
+          "file": {"default": "upload", "operations": {"copy": "off", "delete": "off", "download": "read", "list": "read", "share": "off", "update": "off", "upload": "off"}},
+          "folder": {"default": "create", "operations": {"create": "off", "delete": "off", "share": "off"}}
+        },
+        "tag": "Reads Google Drive",
+        "says": "Reads files in Google Drive",
+        "target": ["fileId", "driveId", "queryString"],
+        "approvers_min": 1
+      }
+    ]
+  },
+  "n8n-nodes-base.googleSheets": {
+    "block": "system",
+    "simulated": {"pinned": "Google Sheets calls Google at a fixed address and signs in with Google, so no mock stands in for it yet."},
+    "rows": [
+      {
+        "versions": [3, 4, 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7],
+        "by": ["resource", "operation"],
+        "default": "sheet",
+        "resources": {
+          "sheet": {"default": "read", "operations": {"append": "off", "appendOrUpdate": "off", "clear": "off", "create": "off", "delete": "off", "read": "read", "remove": "off", "update": "off"}},
+          "spreadsheet": {"default": "create", "operations": {"create": "off", "deleteSpreadsheet": "off"}}
+        },
+        "tag": "Reads Google Sheets",
+        "says": "Reads rows in Google Sheets",
+        "target": ["documentId", "sheetName"],
+        "approvers_min": 1
+      },
+      {
+        "versions": [1, 2],
+        "by": ["resource", "operation"],
+        "default": "sheet",
+        "resources": {
+          "sheet": {"default": "read", "operations": {"append": "off", "clear": "off", "create": "off", "delete": "off", "lookup": "off", "read": "read", "remove": "off", "update": "off", "upsert": "off"}},
+          "spreadsheet": {"default": "create", "operations": {"create": "off"}}
+        },
+        "tag": "Reads Google Sheets",
+        "says": "Reads rows in Google Sheets",
+        "target": ["sheetId", "range"],
+        "approvers_min": 1
+      }
+    ]
+  },
 
   "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5)."},
   "n8n-nodes-base.code": {"off": "It runs code a person writes."},
@@ -334,6 +402,8 @@
   "n8n-nodes-base.slackTool": {"off": "An AI agent's tool, which n8n makes from Slack. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.hackerNewsTool": {"off": "An AI agent's tool, which n8n makes from Hacker News. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.rssFeedReadTool": {"off": "An AI agent's tool, which n8n makes from RSS Read. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.googleDriveTool": {"off": "An AI agent's tool, which n8n makes from Google Drive. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.googleSheetsTool": {"off": "An AI agent's tool, which n8n makes from Google Sheets. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftOutlookHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Outlook. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.microsoftTeamsHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Microsoft Teams. AI agents are off (ADR 0023)."},

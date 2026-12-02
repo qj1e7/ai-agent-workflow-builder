@@ -981,6 +981,65 @@ def test_a_key_on_a_block_that_needs_none_is_one_the_platform_did_not_make() -> 
     ]
 
 
+SHEET = {"__rl": True, "value": "1AbcSheet", "mode": "id"}
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        (
+            "n8n-nodes-base.googleDrive",
+            3,
+            {"operation": "download", "fileId": {"__rl": True, "value": "f1", "mode": "id"}},
+        ),
+        ("n8n-nodes-base.googleDrive", 3, {"resource": "fileFolder", "queryString": "invoice"}),
+        ("n8n-nodes-base.googleDrive", 3, {"resource": "drive", "operation": "list"}),
+        ("n8n-nodes-base.googleSheets", 4.7, {"operation": "read", "documentId": SHEET}),
+        ("n8n-nodes-base.googleSheets", 2, {"operation": "read", "sheetId": "1AbcSheet"}),
+    ],
+    ids=["drive-download", "drive-search", "drive-list", "sheets-read", "sheets-2-read"],
+)
+def test_a_google_read_is_classed_but_has_no_key_yet(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """ADR 0059: Google Drive's and Google Sheets' reads are classed, so they need no flag. The
+    platform has no Google key, so the block can't run until it has one."""
+    assert run_findings(n8n_read(block_type, version, parameters, "Read it")) == [
+        ("no_platform_key", '"Read it" has no key: the platform has none for it.', False)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters", "does"),
+    [
+        ("n8n-nodes-base.googleDrive", 3, {}, "file upload"),
+        ("n8n-nodes-base.googleDrive", 3, {"operation": "deleteFile"}, "file deleteFile"),
+        ("n8n-nodes-base.googleDrive", 3, {"operation": "share"}, "file share"),
+        ("n8n-nodes-base.googleDrive", 3, {"resource": "folder"}, "folder create"),
+        ("n8n-nodes-base.googleSheets", 4.7, {"operation": "append"}, "sheet append"),
+        ("n8n-nodes-base.googleSheets", 4.7, {"operation": "clear"}, "sheet clear"),
+        ("n8n-nodes-base.googleSheets", 2, {"operation": "update"}, "sheet update"),
+    ],
+    ids=[
+        "drive-upload-by-default",
+        "drive-delete",
+        "drive-share",
+        "drive-folder",
+        "sheets-append",
+        "sheets-clear",
+        "sheets-2-update",
+    ],
+)
+def test_a_google_change_is_still_off_and_runs_anyway(
+    block_type: str, version: float, parameters: dict[str, Any], does: str
+) -> None:
+    """ADR 0059: only the reads are classed. Everything else Google Drive and Google Sheets do
+    stays off, and n8n would run it all the same."""
+    assert run_findings(n8n_read(block_type, version, parameters, "Change it")) == [
+        ("operation_off", f'"Change it" does something that is off: {does}.', True)
+    ]
+
+
 def test_only_a_block_for_a_system_that_only_reads_goes_without_a_key() -> None:
     for name in NO_KEY:
         entry = NODE_CLASSES.entry(name)

@@ -71,7 +71,7 @@ def test_the_file_classes_our_pack_n8n_s_triggers_flow_and_data_nodes_and_names_
     assert not OFF & included
     assert set(the_file()) > OFF, "each is named off, with why"
     assert included > SYSTEMS
-    assert len(included) == 40
+    assert len(included) == 42
 
 
 POSTS = {
@@ -80,7 +80,8 @@ POSTS = {
 """n8n's own nodes for outside systems that may post a notice, of which n8n also makes a tool
 that sends and waits for a person's answer."""
 SYSTEMS = POSTS | {
-    f"n8n-nodes-base.{name}" for name in ("jira", "github", "hackerNews", "rssFeedRead")
+    f"n8n-nodes-base.{name}"
+    for name in ("jira", "github", "hackerNews", "rssFeedRead", "googleDrive", "googleSheets")
 }
 """n8n's own nodes for outside systems that may read or post a notice (ADR 0045, E16, and ADR
 0059)."""
@@ -114,6 +115,17 @@ def test_the_ai_tools_n8n_makes_of_the_classed_blocks_are_each_off():
         ("hackerNews", 1, {"resource": "user", "operation": "get"}, "read"),
         ("rssFeedRead", 1.2, {"url": "https://azure.microsoft.com/en-us/updates/feed/"}, "read"),
         ("rssFeedRead", 1, {"url": "https://feeds.example/a.xml", "options": {}}, "read"),
+        ("googleDrive", 3, {"resource": "file", "operation": "download"}, "read"),
+        ("googleDrive", 3, {"resource": "fileFolder"}, "read"),
+        ("googleDrive", 3, {"resource": "drive", "operation": "get"}, "read"),
+        ("googleDrive", 3, {"resource": "drive", "operation": "list"}, "read"),
+        ("googleDrive", 2, {"operation": "download"}, "read"),
+        ("googleDrive", 1, {"operation": "list"}, "read"),
+        ("googleDrive", 1, {"resource": "drive", "operation": "get"}, "read"),
+        ("googleSheets", 4.7, {}, "read"),
+        ("googleSheets", 4.7, {"resource": "sheet", "operation": "read"}, "read"),
+        ("googleSheets", 3, {"operation": "read"}, "read"),
+        ("googleSheets", 2, {"operation": "read"}, "read"),
     ],
 )
 def test_a_system_block_runs_for_what_its_row_classes(
@@ -176,6 +188,45 @@ def test_a_system_block_runs_for_what_its_row_classes(
             Off("address", "=https://feeds.example/{{ $json.summary }}"),
         ),
         ("rssFeedRead", 2, {"url": "https://feeds.example/a.xml"}, Off("version", "2")),
+        ("googleDrive", 3, {}, Off("operation", "file upload")),
+        ("googleDrive", 3, {"operation": "deleteFile"}, Off("operation", "file deleteFile")),
+        ("googleDrive", 3, {"operation": "share"}, Off("operation", "file share")),
+        ("googleDrive", 3, {"operation": "move"}, Off("operation", "file move")),
+        ("googleDrive", 3, {"operation": "copy"}, Off("operation", "file copy")),
+        ("googleDrive", 3, {"resource": "folder"}, Off("operation", "folder create")),
+        (
+            "googleDrive",
+            3,
+            {"resource": "drive", "operation": "deleteDrive"},
+            Off("operation", "drive deleteDrive"),
+        ),
+        (
+            "googleDrive",
+            3,
+            {"resource": "__CUSTOM_API_CALL__"},
+            Off("operation", "__CUSTOM_API_CALL__"),
+        ),
+        ("googleDrive", 2, {"operation": "delete"}, Off("operation", "file delete")),
+        (
+            "googleDrive",
+            1,
+            {"resource": "folder", "operation": "share"},
+            Off("operation", "folder share"),
+        ),
+        ("googleSheets", 4.7, {"operation": "append"}, Off("operation", "sheet append")),
+        (
+            "googleSheets",
+            4.7,
+            {"operation": "appendOrUpdate"},
+            Off("operation", "sheet appendOrUpdate"),
+        ),
+        ("googleSheets", 4.7, {"operation": "update"}, Off("operation", "sheet update")),
+        ("googleSheets", 4.7, {"operation": "delete"}, Off("operation", "sheet delete")),
+        ("googleSheets", 4.7, {"operation": "clear"}, Off("operation", "sheet clear")),
+        ("googleSheets", 4.7, {"operation": "create"}, Off("operation", "sheet create")),
+        ("googleSheets", 4.7, {"resource": "spreadsheet"}, Off("operation", "spreadsheet create")),
+        ("googleSheets", 2, {"operation": "lookup"}, Off("operation", "sheet lookup")),
+        ("googleSheets", 1, {"operation": "upsert"}, Off("operation", "sheet upsert")),
     ],
 )
 def test_a_system_block_is_off_for_anything_else(
@@ -199,6 +250,8 @@ def test_a_system_block_is_off_for_anything_else(
         ("slack", "Slack"),
         ("hackerNews", "Hacker News"),
         ("rssFeedRead", "an RSS feed"),
+        ("googleDrive", "Google Drive"),
+        ("googleSheets", "Google Sheets"),
     ],
 )
 def test_a_system_block_names_its_system_in_full(node_type: str, system: str):

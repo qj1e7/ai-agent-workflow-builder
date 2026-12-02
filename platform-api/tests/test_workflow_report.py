@@ -688,6 +688,29 @@ def test_a_read_that_needs_no_key_names_its_system_in_full_and_needs_no_flag() -
     )
 
 
+def test_a_google_read_names_its_system_and_place_and_waits_for_a_key() -> None:
+    """ADR 0059: a Google Sheets read is classed, so its only flag is the key nobody made yet."""
+    sheet = {"__rl": True, "value": "1AbcSheet", "mode": "id"}
+    document = with_reads_after_compare(
+        react(),
+        ("Read rates", "n8n-nodes-base.googleSheets", 4.7, {"documentId": sheet}),
+        ("Get the file", "n8n-nodes-base.googleDrive", 3, {"operation": "download"}),
+    )
+    report = report_of(document)
+    assert [(f.rule, f.block) for f in report.flags] == [
+        ("no_platform_key", Quoted("Read rates")),
+        ("no_platform_key", Quoted("Get the file")),
+    ]
+    tags = {step.name.text: step.tag for step in report.steps}
+    assert [tags["Read rates"], tags["Get the file"]] == [
+        "Reads Google Sheets",
+        "Reads Google Drive",
+    ]
+    reads = {t.block.text: (t.system, t.place) for t in report.touches if t.action == "reads"}
+    assert reads["Read rates"] == ("Google Sheets", Quoted("1AbcSheet"))
+    assert reads["Get the file"] == ("Google Drive", None)
+
+
 def test_a_made_in_n8n_workflow_says_in_short_what_each_of_n8n_s_blocks_can_do() -> None:
     assert text(report_of(made_in_n8n(), "n8n").in_short) == (
         "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "

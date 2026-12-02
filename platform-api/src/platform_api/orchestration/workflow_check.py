@@ -741,8 +741,8 @@ def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
     """Only the platform makes keys in n8n (ADR 0045). A block that names any other key would
     run with it, and in the platform's own n8n project n8n lets a workflow use every key there
     is, a member's too. A block for a system names the platform's key for it, or it cannot run:
-    Teams, Outlook and Gmail have none. A block that reaches its system with no key at all, such
-    as Hacker News, names none."""
+    Teams, Outlook, Gmail, Google Drive and Google Sheets have none. A block that reaches its
+    system with no key at all, such as Hacker News, names none."""
     for block in flow.blocks.values():
         spec = KEY_FOR_TYPE.get(block.type)
         runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
