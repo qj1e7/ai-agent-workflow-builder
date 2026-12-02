@@ -4172,8 +4172,8 @@ function setSbx(v) { SBX = v; press($('#sbxSeg'), 'data-sbx', v); if (paging) re
 function setDrift(on) { DRIFT = on; press($('#driftSeg'), 'data-drift', on ? 'on' : 'off'); if (paging) renderPage(); refresh(); }
 $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSbx(b.dataset.sbx); });
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
-setSbx('built');
-setDrift(false);
+press($('#sbxSeg'), 'data-sbx', SBX);
+press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
 setSpeed(K);
 setTrace(true);
 setNewWords(false);
