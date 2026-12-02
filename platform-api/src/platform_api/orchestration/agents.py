@@ -924,6 +924,9 @@ class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
     parts: list[RequestPart] = Field(default_factory=list[RequestPart])
+    # Whether the runtime's reading found that the words ask for something to be done (ADR 0057).
+    # Left out when false, as the runtime sends it.
+    asks_for_a_task: bool = Field(default=False, exclude_if=lambda task: not task)
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]

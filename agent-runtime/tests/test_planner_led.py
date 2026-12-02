@@ -895,6 +895,18 @@ def test_a_workflow_without_a_join_is_the_rules_own_card_from_one_reading() -> N
     assert [shape.__name__ for shape in chat.asked] == ["TaskRead"]
 
 
+def test_the_answer_says_whether_the_rules_reading_found_a_task_whichever_tool_led() -> None:
+    task, _ = run(STALE_BUGS, tool("set_up_workflow"), read=follow_up())
+    asked, _ = run(
+        "Can you send emails?",
+        tool("reply", form="cant", text="I can't send email yet. Tap Ask the team."),
+        then=[CLEAN],
+    )
+
+    assert answered(task).asks_for_a_task
+    assert isinstance(shown(asked), FreeReplyAnswer) and not answered(asked).asks_for_a_task
+
+
 # The briefing states rules, and the turn before is a fixed line (decisions 3 and 5).
 
 

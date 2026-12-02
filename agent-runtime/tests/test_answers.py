@@ -18,6 +18,7 @@ from agent_runtime.answers import (
     TaskRead,
     answer_of,
     answer_task,
+    asks_for_a_task,
     parts_of,
     word_rule_refusal,
 )
@@ -1611,6 +1612,72 @@ def test_the_route_answers_in_the_contract():
     result = answer_result_adapter.validate_python(response.json())
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)
     assert result.answer.cant[0].system == "email"
+
+
+ASKS_NOBODY = SkipRead(whose="nobody")
+SKIPS_BOB = SkipRead(whose="an_approver_or_anyone_else", said="don't ask Bob")
+SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
+
+
+@pytest.mark.parametrize(
+    ("words", "reading", "task"),
+    [
+        (EMAIL_TASK, read(schedule="Every Friday"), True),
+        ("Post the top 5 Hacker News stories to our Slack channel", read(), True),
+        ("Delete every Jira ticket in OPS not updated in a year", read(asks_about="change"), True),
+        ("Clean up old tickets.", read(ticket=TicketRead(creates=False, says="list")), True),
+        ("Can you send emails?", read(asks_about="abilities"), False),
+        ("Write me a poem about Mondays", read(asks_about="abilities"), False),
+        ("Why did the morning check stop?", read(asks_about="why_stopped"), False),
+        ("Is the morning check running?", read(asks_about="my_workflows"), False),
+        ("Anything to approve?", read(asks_about="needs_me"), False),
+        (
+            "Check LangGraph for new releases every weekday at 9",
+            read(belongs_on_watchlist=True, watchlist_word="releases", software="LangGraph"),
+            False,
+        ),
+        ("Raise a ticket every Friday and don't ask Bob", read(skips_the_yes=SKIPS_BOB), False),
+        ("Raise a ticket every Friday, no need to tell me", read(skips_the_yes=SKIPS_ME), False),
+        ("asdfghjkl", read(), False),
+        ("thanks so much", read(skips_the_yes=ASKS_NOBODY), False),
+    ],
+    ids=[
+        "a_task",
+        "an_order_no_structure_reads",
+        "a_change_to_something_else",
+        "a_vague_task",
+        "what_it_can_do",
+        "off_topic",
+        "why_stopped",
+        "my_workflows",
+        "needs_me",
+        "about_software",
+        "skips_a_yes",
+        "skips_their_own_attention",
+        "nonsense_read_as_a_task",
+        "small_talk_read_as_a_task",
+    ],
+)
+def test_whether_the_request_asks_for_a_task_is_the_reading_s_and_the_words_never_the_answer_s(
+    words: str, reading: TaskRead, task: bool
+):
+    assert asks_for_a_task(reading, words) is task
+
+
+def test_the_route_says_when_the_reading_found_a_task_and_leaves_it_out_otherwise():
+    def answered_json(words: str, reading: TaskRead) -> dict[str, Any]:
+        body = json.loads(AnswerRequest(task=words, model=answer_request().model).model_dump_json())
+        chat = ScriptedChat(structured=[reading])
+        return make_app(chat).post("/v1/planner/answer", json=body).json()
+
+    task = answered_json(EMAIL_TASK, read(schedule="Every Friday"))
+    asked = answered_json("Can you send emails?", read(asks_about="abilities"))
+
+    assert task["asks_for_a_task"] is True and task["answer"]["kind"] == "cant"
+    assert "asks_for_a_task" not in asked and asked["answer"]["kind"] == "cant"
+    assert answer_result_adapter.validate_python(asked) == Answered.model_validate(
+        {**asked, "asks_for_a_task": False}
+    )
 
 
 def check_body(kind: str, text: str) -> dict[str, str]:

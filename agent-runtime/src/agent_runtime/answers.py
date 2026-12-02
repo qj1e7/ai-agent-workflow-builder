@@ -1962,7 +1962,30 @@ def answer_task(
         if isinstance(answer, DidntFollowAnswer):
             answer = fallback_of(gap, request)
         parts = parts_of(read, request.task, answer, request.facts)
-    return Answered(answer=answer, parts=parts)
+    return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, request.task))
+
+
+TASK_READINGS: Final = frozenset({"none", "change"})
+"""The readings of a request that asks for something to be done: a task to set up, or a change.
+A change that `_unchanged` finds is no edit, as "delete every closed ticket", is a task too. The
+others ask what the Planner can do, about the person's own workflows or what waits for them, or
+are no task for the team at all, as small talk or the weather."""
+
+
+def asks_for_a_task(read: TaskRead, request: str) -> bool:
+    """Whether the request asks for something to be done, which the platform may hand to the
+    Workflow drafter (ADR 0057): the reading calls it a task or a change, not a question, and
+    not words about software, which belong on the Software watchlist; it asks to skip no one's
+    approval or attention, as a refusal is the Planner's; and the reading or the words describe
+    a task (`task_shaped`), so nonsense the reading took for one is none. Only the reading and
+    the words decide, never the answer: "Can you send emails?" is read as a question about what
+    the Planner can do, though its answer is a can't."""
+    return (
+        read.asks_about in TASK_READINGS
+        and not read.belongs_on_watchlist
+        and read.skips_the_yes.whose == "nobody"
+        and task_shaped(read, visible_words(request))
+    )
 
 
 def explained_first(request: AnswerRequest) -> Answered | None:

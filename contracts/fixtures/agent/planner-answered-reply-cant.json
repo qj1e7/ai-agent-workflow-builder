@@ -19,5 +19,6 @@
       "note": null,
       "choices": []
     }
-  ]
+  ],
+  "asks_for_a_task": true
 }

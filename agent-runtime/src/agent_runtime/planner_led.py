@@ -17,7 +17,7 @@ import re
 from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Any, Final, Literal, cast
 
@@ -37,6 +37,7 @@ from agent_runtime.answers import (
     ANSWER_SYSTEM,
     TaskRead,
     answer_of,
+    asks_for_a_task,
     explained_first,
     one_software_check,
     watch_of_it,
@@ -1031,7 +1032,17 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
         parts = parts_of(front.read, request.task, fixed, request.facts)
         return Led(Answered(answer=fixed, parts=parts), (FIXED_REPLY,))
     turn = Turn(request, front, chat_for, verify_with or chat_for)
-    return _two_tries(asked, first, turn)
+    return _with_the_task(_two_tries(asked, first, turn), front.read, request.task)
+
+
+def _with_the_task(outcome: Led, read: TaskRead, request: str) -> Led:
+    """The answer with whether the rules' reading found a task (`asks_for_a_task`), as rules mode
+    sends it, whichever tool the model led with."""
+    result = outcome.result
+    if not isinstance(result, Answered):
+        return outcome
+    task = asks_for_a_task(read, request)
+    return replace(outcome, result=result.model_copy(update={"asks_for_a_task": task}))
 
 
 def _two_tries(asked: list[BaseMessage], first: AIMessage | ModelProblem, turn: Turn) -> Led:

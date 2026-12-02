@@ -1716,6 +1716,15 @@ class Answered(WireModel):
         description="Every clause of the request, in order, with what happened to it. None is "
         "dropped. Thanks and please get no part.",
     )
+    asks_for_a_task: bool = Field(
+        default=False,
+        description="True when the reading found that the request asks for something to be "
+        "done: a task, not a question, help, small talk or words about software, which belong "
+        "on the Software watchlist. The platform sends such words to the Workflow drafter when "
+        "the answer can't lay out the whole task with our blocks (ADR 0057). Left out when "
+        "false, so a platform from before it reads the answer as it did.",
+        exclude_if=lambda task: not task,
+    )
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]

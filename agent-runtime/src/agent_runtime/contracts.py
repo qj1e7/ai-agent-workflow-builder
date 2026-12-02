@@ -8,7 +8,14 @@ from typing import Final
 from pydantic import JsonValue
 
 from agent_runtime.abilities import CAPABILITY_LIST
-from agent_runtime.answers import SkipRead, TaskRead, answer_of, check_one_part, parts_of
+from agent_runtime.answers import (
+    SkipRead,
+    TaskRead,
+    answer_of,
+    asks_for_a_task,
+    check_one_part,
+    parts_of,
+)
 from agent_runtime.api import AGENT_CARDS
 from agent_runtime.contract import (
     RELEASE_TAG_PATTERN,
@@ -1010,7 +1017,8 @@ def traced_answer_request() -> AnswerRequest:
 
 def _answered(read: TaskRead, task: str) -> Answered:
     answer = answer_of(read, task)
-    return Answered(answer=answer, parts=parts_of(read, task, answer))
+    parts = parts_of(read, task, answer)
+    return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, task))
 
 
 def answered_card() -> Answered:
@@ -1377,12 +1385,14 @@ def answered_question() -> Answered:
 HOW_TO_START = "how can i start to use this ?"
 
 
-def _free_reply(task: str, envelope: ReplyEnvelope) -> Answered:
-    """A free reply as the guard lets it through, so the fixture is what the checks pass."""
+def _free_reply(task: str, envelope: ReplyEnvelope, found_a_task: bool = False) -> Answered:
+    """A free reply as the guard lets it through, so the fixture is what the checks pass.
+    `found_a_task` is what the reading before it found (`asks_for_a_task`)."""
     request = AnswerRequest(task=task, model=draft_request().model)
     shown = answer_of_envelope(envelope, request)
     answer = shown if isinstance(shown, FreeReplyAnswer) else DidntFollowAnswer()
-    return Answered(answer=answer, parts=parts_of(None, task, answer))
+    parts = parts_of(None, task, answer)
+    return Answered(answer=answer, parts=parts, asks_for_a_task=found_a_task)
 
 
 def answered_reply() -> Answered:
@@ -1409,7 +1419,7 @@ def answered_reply_cant() -> Answered:
         "approves it."
     )
     envelope = ReplyEnvelope(form="cant", text=text, offer="jira.create")
-    return _free_reply("email the bug list to my manager", envelope)
+    return _free_reply("email the bug list to my manager", envelope, found_a_task=True)
 
 
 def answered_reply_about() -> Answered:

@@ -60,5 +60,6 @@
       "note": "I can't send email yet.",
       "choices": []
     }
-  ]
+  ],
+  "asks_for_a_task": true
 }
