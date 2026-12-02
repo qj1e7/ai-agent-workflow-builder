@@ -26,6 +26,7 @@ from agent_runtime.contract import (
     PlanSetting,
     SettingPlace,
     WorkflowDrafted,
+    WorkflowNotDrafted,
     WorkflowPlan,
 )
 from tests.fakes import ScriptedChat, asks, call
@@ -65,7 +66,17 @@ def failed(checks: list[Check]) -> dict[str, str]:
     return {c.name: c.detail for c in checks if not c.passed}
 
 
-def test_the_golden_set_has_the_ten_first_tasks_and_a_schedule_it_can_t_hold():
+def drafter_for(case: WorkflowDraftCase) -> ScriptedChat:
+    """A drafter that submits the case's reference, or, for a case with none that may end in Not
+    drafted, one that says why in a sentence and calls no tool, as the spike's drafter did."""
+    if case.reference is not None:
+        return looked_then(proposed(case.reference))
+    if "not_drafted" in case.outcomes:
+        return ScriptedChat(script=[AIMessage("The words don't say which tickets or what to do.")])
+    return ScriptedChat()
+
+
+def test_the_golden_set_has_the_first_tasks_a_schedule_it_can_t_hold_and_the_spike_s_ten():
     assert list(CASES) == [
         "release-check",
         "slack-summary-of-jira",
@@ -81,13 +92,33 @@ def test_the_golden_set_has_the_ten_first_tasks_and_a_schedule_it_can_t_hold():
         "day-not-run-on-is-asked",
         "deadline-is-not-the-run-time",
         "pasted-key",
+        "hn-to-slack",
+        "github-bug-to-jira",
+        "jira-closed-email",
+        "rss-azure-teams",
+        "uptime-slack",
+        "fx-google-sheet",
+        "confluence-change-teams",
+        "clean-up-old-tickets",
+        "bulk-delete-ops",
+        "drive-pdf-dates",
     ]
+
+
+def test_every_case_that_must_be_drafted_has_a_reference_plan():
+    """The spike's ten join the set from docs/evidence/2026-12-02-drafter-anything-spike/, each
+    drafted request with a plan of its own; the two that may end in Not drafted need none."""
+    for case in CASES.values():
+        if "drafted" in case.outcomes and "not_drafted" not in case.outcomes:
+            assert case.reference is not None, case.id
+    assert CASES["clean-up-old-tickets"].reference is None
+    assert CASES["bulk-delete-ops"].reference is None
 
 
 @pytest.mark.parametrize("case_id", list(CASES))
 def test_each_case_s_reference_passes_the_check_and_scores_full_marks(case_id: str):
     case = CASES[case_id]
-    chat = looked_then(proposed(case.reference)) if case.reference else ScriptedChat()
+    chat = drafter_for(case)
 
     answer = ask(chat, case)
     checks = score(case, answer)
@@ -97,6 +128,8 @@ def test_each_case_s_reference_passes_the_check_and_scores_full_marks(case_id: s
     if case.reference is not None:
         assert isinstance(answer.value, WorkflowDrafted)
         assert answer.value.sent_back == []
+    elif "not_drafted" in case.outcomes:
+        assert isinstance(answer.value, WorkflowNotDrafted)
 
 
 def test_a_pasted_key_reaches_no_model():
