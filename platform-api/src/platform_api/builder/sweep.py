@@ -94,9 +94,14 @@ _OWN = """
     WHERE u.engine = 'own' AND u.n8n_workflow_id IS NOT NULL
       AND u.deleted_at IS NULL AND u.deleted_in_n8n_at IS NULL
 """
-_KNOWN = "SELECT n8n_workflow_id, restoring_in_n8n FROM builder.use_cases FOR SHARE"
-"""Every workflow a use case names, read under a share lock: a write that puts one live holds
-its use case's row until it commits, so this read waits for it and counts it."""
+_KNOWN = (
+    "SELECT n8n_workflow_id, restoring_in_n8n, deleted_at, deleted_in_n8n_at"
+    " FROM builder.use_cases FOR SHARE"
+)
+"""Every use case, read under a share lock: a write that puts a workflow live holds its use
+case's row until it commits, so this read waits for it and counts it. Deleted ones are left out
+here, not in the query: a filter there would skip a row a restore is bringing back from deleted
+without waiting for it."""
 
 
 class OpenRequests(Protocol):
@@ -117,14 +122,21 @@ class PlatformsOwn(Protocol):
 async def strangers(db: Database, own: PlatformsOwn, listed: Sequence[ListedWorkflow]) -> set[str]:
     """Each workflow live in the platform's n8n project, as n8n listed them, that is neither a
     use case's nor the platform's own: one the last bootstrap recorded, or one with the name
-    bootstrap gives its own, as bootstrap finds them. The use cases are read after the list, so
-    one put live before n8n listed it is counted."""
+    bootstrap gives its own, as bootstrap finds them. A deleted use case's workflow counts as a
+    stranger. The use cases are read after the list, so one put live before n8n listed it is
+    counted."""
     live = [item.workflow for item in listed if item.workflow.active_version_id is not None]
     if not live:
         return set()
     async with db.transaction("builder") as uow:
         rows = await (await uow.conn.execute(_KNOWN)).fetchall()
-    known = {row["n8n_workflow_id"] for row in rows} | {row["restoring_in_n8n"] for row in rows}
+    known = {
+        workflow_id
+        for row in rows
+        if row["deleted_at"] is None and row["deleted_in_n8n_at"] is None
+        for workflow_id in (row["n8n_workflow_id"], row["restoring_in_n8n"])
+        if workflow_id is not None
+    }
     known |= await own.own_workflow_ids()
     return {
         workflow.id

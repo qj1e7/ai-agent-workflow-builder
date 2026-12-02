@@ -77,12 +77,35 @@ async def test_safety_a_live_workflow_neither_a_workflow_s_nor_the_platform_s_is
         assert s.n8n.workflows[kept]["activeVersionId"] is not None, kept
 
 
+async def deleted(s: InN8n, use_case_id: str) -> None:
+    """Deleted in the Portal, with its workflow left in n8n, as an archive n8n refused leaves it."""
+    async with s.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET deleted_at = now(), deleted_by = 'alice'"
+            " WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+
+
+async def test_safety_a_deleted_workflow_s_live_workflow_is_taken_off(
+    s: InN8n, caplog: pytest.LogCaptureFixture
+):
+    use_case_id, workflow_id = await in_the_platforms_project(s)
+    await deleted(s, use_case_id)
+
+    await sweep_of(s.lab.builder.sweep).sweep()
+
+    assert s.n8n.workflows[workflow_id]["activeVersionId"] is None
+    assert f"took {workflow_id} off: it was live in the platform's n8n project" in caplog.text
+
+
 async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(s: InN8n):
-    """A restore saves the workflow again in n8n and puts it live before its transaction names
-    it. The check reads the use cases under a share lock, so it waits for that write and counts
-    its workflow."""
+    """Restoring a deleted workflow saves it again in n8n and puts it live before its
+    transaction names it and clears the delete. The check reads the use cases under a share lock,
+    so it waits for that write and counts its workflow."""
     _, ours = await in_the_platforms_project(s)
     restoring, _ = await made(s.own)
+    await deleted(s, restoring)
     restored = s.n8n.make_in(
         PLATFORM_PROJECT, document_of(s, ours, "Restored"), published_by=OWNER_ID
     )
@@ -90,7 +113,8 @@ async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(
     listed = await workflows.workflows_in(PLATFORM_PROJECT)
     async with s.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
-            "UPDATE builder.use_cases SET n8n_workflow_id = %s WHERE use_case_id = %s",
+            "UPDATE builder.use_cases SET n8n_workflow_id = %s, deleted_at = NULL,"
+            " deleted_by = NULL WHERE use_case_id = %s",
             (restored, restoring),
         )
         finding = asyncio.ensure_future(strangers(s.lab.h.db, workflows, listed))
