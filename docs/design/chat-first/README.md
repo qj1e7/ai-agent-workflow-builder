@@ -9,7 +9,7 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Edit in n8n, Draft a workflow, Bob approves a draft, Second Approver, and Explain.
+  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Second Approver, and Explain.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
   - "New words" set to Show marks every label or sentence that is new against the sketch of 13 Nov, in place, and counts them. The team lead approves or changes them there.
@@ -209,3 +209,12 @@ Prototype version 4 in `docs/design/ai-native-redesign/`, with its spec and buil
 - The principles in `docs/design/ai-native-principles.md`.
 
 Where following the sketch literally would break one of them, the rule wins, and the pull request says why.
+
+## The sandbox n8n, 3 Dec 2026 (ADR 0058)
+
+Two sketch switches above the window, "Sandbox" and "Changed outside", show the states. New words are marked as usual.
+
+- **Draft card.** One line under In short says where the draft stands in the sandbox: building, built, refused (with n8n's words, after one fix), or no answer with Try again. "Edit in the sandbox" replaces Edit in n8n and shows only when it is built. With "None here" nothing about the sandbox shows, and no n8n button.
+- **Workflow page.** "Make a sandbox copy to change" replaces Open in n8n, with "The live version keeps running until an Approver says yes." The editor is the sandbox, and its button is Send for approval. Pause stays.
+- **Approval of a change.** A page that leads with What changed, then the checks. Play "Bob approves a change".
+- **Changed outside the platform.** The workflow reads Paused, with a banner that says what changed and one action, the sandbox copy. Resume is not shown.
