@@ -262,12 +262,16 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: The image builds on the n8n pin in infra/public-images.json
+      - name: The image and n8n-mcp's database build on the n8n pin in infra/public-images.json
         working-directory: .
         run: |
           pin=$(jq -r '.n8n | "\(.repository):\(.tag)@\(.digest)"' infra/public-images.json)
           if ! grep -qxF "FROM $pin" deploy/n8n/Dockerfile; then
             echo "deploy/n8n/Dockerfile does not build on $pin from infra/public-images.json." >&2
+            exit 1
+          fi
+          if ! grep -qxF "FROM $pin AS n8n" deploy/n8n-mcp/Dockerfile; then
+            echo "deploy/n8n-mcp/Dockerfile does not rebuild from $pin in infra/public-images.json." >&2
             exit 1
           fi
 
@@ -282,6 +286,14 @@ jobs:
       - name: Pack smoke, n8n loads every built-in block but seven, the pin checks hold, and the catalogue is current
         working-directory: .
         run: scripts/pack-smoke.sh
+
+      # The drafter's knowledge tools (ADR 0060) describe the blocks and versions in the catalogue
+      # above, so a mismatch fails here, not in a draft.
+      - name: n8n-mcp's database holds the blocks and versions of our n8n
+        working-directory: .
+        run: |
+          python3 -I -B -m unittest discover -s scripts -p test_n8n_mcp_match.py
+          scripts/check-n8n-mcp-matches.sh
 
   # The simulation n8n (ADR 0054) on its own network, with keys made up at the start. deploy/.env
   # holds the platform's keys, made up too, so the check can show none of them reaches it.
