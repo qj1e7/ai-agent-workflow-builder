@@ -628,11 +628,11 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
-ADDRESS_KEYS: Final = frozenset(
-    {"url", "uri", "endpoint", "baseurl", "host", "hostname", "server", "address", "proxy"}
-)
-"""Parameter names that hold an address a block calls, wherever they sit in its parameters, read
-whatever the class file says (the security review of DG10, deny by default)."""
+ADDRESS_WORDS: Final = ("url", "uri", "endpoint", "host", "server", "address", "proxy", "domain")
+"""A parameter whose name contains one of these, in any case, holds an address a block may call,
+as nextURL, feedUrl and sseEndpoint do, wherever it sits in its parameters and whatever the class
+file says (the security review of DG10 and the Fable review of DG10, M1, deny by default). Every
+string under it is read as an address, so a street address built by an expression stops too."""
 DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
     {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
 )
@@ -699,23 +699,25 @@ def _platform_words(name: str, called: set[Called | None]) -> str:
 
 
 def _address_values(block: Block) -> list[JsonValue]:
-    """The values at the paths the class file names, and under every key named like an address
-    anywhere in the block's parameters."""
+    """The values at the paths the class file names, and every string or resource locator under a
+    key named like an address anywhere in the block's parameters."""
     listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
     return [*listed, *_keyed(dict(block.parameters))]
 
 
-def _keyed(value: JsonValue) -> Iterable[JsonValue]:
+def _keyed(value: JsonValue, named: bool = False) -> Iterable[JsonValue]:
+    """A flag or a number holds no address, so only strings are read."""
     match value:
+        case dict() if named and value.get("__rl") is True:
+            yield value
         case dict():
             for key, inner in value.items():
-                if key.lower() in ADDRESS_KEYS:
-                    yield inner
-                else:
-                    yield from _keyed(inner)
+                yield from _keyed(inner, named or any(w in key.lower() for w in ADDRESS_WORDS))
         case list():
             for inner in value:
-                yield from _keyed(inner)
+                yield from _keyed(inner, named)
+        case str() if named:
+            yield value
         case _:
             return
 
