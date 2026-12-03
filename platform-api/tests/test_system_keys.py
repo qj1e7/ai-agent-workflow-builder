@@ -15,6 +15,7 @@ from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.deploys import SystemPlace
 from platform_api.db import Database
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import CANT_TEST_NOW, PlatformKeys
@@ -23,6 +24,7 @@ from platform_api.orchestration.platform_addresses import IpAddress, PlatformAdd
 from platform_api.orchestration.system_catalogue import CATALOGUE
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
 from platform_api.settings import KeySystem, N8nKey
+from platform_api.wiring import SystemsHeld
 from tests.fake_n8n import FakeN8n
 from tests.support import LOCAL_ENV
 from tests.test_n8n_access import PLATFORM_PROJECT
@@ -499,6 +501,72 @@ async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: 
     assert refused.status_code == 403, refused.text
     assert connections.checked == []
     assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n tested nothing"
+
+
+OUR_BLOCKS_USE = frozenset({"Jira", "Confluence", "GitHub", "Teams", "email"})
+"""The names the platform's settings hold a place for, for our own blocks (wiring.deploy_systems)."""
+
+
+def as_wired(sk: Lab) -> SystemKeys:
+    """Settings, Systems as wiring builds it, knowing the systems our own blocks use from the
+    platform's settings."""
+    people = People(sk.db)
+
+    async def pin() -> str:
+        return "2.42.6"
+
+    systems = SystemKeys(
+        sk.db,
+        sk.keys,
+        api_for(sk.n8n),
+        PlatformAddresses(frozenset({"platform-api", "n8n", "postgres"}), resolve=resolve),
+        people,
+        pin,
+        OUR_BLOCKS_USE,
+    )
+    sk.app.state.system_keys = systems
+    return systems
+
+
+@pytest.mark.parametrize(
+    ("system", "fields", "where"),
+    [
+        ("jira", {"domain": "b.example.test", "email": "c@b.example", "apiToken": "jt-1234"}, "JIRA"),
+        ("github", {"user": "c", "accessToken": "ghp-1234"}, "N8N_KEY_GITHUB_TOKEN"),
+    ],
+)
+async def test_a_system_our_own_blocks_use_from_the_settings_is_refused_with_where_it_is_set(
+    sk: Lab, system: str, fields: Mapping[str, str], where: str
+):
+    """The Fable review of DG9, M1: our own blocks still write to the settings' Jira and read
+    GitHub from the settings, so a key on Systems would make the deploy record and the approval
+    card name a Jira those blocks never use (until DG13)."""
+    as_wired(sk)
+
+    put = await sk.put(system, fields)
+    form = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
+    offered = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()["offered"]
+
+    assert put.status_code == 422, put.text
+    assert "platform's settings" in put.json()["detail"] and where in put.json()["detail"]
+    assert (form.status_code, form.json()["detail"]) == (409, put.json()["detail"])
+    assert next(o for o in offered if o["system"] == system)["needs_setup"] == put.json()["detail"]
+    assert sk.creates() == [], "n8n was never asked"
+
+
+async def test_a_leftover_operator_jira_key_never_hides_the_settings_jira(sk: Lab):
+    """A Jira key an Operator added before this fix must not stand in for the Jira our blocks
+    write to, and a JIRA_BASE_URL changed at a restart must still change where Jira is held, so
+    the workflows that use it pause."""
+    added = await sk.put("jira", {"domain": "jira.example.test", "email": "c@b", "apiToken": "jt-12"})
+    assert added.status_code == 200, added.text
+    systems = as_wired(sk)
+
+    before = SystemsHeld(systems, {"Jira": SystemPlace("Jira", "https://a.example", "bot@a")})
+    restarted = SystemsHeld(systems, {"Jira": SystemPlace("Jira", "https://c.example", "bot@a")})
+
+    assert (await before.held())["Jira"] == SystemPlace("Jira", "https://a.example", "bot@a")
+    assert (await restarted.held())["Jira"].address == "https://c.example"
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
