@@ -117,16 +117,16 @@ function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: C
         <Can title="Reads" items={system.reads} name={system.name} />
         <Can title="Changes" items={system.changes} name={system.name} />
       </dl>
+      {system.note ? <p className={styles['small']}>{system.note}</p> : null}
       {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} /> : null}
       <div className={styles['buttons']}>
         {canChange ? <CheckNow system={system} /> : null}
-        {canChange && !open && !system.set_in_settings ? (
+        {canChange && !open ? (
           <Button small variant={broken ? 'primary' : 'secondary'} onClick={onOpen}>
             {broken ? `Fix ${system.name}` : `Update ${system.name}`}
           </Button>
         ) : null}
       </div>
-      {system.set_in_settings ? <p className={styles['small']}>{system.set_in_settings}</p> : null}
     </article>
   )
 }

@@ -32,7 +32,7 @@ from platform_api.orchestration.n8n_credentials import (
 )
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
-from platform_api.orchestration.system_catalogue import CATALOGUE, Form, held_in_settings
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
 from platform_api.settings import KeySystem, N8nKey
@@ -575,9 +575,6 @@ async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: 
     assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n tested nothing"
 
 
-OUR_BLOCKS_USE = held_in_settings({"Jira", "Confluence", "GitHub", "Teams", "email"})
-"""The systems our own blocks use from the platform's settings, from the names the settings hold
-a place for (wiring.deploy_systems)."""
 SETTINGS_JIRA = N8nKey(
     "jiraSoftwareCloudApi",
     {"domain": "https://jira.example.test", "email": "bot@a", "apiToken": "settings-jira-token"},
@@ -587,8 +584,7 @@ JIRA_PLACE = ("https://jira.example.test", "bot@a")
 
 
 def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
-    """Settings, Systems as wiring builds it, knowing the systems our own blocks use from the
-    platform's settings."""
+    """Settings, Systems as wiring builds it, over these keys."""
 
     async def pin() -> str:
         return "2.42.6"
@@ -600,7 +596,6 @@ def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
         ADDRESSES,
         People(sk.db),
         pin,
-        OUR_BLOCKS_USE,
     )
     sk.app.state.system_keys = systems
     return systems
@@ -661,11 +656,12 @@ class GitHubCalls:
         return httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
 
-async def test_jira_is_added_and_renewed_on_systems_since_our_blocks_call_its_key(sk: Lab):
-    """DG13: our blocks call Jira with Jira's System key, so Jira is offered like any system and
-    its card offers Update."""
+async def test_jira_and_github_say_their_key_reads_for_anyone_who_builds_a_workflow(sk: Lab):
+    """DG13: our blocks read with Jira's and GitHub's System key, so each is added and renewed
+    like any system, and its card and form say, before anyone gives a key, that workflows read
+    whatever the key can read (the lead's security review of DG13, the confused deputy)."""
     keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
-    await keys.adopt(in_settings=frozenset(OUR_BLOCKS_USE))
+    await keys.adopt()
     await keys.sweep()
     wired(sk, keys)
     await sk.put("zendesk", ZENDESK)
@@ -674,14 +670,28 @@ async def test_jira_is_added_and_renewed_on_systems_since_our_blocks_call_its_ke
         "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
     )
     listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+    forms = {
+        system: (await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")).json()
+        for system in ("jira", "github", "zendesk")
+    }
 
     assert renewed.status_code == 200, renewed.text
-    assert {r["system"]: r["set_in_settings"] for r in listed} == {
-        "jira": None,
-        "github": None,
+    said = (
+        "Workflows read whatever this key can read, for anyone who builds them. Use a key that "
+        "sees only what the team should read."
+    )
+    assert {r["system"]: r["note"] for r in listed} == {
+        "jira": said,
+        "github": said,
         "slack": None,
         "zendesk": None,
     }
+    assert {system: form["note"] for system, form in forms.items()} == {
+        "jira": said,
+        "github": said,
+        "zendesk": None,
+    }
+    assert all("set_in_settings" not in r for r in listed)
 
 
 async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_held(sk: Lab):
@@ -696,7 +706,7 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     assert (await sk.put("jira", renewed)).status_code == 200
 
     restarted = platform_keys(sk, given)
-    await restarted.adopt(in_settings=frozenset(OUR_BLOCKS_USE))
+    await restarted.adopt()
     await restarted.sweep()
     systems = wired(sk, restarted)
 

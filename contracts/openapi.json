@@ -17491,6 +17491,18 @@
             "title": "Name",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same as the system's card says, shown first.",
+            "title": "Note"
+          },
           "system": {
             "$ref": "#/components/schemas/SystemId"
           },
@@ -17504,6 +17516,7 @@
           "system",
           "name",
           "tested",
+          "note",
           "fields"
         ],
         "title": "SystemFormOut",
@@ -17637,15 +17650,7 @@
             "title": "Name",
             "type": "string"
           },
-          "reads": {
-            "description": "What workflows can read with it, in the class file's words.",
-            "items": {
-              "type": "string"
-            },
-            "title": "Reads",
-            "type": "array"
-          },
-          "set_in_settings": {
+          "note": {
             "anyOf": [
               {
                 "type": "string"
@@ -17654,8 +17659,16 @@
                 "type": "null"
               }
             ],
-            "description": "Why it can't be updated here: the platform's own blocks use it from the platform's settings, which this sentence names. Null when an Operator may update it.",
-            "title": "Set In Settings"
+            "description": "What to know before giving its key, in plain sentences, as that workflows read whatever Jira's or GitHub's key can read. Null when there is nothing to know.",
+            "title": "Note"
+          },
+          "reads": {
+            "description": "What workflows can read with it, in the class file's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/KeyState"
@@ -17738,7 +17751,8 @@
           "updated_by_name",
           "updated_at",
           "reads",
-          "changes"
+          "changes",
+          "note"
         ],
         "title": "SystemOut",
         "type": "object"

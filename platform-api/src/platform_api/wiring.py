@@ -100,7 +100,7 @@ from platform_api.orchestration.dispatch import (
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
-from platform_api.orchestration.keys_in_use import KeyInUse, KeysInUse, SettingsKeys
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -155,7 +155,6 @@ from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
-from platform_api.orchestration.system_catalogue import held_in_settings
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
@@ -316,7 +315,7 @@ def account_of(key: N8nKey) -> str | None:
 
 def system_jira(
     settings: Settings,
-    keys: KeysInUse | None,
+    keys: KeysNow | None,
     writer: JiraRestAdapter,
     addresses: PlatformAddresses,
 ) -> SystemJira:
@@ -521,11 +520,8 @@ async def system_keys_of(
     system's System key first, at the place where platform-api reads the system with it."""
     if keys is None or api is None or workflows is None:
         return None
-    in_settings = held_in_settings(deploy_systems(settings, n8n_keys(settings)))
-    await keys.adopt(in_settings=frozenset(in_settings))
-    return SystemKeys(
-        db, keys, api, platform_addresses(settings), people, workflows.n8n_version, in_settings
-    )
+    await keys.adopt()
+    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
 
 
 @dataclass(frozen=True)

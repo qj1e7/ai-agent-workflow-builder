@@ -19,7 +19,7 @@
         "Reads Jira issues"
       ],
       "changes": [],
-      "set_in_settings": null
+      "note": "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read."
     },
     {
       "system": "slack",
@@ -40,7 +40,7 @@
       "changes": [
         "Posts a message in Slack"
       ],
-      "set_in_settings": null
+      "note": null
     },
     {
       "system": "zendesk",
@@ -59,7 +59,7 @@
       "updated_at": null,
       "reads": [],
       "changes": [],
-      "set_in_settings": null
+      "note": null
     },
     {
       "system": "pagerduty",
@@ -78,7 +78,7 @@
       "updated_at": null,
       "reads": [],
       "changes": [],
-      "set_in_settings": null
+      "note": null
     }
   ],
   "offered": [

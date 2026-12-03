@@ -30,9 +30,9 @@ from platform_api.orchestration.jira import (
     SearchResult,
 )
 from platform_api.orchestration.jira_rest import JiraAuth, JiraReach, JiraRestAdapter
-from platform_api.orchestration.keys_in_use import KeyInUse, KeysInUse
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
 
-CANT_READ: Final = "Jira's key on Settings, Systems is of a kind the platform can't read with."
+CANT_READ: Final = "Jira's key on Settings, Systems can't be read with now. Add it again there."
 CLOUD: Final = "jiraSoftwareCloudApi"
 DATA_CENTER: Final = "jiraSoftwareServerPatApi"
 FLAVOR_OF: Final[Mapping[str, JiraFlavor]] = {CLOUD: "cloud", DATA_CENTER: "datacenter"}
@@ -53,7 +53,7 @@ class SettingsJira:
 class SystemJira:
     def __init__(
         self,
-        keys: KeysInUse,
+        keys: KeysNow,
         settings: SettingsJira,
         client: httpx.AsyncClient,
         vetted: httpx.AsyncClient,
@@ -72,10 +72,12 @@ class SystemJira:
         remembers who it signs in as."""
 
     async def now(self) -> JiraRestAdapter:
-        key = await self._keys.in_use("jira")
+        """The adapter for Jira's key now. A key the platform can't use reads nothing, since its
+        row still names Jira's place on the record: never the writer somewhere else."""
+        key = await self._keys.key_now("jira")
         if key is None:
             return self._writer
-        if key.kind not in FLAVOR_OF:
+        if isinstance(key, KeyUnusable) or key.kind not in FLAVOR_OF:
             raise JiraUnavailable(CANT_READ)
         digest = _digest(key)
         if digest != self._last[0]:

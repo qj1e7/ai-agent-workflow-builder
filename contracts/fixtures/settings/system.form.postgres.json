@@ -2,6 +2,7 @@
   "system": "postgres",
   "name": "Postgres",
   "tested": true,
+  "note": null,
   "fields": [
     {
       "name": "host",

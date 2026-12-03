@@ -15,7 +15,7 @@ from platform_api.builder.deploys import APPROVED_JIRA
 from platform_api.db import Database
 from platform_api.orchestration.jira import JiraRefused, JiraUnavailable, NewIssue
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
-from platform_api.orchestration.keys_in_use import KeyInUse, SettingsKeys
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.platform_addresses import VettedTransport
@@ -165,9 +165,13 @@ async def test_on_the_practice_jira_our_reads_browse_and_only_the_writer_makes_a
 class Rows:
     """Jira's System key row as an Operator may change it while the platform runs."""
 
-    key: KeyInUse | None
+    key: KeyInUse | KeyUnusable | None
 
     async def in_use(self, system: str) -> KeyInUse | None:
+        key = await self.key_now(system)
+        return key if isinstance(key, KeyInUse) else None
+
+    async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
         return self.key if system == "jira" else None
 
 
@@ -237,6 +241,18 @@ async def test_with_no_read_key_our_reads_stay_in_platform_api_as_the_writer_acc
 
     assert [a for _, a in writer.seen] == [f"Bearer {WRITER}"]
     assert settings.seen == operators.seen == []
+
+
+async def test_a_jira_key_the_platform_can_t_use_reads_nothing_and_never_as_the_writer():
+    """A row that names a place but whose key the platform can't open now, as one sealed with a
+    lost key, still names Jira's place on the record, so our reads read nothing rather than read
+    as the writer somewhere else."""
+    settings, operators, writer = Called(), Called(), Called()
+    reads = reads_of(Rows(KeyUnusable("jira")), settings, operators.client(), writer)
+
+    with pytest.raises(JiraUnavailable):
+        await reads.whoami()
+    assert settings.seen == operators.seen == writer.seen == []
 
 
 async def test_an_operator_s_jira_that_resolves_to_the_platform_s_own_address_is_never_called():
