@@ -259,6 +259,53 @@ async def test_n8n_not_answering_is_tried_again_and_a_press_tries_one_that_gave_
     assert (await lab.read(view["drafted_id"]))["state"] == "deployed"
 
 
+async def given_up(lab: Lab, db: Database) -> None:
+    assert lab.deploys is not None
+    for later in range(10):
+        await lab.deploys.work_once(db.clock() + timedelta(minutes=10 * later))
+
+
+@pytest.mark.parametrize("stuck_at", ["approval_off", "tested"])
+async def test_a_press_after_approval_is_turned_back_on_asks_for_a_deploy_that_gave_up(
+    lab: Lab, db: Database, stuck_at: str
+):
+    """DG4 safety review, M1. Alice pressed with approval off, the deploy gave up, and Bob turned
+    approval back on. Her next press must not take the old deploy live with no Approver: it ends
+    that deploy and asks."""
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    if stuck_at == "approval_off":
+        lab.n8n.down = True
+    else:
+        lab.trials.turned = TryAgain("n8n did not turn it on in time")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await given_up(lab, db)
+    stuck = await record(lab, view["drafted_id"])
+    assert (stuck.state, stuck.gave_up) == (stuck_at, True)
+    assert lab.switch is not None
+    await lab.switch.turn_on(BOB)
+    lab.n8n.down, lab.trials.turned = False, None
+
+    again = await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await lab.work()
+
+    assert again.status_code == 200, again.text
+    assert lab.deploys is not None
+    old = await lab.deploys.get(stuck.deploy_id)
+    assert old is not None and old.state == "withdrawn"
+    assert ("withdrawn", UserId("alice")) in await lab.deploys.steps(stuck.deploy_id)
+    asking = await record(lab, view["drafted_id"])
+    assert (asking.state, asking.approval, asking.approval_off_by) == ("waiting", "asked", None)
+    assert lab.trials.on == [], "nothing goes live before an Approver says yes"
+
+    assert asking.approval_id is not None
+    assert (await lab.approve(asking.approval_id)).status_code == 201
+    await lab.work()
+    done = await record(lab, view["drafted_id"])
+    assert (done.state, done.approved_by) == ("on", "bob")
+    assert len(lab.n8n.held) == 1, "n8n holds one workflow for it"
+
+
 STEPS = {"approval_off": 0, "moved": 1, "tested": 2}
 """How many of the worker's rounds take a press with approval off to each step."""
 
