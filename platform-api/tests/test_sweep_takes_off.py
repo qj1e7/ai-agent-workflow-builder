@@ -158,12 +158,12 @@ async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(
 
 @pytest.fixture
 async def moving(lab: Lab) -> AsyncIterator[tuple[Versions, dict[str, SystemPlace]]]:
-    """A builder whose Systems port reads `held`, which a test changes as Settings, Systems
-    would (DG9)."""
+    """A builder and deploys whose Systems port reads `held`, which a test changes as Settings,
+    Systems would (DG9)."""
     n8n, held = FakeN8n(), dict(HELD)
     accounts, requests = Accounts(), Requests(n8n)
     on_n8n(lab, n8n, requests, systems=HeldNow(held))
-    yield Versions(N8nLab(lab, n8n), accounts, requests), held
+    yield Versions(N8nLab(lab, n8n, HeldNow(held)), accounts, requests), held
 
 
 JIRA_MOVED = systems_moved(["Jira"])

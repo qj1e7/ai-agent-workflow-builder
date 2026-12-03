@@ -131,6 +131,10 @@ NO_LONGER_AN_OPERATOR: Final = (
     "The person who pressed Deploy to live is no longer an Operator, so it stays off. An Operator "
     "can press Deploy to live again."
 )
+PRESSED_BEFORE_THE_UPGRADE: Final = (
+    "It was pressed before an upgrade changed how Jira is recorded, so it stays off. Press Deploy "
+    "to live again."
+)
 
 
 APPROVED_JIRA: Final = "Jira, for approved changes"

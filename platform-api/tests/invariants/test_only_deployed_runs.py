@@ -20,9 +20,17 @@ import httpx
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import POLL, HeldNow, SystemPlace
+from platform_api.builder.deploys import (
+    APPROVED_JIRA,
+    POLL,
+    PRESSED_BEFORE_THE_UPGRADE,
+    HeldNow,
+    SystemPlace,
+)
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.builder.sweep import Drifted, systems_moved
+from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
@@ -51,6 +59,8 @@ from tests.test_n8n_versions import (
     without_yes,
 )
 from tests.test_orchestrator import mint
+from tests.test_put_back import put_back
+from tests.test_sweep_takes_off import moving, sweep_of
 
 pytestmark = pytest.mark.anyio
 
@@ -59,7 +69,7 @@ BACKFILL = cast(
     importlib.import_module("platform_api.migrations.builder.versions.0037_deploys").BACKFILL,
 )
 
-__all__ = ["lab", "v"]
+__all__ = ["lab", "moving", "v"]
 
 EXECUTION = N8nExecutionId("21")
 NODE_KEY = "test-node-key"
@@ -389,3 +399,157 @@ async def test_a_deploy_on_its_way_before_dg7_runs_once_on(
     answer, _ = await first_call(v, deploy.n8n_workflow_id, "trigger", deploy.n8n_version_id)
     assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
     assert deploy.described is not None and HELD["GitHub"] in deploy.described.systems
+
+
+# builder 0044 (the Fable review of DG13, M1 and minor 7)
+
+SLACK = SystemPlace("Slack", "https://slack.com/api", "B0TEAMA")
+OTHER_SLACK = SystemPlace("Slack", "https://slack.com/api", "B0TEAMB")
+"""A token for another workspace, as an Operator may renew Slack's key with."""
+SLACK_MOVED = systems_moved(["Slack"])
+AS_BEFORE_DG13: LiteralString = """
+    UPDATE builder.deploys SET systems = (
+        SELECT jsonb_agg(s) FROM jsonb_array_elements(systems) s
+        WHERE s ->> 'system' <> %(approved)s
+    ) || %(more)s
+    WHERE use_case_id = %(use_case_id)s AND systems IS NOT NULL
+"""
+"""A workflow's deploys as code before DG13 described them: one Jira, the JIRA_ writer's place,
+for reads and approved changes alike. These name Slack too."""
+
+
+def _entry(place: SystemPlace) -> dict[str, str | None]:
+    return {"system": place.system, "address": place.address, "account": place.account}
+
+
+async def as_before_dg13(v: Versions, use_case_id: str, more: SystemPlace = SLACK) -> None:
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            AS_BEFORE_DG13,
+            {"approved": APPROVED_JIRA, "more": json([_entry(more)]), "use_case_id": use_case_id},
+        )
+
+
+def the_upgrade(postgres: PostgresUrls) -> None:
+    downgrade("builder", postgres.owner, "0043")
+    upgrade("builder", postgres.owner)
+
+
+async def test_safety_a_workflow_off_for_a_moved_system_stays_off_after_builder_0044(
+    moving: tuple[Versions, dict[str, SystemPlace]], postgres: PostgresUrls
+):
+    """The review's scenario. An Operator renewed Slack with another workspace's token before the
+    upgrade, so the sweep turned the workflow off. builder 0044 never describes again the
+    record of a workflow that is off for a change, so Put back still finds Slack moved and only
+    Deploy to live turns it back on."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await as_before_dg13(v, use_case_id)
+    held["Slack"] = OTHER_SLACK
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (SLACK_MOVED,))]
+
+    the_upgrade(postgres)
+    await v.own.planner.deploys.work_once()
+
+    put = await put_back(v, use_case_id)
+    assert put.status_code == 409, put.text
+    assert put.json()["detail"] == SLACK_MOVED
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_builder_0044_describes_only_jira_again_and_keeps_every_other_place(
+    moving: tuple[Versions, dict[str, SystemPlace]], postgres: PostgresUrls
+):
+    """Slack moved in the same restart as the upgrade. The record keeps the Slack it named, so the
+    next sweep turns the workflow off, as it would have before the upgrade."""
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    await as_before_dg13(v, use_case_id)
+    held["Slack"] = OTHER_SLACK
+
+    the_upgrade(postgres)
+    await v.own.planner.deploys.work_once()
+
+    record = await v.own.planner.deploys.latest(use_case_id)
+    assert record is not None and record.described is not None
+    assert {held["Jira"], held[APPROVED_JIRA], SLACK} <= set(record.described.systems)
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (SLACK_MOVED,))]
+
+
+async def test_a_deploy_waiting_for_an_approver_at_builder_0044_goes_live_only_from_a_new_press(
+    moving: tuple[Versions, dict[str, SystemPlace]], postgres: PostgresUrls
+):
+    """The Approver's page showed one Jira. The deploy never counts with the places held at the
+    upgrade, which nobody approved: it stays off, and a new press asks again."""
+    v, held = moving
+    use_case_id = await waiting_for_bob(v)
+    await as_before_dg13(v, use_case_id)
+
+    the_upgrade(postgres)
+    await v.own.planner.work()
+    waiting = await v.own.planner.deploys.latest(use_case_id)
+    assert waiting is not None and (waiting.state, waiting.described) == ("waiting", None)
+    await approved_by_bob(v, use_case_id)
+    await v.own.planner.work()
+
+    ended = await v.own.planner.deploys.get(waiting.deploy_id)
+    assert ended is not None
+    assert (ended.state, ended.words, ended.described) == (
+        "failed",
+        PRESSED_BEFORE_THE_UPGRADE,
+        None,
+    )
+    assert (await v.view(use_case_id))["state"] != "on"
+    pressed = await v.own.planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    again = await v.own.planner.deploys.latest(use_case_id)
+    assert again is not None and again.deploy_id != waiting.deploy_id
+    assert again.state == "waiting" and again.described is not None
+    assert held[APPROVED_JIRA] in again.described.systems
+
+
+async def test_a_record_an_older_revision_described_after_builder_0044_is_described_again(
+    moving: tuple[Versions, dict[str, SystemPlace]], postgres: PostgresUrls
+):
+    """The Fable review of DG13, minor 7. While two revisions run, the old one's worker fills a
+    record builder 0044 cleared its own way: one Jira, no writer, and Slack as held then. The new
+    worker describes it again from what it named before the upgrade."""
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    await as_before_dg13(v, use_case_id)
+    held["Slack"] = OTHER_SLACK
+    the_upgrade(postgres)
+    old_way = [_entry(held["Jira"]), _entry(held["GitHub"]), _entry(OTHER_SLACK)]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET systems = %s WHERE use_case_id = %s",
+            (json(old_way), use_case_id),
+        )
+
+    await v.own.planner.deploys.work_once()
+
+    record = await v.own.planner.deploys.latest(use_case_id)
+    assert record is not None and record.described is not None
+    assert {held["Jira"], held[APPROVED_JIRA], SLACK} <= set(record.described.systems)
+    assert OTHER_SLACK not in record.described.systems
+
+
+async def test_a_record_with_a_write_of_ours_and_no_writer_is_described_again_once(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The Fable review of DG13, minor 7. A press on the old revision names one Jira for our write
+    too, so a later change to the writer would pause nothing. The new worker gives it the writer,
+    keeps every other place, and leaves it as it is after that."""
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    await as_before_dg13(v, use_case_id)
+
+    await v.own.planner.deploys.work_once()
+    first = await v.own.planner.deploys.latest(use_case_id)
+    await v.own.planner.deploys.work_once()
+
+    again = await v.own.planner.deploys.latest(use_case_id)
+    assert first is not None and first.described is not None
+    assert {held["Jira"], held[APPROVED_JIRA], SLACK} <= set(first.described.systems)
+    assert again == first, "described once"

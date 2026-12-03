@@ -21,6 +21,7 @@ from platform_api.builder.deploys import (
     Live,
     Passed,
     Stop,
+    Systems,
     counted_for,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows
@@ -187,8 +188,12 @@ class Planner:
         return dict(found)
 
 
-def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
-    """The deploys beside the lab's builder, which must already lay workflows out in n8n."""
+AS_HELD: Systems = HeldNow(HELD)
+
+
+def planner_for(lab: LabLike, n8n: FakeN8n, systems: Systems = AS_HELD) -> Planner:
+    """The deploys beside the lab's builder, which must already lay workflows out in n8n, with
+    each system where `systems` holds it."""
     db, people, builder = lab.h.db, lab.app.state.people, lab.app.state.builder
     approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
@@ -197,7 +202,7 @@ def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
     approvals.serve(drafted)
     switch = ApprovalSwitch(db, people)
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
-    deploys = Deploys(db, approvals, switch, people, runs, builder, HeldNow(HELD))
+    deploys = Deploys(db, approvals, switch, people, runs, builder, systems)
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
     builder.when_deleted(planner_deploys.deleted)
@@ -212,10 +217,11 @@ def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
 class N8nLab:
     lab: Lab
     n8n: FakeN8n
+    systems: Systems = AS_HELD
     planner: Planner = field(init=False)
 
     def __post_init__(self) -> None:
-        self.planner = planner_for(self.lab, self.n8n)
+        self.planner = planner_for(self.lab, self.n8n, self.systems)
 
     async def create(self, body: Mapping[str, Any] = BODY) -> httpx.Response:
         return await self.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
