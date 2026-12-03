@@ -17,7 +17,7 @@ from agent_runtime.planner import FixedPlanner
 from agent_runtime.release_source import FoundRepo, Release, SourceRejected, SourceUnavailable
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource
+from tests.fakes import FakeClock, FakeSource, github_from
 from tests.test_api import KEY, SETTINGS
 
 
@@ -292,7 +292,7 @@ def test_one_unchecked_project_holds_back_the_whole_answer():
 
 def client(finder: SoftwareFinder | None) -> TestClient:
     clock = FakeClock()
-    checker = VersionChecker(FakeSource([]), TemplateSummarizer(), sleep=clock.sleep)
+    checker = VersionChecker(github_from(FakeSource([])), TemplateSummarizer(), sleep=clock.sleep)
     runtime = Runtime(
         checker=checker,
         planner=FixedPlanner(),

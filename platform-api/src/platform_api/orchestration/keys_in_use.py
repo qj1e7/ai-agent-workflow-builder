@@ -37,6 +37,22 @@ class KeysInUse(Protocol):
 
 
 @dataclass(frozen=True)
+class KeyUnusable:
+    """The system has a System key the platform can't use now: one it can't open, or one whose
+    secret the settings no longer give, until the key sweep removes its row. Its row still names
+    a place, so a read that must go where records name reads nothing rather than go elsewhere."""
+
+    system: str
+
+
+class KeysNow(Protocol):
+    async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
+        """The system's key now, KeyUnusable when it has one the platform can't use, or None when
+        it has no System key."""
+        ...
+
+
+@dataclass(frozen=True)
 class SettingsKeys:
     """The keys the platform's settings give, for a stack with no n8n, where no System key can be
     made and none added (wiring.HeldNow names the same places)."""
@@ -44,4 +60,7 @@ class SettingsKeys:
     keys: Mapping[str, KeyInUse]
 
     async def in_use(self, system: str) -> KeyInUse | None:
+        return self.keys.get(system)
+
+    async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
         return self.keys.get(system)

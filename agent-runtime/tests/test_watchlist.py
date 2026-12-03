@@ -37,7 +37,7 @@ from agent_runtime.planner import FixedPlanner, run_task
 from agent_runtime.release_source import MovableSource, Release
 from agent_runtime.summary import ModelSummarizer, Summarizer, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, RepoSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, RepoSource, github_from, langgraph_tags
 
 LANGGRAPH = "langchain-ai/langgraph"
 REDIS = "redis/redis"
@@ -53,7 +53,7 @@ class Room:
         self.clock = FakeClock()
         self.log = EventLog(self.clock, lambda event: None)
         self.checker = VersionChecker(
-            source, summarizer or TemplateSummarizer(), sleep=self.clock.sleep
+            github_from(source), summarizer or TemplateSummarizer(), sleep=self.clock.sleep
         )
 
     def run(self, request: TaskRequest) -> TaskResult:
@@ -540,7 +540,9 @@ def test_the_tasks_route_runs_a_watchlist():
     clock = FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(lambda r: httpx.Response(204)))
     checker = VersionChecker(
-        RepoSource(TAGS, refused={FASTAPI: 404}), TemplateSummarizer(), sleep=clock.sleep
+        github_from(RepoSource(TAGS, refused={FASTAPI: 404})),
+        TemplateSummarizer(),
+        sleep=clock.sleep,
     )
     runtime = Runtime(checker=checker, planner=FixedPlanner(), clock=clock, callbacks=callbacks)
     settings = Settings.from_env(

@@ -51,8 +51,6 @@ from agent_runtime.contract import (
     ModelAccess,
     ModelProblem,
     ModelTestResult,
-    ReadReleasesRequest,
-    ReadReleasesResult,
     ScenarioExplainRequest,
     ScenarioExplainResult,
     ScenarioWriteRequest,
@@ -88,13 +86,14 @@ from agent_runtime.monitoring.tracing import NoTracing, Tracing
 from agent_runtime.origins import Origin, origin_of, parse_origin_list
 from agent_runtime.planner import FixedPlanner, Planner, run_cards, run_task
 from agent_runtime.planner_led import PLANNER_MODES, PlannerMode, led
+from agent_runtime.platform_github import PlatformGitHubFor, no_github
 from agent_runtime.registries import (
     DEFAULT_MAVEN_BASE,
     DEFAULT_NPM_BASE,
     MavenCentralSource,
     NpmRegistrySource,
 )
-from agent_runtime.release_source import ReleaseSource, releases_of
+from agent_runtime.release_source import ReleasesFor, ReleaseSource
 from agent_runtime.scenario_explaining import explain_failures
 from agent_runtime.scenario_writing import write_scenarios
 from agent_runtime.summary import (
@@ -279,12 +278,17 @@ class Settings:
     agent_api_key: str
     callback_allowed_origins: frozenset[Origin]
     github_api_base: str
+    """GITHUB_API_BASE. With github_token, only the Planner's software search and the GitHub
+    connection check read GitHub here, and neither reads a workflow's place. A workflow's agents
+    read GitHub through the platform, with GitHub's System key (platform_github, DG13)."""
     github_token: str | None
     summary_model: str | None
     model_base_url: str | None
     model_api_key: str | None
     model_private_hosts: frozenset[str] = frozenset()
     platform_jira_url: str | None = None
+    """PLATFORM_JIRA_URL: platform-api's address, where the agents read Jira, Confluence and GitHub
+    for a task. None reads none of them."""
     sources: Sources = field(default_factory=Sources)
     free_reply: bool = True
     """PLANNER_FREE_REPLY=off gives every dead end the fixed fallback, with no model call
@@ -413,7 +417,6 @@ class Runtime:
     chat_source: ChatSource = field(default=_chat_under_default_policy)
     github: GitHubCheck = field(default_factory=_anonymous_github)
     finder: SoftwareFinder | None = None
-    releases: ReleaseSource | None = None
     knowledge: Knowledge | None = None
     """n8n-mcp, for the workflow drafter's knowledge tools (ADR 0060)."""
 
@@ -426,7 +429,6 @@ def build_summarizer(settings: Settings) -> Summarizer:
 
 
 def build_runtime(settings: Settings) -> Runtime:
-    source = GitHubReleaseSource(settings.github_api_base, token=settings.github_token)
     policy = settings.address_policy
     models = GuardedModels(policy)
 
@@ -450,6 +452,7 @@ def build_runtime(settings: Settings) -> Runtime:
 
     platform = settings.platform_jira_url
     jira_for: JiraReaderFor = PlatformJiraFor(platform) if platform else no_jira
+    github_for: ReleasesFor = PlatformGitHubFor(platform) if platform else no_github
     confluence_for: ConfluenceReaderFor = (
         PlatformConfluenceFor(platform) if platform else no_confluence
     )
@@ -463,7 +466,7 @@ def build_runtime(settings: Settings) -> Runtime:
     )
     return Runtime(
         checker=VersionChecker(
-            source,
+            github_for,
             build_summarizer(settings),
             sleep=time.sleep,
             registries=registries,
@@ -473,11 +476,12 @@ def build_runtime(settings: Settings) -> Runtime:
         clock=utc_now,
         callbacks=HttpCallbacks(),
         summarizer_for=summarizer_under_policy,
-        cards=CardRunner(source, jira_for, sleep=time.sleep, confluence_for=confluence_for),
+        cards=CardRunner(github_for, jira_for, sleep=time.sleep, confluence_for=confluence_for),
         chat_source=chat_source,
         github=GitHubConnection(settings.github_api_base, token=settings.github_token),
-        finder=SoftwareFinder(source, registries),
-        releases=source,
+        finder=SoftwareFinder(
+            GitHubReleaseSource(settings.github_api_base, token=settings.github_token), registries
+        ),
         knowledge=N8nMcp(settings.drafter_knowledge) if settings.drafter_knowledge else None,
     )
 
@@ -734,12 +738,6 @@ def create_app(
         if active.finder is None:
             raise HTTPException(status_code=501, detail="this runtime does not find software")
         return active.finder.find(body.name, body.tag_pattern)
-
-    @app.post("/v1/releases/read", dependencies=[Depends(require_key)])
-    def read_releases(body: ReadReleasesRequest) -> ReadReleasesResult:
-        if active.releases is None:
-            raise HTTPException(status_code=501, detail="this runtime does not read releases")
-        return releases_of(active.releases, body.repo, body.tag_pattern)
 
     @app.post("/v1/models/connect", dependencies=[Depends(require_key)])
     def connect_model(body: ConnectRequest) -> ConnectResult:

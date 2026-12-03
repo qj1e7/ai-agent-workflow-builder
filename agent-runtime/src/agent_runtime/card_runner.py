@@ -56,6 +56,7 @@ from agent_runtime.release_source import (
     DEFAULT_RETRY,
     SOURCE_NAME,
     MovableSource,
+    ReleasesFor,
     RetryPolicy,
     candidates,
     could_not_check,
@@ -219,14 +220,14 @@ class CardRunner:
 
     def __init__(
         self,
-        releases: MovableSource,
+        releases_for: ReleasesFor,
         jira_for: JiraReaderFor,
         sleep: Callable[[float], None],
         retry: RetryPolicy = DEFAULT_RETRY,
         now: Callable[[], float] = time.monotonic,
         confluence_for: ConfluenceReaderFor = no_confluence,
     ) -> None:
-        self._releases = releases
+        self._releases_for = releases_for
         self._jira_for = jira_for
         self._sleep = sleep
         self._retry = retry
@@ -236,9 +237,8 @@ class CardRunner:
     def start(self, request: TaskRequest, chat_for: ChatFor, today: date) -> CardTask:
         return CardTask(self, request, chat_for, today, Budget(TASK_BUDGET_SECONDS, self._now))
 
-    @property
-    def releases(self) -> MovableSource:
-        return self._releases
+    def releases_for(self, request: TaskRequest, card: str) -> MovableSource:
+        return self._releases_for(request, card)
 
     @property
     def sleep(self) -> Callable[[float], None]:
@@ -310,6 +310,10 @@ class CardTask:
     def chat_for(self) -> ChatFor:
         return self._chat_for
 
+    def releases_of(self, card: str) -> MovableSource:
+        """The card's GitHub, by its id: the code names the card, never the model."""
+        return self._runner.releases_for(self._request, card)
+
     @property
     def jira(self) -> JiraReader | None:
         return self._jira
@@ -326,6 +330,7 @@ class _AgentRun:
         self._earlier = earlier
         self._emit = emit
         self._ref = agent_ref(agent)
+        self._releases = task.releases_of(agent.card.id)
         self._tools = tools_of(agent)
         self._offered = {tool.model_name: tool for tool in self._tools}
         # Reads stay inside the Jira projects and GitHub repositories the staff member gave this
@@ -471,7 +476,7 @@ class _AgentRun:
         runner = self._task.runner
         write(self._started(tool, f"reads the releases of {args.repo}."))
         found = read_releases(
-            runner.releases, args.repo, runner.retry, runner.sleep, write, self._ref
+            self._releases, args.repo, runner.retry, runner.sleep, write, self._ref
         )
         if isinstance(found, TaskError):
             return self._read_failed(

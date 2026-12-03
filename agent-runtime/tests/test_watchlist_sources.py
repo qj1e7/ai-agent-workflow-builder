@@ -26,7 +26,7 @@ from agent_runtime.release_source import Release, SourceRejected, SourceUnavaila
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
 from agent_runtime.vulnerabilities import AdvisoryReader
-from tests.fakes import FakeClock, FakeSource
+from tests.fakes import FakeClock, FakeSource, github_from
 from tests.test_vulnerabilities import LOG4J, Services, nvd_answer, osv_record
 
 LOG4J_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2L"
@@ -109,7 +109,7 @@ class Check:
         self.services = services
         advisories: AdvisoryReader | None = services.reader(self.clock) if services else None
         self.checker = VersionChecker(
-            github or FakeSource(["1.2.16", "1.2.14"]),
+            github_from(github or FakeSource(["1.2.16", "1.2.14"])),
             TemplateSummarizer(),
             sleep=self.clock.sleep,
             registries=registries,

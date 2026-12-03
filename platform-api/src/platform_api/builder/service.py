@@ -100,7 +100,7 @@ from platform_api.builder.n8n_draft import (
     blocks_of,
     check_draft,
 )
-from platform_api.builder.n8n_facts import BuilderWorkflowFacts, MadeKeys, ReleaseReader
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts, GitHubReads, MadeKeys
 from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.planning import (
     CardPlanner,
@@ -624,7 +624,7 @@ class Builder:
         schedules: ScheduleBook | None = None,
         history: RunHistory | None = None,
         n8n: N8nDrafts | None = None,
-        releases: ReleaseReader | None = None,
+        github: GitHubReads | None = None,
         writes: Sequence[WriteEntry] = (),
         requests: OpenRequests | None = None,
         open_runs: OpenRuns | None = None,
@@ -653,9 +653,7 @@ class Builder:
         self._history = history
         self._n8n = n8n
         self.public_base_url = public_base_url
-        self.facts = BuilderWorkflowFacts(
-            db, self, releases, writes, keys, reads, systems, addresses
-        )
+        self.facts = BuilderWorkflowFacts(db, self, github, writes, keys, reads, systems, addresses)
         self._systems = systems
         """What node calls ask of the builder, and what a draft is graded against."""
         self._jira_projects = frozenset(
