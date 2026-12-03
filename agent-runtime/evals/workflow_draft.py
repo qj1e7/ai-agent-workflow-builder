@@ -44,7 +44,7 @@ from agent_runtime.contract import (
     WorkflowDraftResult,
     WorkflowNotDrafted,
 )
-from agent_runtime.drafter_knowledge import Knowledge, N8nMcp, knowledge_at
+from agent_runtime.drafter_knowledge import Knowledge, N8nMcp, differences, knowledge_at
 from agent_runtime.plan_settings import NEVER_GUESSED_KINDS, kinds_marked
 from agent_runtime.workflow_drafter import (
     MOST_SECONDS,
@@ -146,15 +146,22 @@ def ask(model: BaseChatModel, case: WorkflowDraftCase, marker: str = "") -> Answ
 
 @cache
 def eval_knowledge() -> Knowledge:
-    """n8n-mcp as the run's settings name it, once it has answered a search. Without it a
-    knowledge job's cases fail before any model call, so the run can't pass for one without
-    knowledge."""
+    """n8n-mcp as the run's settings name it, once it has given our n8n's versions of the probed
+    blocks and answered a search. Without it a knowledge job's cases fail before any model call,
+    so the run can't pass for one without knowledge, or with n8n-mcp's own database of another
+    n8n."""
     at = knowledge_at(os.environ)
     if at is None:
         raise ValueError(
             "The knowledge jobs need DRAFTER_KNOWLEDGE_URL and DRAFTER_KNOWLEDGE_TOKEN (ADR 0060)."
         )
     knowledge = N8nMcp(at)
+    found = differences(knowledge, catalogue())
+    if found:
+        raise ValueError(
+            f"n8n-mcp at {at.url} describes another n8n than ours. It gives {' '.join(found)} "
+            "Run the image deploy/n8n-mcp/Dockerfile builds (ADR 0060)."
+        )
     knowledge.call("search_templates", {"searchMode": "keyword", "query": "slack", "limit": 1})
     return knowledge
 

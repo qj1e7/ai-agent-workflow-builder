@@ -348,12 +348,19 @@ def test_each_knowledge_twin_runs_its_job_s_own_cases_with_knowledge():
 
 
 class FakeKnowledge:
-    def __init__(self) -> None:
+    def __init__(self, newer_if: bool = False) -> None:
         self.calls: list[str] = []
+        self.newer_if = newer_if
 
     def call(self, tool: str, arguments: Mapping[str, object]) -> str:
         self.calls.append(tool)
-        return "a template"
+        if tool != "get_node":
+            return "a template"
+        groups = workflow_draft.catalogue().block(str(arguments["nodeType"]))["versions"]
+        versions = [v for group in groups for v in group["versions"]]
+        if self.newer_if and arguments["nodeType"] == "n8n-nodes-base.if":
+            versions.append(2.4)
+        return json.dumps({"versions": [{"version": f"{v:g}"} for v in versions]})
 
 
 def test_a_knowledge_twin_drafts_with_n8n_mcp_s_tools_and_scores_as_its_job(
@@ -390,6 +397,23 @@ def test_a_knowledge_twin_without_its_settings_fails_before_any_model_call(
     assert chat.calls == []
     assert not outcome.passed
     assert "DRAFTER_KNOWLEDGE_URL" in outcome.checks[0].detail
+
+
+def test_a_knowledge_twin_refuses_n8n_mcp_of_another_n8n_before_any_model_call(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("DRAFTER_KNOWLEDGE_URL", "http://127.0.0.1:3000/mcp")
+    monkeypatch.setenv("DRAFTER_KNOWLEDGE_TOKEN", "made-up-token")
+    monkeypatch.setattr(workflow_draft, "N8nMcp", lambda at: FakeKnowledge(newer_if=True))
+    workflow_draft.eval_knowledge.cache_clear()
+    chat = ScriptedChat()
+
+    outcome = run_case(chat, WORKFLOW_DRAFT_KNOWLEDGE, WORKFLOW_DRAFT.cases()[0], {})
+
+    assert chat.calls == []
+    assert not outcome.passed
+    assert "describes another n8n than ours" in outcome.checks[0].detail
+    assert "n8n-nodes-base.if at 1, 2, 2.1, 2.2, 2.3, 2.4" in outcome.checks[0].detail
 
 
 # Found by the safety review of 7901cd7f: the scorer shared the check's gaps.

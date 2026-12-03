@@ -18,10 +18,12 @@ from agent_runtime.catalogue import Catalogue, load
 from agent_runtime.contract import ModelAccess, WorkflowDrafted
 from agent_runtime.drafter_knowledge import (
     ERROR_WORDS,
+    PROBED,
     TIMEOUT_SECONDS,
     KnowledgeAt,
     KnowledgeUnavailable,
     N8nMcp,
+    differences,
 )
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import ChatFor, TemplateSummarizer
@@ -60,11 +62,16 @@ def catalogue() -> Catalogue:
 
 
 class FakeKnowledge:
-    """The Knowledge port, answering from a script. It records each call."""
+    """The Knowledge port, answering from a script. It records each call, and describes our n8n
+    unless `matching` is False."""
 
-    def __init__(self, *answers: str | Exception) -> None:
+    def __init__(self, *answers: str | Exception, matching: bool = True) -> None:
         self.answers = list(answers)
+        self.matching = matching
         self.calls: list[tuple[str, Json]] = []
+
+    def matches(self, catalogue: Catalogue) -> bool:
+        return self.matching
 
     def call(self, tool: str, arguments: Mapping[str, object]) -> str:
         self.calls.append((tool, dict(arguments)))
@@ -300,6 +307,19 @@ def test_the_route_drafts_with_the_runtime_s_knowledge():
     assert [tool for tool, _ in knowledge.calls] == ["search_templates"]
 
 
+def test_the_route_drafts_without_knowledge_when_n8n_mcp_describes_another_n8n():
+    knowledge = FakeKnowledge("a template", matching=False)
+    chat = scripted(submit(GOOD, 1))
+
+    answer = app(chat, knowledge).post(
+        "/v1/workflows/draft", json=json.loads(draft_request().model_dump_json())
+    )
+
+    assert answer.json()["status"] == "drafted"
+    assert "search_templates" not in chat.offered[0]
+    assert knowledge.calls == []
+
+
 # The client, against a fake n8n-mcp on httpx's mock transport.
 
 
@@ -500,3 +520,68 @@ def test_the_events_of_a_stream_are_read_whatever_comes_before_the_answer():
         return httpx.Response(200, text=stream, headers=headers)
 
     assert client_for(handle).call("get_node", {"nodeType": "x"}) == "one"
+
+
+# n8n-mcp must describe our n8n (ADR 0060): the probed blocks' versions, as n8n-mcp's get_node
+# gives them in its versions mode.
+
+
+def versions_of(catalogue: Catalogue, *newer: tuple[str, float]) -> Callable[[Json], Json]:
+    """get_node's versions as n8n-mcp built from our n8n gives them, with `newer` added."""
+
+    def answer(params: Json) -> Json:
+        node_type = params["arguments"]["nodeType"]
+        groups = catalogue.block(node_type)["versions"]
+        versions = [v for group in groups for v in group["versions"]]
+        versions += [version for name, version in newer if name == node_type]
+        given = {"nodeType": node_type, "versions": [{"version": f"{v:g}"} for v in versions]}
+        return {"content": [{"type": "text", "text": json.dumps(given)}]}
+
+    return answer
+
+
+def test_n8n_mcp_built_from_our_n8n_matches_and_is_asked_once(catalogue: Catalogue):
+    fake = FakeN8nMcp(versions_of(catalogue))
+    n8n_mcp = client_for(fake)
+
+    assert n8n_mcp.matches(catalogue)
+    assert n8n_mcp.matches(catalogue)
+    asked = [json.loads(r.content)["params"] for r in fake.seen[2:]]
+    assert [a["arguments"] for a in asked] == [
+        {"nodeType": node_type, "mode": "versions"} for node_type in PROBED
+    ]
+
+
+def test_n8n_mcp_of_a_newer_n8n_turns_the_tools_off_and_says_which_blocks(
+    catalogue: Catalogue, caplog: pytest.LogCaptureFixture
+):
+    newer = versions_of(catalogue, ("n8n-nodes-base.if", 2.4), ("n8n-nodes-base.filter", 2.4))
+
+    assert not client_for(FakeN8nMcp(newer)).matches(catalogue)
+    assert differences(client_for(FakeN8nMcp(newer)), catalogue) == [
+        "n8n-nodes-base.if at 1, 2, 2.1, 2.2, 2.3, 2.4, where our n8n has 1, 2, 2.1, 2.2, 2.3.",
+        "n8n-nodes-base.filter at 1, 2, 2.1, 2.2, 2.3, 2.4, where our n8n has 1, 2, 2.1, 2.2, 2.3.",
+    ]
+    assert "knowledge tools are off" in caplog.text
+    assert catalogue.image in caplog.text
+
+
+def test_an_answer_without_versions_is_a_difference(catalogue: Catalogue):
+    found = differences(client_for(FakeN8nMcp()), catalogue)
+
+    assert len(found) == len(PROBED)
+    assert found[0].startswith("n8n-nodes-base.if at no version, where our n8n has 1, 2")
+
+
+def test_n8n_mcp_that_can_t_answer_keeps_the_tools_off_and_is_asked_again(catalogue: Catalogue):
+    down = True
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503) if down else fake(request)
+
+    fake = FakeN8nMcp(versions_of(catalogue))
+    n8n_mcp = client_for(handle)
+
+    assert not n8n_mcp.matches(catalogue)
+    down = False
+    assert n8n_mcp.matches(catalogue)

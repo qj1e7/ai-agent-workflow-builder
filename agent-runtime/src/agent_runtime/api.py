@@ -699,6 +699,8 @@ def create_app(
         drafter = body.model.model_copy(update={"model": config.drafter_model})
         chat = active.chat_source(drafter)
         knowledge = active.knowledge
+        if knowledge is not None and not knowledge.matches(catalogue):
+            knowledge = None
         return draft_workflow(body, chat, catalogue, knowledge=knowledge) if chat else NO_MODEL
 
     @app.post("/v1/fixes", status_code=202, dependencies=[Depends(require_key)])

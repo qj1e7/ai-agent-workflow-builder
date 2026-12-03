@@ -7,7 +7,12 @@ address with the token, an `initialize` that opens a session, then `tools/call` 
 n8n-mcp answers each post as JSON or as a short event stream, and forgets a session after 30 idle
 minutes, so a call to a forgotten session opens a new one and asks once more. Each post times
 out, no redirect is followed, and the token goes only to that address. Any failure is a
-`KnowledgeUnavailable` with plain words, so the drafter carries on without it."""
+`KnowledgeUnavailable` with plain words, so the drafter carries on without it.
+
+n8n-mcp must describe the n8n we run. Our image of it rebuilds its database from the pinned n8n,
+and CI checks every block (scripts/check-n8n-mcp-matches.sh). Before the tools are offered, the
+runtime also asks n8n-mcp for the versions of a few blocks and keeps the tools off when they
+differ from the catalogue's, so a server of another n8n never reaches the drafter."""
 
 import itertools
 import json
@@ -21,6 +26,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from agent_runtime.catalogue import Catalogue
+
 log = logging.getLogger(__name__)
 
 URL_SETTING: Final = "DRAFTER_KNOWLEDGE_URL"
@@ -31,6 +38,19 @@ ACCEPTS: Final = "application/json, text/event-stream"
 SESSION_HEADER: Final = "mcp-session-id"
 ERROR_WORDS: Final = 300
 """The most characters of n8n-mcp's own error the model reads."""
+PROBED: Final = (
+    "n8n-nodes-base.if",
+    "n8n-nodes-base.filter",
+    "n8n-nodes-base.extractFromFile",
+    "n8n-nodes-base.httpRequest",
+    "n8n-nodes-base.set",
+    "n8n-nodes-base.code",
+    "n8n-nodes-base.switch",
+    "n8n-nodes-base.merge",
+    "n8n-nodes-base.scheduleTrigger",
+)
+"""The blocks n8n-mcp must give at our n8n's versions. In the spike, n8n-mcp 2.104.2 gave the first
+three at versions n8n 2.42.6 doesn't have."""
 
 type Json = dict[str, Any]
 
@@ -42,6 +62,11 @@ class KnowledgeUnavailable(Exception):
 class Knowledge(Protocol):
     def call(self, tool: str, arguments: Mapping[str, object]) -> str:
         """The text of one n8n-mcp tool's answer, or KnowledgeUnavailable."""
+        ...
+
+    def matches(self, catalogue: Catalogue) -> bool:
+        """Whether n8n-mcp gives each block in PROBED at the versions in `catalogue`. The drafter
+        is offered the knowledge tools only while it does."""
         ...
 
 
@@ -81,6 +106,28 @@ def knowledge_at(env: Mapping[str, str]) -> KnowledgeAt | None:
     return KnowledgeAt(url=url, token=token)
 
 
+def differences(knowledge: Knowledge, catalogue: Catalogue) -> list[str]:
+    """Each block in PROBED whose versions n8n-mcp gives otherwise than `catalogue`, in plain
+    words. KnowledgeUnavailable when n8n-mcp can't answer."""
+    found: list[str] = []
+    for node_type in PROBED:
+        groups = cast(list[Json], catalogue.block(node_type)["versions"])
+        ours = {float(v) for group in groups for v in cast(list[float], group["versions"])}
+        answer = knowledge.call("get_node", {"nodeType": node_type, "mode": "versions"})
+        try:
+            given = cast(list[Json], json.loads(answer)["versions"])
+            theirs = {float(v["version"]) for v in given}
+        except ValueError, KeyError, TypeError:
+            theirs = set[float]()
+        if theirs != ours:
+            found.append(f"{node_type} at {_listed(theirs)}, where our n8n has {_listed(ours)}.")
+    return found
+
+
+def _listed(versions: set[float]) -> str:
+    return ", ".join(f"{v:g}" for v in sorted(versions)) or "no version"
+
+
 class _SessionGone(Exception):
     """n8n-mcp no longer knows the session."""
 
@@ -105,6 +152,7 @@ class N8nMcp:
         self._lock = threading.Lock()
         self._session: _Session | None = None
         self._ids = itertools.count(1)
+        self._matched: dict[str, bool] = {}
 
     def call(self, tool: str, arguments: Mapping[str, object]) -> str:
         try:
@@ -126,6 +174,27 @@ class N8nMcp:
         if result.get("isError"):
             raise KnowledgeUnavailable(f"n8n-mcp's {tool} refused: {text}"[:ERROR_WORDS])
         return text
+
+    def matches(self, catalogue: Catalogue) -> bool:
+        """Asked once for each catalogue. When n8n-mcp can't answer, the tools stay off for this
+        draft, and it is asked again for the next."""
+        known = self._matched.get(catalogue.image)
+        if known is not None:
+            return known
+        try:
+            found = differences(self, catalogue)
+        except KnowledgeUnavailable as unavailable:
+            log.warning("n8n-mcp: the knowledge tools are off for this draft. %s", unavailable)
+            return False
+        if found:
+            log.error(
+                "n8n-mcp describes another n8n than %s, so the drafter's knowledge tools are "
+                "off. It gives %s",
+                catalogue.image,
+                " ".join(found),
+            )
+        self._matched[catalogue.image] = not found
+        return not found
 
     def _called(self, params: Json) -> Json:
         session = self._opened()
