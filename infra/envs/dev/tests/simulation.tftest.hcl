@@ -143,8 +143,8 @@ run "simulation_off_makes_nothing" {
   }
 
   assert {
-    condition     = local.apps.n8n.env.WAB_API_URL == local.url["platform-api"]
-    error_message = "The platform's n8n must keep calling platform-api."
+    condition     = local.apps.n8n.env.WAB_API_URL == local.blocks_api_url
+    error_message = "The platform's n8n must keep calling platform-api, at its door."
   }
 }
 
@@ -343,7 +343,7 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
   }
 
   assert {
-    condition     = local.apps.n8n.env.WAB_API_URL == local.url["platform-api"]
-    error_message = "The platform's n8n must keep calling platform-api."
+    condition     = local.apps.n8n.env.WAB_API_URL == local.blocks_api_url
+    error_message = "The platform's n8n must keep calling platform-api, at its door."
   }
 }

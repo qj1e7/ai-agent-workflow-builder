@@ -205,4 +205,13 @@ else
   fail "Terraform's SSRF protection is ${terraform_on:-unset} with ${terraform_blocked:-no list}, merged into $merged and given allowed hosts in $allowed of its 2 n8n apps."
 fi
 
+# Terraform's n8n and platform-api read the one door, which infra/envs/dev/tests/n8n.tftest.hcl
+# also checks opens only inside the environment.
+door=$(grep -cE '^ *WAB_API_URL *= *local\.blocks_api_url$' infra/envs/dev/main.tf || true)
+if [ "$door" = 2 ]; then
+  pass "Terraform's n8n and platform-api both read n8n's door from local.blocks_api_url."
+else
+  fail "Terraform's n8n and platform-api read local.blocks_api_url in $door of 2 places."
+fi
+
 exit "$status"
