@@ -55,6 +55,7 @@ from platform_api.orchestration.n8n_calls import (
     Recorded,
     Refused,
     SettingsCheck,
+    WorkflowFacts,
     TryLater,
     Work,
     WriteEntry,
@@ -133,6 +134,9 @@ class FakeWorkflows:
     release_of: str | None = None
     gone: set[str] = field(default_factory=set[str])
     """Workflows whose use case was deleted."""
+    recorded: WorkflowFacts | None = None
+    """The use case builder's own facts, which find each version by its deploy records, for a
+    test that needs them in place of `versions`."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         if n8n_workflow_id not in (WORKFLOW, OTHER_WORKFLOW):
@@ -142,6 +146,8 @@ class FakeWorkflows:
     async def version(
         self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
     ) -> RanVersion | None:
+        if self.recorded is not None:
+            return await self.recorded.version(n8n_workflow_id, version_id, settings)
         return self.versions.get(version_id)
 
     async def agents(self) -> Sequence[NodeOption]:

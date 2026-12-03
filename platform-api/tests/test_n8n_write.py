@@ -5,10 +5,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any, cast
 
 import httpx
+import psycopg
 import pytest
 
+from platform_api.builder.deploys import HeldNow
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.db import json
 from platform_api.orchestration.approvals import Decision, Ended, Refusal, Verdict
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
@@ -733,3 +738,75 @@ async def test_safety_a_propose_call_naming_a_block_n8n_isn_t_running_is_refused
     answer = await w.write(node=UNASKED_WRITE)
     assert answer == WriteAnswer(0, 0, ())
     assert await w.tickets() == []
+
+
+HERE, LONDON = {"timezone": "Asia/Singapore"}, {"timezone": "Europe/London"}
+
+
+def two_records(postgres: PostgresUrls, older_asks: bool) -> None:
+    """n8n keeps a version's id when only its settings change, so two records that count name
+    n8n's v1: the older one, Carol's, for the settings the run runs with, and the newer one,
+    Dave's, for other settings. Each says the other thing about whether Make the approved changes
+    waits for an Approver, as a record from before a description and one after might."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES ('uc_two', 'alice', %s, 2, '{}',"
+            " false, 'own', %s)",
+            (NOW, WORKFLOW),
+        )
+        for number, settings, by, asks in (
+            (1, HERE, "carol", older_asks),
+            (2, LONDON, "dave", not older_asks),
+        ):
+            conn.execute(
+                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+                " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+                " published_by, published_in) VALUES ('uc_two', %s, 'agent_cards', 'n', 'i',"
+                " '{}', %s, 'v1', 'safe', %s, %s, 'alice', 'portal')",
+                (number, NOW, json({"settings": settings}), f"digest{number}"),
+            )
+            writes = [{"block": MAKE, "asked": asks, "from": ["Propose a change"]}]
+            conn.execute(
+                "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by,"
+                " pressed_at, approval, version, n8n_workflow_id, n8n_version_id, settings,"
+                " run_digest, systems, writes) VALUES (%s, 'uc_two', 'on', %s, %s,"
+                " 'before_adr_0061', %s, %s, 'v1', %s, %s, '[]', %s)",
+                (
+                    f"dep_{by}",
+                    by,
+                    NOW + timedelta(minutes=number),
+                    number,
+                    WORKFLOW,
+                    json(settings),
+                    f"digest{number}",
+                    json(writes),
+                ),
+            )
+
+
+@pytest.mark.parametrize("older_asks", [False, True], ids=["older skips", "older asks"])
+async def test_safety_a_run_s_writes_are_judged_by_the_record_its_first_call_found(
+    w: Writes, postgres: PostgresUrls, older_asks: bool
+):
+    """The lead's security review of the DG7 fixes. The first call finds the newest record whose
+    settings the run runs with, here the older one, and every later check of the run must reload
+    exactly that record, never the newest, whose writes may say otherwise."""
+    two_records(postgres, older_asks)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    if older_asks:
+        assert answer == NO_YES, "the older record waits for an Approver"
+        assert await w.tickets() == []
+    else:
+        assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+        run = await w.run()
+        assert isinstance(run.state, Succeeded)
+        assert [d.deployed_by for d in run.state.written] == ["carol"]
