@@ -204,12 +204,15 @@ class SandboxStaff:
         link = None if opened is None else at_editor(opened, self.editor_url)
         return MyN8n(True, "invited", link, False, SET_PASSWORD, None)
 
-    async def accounts(self) -> dict[UserId, AccountState]:
+    async def accounts(self, viewer: UserId | None = None) -> dict[UserId, AccountState]:
         """The People list's view: each account of a person who may hold one, as the gateway last
-        answered, so it says what `mine` says. It asks the gateway nothing, so the list can read
-        it on every load."""
+        answered, so it says what `mine` says. The viewer's own account is read as `mine` reads
+        it first, since the page asks for both at once: their row and their own line then agree
+        on every load. Other rows ask the gateway nothing."""
         if not self.offered:
             return {}
+        if viewer is not None and (row := await self._person(viewer)) is not None and row.may_hold:
+            await self._account(row)
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(
