@@ -80,6 +80,10 @@ _Avoid_: one-time check
 One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061).
 _Avoid_: Publish, go live, set up, Send for approval, Turn on (for a version not yet live)
 
+**Deployed version**:
+A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
+_Avoid_: Approved version (approval may be off), live version, stored version
+
 **Deploy approval**:
 An Approver's approval of one Deploy to live, bound to that exact version. One Approver who is not a party decides it, on its approval page or with Approve and deploy on its Teams card, after reading what the workflow reads, what it changes and its risk notes (ADR 0061).
 _Avoid_: Set-up approval, one-time check, sign-off
@@ -379,7 +383,7 @@ _Avoid_: blocked node, disabled node
 Retired on 3 Dec 2026 (ADR 0061). It was a key the platform made in its own n8n that could only read or post. A System key took its place, and it may write.
 
 **System key**:
-The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault. The platform puts it in its own n8n only on the blocks of a deployed version, and never in the sandbox n8n. It decides what a workflow can read and change in that system (ADR 0061).
+The key for one system, such as Jira, GitLab or Slack, that any Operator adds on Settings, Systems, with no approval. It is kept in Key Vault and in the platform's own n8n, never in the sandbox n8n, and only a deployed version runs where it is. It decides what a workflow can read and change in that system. A change to its address or account pauses each live workflow that uses it until that workflow is deployed again (ADR 0061).
 _Avoid_: Platform key, write key, connection, credential, token
 
 **Credential sweep**:
