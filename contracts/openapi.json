@@ -19851,7 +19851,7 @@
           },
           "test": {
             "default": false,
-            "description": "A test run's first write: the test ends here, passed. Nothing was made, and `of` is how many changes it would make, so the block passes nothing on (spike DG-S2).",
+            "description": "A test run's first write: the test ends here, passed. Nothing was made, and `of` is how many changes it would make, so the block stops the execution (spike DG-S2).",
             "title": "Test",
             "type": "boolean"
           }

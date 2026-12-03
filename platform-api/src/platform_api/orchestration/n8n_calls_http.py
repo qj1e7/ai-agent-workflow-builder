@@ -226,7 +226,7 @@ class WriteOut(WireModel):
     test: bool = Field(
         default=False,
         description="A test run's first write: the test ends here, passed. Nothing was made, and "
-        "`of` is how many changes it would make, so the block passes nothing on (spike DG-S2).",
+        "`of` is how many changes it would make, so the block stops the execution (spike DG-S2).",
     )
 
 
