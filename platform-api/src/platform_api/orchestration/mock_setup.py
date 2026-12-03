@@ -377,7 +377,8 @@ def _hidden(value: object, *, by_name: bool, sent: bool = False, in_json: bool =
                 if by_name and plain and named:
                     hidden[name] = HIDDEN
                 else:
-                    hidden[name] = _hidden(inner, by_name=by_name, sent=within, in_json=in_json)
+                    nested = cast(object, inner)
+                    hidden[name] = _hidden(nested, by_name=by_name, sent=within, in_json=in_json)
             pair_name = hidden.get("name")
             if by_name and isinstance(pair_name, str) and "value" in hidden:
                 hidden["value"] = HIDDEN if _named_like_a_key(pair_name) else hidden["value"]
