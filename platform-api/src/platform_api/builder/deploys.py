@@ -791,6 +791,9 @@ class Deploys:
             for t in report.touches
         )
         systems = dict.fromkeys(name for name in named if name is not None)
+        if ours:
+            # _ONE_JIRA reads a write of ours from the same writes, so it never clears this again.
+            systems.setdefault(APPROVED_JIRA)
         held = await self._systems.held()
         return Described(
             tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
