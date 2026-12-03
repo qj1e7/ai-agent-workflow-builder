@@ -1,4 +1,4 @@
-"""The Slack channels the platform's Slack key can post in (ADR 0051, section 5). A drafted
+"""The Slack channels Slack's System key can post in (ADR 0051, section 5, and DG14). A drafted
 workflow's channel question offers them, and a channel typed in the chat or in n8n counts only
 when it is one of them, since a channel is never guessed.
 
@@ -10,7 +10,8 @@ Slack says the key is a member of are listed, as only those take its posts.
 
 A list is kept for a minute, so a card that refreshes doesn't ask Slack each time. When Slack
 doesn't answer, that is kept for half a minute, so a card read waits on Slack at most once in that
-time, and the last list Slack gave is served, marked as possibly out of date. The key's secret goes
+time, and the last list Slack gave is served, marked as possibly out of date. The key is read at
+each list, so a key added or changed on Settings, Systems lists at once. The key's secret goes
 only in the request's header, never in a log."""
 
 import logging
@@ -21,7 +22,7 @@ from typing import Any, Final, cast
 
 import httpx
 
-from platform_api.settings import N8nKey
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow
 
 log = logging.getLogger(__name__)
 
@@ -59,11 +60,13 @@ class SlackListFailed(Exception):
 class SlackChannels:
     def __init__(
         self,
-        key: N8nKey | None,
+        keys: KeysNow,
         http: httpx.AsyncClient | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
-        self._key = key
+        self._keys = keys
+        self._held: tuple[str, str] | None = None
+        """The address and token the lists below came from."""
         self._http = http
         self._clock = clock
         self._good: tuple[datetime, list[str]] | None = None
@@ -76,16 +79,25 @@ class SlackChannels:
         Slack has never answered."""
         return (await self.listed()).channels
 
+    async def key(self) -> KeyInUse | None:
+        """Slack's System key, or None while it has none the platform can use."""
+        key = await self._keys.key_now("slack")
+        return key if isinstance(key, KeyInUse) else None
+
     async def listed(self) -> ChannelList:
-        if self._key is None:
+        key = await self.key()
+        if key is None:
             return ChannelList([], None, False)
+        held = (key.address, str(key.data.get("accessToken", "")))
+        if held != self._held:
+            self._held, self._good, self._failed_at, self._public_since = held, None, None, None
         now = self._clock()
         if self._good is not None and now - self._good[0] < KEPT_FOR:
             return ChannelList(list(self._good[1]), self._good[0], False)
         if self._failed_at is not None and now - self._failed_at < FAILED_FOR:
             return self._last(stale=True)
         try:
-            channels = await self._list(self._key, now)
+            channels = await self._list(key, now)
         except (httpx.HTTPError, SlackListFailed, ValueError) as error:
             log.warning("Slack did not list its channels: %s", type(error).__name__)
             self._failed_at = now
@@ -98,7 +110,7 @@ class SlackChannels:
             return ChannelList([], None, stale)
         return ChannelList(list(self._good[1]), self._good[0], stale)
 
-    async def _list(self, key: N8nKey, now: datetime) -> list[str]:
+    async def _list(self, key: KeyInUse, now: datetime) -> list[str]:
         http = self._http or httpx.AsyncClient(timeout=WAITS)
         public = self._public_since is not None and now - self._public_since < PRIVATE_AGAIN
         try:
@@ -113,12 +125,12 @@ class SlackChannels:
             if self._http is None:
                 await http.aclose()
 
-    async def _pages(self, http: httpx.AsyncClient, key: N8nKey, types: str) -> list[str]:
+    async def _pages(self, http: httpx.AsyncClient, key: KeyInUse, types: str) -> list[str]:
         names: set[str] = set()
         cursor = ""
         for _ in range(PAGES):
             response = await http.get(
-                f"{key.asks}/conversations.list",
+                f"{key.address.rstrip('/')}/conversations.list",
                 params={
                     "types": types,
                     "exclude_archived": "true",
