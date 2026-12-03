@@ -189,11 +189,11 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
   }
 }
 
-/** A drafted workflow's one-time check, in the prototype's words (ADR 0053, item 3), as the Approvers who can say yes read it. */
-const ASKS_FOR_CHECK = 'asks for a one-time check'
+/** A drafted workflow's set-up request, in the words its Teams message uses ("asks to set up"), as the Approvers who can say yes read it. */
+const ASKS_TO_SET_UP = 'asks to set up'
 
 function setupWords(item: SetUpApprovalItem): ItemWords {
-  return { tone: 'wait', title: item.name, meta: `${item.sent_by_name} ${ASKS_FOR_CHECK}.`, lines: [], note: null, why: null }
+  return { tone: 'wait', title: item.name, meta: `${item.sent_by_name} ${ASKS_TO_SET_UP} this workflow.`, lines: [], note: null, why: null }
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
@@ -380,7 +380,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'approval':
       return line('wait', need.item.use_case_name, 'needs your approval')
     case 'setup':
-      return line('wait', need.item.sent_by_name, `${ASKS_FOR_CHECK} of ${need.item.name}`, ASKS_FOR_CHECK)
+      return line('wait', need.item.sent_by_name, `${ASKS_TO_SET_UP} ${need.item.name}`, ASKS_TO_SET_UP)
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':

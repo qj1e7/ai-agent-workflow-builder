@@ -13,6 +13,7 @@ import { useAskForChange, useShowRevision } from '../home/ChatProvider'
 import { useMainButton } from '../home/primary'
 import { Flag, Words } from '../explain/Report'
 import { RunLine } from '../run/RunLine'
+import { openPendingTab } from '../../ui/newTab'
 import { WithN8nLogin } from '../workflows/N8nLoginHint'
 import { workingWords } from '../run/words'
 import {
@@ -161,15 +162,20 @@ function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: 
     <Button
       key="edit-n8n"
       loading={edit.isPending}
-      onClick={() =>
+      onClick={() => {
+        const tab = openPendingTab()
         pressOnce<DraftedWorkflowView>(latch, (outcome) => edit.mutate(view.revision, outcome), {
           onSuccess: (next) => {
             onProblem(null)
-            if (next.in_n8n?.editor_url) window.open(next.in_n8n.editor_url, '_blank', 'noopener')
+            if (next.in_n8n?.editor_url) tab.go(next.in_n8n.editor_url)
+            else tab.close()
           },
-          onError: (error) => onProblem(words(error)),
+          onError: (error) => {
+            tab.close()
+            onProblem(words(error))
+          },
         })
-      }
+      }}
     >
       {EDIT_IN_SANDBOX}
     </Button>
@@ -252,10 +258,15 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
   return <>{actions}</>
 }
 
+/** Whether the foot shows a Turn on button, as the buttons there decide. The words about what Turn on does stand only with it. */
+function turnOnShown(view: DraftedWorkflowView, life: UseCaseState | undefined): boolean {
+  return (view.state === 'draft' && view.in_n8n === null && view.can_send) || turnsOnNow(view, life)
+}
+
 /** The newest revision tried on practice systems. Try again asks for this revision, so a newer one is never tried by it. */
-function DraftedSimulation({ view, simulation }: { view: DraftedWorkflowView; simulation: SimulationView }) {
+function DraftedSimulation({ view, simulation, turnOn }: { view: DraftedWorkflowView; simulation: SimulationView; turnOn: boolean }) {
   const again = useSimulateAgain(view.drafted_id)
-  return <SimulationResult simulation={simulation} fold tryAgain={{ pending: again.isPending, press: (outcome) => again.mutate(view.revision, outcome) }} />
+  return <SimulationResult simulation={simulation} {...(turnOn ? {} : { closing: 'none' as const })} fold tryAgain={{ pending: again.isPending, press: (outcome) => again.mutate(view.revision, outcome) }} />
 }
 
 /** A revision that has been read: the step line, In short, what was added, the flags, and where it stands. */
@@ -276,13 +287,13 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       status={inN8nWords(view) ?? undefined}
       actions={<Foot view={view} life={life} onProblem={setProblem} />}
     >
-      {stations.length > 0 ? <RunLine stations={stations} arrivedLive={null} settled={null} small /> : null}
+      {stations.length > 0 ? <RunLine stations={stations} arrivedLive={null} settled={null} small noRun /> : null}
       {report ? (
         <p className={styles['said']} data-in-short>
           <Words segments={report.in_short} />
         </p>
       ) : null}
-      {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} /> : null}
+      {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} turnOn={turnOnShown(view, life)} /> : null}
       {sandbox ? (
         <p className={sandbox.refused ? styles['said'] : styles['note']} data-sandbox>
           {sandbox.words}
@@ -292,7 +303,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       {added ? <p className={styles['note']}>{added}</p> : null}
       {view.flags > 0 ? (
         report && report.flags.length > 0 ? (
-          <CardFold summary={`${flagsWords(view.flags)} See them`}>
+          <CardFold summary={`${flagsWords(view.flags)} ${view.flags === 1 ? 'See it' : 'See them'}`}>
             <ul className={styles['rows']}>
               {report.flags.map((flag, index) => (
                 <Flag key={index} flag={flag} />

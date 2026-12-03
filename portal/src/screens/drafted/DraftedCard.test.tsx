@@ -129,7 +129,7 @@ describe('the drafted workflow card', () => {
     const html = card(flagged)
     const flags = /<details\b[\s\S]*?<\/details>/.exec(html)?.[0] ?? ''
     expect(flags, 'closed until opened').not.toMatch(/<details[^>]*\bopen/)
-    expect(text(flags)).toMatch(/^1 flag\. See them /)
+    expect(text(flags)).toMatch(/^1 flag\. See it /)
     expect(text(flags)).toContain(flag.what)
     expect(text(flags), 'where, as the block’s own name').toMatch(/In “Open an issue” ?\./)
     expect(buttons(html)).not.toContain('See the report')
@@ -230,6 +230,13 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(at(`What happened: ${failed.happened}`)).toBeLessThan(at(`The AI’s note: ${failed.note!}`))
     expect(words).toContain('A failed case doesn’t stop Turn on. You decide.')
     expect(words).toContain(STILL_TESTS)
+  })
+
+  it('keeps the Turn on words off a card with no Turn on button, and the step line says nothing ran', () => {
+    const html = card({ ...(ready as DraftedWorkflowView), can_send: false })
+    expect(buttons(html)).not.toContain('Turn on')
+    expect(text(html)).not.toContain(STILL_TESTS)
+    expect(html).not.toContain('Not reached yet')
   })
 
   it('shows a case no block could play as Not tried, never as passed', () => {

@@ -578,10 +578,10 @@ describe('a set-up approval waiting for this person’s yes', () => {
     expect(needs.shown).toHaveLength(needs.total)
   })
 
-  it('says who asks for a one-time check, in the prototype’s words, and its one button, Check it, opens the approval page', () => {
+  it('says who asks to set up, in the words Teams uses, and its one button, Check it, opens the approval page', () => {
     const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'setup') as Need
-    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Carol asks for a one-time check.' })
-    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Carol', rest: 'asks for a one-time check of Release check', short: 'asks for a one-time check' })
+    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Carol asks to set up this workflow.' })
+    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Carol', rest: 'asks to set up Release check', short: 'asks to set up' })
     expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Check it', to: row?.link }])
     expect(openPathOf(setup)).toBe('/setup-approvals/apr_01JDRAFTRELEASE')
     expect(panelItemOf(setup)).toBeNull()

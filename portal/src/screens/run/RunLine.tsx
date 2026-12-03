@@ -67,6 +67,8 @@ interface RunLineProps {
   readonly hidden?: ReadonlySet<string>
   /** The step the safety checker added, ringed in its colour. */
   readonly added?: string | null
+  /** The steps of a draft: nothing has run, so the line does not say each step is not reached. */
+  readonly noRun?: boolean
 }
 
 /** How a run ended, as the one line the page, the panel and the card keep for it. */
@@ -79,7 +81,7 @@ export function SettledLine({ settled }: { settled: Settled }) {
   )
 }
 
-export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null }: RunLineProps) {
+export function RunLine({ stations, arrivedLive, settled, small = false, hidden, added = null, noRun = false }: RunLineProps) {
   const pauseUnseen = usePauseUnseen()
   const moving = motionAllowed()
   const [replaying, setReplaying] = useState(() => moving && stations.some((station) => station.state === 'err'))
@@ -94,7 +96,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
       {/* The steps scroll sideways when the line is too long for its space, so the keyboard can reach them (axe: scrollable-region-focusable). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <div className={styles['scroll']} tabIndex={0} role="group" aria-label="Steps">
-        <ol className={styles['track']} style={{ '--n': stations.length } as CSSProperties} aria-label="Steps of this run" ref={pauseUnseen}>
+        <ol className={styles['track']} style={{ '--n': stations.length } as CSSProperties} aria-label={noRun ? 'Steps in order' : 'Steps of this run'} ref={pauseUnseen}>
           {stations.map((station, index) => {
             const next = stations[index + 1]
             const link = next ? LINK_INTO[next.state] : null
@@ -137,7 +139,7 @@ export function RunLine({ stations, arrivedLive, settled, small = false, hidden,
                   </span>
                 </span>
                 <span className={styles['label']}>
-                  <span className="visually-hidden">{STEP_STATE_WORDS[state]}</span>
+                  {noRun ? null : <span className="visually-hidden">{STEP_STATE_WORDS[state]}</span>}
                   {station.label}
                 </span>
                 {station.under ? (

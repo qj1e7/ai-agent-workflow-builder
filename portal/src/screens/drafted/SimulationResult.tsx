@@ -106,7 +106,7 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
     case 'unavailable':
       return (
         <p className={styles['note']} data-simulation>
-          {NOT_AVAILABLE} {STILL_TESTS}
+          {closing === 'none' ? NOT_AVAILABLE : `${NOT_AVAILABLE} ${STILL_TESTS}`}
         </p>
       )
     case 'waiting':
