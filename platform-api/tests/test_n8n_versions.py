@@ -13,7 +13,8 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -56,6 +57,7 @@ from platform_api.orchestration.n8n_calls import (
 from platform_api.orchestration.n8n_schedule import SCHEDULE_TRIGGER
 from platform_api.orchestration.schedule import DAYS
 from platform_api.shared import UseCaseId, UserId
+from platform_api.wiring import Runner, Services
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, NOW, TEAM_ZONE
 from tests.test_builder_lifecycle import Lab, ModelConnected, start_run
@@ -1419,6 +1421,59 @@ async def test_safety_a_version_left_ungraded_runs_nothing_until_a_sweep_grades_
     stop.set()
     await started
     assert await first_call() != VERSION_FAILED, "graded at start, not an hour later"
+
+
+async def test_safety_a_draft_left_ungraded_is_graded_by_the_sweep_before_its_deploy_goes_on(
+    v: Versions,
+):
+    """The Fable review of DG10, minor 4. A Draft whose deploy moved it before builder 0042 is
+    left ungraded too, and Deploy to live's turn on reads its grade. The sweep grades it as it
+    grades a version that is on, so the deploy goes on after the platform starts again."""
+    use_case_id, _ = await made(v.own)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET grade = 'cant_run', graded_by = NULL"
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+
+    await v.sweep()
+
+    row = await v.own.row(
+        "SELECT grade, graded_by FROM builder.use_case_versions"
+        " WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+    assert row == {"grade": "can_run", "graded_by": f"{GRADING_RULES} {ERROR_WORKFLOW} {TEAM_ZONE}"}
+
+
+async def test_safety_the_platform_grades_first_as_it_starts(v: Versions):
+    """The start awaits one look by the versions sweep before the deploys' worker starts or a
+    call is served (app.lifespan), so an ungraded version is graded before anything uses it."""
+    use_case_id, _ = await made(v.own, on=True)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET grade = 'cant_run', graded_by = NULL"
+            " WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+
+    await Runner(cast(Services, SimpleNamespace(builder=v.builder))).grade_first()
+
+    assert (await v.view(use_case_id))["grade"] == "can_run"
+
+
+async def test_a_first_look_n8n_never_answers_still_lets_the_platform_start() -> None:
+    """What it didn't grade stays ungraded, which runs nothing, until the sweep's next look."""
+
+    class Stuck:
+        async def sweep(self) -> list[Any]:
+            await asyncio.Event().wait()
+            return []
+
+    stuck = cast(Services, SimpleNamespace(builder=SimpleNamespace(sweep=Stuck())))
+    async with asyncio.timeout(5):
+        await Runner(stuck).grade_first(timedelta(milliseconds=50))
 
 
 async def test_a_look_that_fails_is_graded_at_the_next_sweep(
