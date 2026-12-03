@@ -527,7 +527,7 @@
   "can_edit_in_n8n": true,
   "can_send": false,
   "can_discard": true,
-  "why_not_send": "Answer 2 questions first",
+  "why_not_send": "Answer this question, then 1 more",
   "replaced_waiting": false,
   "approval": null,
   "set_up": null,

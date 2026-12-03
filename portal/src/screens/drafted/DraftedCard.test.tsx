@@ -88,7 +88,7 @@ describe('the drafted workflow card', () => {
 
   it('puts the reason where Turn on would be when the check cannot be asked for, never a dead button', () => {
     const html = card(question as DraftedWorkflowView)
-    expect(text(html)).toContain('Answer 2 questions first')
+    expect(text(html)).toContain('Answer this question, then 1 more')
     expect(text(html)).toContain(CHECK)
     expect(buttons(html)).toEqual(expect.not.arrayContaining(['Turn on', 'Send for approval']))
     expect(buttons(html).slice(-2)).toEqual(['Edit in the sandbox', 'Discard'])

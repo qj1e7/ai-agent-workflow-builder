@@ -69,7 +69,7 @@ describe('the question a draft asks', () => {
     expect(buttons(html)).toEqual(expect.arrayContaining(['8:00', '9:00', '13:00', '17:00', 'Type a time']))
     expect(text(html)).not.toContain('Who approves')
     expect(buttons(html)).not.toContain('Turn on')
-    expect(text(html)).toContain('Answer 2 questions first')
+    expect(text(html)).toContain('Answer this question, then 1 more')
     expect(html).not.toContain('disabled')
   })
 

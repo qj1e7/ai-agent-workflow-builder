@@ -272,7 +272,13 @@ def only_the_drafter(name: str) -> str:
 
 
 def answer_first(needed: int) -> str:
-    return f"Answer {needed} {'question' if needed == 1 else 'questions'} first"
+    """The card asks one question at a time, so the words point at the one it shows and say how
+    many follow."""
+    return (
+        "Answer 1 question first"
+        if needed == 1
+        else f"Answer this question, then {needed - 1} more"
+    )
 
 
 def flags_later(flags: int) -> str:
