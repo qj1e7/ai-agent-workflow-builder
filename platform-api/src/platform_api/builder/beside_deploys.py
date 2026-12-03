@@ -17,11 +17,12 @@ from typing import Any, Final, Literal, Protocol, cast
 from platform_api.builder.deploys import Deploy, Deploys, Live, Moved, Stop
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
-from platform_api.orchestration import DeployAsk, TryAgain
+from platform_api.orchestration import DeployAsk, TryAgain, workflow_digest
 from platform_api.shared import Principal, UserId
 
 NEWER_CAME_FIRST: Final = "The workflow has a newer version since, so this one didn't go live."
 NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried. Press Deploy to live to try again."
+NOT_AS_PRESSED: Final = "It changed after Deploy to live was pressed, so it wasn't tried."
 
 
 @dataclass(frozen=True)
@@ -175,10 +176,13 @@ class BesideDeploys:
         return Live(went.version, went.n8n_version_id)
 
     async def _pressed(self, deploy: Deploy) -> Beside | Stop:
-        """The new version the press named, while its subject still holds it."""
+        """The new version the press named, while its subject still holds it, and only as it
+        was pressed: a document that no longer has the pressed digest is never tried."""
         beside = await self._subject.beside(deploy)
         if beside is None or beside.digest != deploy.digest:
             return Stop(NEWER_CAME_FIRST)
+        if workflow_digest(beside.document) != deploy.digest:
+            return Stop(NOT_AS_PRESSED)
         return beside
 
     async def _in_use_since(self, deploy: Deploy, beside: Beside) -> WentLive | None:
