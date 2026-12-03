@@ -231,6 +231,19 @@ def test_a_task_the_drafter_could_draft_instead_comes_apart_from_why(catalogue: 
     )
 
 
+@pytest.mark.parametrize(
+    "offered", ["Close the tickets older than a year", "Post the old tickets in Teams"]
+)
+def test_a_task_instead_that_asks_for_a_change_no_block_makes_is_never_offered(
+    catalogue: Catalogue, offered: str
+):
+    chat = scripted(AIMessage(content=f"I can't close tickets.\nInstead: {offered}"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.instead is None
+
+
 def test_no_task_instead_when_the_drafter_names_none(catalogue: Catalogue):
     chat = scripted(AIMessage(content="Which tickets count as old?"))
 

@@ -2369,6 +2369,11 @@ class WorkflowNotDrafted(WireModel):
         "failed: the platform's own code failed while it answered a tool, so it stopped."
     )
     message: str = COULDNT_DRAFT
+    instead: str | None = Field(
+        default=None,
+        description="One task, in the person's kind of words, that the drafter could draft in "
+        "this one's place, for the card's chip to send to the Planner. None when it named none.",
+    )
     catalogue: str
     sent_back: list[SentBack]
     turns: int = Field(ge=0)

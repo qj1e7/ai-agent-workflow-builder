@@ -197,6 +197,16 @@ def test_a_draft_it_can_t_make_must_say_what_the_drafter_needs_to_know():
     assert failed(score(case, bare)) == {"says_what_it_needs": "I couldn't draft that."}
 
 
+def test_a_draft_it_can_t_make_must_say_it_couldn_t_once():
+    case = CASES["clean-up-old-tickets"]
+    said = "Clean up isn't clear, so I could not draft it. Which tickets count as old?"
+    twice = ask(ScriptedChat(script=[AIMessage(said)]), case)
+    once = ask(ScriptedChat(script=[AIMessage("I couldn't draft this: which are old?")]), case)
+
+    assert "says_it_once" in failed(score(case, twice))
+    assert failed(score(case, once)) == {}
+
+
 def test_four_invented_plans_give_up_and_fail_the_outcome():
     good = reference_with("confluence-read")
     tell = good["blocks"][2] | {"parameters": json.dumps({"to": "#ops"})}

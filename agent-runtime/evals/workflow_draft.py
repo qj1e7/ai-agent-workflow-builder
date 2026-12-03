@@ -73,6 +73,12 @@ EVAL_ACCESS = ModelAccess(
 )
 """The request's model: the eval hands the drafter its own model, so this one is never called."""
 
+COULDNT: Final = re.compile(
+    r"\b(?:couldn['’]t|could\s+not|can['’]t|cannot|unable\s+to|not\s+able\s+to)\s+draft\b",
+    re.IGNORECASE,
+)
+"""Any way of saying it couldn't draft it, which the card says once."""
+
 type Outcome = Literal["drafted", "not_drafted", "key_pasted"]
 type CantRunBecause = Literal["needs_an_answer", "no_draft", "checker"]
 
@@ -289,6 +295,8 @@ def score(case: WorkflowDraftCase, answer: Answer) -> list[Check]:
     if isinstance(result, WorkflowNotDrafted) and result.why == "no_tool_call":
         bare = result.message == COULDNT_DRAFT
         checks.append(check("says_what_it_needs", [COULDNT_DRAFT] if bare else []))
+        twice = len(COULDNT.findall(result.message)) > 1
+        checks.append(check("says_it_once", [result.message] if twice else []))
     if not isinstance(result, WorkflowDrafted):
         return checks
     plan = result.plan

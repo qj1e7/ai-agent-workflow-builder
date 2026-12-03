@@ -6028,6 +6028,19 @@
           "title": "Catalogue",
           "type": "string"
         },
+        "instead": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "One task, in the person's kind of words, that the drafter could draft in this one's place, for the card's chip to send to the Planner. None when it named none.",
+          "title": "Instead"
+        },
         "message": {
           "default": "I couldn't draft that.",
           "title": "Message",
