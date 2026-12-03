@@ -18,7 +18,11 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import SystemPlace
 from platform_api.db import Database
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.n8n_credentials import CANT_TEST_NOW, PlatformKeys
+from platform_api.orchestration.n8n_credentials import (
+    CANT_TEST_NOW,
+    DATABASE_DIDNT_CONNECT,
+    PlatformKeys,
+)
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
 from platform_api.orchestration.system_catalogue import CATALOGUE, held_in_settings
@@ -44,6 +48,10 @@ NAMES: Mapping[str, str] = {
     "db.devnet.example": "10.20.0.8",
     "sneaky.example.test": "172.18.0.4",
     "jira-b.example.test": "203.0.113.15",
+    "db.inside.example": "10.20.0.9",
+    "db.reserved.example": "240.0.0.5",
+    "db.bench.example": "198.18.0.5",
+    "db.public.example": "93.184.216.34",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -63,6 +71,14 @@ async def resolve(host: str) -> frozenset[IpAddress]:
     except ValueError:
         found = NAMES.get(host)
         return frozenset() if found is None else frozenset({ip_address(found)})
+
+
+ADDRESSES = PlatformAddresses(
+    frozenset({"platform-api", "n8n", "postgres"}),
+    resolve=resolve,
+    private_hosts=frozenset({"db.devnet.example"}),
+)
+"""The platform's own hosts, and the one private host the team named (PRIVATE_SYSTEM_HOSTS)."""
 
 
 @dataclass
@@ -103,8 +119,7 @@ def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformK
         return "2.42.6"
 
     keys = PlatformKeys(db, api, GIVEN, KeyBox("a-test-sealing-secret"), home)
-    addresses = PlatformAddresses(frozenset({"platform-api", "n8n", "postgres"}), resolve=resolve)
-    return SystemKeys(db, keys, api, addresses, people, pin), keys, n8n
+    return SystemKeys(db, keys, api, ADDRESSES, people, pin), keys, n8n
 
 
 @pytest.fixture
@@ -526,7 +541,7 @@ def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
         sk.db,
         keys,
         api_for(sk.n8n),
-        PlatformAddresses(frozenset({"platform-api", "n8n", "postgres"}), resolve=resolve),
+        ADDRESSES,
         People(sk.db),
         pin,
         OUR_BLOCKS_USE,
@@ -649,3 +664,55 @@ async def test_an_address_holding_a_user_or_password_is_refused_and_kept_nowhere
     assert "pw-1234" not in refused.text
     assert await sk.row("gitlab") is None
     assert sk.creates() == [], "n8n was never asked"
+
+
+POSTGRES = {"database": "support", "user": "wf", "password": "pw-1234", "port": 5432}
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["db.inside.example", "10.20.0.9", "db.reserved.example", "db.bench.example", "192.168.1.4"],
+    ids=["private-name", "private-ip", "reserved", "benchmark", "private-ip-192"],
+)
+async def test_a_database_on_a_private_or_reserved_address_no_setting_names_is_refused(
+    sk: Lab, host: str, caplog: pytest.LogCaptureFixture
+):
+    """The Fable review of DG9, M2: n8n reaches a database outside its SSRF protection, so the
+    platform refuses for it what n8n refuses for a web address, unless PRIVATE_SYSTEM_HOSTS
+    names the host, the list the DevNet move gives n8n's N8N_SSRF_ALLOWED_HOSTNAMES too."""
+    refused = await sk.put("postgres", {**POSTGRES, "host": host})
+
+    assert refused.status_code == 422, refused.text
+    assert "PRIVATE_SYSTEM_HOSTS" in refused.json()["detail"]
+    assert sk.creates() == [], "n8n was never asked"
+    assert "alice" in caplog.text and "postgres" in caplog.text, "the try is logged with who"
+
+
+async def test_a_database_at_a_public_address_or_a_named_private_host_is_added(sk: Lab):
+    public = await sk.put("postgres", {**POSTGRES, "host": "db.public.example"})
+    named = await sk.put("postgres", {**POSTGRES, "host": "db.devnet.example"})
+
+    assert (public.status_code, named.status_code) == (200, 200), named.text
+    [key] = list(sk.n8n.credentials.values())
+    assert key["data"]["host"] == "10.20.0.8"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "connect ECONNREFUSED 10.20.0.8:6379",
+        "connect ETIMEDOUT 10.20.0.8:5432",
+        'password authentication failed for user "wf"',
+    ],
+)
+async def test_a_database_s_failed_test_says_one_fixed_sentence_never_n8n_s_words(
+    sk: Lab, said: str, caplog: pytest.LogCaptureFixture
+):
+    """Whether a port is open, or a password works, must not come back to the person (M2)."""
+    sk.n8n.test_answer = lambda _: ("Error", said)
+
+    failed = await sk.put("postgres", {**POSTGRES, "host": "db.devnet.example"})
+
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["detail"] == DATABASE_DIDNT_CONNECT.format(name="Postgres")
+    assert "alice" in caplog.text, "the failed try is logged with who"
