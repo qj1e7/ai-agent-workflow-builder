@@ -29,7 +29,8 @@
   "live_version": null,
   "reason": null,
   "can_done": false,
-  "can_send": false,
-  "why_not_send": "Trying it on practice systems.",
+  "can_deploy": false,
+  "why_not_deploy": "Trying it on practice systems.",
+  "approval_off": false,
   "can_discard": true
 }

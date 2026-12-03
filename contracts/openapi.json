@@ -3754,13 +3754,23 @@
                 "type": "null"
               }
             ],
-            "description": "Its deploy approval, once it is sent.",
+            "description": "Its deploy approval, once Deploy to live asked an Approver.",
             "title": "Approval Id"
+          },
+          "approval_off": {
+            "description": "The approval switch is off, so Deploy to live puts it live with no Approver.",
+            "title": "Approval Off",
+            "type": "boolean"
           },
           "base_version": {
             "description": "The version in use it was made from.",
             "title": "Base Version",
             "type": "integer"
+          },
+          "can_deploy": {
+            "description": "Whether you can press Deploy to live now.",
+            "title": "Can Deploy",
+            "type": "boolean"
           },
           "can_discard": {
             "description": "Whether you can discard it now.",
@@ -3770,11 +3780,6 @@
           "can_done": {
             "description": "Whether you can press Done now: you opened it.",
             "title": "Can Done",
-            "type": "boolean"
-          },
-          "can_send": {
-            "description": "Whether you can send it for approval now.",
-            "title": "Can Send",
             "type": "boolean"
           },
           "change_id": {
@@ -3880,13 +3885,13 @@
           },
           "state": {
             "$ref": "#/components/schemas/ChangeState",
-            "description": "open: the copy is open in the sandbox. read_back: Done read it back, and it is being tried on practice systems. checked: it can be sent. sent: waiting for approval. approved: an Approver said yes. tried: its test run, which writes nothing, is under way. live: it is the version in use. test_failed: the test run didn't pass, so the live version stays. declined: an Approver said no. abandoned: dropped, with said."
+            "description": "open: the copy is open in the sandbox. read_back: Done read it back, and it is being tried on practice systems. checked: it can be deployed to live. sent: its deploy waits for an Approver. approved: an Approver said yes, or approval was off, and it is going into n8n. tried: its test run, which writes nothing, is under way. live: it is the version in use. test_failed: the test run didn't pass, or it didn't go live, so the live version stays. declined: an Approver said no. abandoned: dropped, with said."
           },
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
           },
-          "why_not_send": {
+          "why_not_deploy": {
             "anyOf": [
               {
                 "type": "string"
@@ -3895,8 +3900,8 @@
                 "type": "null"
               }
             ],
-            "description": "Why it can't be sent now, in words to show.",
-            "title": "Why Not Send"
+            "description": "Why Deploy to live can't be pressed now, in words to show.",
+            "title": "Why Not Deploy"
           }
         },
         "required": [
@@ -3918,8 +3923,9 @@
           "live_version",
           "reason",
           "can_done",
-          "can_send",
-          "why_not_send",
+          "can_deploy",
+          "why_not_deploy",
+          "approval_off",
           "can_discard"
         ],
         "title": "ChangeView",
@@ -9207,6 +9213,7 @@
       "FixState": {
         "enum": [
           "drafting",
+          "ready",
           "waiting",
           "approved",
           "testing",
@@ -9341,6 +9348,11 @@
             "description": "Its deploy approval, once it waits for approval.",
             "title": "Approval Id"
           },
+          "approval_off": {
+            "description": "The approval switch is off, so Deploy to live puts it live with no Approver.",
+            "title": "Approval Off",
+            "type": "boolean"
+          },
           "asked_by": {
             "title": "Asked By",
             "type": "string"
@@ -9349,9 +9361,9 @@
             "title": "Asked By Name",
             "type": "string"
           },
-          "can_turn_back_on": {
-            "description": "An Approver approved it, and it isn't tried yet.",
-            "title": "Can Turn Back On",
+          "can_deploy": {
+            "description": "Whether you can press Deploy to live now.",
+            "title": "Can Deploy",
             "type": "boolean"
           },
           "ends_by": {
@@ -9395,6 +9407,18 @@
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
+          },
+          "why_not_deploy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why Deploy to live can't be pressed now, in words to show. Null while the fix is drafting, or once it is over.",
+            "title": "Why Not Deploy"
           }
         },
         "required": [
@@ -9409,7 +9433,9 @@
           "ends_by",
           "approval_id",
           "question",
-          "can_turn_back_on"
+          "can_deploy",
+          "why_not_deploy",
+          "approval_off"
         ],
         "title": "FixView",
         "type": "object"
@@ -18005,6 +18031,12 @@
             "description": "When the platform found its workflow deleted in n8n. It runs no more, and its runs and versions are kept (ENGINE-PLAN D7). Null while n8n has it.",
             "title": "Deleted In N8N At"
           },
+          "deployed_with_approval_off": {
+            "default": false,
+            "description": "While state is changed_outside: the version Put back writes went live by Deploy to live while approval was off, so no Approver approved it (ADR 0061). False otherwise.",
+            "title": "Deployed With Approval Off",
+            "type": "boolean"
+          },
           "findings": {
             "description": "Why the version in use is not safe, in the safety checker's words, one per problem. Empty when it is safe.",
             "items": {
@@ -21151,6 +21183,107 @@
         ]
       }
     },
+    "/api/v1/changes/{change_id}/deploy": {
+      "post": {
+        "description": "Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. With the approval switch on, one Approver who isn't a party approves it: the person who made it and the person who pressed are parties. With it off, it goes at once. Either way the change goes in beside the live version, its test run tries it, which writes nothing, and it goes live once that passed. The live version keeps running until then. Pressing again answers the same, goes at once once approval is off, or tries a step that gave up again.",
+        "operationId": "deploy_a_change_api_v1_changes__change_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such change"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Why not now, in words to show"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox n8n didn't do it, so nothing changed"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Deploy A Change",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/changes/{change_id}/discard": {
       "post": {
         "description": "Drops a change nobody has decided on yet, and its sandbox copy. The live version stays as it is.",
@@ -21348,107 +21481,6 @@
           }
         ],
         "summary": "Done With A Change",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/changes/{change_id}/send": {
-      "post": {
-        "description": "Sends the change for a set-up approval, once its scenarios ran and it passes the safety check. The person who made it and the sender can't approve it, and a change to who can use a system needs two Approvers, one after the other. Sending again answers the same.",
-        "operationId": "send_a_change_api_v1_changes__change_id__send_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "change_id",
-            "required": true,
-            "schema": {
-              "title": "Change Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such change"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Why not now, in words to show"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "The sandbox n8n didn't do it, so nothing changed"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Send A Change",
         "tags": [
           "builder"
         ]
@@ -23667,10 +23699,10 @@
         ]
       }
     },
-    "/api/v1/fixes/{fix_id}/turn-back-on": {
+    "/api/v1/fixes/{fix_id}/deploy": {
       "post": {
-        "description": "Only after an Approver approved the fix's version: tries it with the one real test run, which stops at the approval step and writes nothing, and turns the workflow back on with it only once that passed. Asking again answers the fix as it stands. A fix an Approver said no to stays off.",
-        "operationId": "turn_a_fix_back_on_api_v1_fixes__fix_id__turn_back_on_post",
+        "description": "Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, one Approver who isn't a party approves it first: whoever asked for the fix, answered its question or wrote the stopped version, and the person who pressed. A fix approved before Deploy to live needs no new approval. With the switch off, it goes at once. Either way the fix goes in beside the version in use, its test run tries it, which writes nothing, and the workflow goes back on with it only once that passed. Pressing again answers the fix as it stands. A fix an Approver said no to stays off.",
+        "operationId": "deploy_a_fix_api_v1_fixes__fix_id__deploy_post",
         "parameters": [
           {
             "in": "path",
@@ -23731,7 +23763,7 @@
                 }
               }
             },
-            "description": "An Approver must approve it first."
+            "description": "The fix isn't ready to deploy yet."
           },
           "422": {
             "content": {
@@ -23762,7 +23794,7 @@
             "OidcBearer": []
           }
         ],
-        "summary": "Turn A Fix Back On",
+        "summary": "Deploy A Fix",
         "tags": [
           "builder"
         ]
@@ -28439,7 +28471,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/put-back": {
       "post": {
-        "description": "Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow the drift check turned off because it was changed outside the platform. n8n runs the version in use again, the one an Approver approved, written over what n8n holds and read back by its run digest. The workflow is on again, or stays paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, when no Approver approved the version in use, when the platform has no copy of the approved version it can write, or when that version doesn't pass the safety check now.",
+        "description": "Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow the drift check turned off because it was changed outside the platform. n8n runs the version in use again, the one deployed to live, approved or with approval off (ADR 0061), written over what n8n holds and read back by its run digest. The workflow is on again, or stays paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, when the version in use never went live through the platform, when the platform has no copy of it it can write, or when that version doesn't pass the safety check now.",
         "operationId": "put_back_approved_api_v1_use_cases__use_case_id__put_back_post",
         "parameters": [
           {
@@ -28501,7 +28533,7 @@
                 }
               }
             },
-            "description": "It wasn't changed outside the platform, so there is nothing to put back. Or: No Approver approved this version, so it can't be put in use again. Make a sandbox copy to change the workflow, and send the change for approval. Or: The platform has no copy of the approved version it can write, so it can't put it back."
+            "description": "It wasn't changed outside the platform, so there is nothing to put back. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: The platform has no copy of the deployed version it can write, so it can't put it back."
           },
           "422": {
             "content": {
@@ -29470,7 +29502,7 @@
                 }
               }
             },
-            "description": "Another version is in use by now, so nothing changed. Or: No Approver approved this version, so it can't be put in use again. Make a sandbox copy to change the workflow, and send the change for approval. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can't change there."
+            "description": "Another version is in use by now, so nothing changed. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can't change there."
           },
           "422": {
             "content": {
@@ -29592,7 +29624,7 @@
                 }
               }
             },
-            "description": "The workflow changed again since this version, so Undo would throw that change away. Or: Only a change of when the workflow runs can be undone. Or: No Approver approved this version, so it can't be put in use again. Make a sandbox copy to change the workflow, and send the change for approval. Or: Changed again since, in n8n. Nothing was saved."
+            "description": "The workflow changed again since this version, so Undo would throw that change away. Or: Only a change of when the workflow runs can be undone. Or: This version never went live through the platform, so it can't be put in use again. Make a sandbox copy to change the workflow, and deploy the change to live. Or: Changed again since, in n8n. Nothing was saved."
           },
           "422": {
             "content": {

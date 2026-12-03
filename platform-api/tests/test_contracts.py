@@ -276,6 +276,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/capabilities.trouble.json": TypeAdapter(CapabilitiesView),
     "builder/use-case.paused.json": TypeAdapter(UseCaseView),
     "builder/use-case.changed-outside.json": TypeAdapter(UseCaseView),
+    "builder/use-case.changed-outside.approval-off.json": TypeAdapter(UseCaseView),
     "builder/use-case.put-back.json": TypeAdapter(UseCaseView),
     "builder/use-case.held.json": TypeAdapter(UseCaseView),
     "builder/use-case.declined.json": TypeAdapter(UseCaseView),
@@ -423,7 +424,16 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{
         f"builder/change.{state}.json": TypeAdapter(ChangeView)
-        for state in ("open", "read-back", "checked", "waiting", "live", "declined")
+        for state in (
+            "open",
+            "read-back",
+            "checked",
+            "waiting",
+            "approval-off",
+            "deploying-approval-off",
+            "live",
+            "declined",
+        )
     },
     "builder/deploy-approval.carol.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),

@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "sent",
-  "said": "Waiting for approval. Version 1 keeps running until an Approver says yes.",
+  "said": "Waiting for an Approver. Version 1 keeps running until an Approver says yes.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",
@@ -72,7 +72,8 @@
   "live_version": null,
   "reason": null,
   "can_done": false,
-  "can_send": false,
-  "why_not_send": "Waiting for approval. Version 1 keeps running until an Approver says yes.",
+  "can_deploy": false,
+  "why_not_deploy": "Waiting for an Approver. Version 1 keeps running until an Approver says yes.",
+  "approval_off": false,
   "can_discard": true
 }

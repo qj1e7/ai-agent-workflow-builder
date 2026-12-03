@@ -3,7 +3,7 @@
   "use_case_id": "uc_01JDRAFTRELEASE",
   "name": "Release check",
   "state": "open",
-  "said": "Open in your sandbox copy. Version 1 keeps running until an Approver says yes.",
+  "said": "Open in your sandbox copy. The live version keeps running until you deploy the copy.",
   "base_version": 1,
   "opened_by": "carol",
   "opened_by_name": "Carol",
@@ -17,7 +17,8 @@
   "live_version": null,
   "reason": null,
   "can_done": true,
-  "can_send": false,
-  "why_not_send": "Press Done first, so the platform can check your copy.",
+  "can_deploy": false,
+  "why_not_deploy": "Press Done first, so the platform can check your copy.",
+  "approval_off": false,
   "can_discard": true
 }
