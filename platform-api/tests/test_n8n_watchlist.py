@@ -219,7 +219,7 @@ async def test_the_schedule_owner_the_portal_names_never_approves_a_scheduled_ru
     schedule again writes no version, and a version saved while paused is published by whoever
     resumes it. Both are the run's own work."""
     wl.workflows.versions = {
-        "v1": RanVersion("safe", Publisher(publisher.user_id), deployed=DEPLOYED)
+        "v1": RanVersion("can_run", Publisher(publisher.user_id), deployed=DEPLOYED)
     }
     await schedule_owners_listed(wl.h.db, owner)
     await ScheduleBook(wl.h.db).save(

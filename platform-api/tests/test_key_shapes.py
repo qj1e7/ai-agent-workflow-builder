@@ -11,8 +11,8 @@ from functools import partial
 
 import pytest
 
-from platform_api.builder.drafted_workflows import PASTED_KEY, holds_a_key
-from platform_api.builder.workflow_report import HIDDEN, KEY_SHAPE, KEY_SHAPE_SOURCES
+from platform_api.builder.drafted_workflows import PASTED_KEY
+from platform_api.orchestration import HIDDEN, KEY_SHAPE, KEY_SHAPE_SOURCES, holds_a_key
 from tests.support import FIXTURES
 
 UUID = "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d"
