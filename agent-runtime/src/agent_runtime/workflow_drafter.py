@@ -7,7 +7,8 @@ of the pinned n8n image, and submit_plan hands in the whole plan. With n8n-mcp's
 Code checks each plan against the catalogue (`workflow_plan`), which still decides, and marks
 its settings (`plan_settings`). A plan that fails goes back with every problem, at most three
 times. After that, or when the model answers without a tool or runs out of turns, the person sees
-"I couldn't draft that" and nothing is shown as working. Neither candidate model accepts a forced
+"I couldn't draft that" and nothing is shown as working. A reply without a tool also shows the
+model's sentence on what it needs to know (ADR 0057). Neither candidate model accepts a forced
 tool choice, so the tools are strict and code ends the draft at a turn that calls none.
 
 The fixed part of the prompt comes first, so the prompt cache keeps it, and the person's part
@@ -31,6 +32,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from agent_runtime.catalogue import Catalogue, Json, NotInCatalogue
 from agent_runtime.contract import (
+    COULDNT_DRAFT,
     KeyPasted,
     NotDraftedWhy,
     PlanProblem,
@@ -57,6 +59,7 @@ MOST_TURNS: Final = 16
 MOST_SECONDS: Final = 170.0
 MOST_SENT_BACK: Final = 3
 RESULT_LIMIT: Final = 20_000
+WHY_NOT_LIMIT: Final = 300
 """The most characters one tool result gives the model. A large block's description loses its
 help texts first."""
 
@@ -204,8 +207,9 @@ _RULES: Final = (
     "operations and parameters the tools gave. Never invent one.\n"
     "- Use the fewest blocks that do the task, and submit with submit_plan as soon as the plan "
     "is whole.\n"
-    "- When the task can't be drafted at all, say why in one sentence and call no tool. The "
-    "person then sees that you couldn't draft it.\n\n"
+    "- When the task can't be drafted at all, call no tool and say in one short sentence what you "
+    "would need to know to draft it, or which change no block can make. The person sees that "
+    "sentence after the words that you couldn't draft it.\n\n"
     "Our own blocks come first:\n"
     "- Read (CUSTOM.wabRead) reads GitHub releases, Jira tickets or a Confluence page, only in "
     "places the team allows. Its place is a setting of kind repository, jira_project or "
@@ -362,10 +366,14 @@ class Draft:
     tools: list[str] = field(default_factory=list[str])
     """Each tool the model called, in order. Never logged with its arguments."""
 
-    def not_drafted(self, why: NotDraftedWhy) -> WorkflowNotDrafted:
+    def not_drafted(self, why: NotDraftedWhy, said: str = "") -> WorkflowNotDrafted:
         log.warning("drafter: no draft (%s) after %d turns", why, self.turns)
         return WorkflowNotDrafted(
-            why=why, catalogue=self.catalogue.image, sent_back=self.sent_back, turns=self.turns
+            why=why,
+            message=_couldnt_draft(said),
+            catalogue=self.catalogue.image,
+            sent_back=self.sent_back,
+            turns=self.turns,
         )
 
     def answer(self, call: Mapping[str, Any]) -> str | WorkflowPlan:
@@ -432,6 +440,16 @@ class Draft:
             "The platform sent the plan back. Fix each problem and submit the whole plan "
             f"again:\n{listed}"
         )
+
+
+def _couldnt_draft(said: str) -> str:
+    """ "I couldn't draft that", then the drafter's own sentence on what it needs to know (ADR 0057,
+    decision 3), on one line and cut to `WHY_NOT_LIMIT`. A sentence with the shape of a key is
+    never shown."""
+    why = " ".join(said.split())
+    if len(why) > WHY_NOT_LIMIT:
+        why = why[: WHY_NOT_LIMIT - 1].rsplit(" ", 1)[0] + "…"
+    return COULDNT_DRAFT if not why or KEY_SHAPES.search(why) else f"{COULDNT_DRAFT} {why}"
 
 
 def _text(value: object) -> str:
@@ -508,7 +526,7 @@ def drafting(
             return problem_for(error, runs_fall_back=False), draft
         draft.turns += 1
         if not reply.tool_calls and not reply.invalid_tool_calls:
-            return draft.not_drafted("no_tool_call"), draft
+            return draft.not_drafted("no_tool_call", reply.text), draft
         messages.append(reply)
         for call in reply.tool_calls:
             try:

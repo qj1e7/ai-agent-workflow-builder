@@ -186,6 +186,15 @@ def test_a_first_plan_that_invents_a_parameter_is_counted():
     assert "there is no parameter 'to'" in checks["first_plan_invented_nothing"]
 
 
+def test_a_draft_it_can_t_make_must_say_what_the_drafter_needs_to_know():
+    case = CASES["clean-up-old-tickets"]
+    said = ask(ScriptedChat(script=[AIMessage("Which tickets count as old?")]), case)
+    bare = ask(ScriptedChat(script=[AIMessage("")]), case)
+
+    assert failed(score(case, said)) == {}
+    assert failed(score(case, bare)) == {"says_what_it_needs": "I couldn't draft that."}
+
+
 def test_four_invented_plans_give_up_and_fail_the_outcome():
     good = reference_with("confluence-read")
     tell = good["blocks"][2] | {"parameters": json.dumps({"to": "#ops"})}
