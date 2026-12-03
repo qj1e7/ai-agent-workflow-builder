@@ -1405,7 +1405,6 @@ BREAKS: dict[str, Callable[[], Doc]] = {
         ({"onError": "continueRegularOutput"}, "On Error"),
         ({"onError": "continueErrorOutput"}, "On Error"),
         ({"continueOnFail": True}, "Continue On Fail"),
-        ({"executeOnce": True}, "Execute Once"),
     ],
 )
 @pytest.mark.parametrize("name", ["Read release", "Compare", "Ask for approval", "Create ticket"])

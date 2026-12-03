@@ -185,7 +185,7 @@ from platform_api.orchestration.n8n_credentials import (
 )
 from platform_api.orchestration.n8n_run_view import NodeState, RunInN8n
 from platform_api.orchestration.n8n_schedule import next_run, schedule_intervals, zone_name
-from platform_api.orchestration.node_classes import NODE_CLASSES, Off, OnType, Runs, Use
+from platform_api.orchestration.node_classes import NODE_CLASSES, OURS, Off, OnType, Runs, Use
 from platform_api.orchestration.people_store import ConfirmationRow
 from platform_api.orchestration.person_runs import (
     Ask,
@@ -319,6 +319,7 @@ from platform_api.orchestration.watch_store import (
 )
 from platform_api.orchestration.workflow_check import (
     ASK_EXITS,
+    BLOCK_OPTIONS,
     CALLS,
     FLAG_RULES,
     GRADING_RULES,
@@ -439,6 +440,7 @@ __all__ = [
     "Flow",
     "KEY_FOR_TYPE",
     "NODE_CLASSES",
+    "OURS",
     "NeedsAnAnswer",
     "NeedsASetting",
     "RuleId",
@@ -527,6 +529,7 @@ __all__ = [
     "release_of",
     "Grade",
     "ASK_EXITS",
+    "BLOCK_OPTIONS",
     "CALLS",
     "writes",
     "N8nDocument",

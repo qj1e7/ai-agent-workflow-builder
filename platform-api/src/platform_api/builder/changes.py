@@ -39,6 +39,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import Copying
 from platform_api.builder.drafted_views import ChangeCheckView, ChangeEvidenceView
 from platform_api.builder.drafted_workflows import (
@@ -566,8 +567,9 @@ class Changes:
         self, change_id: str, person: Principal
     ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
         """Reads the copy back as the change's candidate, grades it with today's rules and tries
-        it on practice systems. Only its opener presses Done. Something shaped like a key in it
-        comes back as words, and the copy stays open to put right."""
+        it on practice systems. Only its opener presses Done. Something shaped like a key in it,
+        or a field on one of our blocks that no layout gives it, comes back as words, and the
+        copy stays open to put right."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
@@ -594,6 +596,8 @@ class Changes:
                 "refused to read change %s back from the sandbox: it holds a key", change_id
             )
             return Refused(KEY_IN_N8N)
+        if (unheld := unheld_on_ours(copy)) is not None:
+            return Refused(unheld)
         team = await self._rules.todays_rules()
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
