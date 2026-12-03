@@ -1,0 +1,11 @@
+{
+ "answers": {
+  "no_session": "Unauthorized",
+  "redirect": "http://127.0.0.1:15800/rest/oauth2-credential/callback",
+  "relayed": "Connection successful",
+  "token_by_api": {
+   "message": "Connection Successful!",
+   "status": "OK"
+  }
+ }
+}

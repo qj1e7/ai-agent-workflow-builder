@@ -1,0 +1,14 @@
+001 trunk's rule, run from: "platform-api/src/platform_api/orchestration/n8n_credentials.py (_vouched)"
+002 trunk's rule over the key just after the sign-in, with the record from when it was made: {"trunk_rule_keeps": false}
+003 made, then signed in through the relay (lane 7 B): {"account_n8n_noted": "p10-signin@example.com", "updatedAt_after_sign_in": "2026-12-03T08:20:33.325Z", "updatedAt_at_make": "2026-12-03T08:20:33.163Z"}
+004 the record platform-api would keep after the sign-in: {"account": "p10-signin@example.com", "fields_digest": "922fb54037e8f5c1", "kind": "microsoftTeamsOAuth2Api", "n8n_created_at": "2026-12-03 08:20:33.166000+00:00", "n8n_updated_at": "2026-12-03 08:20:33.325000+00:00", "refused": "None"}
+005 run 1: the saved token works: {"call": "ok", "createdAt_same": true, "execution": "56", "moved": false, "proposed_rule_keeps": true, "status": "success", "trunk_rule_keeps": true, "updatedAt": "2026-12-03T08:20:33.325Z"}
+006 run 2: the token still works: {"call": "ok", "createdAt_same": true, "execution": "57", "moved": false, "proposed_rule_keeps": true, "status": "success", "trunk_rule_keeps": true, "updatedAt": "2026-12-03T08:20:33.325Z"}
+007 run 3: the stand-in refuses the token with 401, so n8n refreshes it: {"call": "ok", "createdAt_same": true, "execution": "58", "moved": true, "proposed_rule_keeps": true, "status": "success", "trunk_rule_keeps": false, "updatedAt": "2026-12-03T08:20:34.791Z"}
+008 the stand-in saw: {"refreshes": 1, "tokens_issued": 2}
+009 controls: changes someone else makes must still fail the proposed rule
+010 someone points the token address elsewhere (PATCH, isPartialData): {"proposed_rule_keeps": false, "trunk_rule_keeps": false}
+011 someone signs the key in again as another account: {"account_now": "someone-else@example.com", "proposed_rule_keeps": false, "trunk_rule_keeps": false}
+012 someone changes only the client secret and signs in again as the same account (the rule's blind spot): {"proposed_rule_keeps": true, "trunk_rule_keeps": false}
+013 control: a Jira key used in a run and tested keeps its updatedAt: {"execution": "59", "same": true, "status": "success"}
+014 pass: updatedAt moves and the proposed rule keeps the key: true

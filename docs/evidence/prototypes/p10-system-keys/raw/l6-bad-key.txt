@@ -1,0 +1,6 @@
+001 POST /api/v1/credentials jiraSoftwareCloudApi with a wrong token: {"status": 200}
+002 POST /api/v1/credentials/p10-l6-jira/test: {"answer": {"message": "Unauthorized", "status": "Error"}, "http": 200, "said_the_key_back": false}
+003 DELETE /api/v1/credentials/p10-l6-jira: {"status": 200}
+004 GET /api/v1/credentials lists it: {"listed": false}
+005 the same for a wrong Linear key, whose test n8n runs in the block's code: {"answer": {"message": "Internal server error"}, "http": 500}
+006 pass: n8n's words recorded and no key left: true

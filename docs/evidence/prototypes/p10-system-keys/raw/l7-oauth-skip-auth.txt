@@ -1,0 +1,1 @@
+001 with N8N_SKIP_AUTH_ON_OAUTH_CALLBACK=true, a browser with no n8n session finishes the sign-in: {"n8n_said": "Connection successful", "test_after": {"message": "Connection Successful!", "status": "OK"}}

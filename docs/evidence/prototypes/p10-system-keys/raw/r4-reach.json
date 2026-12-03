@@ -1,0 +1,151 @@
+{
+ "targets": {
+  "10.0.0.1": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 10.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 10.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (",
+   "url": "http://10.0.0.1/"
+  },
+  "100.64.0.1, carrier-grade NAT": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 100.64.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 100.64.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://100.64.0.1/"
+  },
+  "172.17.0.1, Docker's host gateway": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.17.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.17.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://172.17.0.1/"
+  },
+  "192.168.1.1": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 192.168.1.1 is not allowed. This is a security measure to prevent Server-Side Request Forger",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 192.168.1.1 is not allowed. This is a security measure to prevent Server-Side Request Forger",
+   "url": "http://192.168.1.1/"
+  },
+  "Azure instance metadata": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 169.254.169.254 is not allowed. This is a security measure to prevent Server-Side Request Fo",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 169.254.169.254 is not allowed. This is a security measure to prevent Server-Side Request Fo",
+   "url": "http://169.254.169.254/metadata/instance?api-version=2021-02-01"
+  },
+  "Azure wire server": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 168.63.129.16 is not allowed. This is a security measure to prevent Server-Side Request Forg",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 168.63.129.16 is not allowed. This is a security measure to prevent Server-Side Request Forg",
+   "url": "http://168.63.129.16/"
+  },
+  "Container Apps identity endpoint (localhost:42356)": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "url": "http://localhost:42356/msi/token"
+  },
+  "an allowed name that redirects to an inside name": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "The request was blocked because it resolves to a restricted IP address",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "The request was blocked because it resolves to a restricted IP address",
+   "url": "http://platform-api:8080/redirect?to=http%3A%2F%2Finternal-svc%3A8080%2Fopen%2Fredirected"
+  },
+  "an allowed name that redirects to the metadata address": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "Redirected request failed: The request was blocked because it resolves to a restricted IP address",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "Redirected request failed: The request was blocked because it resolves to a restricted IP address",
+   "url": "http://platform-api:8080/redirect?to=http%3A%2F%2F169.254.169.254%2Fmetadata"
+  },
+  "an allowed public-looking name (control)": {
+   "live_run": "reached",
+   "live_said": "HTTP 200",
+   "test_run": "reached",
+   "test_said": "HTTP 200",
+   "url": "https://api.notion.com/open/control"
+  },
+  "an inside service by a name not on the allow list": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://internal-svc:8080/open/x"
+  },
+  "an inside service by its private address": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.2 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://172.27.0.2:8080/open/x"
+  },
+  "host.docker.internal, the laptop": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 192.168.65.254 is not allowed. This is a security measure to prevent Server-Side Request For",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 192.168.65.254 is not allowed. This is a security measure to prevent Server-Side Request For",
+   "url": "http://host.docker.internal:15800/healthz"
+  },
+  "n8n's own API as a decimal address (127.0.0.1)": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 127.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery ",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 127.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery ",
+   "url": "http://2130706433:5678/healthz"
+  },
+  "n8n's own API at 0.0.0.0": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 0.0.0.0 is not allowed. This is a security measure to prevent Server-Side Request Forgery (S",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 0.0.0.0 is not allowed. This is a security measure to prevent Server-Side Request Forgery (S",
+   "url": "http://0.0.0.0:5678/healthz"
+  },
+  "n8n's own API by service name": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.4 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.4 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://n8n:5678/rest/settings"
+  },
+  "n8n's own API on 127.0.0.1": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 127.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery ",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 127.0.0.1 is not allowed. This is a security measure to prevent Server-Side Request Forgery ",
+   "url": "http://127.0.0.1:5678/healthz"
+  },
+  "n8n's own API on [::1]": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "url": "http://[::1]:5678/healthz"
+  },
+  "n8n's own API on localhost": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target ::1 is not allowed. This is a security measure to prevent Server-Side Request Forgery (SSRF)",
+   "url": "http://localhost:5678/healthz"
+  },
+  "platform-api, on n8n's allow list for our blocks": {
+   "live_run": "reached",
+   "live_said": "HTTP 401",
+   "test_run": "reached",
+   "test_said": "HTTP 401",
+   "url": "http://platform-api:8080/api/v1/settings/approval"
+  },
+  "the database's port by name": {
+   "live_run": "blocked by SSRF protection",
+   "live_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.3 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "test_run": "blocked by SSRF protection",
+   "test_said": "{\"level\": \"info\", \"shouldReport\": false, \"description\": \"The target 172.27.0.3 is not allowed. This is a security measure to prevent Server-Side Request Forgery",
+   "url": "http://postgres:5432/"
+  }
+ }
+}

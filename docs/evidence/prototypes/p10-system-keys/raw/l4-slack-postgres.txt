@@ -1,0 +1,7 @@
+001 slack: GET /api/v1/credentials/schema/slackApi: {"fields": ["accessToken", "allowedDomains", "allowedHttpRequestDomains", "notice", "signatureSecret"], "required": ["accessToken"], "status": 200}
+002 slack: the form from n8n's full description (/types/credentials.json, owner session): ["Access Token (accessToken, secret, required)", "Signature Secret (signatureSecret, secret)"]
+003 slack: verdict: {"has_n8n_block": true, "n8n_marks_required": ["accessToken"], "sketch_asks": ["Bot token"], "verdict": "drawable"}
+004 postgres: GET /api/v1/credentials/schema/postgres: {"fields": ["allowUnauthorizedCerts", "database", "host", "maxConnections", "passphrase", "password", "port", "privateKey", "sshAuthenticateWith", "sshHost", "sshPassword", "sshPort", "sshTunnel", "sshUser", "ssl", "user"], "required": [], "status": 200}
+005 postgres: the form from n8n's full description (/types/credentials.json, owner session): ["Host (host)", "Database (database)", "User (user)", "Password (password, secret)", "Maximum Number of Connections (maxConnections)", "Ignore SSL Issues (Insecure) (allowUnauthorizedCerts)", "SSL (ssl)", "Port (port)", "SSH Tunnel (sshTunnel)"]
+006 postgres: verdict: {"has_n8n_block": true, "n8n_marks_required": [], "sketch_asks": ["Host", "Database", "User name", "Password"], "verdict": "drawable"}
+007 pass: Slack asks for a token, Postgres for host, database, user and password: true
