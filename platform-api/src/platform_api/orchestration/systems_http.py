@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
 from platform_api.auth import SIGNED_IN, CurrentPrincipal
+from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.http import Operator
 from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
 from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
@@ -249,7 +250,9 @@ async def put_system(
 @router.post(
     "/api/v1/settings/systems/{system}/check",
     tags=["settings"],
-    description="Has n8n test the key the system has now, and keeps what it says. It only reads.",
+    description="Has n8n test the key the system has now, and keeps what it says. A system the "
+    "platform also checks as a connection, such as Jira, is checked there too, so Home's Needs "
+    "you says the same. It only reads.",
     responses={
         **SIGNED_IN,
         404: error_response(NOT_ADDED),
@@ -257,8 +260,11 @@ async def put_system(
     },
 )
 async def check_system(
-    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys
+    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys, request: Request
 ) -> SystemOut:
+    connections: Connections | None = getattr(request.app.state, "connections", None)
+    if connections is not None and system in CONNECTION_IDS:
+        await connections.check_now(system)
     match await keys.check(system):
         case None:
             raise HTTPException(status_code=404, detail=NOT_ADDED)

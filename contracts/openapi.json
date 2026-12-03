@@ -27455,7 +27455,7 @@
     },
     "/api/v1/settings/systems/{system}/check": {
       "post": {
-        "description": "Has n8n test the key the system has now, and keeps what it says. It only reads.",
+        "description": "Has n8n test the key the system has now, and keeps what it says. A system the platform also checks as a connection, such as Jira, is checked there too, so Home's Needs you says the same. It only reads.",
         "operationId": "check_system_api_v1_settings_systems__system__check_post",
         "parameters": [
           {

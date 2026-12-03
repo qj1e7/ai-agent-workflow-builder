@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
@@ -68,6 +69,7 @@ class Lab:
     keys: PlatformKeys
     systems: SystemKeys
     client: httpx.AsyncClient
+    app: FastAPI
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -112,7 +114,7 @@ async def sk(db: Database) -> AsyncIterator[Lab]:
     app.state.system_keys = systems
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, n8n, keys, systems, client)
+        yield Lab(db, n8n, keys, systems, client, app)
 
 
 async def test_any_operator_adds_a_system_whose_test_passes_and_the_row_names_who(sk: Lab):
@@ -452,3 +454,22 @@ async def test_the_key_is_kept_sealed(sk: Lab):
     assert row is not None and "zen-token-1234" not in row["sealed"]
     opened = KeyBox("a-test-sealing-secret").open(row["sealed"])
     assert opened is not None and json.loads(opened)["apiToken"] == "zen-token-1234"
+
+
+async def test_check_now_on_a_system_checks_the_connection_of_the_same_name_too(sk: Lab):
+    """Home's Needs you reads the platform's own connection checks. Check now on Systems runs
+    that check too, so the two never disagree for long about Jira or GitHub."""
+    await sk.keys.adopt({"github": ("http://github", None)})
+    await sk.keys.sweep()
+    checked: list[str] = []
+
+    class Connections:
+        async def check_now(self, id: str) -> None:
+            checked.append(id)
+
+    sk.app.state.connections = Connections()
+
+    answer = await sk.call("bob", "POST", "/api/v1/settings/systems/github/check")
+
+    assert answer.status_code == 200, answer.text
+    assert checked == ["github"]
