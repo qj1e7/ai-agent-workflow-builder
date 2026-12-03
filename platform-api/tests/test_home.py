@@ -182,7 +182,12 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         assert await people.seed_dev((*DEV_PEOPLE, DAVE, ERIN))
         watchlist = Watchlist(h.db, NothingLearned(), ScheduleBook(h.db))
         builder = Builder(
-            h.db, h.orchestrator, watchlist, "http://localhost:8000", ModelConnected()
+            h.db,
+            h.orchestrator,
+            watchlist,
+            "http://localhost:8000",
+            ModelConnected(),
+            history=h.orchestrator,
         )
         rig = Rig(h.db)
         connections = rig.connections
@@ -600,6 +605,27 @@ async def test_a_new_version_s_passed_test_run_takes_the_stop_off_as_any_newer_r
     await tried(lab, use_case_id, passed=True)
 
     assert await lab.run_ids("alice", "stopped") == []
+
+
+async def needs_you_of(lab: Lab, user: str, use_case_id: str) -> tuple[str, str | None]:
+    view = (await lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return view["state"], view["needs_you"]
+
+
+async def test_a_paused_workflow_s_stop_waits_out_of_needs_you_until_it_is_resumed(lab: Lab):
+    use_case_id = await workflow(lab)
+    stopped = await stopped_run(lab, use_case_id)
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
+
+    paused = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/pause")
+    assert paused.status_code == 200, paused.text
+
+    assert await lab.run_ids("alice", "stopped") == []
+    assert await needs_you_of(lab, "alice", use_case_id) == ("paused", None)
+    resumed = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert await lab.run_ids("alice", "stopped") == [stopped]
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
 
 
 async def declined_run(
