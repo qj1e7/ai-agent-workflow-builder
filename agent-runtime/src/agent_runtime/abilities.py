@@ -104,7 +104,7 @@ ABILITIES: Final = (
         reaches=frozenset({"confluence"}),
     ),
     Ability(
-        "create a Jira ticket after approval",
+        "create a Jira ticket",
         words("create add file raise open make log propose draft write submit put generate"),
         makes=TICKETS,
     ),
@@ -117,7 +117,7 @@ ABILITY_OF: Final = {
     "github.releases": "check software for new releases",
     "packages.versions": "check Maven Central and npm packages",
     "confluence.read": "read a Confluence page the team allows",
-    "jira.create": "create a Jira ticket after approval",
+    "jira.create": "create a Jira ticket",
 }
 
 
@@ -254,18 +254,18 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "jira.create",
-        "Create a Jira ticket after approval",
+        "Create a Jira ticket",
         "write",
         "Jira",
         "jira",
         ["jira.create_ticket"],
         needs_model=True,
         focus=True,
-        short="Create Jira tickets, after approval",
+        short="Create Jira tickets",
     ),
     _ready(
         "teams.ask",
-        "Ask Approvers for approval in Teams",
+        "Ask an Approver in Teams at an Ask an Approver step",
         "notify",
         "Teams",
         "teams",
@@ -297,7 +297,7 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "workflows.draft",
-        "Draft an n8n workflow from your words, for an Approver to check",
+        "Draft an n8n workflow from your words",
         "none",
         None,
         None,
@@ -305,7 +305,7 @@ CAPABILITIES: Final = (
         needs_model=True,
         platform=True,
         focus=True,
-        short="Draft an n8n workflow from your words, for an Approver to check",
+        short="Draft an n8n workflow from your words",
     ),
     _ready(
         "workflows.explain",
@@ -362,14 +362,14 @@ CAPABILITIES: Final = (
         "update Confluence",
         "Confluence isn't connected to the platform.",
         short="Confluence",
-        instead="I can create a Jira ticket, after approval.",
+        instead="I can create a Jira ticket.",
     ),
     # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal
     # shows its tab in Settings and the banner while it is off. A platform duty, since an Approver
     # flips it in Settings, never in the chat, and no short words, so What I can do is unchanged.
     _ready(
         "approval.switch",
-        "Turn approval off or on for Deploy to live",
+        "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
         "none",
         None,
         None,

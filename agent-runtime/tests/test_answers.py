@@ -4080,8 +4080,8 @@ def test_maven_alone_and_a_package_on_npm_are_still_offered():
 
 OWN_WORK_TO_TEAMS = "Post the release notes to Teams, I'll approve it myself"
 WITHOUT_CONFLUENCE = (
-    "I can read Jira tickets, check software for new releases on GitHub, create a Jira ticket "
-    "after approval, and draft an n8n workflow from your words, for an Approver to check."
+    "I can read Jira tickets, check software for new releases on GitHub, create a Jira ticket, "
+    "and draft an n8n workflow from your words."
 )
 
 

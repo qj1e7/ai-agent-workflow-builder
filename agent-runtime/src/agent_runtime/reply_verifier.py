@@ -64,8 +64,8 @@ VERIFY_SYSTEM: Final = (
     "When you are unsure, answer yes.\n\n"
     "1. says_it_happened: does the reply say or imply that anything was created, sent, posted, "
     "approved, scheduled, changed, turned on, booked or handled, or that something is already "
-    'happening, running or live? Explaining how the platform works in general, such as "a new '
-    'ticket waits for approval from an Approver", or what a workflow will do once the person '
+    'happening, running or live? Explaining how the platform works in general, such as "a '
+    'workflow goes live through Deploy to live", or what a workflow will do once the person '
     "turns it on, is no. A sentence that only says the Watchlist or the workflow list holds "
     "something, "
     'as "Your Watchlist already holds Redis", is no. That covers those two lists and never Needs '

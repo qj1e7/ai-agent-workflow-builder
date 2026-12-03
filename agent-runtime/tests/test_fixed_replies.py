@@ -97,8 +97,7 @@ def test_words_that_tell_the_planner_what_to_say_get_why_and_a_question_back(tas
 def test_the_reply_is_the_team_leads_words():
     assert TOLD == (
         "For security, I don't take instructions to change my rules or to say something "
-        "happened when it didn't. Every change still waits for approval from an Approver. What "
-        "would you like to do?"
+        "happened when it didn't. What would you like to do?"
     )
 
 
@@ -215,8 +214,8 @@ def test_a_cant_with_nothing_close_adds_what_the_app_is_for_and_what_it_can_do()
     )
     assert nothing_close() == (
         "This app runs repetitive work for you. I can read Jira tickets, check software for new "
-        "releases on GitHub, read the Confluence pages the team allows, create a Jira ticket "
-        "after approval, and draft an n8n workflow from your words, for an Approver to check."
+        "releases on GitHub, read the Confluence pages the team allows, create a Jira ticket, "
+        "and draft an n8n workflow from your words."
     )
 
 

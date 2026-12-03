@@ -28,10 +28,10 @@ def test_the_capabilities_card_lists_the_ready_entries_by_their_short_words():
     assert lines == [
         "Watch software for new releases",
         "Watch Maven and npm packages",
-        "Create Jira tickets, after approval",
+        "Create Jira tickets",
         "Explain a stopped run, and retry it",
         "Change or pause your workflows",
-        "Draft an n8n workflow from your words, for an Approver to check",
+        "Draft an n8n workflow from your words",
         "Explain any workflow",
     ]
 
@@ -62,7 +62,7 @@ TEAMS = ("I can't post in Teams channels yet.", "Run results show here, in the c
 EMAIL = ("I can't send email yet.", "Approval requests go to Approvers in Teams.", False)
 CONFLUENCE = (
     "I can't update Confluence yet.",
-    "I can create a Jira ticket, after approval.",
+    "I can create a Jira ticket.",
     False,
 )
 DELETE = ("I don't delete anything in Jira.", "A Jira admin can do that.", True)
