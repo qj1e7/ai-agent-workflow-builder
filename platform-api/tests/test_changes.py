@@ -59,7 +59,7 @@ from tests.support import TEAM_ZONE
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
-from tests.test_fix_turn_back_on import fields_set_first, record_the_run
+from tests.test_fix_deploy import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
 from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
 
