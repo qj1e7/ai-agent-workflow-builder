@@ -39,10 +39,10 @@ const BUILT = built as DraftedWorkflowView
 const withSandbox = (sandbox: NonNullable<DraftedWorkflowView['sandbox']>, rest: Partial<DraftedWorkflowView> = {}): DraftedWorkflowView => ({ ...BUILT, sandbox, ...rest })
 
 describe('the sandbox on the draft card', () => {
-  it('built: says it has only practice keys, and offers Edit in the sandbox beside Turn on', () => {
+  it('built: says it has only practice keys, and offers Edit in the sandbox beside Deploy to live', () => {
     const html = card(BUILT)
     expect(text(html)).toContain('Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on', 'Discard'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
   })
 
   it('read back from the sandbox reads like a built draft', () => {
@@ -51,8 +51,8 @@ describe('the sandbox on the draft card', () => {
     expect(buttons(html)).toContain('Edit in the sandbox')
   })
 
-  it('building: says so and waits for the sandbox, with no Turn on and no Edit in the sandbox', () => {
-    const html = card(withSandbox({ state: 'building', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Waiting for the sandbox' }))
+  it('building: says so and waits for the sandbox, with no Deploy to live and no Edit in the sandbox', () => {
+    const html = card(withSandbox({ state: 'building', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_deploy: false, why_not_deploy: 'Waiting for the sandbox' }))
     expect(text(html)).toContain('Building it in the sandbox.')
     expect(text(html)).toContain('Waiting for the sandbox')
     expect(buttons(html)).toEqual(['Ask for a change', 'Discard'])
@@ -60,12 +60,12 @@ describe('the sandbox on the draft card', () => {
   })
 
   it('refused after a fix was tried: gives n8n’s words as advice and asks for a change first', () => {
-    const view = { ...(refused as DraftedWorkflowView), can_send: false, why_not_send: 'Ask for a change first' }
+    const view = { ...(refused as DraftedWorkflowView), can_deploy: false, why_not_deploy: 'Ask for a change first' }
     const html = card(view)
     expect(text(html)).toContain('The sandbox refused it, even after I tried a fix. n8n said: “Could not find property option "every" for the block "Every Monday"”. Ask for a change and say what to do differently.')
     expect(text(html)).toContain('Ask for a change first')
     expect(buttons(html)).toContain('Ask for a change')
-    expect(buttons(html)).not.toContain('Turn on')
+    expect(buttons(html)).not.toContain('Deploy to live')
   })
 
   it('refused before a fix was tried does not claim one', () => {
@@ -80,16 +80,16 @@ describe('the sandbox on the draft card', () => {
     expect(text(html)).not.toContain('Ask for a change first')
   })
 
-  it('no answer: says so and offers Try again in place of Turn on', () => {
-    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: SANDBOX_DIDNT_ANSWER }))
+  it('no answer: says so and offers Try again in place of Deploy to live', () => {
+    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_deploy: false, why_not_deploy: SANDBOX_DIDNT_ANSWER }))
     expect(text(html)).toContain('The sandbox didn’t answer.')
     expect(text(html)).not.toContain(SANDBOX_DIDNT_ANSWER)
     expect(buttons(html)).toEqual(['Ask for a change', 'Try again', 'Discard'])
-    expect(buttons(html)).not.toContain('Turn on')
+    expect(buttons(html)).not.toContain('Deploy to live')
   })
 
   it('no answer behind a question: the question comes first, as the platform says', () => {
-    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Answer 1 question first' }))
+    const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_deploy: false, why_not_deploy: 'Answer 1 question first' }))
     expect(text(html)).toContain('Answer 1 question first')
     expect(buttons(html)).toEqual(['Ask for a change', 'Discard'])
   })
@@ -97,7 +97,7 @@ describe('the sandbox on the draft card', () => {
   it('unavailable: says nothing about a sandbox and offers no sandbox button', () => {
     const html = card(unavailable as DraftedWorkflowView)
     expect(text(html)).not.toMatch(/sandbox/i)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Turn on', 'Discard'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
   })
 
   it('open: the person who opened it has the sandbox editor link, Done in the sandbox and Stop editing, and nothing else', () => {

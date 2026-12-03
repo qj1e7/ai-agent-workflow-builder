@@ -6,15 +6,15 @@ import discarded from '../../../../contracts/fixtures/builder/drafted.discarded.
 import open from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
-import withdrawn from '../../../../contracts/fixtures/builder/setup-approval.withdrawn.json'
+import withdrawn from '../../../../contracts/fixtures/builder/deploy-approval.withdrawn.json'
 import { ApiProvider } from '../../api/context'
 import { draftedKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { DraftedWorkflowView, SetUpApprovalView } from '../../api/types'
+import type { DraftedWorkflowView, DeployApprovalView } from '../../api/types'
 import { ChatProvider } from '../home/ChatProvider'
 import { DraftedCard } from './DraftedCard'
 import { sureDiscard } from './drafted'
-import { SetUpApproval, setUpApprovalPill } from './SetUpApprovalPage'
+import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
 const scope = createDevSession(null).cacheScope()
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ').trim()
@@ -40,7 +40,7 @@ const WAITING = waiting as DraftedWorkflowView
 
 describe('Discard on a drafted workflow’s card', () => {
   it('sits last among a draft’s buttons for the person who drafted it', () => {
-    expect(buttons(card(READY))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on', 'Discard'])
+    expect(buttons(card(READY))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
   })
 
   it('stays while it waits for approval, as the only button, since discarding withdraws the approval', () => {
@@ -61,7 +61,7 @@ describe('Discard on a drafted workflow’s card', () => {
     const html = card(discarded as DraftedWorkflowView)
     expect(text(html)).toContain('Release check')
     expect(text(html)).toContain('Discarded')
-    expect(text(html)).toContain('Discarded. Nothing was set up.')
+    expect(text(html)).toContain('Discarded. Nothing went live.')
     expect(buttons(html)).toEqual([])
   })
 
@@ -76,10 +76,10 @@ describe('Discard on a drafted workflow’s card', () => {
 
 describe('the approval page of a discarded draft', () => {
   it('reads Withdrawn, says why, and offers no Approve', () => {
-    const view = withdrawn as SetUpApprovalView
-    const html = render(<SetUpApproval view={view} />)
-    expect(setUpApprovalPill(view).label).toBe('Withdrawn')
-    expect(text(html)).toContain('Withdrawn, because the draft was discarded. Nothing was set up.')
-    expect(buttons(html)).not.toContain('Approve')
+    const view = withdrawn as DeployApprovalView
+    const html = render(<DeployApproval view={view} />)
+    expect(deployApprovalPill(view).label).toBe('Withdrawn')
+    expect(text(html)).toContain('Withdrawn, because the draft was discarded. Nothing went live.')
+    expect(buttons(html)).not.toContain('Approve and deploy')
   })
 })
