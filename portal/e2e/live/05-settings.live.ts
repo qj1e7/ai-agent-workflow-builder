@@ -17,10 +17,10 @@ test.afterAll(async () => {
   await api.dispose()
 })
 
-test('Settings opens on Connections, and People and permissions lists everyone with their roles', async ({ page }, info) => {
+test('Settings opens on Systems, and People and permissions lists everyone with their roles', async ({ page }, info) => {
   await page.goto('/settings')
-  await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { level: 2, name: 'Connections' })).toBeVisible()
+  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
   await settingsTab(page, 'People and permissions').click()
   await expect(page).toHaveURL(/\/settings\?tab=people$/)
   await expect(settingsTab(page, 'People and permissions')).toBeFocused()
@@ -36,12 +36,12 @@ test('Settings opens on Connections, and People and permissions lists everyone w
   await shot(page, info, 'p10-01-people')
 })
 
-test('while approval.switch is planned, Settings shows no Approval tab and its address opens Connections', async ({ page, backend }) => {
+test('while approval.switch is planned, Settings shows no Approval tab and its address opens Systems', async ({ page, backend }) => {
   const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
   test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval switch is ready on this stack')
   await page.goto('/settings?tab=approval')
-  await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('heading', { level: 2, name: 'Connections' })).toBeVisible()
+  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Approval', exact: true })).toHaveCount(0)
 })
 
@@ -79,40 +79,58 @@ test('an Operator adds a person, asks for them as an Approver, and another Appro
   }
 })
 
-test('Connections lists Jira, GitHub and Teams with what uses each, and Check now says what it found', async ({ page }, info) => {
-  await openSettings(page, 'connections')
-  for (const name of ['Jira', 'GitHub', 'Teams']) await expect(page.getByRole('article').filter({ has: page.getByRole('heading', { level: 3, name }) })).toBeVisible()
-  const jira = page.locator('[data-connection="jira"]')
-  await expect(jira).toContainText('Practice copy')
-  await expect(jira).toContainText('Read Jira tickets')
-  await expect(page.getByRole('main')).not.toContainText('Replace the key')
-  await jira.getByRole('button', { name: 'Check now for Jira' }).click()
-  await expect(jira.getByRole('status')).toContainText(/^(Checked just now\.|Not checked yet\.)/)
-  await expect(jira).toContainText(/Checked today, \d+:\d\d/)
-  await shot(page, info, 'n19-01-connections')
-  const teams = page.locator('[data-connection="teams"]')
-  await teams.getByRole('button', { name: 'Check now for Teams' }).click()
-  const said = (await teams.getByRole('status').innerText()).trim()
-  if (/answered/.test(said)) expect(said).toBe('Checked just now. Teams answered.')
-  else expect(said).not.toMatch(/Checked just now/)
+test('Systems shows the seeded systems with what each reads and changes, and an old Connections link opens it', async ({ page }, info) => {
+  await openSettings(page, 'systems')
+  for (const name of ['Jira', 'Slack']) await expect(page.getByRole('article', { name })).toBeVisible()
+  const jira = page.locator('[data-system="jira"]')
+  await expect(jira).toContainText('Added when the platform was set up.')
+  await expect(jira).toContainText('Reads')
+  await expect(jira).toContainText('Changes')
+  await expect(page.getByRole('main')).toContainText(/\d+ of \d+ working\./)
+  await shot(page, info, 'dg9-01-systems')
+  await page.goto('/settings?tab=connections')
+  await expect(settingsTab(page, 'Systems')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { level: 2, name: 'Systems' })).toBeVisible()
 })
 
-test('Connections works by keyboard alone', async ({ page }) => {
-  await openSettings(page, 'connections')
-  await settingsTab(page, 'Connections').focus()
+test('Check now on a system says what it found, by keyboard alone', async ({ page }) => {
+  await openSettings(page, 'systems')
+  await settingsTab(page, 'Systems').focus()
   const check = page.getByRole('button', { name: 'Check now for Jira' })
-  for (let presses = 0; presses < 8 && !(await check.evaluate((el) => el === document.activeElement)); presses += 1) await page.keyboard.press('Tab')
+  for (let presses = 0; presses < 12 && !(await check.evaluate((el) => el === document.activeElement)); presses += 1) await page.keyboard.press('Tab')
   await expect(check).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(page.locator('[data-connection="jira"]').getByRole('status')).toBeVisible()
+  await expect(page.locator('[data-system="jira"]').getByRole('status')).toContainText(/^(Checked just now\.|Jira has no test)/)
+})
+
+test('an Operator adds Zendesk from the picker, and a wrong key shows the platform’s words and saves nothing', async ({ page }, info) => {
+  await openSettings(page, 'systems')
+  const before = await page.locator('[data-system]').count()
+  await page.getByRole('button', { name: 'Add a system' }).click()
+  await page.getByRole('searchbox', { name: 'Find a system' }).fill('zen')
+  await expect(page.getByRole('list', { name: 'Systems n8n can connect to' }).getByRole('listitem')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Zendesk' }).click()
+  await expect(page.getByText('Fill in what Zendesk needs')).toBeVisible()
+  await expect(page.getByText(/^Fill in .* first$/)).toBeVisible()
+  await page.getByLabel(/^Subdomain/).fill('not-a-real-team')
+  await page.getByLabel(/^Email/).fill('nobody@example.test')
+  await page.getByLabel(/^API Token/).fill('not-a-real-token')
+  await page.getByRole('button', { name: 'Test connection' }).click()
+  await expect(page.getByRole('alert')).toContainText(/Zendesk/)
+  await expect(page.getByRole('button', { name: 'Test connection' })).toBeVisible()
+  await shot(page, info, 'dg9-02-wrong-key')
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.locator('[data-system]')).toHaveCount(before)
+  await expect(page.locator('[data-system="zendesk"]')).toHaveCount(0)
+  expect(await everythingOnThePage(page)).not.toContain('not-a-real-token')
 })
 
 test('an Approver who is not an Operator sees every tab read-only', async ({ browser }, info) => {
   const bob = await signedInAs(browser, 'bob')
   const page = await bob.newPage()
-  for (const tab of ['connections', 'model', 'people'] as const) {
+  for (const tab of ['systems', 'model', 'people'] as const) {
     await openSettings(page, tab)
-    await expect(page.getByRole('main')).toContainText(ONLY_OPERATORS)
+    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Operators add, update and fix them.' : ONLY_OPERATORS)
     await expect(page.getByRole('main').locator('form')).toHaveCount(0)
     const editable = await page.getByRole('main').locator('input:not([disabled]), select:not([disabled]), textarea:not([disabled])').count()
     expect(editable, `${tab}: fields bob could change`).toBe(0)
@@ -199,7 +217,7 @@ for (const phone of [false, true]) {
   test(`WCAG 2.2 AA: no violations on either Settings tab at ${phone ? 'phone' : 'desktop'} width`, async ({ browser }) => {
     const alice = await signedInAs(browser, 'alice', { phone })
     const page = await alice.newPage()
-    for (const tab of ['connections', 'model', 'people'] as const) {
+    for (const tab of ['systems', 'model', 'people'] as const) {
       await openSettings(page, tab)
       await expectAccessible(page, path.join(OUT, 'axe'), `settings-${tab}-${phone ? 'phone' : 'desktop'}`)
       const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))

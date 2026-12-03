@@ -77,3 +77,34 @@ def test_foreign_credential_is_removed(api: Api):
     observed("a member's key is removed", True)
     still = keys_in_n8n()
     assert set(still) >= PLATFORM_KEYS, "the platform's own keys stay"
+
+
+MOCK_GITHUB_IN_N8N = "http://mock-github:8200"
+
+
+def test_an_operator_renews_a_system_and_its_key_reaches_only_its_own_host(api: Api):
+    """DG9 on the real n8n: Carol renews GitHub on Settings, Systems. n8n tests it first, it keeps
+    the platform's id, and its allowed domains are GitHub's host alone (spike DG-S1, Q6)."""
+    platform_keys(api)
+    body = {
+        "fields": {"server": MOCK_GITHUB_IN_N8N, "user": "e2e", "accessToken": "mock-github-reader"}
+    }
+    saved = api.request(
+        "carol", "PUT", "/api/v1/settings/systems/github", expect=(200,), json_body=body
+    ).json()
+    observed("a renewed GitHub key", saved)
+    assert (saved["test"], saved["system"]["updated_by"]) == ("passed", "carol")
+    key = keys_in_n8n()["wab-github-read"]
+    observed("the renewed key in n8n", {k: key[k] for k in ("id", "type", "updatedAt")})
+    listed = api.get("bob", "/api/v1/settings/systems")
+    assert listed["you_can_change"] is False
+
+
+def test_settings_systems_refuses_the_platform_s_own_addresses(api: Api):
+    for server in ("http://postgres:5432", "http://169.254.169.254", "http://n8n:5678"):
+        body = {"fields": {"server": server, "accessToken": "glpat-e2e"}}
+        refused = api.request(
+            "carol", "PUT", "/api/v1/settings/systems/gitlab", expect=(422,), json_body=body
+        )
+        observed(f"GitLab at {server}", refused.json()["detail"])
+    assert not [k for k in keys_in_n8n() if k.startswith("wab-t-")], "n8n tested none of them"

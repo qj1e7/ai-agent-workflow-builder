@@ -30,6 +30,10 @@ PACKAGE = Path(platform_api.__file__).parent
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
     "orchestration/n8n_credentials.py:PlatformKeys._make": "a real key, in the platform's n8n",
+    "orchestration/n8n_credentials.py:PlatformKeys._try": "an Operator's key under test, in the "
+    "platform's n8n",
+    "orchestration/n8n_credentials.py:PlatformKeys.put": "an Operator's System key, in the "
+    "platform's n8n",
     "orchestration/n8n_credentials.py:PlatformKeys.plant": "the self-test's key, in the "
     "platform's n8n",
 }
@@ -116,7 +120,7 @@ def test_the_only_credential_the_platform_makes_in_the_sandbox_is_a_mock_key():
     assert found == set(MAKES_A_CREDENTIAL), "a new place makes a credential: say where it goes"
     gateway = (PACKAGE / "orchestration" / "simulation_gateway.py").read_text(encoding="utf-8")
     assert "MockSetups(" in gateway
-    for platform_key in ("PlatformKeys", "n8n_keys", "attach_keys", "KeyVault"):
+    for platform_key in ("PlatformKeys", "SystemKeys", "n8n_keys", "attach_keys", "KeyVault"):
         assert platform_key not in gateway, f"the gateway reaches {platform_key}"
 
 

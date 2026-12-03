@@ -44,9 +44,12 @@ from typing import Any, Final, Protocol
 
 import httpx
 
+from platform_api.builder.deploys import Described, SystemPlace, Systems, counted
 from platform_api.builder.lifecycle import (
     ChangedOutside,
     Draft,
+    On,
+    Paused,
     changed_outside,
     is_on,
     lifecycle_of,
@@ -205,6 +208,23 @@ def drift(row: Mapping[str, Any], workflow: N8nWorkflow, running: Mapping[str, A
     return run_digest(kept_settings) != row["digest"]
 
 
+def moved_systems(described: Described | None, held: Mapping[str, SystemPlace]) -> list[str]:
+    """The systems a deploy record names whose address or account the platform holds otherwise
+    now (ADR 0061, section 4). A record not yet described names none."""
+    if described is None:
+        return []
+    return [place.system for place in described.systems if held.get(place.system) != place]
+
+
+def systems_moved(names: Sequence[str]) -> str:
+    """Why a workflow whose systems changed is off, and the way back (DG9)."""
+    if len(names) == 1:
+        changed = f"{names[0]}'s address or account changed."
+    else:
+        changed = f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
+    return f"{changed} Deploy to live again to turn it back on."
+
+
 def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
     lines = changes_between(approved, running)
     return tuple(UNNAMED if line == NO_CHANGE else line for line in lines)
@@ -233,9 +253,11 @@ class VersionsSweep:
         look_seconds: float = LOOK_SECONDS,
         *,
         simulations: UseCaseSimulations,
+        systems: Systems | None = None,
     ) -> None:
         self._db = db
         self._simulations = simulations
+        self._systems = systems
         self._zone = team_zone
         self._n8n = n8n
         self._graders = graders
@@ -304,11 +326,12 @@ class VersionsSweep:
             await self._n8n.error_workflow_id() or await self._n8n.recorded_error_workflow_id()
         )
         mark = grading_mark(error_workflow, self._zone)
+        held = None if self._systems is None else await self._systems.held()
         found: list[Seen] = []
         for row in rows:
             try:
                 async with asyncio.timeout(self._look_seconds):
-                    seen = await self._look(row["use_case_id"], known, error_workflow, mark)
+                    seen = await self._look(row["use_case_id"], known, error_workflow, mark, held)
             except (N8nError, httpx.HTTPError, TimeoutError) as error:
                 log.warning("could not look at %s in n8n: %s", row["use_case_id"], error)
                 continue
@@ -320,13 +343,18 @@ class VersionsSweep:
         return found
 
     async def _look(
-        self, use_case_id: str, known: KnownOptions, error_workflow: str | None, mark: str
+        self,
+        use_case_id: str,
+        known: KnownOptions,
+        error_workflow: str | None,
+        mark: str,
+        held: Mapping[str, SystemPlace] | None,
     ) -> Seen | None:
         """A version the sweep grades again is tried on practice systems: its row is kept in the
         same transaction, and its try starts once it commits (ADR 0054)."""
         claimed = None
         async with self._db.transaction("builder") as uow:
-            seen = await self._seen(uow, use_case_id, known, error_workflow, mark)
+            seen = await self._seen(uow, use_case_id, known, error_workflow, mark, held)
             if isinstance(seen, Regraded):
                 claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
         await self._simulations.start(claimed)
@@ -339,6 +367,7 @@ class VersionsSweep:
         known: KnownOptions,
         error_workflow: str | None,
         mark: str,
+        held: Mapping[str, SystemPlace] | None,
     ) -> Seen | None:
         mine = _OWN + " AND u.use_case_id = %s FOR UPDATE OF u"
         row = await (await uow.conn.execute(mine, (use_case_id,))).fetchone()
@@ -379,6 +408,10 @@ class VersionsSweep:
             if not is_on(lifecycle_of(row)):
                 await self._n8n.go_off(workflow_id)
                 log.warning("n8n ran %s, which the platform has off: off again", use_case_id)
+        if held is not None and isinstance(lifecycle_of(row), On | Paused):
+            record = await counted(uow.conn, use_case_id, row["digest"])
+            if names := moved_systems(None if record is None else record.described, held):
+                return await self._systems_off(uow, row, names)
         if row["graded_by"] == mark:
             return None
         graded = grade(row["document"], error_workflow, self._zone, known)
@@ -468,6 +501,39 @@ class VersionsSweep:
             " ".join(changes),
         )
         return Drifted(use_case_id, changes)
+
+    async def _systems_off(
+        self, uow: UnitOfWork, row: Mapping[str, Any], names: Sequence[str]
+    ) -> Drifted | None:
+        """A system the deployed version uses has another address or account now, so the version
+        is no longer deployed: its runs stop at their first call, and the workflow goes off with
+        why, as one changed outside does. Resume and Pause change nothing then. A paused one
+        keeps its pause for when it goes live again (ADR 0061, section 4)."""
+        use_case_id = row["use_case_id"]
+        words = systems_moved(names)
+        state = changed_outside(lifecycle_of(row), uow.now, (words,))
+        if not isinstance(state, ChangedOutside):
+            return None
+        await self._n8n.go_off(row["n8n_workflow_id"])
+        columns = to_columns(state)
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET paused_at = %s, paused_by = %s, changed_outside_at = %s,"
+            " changed_outside = %s WHERE use_case_id = %s",
+            (
+                columns.paused_at,
+                columns.paused_by,
+                columns.changed_outside_at,
+                json([words]),
+                use_case_id,
+            ),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_moves (use_case_id, move, moved_by, via, moved_at,"
+            " changes) VALUES (%s, 'changed_outside', NULL, NULL, %s, %s)",
+            (use_case_id, uow.now, json([words])),
+        )
+        log.warning("%s went off: %s", use_case_id, words)
+        return Drifted(use_case_id, (words,))
 
 
 def _readable(document: Mapping[str, Any]) -> bool:

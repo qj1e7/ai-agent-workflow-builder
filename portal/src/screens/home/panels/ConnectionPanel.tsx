@@ -1,11 +1,11 @@
 import { useHome } from '../../../api/homeQueries'
 import { ButtonLink } from '../../../ui/Button'
-import { connectionWords } from '../../settings/connections'
+import { connectionWords } from '../../settings/systems'
 import { onDay } from '../home'
 import styles from './Lists.module.css'
 import { Pill } from '../../../ui/Pill'
 
-export const CONNECTIONS_PATH = '/settings?tab=connections'
+export const CONNECTIONS_PATH = '/settings?tab=systems'
 
 /** A connection’s name for a title: a key that is running out is the sketch’s “Jira key”, the rest keep their name. */
 export const connectionTitle = (connection: { readonly name: string; readonly state: string; readonly expires_at: string | null }): string =>

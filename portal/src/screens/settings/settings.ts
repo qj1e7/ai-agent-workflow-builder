@@ -16,7 +16,7 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-export type SettingsTab = 'connections' | 'approval' | 'people' | 'model' | 'how'
+export type SettingsTab = 'systems' | 'approval' | 'people' | 'model' | 'how'
 
 interface SettingsTabEntry {
   readonly id: SettingsTab
@@ -26,7 +26,7 @@ interface SettingsTabEntry {
 }
 
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
-  { id: 'connections', label: 'Connections' },
+  { id: 'systems', label: 'Systems' },
   { id: 'approval', label: 'Approval', needsApprovalSwitch: true },
   { id: 'people', label: 'People and permissions' },
   { id: 'model', label: 'AI model' },
@@ -38,10 +38,11 @@ export function settingsTabsFor(operator: boolean, approvalSwitchReady = false):
   return SETTINGS_TAB_LIST.filter((tab) => (operator || tab.operatorOnly !== true) && (approvalSwitchReady || tab.needsApprovalSwitch !== true))
 }
 
+/** Old links say connections. Systems is the tab that replaced it, so they open it. */
 export function tabFrom(param: string | null, operator: boolean, approvalSwitchReady = false): SettingsTab {
   if (param === 'people' || param === 'model') return param
   if (param === 'approval' && approvalSwitchReady) return 'approval'
-  return param === 'how' && operator ? 'how' : 'connections'
+  return param === 'how' && operator ? 'how' : 'systems'
 }
 
 export const ONLY_OPERATORS_WORDS = 'Only Operators change settings.'

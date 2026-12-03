@@ -914,14 +914,16 @@ def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
         runs = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
         system = block.spec is not None and block.spec.kind == "system"
         if system and block.type not in NO_KEY and isinstance(runs, Runs):
-            if spec is None or spec.id not in keys:
+            takes = () if spec is None else tuple(spec.by_kind)
+            ours = {key for key, kind in keys.items() if kind in takes}
+            if not ours:
                 yield _fix(
                     "no_platform_key",
                     block.name,
                     f'"{block.name}" has no key: the platform has none for it.',
                 )
             elif not any(
-                isinstance(named, dict) and named.get("id") == spec.id
+                isinstance(named, dict) and named.get("id") in ours
                 for named in block.credentials.values()
             ):
                 yield _fix(

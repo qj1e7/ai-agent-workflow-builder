@@ -1,0 +1,80 @@
+{
+  "system": "postgres",
+  "name": "Postgres",
+  "tested": true,
+  "fields": [
+    {
+      "name": "host",
+      "label": "Host",
+      "kind": "text",
+      "required": false,
+      "default": "localhost",
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "database",
+      "label": "Database",
+      "kind": "text",
+      "required": false,
+      "default": "postgres",
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "user",
+      "label": "User",
+      "kind": "text",
+      "required": false,
+      "default": "postgres",
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "password",
+      "label": "Password",
+      "kind": "secret",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "ssl",
+      "label": "SSL",
+      "kind": "choice",
+      "required": false,
+      "default": "disable",
+      "placeholder": null,
+      "choices": [
+        {
+          "value": "allow",
+          "label": "Allow"
+        },
+        {
+          "value": "disable",
+          "label": "Disable"
+        },
+        {
+          "value": "require",
+          "label": "Require"
+        }
+      ],
+      "shown_when": []
+    },
+    {
+      "name": "port",
+      "label": "Port",
+      "kind": "number",
+      "required": false,
+      "default": 5432.0,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    }
+  ]
+}

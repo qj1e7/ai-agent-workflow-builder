@@ -1,0 +1,17 @@
+{
+  "system": "pagerduty",
+  "name": "PagerDuty",
+  "tested": false,
+  "fields": [
+    {
+      "name": "apiToken",
+      "label": "API Token",
+      "kind": "secret",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    }
+  ]
+}

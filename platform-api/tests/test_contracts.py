@@ -119,6 +119,13 @@ from platform_api.orchestration.settings_http import (
     ModelSettingsView,
     SaveOut,
 )
+from platform_api.orchestration.systems_http import SavedOut as SystemSavedOut
+from platform_api.orchestration.systems_http import (
+    SystemFormOut,
+    SystemIn,
+    SystemOut,
+    SystemsView,
+)
 from platform_api.orchestration.write_actions import DenyReason
 from platform_api.practice_jira.http import MockJiraTicket, MockJiraTickets
 from platform_api.wire import FailureReason as WireFailureReason
@@ -346,6 +353,15 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
+    "settings/systems.alice.json": TypeAdapter(SystemsView),
+    "settings/systems.bob.json": TypeAdapter(SystemsView),
+    "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.postgres.json": TypeAdapter(SystemFormOut),
+    "settings/system.form.pagerduty.json": TypeAdapter(SystemFormOut),
+    "settings/system.in.json": TypeAdapter(SystemIn),
+    "settings/system.saved.json": TypeAdapter(SystemSavedOut),
+    "settings/system.saved.not_available.json": TypeAdapter(SystemSavedOut),
+    "settings/system.not_working.json": TypeAdapter(SystemOut),
     "watchlist/none.json": TypeAdapter(WatchlistOut),
     "watchlist/empty.json": TypeAdapter(WatchlistView),
     "watchlist/statuses.json": TypeAdapter(WatchlistView),

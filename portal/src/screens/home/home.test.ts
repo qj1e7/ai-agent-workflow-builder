@@ -47,7 +47,7 @@ describe('the order of what needs you', () => {
     expect(needs.shown.map((need) => need.kind)).toEqual(['stopped', 'approval', 'connection', 'reply', 'confirmation', 'confirmation'])
     expect(needs.total).toBe(needsTotal(home))
     const need = needs.shown.find((item) => item.kind === 'connection') as Need
-    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=connections', item: { kind: 'connection', id: 'jira' } }])
+    expect(actionsOf(need)).toEqual([{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=systems', item: { kind: 'connection', id: 'jira' } }])
     expect(wordsOf(need, NOW).title).toBe('Jira is not answering.')
   })
 
@@ -472,7 +472,7 @@ describe('the pinned line', () => {
     const open = (home: HomeOut, key: string) => openPathOf(needsOf(home).shown.find((need) => need.key === key) as Need)
     expect(open(ALICE, 'stopped:run_01JB9')).toBe('/runs/run_01JB9')
     expect(open(BOB, 'approval:apr_01JB8')).toBe('/runs/run_01JB8')
-    expect(open(ALICE, 'connection:jira')).toBe('/settings?tab=connections')
+    expect(open(ALICE, 'connection:jira')).toBe('/settings?tab=systems')
     expect(open(ALICE, `address:${(ALICE.addresses[0] as AddressItem).software_id}`)).toBe(`/software/${(ALICE.addresses[0] as AddressItem).software_id}`)
   })
 })

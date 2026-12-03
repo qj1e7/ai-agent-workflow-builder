@@ -1,0 +1,21 @@
+{
+  "system": {
+    "system": "pagerduty",
+    "name": "PagerDuty",
+    "address": "https://api.pagerduty.com",
+    "account": null,
+    "from_settings": false,
+    "state": "not_tested",
+    "state_words": null,
+    "tested_at": null,
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [],
+    "changes": []
+  },
+  "test": "not_available"
+}

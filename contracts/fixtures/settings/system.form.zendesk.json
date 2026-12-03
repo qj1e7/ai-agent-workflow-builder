@@ -1,0 +1,37 @@
+{
+  "system": "zendesk",
+  "name": "Zendesk",
+  "tested": true,
+  "fields": [
+    {
+      "name": "subdomain",
+      "label": "Subdomain",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "email",
+      "label": "Email",
+      "kind": "text",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    },
+    {
+      "name": "apiToken",
+      "label": "API Token",
+      "kind": "secret",
+      "required": true,
+      "default": null,
+      "placeholder": null,
+      "choices": [],
+      "shown_when": []
+    }
+  ]
+}

@@ -1,0 +1,315 @@
+"""Settings, Systems (ADR 0061, section 4, DG9): any Operator adds, renews or fixes a system's key,
+with no approval.
+
+The form is n8n's own description of the system's credential type, cached for the n8n version the
+last bootstrap read. What a person fills in is held to it, and the address it names must be no
+address of the platform's own, read as written and as it resolves now, before n8n is asked to
+test anything (DG-NET). n8n then tries the key under an id of its own, and only a key that passes,
+or one n8n can't test, becomes the system's key (`PlatformKeys.put`). The key is never shown back.
+
+`places` is each system's address and account as its key holds them, which deploy records keep.
+A change to either pauses the live workflows that use the system (builder/sweep.py), and their
+runs stop at the first call until they are deployed again (builder/n8n_facts.py)."""
+
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Any, Final, Literal, Protocol, cast
+
+import httpx
+
+from platform_api.db import Database
+from platform_api.orchestration.n8n import N8nError
+from platform_api.orchestration.n8n_credentials import (
+    KeyState,
+    NoTest,
+    NotPassed,
+    Passed,
+    PlatformKeys,
+    Putting,
+    TryLater,
+)
+from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.service import RolesNow
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    Form,
+    NeedsSetup,
+    Refused,
+    System,
+    SystemForm,
+    SystemId,
+    UrlField,
+    Uses,
+    form_of,
+    place_of,
+    platform_fields,
+    uses_of,
+    values_of,
+)
+from platform_api.orchestration.system_catalogue import (
+    Database as DatabaseAddress,
+)
+from platform_api.shared import Principal, Role, UserId
+
+OWN_ADDRESS: Final = (
+    "That address is one of the platform's own, so no workflow may use it. Use the system's own "
+    "address."
+)
+NOT_FOUND: Final = (
+    "The platform can't find {host}, or it leads to one of the platform's own addresses. Check "
+    "the address."
+)
+ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
+NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
+N8N_DOWN: Final = "The platform can't read what n8n asks for now. Try again in a minute."
+CANT_KEEP: Final = "Systems can't be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+
+
+class CredentialTypes(Protocol):
+    async def credential_types(self) -> list[dict[str, Any]]: ...
+
+    async def credential_fields(self, kind: str) -> frozenset[str]: ...
+
+
+@dataclass(frozen=True)
+class SystemRow:
+    system: System
+    address: str | None
+    account: str | None
+    from_settings: bool
+    """Key Vault gives it through the platform's settings, so no person added it."""
+    state: KeyState
+    state_words: str | None
+    tested_at: datetime | None
+    added_by: UserId | None
+    added_by_name: str | None
+    added_at: datetime
+    updated_by: UserId | None
+    updated_by_name: str | None
+    updated_at: datetime | None
+    uses: Uses
+
+
+@dataclass(frozen=True)
+class Offered:
+    system: System
+    added: bool
+    needs_setup: str | None
+    tested: bool
+
+
+@dataclass(frozen=True)
+class SystemsNow:
+    added: tuple[SystemRow, ...]
+    offered: tuple[Offered, ...]
+
+
+@dataclass(frozen=True)
+class Saved:
+    row: SystemRow
+    tested: Literal["passed", "not_available"]
+
+
+@dataclass(frozen=True)
+class NotAnOperator:
+    words: str = ONLY_OPERATORS
+
+
+@dataclass(frozen=True)
+class CantRead:
+    words: str = N8N_DOWN
+
+
+@dataclass(frozen=True)
+class CantKeep:
+    words: str = CANT_KEEP
+
+
+type Saving = Saved | Refused | NotPassed | TryLater | NotAnOperator | CantRead | CantKeep | None
+
+
+_ROWS = """
+    SELECT k.system, k.address, k.account, k.source, k.state, k.state_words, k.tested_at,
+        k.added_by, a.display AS added_by_name, k.added_at, k.updated_by,
+        u.display AS updated_by_name, k.updated_at
+    FROM orchestration.system_keys k
+    LEFT JOIN orchestration.people a ON a.id = k.added_by
+    LEFT JOIN orchestration.people u ON u.id = k.updated_by
+"""
+
+
+class SystemKeys:
+    def __init__(
+        self,
+        db: Database,
+        keys: PlatformKeys,
+        n8n: CredentialTypes | None,
+        addresses: PlatformAddresses,
+        people: RolesNow,
+        pin: Callable[[], Awaitable[str | None]],
+    ) -> None:
+        self._db = db
+        self._keys = keys
+        self._n8n = n8n
+        self._addresses = addresses
+        self._people = people
+        self._pin = pin
+        self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
+        """n8n's descriptions, and the n8n version they were read from."""
+
+    async def view(self) -> SystemsNow:
+        rows = await self._rows()
+        added = {row.system.id for row in rows}
+        offered = tuple(
+            Offered(
+                system,
+                system.id in added,
+                system.setup.why if isinstance(system.setup, NeedsSetup) else None,
+                isinstance(system.setup, Form) and system.setup.tested,
+            )
+            for system in CATALOGUE.values()
+        )
+        return SystemsNow(tuple(rows), offered)
+
+    async def places(self) -> dict[str, tuple[str | None, str | None]]:
+        """Each added system's address and account, by the name the workflow report gives it."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute("SELECT system, address, account FROM orchestration.system_keys")
+            ).fetchall()
+        return {
+            CATALOGUE[row["system"]].said: (row["address"], row["account"])
+            for row in rows
+            if row["system"] in CATALOGUE
+        }
+
+    async def form(self, system_id: str) -> SystemForm | Refused | CantRead | None:
+        system = CATALOGUE.get(cast(SystemId, system_id))
+        if system is None:
+            return None
+        if isinstance(system.setup, NeedsSetup):
+            return Refused(system.setup.why)
+        types = await self._described()
+        if types is None:
+            return CantRead()
+        drawn = form_of(system, types)
+        return Refused(NOT_DESCRIBED.format(name=system.name)) if drawn is None else drawn
+
+    async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
+        """The key a person filled in becomes the system's, once n8n's test passes. A person
+        who is no Operator now, by the People list, is refused (ADR 0029)."""
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, person.user_id)
+        if roles is None or Role.OPERATOR not in roles:
+            return NotAnOperator()
+        if not self._keys.keeps_keys:
+            return CantKeep()
+        drawn = await self.form(system_id)
+        if not isinstance(drawn, SystemForm):
+            return drawn
+        values = values_of(drawn, given)
+        if isinstance(values, Refused):
+            return values
+        place = place_of(drawn, values)
+        if isinstance(place, Refused):
+            return place
+        if self._addresses.named(place.address) or self._addresses.named(place.host):
+            return Refused(OWN_ADDRESS)
+        found = await self._addresses.vetted(place.host)
+        if not found:
+            return Refused(NOT_FOUND.format(host=place.host))
+        data: dict[str, Any] = dict(values)
+        if isinstance(drawn.form.address, UrlField):
+            data[drawn.form.address.name] = place.address
+        if isinstance(drawn.form.address, DatabaseAddress):
+            # n8n looks a database host up again as it connects, outside its SSRF protection, so
+            # the key holds the address checked here (DG-NET).
+            data[drawn.form.address.host] = str(min(found, key=lambda ip: (ip.version, int(ip))))
+        assert self._n8n is not None
+        try:
+            sendable = await self._n8n.credential_fields(drawn.form.kind)
+        except N8nError, httpx.HTTPError:
+            return CantRead()
+        data |= platform_fields(place.host, sendable)
+        hidden = tuple(
+            str(values[f.name]) for f in drawn.fields if f.kind == "secret" and f.name in values
+        )
+        put = await self._keys.put(
+            Putting(
+                system_id,
+                drawn.system.name,
+                drawn.form.kind,
+                data,
+                place.address,
+                place.account,
+                drawn.form.tested,
+                person.user_id,
+                hidden,
+            )
+        )
+        match put.tested:
+            case NotPassed() | TryLater() as not_saved:
+                return not_saved
+            case Passed() | NoTest() as tested:
+                row = await self._row(system_id)
+                assert row is not None
+                return Saved(row, "passed" if isinstance(tested, Passed) else "not_available")
+
+    async def check(self, system_id: str) -> SystemRow | TryLater | None:
+        """n8n's test of the key a system has now. It only reads."""
+        tested = await self._keys.check(system_id)
+        if tested is None:
+            return None
+        if isinstance(tested, TryLater):
+            return tested
+        return await self._row(system_id)
+
+    async def _described(self) -> Mapping[str, Mapping[str, Any]] | None:
+        """n8n's descriptions, read again only when the n8n version changes."""
+        if self._n8n is None:
+            return None
+        pin = await self._pin()
+        if self._types is not None and self._types[0] == pin:
+            return self._types[1]
+        try:
+            listed = await self._n8n.credential_types()
+        except N8nError, httpx.HTTPError:
+            return None
+        types = {str(t["name"]): t for t in listed if "name" in t}
+        self._types = (pin, types)
+        return types
+
+    async def _row(self, system_id: str) -> SystemRow | None:
+        found = [row for row in await self._rows() if row.system.id == system_id]
+        return found[0] if found else None
+
+    async def _rows(self) -> list[SystemRow]:
+        async with self._db.connection("orchestration") as conn:
+            rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
+        return [_row(row) for row in rows if row["system"] in CATALOGUE]
+
+
+def _row(row: Mapping[str, Any]) -> SystemRow:
+    system = CATALOGUE[row["system"]]
+    added = SystemRow(
+        system,
+        row["address"],
+        row["account"],
+        row["source"] == "settings",
+        row["state"],
+        row["state_words"],
+        row["tested_at"],
+        row["added_by"],
+        row["added_by_name"] if row["added_by"] is not None else None,
+        row["added_at"],
+        row["updated_by"],
+        row["updated_by_name"] if row["updated_by"] is not None else None,
+        row["updated_at"],
+        uses_of(system),
+    )
+    return replace(
+        added,
+        added_by_name=added.added_by_name or ("Someone" if added.added_by else None),
+        updated_by_name=added.updated_by_name or ("Someone" if added.updated_by else None),
+    )

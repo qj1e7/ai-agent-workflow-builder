@@ -1,14 +1,14 @@
 import { useSearchParams } from 'react-router'
 import { isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
-import { useConnections } from '../../api/capabilityQueries'
+import { useSystems } from '../../api/capabilityQueries'
 import { useApprovalSwitchReady, useConfirmations } from '../../api/settingsQueries'
 import { HowItWorksTab } from '../agents/HowItWorksTab'
 import { ApprovalTab } from './ApprovalTab'
-import { ConnectionsTab } from './ConnectionsTab'
-import { connectionNeedsYou } from './connections'
 import { ModelTab } from './ModelTab'
 import { PeopleTab } from './PeopleTab'
+import { systemsNeedYou } from './systems'
+import { SystemsTab } from './SystemsTab'
 import { modelNeedsYou, needsYou, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
@@ -16,9 +16,9 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   const me = useMe().data
   const model = useModelSettings().data
   const confirmations = useConfirmations().data
-  const connections = useConnections().data
+  const systems = useSystems().data
   return {
-    connections: connectionNeedsYou(connections?.connections),
+    systems: systemsNeedYou(systems?.added),
     approval: false,
     model: modelNeedsYou(model, me),
     people: needsYou(confirmations, 'approver'),
@@ -37,7 +37,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
         {settingsTabsFor(operator, approvalReady).map(({ id, label }) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}>
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'systems' ? {} : { tab: id }, { replace: true })}>
             {label}
             {attention[id] ? (
               <>
@@ -48,7 +48,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
-      {tab === 'connections' ? <ConnectionsTab now={now} /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
+      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )
 }

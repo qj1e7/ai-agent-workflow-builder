@@ -1,0 +1,549 @@
+"""The systems Settings, Systems offers, and the form for each, drawn from n8n (ADR 0061,
+section 4, DG9, spike DG-S1).
+
+The catalogue is the sketch's 21 systems. Each names the n8n credential type its key is, where the
+key holds the system's address and account, which the deploy record keeps, and the n8n blocks
+that use it, whose rows in the class file say what workflows can read and change with it. A
+system that signs in through a provider app the platform doesn't have yet needs setup, and has no
+form.
+
+The form is n8n's own description of the credential type, `GET /types/credentials.json`, with each
+parent type's fields first, as n8n merges them. The platform sets some fields itself and never
+draws them: the allowed domains (every key may reach only its own system's host, spike DG-S1 Q6),
+the sign-in token, n8n's insecure switches and the sign-in addresses. A field n8n shows with no
+default is required, since n8n's own check lets most types be saved empty.
+
+Pure."""
+
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Final, Literal, cast
+
+from platform_api.orchestration.node_classes import NODE_CLASSES, OnType, Operations, Resources
+from platform_api.orchestration.platform_addresses import host_of
+
+type SystemId = Literal[
+    "jira",
+    "gitlab",
+    "teams",
+    "slack",
+    "servicenow",
+    "zendesk",
+    "confluence",
+    "sheets",
+    "notion",
+    "airtable",
+    "pagerduty",
+    "hubspot",
+    "outlook",
+    "linear",
+    "asana",
+    "trello",
+    "salesforce",
+    "datadog",
+    "sentry",
+    "postgres",
+    "github",
+]
+
+
+@dataclass(frozen=True)
+class UrlField:
+    """The key holds the system's web address in this field, which takes any address."""
+
+    name: str
+
+
+@dataclass(frozen=True)
+class Subdomain:
+    """The key holds a subdomain, and n8n builds the address on a fixed domain."""
+
+    name: str
+    domain: str
+
+
+@dataclass(frozen=True)
+class Fixed:
+    """The key holds no address. n8n's blocks call the system here, whatever the key says."""
+
+    url: str
+
+
+@dataclass(frozen=True)
+class Database:
+    """The key holds a database host, which n8n reaches outside its SSRF protection, so the
+    platform writes the address it checked into the key (platform_addresses)."""
+
+    host: str
+    port: str
+    database: str
+
+
+type Address = UrlField | Subdomain | Fixed | Database
+
+
+@dataclass(frozen=True)
+class Form:
+    kind: str
+    """n8n's credential type."""
+    address: Address
+    account: str | None
+    """The field that names the account the key signs in as, which the deploy record keeps."""
+    optional: frozenset[str] = frozenset()
+    """Fields n8n shows with no default that only its triggers use, such as Slack's signature
+    secret, so a key works without them."""
+    tested: bool = True
+    """n8n has a connection test for the type."""
+
+
+@dataclass(frozen=True)
+class NeedsSetup:
+    why: str
+
+
+@dataclass(frozen=True)
+class System:
+    id: SystemId
+    name: str
+    """As Settings, Systems shows it."""
+    said: str
+    """As the workflow report names it, so the deploy record and the Systems port agree."""
+    blocks: tuple[str, ...]
+    """The n8n node types that use the key."""
+    setup: Form | NeedsSetup
+
+
+def _signs_in(provider: str) -> NeedsSetup:
+    return NeedsSetup(f"Signing in to {provider} needs an app the platform doesn't have yet.")
+
+
+def _system(
+    id_: SystemId, name: str, blocks: Sequence[str], setup: Form | NeedsSetup, said: str = ""
+) -> System:
+    return System(id_, name, said or name, tuple(f"n8n-nodes-base.{b}" for b in blocks), setup)
+
+
+CATALOGUE: Final[Mapping[SystemId, System]] = {
+    s.id: s
+    for s in (
+        _system(
+            "jira", "Jira", ["jira"], Form("jiraSoftwareCloudApi", UrlField("domain"), "email")
+        ),
+        _system("gitlab", "GitLab", ["gitlab"], Form("gitlabApi", UrlField("server"), None)),
+        _system(
+            "teams", "Microsoft Teams", ["microsoftTeams"], _signs_in("Microsoft"), said="Teams"
+        ),
+        _system(
+            "slack",
+            "Slack",
+            ["slack"],
+            Form(
+                "slackApi",
+                Fixed("https://slack.com/api"),
+                None,
+                optional=frozenset({"signatureSecret"}),
+            ),
+        ),
+        _system(
+            "servicenow",
+            "ServiceNow",
+            ["serviceNow"],
+            Form("serviceNowBasicApi", Subdomain("subdomain", "service-now.com"), "user"),
+        ),
+        _system(
+            "zendesk",
+            "Zendesk",
+            ["zendesk"],
+            Form("zendeskApi", Subdomain("subdomain", "zendesk.com"), "email"),
+        ),
+        _system("confluence", "Confluence", ["confluence"], _signs_in("Atlassian")),
+        _system("sheets", "Google Sheets", ["googleSheets"], _signs_in("Google")),
+        _system(
+            "notion", "Notion", ["notion"], Form("notionApi", Fixed("https://api.notion.com"), None)
+        ),
+        _system(
+            "airtable",
+            "Airtable",
+            ["airtable"],
+            Form("airtableTokenApi", Fixed("https://api.airtable.com"), None),
+        ),
+        _system(
+            "pagerduty",
+            "PagerDuty",
+            ["pagerDuty"],
+            Form("pagerDutyApi", Fixed("https://api.pagerduty.com"), None, tested=False),
+        ),
+        _system(
+            "hubspot",
+            "HubSpot",
+            ["hubspot"],
+            Form("hubspotAppToken", Fixed("https://api.hubapi.com"), None),
+        ),
+        _system("outlook", "Outlook", ["microsoftOutlook"], _signs_in("Microsoft")),
+        _system(
+            "linear",
+            "Linear",
+            ["linear"],
+            Form(
+                "linearApi",
+                Fixed("https://api.linear.app"),
+                None,
+                optional=frozenset({"signingSecret"}),
+            ),
+        ),
+        _system(
+            "asana", "Asana", ["asana"], Form("asanaApi", Fixed("https://app.asana.com"), None)
+        ),
+        _system(
+            "trello",
+            "Trello",
+            ["trello"],
+            Form(
+                "trelloApi",
+                Fixed("https://api.trello.com"),
+                None,
+                optional=frozenset({"oauthSecret"}),
+            ),
+        ),
+        _system("salesforce", "Salesforce", ["salesforce"], _signs_in("Salesforce")),
+        _system("datadog", "Datadog", [], Form("datadogApi", UrlField("url"), None)),
+        _system("sentry", "Sentry", ["sentryIo"], Form("sentryIoServerApi", UrlField("url"), None)),
+        _system(
+            "postgres",
+            "Postgres",
+            ["postgres"],
+            Form("postgres", Database("host", "port", "database"), "user"),
+        ),
+        _system("github", "GitHub", ["github"], Form("githubApi", UrlField("server"), "user")),
+    )
+}
+SYSTEM_IDS: Final = tuple(CATALOGUE)
+NAME_OF_KIND: Final[Mapping[str, str]] = {
+    s.setup.kind: s.name for s in CATALOGUE.values() if isinstance(s.setup, Form)
+}
+
+PLATFORM_SETS: Final[Mapping[str, object]] = {
+    "allowUnauthorizedCerts": False,
+    "sshTunnel": False,
+}
+"""n8n's insecure switches, which the platform keeps off and never draws."""
+NEVER_DRAWN: Final = frozenset(
+    {
+        *PLATFORM_SETS,
+        "allowedHttpRequestDomains",
+        "allowedDomains",
+        "oauthTokenData",
+        "authUrl",
+        "accessTokenUrl",
+    }
+)
+"""Fields the platform sets itself, or leaves as n8n's default, and no person types: the
+allowed domains, the sign-in token and sign-in addresses, and the insecure switches."""
+DRAWN: Final = frozenset({"string", "number", "boolean", "options"})
+
+
+type FieldKind = Literal["text", "secret", "number", "switch", "choice"]
+type Value = str | float | bool
+
+
+@dataclass(frozen=True)
+class Choice:
+    value: str
+    label: str
+
+
+@dataclass(frozen=True)
+class FormField:
+    name: str
+    label: str
+    kind: FieldKind
+    required: bool
+    default: Value | None
+    placeholder: str | None
+    choices: tuple[Choice, ...] = ()
+    shown_when: Mapping[str, tuple[Value, ...]] = field(
+        default_factory=dict[str, tuple[Value, ...]]
+    )
+    """Shown only while each named field holds one of these values."""
+
+
+@dataclass(frozen=True)
+class SystemForm:
+    system: System
+    form: Form
+    fields: tuple[FormField, ...]
+
+
+def merged_properties(kind: str, types: Mapping[str, Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """The type's fields with each parent's first, a field of the child's own taking the place of
+    a parent's of the same name, as n8n's credentials helper merges them."""
+    described = types.get(kind)
+    if described is None:
+        return []
+    merged: dict[str, Mapping[str, Any]] = {}
+    for parent in cast(list[str], described.get("extends") or []):
+        for prop in merged_properties(parent, types):
+            merged[str(prop.get("name"))] = prop
+    for prop in cast(list[Mapping[str, Any]], described.get("properties") or []):
+        merged[str(prop.get("name"))] = prop
+    return list(merged.values())
+
+
+def form_of(system: System, types: Mapping[str, Mapping[str, Any]]) -> SystemForm | None:
+    """The form for a system with a form, drawn from n8n's description of its type. None when
+    n8n describes no such type, so the system can't be offered."""
+    form = system.setup
+    if not isinstance(form, Form) or form.kind not in types:
+        return None
+    props = merged_properties(form.kind, types)
+    drawn = {
+        str(p["name"]): p for p in props if p.get("type") in DRAWN and p["name"] not in NEVER_DRAWN
+    }
+    defaults = {str(p.get("name")): p.get("default") for p in props}
+    fields: list[FormField] = []
+    for prop in drawn.values():
+        shown = _shown_when(prop, drawn, defaults)
+        if shown is None:
+            continue
+        fields.append(_field(prop, shown, form))
+    return SystemForm(system, form, tuple(fields))
+
+
+def _shown_when(
+    prop: Mapping[str, Any], drawn: Mapping[str, Any], defaults: Mapping[str, Any]
+) -> dict[str, tuple[Value, ...]] | None:
+    """The conditions on fields the form draws. A condition on a field the platform sets, or that
+    no person sees, is settled here with the value the field will hold. None when the field is
+    never shown. A hide condition on a drawn field can't be drawn, so that field is left out."""
+    options = cast(Mapping[str, Any], prop.get("displayOptions") or {})
+    shown: dict[str, tuple[Value, ...]] = {}
+    for name, values in cast(Mapping[str, list[Any]], options.get("show") or {}).items():
+        if name in drawn:
+            shown[name] = tuple(values)
+        elif PLATFORM_SETS.get(name, defaults.get(name)) not in values:
+            return None
+    for name, values in cast(Mapping[str, list[Any]], options.get("hide") or {}).items():
+        if name in drawn or PLATFORM_SETS.get(name, defaults.get(name)) in values:
+            return None
+    return shown
+
+
+def _field(
+    prop: Mapping[str, Any], shown: Mapping[str, tuple[Value, ...]], form: Form
+) -> FormField:
+    name = str(prop["name"])
+    options = cast(Mapping[str, Any], prop.get("typeOptions") or {})
+    default = prop.get("default")
+    kind: FieldKind = {"number": "number", "boolean": "switch", "options": "choice"}.get(
+        str(prop.get("type")), "secret" if options.get("password") else "text"
+    )  # type: ignore[assignment]
+    empty = default is None or default == ""
+    required = bool(prop.get("required")) or (empty and name not in form.optional)
+    choices = tuple(
+        Choice(str(c.get("value")), str(c.get("name")))
+        for c in cast(list[Mapping[str, Any]], prop.get("options") or [])
+    )
+    placeholder = prop.get("placeholder")
+    return FormField(
+        name,
+        str(prop.get("displayName") or name),
+        kind,
+        required,
+        None if empty or kind == "secret" else cast(Value, default),
+        str(placeholder) if placeholder else None,
+        choices,
+        dict(shown),
+    )
+
+
+@dataclass(frozen=True)
+class Refused:
+    words: str
+
+
+def values_of(drawn: SystemForm, given: Mapping[str, object]) -> dict[str, Value] | Refused:
+    """What a person filled in, held to the form: no field the form doesn't draw, every
+    required field that is shown, and each value of the field's kind. Text is trimmed, and an
+    empty field is left out, so n8n uses its default."""
+    by_name = {f.name: f for f in drawn.fields}
+    if unknown := sorted(set(given) - set(by_name)):
+        return Refused(f"n8n names no field {unknown[0]} for {drawn.system.name}.")
+    values: dict[str, Value] = {}
+    for f in drawn.fields:
+        raw = given.get(f.name)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            continue
+        parsed = _parsed(f, raw)
+        if parsed is None:
+            return Refused(f"{f.label} isn't a {_kind_words(f)}.")
+        values[f.name] = parsed
+    for f in drawn.fields:
+        if f.required and f.name not in values and _is_shown(f, values, by_name):
+            return Refused(f"Fill in {f.label} first.")
+    return values
+
+
+def _parsed(f: FormField, raw: object) -> Value | None:
+    match f.kind:
+        case "text" | "secret":
+            return raw.strip() if isinstance(raw, str) else None
+        case "number":
+            if isinstance(raw, bool) or not isinstance(raw, int | float):
+                return None
+            return raw
+        case "switch":
+            return raw if isinstance(raw, bool) else None
+        case "choice":
+            return raw if isinstance(raw, str) and raw in {c.value for c in f.choices} else None
+
+
+def _kind_words(f: FormField) -> str:
+    return {"number": "number", "switch": "yes or no", "choice": "choice n8n offers"}.get(
+        f.kind, "text"
+    )
+
+
+def _is_shown(f: FormField, values: Mapping[str, Value], by_name: Mapping[str, FormField]) -> bool:
+    for name, allowed in f.shown_when.items():
+        other = by_name.get(name)
+        value = values.get(name, None if other is None else other.default)
+        if value not in allowed:
+            return False
+    return True
+
+
+@dataclass(frozen=True)
+class Place:
+    address: str
+    """What the deploy record keeps, and Settings, Systems shows."""
+    host: str
+    """The one host every request with the key may reach."""
+    account: str | None
+
+
+_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
+    """Where the key points, and as whom. An address the platform can't read one host from is
+    refused, as a host list or an odd scheme would be read differently by n8n."""
+    form = drawn.form
+    defaults = {f.name: f.default for f in drawn.fields}
+    account = values.get(form.account) if form.account is not None else None
+    who = str(account) if account is not None else None
+    match form.address:
+        case UrlField(name):
+            raw = str(values.get(name) or defaults.get(name) or "").strip()
+            if not raw:
+                return Refused(f"Fill in {_label(drawn, name)} first.")
+            address = (raw if "://" in raw else f"https://{raw}").rstrip("/")
+            host = host_of(address)
+            if host is None or not address.lower().startswith(("https://", "http://")):
+                return Refused(f"{_label(drawn, name)} isn't a web address n8n can use.")
+            return Place(address, host, who)
+        case Subdomain(name, domain):
+            label = str(values.get(name) or "").strip().lower()
+            if not _LABEL.fullmatch(label):
+                return Refused(
+                    f"{_label(drawn, name)} is only the first part of the address, such as "
+                    f"codesparks in codesparks.{domain}."
+                )
+            return Place(f"https://{label}.{domain}", f"{label}.{domain}", who)
+        case Fixed(url):
+            host = host_of(url)
+            assert host is not None
+            return Place(url, host, who)
+        case Database(host_field, port_field, database_field):
+            raw = str(values.get(host_field) or defaults.get(host_field) or "").strip()
+            host = host_of(raw)
+            if host is None or host != raw.lower().rstrip("."):
+                return Refused(f"{_label(drawn, host_field)} is a host name or address alone.")
+            port = values.get(port_field) or defaults.get(port_field) or 5432
+            if isinstance(port, float) and port.is_integer():
+                port = int(port)
+            database = values.get(database_field) or defaults.get(database_field) or ""
+            return Place(f"postgres://{host}:{port}/{database}", host, who)
+
+
+def _label(drawn: SystemForm, name: str) -> str:
+    return next((f.label for f in drawn.fields if f.name == name), name)
+
+
+def platform_fields(host: str, sendable: frozenset[str]) -> dict[str, Value]:
+    """What the platform sets in every key: the allowed domains, the system's own host alone,
+    and the insecure switches off, each only when n8n's type has the field (`sendable`, from
+    n8n's public schema). Without the allowed domains, an HTTP Request block could send the key
+    to any host n8n reaches (spike DG-S1, Q6)."""
+    set_by_platform: dict[str, Value] = {}
+    if "allowedHttpRequestDomains" in sendable:
+        set_by_platform["allowedHttpRequestDomains"] = "domains"
+        set_by_platform["allowedDomains"] = host
+    for name, value in PLATFORM_SETS.items():
+        if name in sendable:
+            set_by_platform[name] = cast(Value, value)
+    return set_by_platform
+
+
+def host_in(system: System, data: Mapping[str, Any]) -> str | None:
+    """The host a key's own fields send it to, for a key Key Vault gives through the platform's
+    settings, whose fields the form never checked."""
+    form = system.setup
+    if not isinstance(form, Form):
+        return None
+    match form.address:
+        case UrlField(name) | Database(host=name):
+            raw = str(data.get(name) or "")
+            return host_of(
+                raw if "://" in raw or isinstance(form.address, Database) else f"https://{raw}"
+            )
+        case Subdomain(name, domain):
+            return f"{data.get(name)}.{domain}"
+        case Fixed(url):
+            return host_of(url)
+
+
+@dataclass(frozen=True)
+class Uses:
+    reads: tuple[str, ...]
+    changes: tuple[str, ...]
+
+
+def uses_of(system: System) -> Uses:
+    """What workflows can read and change with the system, in the class file's own words for its
+    blocks, so a row never claims what the checker doesn't let run (principle 5). A block the
+    class file doesn't class says nothing yet."""
+    reads: list[str] = []
+    changes: list[str] = []
+    for node_type in system.blocks:
+        entry = NODE_CLASSES.entry(node_type)
+        if not isinstance(entry, OnType):
+            continue
+        for version, classed in entry.versions.items():
+            use = entry.uses.get(version)
+            if use is None:
+                continue
+            classes = _classes(classed)
+            if "read" in classes and use.says not in reads:
+                reads.append(use.says)
+            if classes & {"notice", "write"} and use.says not in changes:
+                changes.append(use.says)
+    return Uses(tuple(reads), tuple(changes))
+
+
+def _classes(classed: object) -> set[str]:
+    match classed:
+        case Operations(classes=classes):
+            return {str(c) for c in classes.values()} - {"off"}
+        case Resources(operations=operations):
+            return {
+                c
+                for ops in operations.values()
+                if isinstance(ops, Operations)
+                for c in map(str, ops.classes.values())
+                if c != "off"
+            }
+        case str() as whole:
+            return {whole} - {"off"}
+        case _:
+            return set()

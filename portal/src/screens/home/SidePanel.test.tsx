@@ -214,8 +214,8 @@ describe('the side panel’s views', () => {
     expect(text(html)).toContain('The key runs out soon.')
     expect(text(html)).not.toContain('Asked the admin')
     expect(links(html)).toEqual([
-      ['More details', '/settings?tab=connections'],
-      ['See it in Settings', '/settings?tab=connections'],
+      ['More details', '/settings?tab=systems'],
+      ['See it in Settings', '/settings?tab=systems'],
     ])
   })
 

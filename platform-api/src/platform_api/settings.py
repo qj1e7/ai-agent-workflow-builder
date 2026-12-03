@@ -100,20 +100,22 @@ PRACTICE_JIRA_PROJECT = "MOCK"
 
 
 type KeySystem = Literal["jira", "github", "slack"]
-"""The systems the platform makes a key in n8n for, so n8n's own blocks can read them or post to
-them (ADR 0045). Teams, Outlook and Gmail have none: see orchestration/n8n_credentials.py."""
+"""The systems whose key Key Vault can give through the platform's settings, the N8N_KEY_ secrets.
+Each becomes that system's System key at start, unless an Operator added the system on Settings,
+Systems (DG9, orchestration/n8n_credentials.py)."""
 
 
 @dataclass(frozen=True)
 class N8nKey:
-    """One key the platform makes in n8n for n8n's own blocks, from what Key Vault holds."""
+    """One key Key Vault gives through the platform's settings, which becomes a System key."""
 
     kind: str
     """n8n's credential type, such as slackApi."""
     data: Mapping[str, str] = field(repr=False)
     """What n8n keeps for it, the secret included."""
     asks: str
-    """Where the platform asks the system what the key may do, before it makes the key."""
+    """Where platform-api calls the system with the key itself, such as Slack's channel list.
+    Deploy records keep it as the address of a system whose key holds none."""
 
 
 @dataclass(frozen=True)

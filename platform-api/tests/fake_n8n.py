@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -115,6 +116,11 @@ class FakeN8n:
     """Each key in n8n's credential store by its id: its name, type, data and owning project."""
     credential_tests: dict[str, tuple[str, str]] = field(default_factory=dict[str, tuple[str, str]])
     """How n8n's connection test of a key answers, by its id. OK unless a test says."""
+    test_answer: Callable[[dict[str, Any]], tuple[str, str] | int] | None = None
+    """How n8n's connection test answers a key by what it holds, as for a key under test whose id
+    the platform picks at random: a status and words, or an HTTP status for a test n8n failed."""
+    credential_types: list[dict[str, Any]] = field(default_factory=lambda: _credential_types())
+    """n8n 2.42.6's own description of the drawable System key types, from spike DG-S1."""
     ticks: int = 0
     """n8n's clock for when it made or last changed a key, a second a change."""
 
@@ -252,6 +258,13 @@ class FakeN8n:
         body: Any = json.loads(request.content) if request.content else None
         if path == "/rest/login":
             return self._login(body)
+        if path == "/types/credentials.json":
+            if "n8n-auth=owner" not in request.headers.get("cookie", ""):
+                return httpx.Response(401, json={"message": "Unauthorized"})
+            described = [
+                {k: v for k, v in t.items() if k != "_sendable"} for t in self.credential_types
+            ]
+            return httpx.Response(200, json=described)
         if path.startswith("/rest/"):
             if self.session_ends:
                 self.session_ends = False
@@ -268,7 +281,7 @@ class FakeN8n:
             return httpx.Response(401, json={"message": "Wrong username or password."})
         self.logins += 1
         answer = {"data": {"id": OWNER_ID, "email": OWNER_EMAIL}}
-        return httpx.Response(200, json=answer, headers={"set-cookie": "n8n-auth=owner"})
+        return httpx.Response(200, json=answer, headers={"set-cookie": "n8n-auth=owner; Path=/"})
 
     def _rest(self, method: str, path: str, body: Any) -> httpx.Response:
         match method, path.strip("/").split("/"):
@@ -577,8 +590,22 @@ class FakeN8n:
                 self.credentials[key]["updatedAt"] = self._now()
                 return httpx.Response(204)
             case "POST", ["credentials", key, "test"] if key in self.credentials:
-                status, message = self.credential_tests.get(key, ("OK", "Connection successful!"))
+                answer = self.credential_tests.get(key)
+                if answer is None and self.test_answer is not None:
+                    found = self.test_answer(self.credentials[key]["data"])
+                    if isinstance(found, int):
+                        return httpx.Response(found, json={"message": "Internal server error"})
+                    answer = found
+                status, message = answer or ("OK", "Connection successful!")
                 return httpx.Response(200, json={"status": status, "message": message})
+            case "GET", ["credentials", "schema", kind]:
+                known = {t["name"]: t for t in self.credential_types}
+                sendable = (
+                    known[kind]["_sendable"]
+                    if kind in known
+                    else ["allowedDomains", "allowedHttpRequestDomains"]
+                )
+                return httpx.Response(200, json={"properties": {f: {} for f in sendable}})
             case "GET", ["executions", execution_id] if execution_id in self.executions:
                 if request.url.params.get("includeData") == "true":
                     self.data_reads.append(execution_id)
@@ -673,3 +700,8 @@ class FakeN8n:
         if failed is not None:
             node, message = failed
             result["error"] = {"message": message, "node": {"name": node, "type": "CUSTOM.wabRead"}}
+
+
+def _credential_types() -> list[dict[str, Any]]:
+    described = Path(__file__).with_name("n8n_credential_types.json").read_text(encoding="utf-8")
+    return json.loads(described)

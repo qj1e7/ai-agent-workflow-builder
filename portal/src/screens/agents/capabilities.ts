@@ -63,11 +63,11 @@ const BROKEN: readonly ConnectionOut['state'][] = ['needs_attention', 'not_answe
  * a connection goes to Connections.
  */
 export function settingsPathFor(capability: CapabilityView, connections?: readonly ConnectionOut[]): string {
-  if (!capability.needs_model) return '/settings?tab=connections'
+  if (!capability.needs_model) return '/settings?tab=systems'
   if (capability.connection === null) return '/settings?tab=model'
   const own = connections?.find((c) => c.id === capability.connection)
   const model = connections?.find((c) => c.id === 'model')
-  return own && !BROKEN.includes(own.state) && model && BROKEN.includes(model.state) ? '/settings?tab=model' : '/settings?tab=connections'
+  return own && !BROKEN.includes(own.state) && model && BROKEN.includes(model.state) ? '/settings?tab=model' : '/settings?tab=systems'
 }
 
 const RANK: Record<CapabilityState, number> = { down: 3, needs_setup: 2, ready: 1, planned: 0, unsupported: 0 }

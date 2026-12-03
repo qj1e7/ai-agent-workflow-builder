@@ -129,6 +129,7 @@ from platform_api.orchestration.planning import (
     ProjectFinding,
     WorkflowDrafting,
 )
+from platform_api.orchestration.platform_addresses import platform_addresses
 from platform_api.orchestration.run_causes import RunCauses
 from platform_api.orchestration.runs import (
     Expired,
@@ -146,6 +147,7 @@ from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_keys import SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
 from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
 from platform_api.orchestration.tell import TellFlow, TellOutlet, TellPractice, TellSetup
@@ -205,6 +207,7 @@ class Services:
     tell_flow: TellFlow | None = None
     in_n8n: InN8nViews | None = None
     keys: PlatformKeys | None = None
+    system_keys: SystemKeys | None = None
     key_sweep: KeySweep | None = None
     legacy_drain: LegacyN8nDrain | None = None
     simulation_client: SimulationClient | None = None
@@ -297,6 +300,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.approval_switch = services.approval_switch
+    app.state.system_keys = services.system_keys
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.confluence = services.confluence
@@ -415,9 +419,10 @@ class BuilderTrials:
 
 
 def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
-    """Each system's address and account as the platform holds them today, by the name the
-    workflow report gives it, for the deploy record (ADR 0061, section 4). DG9 reads them from
-    System keys instead."""
+    """Each system's address and account as the platform's settings and these keys hold them,
+    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). With
+    System keys, it holds only what no key names (`SystemsHeld`), and what deploy records held
+    before them, for the seed."""
     held = {
         "Jira": SystemPlace("Jira", settings.jira.base_url, settings.jira.email),
         "Confluence": SystemPlace(
@@ -443,6 +448,45 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     for said in TELL_SYSTEMS:
         held.setdefault(said, SystemPlace(said, where, None))
     return held
+
+
+async def system_keys_of(
+    settings: Settings,
+    db: Database,
+    keys: PlatformKeys | None,
+    api: N8nApi | None,
+    workflows: N8nWorkflows | None,
+    people: People,
+) -> SystemKeys | None:
+    """Settings, Systems (DG9). Each key Key Vault gives through the settings becomes its
+    system's System key first, with the address and account deploy records hold for it now."""
+    if keys is None or api is None or workflows is None:
+        return None
+    before = deploy_systems(settings, n8n_keys(settings))
+    await keys.adopt(
+        {
+            system: (place.address, place.account)
+            for system, spec in KEYS.items()
+            if (place := before.get(spec.said)) is not None
+        }
+    )
+    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
+
+
+@dataclass(frozen=True)
+class SystemsHeld:
+    """The Systems port read from System keys (DG9): each added system's address and account,
+    over what the platform's settings hold for the systems no key names, such as our own blocks'
+    Jira and Confluence, GitHub's public API and the Tell flow's host."""
+
+    keys: SystemKeys
+    settings_hold: Mapping[str, SystemPlace]
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        held = dict(self.settings_hold)
+        for said, (address, account) in (await self.keys.places()).items():
+            held[said] = SystemPlace(said, address, account)
+        return held
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
@@ -666,7 +710,7 @@ async def build(settings: Settings) -> Services:
     box = KeyBox(secret) if secret else None
     model_settings = ModelSettings(db, agents, box, people=people)
     n8n_api = n8n_api_of(settings)
-    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings))
+    keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
@@ -722,7 +766,12 @@ async def build(settings: Settings) -> Services:
 
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
-    systems = HeldNow(deploy_systems(settings, n8n_keys(settings)))
+    system_keys = await system_keys_of(settings, db, keys, n8n_api, n8n.drafts, people)
+    systems = (
+        HeldNow(deploy_systems(settings, n8n_keys(settings)))
+        if system_keys is None
+        else SystemsHeld(system_keys, deploy_systems(settings, {}))
+    )
     builder = Builder(
         db,
         orchestrator,
@@ -944,6 +993,7 @@ async def build(settings: Settings) -> Services:
         tell_flow=tell_flow,
         in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
+        system_keys=system_keys,
         key_sweep=key_sweep,
         legacy_drain=(
             None

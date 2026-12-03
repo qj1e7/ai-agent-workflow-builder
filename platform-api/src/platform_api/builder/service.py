@@ -109,7 +109,7 @@ from platform_api.builder.planning import (
     plan,
 )
 from platform_api.builder.simulations import Claimed, Simulations
-from platform_api.builder.sweep import OpenRequests, VersionsSweep
+from platform_api.builder.sweep import OpenRequests, VersionsSweep, moved_systems, systems_moved
 from platform_api.builder.templates import (
     AGENT_CARDS,
     SOFTWARE_WATCHLIST,
@@ -650,6 +650,7 @@ class Builder:
         self._n8n = n8n
         self.public_base_url = public_base_url
         self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads, systems)
+        self._systems = systems
         """What node calls ask of the builder, and what a draft is graded against."""
         self._jira_projects = frozenset(
             place.id for entry in writes if entry.connector == "jira" for place in entry.places
@@ -667,6 +668,7 @@ class Builder:
                 requests,
                 self._zone,
                 simulations=self.simulations,
+                systems=systems,
             )
         )
         """The versions sweep, for a platform that lays workflows out in n8n."""
@@ -1319,8 +1321,15 @@ class Builder:
             return NotSafeToPublish(tuple(f.text for f in graded.findings))
         recorded = await _digest_of(uow.conn, use_case_id, current.number)
         digest = recorded or run_digest(kept.document)
-        if await counted(uow.conn, use_case_id, digest) is None:
+        record = await counted(uow.conn, use_case_id, digest)
+        if record is None:
             return NotApproved()
+        if self._systems is not None and (
+            moved := moved_systems(record.described, await self._systems.held())
+        ):
+            # Put back writes the same version, whose record names the old address or account,
+            # so its runs would stop at their first call. Only Deploy to live records the new.
+            return HeldBefore(systems_moved(moved))
         after = went_live(state)
         live = is_on(after)
         workflow_id = row["n8n_workflow_id"]

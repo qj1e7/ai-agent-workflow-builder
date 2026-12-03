@@ -53,6 +53,7 @@ from tests.test_orchestrator import (
     work_leg_to_approval,
 )
 from tests.test_people_http import model_settings_for
+from tests.test_system_keys import system_keys_lab
 from tests.test_team_requests import SUPPORT, RecordingChannel, SomeRuns
 
 pytestmark = pytest.mark.anyio
@@ -206,6 +207,14 @@ async def approval_turned_off_by_bob(lab: Lab) -> str:
     return "bob"
 
 
+async def system_added_by_carol(lab: Lab) -> str:
+    """DG9: any Operator adds a system on Settings, Systems, with no approval."""
+    body = {"fields": {"subdomain": "acme", "email": "ops@example.test", "apiToken": "zen-1234"}}
+    added = await lab.call("carol", "PUT", "/api/v1/settings/systems/zendesk", body)
+    assert added.status_code == 200, added.text
+    return "carol"
+
+
 async def schedule_saved_by_carol(v: Versions) -> str:
     """DG7: a new time on a deployed workflow is a new version, carried in Carol's name."""
     use_case_id, _ = await made(v.own, on=True)
@@ -276,6 +285,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
     "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),
+    "settings.systems": ByPerson("settings", system_added_by_carol, changed_by),
     "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
     "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.approved": ByPerson("lab", deploy_approved_by_bob, by),
@@ -428,6 +438,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app.state.people = people
     app.state.model_settings = model_settings_for(db, people)
     app.state.approval_switch = ApprovalSwitch(db, people)
+    app.state.system_keys, _, _ = system_keys_lab(db, people)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Lab(db, client)

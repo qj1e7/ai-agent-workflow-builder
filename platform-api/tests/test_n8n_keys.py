@@ -1,15 +1,15 @@
-"""The platform's own keys in n8n and the credential sweep (ADR 0045, ENGINE-PLAN E16, E17), on a
-fake n8n and fake systems: the platform makes a key only after the system shows it can only read
-or post, and n8n's own test passes; every other key goes within a sweep, a member's above all;
-a workflow n8n would run unchecked is taken off; and the daily self-test plants a key the next
-sweep must remove."""
+"""The System keys Key Vault gives through the settings, and the credential sweep (ADR 0045, ADR
+0061 section 4, ENGINE-PLAN E16, E17, DG9), on a fake n8n: the platform makes each key with its
+fixed id and n8n tests it; every other key goes within a sweep, a member's above all; a workflow
+n8n would run unchecked is taken off; and the daily self-test plants a key the next sweep must
+remove. tests/test_system_keys.py holds the keys an Operator adds."""
 
 import asyncio
 import contextlib
 import copy
 import re
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
@@ -22,7 +22,6 @@ from platform_api.builder.service import NOT_SHOWN, UNCHECKED_TEST
 from platform_api.orchestration import KEYS, N8nError, PlatformKeys
 from platform_api.orchestration.n8n_credentials import (
     GONE_WITHIN,
-    JIRA_READS,
     PLANT_FAILED,
     PLANTED_KIND,
     key_test_line,
@@ -58,54 +57,13 @@ GIVEN: dict[KeySystem, N8nKey] = {
         "http://jira",
     ),
 }
-"""What Key Vault would hold. None of it is a secret: the systems below are fakes."""
-
-
-@dataclass
-class Systems:
-    """Slack, GitHub and Jira, as each answers what a key may do."""
-
-    slack_scopes: str | None = "chat:write,channels:read"
-    github_scopes: str | None = ""
-    jira_may: set[str] = field(default_factory=lambda: {"BROWSE_PROJECTS", "USER_PICKER"})
-    jira_lists: set[str] = field(
-        default_factory=lambda: {
-            "BROWSE_PROJECTS",
-            "USER_PICKER",
-            "CREATE_ISSUES",
-            "EDIT_ISSUES",
-            "ADMINISTER",
-            "SOME_PERMISSION_JIRA_ADDS_LATER",
-        }
-    )
-    slack_down: bool = False
-    asked: list[str] = field(default_factory=list[str])
-
-    def client(self) -> httpx.AsyncClient:
-        return httpx.AsyncClient(transport=httpx.MockTransport(self.handle))
-
-    def handle(self, request: httpx.Request) -> httpx.Response:
-        self.asked.append(f"{request.url.host} {request.url.path}")
-        match request.url.host, request.url.path:
-            case "slack", "/api/auth.test" if self.slack_down:
-                return httpx.Response(503)
-            case "slack", "/api/auth.test":
-                headers = {} if self.slack_scopes is None else {"x-oauth-scopes": self.slack_scopes}
-                return httpx.Response(200, json={"ok": True}, headers=headers)
-            case "github", "/user":
-                headers = (
-                    {} if self.github_scopes is None else {"x-oauth-scopes": self.github_scopes}
-                )
-                return httpx.Response(200, json={"login": "reader"}, headers=headers)
-            case "jira", "/rest/api/2/permissions":
-                listed = {name: {"key": name} for name in self.jira_lists}
-                return httpx.Response(200, json={"permissions": listed})
-            case "jira", "/rest/api/2/mypermissions":
-                asked = request.url.params["permissions"].split(",")
-                held = {name: {"havePermission": name in self.jira_may} for name in asked}
-                return httpx.Response(200, json={"permissions": held})
-            case _:
-                return httpx.Response(404)
+"""What Key Vault would hold. None of it is a secret: the systems are fakes."""
+PLACES = {
+    "jira": ("http://jira", None),
+    "github": ("http://github", None),
+    "slack": ("http://slack/api", None),
+}
+"""Each system's address and account as deploy records held them before System keys."""
 
 
 @dataclass
@@ -113,7 +71,6 @@ class Keyed:
     s: InN8n
     keys: PlatformKeys
     sweep: KeySweep
-    systems: Systems
 
     @property
     def n8n(self) -> FakeN8n:
@@ -143,8 +100,8 @@ async def member(k: Keyed, email: str = "carol@example.test") -> str:
 
 @pytest.fixture
 async def k(s: InN8n) -> AsyncIterator[Keyed]:
-    systems = Systems()
-    keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN, systems.client())
+    keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN)
+    await keys.adopt(PLACES)
     workflows = Workflows(s.n8n, s.lab.h.db)
     sweep = KeySweep(s.lab.h.db, keys, workflows)
     lab: Lab = s.lab
@@ -159,13 +116,11 @@ async def k(s: InN8n) -> AsyncIterator[Keyed]:
         keys=keys,
     )
     lab.app.state.builder = lab.builder
-    yield Keyed(s, keys, sweep, systems)
+    yield Keyed(s, keys, sweep)
     await keys.close()
 
 
-async def test_the_platform_makes_each_key_in_its_own_project_once_the_system_shows_its_reach(
-    k: Keyed,
-):
+async def test_the_platform_makes_each_key_in_its_own_project_with_its_fixed_id(k: Keyed):
     await k.sweep.sweep()
     assert k.in_n8n() == {
         JIRA: PLATFORM_PROJECT,
@@ -178,98 +133,40 @@ async def test_the_platform_makes_each_key_in_its_own_project_once_the_system_sh
         GITHUB: "githubApi",
         SLACK: "slackApi",
     }
-    assert sorted(k.systems.asked) == [
-        "github /user",
-        "jira /rest/api/2/mypermissions",
-        "jira /rest/api/2/permissions",
-        "slack /api/auth.test",
-    ]
     slack = k.n8n.credentials[SLACK]
     assert (slack["type"], slack["data"], slack["name"]) == (
         "slackApi",
-        {"accessToken": "slack-token-for-tests"},
-        KEYS["slack"].name,
+        {
+            "accessToken": "slack-token-for-tests",
+            "allowedHttpRequestDomains": "domains",
+            "allowedDomains": "slack.com",
+        },
+        "Slack, a System key",
     )
-    k.systems.asked.clear()
+    assert k.n8n.credentials[JIRA]["data"]["allowedDomains"] == "jira"
+    k.n8n.calls.clear()
     await k.sweep.sweep()
-    assert k.systems.asked == [], "a key already made is not asked about again"
+    ours = (JIRA, GITHUB, SLACK)
+    assert not [c for c in k.n8n.calls if c.endswith(ours)], "a key already made stays"
 
 
-@pytest.mark.parametrize(
-    ("system", "change", "says"),
-    [
-        (
-            "slack",
-            lambda s: setattr(s, "slack_scopes", "chat:write,channels:manage"),
-            "channels:manage",
-        ),
-        ("slack", lambda s: setattr(s, "slack_scopes", None), "Slack did not say"),
-        ("github", lambda s: setattr(s, "github_scopes", "repo"), "more than read (repo)"),
-        ("github", lambda s: setattr(s, "github_scopes", "public_repo, read:org"), "public_repo"),
-        ("github", lambda s: setattr(s, "github_scopes", None), "fine-grained"),
-        ("jira", lambda s: s.jira_may.add("CREATE_ISSUES"), "CREATE_ISSUES"),
-        ("jira", lambda s: s.jira_may.add("ADMINISTER"), "ADMINISTER"),
-        ("jira", lambda s: s.jira_may.add("SOME_PERMISSION_JIRA_ADDS_LATER"), "ADDS_LATER"),
-        ("jira", lambda s: s.jira_lists.clear(), "did not list its permissions"),
-        ("slack", lambda s: setattr(s, "slack_scopes", "chat:write,some:scope"), "some:scope"),
-        ("github", lambda s: setattr(s, "github_scopes", "read:org, some:scope"), "some:scope"),
-    ],
-    ids=[
-        "slack-manages-channels",
-        "slack-says-nothing",
-        "github-repo",
-        "github-public-repo",
-        "github-fine-grained",
-        "jira-creates",
-        "jira-administers",
-        "jira-an-unknown-permission",
-        "jira-lists-nothing",
-        "slack-an-unknown-scope",
-        "github-an-unknown-scope",
-    ],
-)
-async def test_a_key_that_can_write_or_does_not_say_is_refused_at_creation(
-    k: Keyed, system: KeySystem, change: Any, says: str
-):
-    change(k.systems)
-    await k.sweep.sweep()
-    assert KEYS[system].id not in k.n8n.credentials, "never made in n8n"
-    assert KEYS[system].id not in await k.keys.made()
-    [state] = [state for state in await k.keys.states() if state.system == system]
-    assert not state.made and state.refused is not None and says in state.refused
-
-
-async def test_a_jira_key_may_hold_only_what_reading_needs(k: Keyed):
-    """Fail closed: Jira lists every permission it has, and the account must hold none of them but
-    a short list of reads."""
-    assert {
-        "BROWSE_PROJECTS",
-        "VIEW_READONLY_WORKFLOW",
-        "VIEW_DEV_TOOLS",
-        "VIEW_VOTERS_AND_WATCHERS",
-        "USER_PICKER",
-    } == JIRA_READS
-    await k.sweep.sweep()
-    assert JIRA in await k.keys.made(), "browsing and picking users are reads"
-
-
-async def test_a_key_n8n_cannot_connect_with_is_removed_and_says_why(k: Keyed):
+async def test_a_key_whose_test_fails_stays_and_says_why(k: Keyed):
+    """A key may do whatever its account may since ADR 0061, so a failed test says it isn't
+    working on Settings, Systems, and the key stays for when the system answers again."""
     k.n8n.credential_tests[SLACK] = ("Error", "invalid_auth")
     await k.sweep.sweep()
-    assert SLACK not in k.n8n.credentials
-    [state] = [state for state in await k.keys.states() if state.system == "slack"]
-    assert state.refused == "n8n could not connect with the Slack key: invalid_auth"
-
-
-async def test_a_refused_key_is_asked_about_again_an_hour_later(k: Keyed):
-    k.systems.jira_may.add("CREATE_ISSUES")
-    await k.sweep.sweep()
-    k.systems.jira_may.clear()
-    await k.sweep.sweep()
-    assert JIRA not in k.n8n.credentials, "not within the hour"
-    k.s.lab.h.advance(timedelta(hours=1))
-    await k.sweep.sweep()
-    assert JIRA in k.n8n.credentials, "the account lost its write rights, so the key is made"
+    assert SLACK in k.n8n.credentials
+    async with k.s.lab.h.db.connection("orchestration") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT state, state_words FROM orchestration.system_keys WHERE id = %s", (SLACK,)
+            )
+        ).fetchone()
+    assert row is not None
+    assert (row["state"], row["state_words"]) == (
+        "not_working",
+        "Slack didn't accept it. n8n said: invalid_auth",
+    )
 
 
 async def test_the_sweep_deletes_every_key_the_platform_did_not_make_and_keeps_its_own(k: Keyed):
@@ -306,7 +203,7 @@ async def test_a_key_made_again_with_the_platform_s_id_by_someone_else_is_not_tr
     swept = await k.sweep.sweep()
     assert [(r.id, r.changed) for r in swept.removed] == [(SLACK, True)]
     assert k.n8n.credentials[SLACK]["projectId"] == PLATFORM_PROJECT
-    assert k.n8n.credentials[SLACK]["data"] == {"accessToken": "slack-token-for-tests"}
+    assert k.n8n.credentials[SLACK]["data"]["accessToken"] == "slack-token-for-tests"
 
 
 async def test_a_new_secret_in_key_vault_makes_the_key_anew_never_changes_it(k: Keyed):
@@ -320,7 +217,7 @@ async def test_a_new_secret_in_key_vault_makes_the_key_anew_never_changes_it(k: 
     assert swept.removed == ()
     assert f"DELETE /api/v1/credentials/{SLACK}" in k.n8n.calls
     assert not [c for c in k.n8n.calls if c.startswith(("PATCH", "PUT"))], "never changed or moved"
-    assert k.n8n.credentials[SLACK]["data"] == {"accessToken": "rotated-for-tests"}
+    assert k.n8n.credentials[SLACK]["data"]["accessToken"] == "rotated-for-tests"
     assert k.n8n.credentials[SLACK]["createdAt"] != made
     assert SLACK in await k.keys.made()
 
@@ -473,35 +370,6 @@ async def test_no_test_run_starts_on_a_draft_n8n_would_run_unchecked(k: Keyed):
     assert (await runs(k, use_case_id)).status_code == 201
 
 
-async def test_the_platform_asks_again_each_day_and_takes_out_a_key_that_can_now_do_more(
-    k: Keyed,
-):
-    """Every workflow that names it stops: the same sweep takes the live ones off."""
-    await settled(k)
-    use_case_id, workflow_id = await in_the_platforms_project(k.s)
-    with_slack(k, workflow_id)
-    k.s.lab.h.advance(timedelta(days=1))
-    k.systems.slack_scopes = "chat:write,channels:read,channels:history"
-    swept = await k.sweep.sweep()
-    assert SLACK not in k.n8n.credentials and SLACK not in await k.keys.made()
-    assert swept.taken_off == (workflow_id,)
-    assert await finding(k, use_case_id) == ("needs_a_fix", TAKEN_OFF)
-
-
-async def test_a_key_the_system_can_t_be_asked_about_today_stays(k: Keyed):
-    await settled(k)
-    k.s.lab.h.advance(timedelta(days=1))
-    k.systems.slack_scopes = None
-    k.systems.slack_down = True
-    await k.sweep.sweep()
-    assert SLACK in k.n8n.credentials and SLACK in await k.keys.made()
-    k.systems.slack_down = False
-    k.systems.slack_scopes = "chat:write"
-    asked = len(k.systems.asked)
-    await k.sweep.sweep()
-    assert len(k.systems.asked) > asked, "asked again at the next sweep"
-
-
 async def test_one_sweep_at_a_time_so_none_deletes_a_key_another_is_making(
     k: Keyed, monkeypatch: pytest.MonkeyPatch
 ):
@@ -549,8 +417,7 @@ async def test_a_version_naming_a_key_since_taken_out_does_not_go_back_on(k: Key
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     with_slack(k, workflow_id)
     assert (await k.s.lab.move("alice", "pause", use_case_id)).status_code == 200
-    k.s.lab.h.advance(timedelta(days=1))
-    k.systems.slack_scopes = "chat:write,channels:history"
+    k.given({system: key for system, key in GIVEN.items() if system != "slack"})
     await k.sweep.sweep()
     assert SLACK not in await k.keys.made()
     resumed = await k.s.lab.move("alice", "resume", use_case_id)
