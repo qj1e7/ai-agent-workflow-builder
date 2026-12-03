@@ -73,6 +73,7 @@ ELSEWHERE = (
     "8.8.8.8",
     "mock-github",
     "postgresql://u:p@db.example:5432/app",
+    "postgres://u:p@db.example/app?sslmode=require&connect_timeout=5&application_name=wab",
 )
 UNCLEAR = (
     "",
@@ -96,6 +97,14 @@ UNCLEAR = (
     "postgresql://u@/app?host=127.0.0.1",
     "postgresql://u@db.example/app?hostaddr=127.0.0.1",
     "postgresql://u@db.example/app?HOST=/var/run/postgresql",
+    "postgresql://u@db.example/app#?host=127.0.0.1",
+    "postgresql://u@db.example/app?service=elsewhere",
+    "postgresql://u@db.example/app?%68ost=127.0.0.1",
+    "postgres://u@db.example/app?hostaddr=127.0.0.1",
+    "postgresql://db.example?sslmode=@127.0.0.1/app",
+    "postgresql://a@127.0.0.1@db.example/app",
+    "postgresql://u@db.example/app?options=-c%20x%3Dy",
+    "postgresql:///app",
     "host=127.0.0.1 port=5432 dbname=app",
     "host=127.0.0.1",
     "db.example/app",

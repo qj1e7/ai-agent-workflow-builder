@@ -32,6 +32,10 @@ MACHINE = frozenset({"localhost", "host.docker.internal", "gateway.docker.intern
 NAT64 = IPv6Network("64:ff9b::/96")
 LIBPQ_HOSTS = frozenset({"host", "hostaddr"})
 """Query parameters with which libpq connects somewhere other than the address's own host."""
+POSTGRES = frozenset({"postgres", "postgresql"})
+POSTGRES_QUERY = frozenset({"sslmode", "connect_timeout", "application_name"})
+"""The only query parameters a Postgres address may carry. libpq reads others that send it
+elsewhere, such as host, hostaddr and service, the last through pg_service.conf."""
 _NUMBER = re.compile(r"[0-9a-fx.]+")
 _URL = re.compile(r"[a-z][a-z0-9+.-]*://.*", re.IGNORECASE)
 _BARE = re.compile(r"(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(:[0-9]{1,5})?", re.IGNORECASE)
@@ -159,8 +163,9 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
 def host_of(address: str) -> str | None:
     """The one host an address names, in lower case, without the root's dot, and an IP address
     in its usual form. None when there is no single host every reader reads the same way: the
-    address holds a character a URL parser drops, maps or reads as a slash, a host list or a
-    libpq host in its query, or it is neither a URL nor a bare host and port."""
+    address holds a character a URL parser drops, maps or reads as a slash, a host list, a libpq
+    host in its query or, for Postgres, a query parameter not on POSTGRES_QUERY, a # or a second
+    @, or it is neither a URL nor a bare host and port."""
     text = address.strip()
     if not text or not text.isascii() or _UNCLEAR.search(text):
         return None
@@ -179,8 +184,17 @@ def host_of(address: str) -> str | None:
     except ValueError:
         return None
     authority = parts.netloc.rpartition("@")[2]
-    queried = {key.lower() for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
-    if not host or "%" in authority or "," in authority or queried & LIBPQ_HOSTS:
+    queried = {key for key, _ in parse_qsl(parts.query, keep_blank_values=True)}
+    if not host or "%" in authority or "," in authority:
+        return None
+    if parts.scheme.lower() in POSTGRES:
+        # libpq has no fragment, and looks for the user's @ past a ?, so it would read either
+        # differently from urlsplit.
+        if "#" in text or text.count("@") > 1 or text.count("@") != parts.netloc.count("@"):
+            return None
+        if not queried <= POSTGRES_QUERY:
+            return None
+    elif {key.lower() for key in queried} & LIBPQ_HOSTS:
         return None
     host = host.rstrip(".")
     return host if (ip := _ip_of(host)) is None else str(ip)
