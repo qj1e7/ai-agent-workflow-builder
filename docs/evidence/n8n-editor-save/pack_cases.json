@@ -29,6 +29,7 @@
   {"type": "CUSTOM.wabStartFromPortal", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabRecordTheRun", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
+  {"type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {"approvers": 2}},
   {"type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}},
   {"type": "CUSTOM.wabReportFailure", "version": 1, "parameters": {}}
 ]
