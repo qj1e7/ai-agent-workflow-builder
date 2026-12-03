@@ -8,10 +8,11 @@ so a name that answers differently after a check gains nothing there. Any other 
 private ones too, so a system on DevNet works. An address with no single host that n8n, libpq and
 this module all read the same way is refused, and so is a scheme this module can't vouch for.
 
-Nothing calls this module yet. A name in an n8n key is looked up again by n8n when it connects,
-and n8n's SSRF protection checks that lookup only for HTTP, so DG9 must write the address it
-checked into a non-HTTP key, or refuse a name there, and DG10 must judge a non-HTTP host with
-`reached`, since `named` can't see the other names Docker answers for a service."""
+Settings, Systems calls it (DG9, orchestration/system_keys.py) before n8n tests a key. A name
+in an n8n key is looked up again by n8n when it connects, and n8n's SSRF protection checks that
+lookup only for HTTP, so DG9 writes the address it checked into a non-HTTP key, and DG10 must
+judge a non-HTTP host with `reached`, since `named` can't see the other names Docker answers for
+a service."""
 
 import asyncio
 import re

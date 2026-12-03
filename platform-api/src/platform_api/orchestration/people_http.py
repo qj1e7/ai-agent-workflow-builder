@@ -47,7 +47,7 @@ from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
 
 router = APIRouter()
 
-type SettingsArea = Literal["people", "model", "approval"]
+type SettingsArea = Literal["people", "model", "approval", "systems"]
 type N8nAccountState = Literal["none", "invited", "ready"]
 
 

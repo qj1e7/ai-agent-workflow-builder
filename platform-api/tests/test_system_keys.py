@@ -1,0 +1,453 @@
+"""Settings, Systems (ADR 0061, section 4, DG9), on a fake n8n that describes credential types as
+n8n 2.42.6 did in spike DG-S1: any Operator adds or renews a system with no approval, n8n's test
+decides, the platform's own addresses are refused before n8n is asked, every key reaches only
+its own host, and the sweep keeps System keys and deletes every other."""
+
+import json
+from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass
+from ipaddress import ip_address
+from typing import Any
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.db import Database
+from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration.n8n_credentials import CANT_TEST_NOW, PlatformKeys
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
+from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
+from platform_api.settings import KeySystem, N8nKey
+from tests.fake_n8n import FakeN8n
+from tests.support import LOCAL_ENV
+from tests.test_n8n_access import PLATFORM_PROJECT
+from tests.test_n8n_api import api_for
+
+pytestmark = pytest.mark.anyio
+
+NAMES: Mapping[str, str] = {
+    "platform-api": "172.18.0.2",
+    "n8n": "172.18.0.3",
+    "postgres": "172.18.0.4",
+    "acme.zendesk.com": "203.0.113.10",
+    "jira.example.test": "203.0.113.11",
+    "slack.com": "203.0.113.12",
+    "api.pagerduty.com": "203.0.113.13",
+    "gitlab.example.test": "203.0.113.14",
+    "db.devnet.example": "10.20.0.8",
+    "sneaky.example.test": "172.18.0.4",
+}
+"""What each name resolves to. sneaky.example.test answers with the database's address."""
+GIVEN: dict[KeySystem, N8nKey] = {
+    "slack": N8nKey("slackApi", {"accessToken": "slack-token-for-tests"}, "http://slack/api"),
+    "github": N8nKey(
+        "githubApi",
+        {"server": "http://github", "accessToken": "github-token-for-tests"},
+        "http://github",
+    ),
+}
+ZENDESK = {"subdomain": "acme", "email": "ops@example.test", "apiToken": "zen-token-1234"}
+
+
+async def resolve(host: str) -> frozenset[IpAddress]:
+    try:
+        return frozenset({ip_address(host)})
+    except ValueError:
+        found = NAMES.get(host)
+        return frozenset() if found is None else frozenset({ip_address(found)})
+
+
+@dataclass
+class Lab:
+    db: Database
+    n8n: FakeN8n
+    keys: PlatformKeys
+    systems: SystemKeys
+    client: httpx.AsyncClient
+
+    async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
+        return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
+
+    async def put(
+        self, system: str, fields: Mapping[str, Any], user: str = "alice"
+    ) -> httpx.Response:
+        return await self.call(
+            user, "PUT", f"/api/v1/settings/systems/{system}", {"fields": dict(fields)}
+        )
+
+    async def row(self, system: str) -> dict[str, Any] | None:
+        listed = (await self.call("bob", "GET", "/api/v1/settings/systems")).json()
+        return next((r for r in listed["added"] if r["system"] == system), None)
+
+    def creates(self) -> list[str]:
+        return [c for c in self.n8n.calls if c == "POST /api/v1/credentials"]
+
+
+def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
+    n8n = FakeN8n()
+    api = api_for(n8n)
+
+    async def home() -> str:
+        return PLATFORM_PROJECT
+
+    async def pin() -> str:
+        return "2.42.6"
+
+    keys = PlatformKeys(db, api, GIVEN, KeyBox("a-test-sealing-secret"), home)
+    addresses = PlatformAddresses(frozenset({"platform-api", "n8n", "postgres"}), resolve=resolve)
+    return SystemKeys(db, keys, api, addresses, people, pin), keys, n8n
+
+
+@pytest.fixture
+async def sk(db: Database) -> AsyncIterator[Lab]:
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    systems, keys, n8n = system_keys_lab(db, people)
+    app = create_app(LOCAL_ENV)
+    app.state.people = people
+    app.state.system_keys = systems
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield Lab(db, n8n, keys, systems, client)
+
+
+async def test_any_operator_adds_a_system_whose_test_passes_and_the_row_names_who(sk: Lab):
+    added = await sk.put("zendesk", ZENDESK)
+
+    assert added.status_code == 200, added.text
+    assert added.json()["test"] == "passed"
+    row = await sk.row("zendesk")
+    assert row is not None
+    assert (row["address"], row["account"], row["added_by_name"], row["state"]) == (
+        "https://acme.zendesk.com",
+        "ops@example.test",
+        "Alice",
+        "working",
+    )
+    assert "zen-token-1234" not in added.text, "a key is never sent back"
+    [key] = [k for k in sk.n8n.credentials.values() if k["type"] == "zendeskApi"]
+    assert key["id"].startswith("wab-s-") and len(key["id"]) <= 16
+    assert key["projectId"] == PLATFORM_PROJECT
+    assert key["data"] == {
+        **ZENDESK,
+        "allowedHttpRequestDomains": "domains",
+        "allowedDomains": "acme.zendesk.com",
+    }, "the key may reach only Zendesk's own host"
+    assert not [k for k in sk.n8n.credentials if k.startswith("wab-t-")], "the tried key is gone"
+    async with sk.db.connection("orchestration") as conn:
+        changed = await (
+            await conn.execute(
+                "SELECT changed_by, summary FROM orchestration.settings_changes"
+                " WHERE area = 'systems'"
+            )
+        ).fetchall()
+    assert [(c["changed_by"], c["summary"]) for c in changed] == [("alice", "Zendesk was added.")]
+
+
+async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
+    def answer(data: dict[str, Any]) -> tuple[str, str]:
+        if data.get("apiToken") == "wrong-token":
+            return "Error", "Authorization failed - please check your credentials"
+        return "OK", "Connection successful!"
+
+    sk.n8n.test_answer = answer
+
+    failed = await sk.put("zendesk", {**ZENDESK, "apiToken": "wrong-token"})
+
+    assert failed.status_code == 422, failed.text
+    assert failed.json()["detail"] == (
+        "Zendesk didn't accept it. n8n said: Authorization failed - please check your credentials"
+    )
+    assert await sk.row("zendesk") is None
+    assert sk.n8n.credentials == {}, "nothing is left in n8n"
+
+
+@pytest.mark.parametrize(
+    "trouble",
+    [500, ("Error", "Expression timed out after 5000ms"), ("Error", "getaddrinfo EAI_AGAIN x")],
+    ids=["http-500", "expression-timed-out", "eai-again"],
+)
+async def test_n8n_s_own_trouble_is_try_again_and_saves_nothing(
+    sk: Lab, trouble: int | tuple[str, str]
+):
+    sk.n8n.test_answer = lambda _: trouble
+
+    tried = await sk.put("zendesk", ZENDESK)
+
+    assert (tried.status_code, tried.json()["detail"]) == (503, CANT_TEST_NOW)
+    assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
+
+
+async def test_an_approver_who_is_no_operator_only_reads(sk: Lab):
+    refused = await sk.put("zendesk", ZENDESK, user="bob")
+    listed = await sk.call("bob", "GET", "/api/v1/settings/systems")
+
+    assert refused.status_code == 403, refused.text
+    assert listed.status_code == 200 and listed.json()["you_can_change"] is False
+    assert sk.n8n.credentials == {}
+
+
+@pytest.mark.parametrize(
+    ("server", "says"),
+    [
+        ("http://postgres:5432", OWN_ADDRESS),
+        ("http://169.254.169.254", OWN_ADDRESS),
+        ("http://localhost:8080", OWN_ADDRESS),
+        ("http://sneaky.example.test", NOT_FOUND.format(host="sneaky.example.test")),
+        ("https://nowhere.example.test", NOT_FOUND.format(host="nowhere.example.test")),
+    ],
+    ids=["database", "metadata", "loopback", "resolves-to-the-database", "resolves-to-nothing"],
+)
+async def test_an_address_of_the_platform_s_own_is_refused_before_n8n_is_asked(
+    sk: Lab, server: str, says: str
+):
+    refused = await sk.put("gitlab", {"server": server, "accessToken": "glpat-1234"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, says)
+    assert sk.creates() == [], "n8n was never asked to test it"
+
+
+async def test_a_devnet_private_address_is_allowed(sk: Lab):
+    added = await sk.put("gitlab", {"server": "http://10.20.0.7", "accessToken": "glpat-1234"})
+
+    assert added.status_code == 200, added.text
+    row = await sk.row("gitlab")
+    assert row is not None and row["address"] == "http://10.20.0.7"
+
+
+async def test_a_renewal_keeps_the_key_s_id_and_makes_it_anew(sk: Lab):
+    await sk.put("zendesk", ZENDESK)
+    [first] = list(sk.n8n.credentials.values())
+
+    renewed = await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
+
+    assert renewed.status_code == 200, renewed.text
+    [again] = list(sk.n8n.credentials.values())
+    assert again["id"] == first["id"], "every workflow that names it keeps working"
+    assert again["createdAt"] != first["createdAt"], "made anew, never changed in place"
+    assert again["data"]["apiToken"] == "zen-token-5678"
+    row = await sk.row("zendesk")
+    assert row is not None
+    assert (row["added_by_name"], row["updated_by_name"], row["address"]) == (
+        "Alice",
+        "Carol",
+        "https://acme.zendesk.com",
+    )
+
+
+async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/teams/form")
+    put = await sk.put("teams", {})
+    listed = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
+
+    why = "Signing in to Microsoft needs an app the platform doesn't have yet."
+    assert (form.status_code, form.json()["detail"]) == (409, why)
+    assert (put.status_code, put.json()["detail"]) == (422, why)
+    needs = {o["system"]: o["needs_setup"] for o in listed["offered"] if o["needs_setup"]}
+    assert set(needs) == {"teams", "outlook", "sheets", "salesforce", "confluence"}
+    assert [o["system"] for o in listed["offered"]] == list(CATALOGUE), "in the sketch's order"
+
+
+async def test_pagerduty_is_offered_and_kept_with_no_test(sk: Lab):
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/pagerduty/form")
+    added = await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
+
+    assert form.json()["tested"] is False
+    assert added.status_code == 200, added.text
+    assert added.json()["test"] == "not_available"
+    assert added.json()["system"]["state"] == "not_tested"
+    assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n has no test to run"
+
+
+async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_default_required(
+    sk: Lab,
+):
+    async def form(system: str) -> dict[str, dict[str, Any]]:
+        drawn = await sk.call("bob", "GET", f"/api/v1/settings/systems/{system}/form")
+        assert drawn.status_code == 200, drawn.text
+        return {f["name"]: f for f in drawn.json()["fields"]}
+
+    jira, slack, postgres, github = (
+        await form("jira"),
+        await form("slack"),
+        await form("postgres"),
+        await form("github"),
+    )
+
+    assert {n: (f["kind"], f["required"]) for n, f in jira.items()} == {
+        "email": ("text", True),
+        "apiToken": ("secret", True),
+        "domain": ("text", True),
+    }
+    assert (slack["accessToken"]["required"], slack["signatureSecret"]["required"]) == (True, False)
+    assert set(postgres) == {
+        "host",
+        "database",
+        "user",
+        "password",
+        "maxConnections",
+        "ssl",
+        "port",
+    }
+    assert postgres["ssl"]["kind"] == "choice" and postgres["ssl"]["shown_when"] == []
+    assert (github["server"]["required"], github["server"]["default"]) == (
+        False,
+        "https://api.github.com",
+    )
+    assert github["user"]["required"] is True
+
+
+async def test_an_address_typed_with_no_scheme_is_kept_as_n8n_reads_it(sk: Lab):
+    fields = {"domain": "jira.example.test", "email": "bot@example.test", "apiToken": "jt-1234"}
+
+    added = await sk.put("jira", fields)
+
+    assert added.status_code == 200, added.text
+    [key] = list(sk.n8n.credentials.values())
+    assert (key["data"]["domain"], key["data"]["allowedDomains"]) == (
+        "https://jira.example.test",
+        "jira.example.test",
+    )
+    assert added.json()["system"]["address"] == "https://jira.example.test"
+
+
+async def test_a_required_field_left_empty_or_one_n8n_doesn_t_name_is_refused(sk: Lab):
+    empty = await sk.put("jira", {"domain": "jira.example.test", "apiToken": "jira-token-1"})
+    unknown = await sk.put("slack", {"accessToken": "xoxb-1", "allowedDomains": "*"})
+
+    assert (empty.status_code, empty.json()["detail"]) == (422, "Fill in Email first.")
+    assert unknown.status_code == 422
+    assert unknown.json()["detail"] == "n8n names no field allowedDomains for Slack."
+
+
+async def test_a_subdomain_holds_one_label_so_the_key_can_t_be_sent_elsewhere(sk: Lab):
+    refused = await sk.put("zendesk", {**ZENDESK, "subdomain": "x@evil.example/"})
+
+    assert refused.status_code == 422, refused.text
+    assert sk.creates() == []
+
+
+async def test_a_postgres_key_holds_the_address_the_platform_checked(sk: Lab):
+    fields = {
+        "host": "db.devnet.example",
+        "database": "support",
+        "user": "wf",
+        "password": "pw-1234",
+    }
+
+    added = await sk.put("postgres", fields)
+
+    assert added.status_code == 200, added.text
+    row = await sk.row("postgres")
+    assert row is not None
+    assert (row["address"], row["account"]) == ("postgres://db.devnet.example:5432/support", "wf")
+    [key] = list(sk.n8n.credentials.values())
+    assert key["data"]["host"] == "10.20.0.8", "n8n doesn't look the name up again"
+    assert key["data"]["allowUnauthorizedCerts"] is False and key["data"]["sshTunnel"] is False
+
+
+async def test_the_seed_keeps_today_s_credential_ids_and_the_sweep_limits_their_hosts(sk: Lab):
+    await sk.keys.adopt(
+        {"github": ("http://github", "reader"), "slack": ("http://slack/api", None)}
+    )
+
+    await sk.keys.sweep()
+
+    assert {k: c["type"] for k, c in sk.n8n.credentials.items()} == {
+        "wab-github-read": "githubApi",
+        "wab-slack-send": "slackApi",
+    }
+    assert sk.n8n.credentials["wab-slack-send"]["data"]["allowedDomains"] == "slack.com"
+    assert sk.n8n.credentials["wab-github-read"]["data"]["allowedDomains"] == "github"
+    places = await sk.systems.places()
+    assert places == {"GitHub": ("http://github", "reader"), "Slack": ("http://slack/api", None)}
+    listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()
+    assert {r["system"]: r["from_settings"] for r in listed["added"]} == {
+        "github": True,
+        "slack": True,
+    }
+
+
+async def test_an_operator_s_renewal_of_a_seeded_key_takes_its_place(sk: Lab):
+    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.sweep()
+
+    renewed = await sk.put("slack", {"accessToken": "xoxb-new-1234"})
+    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.sweep()
+
+    assert renewed.status_code == 200, renewed.text
+    assert sk.n8n.credentials["wab-slack-send"]["data"]["accessToken"] == "xoxb-new-1234"
+    row = await sk.row("slack")
+    assert row is not None
+    assert (row["from_settings"], row["address"]) == (False, "https://slack.com/api")
+
+
+async def test_the_sweep_keeps_a_system_key_and_deletes_a_stranger(sk: Lab):
+    await sk.put("zendesk", ZENDESK)
+    [ours] = list(sk.n8n.credentials)
+    stranger = sk.n8n.add_credential(PLATFORM_PROJECT, "zendeskApi")
+
+    removed = await sk.keys.sweep()
+
+    assert [r.id for r in removed] == [stranger]
+    assert ours in sk.n8n.credentials
+
+
+async def test_a_system_key_changed_in_n8n_is_made_again_from_what_the_platform_kept(sk: Lab):
+    await sk.put("zendesk", ZENDESK)
+    [ours] = list(sk.n8n.credentials)
+    sk.n8n.edit_credential(ours, allowedDomains="*")
+
+    removed = await sk.keys.sweep()
+
+    assert [(r.id, r.changed) for r in removed] == [(ours, True)]
+    assert sk.n8n.credentials[ours]["data"]["allowedDomains"] == "acme.zendesk.com"
+    assert sk.n8n.credentials[ours]["data"]["apiToken"] == "zen-token-1234"
+
+
+async def test_check_now_keeps_what_n8n_s_test_says(sk: Lab):
+    await sk.put("zendesk", ZENDESK)
+    [ours] = list(sk.n8n.credentials)
+    sk.n8n.credential_tests[ours] = ("Error", "Forbidden")
+
+    checked = await sk.call("bob", "POST", "/api/v1/settings/systems/zendesk/check")
+
+    assert checked.status_code == 200, checked.text
+    assert (checked.json()["state"], checked.json()["state_words"]) == (
+        "not_working",
+        "Zendesk didn't accept it. n8n said: Forbidden",
+    )
+
+
+async def test_reads_and_changes_say_only_what_the_checker_lets_run(sk: Lab):
+    await sk.keys.adopt({"slack": ("http://slack/api", None), "github": ("http://github", None)})
+    await sk.put("zendesk", ZENDESK)
+
+    rows = {
+        r["system"]: r
+        for r in (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+    }
+
+    assert (rows["github"]["reads"], rows["github"]["changes"]) == (["Reads GitHub"], [])
+    assert (rows["slack"]["reads"], rows["slack"]["changes"]) == ([], ["Posts a message in Slack"])
+    assert (rows["zendesk"]["reads"], rows["zendesk"]["changes"]) == ([], []), "not classed yet"
+
+
+async def test_the_key_is_kept_sealed(sk: Lab):
+    await sk.put("zendesk", ZENDESK)
+
+    async with sk.db.connection("orchestration") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT sealed FROM orchestration.system_keys WHERE system = 'zendesk'"
+            )
+        ).fetchone()
+
+    assert row is not None and "zen-token-1234" not in row["sealed"]
+    opened = KeyBox("a-test-sealing-secret").open(row["sealed"])
+    assert opened is not None and json.loads(opened)["apiToken"] == "zen-token-1234"

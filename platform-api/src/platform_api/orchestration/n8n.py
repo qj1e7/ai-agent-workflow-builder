@@ -1351,7 +1351,7 @@ class N8nApi:
         credential_id: str,
         name: str,
         kind: str,
-        data: Mapping[str, str],
+        data: Mapping[str, Any],
         project_id: str,
     ) -> N8nCredential:
         """With the id the platform picks, so a key made again keeps every workflow that names
@@ -1375,6 +1375,29 @@ class N8nApi:
 
     async def delete_credential(self, credential_id: str) -> None:
         _expect(await self._public("DELETE", f"/credentials/{credential_id}"), 200, 204, 404)
+
+    async def credential_types(self) -> list[dict[str, Any]]:
+        """n8n's full description of every credential type, as `/types/credentials.json` serves
+        it to the signed-in owner: each field's label, password mark, default and when it shows.
+        The public schema route has none of these (spike DG-S1, Q1)."""
+        async with self._lock:
+            if not self._signed_in:
+                await self._sign_in()
+        response = await self._http.get("/types/credentials.json")
+        if response.status_code == 401:
+            async with self._lock:
+                await self._sign_in()
+            response = await self._http.get("/types/credentials.json")
+        listed = _expect(response).json()
+        if not isinstance(listed, list):
+            raise N8nError("n8n's /types/credentials.json is not a list of credential types")
+        return [cast(dict[str, Any], t) for t in cast(list[object], listed) if isinstance(t, dict)]
+
+    async def credential_fields(self, kind: str) -> frozenset[str]:
+        """The fields n8n's public API takes for a credential type, so nothing else is sent."""
+        response = _expect(await self._public("GET", f"/credentials/schema/{kind}"))
+        schema = cast(Mapping[str, Any], response.json())
+        return frozenset(cast(Mapping[str, Any], schema.get("properties") or {}))
 
     async def execution(self, execution_id: str, data: bool = True) -> ExecutionRecord | None:
         """With data, the start item and a failure's block and words too. Without, its status

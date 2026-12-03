@@ -169,6 +169,15 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ("orchestration/n8n_credentials.py", "PlatformKeys._make", "self._api.create_credential"): (
         entry("exempt", "none")
     ),
+    # A System key, and no version (DG9). An Operator's key is tried under an id of its own, then
+    # made with the system's fixed id. A changed address or account pauses the workflows that use
+    # it (builder/sweep.py) and stops their runs at the first call.
+    ("orchestration/n8n_credentials.py", "PlatformKeys._try", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
+    ("orchestration/n8n_credentials.py", "PlatformKeys.put", "self._api.create_credential"): (
+        entry("exempt", "none")
+    ),
     ("orchestration/n8n_credentials.py", "PlatformKeys.plant", "self._api.create_credential"): (
         entry("exempt", "none")
     ),
@@ -185,7 +194,6 @@ BUILDS_N8N_CLIENTS: Final = frozenset(
 HTTP_CLIENTS: Final[dict[str, str]] = {
     "oidc.py": "the identity provider",
     "orchestration/n8n.py": "n8n, inside the n8n clients, which only BUILDS_N8N_CLIENTS build",
-    "orchestration/n8n_credentials.py": "each system a key is for, to check the key",
     "orchestration/team_request_card.py": "the Teams Workflows webhook",
     "orchestration/confluence_rest.py": "Confluence",
     "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",

@@ -1,0 +1,268 @@
+"""Settings, Systems over HTTP (ADR 0061, section 4, DG9). Everyone signed in sees the systems.
+Any Operator adds, renews or fixes one, with no approval. A key is sent once and never sent back."""
+
+from datetime import datetime
+from typing import Annotated, Final, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field
+
+from platform_api.auth import SIGNED_IN, CurrentPrincipal
+from platform_api.orchestration.http import Operator
+from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
+from platform_api.orchestration.system_catalogue import FieldKind, Refused, SystemForm, SystemId
+from platform_api.orchestration.system_keys import (
+    CantKeep,
+    CantRead,
+    NotAnOperator,
+    Saved,
+    SystemKeys,
+    SystemRow,
+)
+from platform_api.shared import Role, UserId
+from platform_api.wire import WireIn, WireModel, error_response
+
+router = APIRouter()
+
+NOT_CONNECTED: Final = "This platform is not connected to n8n, so it holds no System keys."
+NO_SUCH_SYSTEM: Final = "No such system"
+NOT_ADDED: Final = "That system isn't added yet."
+
+
+class SystemOut(WireModel):
+    system: SystemId
+    name: str
+    address: str | None = Field(description="Where its key points, as the deploy record keeps it.")
+    account: str | None = Field(description="Who its key signs in as, when the key names one.")
+    from_settings: bool = Field(
+        description="Key Vault gives it through the platform's settings, so no person added it."
+    )
+    state: KeyState
+    state_words: str | None = Field(description="Why it isn't working, in n8n's words.")
+    tested_at: datetime | None
+    added_by: UserId | None
+    added_by_name: str | None
+    added_at: datetime
+    updated_by: UserId | None
+    updated_by_name: str | None
+    updated_at: datetime | None
+    reads: list[str] = Field(
+        description="What workflows can read with it, in the class file's words."
+    )
+    changes: list[str] = Field(
+        description="What workflows can change or post with it, in the class file's words."
+    )
+
+
+class OfferedOut(WireModel):
+    system: SystemId
+    name: str
+    added: bool
+    needs_setup: str | None = Field(
+        description="Why it can't be added yet, in one plain sentence. It has no form then."
+    )
+    tested: bool = Field(description="n8n has a connection test for it.")
+
+
+class SystemsView(WireModel):
+    added: list[SystemOut]
+    offered: list[OfferedOut] = Field(description="Every system, in the sketch's order.")
+    you_can_change: bool = Field(description="True for an Operator.")
+
+
+class ChoiceOut(WireModel):
+    value: str
+    label: str
+
+
+class ShownWhen(WireModel):
+    field: str
+    values: list[str | float | bool]
+
+
+class FieldOut(WireModel):
+    name: str
+    label: str
+    kind: FieldKind
+    required: bool
+    default: str | float | bool | None
+    placeholder: str | None
+    choices: list[ChoiceOut]
+    shown_when: list[ShownWhen] = Field(
+        description="Shown only while each named field holds one of its values."
+    )
+
+
+class SystemFormOut(WireModel):
+    system: SystemId
+    name: str
+    tested: bool = Field(description="n8n has a connection test for it.")
+    fields: list[FieldOut] = Field(description="What n8n says the system needs, in n8n's order.")
+
+
+class SystemIn(WireIn):
+    fields: dict[str, str | float | bool] = Field(
+        description="Each field's value by its name. Sent once: a secret is never sent back."
+    )
+
+
+class SavedOut(WireModel):
+    system: SystemOut
+    test: Literal["passed", "not_available"] = Field(
+        description="n8n's connection test passed, or n8n has none for this system."
+    )
+
+
+def current_system_keys(request: Request) -> SystemKeys:
+    keys: SystemKeys | None = getattr(request.app.state, "system_keys", None)
+    if keys is None:
+        raise HTTPException(status_code=503, detail=NOT_CONNECTED)
+    return keys
+
+
+CurrentSystemKeys = Annotated[SystemKeys, Depends(current_system_keys)]
+
+
+def system_out(row: SystemRow) -> SystemOut:
+    return SystemOut(
+        system=row.system.id,
+        name=row.system.name,
+        address=row.address,
+        account=row.account,
+        from_settings=row.from_settings,
+        state=row.state,
+        state_words=row.state_words,
+        tested_at=row.tested_at,
+        added_by=row.added_by,
+        added_by_name=row.added_by_name,
+        added_at=row.added_at,
+        updated_by=row.updated_by,
+        updated_by_name=row.updated_by_name,
+        updated_at=row.updated_at,
+        reads=list(row.uses.reads),
+        changes=list(row.uses.changes),
+    )
+
+
+def form_out(drawn: SystemForm) -> SystemFormOut:
+    return SystemFormOut(
+        system=drawn.system.id,
+        name=drawn.system.name,
+        tested=drawn.form.tested,
+        fields=[
+            FieldOut(
+                name=f.name,
+                label=f.label,
+                kind=f.kind,
+                required=f.required,
+                default=f.default,
+                placeholder=f.placeholder,
+                choices=[ChoiceOut(value=c.value, label=c.label) for c in f.choices],
+                shown_when=[ShownWhen(field=k, values=list(v)) for k, v in f.shown_when.items()],
+            )
+            for f in drawn.fields
+        ],
+    )
+
+
+@router.get(
+    "/api/v1/settings/systems",
+    tags=["settings"],
+    description="The systems added on Settings, Systems, and every system the platform offers.",
+    responses={**SIGNED_IN, 503: error_response(NOT_CONNECTED)},
+)
+async def get_systems(principal: CurrentPrincipal, keys: CurrentSystemKeys) -> SystemsView:
+    now = await keys.view()
+    return SystemsView(
+        added=[system_out(row) for row in now.added],
+        offered=[
+            OfferedOut(
+                system=o.system.id,
+                name=o.system.name,
+                added=o.added,
+                needs_setup=o.needs_setup,
+                tested=o.tested,
+            )
+            for o in now.offered
+        ],
+        you_can_change=Role.OPERATOR in principal.roles,
+    )
+
+
+@router.get(
+    "/api/v1/settings/systems/{system}/form",
+    tags=["settings"],
+    description="What n8n says the system's key needs, drawn from n8n's own description.",
+    responses={
+        **SIGNED_IN,
+        404: error_response(NO_SUCH_SYSTEM),
+        409: error_response("The system needs setup the platform doesn't have yet"),
+        503: error_response("n8n can't be read now"),
+    },
+)
+async def get_system_form(
+    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys
+) -> SystemFormOut:
+    match await keys.form(system):
+        case None:
+            raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
+        case Refused(words):
+            raise HTTPException(status_code=409, detail=words)
+        case CantRead(words):
+            raise HTTPException(status_code=503, detail=words)
+        case drawn:
+            return form_out(drawn)
+
+
+@router.put(
+    "/api/v1/settings/systems/{system}",
+    tags=["settings"],
+    description=(
+        "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing "
+        "changes unless the test passes, or n8n has no test for the system. An address of the "
+        "platform's own is refused before n8n is asked. Any Operator may, with no approval."
+    ),
+    responses={
+        **SIGNED_IN,
+        403: error_response("Not an Operator now"),
+        404: error_response(NO_SUCH_SYSTEM),
+        422: error_response("What was filled in, or n8n's test, says the key won't work"),
+        503: error_response("n8n couldn't test it now, or the key can't be kept"),
+    },
+)
+async def put_system(
+    system: str, body: SystemIn, principal: Operator, keys: CurrentSystemKeys
+) -> SavedOut:
+    match await keys.save(system, body.fields, principal):
+        case None:
+            raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
+        case NotAnOperator(words):
+            raise HTTPException(status_code=403, detail=words)
+        case Refused(words) | NotPassed(words):
+            raise HTTPException(status_code=422, detail=words)
+        case TryLater(words) | CantRead(words) | CantKeep(words):
+            raise HTTPException(status_code=503, detail=words)
+        case Saved(row, tested):
+            return SavedOut(system=system_out(row), test=tested)
+
+
+@router.post(
+    "/api/v1/settings/systems/{system}/check",
+    tags=["settings"],
+    description="Has n8n test the key the system has now, and keeps what it says. It only reads.",
+    responses={
+        **SIGNED_IN,
+        404: error_response(NOT_ADDED),
+        503: error_response("n8n couldn't test it now"),
+    },
+)
+async def check_system(
+    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys
+) -> SystemOut:
+    match await keys.check(system):
+        case None:
+            raise HTTPException(status_code=404, detail=NOT_ADDED)
+        case TryLater(words):
+            raise HTTPException(status_code=503, detail=words)
+        case row:
+            return system_out(row)

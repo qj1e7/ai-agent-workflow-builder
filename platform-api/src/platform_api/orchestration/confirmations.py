@@ -18,7 +18,7 @@ from platform_api.shared import Principal, Role, UserId
 
 ConfirmationId = NewType("ConfirmationId", str)
 
-type Area = Literal["people", "model", "approval"]
+type Area = Literal["people", "model", "approval", "systems"]
 HISTORY_SHOWN = 50
 
 LOCK_PEOPLE = "LOCK TABLE orchestration.people IN SHARE ROW EXCLUSIVE MODE"

@@ -40,6 +40,7 @@ from platform_api.orchestration import (
     people_http,
     self_test,
     settings_http,
+    systems_http,
 )
 from platform_api.orchestration import http as orchestration_http
 from platform_api.orchestration.n8n_credentials import key_test_line
@@ -153,6 +154,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(jira_reads_http.router)
     app.include_router(confluence_reads_http.router)
     app.include_router(settings_http.router)
+    app.include_router(systems_http.router)
     app.include_router(people_http.router)
     app.include_router(monitoring_http.router)
 

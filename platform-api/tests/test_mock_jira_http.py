@@ -6,7 +6,6 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.db import Database
-from platform_api.orchestration.n8n_credentials import Scoped, probe
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
@@ -16,7 +15,6 @@ from platform_api.orchestration.write_actions import (
     digest,
 )
 from platform_api.practice_jira import PracticeJira, practice_reader_token, practice_token
-from platform_api.settings import N8nKey
 from platform_api.shared import ProposalId, RunId
 from tests.practice import BASE, PracticeKit
 from tests.support import ALICE, LOCAL_ENV, NOW, SPEC
@@ -152,12 +150,10 @@ async def test_the_practice_jira_refuses_a_bad_date_in_updated_with_jiras_words(
     assert "field 'updated'" in response.text
 
 
-@pytest.mark.parametrize(("reader", "scoped"), [(True, True), (False, False)])
-async def test_the_practice_jira_s_second_account_may_only_browse(
-    db: Database, reader: bool, scoped: bool
-):
-    """The key the platform makes for n8n's own Jira block (ADR 0045). The platform's own account
-    writes tickets, so its token is refused as such a key."""
+@pytest.mark.parametrize("reader", [True, False])
+async def test_the_practice_jira_s_second_account_may_only_browse(db: Database, reader: bool):
+    """The key the platform makes for n8n's own Jira block from the practice Jira's second
+    account, which can't write. The platform's own account writes tickets."""
     store = PracticeJira(
         db, practice_token(SIGNING), "http://localhost:8080", practice_reader_token(SIGNING)
     )
@@ -165,13 +161,9 @@ async def test_the_practice_jira_s_second_account_may_only_browse(
     app.state.practice_jira = store
     token = store.reader_token if reader else store.token
     assert token is not None
-    url = "http://test/practice-jira"
-    key = N8nKey("jiraSoftwareServerPatApi", {"domain": url, "personalAccessToken": token}, url)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
-        asked = await probe("jira", key, c)
-        assert isinstance(asked, Scoped) is scoped, asked
         made = await c.post(
             "/practice-jira/rest/api/2/issue",
             json={

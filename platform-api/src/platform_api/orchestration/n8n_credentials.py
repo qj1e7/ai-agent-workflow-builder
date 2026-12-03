@@ -1,33 +1,30 @@
-"""The platform's own keys in n8n, and the credential sweep (ADR 0045, ENGINE-PLAN E16, E17).
+"""The keys in the platform's n8n, which are the System keys, and the credential sweep (ADR 0045,
+ADR 0061 section 4, ENGINE-PLAN E16, E17, DG9).
 
 n8n's own blocks for an outside system run with a key from n8n's credential store. Only the
-platform makes one, in its own n8n project, from what Key Vault holds, and only a key the system
-itself shows can do no more than read or post. Before making it, the platform asks the system
-what the key may do, against a list of what reading or posting needs, so anything unknown is a
-refusal. After making it, n8n's own connection test must pass. Each key has a fixed id, so a key
-made again keeps every workflow that names it working. A key never leaves the platform's project
-(ADR 0045, as amended).
+platform makes one, in its own n8n project, one a system on Settings, Systems. A key Key Vault
+gives through the platform's settings is made from there, and one an Operator added from the
+fields they filled in, which the platform keeps sealed (`Vault`). Since ADR 0061 a key may do
+whatever its account may: the guard is that only a deployed version runs in the platform's
+project, and every key may reach only its own system's host (spike DG-S1, Q6). Each key has a
+fixed id, so a key made again keeps every workflow that names it working. A key never leaves the
+platform's project (ADR 0045, as amended).
 
 A key is the platform's while n8n holds it exactly as the platform made it: with the id, the type
 and the made and changed times n8n gave the platform's own create, in the platform's project. The
 record is never moved on from what n8n says later. A key that differs in any of these was
-changed, moved, or deleted and made again by someone else, and is deleted and made anew.
+changed, moved, or deleted and made again by someone else, and is deleted and made anew. No
+System key signs in yet, so no key n8n refreshes by itself is made (spike DG-S1, Q5): the
+sign-in systems need setup.
 
 The sweep lists every key in n8n as its owner every minute, and deletes each one the platform
 did not make: n8n loads every built-in block (ADR 0051), so a key of anyone else's could run with
 another operation, which no grade sees. The one kind it keeps is a member's key that n8n moved
 into the platform's project as their staff account ended, before nobody worked in the platform's
 n8n (ADR 0058), which the platform noted then and never treats as its own (quarantined).
-
-Teams, Outlook and Gmail have no key. n8n's Teams block posts to a channel only with a person's
-own sign-in, which the platform cannot hold (n8n 2.42.6: "app-only Graph supports only migration
-import"). n8n's Gmail block asks Google for the right to change mail, so a key that can only send
-does not work with it. n8n rewrites an Outlook app key each time it gets a token from Microsoft,
-so the sweep could not tell such a key changed in n8n from one n8n refreshed.
 """
 
 import asyncio
-import base64
 import hashlib
 import json
 import logging
@@ -35,14 +32,16 @@ import secrets
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 
 from platform_api.db import Database
+from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
-from platform_api.orchestration.platform_keys import KEYS, KeySpec
+from platform_api.orchestration.system_catalogue import CATALOGUE, host_in, platform_fields
 from platform_api.settings import KeySystem, N8nKey
+from platform_api.shared import UserId
 
 log = logging.getLogger(__name__)
 
@@ -53,216 +52,83 @@ TEST_EVERY = timedelta(days=1)
 GONE_WITHIN = timedelta(minutes=2)
 """The sweep runs every minute, so a planted key is gone within one, and a second covers a slow
 look."""
-ASK_SECONDS = 15.0
-ASK_AGAIN = timedelta(hours=1)
-"""A refused key is asked about again this often, since its account's rights can change while
-Key Vault holds the same secret."""
-ASK_DAILY = timedelta(days=1)
-"""How often the system is asked again what a key the platform made may do."""
+MAKE_AGAIN = timedelta(hours=1)
+"""A key n8n would not take is tried again this often, with the same data."""
+TEST_DAILY = timedelta(days=1)
+"""How often the sweep tests each key again, so Settings, Systems says whether it still works."""
+TRYING = "wab-t-"
+"""The id a key under test starts with, for the moment it exists. The sweep never runs then."""
+TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
+"""What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
+change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
+CANT_TEST_NOW: Final = "n8n couldn't test it just now. Try again in a minute."
+
+
+class Vault(Protocol):
+    """Where an Operator's System key is kept. Today's adapter seals it in the platform's
+    database under SETTINGS_ENCRYPTION_KEY, which Key Vault holds, as a model key is (ADR 0022)."""
+
+    def seal(self, key: str) -> str: ...
+
+    def open(self, sealed: str) -> str | None: ...
 
 
 @dataclass(frozen=True)
-class Scoped:
-    """The system shows the key can do no more than its class: read, or post."""
-
-
-@dataclass(frozen=True)
-class KeyRefused:
-    words: str
-
-
-@dataclass(frozen=True)
-class Unanswered:
-    """The system could not be asked now: it did not answer, or answered that it was busy or
-    broken. A new key is not made. A key already made stays until the system answers."""
-
-    words: str
-
-
-type Probed = Scoped | KeyRefused | Unanswered
-
-
-class _NoAnswer(Exception):
+class Passed:
     pass
 
 
-def _answered(response: httpx.Response) -> httpx.Response:
-    if response.status_code == 429 or response.status_code >= 500:
-        raise _NoAnswer(f"it answered {response.status_code}")
-    return response
+@dataclass(frozen=True)
+class NotPassed:
+    """The system, or n8n, didn't take the key. The words are n8n's, with any secret taken out."""
+
+    words: str
 
 
-JIRA_READS = frozenset(
-    {
-        "BROWSE_PROJECTS",
-        "VIEW_READONLY_WORKFLOW",
-        "VIEW_DEV_TOOLS",
-        "VIEW_VOTERS_AND_WATCHERS",
-        "USER_PICKER",
-    }
-)
-"""The Jira permissions a key that only reads may hold: browsing projects and issues, and seeing
-their workflows, development links, voters, watchers and users. Every other permission Jira
-lists, one it adds later included, must be one the account does not have."""
-GITHUB_READS = frozenset(
-    {
-        "",
-        "read:org",
-        "read:user",
-        "user:email",
-        "read:project",
-        "read:packages",
-        "read:discussion",
-        "read:audit_log",
-        "read:gpg_key",
-        "read:public_key",
-        "read:ssh_signing_key",
-        "read:enterprise",
-    }
-)
-"""A classic GitHub token's scopes that only read. No scope at all reads public repositories.
-Any other scope, one GitHub adds later included, is a refusal."""
-SLACK_POSTS = frozenset(
-    {
-        "chat:write",
-        "chat:write.public",
-        "channels:read",
-        "groups:read",
-        "im:read",
-        "mpim:read",
-        "users:read",
-        "team:read",
-    }
-)
-"""A Slack bot's scopes that post, and read the lists n8n's editor offers to post to. chat:write
-also lets the bot edit or delete its own messages, which ADR 0045 accepts and records. Any other
-scope is a refusal."""
+@dataclass(frozen=True)
+class TryLater:
+    words: str
 
 
-def _scopes(response: httpx.Response) -> set[str] | None:
-    """The scopes a GitHub or Slack token has, as each says them in X-OAuth-Scopes. None when the
-    answer does not say."""
-    raw = response.headers.get("x-oauth-scopes")
-    if raw is None:
-        return None
-    return {scope.strip() for scope in raw.split(",")}
+@dataclass(frozen=True)
+class NoTest:
+    """n8n has no connection test for the type, as for PagerDuty."""
 
 
-async def _ask_jira(http: httpx.AsyncClient, key: N8nKey) -> Probed:
-    """Jira lists every permission it has; the account must hold none but JIRA_READS."""
-    if key.kind == "jiraSoftwareCloudApi":
-        auth = base64.b64encode(f"{key.data['email']}:{key.data['apiToken']}".encode()).decode()
-        header = f"Basic {auth}"
-    else:
-        header = f"Bearer {key.data['personalAccessToken']}"
-    headers = {"Authorization": header, "Accept": "application/json"}
-    listed = _answered(await http.get(f"{key.asks}/rest/api/2/permissions", headers=headers))
-    names = _jira_permissions(listed)
-    if names is None:
-        return KeyRefused(f"Jira did not list its permissions: it answered {listed.status_code}.")
-    held = _answered(
-        await http.get(
-            f"{key.asks}/rest/api/2/mypermissions",
-            params={"permissions": ",".join(sorted(names))},
-            headers=headers,
-        )
-    )
-    answers = _jira_permissions(held)
-    if answers is None:
-        return KeyRefused(f"Jira did not say what the key may do: it answered {held.status_code}.")
-    for name in sorted(set(names) - JIRA_READS):
-        said = answers.get(name)
-        if not isinstance(said, dict):
-            return KeyRefused(f"Jira did not say whether the key may {name}.")
-        if cast(Mapping[str, Any], said).get("havePermission") is not False:
-            return KeyRefused(
-                f"The Jira key can do more than read ({name}). Use an account that can only browse."
-            )
-    return Scoped()
+type Tested = Passed | NotPassed | TryLater | NoTest
+type KeyState = Literal["working", "not_working", "not_tested"]
 
 
-def _jira_permissions(response: httpx.Response) -> dict[str, Any] | None:
-    """Jira's permissions by name, as both its lists answer them. None for an answer that holds
-    none, which is never a pass."""
-    if response.status_code != 200:
-        return None
-    said = cast(Mapping[str, Any], response.json()).get("permissions")
-    return cast(dict[str, Any], said) if isinstance(said, dict) and said else None
+def state_of(tested: Tested) -> tuple[KeyState, str | None] | None:
+    """What a test says of the key, or None when it says nothing of it."""
+    match tested:
+        case Passed():
+            return "working", None
+        case NotPassed(words=words):
+            return "not_working", words
+        case NoTest():
+            return "not_tested", None
+        case TryLater():
+            return None
 
 
-async def _ask_github(http: httpx.AsyncClient, key: N8nKey) -> Probed:
-    response = _answered(
-        await http.get(
-            f"{key.asks}/user", headers={"Authorization": f"token {key.data['accessToken']}"}
-        )
-    )
-    if response.status_code != 200:
-        return KeyRefused(f"GitHub did not take the key: it answered {response.status_code}.")
-    scopes = _scopes(response)
-    if scopes is None:
-        return KeyRefused(
-            "GitHub does not say what this key may do, as for a fine-grained token or an app. "
-            "Use a classic token with read scopes only, or none."
-        )
-    if more := sorted(scopes - GITHUB_READS):
-        return KeyRefused(f"The GitHub key can do more than read ({', '.join(more)}).")
-    return Scoped()
-
-
-async def _ask_slack(http: httpx.AsyncClient, key: N8nKey) -> Probed:
-    response = _answered(
-        await http.post(
-            f"{key.asks}/auth.test", headers={"Authorization": f"Bearer {key.data['accessToken']}"}
-        )
-    )
-    answer: Mapping[str, Any] = (
-        cast(Mapping[str, Any], response.json()) if response.status_code == 200 else {}
-    )
-    if answer.get("ok") is not True:
-        return KeyRefused(
-            f"Slack did not take the key: {answer.get('error', response.status_code)}."
-        )
-    scopes = _scopes(response)
-    if scopes is None:
-        return KeyRefused("Slack did not say what the key may do.")
-    if more := sorted(scopes - SLACK_POSTS):
-        return KeyRefused(f"The Slack key can do more than post ({', '.join(more)}).")
-    return Scoped()
-
-
-PROBES: Mapping[KeySystem, Callable[[httpx.AsyncClient, N8nKey], Awaitable[Probed]]] = {
-    "jira": _ask_jira,
-    "github": _ask_github,
-    "slack": _ask_slack,
-}
-
-
-async def probe(system: KeySystem, key: N8nKey, http: httpx.AsyncClient) -> Probed:
-    """What the system says the key may do. Anything but a clear "only read" or "only post" is a
-    refusal, and a system that does not answer is not a pass either."""
-    try:
-        return await PROBES[system](http, key)
-    except (httpx.HTTPError, _NoAnswer) as error:
-        return Unanswered(
-            f"The platform could not ask {KEYS[system].said} what the key may do: {error}."
-        )
-    except (ValueError, KeyError) as error:
-        return KeyRefused(
-            f"The platform could not read what {KEYS[system].said} said about the key: {error}."
-        )
-
-
-def fingerprint(kind: str, data: Mapping[str, str], salt: str) -> str:
-    """Says whether Key Vault holds new data for a key, without keeping the secret."""
+def fingerprint(kind: str, data: Mapping[str, Any], salt: str) -> str:
+    """Says whether there is new data for a key, without keeping the secret."""
     body = json.dumps({"kind": kind, "data": dict(data)}, sort_keys=True)
     return f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
 
 
-def _same(kind: str, data: Mapping[str, str], kept: str | None) -> bool:
+def _same(kind: str, data: Mapping[str, Any], kept: str | None) -> bool:
     if kept is None or ":" not in kept:
         return False
     salt = kept.partition(":")[0]
     return secrets.compare_digest(fingerprint(kind, data, salt), kept)
+
+
+def key_id() -> str:
+    """A new System key's id: 16 characters, the most n8n takes, and no system's name, since
+    some names would not fit (spike DG-S1, change 5)."""
+    return f"wab-s-{secrets.token_hex(5)}"
 
 
 @dataclass(frozen=True)
@@ -276,76 +142,86 @@ class KeyRemoved:
     """It was one of the platform's own keys, changed, moved, or made again by someone else."""
 
 
-@dataclass(frozen=True)
-class KeyState:
-    system: KeySystem
-    made: bool
-    refused: str | None
-
-
 class KeyApi(Protocol):
     async def credentials(self) -> list[N8nCredential]: ...
 
     async def create_credential(
-        self, credential_id: str, name: str, kind: str, data: Mapping[str, str], project_id: str
+        self, credential_id: str, name: str, kind: str, data: Mapping[str, Any], project_id: str
     ) -> N8nCredential: ...
 
     async def test_credential(self, credential_id: str) -> tuple[bool, str]: ...
 
     async def delete_credential(self, credential_id: str) -> None: ...
 
+    async def credential_fields(self, kind: str) -> frozenset[str]: ...
 
-_MADE = (
-    "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at"
-    " FROM orchestration.n8n_keys"
+
+@dataclass(frozen=True)
+class Putting:
+    """An Operator's key for a system, as the form gave it and the platform checked it."""
+
+    system: str
+    name: str
+    kind: str
+    data: Mapping[str, Any]
+    address: str
+    account: str | None
+    tested: bool
+    by: str
+    secrets: tuple[str, ...]
+    """The values n8n's answer must never repeat."""
+
+
+@dataclass(frozen=True)
+class Put:
+    tested: Tested
+
+
+_ROW = (
+    "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
+    " source, sealed, address, account, tested_at FROM orchestration.system_keys"
 )
 
 
 class PlatformKeys:
-    """The platform's keys in n8n, and the sweep of every other key."""
+    """The System keys in n8n, and the sweep of every other key."""
 
     def __init__(
         self,
         db: Database,
         api: KeyApi | None,
         keys: Mapping[KeySystem, N8nKey],
-        http: httpx.AsyncClient | None = None,
+        vault: Vault | None = None,
         home: Callable[[], Awaitable[str | None]] | None = None,
     ) -> None:
         self._db = db
         self._api = api
         self._keys = dict(keys)
-        self._http = http or httpx.AsyncClient(timeout=ASK_SECONDS)
+        self._vault = vault
         self._home = home or (lambda: platform_project(db))
         self._lock = asyncio.Lock()
-        """One look at n8n's keys at a time, so a sweep never deletes a key another is making
-        before it is recorded. platform-api runs as one replica."""
+        """One look at n8n's keys at a time, so a sweep never deletes a key another is making or
+        trying before it is recorded. platform-api runs as one replica."""
         self._plant_failed: str | None = None
         """Why the last try to plant the daily key failed, until one succeeds."""
+        self._sendable: dict[str, frozenset[str]] = {}
 
     async def close(self) -> None:
-        await self._http.aclose()
+        return None
+
+    @property
+    def keeps_keys(self) -> bool:
+        """An Operator's key can be kept, sealed, so it can be made again."""
+        return self._vault is not None
 
     async def made(self) -> dict[str, str]:
         """Each key the platform made and n8n holds as it was made, by id, with its n8n credential
         type. Only these pass the checker."""
         async with self._db.connection("orchestration") as conn:
             rows = await (
-                await conn.execute(_MADE + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
+                await conn.execute(_ROW + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
             ).fetchall()
         return {row["id"]: row["kind"] for row in rows}
-
-    async def states(self) -> list[KeyState]:
-        async with self._db.connection("orchestration") as conn:
-            rows = await (await conn.execute(_MADE + " ORDER BY system")).fetchall()
-        return [
-            KeyState(
-                row["system"],
-                row["refused"] is None and row["n8n_created_at"] is not None,
-                row["refused"],
-            )
-            for row in rows
-        ]
 
     async def sweep(self) -> list[KeyRemoved]:
         """One look at every key in n8n: deletes each the platform did not make, or no longer
@@ -365,10 +241,176 @@ class PlatformKeys:
             await self._ensure(home, [c for c in listed if c.id not in gone])
             return removed
 
+    async def put(self, putting: Putting) -> Put:
+        """An Operator's key for a system, tried first under a key of its own, which is deleted
+        after. Only a key that passes, or one n8n can't test, takes the system's place: the old key
+        is deleted and the new one made with the system's fixed id, so every workflow that names
+        it keeps working. One that fails changes nothing."""
+        if self._api is None or self._vault is None:
+            return Put(TryLater(CANT_TEST_NOW))
+        async with self._lock:
+            home = await self._home()
+            if home is None:
+                return Put(TryLater(CANT_TEST_NOW))
+            tried = await self._try(putting, home)
+            if isinstance(tried, NotPassed | TryLater):
+                return Put(tried)
+            async with self._db.connection("orchestration") as conn:
+                row = await (
+                    await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
+                ).fetchone()
+            key = key_id() if row is None else row["id"]
+            try:
+                await self._api.delete_credential(key)
+                made = await self._api.create_credential(
+                    key, putting.name, putting.kind, putting.data, home
+                )
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning("n8n did not take %s's key: %s", putting.name, answered(error))
+                return Put(TryLater(CANT_TEST_NOW))
+            sealed = self._vault.seal(json.dumps(dict(putting.data)))
+            state, words = state_of(tried) or ("not_tested", None)
+            print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8))
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
+                    " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
+                    " address, account, added_by, added_at, state, state_words, tested_at)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
+                    " %s, %s, %s)"
+                    " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind,"
+                    " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
+                    " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
+                    " checked_at = EXCLUDED.checked_at, source = 'operator',"
+                    " sealed = EXCLUDED.sealed, address = EXCLUDED.address,"
+                    " account = EXCLUDED.account, updated_by = EXCLUDED.added_by,"
+                    " updated_at = EXCLUDED.added_at, state = EXCLUDED.state,"
+                    " state_words = EXCLUDED.state_words, tested_at = EXCLUDED.tested_at",
+                    (
+                        key,
+                        putting.system,
+                        putting.kind,
+                        print_,
+                        made.created_at,
+                        made.updated_at,
+                        uow.now,
+                        sealed,
+                        putting.address,
+                        putting.account,
+                        putting.by,
+                        uow.now,
+                        state,
+                        words,
+                        uow.now,
+                    ),
+                )
+                verb = "added" if row is None else "updated"
+                await _history.record_change(
+                    uow, "systems", UserId(putting.by), f"{putting.name} was {verb}."
+                )
+            log.info("an Operator %s %s's key in n8n", verb, putting.name)
+            return Put(tried)
+
+    async def check(self, system: str) -> Tested | None:
+        """n8n's test of the key the system has now, kept as its state. None when it has none."""
+        if self._api is None:
+            return None
+        async with self._lock:
+            async with self._db.connection("orchestration") as conn:
+                row = await (
+                    await conn.execute(
+                        _ROW + " WHERE system = %s AND n8n_created_at IS NOT NULL", (system,)
+                    )
+                ).fetchone()
+            if row is None:
+                return None
+            return await self._test_again(row)
+
+    async def _try(self, putting: Putting, home: str) -> Tested:
+        assert self._api is not None
+        trial = f"{TRYING}{secrets.token_hex(5)}"
+        try:
+            await self._api.create_credential(trial, putting.name, putting.kind, putting.data, home)
+        except N8nError as error:
+            if error.status == 400:
+                return NotPassed(
+                    _scrubbed(f"n8n didn't take what was filled in: {error}", putting.secrets)
+                )
+            return TryLater(CANT_TEST_NOW)
+        except httpx.HTTPError:
+            return TryLater(CANT_TEST_NOW)
+        try:
+            if not putting.tested:
+                return NoTest()
+            return await self._tested(trial, putting.name, putting.secrets)
+        finally:
+            try:
+                await self._api.delete_credential(trial)
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning("could not delete the key tried for %s: %s", putting.name, error)
+
+    async def _tested(self, key: str, name: str, hidden: Sequence[str]) -> Tested:
+        """n8n's connection test. A 500, n8n's 5-second limit and a lookup that failed for now
+        are n8n's own trouble, not the key's (spike DG-S1, change 6)."""
+        assert self._api is not None
+        try:
+            works, said = await self._api.test_credential(key)
+        except N8nError as error:
+            if error.status is not None and error.status >= 500:
+                return TryLater(CANT_TEST_NOW)
+            raise
+        except httpx.HTTPError:
+            return TryLater(CANT_TEST_NOW)
+        if works:
+            return Passed()
+        if any(trouble in said for trouble in TRY_AGAIN_SAID):
+            return TryLater(CANT_TEST_NOW)
+        if "No testing function found" in said:
+            return NoTest()
+        return NotPassed(_scrubbed(f"{name} didn't accept it. n8n said: {said}", hidden))
+
+    async def _test_again(self, row: Mapping[str, Any]) -> Tested:
+        system = CATALOGUE.get(row["system"])
+        name = row["system"] if system is None else system.name
+        try:
+            tested = await self._tested(row["id"], name, self._secrets_of(row))
+        except (N8nError, httpx.HTTPError) as error:
+            tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
+        found = state_of(tested)
+        if found is not None:
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET state = %s, state_words = %s,"
+                    " tested_at = %s WHERE id = %s",
+                    (*found, uow.now, row["id"]),
+                )
+        return tested
+
+    def _secrets_of(self, row: Mapping[str, Any]) -> tuple[str, ...]:
+        data = self._data_of(row)
+        return () if data is None else secrets_in(data)
+
+    async def adopt(self, places: Mapping[str, tuple[str | None, str | None]]) -> None:
+        """Each key Key Vault gives through the platform's settings becomes its system's System
+        key, with its fixed id from before, unless an Operator has added that system: theirs is
+        the one in use. `places` is each system's address and account as deploy records held
+        them before System keys, so nothing live pauses at the upgrade (Appendix E)."""
+        async with self._db.transaction("orchestration") as uow:
+            for system, key in self._keys.items():
+                address, account = places.get(system, (None, None))
+                await uow.conn.execute(
+                    "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
+                    " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
+                    " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
+                    " address = EXCLUDED.address, account = EXCLUDED.account"
+                    " WHERE system_keys.source = 'settings'",
+                    (SETTINGS_IDS[system], system, key.kind, uow.now, address, account, uow.now),
+                )
+
     async def _remove_foreign(self, listed: Sequence[N8nCredential], home: str) -> list[KeyRemoved]:
         assert self._api is not None
         async with self._db.connection("orchestration") as conn:
-            ours = {r["id"]: r for r in await (await conn.execute(_MADE)).fetchall()}
+            ours = {r["id"]: r for r in await (await conn.execute(_ROW)).fetchall()}
             quarantined = {
                 row["key_id"]
                 for row in await (
@@ -395,7 +437,7 @@ class PlatformKeys:
             for gone in removed:
                 if gone.changed:
                     await uow.conn.execute(
-                        "UPDATE orchestration.n8n_keys SET n8n_created_at = NULL,"
+                        "UPDATE orchestration.system_keys SET n8n_created_at = NULL,"
                         " n8n_updated_at = NULL, fingerprint = NULL WHERE id = %s",
                         (gone.id,),
                     )
@@ -407,111 +449,102 @@ class PlatformKeys:
         return removed
 
     async def _ensure(self, home: str, listed: Sequence[N8nCredential]) -> None:
-        """Makes each configured key n8n does not hold, and makes anew one Key Vault holds new
-        data for. A key no longer configured is deleted."""
+        """Makes each System key n8n does not hold, and makes anew one with new data. A key Key
+        Vault no longer gives through the settings is deleted, with its record."""
         assert self._api is not None
         held = {c.id for c in listed}
         async with self._db.connection("orchestration") as conn:
-            ours = {r["system"]: r for r in await (await conn.execute(_MADE)).fetchall()}
-        for system, spec in KEYS.items():
-            key = self._keys.get(system)
-            record = ours.get(system)
-            if key is None:
-                if spec.id in held and record is not None:
-                    await self._api.delete_credential(spec.id)
-                if record is not None:
-                    await self._forget(system)
+            rows = await (await conn.execute(_ROW + " ORDER BY system")).fetchall()
+        for row in rows:
+            if row["source"] == "settings" and row["system"] not in self._keys:
+                if row["id"] in held:
+                    await self._api.delete_credential(row["id"])
+                await self._forget(row["id"])
                 continue
-            present = (
-                spec.id in held and record is not None and record["n8n_created_at"] is not None
-            )
-            same = record is not None and _same(key.kind, key.data, record["fingerprint"])
             try:
+                data = await self._full_data(row)
+                if data is None:
+                    log.warning("the platform can't open %s's key, so it is not made", row["id"])
+                    continue
+                present = row["id"] in held and row["n8n_created_at"] is not None
+                same = _same(row["kind"], data, row["fingerprint"])
                 if same and present:
-                    assert record is not None
-                    if self._db.clock() - record["checked_at"] >= ASK_DAILY:
-                        await self._ask_again(spec, key, record["fingerprint"])
+                    last = row["tested_at"]
+                    if last is None or self._db.clock() - last >= TEST_DAILY:
+                        await self._test_again(row)
                     continue
                 if (
                     same
-                    and record is not None
-                    and record["refused"] is not None
-                    and self._db.clock() - record["checked_at"] < ASK_AGAIN
+                    and row["refused"] is not None
+                    and self._db.clock() - row["checked_at"] < MAKE_AGAIN
                 ):
                     continue
-                if spec.id in held:
-                    await self._api.delete_credential(spec.id)
-                await self._make(spec, key, home)
+                if row["id"] in held:
+                    await self._api.delete_credential(row["id"])
+                await self._make(row, data, home)
             except (N8nError, httpx.HTTPError) as error:
-                log.warning("could not make the platform's %s key in n8n: %s", spec.said, error)
+                log.warning("could not make %s's key in n8n: %s", row["system"], answered(error))
 
-    async def _ask_again(self, spec: KeySpec, key: N8nKey, print_: str) -> None:
-        """Once a day the system is asked again what a key the platform made may do. A key that
-        can now do more is taken out of n8n, so every workflow that names it stops: the sweep
-        takes those off. One the system can't be asked about now stays, and is asked again at
-        the next sweep."""
+    async def _full_data(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
+        """What n8n is given for the key. A key from the settings gains what the platform sets in
+        every key, as an Operator's did when it was put."""
+        data = self._data_of(row)
+        if data is None or row["source"] != "settings":
+            return data
+        system = CATALOGUE.get(row["system"])
+        host = None if system is None else host_in(system, data)
+        if host is None:
+            return data
+        return {**data, **platform_fields(host, await self._fields(row["kind"]))}
+
+    def _data_of(self, row: Mapping[str, Any]) -> dict[str, Any] | None:
+        if row["source"] == "settings":
+            key = self._keys.get(row["system"])
+            return None if key is None else dict(key.data)
+        opened = None if self._vault is None else self._vault.open(row["sealed"])
+        return None if opened is None else cast(dict[str, Any], json.loads(opened))
+
+    async def _fields(self, kind: str) -> frozenset[str]:
         assert self._api is not None
-        asked = await probe(spec.system, key, self._http)
-        match asked:
-            case Unanswered(words=words):
-                log.warning("could not ask again about the platform's %s key: %s", spec.said, words)
-            case KeyRefused(words=words):
-                await self._api.delete_credential(spec.id)
-                await self._refuse(spec, key, print_, f"{words} It was taken out of n8n.")
-            case Scoped():
-                async with self._db.transaction("orchestration") as uow:
-                    await uow.conn.execute(
-                        "UPDATE orchestration.n8n_keys SET checked_at = %s WHERE id = %s",
-                        (uow.now, spec.id),
-                    )
+        if kind not in self._sendable:
+            self._sendable[kind] = await self._api.credential_fields(kind)
+        return self._sendable[kind]
 
-    async def _make(self, spec: KeySpec, key: N8nKey, home: str) -> None:
-        """Asks the system first, then makes the key, then has n8n test it. A key that fails
-        either check is not left in n8n. What n8n answers this create is the record, for good."""
+    async def _make(self, row: Mapping[str, Any], data: Mapping[str, Any], home: str) -> None:
+        """Makes the key, then has n8n test it. What n8n answers this create is the record, for
+        good. A key n8n won't take is tried again within the hour. One whose test fails stays,
+        and Settings, Systems says it isn't working."""
         assert self._api is not None
-        print_ = fingerprint(key.kind, key.data, secrets.token_hex(8))
-        asked = await probe(spec.system, key, self._http)
-        if isinstance(asked, KeyRefused | Unanswered):
-            await self._refuse(spec, key, print_, asked.words)
+        system = CATALOGUE.get(row["system"])
+        name = row["system"] if system is None else system.name
+        print_ = fingerprint(row["kind"], data, secrets.token_hex(8))
+        try:
+            made = await self._api.create_credential(
+                row["id"], f"{name}, a System key", row["kind"], data, home
+            )
+        except N8nError as error:
+            if error.status != 400:
+                raise
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = NULL,"
+                    " n8n_updated_at = NULL, refused = %s, checked_at = %s WHERE id = %s",
+                    (print_, f"n8n didn't take the key: {answered(error)}", uow.now, row["id"]),
+                )
+            log.warning("n8n didn't take %s's key: %s", name, answered(error))
             return
-        made = await self._api.create_credential(spec.id, spec.name, key.kind, key.data, home)
-        works, said = await self._api.test_credential(spec.id)
-        if not works:
-            await self._api.delete_credential(spec.id)
-            words = f"n8n could not connect with the {spec.said} key: {said}"
-            await self._refuse(spec, key, print_, words)
-            return
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
-                "INSERT INTO orchestration.n8n_keys (id, system, kind, fingerprint,"
-                " n8n_created_at, n8n_updated_at, refused, checked_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s) ON CONFLICT (id) DO UPDATE SET"
-                " system = EXCLUDED.system, kind = EXCLUDED.kind,"
-                " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
-                " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
-                " checked_at = EXCLUDED.checked_at",
-                (spec.id, spec.system, key.kind, print_, made.created_at, made.updated_at, uow.now),
+                "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = %s,"
+                " n8n_updated_at = %s, refused = NULL, checked_at = %s WHERE id = %s",
+                (print_, made.created_at, made.updated_at, uow.now, row["id"]),
             )
-        log.info("made the platform's %s key in n8n, which can only %s", spec.said, spec.on)
+        log.info("made %s's key in n8n", name)
+        await self._test_again({**row, "n8n_created_at": made.created_at})
 
-    async def _refuse(self, spec: KeySpec, key: N8nKey, print_: str, words: str) -> None:
+    async def _forget(self, key: str) -> None:
         async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "INSERT INTO orchestration.n8n_keys (id, system, kind, fingerprint,"
-                " n8n_created_at, n8n_updated_at, refused, checked_at)"
-                " VALUES (%s, %s, %s, %s, NULL, NULL, %s, %s) ON CONFLICT (id) DO UPDATE SET"
-                " kind = EXCLUDED.kind, fingerprint = EXCLUDED.fingerprint,"
-                " n8n_created_at = NULL, n8n_updated_at = NULL, refused = EXCLUDED.refused,"
-                " checked_at = EXCLUDED.checked_at",
-                (spec.id, spec.system, key.kind, print_, words, uow.now),
-            )
-        log.warning("the platform made no %s key in n8n: %s", spec.said, words)
-
-    async def _forget(self, system: KeySystem) -> None:
-        async with self._db.transaction("orchestration") as uow:
-            await uow.conn.execute(
-                "DELETE FROM orchestration.n8n_keys WHERE system = %s", (system,)
-            )
+            await uow.conn.execute("DELETE FROM orchestration.system_keys WHERE id = %s", (key,))
 
     async def plant(self) -> str | None:
         """The daily self-test: a key the platform does not record as its own, in its own
@@ -565,6 +598,36 @@ class PlatformKeys:
         return key_test_line(None if row is None else (row["planted_at"], row["gone_at"]), now)
 
 
+SETTINGS_IDS: Final[Mapping[KeySystem, str]] = {
+    "jira": "wab-jira-read",
+    "github": "wab-github-read",
+    "slack": "wab-slack-send",
+}
+"""The ids the keys Key Vault gives through the settings had before System keys, kept so every
+workflow that names one keeps working (Appendix E)."""
+_SECRET_NAMES: Final = ("token", "secret", "password", "key")
+
+
+def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
+    """The values of a key's fields whose names say they are secret."""
+    return tuple(
+        value
+        for name, value in data.items()
+        if isinstance(value, str) and value and any(s in name.lower() for s in _SECRET_NAMES)
+    )
+
+
+def _scrubbed(words: str, hidden: Sequence[str]) -> str:
+    """n8n's words with every secret taken out, short and on one line."""
+    for value in hidden:
+        if len(value) >= 4:
+            words = words.replace(value, "…")
+    return " ".join(words.split())[:400]
+
+
+_history = ConfirmationStore()
+
+
 def answered(error: N8nError | httpx.HTTPError) -> str:
     """What n8n answered, by its HTTP status alone, for a log or the health line."""
     status = error.status if isinstance(error, N8nError) else None
@@ -594,7 +657,9 @@ def key_test_line(last: tuple[datetime, datetime | None] | None, now: datetime) 
 
 def _vouched(record: Mapping[str, Any], credential: N8nCredential, home: str) -> bool:
     """n8n holds the key as the platform made it: made then, changed by nothing since, and in
-    the platform's project, which it never leaves."""
+    the platform's project, which it never leaves. Any change moves n8n's changed time, the
+    allowed domains included. No System key signs in yet, so none moves it by itself (spike
+    DG-S1, Q5): the rule for a key n8n refreshes comes with the sign-in systems."""
     return (
         record["refused"] is None
         and record["n8n_created_at"] == credential.created_at
