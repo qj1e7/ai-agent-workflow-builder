@@ -59,9 +59,10 @@ MOST_TURNS: Final = 16
 MOST_SECONDS: Final = 170.0
 MOST_SENT_BACK: Final = 3
 RESULT_LIMIT: Final = 20_000
-WHY_NOT_LIMIT: Final = 300
 """The most characters one tool result gives the model. A large block's description loses its
 help texts first."""
+WHY_NOT_LIMIT: Final = 300
+"""The most characters of the drafter's sentence on what it needs to know that the person sees."""
 
 
 class FindBlocks(BaseModel):
