@@ -1,9 +1,9 @@
 Lab (in-process ASGI client, throwaway Postgres): request to decision row, by SELECT.
-Run 2026-12-03T08:05:05+00:00, load average 32.22 41.65 36.29, 16 cores.
+Run 2026-12-03T08:09:04+00:00, load average 34.93 37.60 35.69, 16 cores.
 Trunk: POST /api/v1/setup-approvals/{id}/decisions as Bob (X-Dev-User).
 Teams: POST /prototype/teams/decisions with the flow key and Bob's ticket, then check() and
 SetUpApprovals.decide. Pairs interleaved, taking turns going first. Nearest rank.
-trunk page Approve: n=20 p50=20.4 ms p95=25.8 ms max=30.3 ms
-  each (ms): 20.4 20.3 19.0 18.1 19.7 20.7 15.2 30.3 19.7 22.4 20.7 20.5 25.6 18.6 18.6 19.0 21.0 20.4 21.6 25.8
-Teams press: n=20 p50=6.0 ms p95=8.1 ms max=76.3 ms
-  each (ms): 76.3 6.6 6.5 5.1 6.0 6.0 4.9 6.3 5.2 5.9 5.6 5.3 8.1 6.3 5.6 5.2 7.0 5.5 6.2 6.0
+trunk page Approve: n=20 p50=31.2 ms p95=50.7 ms max=152.6 ms
+  each (ms): 152.6 32.1 23.2 24.2 20.3 22.0 23.4 31.2 16.9 19.3 25.5 33.6 42.9 39.8 27.1 41.1 41.0 32.4 42.5 50.7
+Teams press: n=20 p50=7.6 ms p95=26.3 ms max=127.1 ms
+  each (ms): 127.1 7.6 6.8 6.5 6.2 7.2 6.5 11.8 6.5 5.8 6.8 7.0 8.4 26.3 11.4 9.8 16.3 16.8 9.0 11.9
