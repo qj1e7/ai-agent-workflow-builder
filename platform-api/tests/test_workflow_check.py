@@ -18,6 +18,7 @@ from platform_api.orchestration import (
     KnownOptions,
     RuleId,
     add_yes,
+    asked_before_writes,
     grade,
 )
 from platform_api.orchestration.node_classes import (
@@ -46,6 +47,7 @@ GOLDEN = Path(__file__).parent / "golden" / "n8n"
 PACK = FIXTURES.parent / "n8n" / "node-types.json"
 """The node pack's types, as the pack's own test keeps contracts/ in step with it."""
 ERROR_WORKFLOW = "wfErrorReporter01"
+AI_AGENT = "@n8n/n8n-nodes-langchain.agent"
 AGAIN = " Save its schedule again, or change its time zone in n8n."
 """What every time zone finding says to do."""
 
@@ -167,6 +169,100 @@ def test_a_second_yes_on_one_path_needs_a_fix() -> None:
     )
     link(without(document, "Create ticket"), "Ask an Approver", "Ask again", 1)
     assert graded(document) == "needs_a_fix"
+
+
+def asked(document: Doc) -> bool:
+    """Whether the deploy record says "Create ticket" waits for an Approver."""
+    return asked_before_writes(document)["Create ticket"]
+
+
+def with_trigger(document: Doc, block_type: str, name: str = "Trigger") -> Doc:
+    document["nodes"].append(
+        {"id": name, "name": name, "type": block_type, "typeVersion": 1, "parameters": {}}
+    )
+    return document
+
+
+def no_link_in(document: Doc) -> Doc:
+    document["connections"]["Ask an Approver"]["main"][ASK_EXITS.index("Yes")] = []
+    return document
+
+
+def used_as_tool_by_an_agent(after: str, exit_index: int = 0) -> Doc:
+    """Create ticket only as a tool of n8n's AI Agent. n8n links a tool to its agent by an
+    ai_tool link out of the tool, so no main link leads to it."""
+    document = with_trigger(no_link_in(release_check()), AI_AGENT, "AI Agent")
+    link(document, after, "AI Agent", exit_index)
+    document["connections"]["Create ticket"] = {
+        "ai_tool": [[{"node": "AI Agent", "type": "ai_tool", "index": 0}]]
+    }
+    return document
+
+
+def test_the_write_after_the_yes_waits_for_an_approver() -> None:
+    assert asked_before_writes(release_check()) == {"Create ticket": True}
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        pytest.param(lambda d: link(d, "Compare", "Create ticket"), id="a branch round the Ask"),
+        pytest.param(
+            lambda d: link(d, "Ask an Approver", "Create ticket", len(ASK_EXITS)),
+            id="the Ask's error output",
+        ),
+        pytest.param(
+            lambda d: link(
+                with_trigger(d, "n8n-nodes-base.manualTrigger"), "Trigger", "Create ticket"
+            ),
+            id="a Manual Trigger",
+        ),
+        pytest.param(
+            lambda d: link(
+                with_trigger(d, "n8n-nodes-base.errorTrigger"), "Trigger", "Create ticket"
+            ),
+            id="an Error Trigger",
+        ),
+    ],
+)
+def test_a_write_some_path_reaches_without_the_yes_is_not_asked(shape: Callable[[Doc], Doc]):
+    """The cases the DG4 safety review measured on the watchlist workflow that were already
+    right."""
+    assert asked(shape(release_check())) is False
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "n8n-nodes-base.webhook",
+        "n8n-nodes-base.formTrigger",
+        "@n8n/n8n-nodes-langchain.chatTrigger",
+        "n8n-nodes-base.jiraTrigger",
+        "n8n-nodes-base.emailReadImap",
+    ],
+)
+def test_a_write_wired_straight_to_any_trigger_is_not_asked(trigger: str) -> None:
+    """DG4 safety review, M3: the walk started only from the blocks the class file says start,
+    so a write after any other trigger read as waiting for an Approver."""
+    document = link(with_trigger(release_check(), trigger), "Trigger", "Create ticket")
+
+    assert asked(document) is False
+    blocks = [(f.rule, f.block) for f in grade(document, ERROR_WORKFLOW, TEAM_ZONE).findings]
+    assert ("no_yes_before_write", "Create ticket") in blocks, "the grade says so too"
+
+
+def test_a_write_no_link_leads_to_is_not_asked() -> None:
+    """Deny by default: a write the walk never reaches is never taken as asked."""
+    assert asked(no_link_in(release_check())) is False
+
+
+def test_a_write_used_as_a_tool_is_asked_only_when_its_agent_runs_after_the_yes() -> None:
+    """A tool runs when the agent that holds it runs, so the walk follows n8n's ai_ links from
+    the agent to its tools."""
+    after_the_yes = used_as_tool_by_an_agent("Ask an Approver", ASK_EXITS.index("Yes"))
+    before_the_yes = used_as_tool_by_an_agent("Compare")
+
+    assert (asked(after_the_yes), asked(before_the_yes)) == (True, False)
 
 
 def turned_off(document: Doc, *names: str) -> Doc:

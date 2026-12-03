@@ -22,6 +22,7 @@ from platform_api.builder.service import (
     InN8nRefused,
     NoApprovedRecord,
     NotChangedOutside,
+    NotDeployed,
     Republished,
     ScheduleInN8n,
     ScheduleOnSoftwarePage,
@@ -65,6 +66,7 @@ N8N_NOT_READY = error_response(
 )
 N8N_CHANGED = error_response(CHANGED_IN_N8N)
 NOT_SAFE = "This version did not pass the safety check, so it cannot be turned on."
+DEPLOY_FIRST = "Only Deploy to live turns a drafted workflow on."
 
 
 NOT_PUT_IN_USE = "This version did not pass the safety check, so it was not put in use."
@@ -175,13 +177,22 @@ async def put_back_approved(
     "workflow that was turned on before, even one paused since, changes nothing. Not a write to "
     "Jira or Teams, so it needs no approval. A workflow n8n carries is published in n8n, and "
     "the answer says on only once n8n has every trigger live (ENGINE-PLAN 2.5). The caller is "
-    "its publisher, whose scheduled runs are their work and who can never approve them.",
-    responses={**OPERATORS_ONLY, 404: NOT_FOUND, 409: error_response(NOT_SAFE), 503: N8N_NOT_READY},
+    "its publisher, whose scheduled runs are their work and who can never approve them. A "
+    "drafted workflow's draft is refused with 409: only Deploy to live turns it on (ADR 0061).",
+    responses={
+        **OPERATORS_ONLY,
+        404: NOT_FOUND,
+        409: error_response(f"{DEPLOY_FIRST} Or: {NOT_SAFE}"),
+        503: N8N_NOT_READY,
+    },
 )
 async def turn_on_use_case(
     use_case_id: str, principal: WorkflowOperator, builder: CurrentBuilder
 ) -> UseCaseView:
-    return _moved(await builder.turn_on_use_case(use_case_id, principal))
+    turned = await builder.turn_on_use_case(use_case_id, principal)
+    if isinstance(turned, NotDeployed):
+        raise HTTPException(409, DEPLOY_FIRST)
+    return _moved(turned)
 
 
 @router.delete(

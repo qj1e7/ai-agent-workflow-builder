@@ -231,6 +231,19 @@ def _set_up_approved(row: Mapping[str, Any]) -> bool:
     return row["made_in_n8n_by"] is None
 
 
+async def _a_drafted_draft(conn: Connection, use_case_id: str) -> bool:
+    """A Draft a drafted workflow owns: set up before ADR 0061 and never turned on, or moved by a
+    deploy that hasn't turned it on."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.use_cases u JOIN builder.drafted_workflows w"
+            " ON w.use_case_id = u.use_case_id WHERE u.use_case_id = %s AND u.draft",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return row is not None
+
+
 def _own(row: Mapping[str, Any]) -> bool:
     """Carried by an n8n workflow of its own, not the shared run workflow (ENGINE-PLAN 2.6)."""
     return row["engine"] == "own" and row["n8n_workflow_id"] is not None
@@ -497,7 +510,27 @@ class ScheduleInN8n:
     runs is changed in n8n."""
 
 
-type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays
+@dataclass(frozen=True)
+class NotDeployed:
+    """A Draft a drafted workflow owns goes on only as the last step of its Deploy to live (ADR
+    0061). From DG5 a Planner layout's does too."""
+
+
+@dataclass(frozen=True)
+class DeployedVersion:
+    """The version a deploy moved into the platform's n8n, and tested."""
+
+    version: int
+    n8n_version_id: str
+
+
+@dataclass(frozen=True)
+class NotThatVersion:
+    """The version in use is not the one the deploy moved, as when a schedule saved on the Draft
+    gave it a new n8n version since."""
+
+
+type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays | NotThatVersion
 
 
 @dataclass(frozen=True)
@@ -747,12 +780,32 @@ class Builder:
 
     async def turn_on_use_case(
         self, use_case_id: str, principal: Principal
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotDeployed | None:
         """Publishes a draft's version 1 and turns it on. An own workflow reads On only once n8n
-        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing."""
+        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing. A drafted
+        workflow's Draft is refused: only Deploy to live turns it on (`turn_on_deployed`)."""
+        async with self._db.connection("builder") as conn:
+            if await _a_drafted_draft(conn, use_case_id):
+                return NotDeployed()
         moved = await self._move(
             use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
         )
+        return await self._after(use_case_id, principal, moved)
+
+    async def turn_on_deployed(
+        self, use_case_id: str, principal: Principal, deployed: DeployedVersion
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None:
+        """Deploy to live's last step, in the name of the person who pressed: publishes the
+        version the deploy moved and tested, and turns it on. When the version in use is another,
+        nothing goes live. Asking again changes nothing."""
+        moved = await self._move(
+            use_case_id,
+            lambda state, _template, _now: turn_on(state),
+            principal.user_id,
+            deployed=deployed,
+        )
+        if isinstance(moved, NotThatVersion):
+            return moved
         return await self._after(use_case_id, principal, moved)
 
     async def _after(
@@ -1293,11 +1346,17 @@ class Builder:
         return SweepOut(found=len(found))
 
     async def _move(
-        self, use_case_id: str, move: Move, by: UserId, recorded: Recorded | None = None
+        self,
+        use_case_id: str,
+        move: Move,
+        by: UserId,
+        recorded: Recorded | None = None,
+        deployed: DeployedVersion | None = None,
     ) -> Moved | N8nNotReady | NotSafe | HeldBefore | None:
         """An own workflow's n8n state follows the move before it is recorded: on is published
         with every trigger live, anything else is off. The lock is held across n8n's answer, so
-        moves of one workflow never cross there either."""
+        moves of one workflow never cross there either. With `deployed`, the version in use must
+        be that one, read under the same lock."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1314,6 +1373,11 @@ class Builder:
             ).fetchone()
             if row is None:
                 return None
+            if deployed is not None and (row["current_version"], row["n8n_version_id"]) != (
+                deployed.version,
+                deployed.n8n_version_id,
+            ):
+                return NotThatVersion()
             before = lifecycle_of(row)
             after = move(before, row["template"], uow.now)
             if (

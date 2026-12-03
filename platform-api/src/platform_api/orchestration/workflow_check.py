@@ -32,7 +32,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
@@ -289,6 +289,9 @@ class Flow:
     blocks: Mapping[str, Block]
     edges: tuple[Edge, ...]
     settings: Mapping[str, JsonValue]
+    run_by: tuple[tuple[str, str], ...] = ()
+    """Each block n8n runs from inside another, with that block: a tool, a model or a memory,
+    which n8n links to the agent it serves by an ai_ link out of itself."""
 
     def after(self, name: str) -> list[Edge]:
         return [edge for edge in self.edges if edge.source == name]
@@ -343,7 +346,28 @@ def read_flow(document: Mapping[str, Any]) -> Flow:
         for exit_index, targets in enumerate(outputs.main)
         for target in targets or []
     )
-    return Flow(blocks, edges, parsed.settings)
+    run_by = tuple(
+        (target.node, source)
+        for source, outputs in parsed.connections.items()
+        for kind, links in (outputs.model_extra or {}).items()
+        if kind.startswith("ai_")
+        for targets in _ai_links(links)
+        for target in targets or []
+        if target.node in blocks
+    )
+    return Flow(blocks, edges, parsed.settings, run_by)
+
+
+_AI_LINKS = TypeAdapter(list[list[_Target] | None])
+
+
+def _ai_links(links: object) -> list[list[_Target] | None]:
+    """n8n's ai_ links out of a block, read as its main links are. Links in another shape link
+    nothing, so a tool they would name is never reached, and a write there is never asked."""
+    try:
+        return _AI_LINKS.validate_python(links)
+    except ValidationError:
+        return []
 
 
 def writes(document: Mapping[str, Any]) -> list[str]:
@@ -1048,13 +1072,30 @@ def _input_rows(block: Block) -> list[tuple[str, JsonValue]]:
     return [(str(row.get("name")), row.get("value")) for row in rows if isinstance(row, dict)]
 
 
-def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
-    """Walks every path from every block that starts an execution. A path has a yes only once it
-    leaves an Ask for a yes by its Yes exit. An Ask for a yes turned off asks nobody, so it counts
-    as absent, but a write turned off still counts as a write (ADR 0051)."""
+@dataclass(frozen=True)
+class _Walked:
+    reached: frozenset[str]
+    unapproved: tuple[str, ...]
+    """The writes some path reaches with no yes, in the order the walk met them."""
+    doubled: tuple[str, ...]
+
+
+def _walk(flow: Flow) -> _Walked:
+    """Walks every path from every block that can start an execution: a trigger of any kind, and
+    any block no link leads to, so no trigger is missed. A block n8n runs from inside another, as
+    an agent's tool, is on every path its agent is on. A path has a yes only once it leaves an Ask
+    for a yes by its Yes exit. An Ask for a yes turned off asks nobody, so it counts as absent,
+    but a write turned off still counts as a write (ADR 0051)."""
+    led_to = {edge.target for edge in flow.edges}
+    run_inside = {block for _, block in flow.run_by}
+    starts = [
+        b.name
+        for b in flow.blocks.values()
+        if (b.spec is not None and b.spec.starts)
+        or (b.name not in led_to and b.name not in run_inside)
+    ]
     unapproved: dict[str, None] = {}
     doubled: dict[str, None] = {}
-    starts = [b.name for b in flow.blocks.values() if b.spec is not None and b.spec.starts]
     seen: set[tuple[str, bool, bool]] = set()
     stack = [(name, False, False) for name in starts]
     while stack:
@@ -1069,16 +1110,22 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
             unapproved[name] = None
         if asks and asked:
             doubled[name] = None
+        stack.extend((inside, approved, asked) for by, inside in flow.run_by if by == name)
         for edge in flow.after(name):
             if asks:
                 stack.append((edge.target, edge.exit == YES, True))
             else:
                 stack.append((edge.target, approved, asked))
-    for name in unapproved:
+    return _Walked(frozenset(name for name, _, _ in seen), tuple(unapproved), tuple(doubled))
+
+
+def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
+    walked = _walk(flow)
+    for name in walked.unapproved:
         yield Finding(
             "no_yes_before_write", "writes_refused", name, f'"{name}" can run without approval.'
         )
-    for name in doubled:
+    for name in walked.doubled:
         yield _fix(
             "second_yes", name, f'"{name}" asks for approval a second time on the same path.'
         )
@@ -1086,10 +1133,14 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
 
 def asked_before_writes(document: Mapping[str, Any]) -> dict[str, bool]:
     """Each of our writes by name, and whether every path to it leaves an Ask an Approver step by
-    its Yes exit, as a deploy record keeps it (ADR 0061, section 4)."""
+    its Yes exit, as a deploy record keeps it (ADR 0061, section 4). Deny by default: a write is
+    asked only when the walk reached it and no path reached it without a yes."""
     flow = read_flow(document)
-    unasked = {f.block for f in _yes_before_writes(flow) if f.rule == "no_yes_before_write"}
-    return {block.name: block.name not in unasked for block in flow.of_kind("write")}
+    walked = _walk(flow)
+    return {
+        block.name: block.name in walked.reached and block.name not in walked.unapproved
+        for block in flow.of_kind("write")
+    }
 
 
 def _kind(flow: Flow, name: str) -> BlockKind | None:
