@@ -701,6 +701,12 @@ QUIET_IN_TESTS: Final[frozenset[BlockKind]] = frozenset(
 """The kinds of n8n's own blocks a test run may run as they are, when the class file lets them run:
 its triggers, which a run by hand from Start from the Portal never starts, and its blocks that
 only route or reshape items. A read the class file names may run too (`_quiet`)."""
+KEEPS_WHAT_IT_SAW: Final = frozenset(
+    {("n8n-nodes-base.removeDuplicates", "removeItemsSeenInPreviousExecutions")}
+)
+"""Data blocks that record what they saw in n8n's store for later runs, in a run by hand too
+(n8n 2.42.6's deduplication helpers have no check of the mode), so a test run would change what
+the next live run drops. Each needs a pin."""
 
 
 def _skipped(block: str) -> str:
@@ -774,7 +780,8 @@ def _quiet(block: Block) -> bool:
     if not isinstance(verdict, Runs):
         return False
     if block.spec.kind in QUIET_IN_TESTS:
-        return True
+        doing = NODE_CLASSES.doing(block.type, block.version, block.parameters)
+        return doing is None or (block.type, doing[0]) not in KEEPS_WHAT_IT_SAW
     addresses = () if verdict.use is None else verdict.use.address
     return (
         block.spec.kind == "system"

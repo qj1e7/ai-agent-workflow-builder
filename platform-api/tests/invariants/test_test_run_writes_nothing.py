@@ -33,7 +33,7 @@ from platform_api.orchestration.node_classes import (
 from platform_api.orchestration.runs import Failed, Outcome, Pending, Succeeded
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.tell import Told
-from platform_api.orchestration.workflow_check import public_address
+from platform_api.orchestration.workflow_check import KEEPS_WHAT_IT_SAW, public_address
 from platform_api.shared import RunId
 from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
@@ -170,10 +170,10 @@ IN_A_TEST_RUN: Mapping[BlockKind, InATestRun] = {
 """What a test run does with each kind of block the class file names. It runs ours, which call
 our API, and that writes and tells nothing in a test run. It runs n8n's triggers, which a run by
 hand from Start from the Portal never starts, and the blocks that only route or reshape items,
-as it is. It runs n8n's blocks for a system only for a read the class file names, at a public
-address when it calls the one written in it. Anything else,
-or any of these in a version or with a choice the class file doesn't let run, runs on pinned
-output. A new kind fails the test below until it says."""
+as it is, unless one keeps what it saw for later runs. It runs n8n's blocks for a system only for
+a read the class file names, at a public address when it calls the one written in it. Anything
+else, or any of these in a version or with a choice the class file doesn't let run, runs on
+pinned output. A new kind fails the test below until it says."""
 
 
 def test_every_kind_of_block_says_what_a_test_run_does_with_it():
@@ -203,7 +203,8 @@ def runs_as_it_is(block_type: str, version: float, parameters: dict[str, Any]) -
         case "ours":
             return True
         case "as it is":
-            return isinstance(verdict, Runs)
+            doing = NODE_CLASSES.doing(block_type, version, parameters)
+            return doing is not None and (block_type, doing[0]) not in KEEPS_WHAT_IT_SAW
         case "by what it does":
             addresses = (
                 () if not isinstance(verdict, Runs) or verdict.use is None else verdict.use.address

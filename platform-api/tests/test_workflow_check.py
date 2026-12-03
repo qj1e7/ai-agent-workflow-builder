@@ -1619,14 +1619,21 @@ RUN_FOR_REAL = {
     ),
     "Data block in a version nobody classed": ("n8n-nodes-base.set", 99, {}),
     "Feed inside": ("n8n-nodes-base.rssFeedRead", 1.2, {"url": "http://10.0.0.7/feed"}),
+    "Drop what earlier runs saw": (
+        "n8n-nodes-base.removeDuplicates",
+        2,
+        {"operation": "removeItemsSeenInPreviousExecutions"},
+    ),
     "Something new": ("n8n-nodes-base.someBlockNobodyClassed", 1, {}),
     "AI Agent": (AI_AGENT, 2, {}),
 }
-"""n8n's own blocks a test run would run for real: each that writes, posts, calls out, waits or
-runs something else, and each the class file doesn't let run as it is, or doesn't know."""
+"""n8n's own blocks a test run would run for real: each that writes, posts, calls out, waits,
+runs something else or keeps what it saw for later runs, and each the class file doesn't let run
+as it is, or doesn't know."""
 
 RUN_AS_THEY_ARE = {
     "Edit Fields": ("n8n-nodes-base.set", 3.5, {}),
+    "Drop repeats": ("n8n-nodes-base.removeDuplicates", 2, {}),
     "Find issues": ("n8n-nodes-base.jira", 1, {"resource": "issue", "operation": "getAll"}),
     "Read the sheet": (
         "n8n-nodes-base.googleSheets",
