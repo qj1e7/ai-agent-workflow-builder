@@ -34,7 +34,7 @@ from platform_api.builder.changes import (
     candidate_of,
     only_the_opener,
 )
-from platform_api.builder.deploys import POLL, Deploys, Passed, Stop
+from platform_api.builder.deploys import POLL, Deploys, HeldNow, Passed, Stop
 from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
@@ -211,7 +211,7 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
     approvals.serve(drafted)
     switch = ApprovalSwitch(db, people)
     trials = Trials(lab.builder, lab.h.orchestrator)
-    deploys = Deploys(db, approvals, switch, people, trials, lab.builder, HELD)
+    deploys = Deploys(db, approvals, switch, people, trials, lab.builder, HeldNow(HELD))
     drafted.serve_deploys(deploys)
     simulations = Simulations(db, driver)
     changes = Changes(

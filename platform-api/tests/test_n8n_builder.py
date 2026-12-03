@@ -14,7 +14,7 @@ from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
-from platform_api.builder.deploys import Deploy, Deploys, Live, Passed, Stop
+from platform_api.builder.deploys import Deploy, Deploys, HeldNow, Live, Passed, Stop
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
@@ -197,7 +197,7 @@ def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
     approvals.serve(drafted)
     switch = ApprovalSwitch(db, people)
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
-    deploys = Deploys(db, approvals, switch, people, runs, builder, HELD)
+    deploys = Deploys(db, approvals, switch, people, runs, builder, HeldNow(HELD))
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
     builder.when_deleted(planner_deploys.deleted)

@@ -11,7 +11,11 @@ picks a deploy up where it stopped and never makes a second workflow. A deploy t
 record of a deployed version ("Hold one meaning of deployed version", DEPLOY-GATE-PLAN): its run
 digest, n8n's workflow and version ids and the settings it went live with, who pressed and who
 approved or that approval was off, each system's address and account, and for each write whether
-every path to it passes an Ask an Approver step."""
+every path to it passes an Ask an Approver step.
+
+A carry path makes a new n8n version from a deployed one, such as Save schedule. `carry` writes its
+record, in state carried, which counts as one that is on does, and only for the change that path
+may make (`may_carry`)."""
 
 import asyncio
 import contextlib
@@ -24,11 +28,12 @@ from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
 from psycopg import sql
 
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.versions import run_digest
+from platform_api.builder.versions import SCHEDULE_TYPE, run_digest
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     RETRY_POLICY,
+    TYPE_OF,
     ApprovalOff,
     Approved,
     Closed,
@@ -40,6 +45,7 @@ from platform_api.orchestration import (
     RolesNow,
     SwitchState,
     TryAgain,
+    add_yes,
     asked_before_writes,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
@@ -54,6 +60,7 @@ type DeployState = Literal[
     "moved",
     "tested",
     "on",
+    "carried",
     "test_failed",
     "failed",
     "declined",
@@ -61,6 +68,11 @@ type DeployState = Literal[
     "expired",
 ]
 type Approval = Literal["asked", "off", "before_adr_0061"]
+type CarryPath = Literal["save_schedule", "add_the_yes_back", "engine_move"]
+"""save_schedule: Save schedule, the workflow's and the Software watchlist's, which change only
+when a run starts. add_the_yes_back: Ask an Approver put back before each write (until DG10).
+engine_move: a workflow moved off the shared run workflow onto its own n8n workflow, laid out by
+code from its version in use."""
 """asked: an Approver decides, or decided. off: the switch was off at the press. before_adr_0061:
 a version that went live before Deploy to live, with no Approver on record."""
 
@@ -68,6 +80,9 @@ ORDER: Final[tuple[DeployState, ...]] = cast(
     tuple[DeployState, ...], get_args(DeployState.__value__)
 )
 """The states in the order a deploy takes them, so steps kept in the same moment read in order."""
+COUNTS: Final[tuple[DeployState, ...]] = ("on", "carried")
+"""A record in one of these makes the version it names deployed ("Hold one meaning of deployed
+version", DEPLOY-GATE-PLAN). Deploy to live takes a press to on. A carry path writes carried."""
 GOING: Final[frozenset[DeployState]] = frozenset(
     {"pressed", "waiting", "approved", "approval_off", "moved", "tested"}
 )
@@ -163,6 +178,10 @@ class Deploy:
     held_for_a_press: bool
     """Its next step waits for someone to press Deploy to live, as a fix an Approver approved
     before Deploy to live waits (builder 0039)."""
+    carried_path: CarryPath | None = None
+    carried_from: str | None = None
+    """The record a carry path made this one from. None for a move off the shared run workflow,
+    which had none."""
 
 
 @dataclass(frozen=True)
@@ -240,6 +259,24 @@ class Rules(Protocol):
     async def todays_rules(self) -> Team: ...
 
 
+class Systems(Protocol):
+    async def held(self) -> Mapping[str, SystemPlace]:
+        """Each system's address and account as the platform holds them now, by the name the
+        workflow report gives it."""
+        ...
+
+
+@dataclass(frozen=True)
+class HeldNow:
+    """The systems as the platform's settings and keys hold them, which stay as they are while
+    it runs. DG9 reads System keys instead."""
+
+    places: Mapping[str, SystemPlace]
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        return self.places
+
+
 class Switch(Protocol):
     async def state(self) -> SwitchState: ...
 
@@ -280,7 +317,7 @@ class Deploys:
         people: RolesNow,
         trials: Trials,
         rules: Rules,
-        held: Mapping[str, SystemPlace],
+        systems: Systems,
         retry: RetryPolicy = RETRY_POLICY,
     ) -> None:
         self._db = db
@@ -289,7 +326,7 @@ class Deploys:
         self._people = people
         self._trials = trials
         self._rules = rules
-        self._held = held
+        self._systems = systems
         self._retry = retry
         self._cards = CardLibrary(db)
         self._targets: list[tuple[Target, TurnsOn]] = []
@@ -381,14 +418,9 @@ class Deploys:
         return await self._one("approval_id = %s", approval_id)
 
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
-        """The record that makes this n8n version deployed, if one does: a deploy that is on.
-        DG7's first call compares the settings too (spike DG-S2)."""
-        return await self._one(
-            "n8n_workflow_id = %s AND n8n_version_id = %s AND state = 'on'"
-            " ORDER BY pressed_at DESC LIMIT 1",
-            n8n_workflow_id,
-            n8n_version_id,
-        )
+        """The record that makes this n8n version deployed, if one does (`record_of`)."""
+        async with self._db.connection("builder") as conn:
+            return await record_of(conn, n8n_workflow_id, n8n_version_id)
 
     async def steps(self, deploy_id: str) -> list[tuple[DeployState, UserId | None]]:
         """The deploy's log, in order."""
@@ -616,8 +648,21 @@ class Deploys:
                 "writes": _writes_json(described.writes),
             }
         if deploy.run_digest is None and deploy.state == "on":
-            fields["run_digest"] = run_digest(document)
+            fields["run_digest"] = await self._stored_digest(deploy) or run_digest(document)
         await self._set(deploy, fields)
+
+    async def _stored_digest(self, deploy: Deploy) -> str | None:
+        """The run digest the platform stored with the version, which a run's first call finds
+        the record by (`record_of`)."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT digest FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (deploy.use_case_id, deploy.version),
+                )
+            ).fetchone()
+        return None if row is None else row["digest"]
 
     async def _document(self, deploy: Deploy) -> Mapping[str, Any] | None:
         if deploy.subject_id is not None and deploy.state != "on":
@@ -636,8 +681,9 @@ class Deploys:
         cards = {c.card_id: c for c in await self._cards.list()}
         report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
         systems = dict.fromkeys(t.system for t in report.touches if t.system is not None)
+        held = await self._systems.held()
         return Described(
-            tuple(self._held.get(name, SystemPlace(name, None, None)) for name in systems),
+            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
             tuple(AskedWrite(b, a) for b, a in asked_before_writes(document).items()),
         )
 
@@ -719,6 +765,245 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
         sql.SQL("{} = {}").format(sql.Identifier(name), sql.Placeholder(name)) for name in fields
     )
     return sql.SQL("UPDATE builder.deploys SET {} WHERE ").format(assignments) + sql.SQL(where)
+
+
+NEVER_DEPLOYED: Final = (
+    "This version was never deployed, so it can't be put back. Deploy it to live instead."
+)
+NOT_DEPLOYED_IN_USE: Final = (
+    "The version in use was never deployed to live, so it can't change here. Deploy it to live "
+    "first."
+)
+
+_COUNTED: Final = """
+    SELECT d.* FROM builder.deploys d
+    JOIN builder.use_case_versions v
+      ON v.use_case_id = d.use_case_id AND v.digest = d.run_digest
+    JOIN builder.use_cases u ON u.use_case_id = v.use_case_id
+    WHERE u.n8n_workflow_id = %s AND v.n8n_version_id = %s AND d.state IN ('on', 'carried')
+    ORDER BY d.pressed_at DESC, d.deploy_id DESC LIMIT 1
+"""
+
+
+async def record_of(conn: Connection, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
+    """The record that makes the n8n version a run runs deployed: the newest record that counts
+    whose run digest is the one the platform stored for that version of the workflow.
+
+    Spike DG-S2 found that the run digest of what an execution ran never equals the stored one,
+    since n8n fills in defaults first, so the version is found by n8n's own version id, through
+    the versions the platform stored, and never by digesting what n8n ran. A version n8n holds
+    that the platform never stored is no version of ours. One that the platform stored again, as
+    a roll back, an Undo or Put back do, is deployed when the version it is a copy of is."""
+    row = await (await conn.execute(_COUNTED, (n8n_workflow_id, n8n_version_id))).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy | None:
+    """The newest record that counts of a workflow for a version with this run digest."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND run_digest = %s"
+            " AND state IN ('on', 'carried') ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (use_case_id, run_digest),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def moved_for_its_test(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str
+) -> Deploy | None:
+    """The deploy on its way whose test run runs this n8n version: one Deploy to live moved into
+    the platform's n8n and is testing, or just tested."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE n8n_workflow_id = %s AND n8n_version_id = %s"
+            " AND state IN ('moved', 'tested')",
+            (n8n_workflow_id, n8n_version_id),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+@dataclass(frozen=True)
+class Carrying:
+    """A new n8n version a carry path made from a deployed one, as n8n holds it."""
+
+    path: CarryPath
+    use_case_id: str
+    version: int
+    """The platform's version that holds it."""
+    n8n_workflow_id: str
+    n8n_version_id: str
+    document: Mapping[str, Any]
+    by: UserId
+    """Who made it, whose version it is now: who saved the schedule or put the yes back, or for
+    a move off the shared run workflow, whoever its scheduled runs ran for there (D5)."""
+
+
+@dataclass(frozen=True)
+class NotCarried:
+    """The new version is more than its path may change, or what it came from was never
+    deployed. Nothing was recorded."""
+
+    words: str
+
+
+def may_carry(
+    path: CarryPath, use_case_id: str, source: Mapping[str, Any], document: Mapping[str, Any]
+) -> bool:
+    """Whether `document` differs from `source` only as `path` may make it differ, each as n8n
+    runs it. For save_schedule and add_the_yes_back, `source` is the deployed version it came
+    from. For engine_move it is code's own layout of the version in use, as nothing deployed it
+    on the shared run workflow."""
+    match path:
+        case "save_schedule":
+            return _when_aside(document) == _when_aside(source)
+        case "add_the_yes_back":
+            return run_digest(document) == run_digest(add_yes(source, use_case_id).document)
+        case "engine_move":
+            return run_digest(document) == run_digest(source)
+
+
+WHEN_SETTINGS: Final = frozenset({"timezone", "errorWorkflow"})
+"""The settings Save schedule writes, as `versions.with_schedule` does: the time zone the
+schedule runs on, and the platform's error workflow, which the safety check holds."""
+
+
+def _when_aside(document: Mapping[str, Any]) -> str:
+    """The run digest of a workflow with what decides only when it starts left out: its Schedule
+    Triggers, whatever their rule and name, and the settings Save schedule writes. A trigger that
+    leads anywhere Start from the Portal doesn't lead stays in, so a schedule can never start a
+    run somewhere else than Run now starts it."""
+    nodes = _objects(document.get("nodes"))
+    connections = _object(document.get("connections"))
+    start = next((node for node in nodes if node.get("type") == TYPE_OF["start"]), None)
+    starts = None if start is None else connections.get(str(start.get("name")))
+    triggers = [node for node in nodes if node.get("type") == SCHEDULE_TYPE]
+    wired = [connections.get(str(t.get("name"))) for t in triggers]
+    kept = {
+        name: leads
+        for name, leads in connections.items()
+        if name not in {str(t.get("name")) for t in triggers}
+    }
+    elsewhere = [leads for leads in wired if leads is not None and leads != starts]
+    if elsewhere:
+        kept[SCHEDULE_TYPE] = elsewhere
+    settings = _object(document.get("settings"))
+    return run_digest(
+        {
+            "nodes": [node for node in nodes if node.get("type") != SCHEDULE_TYPE],
+            "connections": kept,
+            "settings": {k: v for k, v in settings.items() if k not in WHEN_SETTINGS},
+        }
+    )
+
+
+async def carry_from(
+    conn: Connection,
+    path: CarryPath,
+    use_case_id: str,
+    source: Mapping[str, Any],
+    target: Mapping[str, Any],
+) -> Deploy | NotCarried:
+    """The record a carry path would carry from, asked before it writes to n8n: the record that
+    counts for the version in use, `source`, when `target` is only what the path may change."""
+    record = await counted(conn, use_case_id, run_digest(source))
+    if record is None:
+        return NotCarried(NOT_DEPLOYED_IN_USE)
+    if not may_carry(path, use_case_id, source, target):
+        return NotCarried(f"It changes more than {CARRY_WORDS[path]} may change.")
+    return record
+
+
+CARRY_WORDS: Final[Mapping[CarryPath, str]] = {
+    "save_schedule": "a new schedule",
+    "add_the_yes_back": "putting Ask an Approver back",
+    "engine_move": "the move to its own n8n workflow",
+}
+
+
+async def carry(
+    uow: UnitOfWork, carrying: Carrying, source: Deploy | None, laid_out: Mapping[str, Any]
+) -> Deploy:
+    """Records a carried version, in the transaction that stores it. `source` is the record it
+    came from, as `carry_from` found it, and `laid_out` what that record's version was, as the
+    platform stored it, or for a move off the shared run workflow, code's own layout. A version
+    that is more than its path may change raises, so the transaction keeps nothing and the
+    version runs nowhere: no record names it.
+
+    The record keeps its source's approval, and each system as the source recorded it, never as
+    the platform holds it now, so a changed system still stops its runs. Its writes are worked
+    out again from the new version, as the yes put back changes them. A move off the shared run
+    workflow had no record: its systems are worked out by the worker, as a backfilled record's
+    are, and until then its runs stop at their first call."""
+    if not may_carry(carrying.path, carrying.use_case_id, laid_out, carrying.document):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    if (source is None) != (carrying.path == "engine_move"):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    if source is not None and source.run_digest != run_digest(laid_out):
+        raise CarryRefused(carrying.path, carrying.use_case_id)
+    deploy_id = new_id("dep")
+    writes = tuple(AskedWrite(b, a) for b, a in asked_before_writes(carrying.document).items())
+    await uow.conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+        " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
+        " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, carried_path,"
+        " carried_from)"
+        " VALUES (%s, %s, 'carried', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
+        " %s, %s)",
+        (
+            deploy_id,
+            carrying.use_case_id,
+            carrying.by,
+            uow.now,
+            "before_adr_0061" if source is None else source.approval,
+            None if source is None else source.approval_id,
+            None if source is None else source.approved_by,
+            None if source is None else source.approval_off_by,
+            None if source is None else source.approval_off_at,
+            carrying.version,
+            carrying.n8n_workflow_id,
+            carrying.n8n_version_id,
+            json(dict(_object(carrying.document.get("settings")))),
+            run_digest(carrying.document),
+            None
+            if source is None or source.described is None
+            else _systems_json(source.described.systems),
+            _writes_json(writes),
+            carrying.path,
+            None if source is None else source.deploy_id,
+        ),
+    )
+    by = None if carrying.path == "engine_move" else carrying.by
+    await _log(uow.conn, deploy_id, "carried", by, uow.now)
+    log.info(
+        "%s carried version %d of %s by %s, from %s",
+        carrying.by,
+        carrying.version,
+        carrying.use_case_id,
+        carrying.path,
+        None if source is None else source.deploy_id,
+    )
+    row = await (
+        await uow.conn.execute("SELECT * FROM builder.deploys WHERE deploy_id = %s", (deploy_id,))
+    ).fetchone()
+    assert row is not None
+    return _deploy(row)
+
+
+class CarryRefused(Exception):
+    def __init__(self, path: CarryPath, use_case_id: str) -> None:
+        super().__init__(f"{path} of {use_case_id} changes more than the path may change")
+
+
+def _object(value: object) -> dict[str, Any]:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+
+def _objects(value: object) -> list[dict[str, Any]]:
+    items = cast(list[object], value) if isinstance(value, list) else []
+    return [found for item in items if (found := _object(item))]
 
 
 def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
@@ -856,4 +1141,6 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         held_for_a_press=row["state"] in WORKED
         and row["next_at"] is None
         and row["gave_up_at"] is None,
+        carried_path=row["carried_path"],
+        carried_from=row["carried_from"],
     )

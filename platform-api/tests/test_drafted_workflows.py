@@ -16,7 +16,15 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Deploy, Deploys, Live, Passed, Stop, SystemPlace
+from platform_api.builder.deploys import (
+    Deploy,
+    Deploys,
+    HeldNow,
+    Live,
+    Passed,
+    Stop,
+    SystemPlace,
+)
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
     CHANGED,
@@ -406,7 +414,7 @@ def deploys_for(
     db: Database, approvals: DeployApprovals, drafted: DraftedWorkflows, people: People
 ) -> tuple[Deploys, Trials, ApprovalSwitch]:
     trials, switch = Trials(), ApprovalSwitch(db, people)
-    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HELD)
+    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HeldNow(HELD))
     drafted.serve_deploys(deploys)
     return deploys, trials, switch
 

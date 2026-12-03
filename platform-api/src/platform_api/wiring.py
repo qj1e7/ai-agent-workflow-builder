@@ -20,6 +20,7 @@ from platform_api.builder.deploys import (
     TEST_FAILED,
     Deploy,
     Deploys,
+    HeldNow,
     Live,
     Passed,
     Stop,
@@ -705,6 +706,8 @@ async def build(settings: Settings) -> Services:
 
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
+    # DG7: the deploy records and each run's first call read the systems through one port.
+    systems = HeldNow(deploy_systems(settings, n8n_keys(settings)))
     builder = Builder(
         db,
         orchestrator,
@@ -801,7 +804,7 @@ async def build(settings: Settings) -> Services:
         people,
         BuilderTrials(builder, orchestrator),
         builder,
-        deploy_systems(settings, n8n_keys(settings)),
+        systems,
     )
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)
