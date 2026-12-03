@@ -262,13 +262,17 @@ services:
       retries: 20
 
   # n8n-mcp's knowledge tools for the workflow drafter (ADR 0060): n8n's blocks, their docs and
-  # examples, and about 2,700 community templates, from the database in the image. It has no n8n
-  # address and no key, and DISABLED_TOOLS turns off every tool but the knowledge tools. It sits on
-  # the knowledge network alone with the agent runtime, which has no way out, and answers only with
-  # the token. Off by default, behind the knowledge profile. A version bump is a reviewed pull
-  # request.
+  # examples, and about 2,300 community templates, from the database in the image. The image is
+  # ours: its database is rebuilt from the blocks of our pinned n8n, and
+  # scripts/check-n8n-mcp-matches.sh fails when the two disagree. It has no n8n address and no key,
+  # and DISABLED_TOOLS turns off every tool but the knowledge tools. It sits on the knowledge network
+  # alone with the agent runtime, which has no way out, and answers only with the token. Off by
+  # default, behind the knowledge profile. A version bump is a reviewed pull request.
   n8n-mcp:
-    image: ghcr.io/czlonkowski/n8n-mcp:2.104.2@sha256:4473ab16c90c8b9da76b6ef25b888e5afe95e8109944eb0ccbdfb15a49a798c5
+    build:
+      context: ..
+      dockerfile: deploy/n8n-mcp/Dockerfile
+    image: wab/n8n-mcp:${WAB_IMAGE_TAG:-dev}
     profiles: [knowledge]
     environment:
       MCP_MODE: http
