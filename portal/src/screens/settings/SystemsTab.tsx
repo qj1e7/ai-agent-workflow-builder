@@ -119,7 +119,7 @@ function SystemCard({ system, canChange, now, open, onOpen, onClose, onDone }: C
       </dl>
       {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} /> : null}
       <div className={styles['buttons']}>
-        <CheckNow system={system} />
+        {canChange ? <CheckNow system={system} /> : null}
         {canChange && !open ? (
           <Button small variant={broken ? 'primary' : 'secondary'} onClick={onOpen}>
             {broken ? `Fix ${system.name}` : `Update ${system.name}`}

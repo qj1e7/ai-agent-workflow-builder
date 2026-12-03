@@ -7,7 +7,7 @@ from typing import Annotated, Final, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 
-from platform_api.auth import SIGNED_IN, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.orchestration.connections import CONNECTION_IDS, Connections
 from platform_api.orchestration.http import Operator
 from platform_api.orchestration.n8n_credentials import KeyState, NotPassed, TryLater
@@ -224,8 +224,7 @@ async def get_system_form(
         "platform's own is refused before n8n is asked. Any Operator may, with no approval."
     ),
     responses={
-        **SIGNED_IN,
-        403: error_response("Not an Operator now"),
+        **OPERATORS_ONLY,
         404: error_response(NO_SUCH_SYSTEM),
         422: error_response("What was filled in, or n8n's test, says the key won't work"),
         503: error_response("n8n couldn't test it now, or the key can't be kept"),
@@ -250,25 +249,25 @@ async def put_system(
 @router.post(
     "/api/v1/settings/systems/{system}/check",
     tags=["settings"],
-    description="Has n8n test the key the system has now, and keeps what it says. A system the "
-    "platform also checks as a connection, such as Jira, is checked there too, so Home's Needs "
-    "you says the same. It only reads.",
+    description="Has n8n test the key an added system has now, and keeps what it says. It makes "
+    "the platform call out to the system, so only an Operator may, as for adding it. A system "
+    "the platform also checks as a connection, such as Jira, is checked there too once its key "
+    "was found, so Home's Needs you says the same.",
     responses={
-        **SIGNED_IN,
+        **OPERATORS_ONLY,
         404: error_response(NOT_ADDED),
         503: error_response("n8n couldn't test it now"),
     },
 )
 async def check_system(
-    system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys, request: Request
+    system: str, principal: Operator, keys: CurrentSystemKeys, request: Request
 ) -> SystemOut:
+    checked = await keys.check(system)
+    if checked is None:
+        raise HTTPException(status_code=404, detail=NOT_ADDED)
     connections: Connections | None = getattr(request.app.state, "connections", None)
     if connections is not None and system in CONNECTION_IDS:
         await connections.check_now(system)
-    match await keys.check(system):
-        case None:
-            raise HTTPException(status_code=404, detail=NOT_ADDED)
-        case TryLater(words):
-            raise HTTPException(status_code=503, detail=words)
-        case row:
-            return system_out(row)
+    if isinstance(checked, TryLater):
+        raise HTTPException(status_code=503, detail=checked.words)
+    return system_out(checked)

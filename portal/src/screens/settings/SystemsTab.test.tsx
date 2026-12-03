@@ -98,10 +98,9 @@ describe('the Systems tab', () => {
     expect(text(html)).toContain('Any Operator can add, update or fix a system. Nobody sees a key after it is saved.')
   })
 
-  it('is read only for an Approver who is not an Operator: Check now only, and the words that say why', () => {
+  it('is read only for an Approver who is not an Operator, with no Check now, since a check calls out to the system', () => {
     const forBob = render({ me: BOB, systems: BOB_SYSTEMS })
-    expect(buttonsIn(forBob).filter((b) => !b.startsWith('Check now'))).toEqual([])
-    expect(buttonsIn(forBob).filter((b) => b.startsWith('Check now')).length).toBeGreaterThan(0)
+    expect(buttonsIn(forBob)).toEqual([])
     expect(text(forBob)).toContain('Everyone can see if a system works. Operators add, update and fix them.')
     expect(forBob).not.toMatch(/disabled=""|aria-disabled="true"/)
     expect(forBob).not.toContain('<input')

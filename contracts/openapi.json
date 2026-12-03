@@ -27406,7 +27406,7 @@
                 }
               }
             },
-            "description": "Not an Operator now"
+            "description": "Only an Operator can do this, or the person is not on the People list"
           },
           "404": {
             "content": {
@@ -27455,7 +27455,7 @@
     },
     "/api/v1/settings/systems/{system}/check": {
       "post": {
-        "description": "Has n8n test the key the system has now, and keeps what it says. A system the platform also checks as a connection, such as Jira, is checked there too, so Home's Needs you says the same. It only reads.",
+        "description": "Has n8n test the key an added system has now, and keeps what it says. It makes the platform call out to the system, so only an Operator may, as for adding it. A system the platform also checks as a connection, such as Jira, is checked there too once its key was found, so Home's Needs you says the same.",
         "operationId": "check_system_api_v1_settings_systems__system__check_post",
         "parameters": [
           {
@@ -27497,7 +27497,7 @@
                 }
               }
             },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+            "description": "Only an Operator can do this, or the person is not on the People list"
           },
           "404": {
             "content": {
