@@ -1740,3 +1740,25 @@ def test_a_link_in_a_shape_n8n_doesn_t_write_never_makes_a_block_one_that_runs_i
     document = with_an_agent(release_check())
     document["connections"]["Write tool"] = {"ai_tool": [{"node": "AI Agent"}]}
     assert unpinned_for_tests(document) == ["AI Agent", "Write tool"]
+
+
+@pytest.mark.parametrize(
+    "main",
+    [
+        [[{"node": 123, "type": "main", "index": 0}]],
+        [[{"node": ["123"], "type": "main", "index": 0}]],
+        {"0": [{"node": "123", "type": "main", "index": 0}]},
+    ],
+    ids=["a name as a number", "a name in a list", "exits as an object"],
+)
+def test_a_main_link_this_can_t_read_never_makes_the_block_it_feeds_one_that_runs_inside(
+    main: object,
+) -> None:
+    """Interrogate, Reviewer B: n8n may follow a link in these shapes, so the block it feeds may
+    run as a step, though its only readable link out is to an agent."""
+    document = with_blocks({"123": RUN_FOR_REAL["HTTP Request POST"]})
+    with_block(document, AI_AGENT, "AI Agent", version=2)
+    node(document, "AI Agent")["disabled"] = True
+    document["connections"]["Compare"]["main"] = main
+    document["connections"]["123"] = {"ai_tool": [[{"node": "AI Agent", "type": "ai_tool"}]]}
+    assert "123" in unpinned_for_tests(document)

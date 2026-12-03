@@ -698,12 +698,12 @@ def face(node_type: str, version: JsonValue, parameters: Mapping[str, JsonValue]
 QUIET_IN_TESTS: Final[frozenset[BlockKind]] = frozenset(
     {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
 )
-"""n8n's own blocks a test run may run as they are, when the class file lets them run: its
-triggers, which a run by hand from Start from the Portal never starts, and its blocks that only
-route or reshape items."""
+"""The kinds of n8n's own blocks a test run may run as they are, when the class file lets them run:
+its triggers, which a run by hand from Start from the Portal never starts, and its blocks that
+only route or reshape items. A read the class file names may run too (`_quiet`)."""
 
 
-def skipped_in_tests(block: str) -> str:
+def _skipped(block: str) -> str:
     """What a block's pinned output says, in place of what it would do, in a test run."""
     return f"{block} skipped in the test run."
 
@@ -726,105 +726,61 @@ def pin_for_tests(document: Mapping[str, Any]) -> dict[str, Any]:
     unpinned = unpinned_for_tests(document)
     if not unpinned:
         return dict(document)
-    skipped = {name: [{"json": {"skipped": skipped_in_tests(name)}}] for name in unpinned}
+    skipped = {name: [{"json": {"skipped": _skipped(name)}}] for name in unpinned}
     return {**document, "pinData": {**_pins(document), **skipped}}
 
 
-def _run_for_real(document: Mapping[str, Any]) -> Iterable[str]:
-    links = _links(document.get("connections"))
+def _run_for_real(document: Mapping[str, Any]) -> list[str]:
+    """Each block a test run would run for real were it not pinned, in the document's order. A
+    block turned off runs nothing, as n8n reads `disabled` only when it is true. A block runs only
+    inside the one it serves when its links out are all ai_ links and no main link leads to or
+    from it. A document this can't read as a workflow has none such, so every block but ours
+    needs a pin."""
     nodes = document.get("nodes")
-    for node in cast(list[object], nodes if isinstance(nodes, list) else []):
-        if not isinstance(node, Mapping):
-            continue
-        block = cast(Mapping[str, Any], node)
-        name, node_type = str(block.get("name")), str(block.get("type"))
-        if block.get("disabled") is True or name in links.inside or _ours(node_type):
-            continue
-        if name in links.served or not _quiet(block):
-            yield name
+    raw = [
+        cast(Mapping[str, Any], node)
+        for node in cast(list[object], nodes if isinstance(nodes, list) else [])
+        if isinstance(node, Mapping)
+    ]
+    off = {str(node.get("name")) for node in raw if node.get("disabled") is True}
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        named = ((str(node.get("name")), str(node.get("type"))) for node in raw)
+        return [name for name, node_type in named if name not in off and not _ours(node_type)]
+    steps = {edge.source for edge in flow.edges} | {edge.target for edge in flow.edges}
+    inside = {runs for _, runs in flow.run_by} - steps
+    served = {by for by, _ in flow.run_by}
+    return [
+        block.name
+        for block in flow.blocks.values()
+        if block.name not in off | inside
+        and not _ours(block.type)
+        and (block.name in served or not _quiet(block))
+    ]
 
 
 def _ours(node_type: str) -> bool:
     return node_type.startswith(OURS) and node_type in NODE_TYPES
 
 
-def _quiet(block: Mapping[str, Any]) -> bool:
+def _quiet(block: Block) -> bool:
     """One of n8n's own blocks a test run may run as it is: a trigger, a data block or a read,
     as the class file lets it run with its version and parameters, and a read that calls an
     address written in it only when that is a public web address, as the checker holds it."""
-    node_type = str(block.get("type"))
-    spec = NODE_TYPES.get(node_type)
-    parameters = block.get("parameters", {})
-    if spec is None or not isinstance(parameters, Mapping):
+    if block.spec is None:
         return False
-    given = cast(Mapping[str, JsonValue], parameters)
-    verdict = NODE_CLASSES.verdict(node_type, block.get("typeVersion"), given)
+    verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
     if not isinstance(verdict, Runs):
         return False
-    if spec.kind in QUIET_IN_TESTS:
+    if block.spec.kind in QUIET_IN_TESTS:
         return True
     addresses = () if verdict.use is None else verdict.use.address
     return (
-        spec.kind == "system"
+        block.spec.kind == "system"
         and verdict.on == "read"
-        and all(public_address(_at_path(given, path)) for path in addresses)
+        and all(public_address(_at_path(block.parameters, path)) for path in addresses)
     )
-
-
-@dataclass(frozen=True)
-class _Links:
-    inside: frozenset[str]
-    """Blocks n8n runs only from inside another, as an AI Agent runs its model and tools: every
-    link out of them is another kind than main, and no main link leads to them."""
-    served: frozenset[str]
-    """Blocks a link of another kind than main leads to, which run other blocks inside them."""
-
-
-def _links(connections: object) -> _Links:
-    """How the blocks link, read so that a link in a shape this can't read never makes a block
-    one that runs only inside another."""
-    if not isinstance(connections, Mapping):
-        return _Links(frozenset(), frozenset())
-    fed: set[str] = set()
-    steps: set[str] = set()
-    serving: set[str] = set()
-    served: set[str] = set()
-    for source, outputs in cast(Mapping[str, object], connections).items():
-        if not isinstance(outputs, Mapping):
-            steps.add(source)
-            continue
-        for kind, exits in cast(Mapping[str, object], outputs).items():
-            for target in _targets(exits):
-                if target is None:
-                    steps.add(source)
-                    continue
-                name, of_kind = str(target["node"]), target.get("type", "main")
-                if kind == "main":
-                    steps.add(source)
-                    fed.add(name)
-                else:
-                    serving.add(source)
-                if kind != "main" or of_kind != "main":
-                    served.add(name)
-    return _Links(frozenset(serving - steps - fed), frozenset(served))
-
-
-def _targets(exits: object) -> Iterable[Mapping[str, Any] | None]:
-    """Each block a link leads to, or None for a link in a shape this can't read."""
-    if not isinstance(exits, list):
-        yield None
-        return
-    for targets in cast(list[object], exits):
-        if targets is None:
-            continue
-        if not isinstance(targets, list):
-            yield None
-            continue
-        for target in cast(list[object], targets):
-            readable = isinstance(target, Mapping) and isinstance(
-                cast(Mapping[str, object], target).get("node"), str
-            )
-            yield cast(Mapping[str, Any], target) if readable else None
 
 
 def _pins(document: Mapping[str, Any]) -> dict[str, Any]:
