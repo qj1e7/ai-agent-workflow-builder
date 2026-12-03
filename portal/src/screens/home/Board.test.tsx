@@ -108,7 +108,11 @@ describe('a drafted workflow sent for approval on Home’s board', () => {
     expect(html).toMatch(/Your workflows <span[^>]*>2<\/span>/)
     expect(tile).toContain('Release check')
     expect(tile).toContain('>Waiting for approval<')
-    expect(tile).toMatch(/Last run<\/b><span>Sent for approval [^<]*9:03\.<\/span>/)
+    expect(tile).toMatch(/>Sent for approval [^<]*9:03\.</)
+  })
+
+  it('never calls when it was sent its last run, since a draft has not run (walkthrough 3, D2-05)', () => {
+    expect(tile).not.toContain('Last run')
   })
 
   it('opens its card in the chat, as its row on Workflows does', () => {
