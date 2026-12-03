@@ -1,6 +1,6 @@
 """A workflow drafted from Carol's words with the mock model, its questions answered one at a time,
-sent for a set-up approval, approved by Bob, and set up in the real n8n as a Draft whose digest is
-the approved one (ADR 0051, build steps 6 and 7). The drafter runs in the agent runtime against the
+deployed to live by Carol, approved by Bob, moved into the real n8n with the approved digest,
+tested by the real test run, which writes nothing, and turned on in Carol's name (ADR 0061). The drafter runs in the agent runtime against the
 pinned catalogue. Where no sandbox n8n is linked, nobody edits a draft in n8n."""
 
 import secrets
@@ -52,15 +52,15 @@ def drafted_now(api: Api, drafted_id: str, states: tuple[str, ...], seconds: flo
     deadline = time.monotonic() + seconds
     while True:
         view = api.get("bob", f"/api/v1/drafted-workflows/{drafted_id}")
-        set_up: Json = view["set_up"] or {}
-        if view["state"] in states or set_up.get("state") in states:
+        deploy: Json = view["deploy"] or {}
+        if view["state"] in states or deploy.get("state") in states:
             return view
         if time.monotonic() > deadline:
             fail(f"drafted workflow {drafted_id} stayed {view['state']}: {view!r}"[:600])
         time.sleep(1)
 
 
-def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
+def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
     api: Api, mock_model: None
 ) -> None:
     started = api.post("carol", "/api/v1/planner/answer", {"text": WORDS}, expect=(200,)).json()
@@ -69,26 +69,27 @@ def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
 
     view = drafted_now(api, drafted_id, SETTLED)
     assert view["state"] == "draft", view.get("said")
-    assert (view["needed"], view["flags"], view["can_send"]) == (1, 0, False), view["report"]
-    assert (view["question"], view["why_not_send"]) == (APPROVERS, "Answer 1 question first")
+    assert (view["needed"], view["flags"], view["can_deploy"]) == (1, 0, False), view["report"]
+    assert (view["question"], view["why_not_deploy"]) == (APPROVERS, "Answer 1 question first")
     names = [b["name"] for b in view["blocks"]]
     assert names[:2] == ["Every Monday", "Start from the Portal"]
 
     answer(api, "bob", view, APPROVERS, choice=ANY_APPROVER, expect=(403,))
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["revision"], view["card_revision"], view["can_send"]) == (2, 1, True)
+    assert (view["revision"], view["card_revision"], view["can_deploy"]) == (2, 1, True)
     assert setting_of(view, APPROVERS)["said"] == "You chose"
 
     revision = {"revision": view["revision"]}
-    api.post("bob", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(403,))
+    api.post("bob", f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(403,))
+    tickets = len(api.tickets())
     sent = api.post(
-        "carol", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,)
+        "carol", f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(200,)
     ).json()
     approval_id = sent["approval"]["approval_id"]
     assert sent["state"] == "waiting"
 
     as_carol = api.get("carol", f"/api/v1/deploy-approvals/{approval_id}")
-    assert as_carol["you_can_decide"] is False, "the sender is a party"
+    assert as_carol["you_can_decide"] is False, "the person who pressed is a party"
     page = api.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
     assert page["you_can_decide"] is True
     api.post(
@@ -98,30 +99,19 @@ def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
         expect=(201,),
     )
 
-    done = drafted_now(api, drafted_id, ("set_up", "failed", "refused"))
-    assert done["set_up"]["state"] == "set_up", done["set_up"]
-    use_case_id = done["set_up"]["use_case_id"]
+    done = drafted_now(api, drafted_id, ("on", "test_failed", "failed"), seconds=120)
+    assert done["deploy"]["state"] == "on", done["deploy"]
+    assert (done["deploy"]["pressed_by"], done["deploy"]["approved_by"]) == ("Carol", "Bob")
+    use_case_id = done["deploy"]["use_case_id"]
     workflow = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
-    assert workflow["state"] == "draft"
+    assert workflow["state"] == "on"
 
     held = in_n8n(use_case_id)
-    assert held["activeVersionId"] is None, "set up as a draft, not published"
+    assert held["activeVersionId"] is not None, "published once the test run passed"
     types = {node["name"]: node["type"] for node in held["nodes"]}
     assert "CUSTOM.wabAskForYes" in types.values()
     assert types["Start from the Portal"] == "CUSTOM.wabStartFromPortal"
-
-    tickets = len(api.tickets())
-    test_run = api.post(
-        "carol",
-        f"/api/v1/use-cases/{use_case_id}/runs",
-        {"test": True},
-        expect=(201,),
-        headers={"Idempotency-Key": f"t-{use_case_id}"},
-    ).json()
-    finished = api.wait_for_state("carol", test_run["run_id"], {"succeeded", "failed"})
-    assert finished["state"] == "succeeded", finished
-    assert finished["outcome"] in ("test_passed", "nothing_to_write"), finished["outcome"]
-    assert (finished["written"], len(api.tickets())) == ([], tickets), "a test run writes nothing"
+    assert len(api.tickets()) == tickets, "the deploy's test run writes nothing"
 
     messages = api.get("bob", "/api/v1/teams-stub/messages")["messages"]
     [card] = [m for m in messages if m["approval_id"] == approval_id]
@@ -177,7 +167,7 @@ def test_a_run_time_the_words_left_out_is_asked_and_never_guessed(api: Api, mock
     view = answer(api, "carol", view, "run_time", choice="09:00")
     assert setting_of(view, "run_time")["value"] == "every Monday at 9:00"
     view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["can_send"], view["revision"]) == (0, True, 3)
+    assert (view["needed"], view["can_deploy"], view["revision"]) == (0, True, 3)
     assert "".join(s["text"] for s in view["report"]["in_short"]).startswith("Every Monday at 9:00")
 
 

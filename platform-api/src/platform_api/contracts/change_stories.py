@@ -158,7 +158,9 @@ def change_fixtures() -> dict[str, WireModel]:
         you_can_decide=True,
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
-        set_up=None,
+        deploy=None,
+        systems=[],
+        writes=[],
         after_yes=None,
         change=ChangeEvidenceView(
             change_id=CHANGE_ID,
@@ -198,7 +200,7 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
         "builder/change.waiting.json": waiting,
-        "builder/setup-approval.change.bob.json": page,
+        "builder/deploy-approval.change.bob.json": page,
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

@@ -392,21 +392,27 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "in-n8n",
             "not-drafted",
             "waiting",
-            "set-up",
+            "deployed",
+            "deployed-off",
+            "deploying",
+            "approval-off",
+            "waiting-approval-off",
+            "test-failed",
+            "declined",
             "discarded",
         )
     },
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
-    "builder/setup-approval.bob.json": TypeAdapter(DeployApprovalView),
-    "builder/setup-approval.change.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
     "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{
         f"builder/change.{state}.json": TypeAdapter(ChangeView)
         for state in ("open", "read-back", "checked", "waiting", "live", "declined")
     },
-    "builder/setup-approval.carol.json": TypeAdapter(DeployApprovalView),
-    "builder/setup-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.carol.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
         for path in GOLDEN.glob("*.json")

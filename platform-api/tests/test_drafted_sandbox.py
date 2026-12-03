@@ -21,6 +21,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import drafted_workflows
+from platform_api.builder.deploys import Deploys
 from platform_api.builder.drafted_sandbox import (
     FINDINGS_KEPT,
     Copying,
@@ -61,6 +62,7 @@ from tests.test_drafted_workflows import (
     Facts,
     N8n,
     Sandbox,
+    deploys_for,
     drafted,
 )
 from tests.test_n8n_versions import saved_in_n8ns_editor
@@ -94,6 +96,7 @@ class Lab:
     sandbox: Sandbox
     client: httpx.AsyncClient
     editors: Editors
+    deploys: Deploys | None = None
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -134,7 +137,7 @@ class Lab:
         return await self.read(view["drafted_id"])
 
     async def set_up(self, view: dict[str, Any]) -> None:
-        path = f"/api/v1/drafted-workflows/{view['drafted_id']}/send"
+        path = f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy"
         sent = await self.call("carol", "POST", path, {"revision": view["revision"]})
         assert sent.status_code == 200, sent.text
         approval_id = sent.json()["approval"]["approval_id"]
@@ -147,6 +150,8 @@ class Lab:
         )
         assert decided.status_code == 201, decided.text
         await self.approvals.work_once()
+        assert self.deploys is not None
+        await self.deploys.work_once()
         await self.drafted.settle()
 
     async def revisions(self, drafted_id: str) -> list[dict[str, Any]]:
@@ -210,6 +215,7 @@ async def lab_of(
         sandbox=sandbox if gateway is None else gateway,
     )
     approvals.serve(drafted_workflows)
+    deploys, _, _ = deploys_for(db, approvals, drafted_workflows, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted_workflows
@@ -225,6 +231,7 @@ async def lab_of(
                 sandbox or Sandbox(),
                 client,
                 editors,
+                deploys,
             )
         await drafted_workflows.settle()
     finally:
@@ -334,7 +341,7 @@ async def test_a_refusal_goes_back_to_the_drafter_once_and_the_next_one_is_kept(
     )
     assert await lab.sent_back(drafted_id) == 1
     assert (view["revision"], view["state"], view["words"]) == (2, "draft", sent_back)
-    assert (view["can_send"], view["why_not_send"]) == (False, "Answer 1 question first"), (
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Answer 1 question first"), (
         "a question comes before the sandbox's hold, as on the card"
     )
     assert view["sandbox"] == {
@@ -375,7 +382,7 @@ async def test_a_revision_a_person_made_is_not_sent_back(lab: Lab):
         "sent_back": False,
     }
     assert await lab.sent_back(view["drafted_id"]) is None
-    assert (view["can_send"], view["why_not_send"]) == (False, ASK_FOR_CHANGE_FIRST)
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, ASK_FOR_CHANGE_FIRST)
 
 
 async def test_a_draft_can_t_be_sent_while_its_copy_is_building(lab: Lab):
@@ -387,15 +394,15 @@ async def test_a_draft_can_t_be_sent_while_its_copy_is_building(lab: Lab):
         assert (await lab.call("alice", "POST", f"{path}/answers", body)).status_code == 200
         view = (await lab.call("bob", "GET", path)).json()
         assert (view["sandbox"]["state"], view["needed"]) == ("building", 0)
-        assert (view["can_send"], view["why_not_send"]) == (False, WAITING_FOR_SANDBOX)
-        sent = await lab.call("carol", "POST", f"{path}/send", {"revision": view["revision"]})
+        assert (view["can_deploy"], view["why_not_deploy"]) == (False, WAITING_FOR_SANDBOX)
+        sent = await lab.call("carol", "POST", f"{path}/deploy", {"revision": view["revision"]})
         assert (sent.status_code, sent.json()["detail"]) == (409, WAITING_FOR_SANDBOX)
     finally:
         gate.set()
 
     await lab.drafted.settle()
     built = await lab.read(first["drafted_id"])
-    assert (built["sandbox"]["state"], built["can_send"], built["why_not_send"]) == (
+    assert (built["sandbox"]["state"], built["can_deploy"], built["why_not_deploy"]) == (
         "built",
         True,
         None,
@@ -418,8 +425,8 @@ async def test_a_draft_the_sandbox_refused_or_didn_t_answer_for_can_t_be_sent(
     view = await lab.answer(first)
 
     assert (view["sandbox"]["state"], view["needed"], view["flags"]) == (sandbox, 0, 0)
-    assert (view["can_send"], view["why_not_send"]) == (False, words)
-    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/send"
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, words)
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy"
     sent = await lab.call("carol", "POST", path, {"revision": view["revision"]})
     assert (sent.status_code, sent.json()["detail"]) == (409, words)
     assert (await lab.read(view["drafted_id"]))["approval"] is None
@@ -438,7 +445,7 @@ async def test_a_refusal_is_not_sent_back_while_the_revision_waits_for_an_approv
     await lab.drafted.settle()
     changed = await lab.read(drafted_id)
     assert (changed["made_by"], changed["sandbox"]["state"]) == ("drafter", "built")
-    path = f"/api/v1/drafted-workflows/{drafted_id}/send"
+    path = f"/api/v1/drafted-workflows/{drafted_id}/deploy"
     sent = await lab.call("carol", "POST", path, {"revision": changed["revision"]})
     assert sent.status_code == 200, sent.text
     lab.sandbox.n8n.clear()
@@ -513,7 +520,7 @@ async def test_set_up_removes_every_copy_of_the_drafted_workflow(lab: Lab):
         "removed",
     ]
     after = await lab.read(view["drafted_id"])
-    assert after["set_up"]["state"] == "set_up"
+    assert after["deploy"]["state"] == "moved"
     assert after["sandbox"]["state"] == "removed"
     assert len(lab.sandbox.asked) == 2, "a set-up workflow's copy is never asked for again"
 
@@ -527,7 +534,7 @@ async def test_a_copy_that_won_t_go_never_holds_the_set_up_back_and_the_sweep_re
     await lab.set_up(view)
 
     after = await lab.read(view["drafted_id"])
-    assert after["set_up"]["state"] == "set_up"
+    assert after["deploy"]["state"] == "moved"
     assert len(lab.sandbox.n8n) == 1
     assert [r["sandbox"] for r in await lab.revisions(view["drafted_id"])] == ["built", "built"]
 
@@ -551,9 +558,9 @@ async def test_with_no_sandbox_nothing_is_asked_and_the_card_says_unavailable(ba
         "sent_back": False,
     }
     assert [r["sandbox"] for r in await bare.revisions(view["drafted_id"])] == [None, None]
-    assert (view["state"], view["can_send"]) == ("draft", True)
+    assert (view["state"], view["can_deploy"]) == ("draft", True)
     await bare.set_up(view)
-    assert (await bare.read(view["drafted_id"]))["set_up"]["state"] == "set_up"
+    assert (await bare.read(view["drafted_id"]))["deploy"]["state"] == "moved"
     assert bare.sandbox.asked == []
 
 
@@ -721,7 +728,7 @@ async def test_done_keeps_nothing_while_the_copy_can_t_leave_the_person_s_space(
     assert stuck.status_code == 503, "Done kept it while Alice could still change her copy"
     assert stuck.json()["detail"] == NOT_READ
     after = await lab.read(view["drafted_id"])
-    assert (after["revision"], after["can_send"]) == (view["revision"], False)
+    assert (after["revision"], after["can_deploy"]) == (view["revision"], False)
     assert after["in_n8n"] is not None
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
 
@@ -883,7 +890,7 @@ async def test_a_refused_done_leaves_stop_editing_which_gives_the_draft_its_ways
     refused = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
     assert refused.status_code == 409, refused.text
     stuck = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
-    assert stuck["in_n8n"] is not None and stuck["can_send"] is False
+    assert stuck["in_n8n"] is not None and stuck["can_deploy"] is False
 
     stop = f"/api/v1/drafted-workflows/{drafted_id}/n8n/stop"
     carol = await lab.call("carol", "POST", stop)
@@ -893,7 +900,7 @@ async def test_a_refused_done_leaves_stop_editing_which_gives_the_draft_its_ways
 
     assert stopped.status_code == 200, stopped.text
     after = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
-    ways = ("in_n8n", "revision", "can_send", "why_not_send", "can_edit_in_n8n")
+    ways = ("in_n8n", "revision", "can_deploy", "why_not_deploy", "can_edit_in_n8n")
     assert {k: after[k] for k in ways} == {k: before[k] for k in ways}
     assert lab.sandbox.spaces == {}, "the copy went back to the gateway's own space"
     held = lab.sandbox.held[workflow_id]
@@ -917,7 +924,7 @@ async def test_stop_editing_frees_the_draft_only_once_the_copy_left_the_person_s
     assert stuck.status_code == 503, "Stop freed the draft while Alice could still change her copy"
     assert stuck.json()["detail"] == NOT_READ
     after = await lab.read(drafted_id)
-    assert (after["in_n8n"] is not None, after["can_send"]) == (True, False)
+    assert (after["in_n8n"] is not None, after["can_deploy"]) == (True, False)
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
 
     lab.sandbox.keeps_in_spaces = False

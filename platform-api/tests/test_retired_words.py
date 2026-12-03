@@ -35,8 +35,6 @@ LABELS = ("Ask for approval",)
 
 STILL_HERE: dict[str, set[str]] = {
     "builder/changes_http.py": {"Set-up approval"},
-    "builder/drafted_views.py": {"one-time check", "Set-up approval"},
-    "builder/drafted_workflows_http.py": {"Set-up approval"},
     "builder/explain.py": {"Set-up approval"},
     "builder/fix_http.py": {"Set-up approval"},
     "builder/n8n_draft.py": {"Every write waits"},

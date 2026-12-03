@@ -17,6 +17,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.deploys import Deploys
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.simulations import SIMULATING, Simulations
@@ -40,7 +41,15 @@ from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, drafted
+from tests.test_drafted_workflows import (
+    WORDS,
+    Channels,
+    Drafter,
+    Facts,
+    N8n,
+    deploys_for,
+    drafted,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -121,6 +130,7 @@ class Bench:
     driver: Driver
     client: httpx.AsyncClient
     approvals: DeployApprovals
+    deploys: Deploys
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -179,12 +189,15 @@ async def bench_of(
         simulations=simulations,
     )
     approvals.serve(drafted_workflows)
+    deploys, _, _ = deploys_for(db, approvals, drafted_workflows, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted_workflows
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Bench(db, drafted_workflows, simulations, driver or Driver(), client, approvals)
+        yield Bench(
+            db, drafted_workflows, simulations, driver or Driver(), client, approvals, deploys
+        )
     if driver is not None and driver.hold is not None:
         driver.hold.set()
     await drafted_workflows.settle()
@@ -284,7 +297,7 @@ async def test_a_failed_case_leads_with_code_s_grade_and_the_explainer_only_help
         "happened": "It failed, and n8n names no block.",
         "note": NOTE,
     }
-    assert (after["can_send"], after["why_not_send"]) == (True, None)
+    assert (after["can_deploy"], after["why_not_deploy"]) == (True, None)
     assert after["simulation"]["not_tried"] == [PINNED.model_dump()]
 
 
@@ -553,7 +566,7 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     sent = await bench.call(
         "carol",
         "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/send",
+        f"/api/v1/drafted-workflows/{drafted_id}/deploy",
         {"revision": view["revision"]},
     )
     assert sent.status_code == 200, sent.text
@@ -568,8 +581,9 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     assert decided.status_code == 201, decided.text
 
     await bench.approvals.work_once()
+    await bench.deploys.work_once()
 
-    assert (await bench.read(drafted_id))["state"] == "approved"
+    assert (await bench.read(drafted_id))["state"] == "deploying"
     assert await bench.digests() == [page["digest"]]
     await bench.drafted.settle()
     assert len(bench.driver.versions) == 2

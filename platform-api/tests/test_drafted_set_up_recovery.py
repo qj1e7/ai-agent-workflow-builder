@@ -1,7 +1,7 @@
-"""What happens after a yes to set up a drafted workflow, when anything goes wrong (the step 6
-safety review, S1 to S3 and N2 to N4). The set-up is idempotent on our own request id, a set-up
-that can't finish never strands the drafted workflow, and the approval page and its route never
-take a yes the platform wouldn't set up."""
+"""What happens after a yes to deploy a drafted workflow, when anything goes wrong (the step 6
+safety review, S1 to S3 and N2 to N4). The move into n8n is idempotent on the deploy's own id, a
+move that can't finish never strands the drafted workflow, and the approval page and its route
+never take a yes the platform wouldn't deploy."""
 
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
@@ -48,7 +48,7 @@ async def decide(
 
 async def sent(lab: Lab) -> tuple[str, str]:
     drafted_id = (await lab.start())["drafted_id"]
-    approval = (await lab.send(drafted_id, 2)).json()["approval"]
+    approval = (await lab.deploy(drafted_id, 2)).json()["approval"]
     return drafted_id, approval["approval_id"]
 
 
@@ -70,21 +70,23 @@ async def laid_out(lab: Lab, drafted_id: str) -> dict[str, Any]:
 
 
 async def retried(lab: Lab, db: Database, times: int = 8) -> None:
+    assert lab.deploys is not None
     for later in range(times):
         await lab.approvals.work_once(db.clock() + timedelta(minutes=10 * later))
+        await lab.deploys.work_once(db.clock() + timedelta(minutes=10 * later))
 
 
-async def test_after_a_refused_set_up_the_draft_can_be_changed_or_sent_again(lab: Lab):
+async def test_after_a_refused_move_the_draft_can_be_changed_or_deployed_again(lab: Lab):
     lab.n8n.changes_it = True
     drafted_id, approval_id = await sent(lab)
     assert (await decide(lab, approval_id)).status_code == 201
-    await lab.approvals.work_once()
+    await lab.work()
     refused = await lab.read(drafted_id)
 
     assert refused["state"] == "draft"
-    assert refused["set_up"] == {"state": "refused", "use_case_id": None, "words": CHANGED}
-    assert refused["can_send"] is True
-    again = await lab.send(drafted_id, 2)
+    assert (refused["deploy"]["state"], refused["deploy"]["words"]) == ("failed", CHANGED)
+    assert refused["can_deploy"] is True
+    again = await lab.deploy(drafted_id, 2)
     assert (again.status_code, again.json()["state"]) == (200, "waiting")
     assert (await change(lab, drafted_id, 2)).status_code == 202
 
@@ -99,12 +101,12 @@ async def test_a_yes_that_lands_before_a_new_revision_replaces_it_blocks_nothing
     assert (await change(lab, drafted_id, 2)).status_code == 202
     await lab.drafted.settle()
     assert (await decide(lab, approval_id)).status_code == 201
-    await lab.approvals.work_once()
+    await lab.work()
 
-    assert lab.n8n.saved == [], "nothing is set up for a revision that is not the newest"
+    assert lab.n8n.saved == [], "nothing is deployed for a revision that is not the newest"
     assert (await change(lab, drafted_id, 3)).status_code == 202
     await lab.drafted.settle()
-    assert (await lab.send(drafted_id, 4)).json()["state"] == "waiting"
+    assert (await lab.deploy(drafted_id, 4)).json()["state"] == "waiting"
 
 
 class NoProjects:
@@ -199,7 +201,7 @@ async def test_after_a_crash_the_retry_adopts_the_copy_n8n_made_and_creates_no_s
     await retried(lab, db)
 
     after = await lab.read(drafted_id)
-    assert after["set_up"]["state"] == "set_up"
+    assert after["deploy"]["state"] == "on"
     assert (len(lab.n8n.saved), lab.n8n.removed) == (1, [])
     [use_case] = await lab.use_cases()
     assert use_case["n8n_workflow_id"] == "wf1"
@@ -215,7 +217,7 @@ async def test_a_read_back_error_is_tried_again_and_never_refused_as_changed(
     await retried(lab, db)
 
     after = await lab.read(drafted_id)
-    assert after["set_up"]["state"] == "set_up"
+    assert after["deploy"]["state"] == "on"
     assert lab.n8n.removed == ["wf1"]
     assert list(lab.n8n.held) == ["wf2"]
 
@@ -226,7 +228,7 @@ async def test_a_copy_left_by_an_earlier_try_that_differs_from_the_approved_one_
     with_n8n(lab, DiesAfterCreate(recorded=False))
     drafted_id, approval_id = await sent(lab)
     assert (await decide(lab, approval_id)).status_code == 201
-    await lab.approvals.work_once()
+    await lab.work()
     left = lab.n8n.held["wf1"]
     other = deepcopy(left.document)
     other["settings"]["timezone"] = "UTC"
@@ -235,31 +237,29 @@ async def test_a_copy_left_by_an_earlier_try_that_differs_from_the_approved_one_
     await retried(lab, db)
 
     assert lab.n8n.removed == ["wf1"]
-    assert (await lab.read(drafted_id))["set_up"]["state"] == "set_up"
+    assert (await lab.read(drafted_id))["deploy"]["state"] == "on"
     [use_case] = await lab.use_cases()
     assert use_case["n8n_workflow_id"] == "wf2"
 
 
-async def test_a_copy_left_under_a_set_up_that_gave_up_is_adopted_when_it_is_sent_again(
+async def test_a_copy_left_under_a_move_that_gave_up_is_taken_when_it_is_pressed_again(
     lab: Lab, db: Database
 ):
     n8n = DiesAfterCreate(recorded=True)
     with_n8n(lab, n8n)
     drafted_id, first = await sent(lab)
     assert (await decide(lab, first)).status_code == 201
-    await lab.approvals.work_once()
+    await lab.work()
     n8n.down = True
     await retried(lab, db, 9)
-    assert (await lab.read(drafted_id))["set_up"]["state"] == "failed"
+    assert (await lab.read(drafted_id))["deploy"]["stuck"] is True
     n8n.down = False
-    resent = await lab.send(drafted_id, 2)
-    second = resent.json()["approval"]["approval_id"]
-    assert second != first
+    pressed = await lab.deploy(drafted_id, 2)
+    assert pressed.json()["approval"]["approval_id"] == first, "the same deploy, no new yes"
 
-    assert (await decide(lab, second)).status_code == 201
     await retried(lab, db)
 
-    assert (await lab.read(drafted_id))["set_up"]["state"] == "set_up"
+    assert (await lab.read(drafted_id))["deploy"]["state"] == "on"
     assert (len(n8n.saved), n8n.removed, list(n8n.held)) == (1, [], ["wf1"])
     [use_case] = await lab.use_cases()
     assert use_case["n8n_workflow_id"] == "wf1"
@@ -271,7 +271,7 @@ async def test_a_look_alike_in_a_member_s_space_is_neither_adopted_nor_removed(
     with_n8n(lab, DiesAfterCreate(recorded=False))
     drafted_id, approval_id = await sent(lab)
     assert (await decide(lab, approval_id)).status_code == 201
-    await lab.approvals.work_once()
+    await lab.work()
     ours = lab.n8n.held.pop("wf1")
     del lab.n8n.projects["wf1"]
     same = N8nWorkflow("planted-same", "v1", None, deepcopy(ours.document), None)
@@ -288,22 +288,22 @@ async def test_a_look_alike_in_a_member_s_space_is_neither_adopted_nor_removed(
     assert {"planted-same", "planted-other"} <= set(lab.n8n.held)
     [use_case] = await lab.use_cases()
     assert use_case["n8n_workflow_id"] == "wf2"
-    assert (await lab.read(drafted_id))["set_up"]["state"] == "set_up"
+    assert (await lab.read(drafted_id))["deploy"]["state"] == "on"
 
 
-async def test_a_new_approval_never_shows_the_last_one_s_refusal(lab: Lab, db: Database):
+async def test_a_new_deploy_never_shows_the_last_one_s_refusal(lab: Lab, db: Database):
     lab.n8n.changes_it = True
     drafted_id, approval_id = await sent(lab)
     await decide(lab, approval_id)
-    await lab.approvals.work_once()
+    await lab.work()
     lab.n8n.changes_it = False
-    again = (await lab.send(drafted_id, 2)).json()["approval"]["approval_id"]
+    again = (await lab.deploy(drafted_id, 2)).json()["approval"]["approval_id"]
 
     await decide(lab, again)
     pending = await lab.read(drafted_id)
 
-    assert pending["state"] == "approved"
-    assert pending["set_up"] == {"state": "setting_up", "use_case_id": None, "words": None}
+    assert pending["state"] == "deploying"
+    assert (pending["deploy"]["state"], pending["deploy"]["words"]) == ("approved", None)
     assert (await change(lab, drafted_id, 2)).status_code == 409
 
 
@@ -339,7 +339,7 @@ async def test_the_repository_a_drafted_workflow_reads_is_one_its_runs_may_read(
     facts = BuilderWorkflowFacts(lab.db, None, None, ())  # type: ignore[arg-type]
     before = [o.id for o in await facts.places(GITHUB_RELEASES)]
     await decide(lab, approval_id)
-    await lab.approvals.work_once()
+    await lab.work()
     after = [o.id for o in await facts.places(GITHUB_RELEASES)]
 
     assert "langchain-ai/langgraph" not in before
@@ -362,7 +362,7 @@ async def test_save_draft_removes_what_it_created_when_its_id_can_t_be_recorded(
 async def test_a_place_added_after_the_set_up_approval_never_joins_what_runs_may_read(lab: Lab):
     _, approval_id = await sent(lab)
     await decide(lab, approval_id)
-    await lab.approvals.work_once()
+    await lab.work()
     [use_case] = await lab.use_cases()
     edited = deepcopy(use_case["document"])
     read = next(n for n in edited["nodes"] if n["type"] == "CUSTOM.wabRead")

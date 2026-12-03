@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Literal
@@ -11,13 +11,26 @@ from fastapi import FastAPI
 from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
 from platform_api.builder.changes import Changes
+from platform_api.builder.deploys import (
+    GONE,
+    NOT_SAFE_NOW,
+    TEST_DIDNT_START,
+    TEST_FAILED,
+    Deploys,
+    Passed,
+    Stop,
+    SystemPlace,
+)
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import Fixes, FixSettings, Trying, WentLive
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
+from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.refinements import Refinements, RefineSettings
+from platform_api.builder.service import NoTestRun, NotMovedYet
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
@@ -32,7 +45,7 @@ from platform_api.monitoring import (
     TraceScores,
     callback_for,
 )
-from platform_api.orchestration import self_test
+from platform_api.orchestration import KEYS, RunStarted, TryAgain, self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
@@ -132,7 +145,7 @@ from platform_api.practice_jira import (
     practice_token,
 )
 from platform_api.settings import KeySystem, N8nKey, Settings
-from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UserId
+from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
 log = logging.getLogger(__name__)
 
@@ -166,6 +179,7 @@ class Services:
     sandbox_staff: SandboxStaff
     trace_scores: TraceScores
     approval_switch: ApprovalSwitch
+    deploys: Deploys
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     teams_webhook: TeamsWorkflowsWebhook | None = None
@@ -268,6 +282,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.connections = services.connections
     app.state.people = services.people
     app.state.approval_switch = services.approval_switch
+    app.state.deploys = services.deploys
     app.state.confluence = services.confluence
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
@@ -329,6 +344,73 @@ class BuilderTries:
         return await self._builder.put_tried_live(
             use_case_id, trying, document, by, authors, stopped_version, made
         )
+
+
+class BuilderTrials:
+    """Deploy to live's test run and turn on (ADR 0061, section 1): the builder starts the real
+    test run of the draft it moved, which writes nothing, the orchestrator says how it ended, and
+    the builder turns the workflow on in the name of the person who pressed."""
+
+    def __init__(self, builder: Builder, runs: Orchestrator) -> None:
+        self._builder = builder
+        self._runs = runs
+
+    async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop:
+        match await self._builder.start_run(UseCaseId(use_case_id), by, key, test=True):
+            case RunStarted(run_id=run_id):
+                return run_id
+            case NoTestRun(words) | NotMovedYet(words):
+                return Stop(words)
+            case _:
+                return Stop(TEST_DIDNT_START)
+
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        """Passed once the test run reached the Ask an Approver step, or found nothing to write.
+        Every other end is a failed test, and a run still going is None."""
+        detail = await self._runs.get_run(RunId(run_id))
+        if detail is None:
+            return Stop(TEST_FAILED)
+        match detail.record.state:
+            case Succeeded(outcome=Outcome.TEST_PASSED | Outcome.NOTHING_TO_WRITE):
+                return Passed()
+            case Succeeded() | Failed() | Rejected() | Skipped() | Expired() | Lost():
+                return Stop(TEST_FAILED)
+            case _:
+                return None
+
+    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None:
+        match await self._builder.turn_on_use_case(use_case_id, by):
+            case N8nNotReady(detail):
+                return TryAgain(detail)
+            case NotSafe():
+                return Stop(NOT_SAFE_NOW)
+            case HeldBefore(words):
+                return Stop(words)
+            case None:
+                return Stop(GONE)
+            case _:
+                return None
+
+
+def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
+    """Each system's address and account as the platform holds them today, by the name the
+    workflow report gives it, for the deploy record (ADR 0061, section 4). DG9 reads them from
+    System keys instead."""
+    held = {
+        "Jira": SystemPlace("Jira", settings.jira.base_url, settings.jira.email),
+        "Confluence": SystemPlace(
+            "Confluence", settings.confluence.base_url, settings.confluence.email
+        ),
+    }
+    for system, spec in KEYS.items():
+        key = keys.get(system)
+        if key is None or spec.said in held:
+            continue
+        account = key.data.get("email") or key.data.get("user") or None
+        held[spec.said] = SystemPlace(
+            spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
+        )
+    return held
 
 
 class NoN8nReads:
@@ -691,6 +773,16 @@ async def build(settings: Settings) -> Services:
         tell_flow=settings.teams_tell_webhook_url is not None,
     )
     deploy_approvals.serve(drafted)
+    approval_switch = ApprovalSwitch(db, people)
+    deploys = Deploys(
+        db,
+        deploy_approvals,
+        approval_switch,
+        BuilderTrials(builder, orchestrator),
+        builder,
+        deploy_systems(settings, n8n_keys(settings)),
+    )
+    drafted.serve_deploys(deploys)
     fixes = Fixes(
         db,
         activity,
@@ -795,7 +887,8 @@ async def build(settings: Settings) -> Services:
         confluence=confluence,
         sandbox_staff=sandbox_staff,
         trace_scores=trace_scores,
-        approval_switch=ApprovalSwitch(db, people),
+        approval_switch=approval_switch,
+        deploys=deploys,
         copier=copier,
         cosmos=cosmos,
         teams_webhook=webhook,
@@ -852,6 +945,7 @@ class Runner:
         self._tasks.append(
             asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))
         )
+        self._tasks.append(asyncio.create_task(self._services.deploys.work_forever(self._stop)))
         if (fixes := self._services.fixes) is not None:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
         if (changes := self._services.changes) is not None and changes.offered:
@@ -866,6 +960,7 @@ class Runner:
         self._services.orchestrator.nudge()
         self._services.sandbox_staff.nudge()
         self._services.deploy_approvals.nudge()
+        self._services.deploys.nudge()
         # A simulation takes minutes. Past its limit an unfinished one shows as not finished.
         self._services.simulations.cancel()
         await self._services.drafted.settle()

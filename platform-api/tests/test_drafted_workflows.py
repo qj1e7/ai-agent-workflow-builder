@@ -16,6 +16,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.deploys import Deploys, Passed, Stop, SystemPlace
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
     CHANGED,
@@ -24,6 +25,7 @@ from platform_api.builder.drafted_workflows import (
     PAUSED,
     DraftedWorkflows,
 )
+from platform_api.builder.workflow_report import Team
 from platform_api.db import Database
 from platform_api.orchestration import (
     CanEdit,
@@ -44,19 +46,21 @@ from platform_api.orchestration import (
     SandboxRefused,
     SavedDraft,
     StaffClosed,
+    TryAgain,
     WorkflowDrafted,
     WorkflowDraftResult,
     WorkflowNotDrafted,
     WorkflowPlan,
     workflow_digest,
 )
+from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
 from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
-from platform_api.shared import TEAM_TIME_ZONE, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_deploy_approvals import Channel
@@ -360,6 +364,51 @@ class Facts:
         )
 
 
+HELD = {
+    "Jira": SystemPlace("Jira", "https://jira.example.test", "bot@example.test"),
+    "GitHub": SystemPlace("GitHub", "https://api.github.com", None),
+}
+"""Each system's address and account as the platform holds them, for the deploy record."""
+
+
+@dataclass
+class Trials:
+    """The builder's test run and turn on, faked: each test run answers `answer`, and the turn
+    on answers `turned`."""
+
+    answer: Passed | Stop | None = field(default_factory=Passed)
+    turned: Stop | TryAgain | None = None
+    runs: dict[str, str] = field(default_factory=dict[str, str])
+    """Each test run started, by the key it was started with."""
+    on: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    """Each workflow turned on, with who turned it on."""
+
+    async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop:
+        return self.runs.setdefault(key, f"run_{len(self.runs) + 1}")
+
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        return self.answer
+
+    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None:
+        if self.turned is None:
+            self.on.append((use_case_id, by.user_id))
+        return self.turned
+
+
+class Rules:
+    async def todays_rules(self) -> Team:
+        return Team(ERROR_WORKFLOW, TEAM_TIME_ZONE.key, await Facts().known({}), tell_flow=False)
+
+
+def deploys_for(
+    db: Database, approvals: DeployApprovals, drafted: DraftedWorkflows, people: People
+) -> tuple[Deploys, Trials, ApprovalSwitch]:
+    trials, switch = Trials(), ApprovalSwitch(db, people)
+    deploys = Deploys(db, approvals, switch, trials, Rules(), HELD)
+    drafted.serve_deploys(deploys)
+    return deploys, trials, switch
+
+
 @dataclass
 class Lab:
     db: Database
@@ -372,6 +421,9 @@ class Lab:
     sandbox: Sandbox = field(default_factory=Sandbox)
     editors: Editors = field(default_factory=Editors)
     facts: Facts = field(default_factory=Facts)
+    deploys: Deploys | None = None
+    trials: Trials = field(default_factory=Trials)
+    switch: ApprovalSwitch | None = None
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -417,10 +469,37 @@ class Lab:
         assert r.status_code == 200, r.text
         return r.json()
 
-    async def send(self, drafted_id: str, revision: int, user: str = "carol") -> httpx.Response:
+    async def deploy(self, drafted_id: str, revision: int, user: str = "carol") -> httpx.Response:
         return await self.call(
-            user, "POST", f"/api/v1/drafted-workflows/{drafted_id}/send", {"revision": revision}
+            user, "POST", f"/api/v1/drafted-workflows/{drafted_id}/deploy", {"revision": revision}
         )
+
+    async def work(self) -> None:
+        """The approvals' jobs, then the deploys' steps, until nothing is due."""
+        assert self.deploys is not None
+        for _ in range(6):
+            await self.approvals.work_once()
+            await self.deploys.work_once()
+
+    async def approve(self, approval_id: str, user: str = "bob") -> httpx.Response:
+        page = await self.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
+        assert page.status_code == 200, page.text
+        return await self.call(
+            user,
+            "POST",
+            f"/api/v1/deploy-approvals/{approval_id}/decisions",
+            {"verdict": "approve", "digest": page.json()["digest"]},
+        )
+
+    async def deployed(self, view: dict[str, Any], user: str = "carol") -> dict[str, Any]:
+        """Pressed by `user`, approved by Bob, moved, tested and turned on."""
+        pressed = await self.deploy(view["drafted_id"], view["revision"], user=user)
+        assert pressed.status_code == 200, pressed.text
+        approval = pressed.json()["approval"]
+        if approval is not None:
+            assert (await self.approve(approval["approval_id"])).status_code == 201
+        await self.work()
+        return await self.read(view["drafted_id"])
 
     async def use_cases(self) -> list[dict[str, Any]]:
         async with self.db.connection("builder") as conn:
@@ -454,12 +533,28 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
         sandbox=sandbox,
     )
     approvals.serve(drafted)
+    deploys, trials, switch = deploys_for(db, approvals, drafted, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted
+    app.state.approval_switch = switch
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, drafted, approvals, drafter, n8n, channel, client, sandbox, editors, facts)
+        yield Lab(
+            db,
+            drafted,
+            approvals,
+            drafter,
+            n8n,
+            channel,
+            client,
+            sandbox,
+            editors,
+            facts,
+            deploys=deploys,
+            trials=trials,
+            switch=switch,
+        )
     await drafted.settle()
 
 
@@ -481,8 +576,8 @@ async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_s
 
     assert (view["state"], view["revision"], view["name"]) == ("draft", 2, "Release check")
     assert (view["made_by"], view["card_revision"]) == ("answer", 1)
-    assert (view["needed"], view["flags"], view["can_send"]) == (0, 0, True)
-    assert view["why_not_send"] is None
+    assert (view["needed"], view["flags"], view["can_deploy"]) == (0, 0, True)
+    assert view["why_not_deploy"] is None
     assert [b["name"] for b in view["blocks"]][:2] == ["Every Monday", "Start from the Portal"]
     report = view["report"]
     assert report["approves"] == [
@@ -516,7 +611,7 @@ async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_
     lab.drafter.answers = [drafted(hacker_news())]
     view = await lab.start()
 
-    assert (view["needed"], view["flags"], view["can_send"]) == (0, 0, True)
+    assert (view["needed"], view["flags"], view["can_deploy"]) == (0, 0, True)
     assert [b["name"] for b in view["blocks"]][:4] == [
         "Every Monday",
         "Start from the Portal",
@@ -532,9 +627,9 @@ async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab:
     lab.drafter.answers = [drafted(release_check(run_time=None))]
     view = await lab.start()
 
-    assert (view["needed"], view["can_send"], view["question"]) == (2, False, "run_time")
-    assert view["why_not_send"] == "Answer this question, then 1 more"
-    r = await lab.send(view["drafted_id"], view["revision"])
+    assert (view["needed"], view["can_deploy"], view["question"]) == (2, False, "run_time")
+    assert view["why_not_deploy"] == "Answer this question, then 1 more"
+    r = await lab.deploy(view["drafted_id"], view["revision"])
     assert (r.status_code, r.json()["detail"]) == (409, "Answer this question, then 1 more")
     assert lab.channel.posted == []
 
@@ -545,9 +640,9 @@ async def test_a_flagged_draft_can_t_be_sent_in_this_step(lab: Lab):
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start()
 
-    assert view["flags"] >= 1 and view["can_send"] is False
-    assert "comes in a later step" in view["why_not_send"]
-    assert (await lab.send(view["drafted_id"], view["revision"])).status_code == 409
+    assert view["flags"] >= 1 and view["can_deploy"] is False
+    assert "comes in a later step" in view["why_not_deploy"]
+    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 409
 
 
 @pytest.mark.parametrize(
@@ -574,7 +669,7 @@ async def test_a_draft_that_didn_t_work_says_so_and_offers_nothing_to_send(
     lab.drafter.answers = [answer]
     view = await lab.start()
 
-    assert (view["state"], view["said"], view["can_send"]) == ("not_drafted", said, False)
+    assert (view["state"], view["said"], view["can_deploy"]) == ("not_drafted", said, False)
     assert view["instead"] is None
 
 
@@ -615,7 +710,7 @@ async def test_drafting_is_paused_while_the_drafter_s_catalogue_is_not_the_n8n_t
     lab.drafter.answers = [drafted(release_check()).model_copy(update={"catalogue": catalogue})]
     view = await lab.start()
 
-    assert (view["state"], view["said"], view["can_send"]) == ("not_drafted", PAUSED, False)
+    assert (view["state"], view["said"], view["can_deploy"]) == ("not_drafted", PAUSED, False)
     assert lab.n8n.saved == []
 
 
@@ -665,7 +760,7 @@ async def test_only_an_operator_may_draft_change_or_send(lab: Lab):
     change = {"words": "post at 9 instead", "revision": 1}
     path = f"/api/v1/drafted-workflows/{drafted_id}/changes"
     assert (await lab.call("bob", "POST", path, change)).status_code == 403
-    assert (await lab.send(drafted_id, view["revision"], user="bob")).status_code == 403
+    assert (await lab.deploy(drafted_id, view["revision"], user="bob")).status_code == 403
 
 
 async def test_the_same_idempotency_key_answers_the_draft_it_started(lab: Lab):
@@ -705,7 +800,7 @@ async def test_settle_returns_when_a_draft_ended_before_its_clean_up_ran(
 async def test_a_change_sends_the_plan_as_it_stands_and_replaces_a_waiting_approval(lab: Lab):
     view = await lab.start()
     drafted_id = view["drafted_id"]
-    assert (await lab.send(drafted_id, view["revision"])).status_code == 200
+    assert (await lab.deploy(drafted_id, view["revision"])).status_code == 200
 
     r = await lab.call(
         "alice",
@@ -736,7 +831,7 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     view = await lab.start(user="alice")
     drafted_id = view["drafted_id"]
 
-    sent = await lab.send(drafted_id, view["revision"], user="carol")
+    sent = await lab.deploy(drafted_id, view["revision"], user="carol")
     await lab.approvals.work_once()
 
     assert sent.json()["state"] == "waiting"
@@ -756,66 +851,54 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
     assert refused.status_code == 403
 
 
-async def test_bob_s_yes_sets_the_approved_digest_up_as_a_draft(lab: Lab):
+async def test_bob_s_yes_moves_the_approved_digest_into_n8n_and_deploys_it(lab: Lab):
     view = await lab.start()
     drafted_id = view["drafted_id"]
-    sent = (await lab.send(drafted_id, view["revision"])).json()
+    sent = (await lab.deploy(drafted_id, view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
     page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     assert page["you_can_decide"] is True
 
-    r = await lab.call(
-        "bob",
-        "POST",
-        f"/api/v1/deploy-approvals/{approval_id}/decisions",
-        {"verdict": "approve", "digest": page["digest"]},
-    )
-    assert r.status_code == 201, r.text
-    await lab.approvals.work_once()
+    r = await lab.approve(approval_id)
+    await lab.work()
 
+    assert r.status_code == 201, r.text
     [saved] = lab.n8n.saved
     assert workflow_digest(saved) == page["digest"]
     [use_case] = await lab.use_cases()
-    assert (use_case["draft"], use_case["engine"], use_case["n8n_workflow_id"]) == (
-        True,
-        "own",
-        "wf1",
-    )
+    assert (use_case["engine"], use_case["n8n_workflow_id"]) == ("own", "wf1")
     assert {a["by"] for a in use_case["also"]} == {"alice", "carol"}
     after = await lab.read(drafted_id)
-    assert after["state"] == "approved"
-    assert after["set_up"] == {
-        "state": "set_up",
-        "use_case_id": use_case["use_case_id"],
-        "words": None,
-    }
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["use_case_id"]) == (
+        "deployed",
+        "on",
+        use_case["use_case_id"],
+    )
     assert [o.verdict for o in lab.channel.updated] == ["approved"]
 
 
-async def test_a_workflow_n8n_holds_otherwise_than_approved_is_not_set_up(lab: Lab):
+async def test_a_workflow_n8n_holds_otherwise_than_approved_never_goes_live(lab: Lab):
     lab.n8n.changes_it = True
     view = await lab.start()
-    sent = (await lab.send(view["drafted_id"], view["revision"])).json()
-    approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    sent = (await lab.deploy(view["drafted_id"], view["revision"])).json()
 
-    await lab.call(
-        "bob",
-        "POST",
-        f"/api/v1/deploy-approvals/{approval_id}/decisions",
-        {"verdict": "approve", "digest": page["digest"]},
-    )
-    await lab.approvals.work_once()
+    await lab.approve(sent["approval"]["approval_id"])
+    await lab.work()
 
     assert lab.n8n.removed == ["wf1"]
     assert await lab.use_cases() == []
     after = await lab.read(view["drafted_id"])
-    assert after["set_up"] == {"state": "refused", "use_case_id": None, "words": CHANGED}
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
+        "draft",
+        "failed",
+        CHANGED,
+    )
+    assert lab.trials.on == []
 
 
 async def test_a_decline_needs_a_reason_from_the_short_list(lab: Lab):
     view = await lab.start()
-    sent = (await lab.send(view["drafted_id"], view["revision"])).json()
+    sent = (await lab.deploy(view["drafted_id"], view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
     page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
@@ -836,33 +919,3 @@ async def test_a_decline_needs_a_reason_from_the_short_list(lab: Lab):
     assert after["state"] == "declined"
     assert (after["approval"]["decided_by"], after["approval"]["reason"]) == ("Bob", "Not needed")
     assert lab.n8n.saved == []
-
-
-async def test_a_set_up_n8n_didn_t_take_can_be_tried_again(lab: Lab, db: Database):
-    lab.n8n.down = True
-    view = await lab.start()
-    sent = (await lab.send(view["drafted_id"], view["revision"])).json()
-    approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
-    await lab.call(
-        "bob",
-        "POST",
-        f"/api/v1/deploy-approvals/{approval_id}/decisions",
-        {"verdict": "approve", "digest": page["digest"]},
-    )
-    from datetime import timedelta
-
-    for later in range(8):
-        await lab.approvals.work_once(db.clock() + timedelta(minutes=10 * later))
-    failed = await lab.read(view["drafted_id"])
-    assert failed["set_up"]["state"] == "failed"
-
-    lab.n8n.down = False
-    again = await lab.call(
-        "carol", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/set-up"
-    )
-    assert again.status_code == 200, again.text
-    await lab.approvals.work_once(db.clock() + timedelta(hours=2))
-
-    after = await lab.read(view["drafted_id"])
-    assert after["set_up"]["state"] == "set_up"

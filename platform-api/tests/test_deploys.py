@@ -1,0 +1,487 @@
+"""Deploy to live (ADR 0061, DEPLOY-GATE-PLAN DG4): one press takes a drafted workflow from the
+sandbox to on. With the approval switch on, an Approver who is not a party approves first; off,
+it goes at once. Each step resumes after a restart, a failed test leaves it off with the reason,
+and each deploy record keeps what a run is checked against."""
+
+from datetime import timedelta
+from typing import Any
+
+import psycopg
+import pytest
+
+from platform_api.builder.deploys import LEASE, TEST_FAILED, AskedWrite, Deploys, Passed, Stop
+from platform_api.db import Database, json
+from platform_api.migrations import downgrade, upgrade, upgrade_all
+from platform_api.orchestration import ApprovalPolicy, Ended, TryAgain
+from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
+from platform_api.orchestration.people_store import People
+from platform_api.shared import ApprovalId, UserId
+from tests.conftest import PostgresUrls
+from tests.support import BOB, NOW
+from tests.test_drafted_workflows import HELD, Lab, Rules, lab
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["lab"]
+
+
+async def turned_off(lab: Lab) -> None:
+    assert lab.switch is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+
+
+async def record(lab: Lab, drafted_id: str) -> Any:
+    assert lab.deploys is not None
+    view = await lab.read(drafted_id)
+    deploy = await lab.deploys.get(view["deploy"]["deploy_id"])
+    assert deploy is not None
+    return deploy
+
+
+async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party(lab: Lab):
+    view = await lab.start(user="alice")
+
+    pressed = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
+
+    assert pressed.status_code == 200, pressed.text
+    after = pressed.json()
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["approval"]) == (
+        "waiting",
+        "waiting",
+        "asked",
+    )
+    assert after["approval"]["link"].startswith("/deploy-approvals/")
+    assert (after["can_deploy"], after["why_not_deploy"]) == (
+        False,
+        "Waiting for an Approver. You can't approve your own draft.",
+    )
+    await lab.approvals.work_once()
+    [notice] = lab.channel.posted
+    assert sorted(notice.not_deciding) == ["Alice", "Carol"]
+    assert lab.n8n.saved == [], "nothing is in the platform's n8n before the yes"
+    again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
+    assert again.status_code == 409, "a second press while it waits, with approval on"
+
+
+async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_presser(lab: Lab):
+    view = await lab.start(user="alice")
+
+    after = await lab.deployed(view, user="carol")
+
+    assert (after["state"], after["deploy"]["state"]) == ("deployed", "on")
+    assert (after["deploy"]["pressed_by"], after["deploy"]["approved_by"]) == ("Carol", "Bob")
+    [saved] = lab.n8n.saved
+    [use_case] = await lab.use_cases()
+    assert lab.trials.on == [(use_case["use_case_id"], "carol")], "on in the presser's name"
+    assert {a["by"] for a in use_case["also"]} == {"alice", "carol"}
+    deploy = await record(lab, view["drafted_id"])
+    assert (deploy.approval, deploy.approved_by, deploy.approval_off_by) == ("asked", "bob", None)
+    assert (deploy.n8n_workflow_id, deploy.n8n_version_id) == ("wf1", "v1")
+    assert deploy.settings == saved["settings"]
+    assert deploy.run_digest is not None and deploy.version == 1
+    assert lab.deploys is not None
+    assert await lab.deploys.record_of("wf1", "v1") == deploy, "the record counts once on"
+    assert await lab.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "carol"),
+        ("waiting", None),
+        ("approved", "bob"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "carol"),
+    ]
+
+
+async def test_each_record_names_its_systems_address_and_account_and_its_asked_writes(lab: Lab):
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+
+    deploy = await record(lab, view["drafted_id"])
+
+    assert deploy.described is not None
+    assert HELD["Jira"] in deploy.described.systems
+    assert deploy.described.writes == (AskedWrite("Make the ticket", True),)
+    page = await lab.call(
+        "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
+    )
+    jira = {"system": "Jira", "address": "https://jira.example.test", "account": "bot@example.test"}
+    assert jira in page.json()["systems"]
+    assert page.json()["writes"] == [
+        {"block": "Make the ticket", "asked": True, "words": "Waits for an Approver"}
+    ]
+
+
+async def test_with_approval_off_one_press_takes_it_to_on_and_the_log_says_so(lab: Lab):
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    before = await lab.read(view["drafted_id"])
+    assert (before["approval_off"], before["can_deploy"]) == (True, True)
+
+    pressed = await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await lab.work()
+
+    assert pressed.json()["approval"] is None
+    after = await lab.read(view["drafted_id"])
+    assert (after["state"], after["deploy"]["approval"], after["deploy"]["approval_off_by"]) == (
+        "deployed",
+        "off",
+        "Bob",
+    )
+    assert lab.channel.posted == [], "no request goes out"
+    deploy = await record(lab, view["drafted_id"])
+    assert (deploy.approved_by, deploy.approval_off_by) == (None, "bob")
+    assert lab.deploys is not None
+    assert await lab.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "alice"),
+        ("approval_off", "alice"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "alice"),
+    ]
+
+
+async def test_a_second_press_with_approval_off_withdraws_the_waiting_request_and_goes(lab: Lab):
+    view = await lab.start(user="alice")
+    first = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    await turned_off(lab)
+    waiting = await lab.read(view["drafted_id"])
+    assert (waiting["state"], waiting["can_deploy"]) == ("waiting", True)
+
+    second = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
+    await lab.work()
+
+    assert second.status_code == 200, second.text
+    approval_id = first["approval"]["approval_id"]
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    assert (page["approval"]["status"], page["you_can_decide"]) == ("withdrawn", False)
+    assert page["deploy"]["state"] == "withdrawn"
+    after = await lab.read(view["drafted_id"])
+    assert (after["state"], after["deploy"]["approval"]) == ("deployed", "off")
+    assert len(lab.n8n.saved) == 1
+
+
+async def test_a_party_is_refused_on_the_deploy_page_and_its_decision(lab: Lab):
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    approval_id = pressed["approval"]["approval_id"]
+
+    for party in ("alice", "carol"):
+        page = (await lab.call(party, "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+        assert page["you_can_decide"] is False
+        assert (await lab.approve(approval_id, user=party)).status_code == 403
+
+    assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
+
+
+async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+
+    after = await lab.deployed(view, user="carol")
+
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
+        "draft",
+        "test_failed",
+        TEST_FAILED,
+    )
+    assert lab.trials.on == [], "never turned on"
+    assert lab.deploys is not None
+    [use_case] = await lab.use_cases()
+    assert use_case["draft"] is True
+    assert await lab.deploys.record_of("wf1", "v1") is None, "no record counts"
+
+
+async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+    await lab.deployed(view, user="carol")
+    lab.trials.answer = Passed()
+
+    after = await lab.deployed(view, user="carol")
+
+    assert after["state"] == "deployed"
+    assert len(lab.n8n.saved) == 1, "n8n holds one workflow for it"
+
+
+async def test_n8n_not_answering_is_tried_again_and_a_press_tries_one_that_gave_up(
+    lab: Lab, db: Database
+):
+    lab.n8n.down = True
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    assert lab.deploys is not None
+    for later in range(10):
+        await lab.deploys.work_once(db.clock() + timedelta(minutes=10 * later))
+    stuck = await lab.read(view["drafted_id"])
+    assert (stuck["state"], stuck["deploy"]["stuck"]) == ("deploying", True)
+
+    lab.n8n.down = False
+    again = await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await lab.work()
+
+    assert again.status_code == 200, again.text
+    assert (await lab.read(view["drafted_id"]))["state"] == "deployed"
+
+
+STEPS = {"approval_off": 0, "moved": 1, "tested": 2}
+"""How many of the worker's rounds take a press with approval off to each step."""
+
+
+@pytest.mark.parametrize("stopped_at", [*STEPS, "pressed"])
+async def test_a_worker_restart_picks_the_deploy_up_where_it_stopped(
+    lab: Lab, db: Database, postgres: PostgresUrls, stopped_at: str
+):
+    """A new process, with a new Deploys and no memory, finishes each deploy from its row."""
+    assert lab.deploys is not None
+    if stopped_at != "pressed":
+        await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="carol")
+    deploy = await record(lab, view["drafted_id"])
+    for _ in range(STEPS.get(stopped_at, 0)):
+        await lab.deploys.work_once()
+    if stopped_at == "pressed":
+        # As a process killed after it kept the press and before it kept the request it sent.
+        with psycopg.connect(postgres.owner, autocommit=True) as conn:
+            conn.execute(
+                "UPDATE builder.deploys SET state = 'pressed', approval_id = NULL"
+                " WHERE deploy_id = %s",
+                (deploy.deploy_id,),
+            )
+    assert (await record(lab, view["drafted_id"])).state == stopped_at
+
+    fresh = restarted(lab, db)
+    await lab.work()
+    if stopped_at == "pressed":
+        waiting = await record(lab, view["drafted_id"])
+        assert (waiting.state, waiting.approval_id) == ("waiting", deploy.approval_id), (
+            "the request sent before the restart answers again"
+        )
+        assert waiting.approval_id is not None
+        assert (await lab.approve(waiting.approval_id)).status_code == 201
+        await lab.work()
+
+    assert fresh is lab.deploys
+    assert (await record(lab, view["drafted_id"])).state == "on"
+    assert len(lab.n8n.saved) == 1, "n8n holds one workflow for it"
+
+
+async def test_a_move_cut_off_after_n8n_made_the_workflow_takes_it_after_the_lease(
+    lab: Lab, db: Database, postgres: PostgresUrls
+):
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    deploy = await record(lab, view["drafted_id"])
+    document = await lab.drafted.document(deploy)
+    assert document is not None
+    # As a process killed after n8n made the workflow and before the move was kept.
+    await lab.drafted._tried(view["drafted_id"], deploy.deploy_id, None)  # pyright: ignore[reportPrivateUsage]
+    await lab.n8n.save_draft(document)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET next_at = %s, attempt = 1 WHERE deploy_id = %s",
+            (db.clock() + LEASE, deploy.deploy_id),
+        )
+
+    fresh = restarted(lab, db)
+    for _ in range(4):
+        await fresh.work_once(db.clock() + LEASE)
+
+    assert (await record(lab, view["drafted_id"])).state == "on"
+    assert list(lab.n8n.held) == ["wf1"], "the one n8n made is kept, and no second"
+
+
+async def test_a_turn_on_n8n_didn_t_finish_is_tried_again(lab: Lab):
+    lab.trials.turned = TryAgain("n8n did not turn it on in time")
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await lab.work()
+    assert (await record(lab, view["drafted_id"])).state == "tested"
+
+    lab.trials.turned = None
+    assert lab.deploys is not None
+    await lab.deploys.work_once(lab.db.clock() + timedelta(minutes=1))
+
+    assert (await record(lab, view["drafted_id"])).state == "on"
+
+
+def restarted(lab: Lab, db: Database) -> Deploys:
+    fresh = Deploys(db, lab.approvals, ApprovalSwitch(db, People(db)), lab.trials, Rules(), HELD)
+    lab.drafted.serve_deploys(fresh)
+    lab.deploys = fresh
+    return fresh
+
+
+async def test_a_declined_deploy_shows_the_reason_and_nothing_is_in_n8n(lab: Lab):
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="alice")).json()
+    approval_id = pressed["approval"]["approval_id"]
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+
+    declined = await lab.call(
+        "bob",
+        "POST",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
+        {"verdict": "decline", "digest": page["digest"], "reason": "Too risky as it is"},
+    )
+    await lab.work()
+
+    assert declined.status_code == 201, declined.text
+    after = await lab.read(view["drafted_id"])
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["words"]) == (
+        "declined",
+        "declined",
+        "Too risky as it is",
+    )
+    assert lab.n8n.saved == []
+    deploy = await record(lab, view["drafted_id"])
+    assert lab.deploys is not None
+    assert ("declined", UserId("bob")) in await lab.deploys.steps(deploy.deploy_id)
+
+
+async def test_a_change_while_it_waits_withdraws_the_deploy(lab: Lab):
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    deploy_id = pressed["deploy"]["deploy_id"]
+
+    changed = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/changes",
+        {"words": "post at 10:00 instead", "revision": view["revision"]},
+    )
+    await lab.drafted.settle()
+    await lab.work()
+
+    assert changed.status_code == 202, changed.text
+    assert lab.deploys is not None
+    withdrawn = await lab.deploys.get(deploy_id)
+    assert withdrawn is not None and withdrawn.state == "withdrawn"
+    assert (await lab.read(view["drafted_id"]))["replaced_waiting"] is True
+
+
+# The migration
+
+
+def _use_case(conn: psycopg.Connection[Any], use_case_id: str, *, draft: bool) -> None:
+    document = '{"nodes": [], "connections": {}, "settings": {"timezone": "Asia/Singapore"}}'
+    conn.execute(
+        "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+        " left_out, draft, engine, n8n_workflow_id) VALUES (%s, 'alice', %s, 1, '{}', %s,"
+        " 'own', %s)",
+        (use_case_id, NOW, draft, f"wf_{use_case_id}"),
+    )
+    conn.execute(
+        "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+        " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+        " published_by, published_in) VALUES (%s, 1, 'agent_cards', 'n', 'i', '{}', %s,"
+        " 'v1', 'safe', %s, 'dg', %s, %s)",
+        (use_case_id, NOW, document, None if draft else "carol", None if draft else "portal"),
+    )
+
+
+def test_the_backfill_records_each_live_version_and_never_a_draft(postgres: PostgresUrls):
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0036")
+            _use_case(conn, "uc_live", draft=False)
+            _use_case(conn, "uc_draft", draft=True)
+
+            upgrade("builder", postgres.owner)
+            upgrade("builder", postgres.owner)
+
+            rows = conn.execute(
+                "SELECT use_case_id, state, pressed_by, approval, approved_by, n8n_workflow_id,"
+                " n8n_version_id, settings, run_digest, systems FROM builder.deploys"
+                " WHERE use_case_id IN ('uc_live', 'uc_draft')"
+            ).fetchall()
+            assert rows == [
+                (
+                    "uc_live",
+                    "on",
+                    "carol",
+                    "before_adr_0061",
+                    None,
+                    "wf_uc_live",
+                    "v1",
+                    {"timezone": "Asia/Singapore"},
+                    "dg",
+                    None,
+                )
+            ], "one record, though the migration ran twice, and none for the Draft"
+        finally:
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id LIKE 'uc\\_%'")
+            for table in ("use_case_versions", "use_cases"):
+                conn.execute(
+                    f"DELETE FROM builder.{table} WHERE use_case_id IN ('uc_live', 'uc_draft')"
+                )
+
+
+async def test_a_backfilled_record_counts_and_the_worker_works_out_what_it_uses(
+    lab: Lab, postgres: PostgresUrls
+):
+    view = await lab.start(user="alice")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_back", draft=False)
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, version, n8n_workflow_id, n8n_version_id, settings)"
+            " VALUES ('dep_back', 'uc_back', 'on', 'carol', %s, 'before_adr_0061', 1,"
+            " 'wf_uc_back', 'v1', '{}')",
+            (NOW,),
+        )
+    assert lab.deploys is not None
+    assert view is not None
+
+    await lab.deploys.work_once()
+
+    back = await lab.deploys.record_of("wf_uc_back", "v1")
+    assert back is not None and back.approval == "before_adr_0061"
+    assert back.described is not None and back.described.writes == ()
+    assert back.run_digest is not None
+
+
+@pytest.mark.parametrize("steps", [1, 2], ids=["one-step", "two-step"])
+async def test_a_set_up_request_waiting_before_the_migration_is_sent_again_as_a_deploy_approval(
+    lab: Lab, postgres: PostgresUrls, steps: int
+):
+    """orchestration 0035 ends it as replaced, since a yes now turns the workflow on, and builder
+    0037 presses Deploy to live again in its sender's name, so a deploy approval for the same
+    revision and digest goes out (DEPLOY-GATE-PLAN, Appendix E)."""
+    view = await lab.start(user="alice")
+    old = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    old_id = old["approval"]["approval_id"]
+    policy = [{"label": "Any Approver"}] if steps == 1 else [{"label": "1"}, {"label": "2"}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE orchestration.setup_requests SET policy = %s WHERE approval_id = %s",
+            (json(policy), old_id),
+        )
+        try:
+            downgrade("builder", postgres.owner, "0036")
+            downgrade("orchestration", postgres.owner, "0034")
+        finally:
+            upgrade_all(postgres.owner)
+            upgrade_all(postgres.owner)
+
+    await lab.work()
+
+    ended = await lab.approvals.get(ApprovalId(old_id))
+    assert ended is not None and ended.request.ended is Ended.CANCELLED
+    after = await lab.read(view["drafted_id"])
+    assert (after["state"], after["deploy"]["state"], after["deploy"]["pressed_by"]) == (
+        "waiting",
+        "waiting",
+        "Carol",
+    )
+    new = await lab.approvals.get(ApprovalId(after["approval"]["approval_id"]))
+    assert new is not None and new.request.id != old_id
+    assert (new.request.revision, new.request.digest) == (
+        ended.request.revision,
+        ended.request.digest,
+    )
+    assert new.request.policy == ApprovalPolicy(ONE_STEP)
+    assert "replaced" in [o.verdict for o in lab.channel.updated], "its Teams card says so"

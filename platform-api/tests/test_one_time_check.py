@@ -28,4 +28,7 @@ def test_the_chat_counts_a_one_time_check_as_home_does():
 
 
 def test_a_version_changed_after_the_check_names_the_button_beside_it():
-    assert CHANGED == "Changed since it was approved. Press Turn on to ask for the check again."
+    assert CHANGED == (
+        "It changed since Deploy to live was pressed, so nothing went live. Press Deploy to live "
+        "again."
+    )

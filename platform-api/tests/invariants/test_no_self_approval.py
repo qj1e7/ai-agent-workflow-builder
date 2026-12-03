@@ -1,13 +1,13 @@
-"""P4. An Approver never approves their own work. Today a deploy is a set-up approval, decided at
-POST /deploy-approvals/{id}/decisions, which also decides changes and fixes. Its parties are
-everyone who described the draft, answered its questions, changed it or sent it, and each is
-refused there and told why on the approval page. Someone who isn't an Approver is refused too,
-and an Approver who isn't a party decides. A run waiting for approval refuses its own parties the
-same way.
+"""P4. An Approver never approves their own deploy while the approval switch is on. A deploy is
+decided at POST /deploy-approvals/{id}/decisions, which also decides changes and fixes until DG6.
+Its parties are everyone who described the draft, answered its questions, changed it or pressed
+Deploy to live, and each is refused there and told why on the approval page. Someone who isn't an
+Approver is refused too, and an Approver who isn't a party decides. With the switch off, no
+request is made and the deploy record says approval was off, and who turned it off. A run waiting
+for approval refuses its own parties the same way.
 
-DG4 renames the route to deploy approvals and adds the switch: with it off, no request is made
-and the deploy record says approval was off. DG8 adds the Teams card's Approve and deploy, which
-must refuse every party too and gets its row in DECIDES."""
+DG8 adds the Teams card's Approve and deploy, which must refuse every party too and gets its row
+in DECIDES."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -23,7 +23,7 @@ from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.http import REFUSAL_MESSAGES
 from platform_api.orchestration.people_store import People
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, LOCAL_ENV
+from tests.support import ALICE, BOB, LOCAL_ENV
 from tests.test_drafted_workflows import WORDS, Lab, lab
 from tests.test_orchestrator import Harness, open_harness, work_leg_to_approval
 
@@ -32,8 +32,8 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab"]
 
 DECIDES = {
-    "/api/v1/deploy-approvals/{approval_id}/decisions": "a set-up, a change or a fix going live, "
-    "today's deploy: test_a_party_to_a_set_up_never_approves_it",
+    "/api/v1/deploy-approvals/{approval_id}/decisions": "a deploy to live, a change or a fix: "
+    "test_a_party_to_a_deploy_never_approves_it",
     "/api/v1/approvals/{approval_id}/decisions": "a run waiting for approval: "
     "test_a_party_to_a_run_never_approves_it",
     "/api/v1/approvals/{approval_id}/questions": "asks about a run's approval, decides nothing",
@@ -82,14 +82,14 @@ PARTIES: list[Any] = [
     pytest.param("alice", "carol", described, "carol", id="Alice described it"),
     pytest.param("carol", "alice", described, "carol", id="Alice answered its question"),
     pytest.param("carol", "carol", changed_by_alice, "carol", id="Alice changed it"),
-    pytest.param("carol", "carol", described, "alice", id="Alice sent it"),
+    pytest.param("carol", "carol", described, "alice", id="Alice pressed Deploy to live"),
 ]
-"""Who described the draft, who answered its question, what happened next and who sent it.
+"""Who described the draft, who answered its question, what happened next and who pressed.
 Alice is an Operator and an Approver, so each way makes her a party who could otherwise decide."""
 
 
 @pytest.mark.parametrize(("starter", "answerer", "then", "sender"), PARTIES)
-async def test_a_party_to_a_set_up_never_approves_it(
+async def test_a_party_to_a_deploy_never_approves_it(
     lab: Lab, starter: str, answerer: str, then: Step, sender: str
 ):
     r = await lab.call(starter, "POST", "/api/v1/drafted-workflows", {"words": WORDS})
@@ -99,7 +99,7 @@ async def test_a_party_to_a_set_up_never_approves_it(
     assert view["question"] == APPROVERS
     view = await lab.answer(view, APPROVERS, answerer, choice=ANY_APPROVER)
     revision = await then(lab, view["drafted_id"], view["revision"])
-    sent = await lab.send(view["drafted_id"], revision, user=sender)
+    sent = await lab.deploy(view["drafted_id"], revision, user=sender)
     assert sent.status_code == 200, sent.text
     approval_id = sent.json()["approval"]["approval_id"]
 
@@ -132,6 +132,35 @@ async def test_a_party_to_a_set_up_never_approves_it(
             )
         ).fetchall()
     assert [row["by"] for row in rows] == ["bob"], "only Bob's decision is recorded"
+
+
+async def test_with_the_switch_off_no_request_is_made_and_the_record_says_approval_was_off(
+    lab: Lab,
+):
+    assert lab.switch is not None and lab.deploys is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+    started = await lab.start(user="alice")
+
+    pressed = await lab.deploy(started["drafted_id"], started["revision"], user="alice")
+    await lab.work()
+
+    assert (pressed.status_code, pressed.json()["approval"]) == (200, None)
+    async with lab.db.connection("orchestration") as conn:
+        requests = await (
+            await conn.execute(
+                "SELECT 1 FROM orchestration.setup_requests WHERE drafted_id = %s",
+                (started["drafted_id"],),
+            )
+        ).fetchall()
+    assert requests == [], "no request exists, so nobody decides"
+    deploy = await lab.deploys.get(pressed.json()["deploy"]["deploy_id"])
+    assert deploy is not None
+    assert (deploy.state, deploy.approval, deploy.approved_by, deploy.approval_off_by) == (
+        "on",
+        "off",
+        None,
+        "bob",
+    )
 
 
 @pytest.fixture

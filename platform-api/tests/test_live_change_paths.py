@@ -75,15 +75,18 @@ NOT_THE_PLATFORMS: Final = frozenset(
 )
 """The n8n client, and the gateway's side, which reaches only the sandbox n8n (ADR 0054)."""
 
-type Why = Literal["exempt", "yes", "runs", "helper"]
-"""exempt: changes nothing an Approver must see (point 4). yes: runs only after an Approver's
-yes. runs: starts a run of a version n8n holds and changes no workflow; each write in the run
-still waits for its own yes. helper: classified by its callers."""
+type Why = Literal["exempt", "deploy", "yes", "runs", "helper"]
+"""exempt: changes nothing an Approver must see (point 4). deploy: the move step of Deploy to
+live (ADR 0061), which runs only under a deploy record, after an Approver's yes or with approval
+off at the press. yes: runs only after an Approver's yes. runs: starts a run of a version n8n holds
+and changes no workflow; each write in the run still waits for its own yes. helper: classified by
+its callers."""
 
 PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("bootstrap.py", "_upsert", "place.client.save_workflow"): "exempt",
     ("bootstrap.py", "load_into_n8n", "client.run_by_hand"): "exempt",
-    ("builder/drafted_workflows.py", "DraftedWorkflows.set_up", "n8n.save_draft"): "yes",
+    ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"): "deploy",
+    ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): "deploy",
     ("builder/in_n8n.py", "write_in_n8n", "n8n.change"): "helper",
     ("builder/in_n8n.py", "write_in_n8n", "put_back"): "helper",
     ("builder/in_n8n.py", "put_back", "n8n.go_live"): "helper",
@@ -182,12 +185,11 @@ def test_every_write_to_the_platform_s_n8n_is_classified():
 
 
 def test_only_an_approver_s_yes_changes_a_live_workflow_through_the_builder():
-    """The fix's and the change's way in, and a drafted workflow's set-up, are the only ones that
-    need a yes. Each runs after one: the builder's try_beside and put_tried_live only through
-    BuilderTries, which only Fix it for me and the change record use, after their approval. Every
-    use of those names counts, whatever it is called on, called or not."""
+    """The fix's and the change's way in are the only ones that need a yes. Each runs after one:
+    the builder's try_beside and put_tried_live only through BuilderTries, which only Fix it for
+    me and the change record use, after their approval. Every use of those names counts, whatever
+    it is called on, called or not."""
     assert {key for key, why in PATHS.items() if why == "yes"} == {
-        ("builder/drafted_workflows.py", "DraftedWorkflows.set_up", "n8n.save_draft"),
         ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"),
         ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"),
     }
@@ -198,6 +200,18 @@ def test_only_an_approver_s_yes_changes_a_live_workflow_through_the_builder():
         ("builder/fixes.py", "Fixes._work_on", "self._tries.put_live"),
         ("builder/changes.py", "Changes.approved", "self._tries.try_beside"),
         ("builder/changes.py", "Changes._put_live", "self._tries.put_live"),
+    }
+
+
+def test_only_deploy_to_live_moves_a_drafted_workflow_into_the_platform_s_n8n():
+    """A drafted workflow's move is the deploy's move step, which the deploy takes only once the
+    press was approved or approval was off (builder/deploys.py, Deploys._step)."""
+    assert {key for key, why in PATHS.items() if why == "deploy"} == {
+        ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
+        ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
+    }
+    assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {
+        ("builder/deploys.py", "Deploys._step", "self._move"),
     }
 
 

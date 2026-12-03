@@ -60,17 +60,17 @@ async def test_the_run_time_is_asked_how_often_then_at_what_time_and_never_guess
 async def test_the_approval_is_held_until_nothing_is_needed(lab: Lab):
     view = await lab.start(answered=False)
 
-    assert (view["question"], view["needed"], view["can_send"]) == (APPROVERS, 1, False)
-    assert view["why_not_send"] == "Answer 1 question first"
-    assert (await lab.send(view["drafted_id"], view["revision"])).status_code == 409
+    assert (view["question"], view["needed"], view["can_deploy"]) == (APPROVERS, 1, False)
+    assert view["why_not_deploy"] == "Answer 1 question first"
+    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 409
     approvers = setting_of(view, APPROVERS)
     assert approvers["question"] == "Who approves “Make the ticket” on each run?"
     assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER]
 
     view = await lab.mine((await lab.answer(view, APPROVERS, choice=ANY_APPROVER))["drafted_id"])
 
-    assert (view["needed"], view["can_send"], view["question"]) == (0, True, None)
-    assert (await lab.send(view["drafted_id"], view["revision"])).status_code == 200
+    assert (view["needed"], view["can_deploy"], view["question"]) == (0, True, None)
+    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 200
 
 
 async def test_a_choice_the_question_doesn_t_offer_is_refused(lab: Lab):
@@ -184,7 +184,7 @@ async def test_a_guessed_setting_shows_as_a_guess_that_can_be_changed(lab: Lab):
 async def test_whoever_answers_is_a_party_to_the_set_up_approval(lab: Lab):
     view = await lab.start(user="carol", answered=False)
     view = await lab.answer(view, APPROVERS, user="alice", choice=ANY_APPROVER)
-    sent = (await lab.send(view["drafted_id"], view["revision"], user="carol")).json()
+    sent = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
 
     page = await lab.call(
         "alice", "GET", f"/api/v1/deploy-approvals/{sent['approval']['approval_id']}"
@@ -207,8 +207,8 @@ async def test_a_write_by_one_of_n8n_s_own_blocks_waits_for_a_write_key_and_is_n
     assert (key["mark"], key["choices"], key["typed"]) == ("needed", [], None)
     assert "later step" in key["waits"]
     assert view["question"] is None
-    assert view["can_send"] is False
-    assert view["why_not_send"] is not None and "flag" in view["why_not_send"]
+    assert view["can_deploy"] is False
+    assert view["why_not_deploy"] is not None and "flag" in view["why_not_deploy"]
 
 
 async def opened(lab: Lab, view: dict[str, Any], user: str = "alice") -> dict[str, Any]:
@@ -244,7 +244,7 @@ async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked
     assert again["in_n8n"]["since"] == held["since"], "opening it again changes nothing"
 
     for refused in (
-        await lab.send(drafted_id, view["revision"]),
+        await lab.deploy(drafted_id, view["revision"]),
         await lab.call(
             "alice",
             "POST",
@@ -269,7 +269,7 @@ async def test_edit_in_n8n_opens_the_sandbox_copy_and_done_reads_it_back_checked
     after = done.json()
     assert (after["made_by"], after["revision"], after["card_revision"]) == ("n8n", 3, 3)
     assert after["in_n8n"] is None
-    assert (await lab.mine(drafted_id))["can_send"] is True, "once its copy is built"
+    assert (await lab.mine(drafted_id))["can_deploy"] is True, "once its copy is built"
     run_time = setting_of(after, "run_time")
     assert (run_time["value"], run_time["said"]) == ("every Monday at 17:00", "You typed it in n8n")
     assert setting_of(after, APPROVERS)["said"] == "You chose"

@@ -72,8 +72,8 @@ async def test_a_block_renamed_in_n8n_keeps_its_needed_channel_so_it_can_t_be_se
     after = r.json()
     [channel] = [s for s in after["settings"] if s["kind"] == "channel"]
     assert (channel["id"], channel["mark"]) == ("channel_1", "needed")
-    assert (after["needed"], after["question"], after["can_send"]) == (1, "channel_1", False)
-    sent = await lab.send(after["drafted_id"], after["revision"])
+    assert (after["needed"], after["question"], after["can_deploy"]) == (1, "channel_1", False)
+    sent = await lab.deploy(after["drafted_id"], after["revision"])
     assert sent.status_code == 409
 
 
@@ -97,9 +97,9 @@ async def test_a_placeholder_that_reaches_a_revision_counts_as_needed_and_is_nev
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start()
 
-    assert view["needed"] >= 1 and view["can_send"] is False
-    assert "“Propose a ticket”" in view["why_not_send"]
-    assert (await lab.send(view["drafted_id"], view["revision"])).status_code == 409
+    assert view["needed"] >= 1 and view["can_deploy"] is False
+    assert "“Propose a ticket”" in view["why_not_deploy"]
+    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 409
 
 
 async def test_a_channel_typed_in_n8n_that_doesn_t_count_is_said_on_the_card(lab: Lab):
@@ -127,8 +127,8 @@ async def test_a_channel_question_with_nothing_to_pick_says_why_it_waits(lab: La
     lab.drafter.answers = [drafted(with_slack(None))]
     view = await lab.start()
 
-    assert (view["question"], view["can_send"]) == (None, False)
-    assert view["why_not_send"] == NO_CHANNEL
+    assert (view["question"], view["can_deploy"]) == (None, False)
+    assert view["why_not_deploy"] == NO_CHANNEL
 
 
 async def test_a_channel_list_slack_gave_before_it_stopped_answering_says_how_old_it_is(lab: Lab):
@@ -195,4 +195,4 @@ async def test_the_read_back_gets_the_platform_s_keys_back_which_the_copy_never_
     [posts] = [n for n in nodes if n["name"] == slack]
     assert posts["credentials"]["slackApi"]["id"] == SLACK_KEY
     assert after["needed"] == 0
-    assert (await lab.mine(after["drafted_id"]))["can_send"] is True, "once its copy is built"
+    assert (await lab.mine(after["drafted_id"]))["can_deploy"] is True, "once its copy is built"
