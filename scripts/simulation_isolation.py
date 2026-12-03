@@ -41,7 +41,10 @@ With --project NAME, the compose project scripts/simulation.sh started, it also 
 - every key n8n holds is a mock key: none holds a platform key's value, and each address in one
   names a service on the simulation's network;
 - from inside n8n and the gateway the internet, the host and the platform's stack are out of
-  reach, and the simulation's own services are in reach, which shows the check can see a route;
+  reach, by name and by address, and the simulation's own services are in reach, which shows the
+  check can see a route. Code runs in a simulation, and HTTP Request when it is written out to a
+  mock (DG12). Code's only way out is n8n's request helper, so this lane is what fails when the
+  simulation n8n has a way out;
 - from inside n8n and the gateway the host is out of reach at the address each of the project's
   networks gives it, on the platform's ports and on each port a linked platform publishes, since
   the name host.docker.internal never resolves on an internal network;
