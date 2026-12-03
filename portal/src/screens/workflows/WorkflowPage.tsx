@@ -452,24 +452,19 @@ function notFound(error: unknown): boolean {
 }
 
 function WorkflowLoader({ useCaseId, now }: { useCaseId: string; now: Date }) {
-  const useCase = useUseCase(useCaseId, true, { poll: REFRESH_MS })
   const me = useMe()
+  const operator = me.data ? viewerOf(me.data).operator : null
+  // Until it is set up, a drafted workflow's id is no workflow's, yet its Sticky Note in n8n links here: its card opens in the chat.
+  // An Operator's draft is looked up first, so the workflow is asked for only when no draft becomes it, and no request fails on the way.
+  const drafted = useDraftedList({ enabled: operator === true, useCaseId })
+  const noDraft = operator === false || drafted.isError || drafted.data?.length === 0
+  const useCase = useUseCase(useCaseId, noDraft, { poll: REFRESH_MS })
   const shown = useCase.data && me.data && !useCase.isError ? controlsOf(useCase.data, viewerOf(me.data)).map(placeOf) : []
   const refocus = useFocusAfterReread(PLACES_IN_PAGE_ORDER, shown, Math.max(useCase.dataUpdatedAt, useCase.errorUpdatedAt))
-  const missing = useCase.isError && notFound(useCase.error)
-  const operator = me.data ? viewerOf(me.data).operator : false
-  // Until it is set up, a drafted workflow's id is no workflow's, yet its Sticky Note in n8n links here: its card opens in the chat.
-  const drafted = useDraftedList({ enabled: missing && operator, useCaseId })
-  if (missing) {
-    const draft = drafted.data?.[0]
-    if (draft) return <Navigate to={draftedPath(draft.drafted_id)} replace />
-    if (me.isPending || (operator && drafted.isPending)) {
-      return (
-        <p className="muted" role="status">
-          Loading the workflow
-        </p>
-      )
-    }
+  const draft = drafted.data?.[0]
+  if (draft && !useCase.data) return <Navigate to={draftedPath(draft.drafted_id)} replace />
+  const failed = noDraft && useCase.isError
+  if (failed && notFound(useCase.error)) {
     return (
       <>
         <PageHead heading="Workflow not found" lead="It is not on the list. It may have been deleted." />
@@ -479,7 +474,7 @@ function WorkflowLoader({ useCaseId, now }: { useCaseId: string; now: Date }) {
       </>
     )
   }
-  if (useCase.isError || me.isError) {
+  if (failed || me.isError) {
     return (
       <>
         <PageHead heading="Could not load the workflow" lead="The platform did not answer as it should." />

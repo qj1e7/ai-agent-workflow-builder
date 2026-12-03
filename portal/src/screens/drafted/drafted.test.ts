@@ -100,10 +100,10 @@ describe('a drafted workflow not set up yet, found again on Workflows', () => {
     if (!unsent || !sent) throw new Error('the fixture lists two')
     expect(draftedRowWords(unsent, NOW)).toEqual({ name: 'Morning Hacker News digest', sub: 'Last saved Today, 9:23.' })
     expect(draftedRowWords(sent, NOW)).toEqual({ name: 'Release check', sub: 'Sent for approval Today, 9:03.' })
-    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub).toBe('In n8n. Last saved Today, 9:23.')
-    expect(draftedRowWords({ ...unsent, state: 'declined' }, NOW).sub).toBe('Declined. Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says In n8n').toBe('Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, state: 'declined' }, NOW).sub, 'its pill says Declined').toBe('Last saved Today, 9:23.')
     expect(draftedRowWords({ ...unsent, state: 'approved' }, NOW).sub).toBe('Setting it up in n8n.')
-    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW)).toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Drafting.' })
+    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Drafting').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Last saved Today, 9:23.' })
   })
 
   it('opens its card in the chat, which knows the card by the drafted workflow it shows', () => {

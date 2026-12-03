@@ -622,7 +622,7 @@ describe('a workflow that is not there', () => {
   })
 
   it('offers Try again when the platform had a problem', () => {
-    expect(text(mainOf(render({ useCase: new ApiError(503, null) })))).toContain('Try again')
+    expect(text(mainOf(render({ useCase: new ApiError(503, null), drafted: [] }))), 'once no draft becomes it').toContain('Try again')
   })
 
   it('goes to the draft, not Workflow not found, at the address a drafted workflow’s Sticky Note in n8n links to before it is set up', () => {

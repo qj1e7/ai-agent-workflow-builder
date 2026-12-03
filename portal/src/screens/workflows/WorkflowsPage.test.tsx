@@ -498,15 +498,19 @@ describe('the rest of the page under Needs you', () => {
     expect(text(html)).not.toContain('Step ')
   })
 
-  it('lists a drafted workflow not set up yet as a Draft row whose one link opens its card in the chat, saying where it stands', () => {
+  it('lists a drafted workflow not set up yet as a row whose one link opens its card in the chat, with the card’s own pill and where it stands', () => {
     const unsent: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: 'Weekly LangGraph releases to Teams', state: 'draft', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
     const sent: DraftedItemView = { ...unsent, drafted_id: 'dw_02', use_case_id: 'uc_dw02', name: 'Morning Hacker News digest', state: 'waiting', sent_at: '2026-11-04T06:30:00Z' }
-    const html = mainOf(render({ home: HOME, drafted: [unsent, sent] }))
+    const declined: DraftedItemView = { ...unsent, drafted_id: 'dw_03', use_case_id: 'uc_dw03', name: 'Weekly closed tickets digest', state: 'declined' }
+    const open: DraftedItemView = { ...unsent, drafted_id: 'dw_04', use_case_id: 'uc_dw04', name: 'Patch notes digest', in_n8n: true }
+    const html = mainOf(render({ home: HOME, drafted: [unsent, sent, declined, open] }))
     const row = (id: string) => new RegExp(`<li[^>]*data-drafted="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
     expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24.')
     expect(row('dw_01')).toMatch(/<a[^>]*href="\/\?drafted=dw_01"/)
     expect(row('dw_01')).not.toContain('<button')
-    expect(text(row('dw_02'))).toBe('Draft Morning Hacker News digest Sent for approval Today, 14:30.')
+    expect(text(row('dw_02'))).toBe('Waiting for approval Morning Hacker News digest Sent for approval Today, 14:30.')
+    expect(text(row('dw_03'))).toBe('Declined Weekly closed tickets digest Last saved Today, 14:24.')
+    expect(text(row('dw_04'))).toBe('In n8n Patch notes digest Last saved Today, 14:24.')
     expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
   })
 

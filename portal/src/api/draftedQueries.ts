@@ -141,7 +141,7 @@ export function useEditInN8n(draftedId: string) {
   })
 }
 
-/** Reads what was edited in n8n back as a new revision. */
+/** Reads what was edited in n8n back as a new revision. The answer settles at once, so the new revision joins the chat as the older card settles, not a reread later. */
 export function useDoneInN8n(draftedId: string) {
   const client = useApiClient()
   const reread = useRereadDrafted()
@@ -149,7 +149,7 @@ export function useDoneInN8n(draftedId: string) {
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/done', { params: { path: { drafted_id: draftedId } } })),
     onSuccess: keep,
-    onSettled: reread,
+    onSettled: () => void reread(),
   })
 }
 

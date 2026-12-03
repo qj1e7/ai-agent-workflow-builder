@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
-import { pressOnce, useLatch } from '../../api/latch'
+import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, SimulationView, UseCaseState } from '../../api/types'
 import { useHoldTurnOn, useSetUp } from '../../api/workflowQueries'
@@ -148,7 +148,7 @@ function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProble
         variant={main}
         loading={done.isPending}
         onClick={() =>
-          pressOnce<DraftedWorkflowView>(latch, (outcome) => done.mutate(undefined, outcome), {
+          pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(done.mutateAsync(), outcome), {
             onSuccess: (next) => {
               onProblem(null)
               showRevision?.(next.drafted_id, next.card_revision)
@@ -180,7 +180,7 @@ function StopEditing({ view, onProblem }: { view: DraftedWorkflowView; onProblem
       busy={stop.isPending}
       onKeep={() => setConfirming(false)}
       onYes={() =>
-        pressOnce<DraftedWorkflowView>(latch, (outcome) => stop.mutate(undefined, outcome), {
+        pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(stop.mutateAsync(), outcome), {
           onSuccess: () => onProblem(null),
           onError: (error) => {
             setConfirming(false)
@@ -230,7 +230,7 @@ function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: 
       loading={edit.isPending}
       onClick={() => {
         const tab = openPendingTab()
-        pressOnce<DraftedWorkflowView>(latch, (outcome) => edit.mutate(view.revision, outcome), {
+        pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(edit.mutateAsync(view.revision), outcome), {
           onSuccess: (next) => {
             onProblem(null)
             if (next.in_n8n?.editor_url) tab.go(next.in_n8n.editor_url)

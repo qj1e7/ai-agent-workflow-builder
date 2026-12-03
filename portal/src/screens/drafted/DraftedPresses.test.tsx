@@ -1,0 +1,162 @@
+import { isValidElement, type ReactNode } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import open from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
+import readBack from '../../../../contracts/fixtures/builder/drafted.sandbox-read-back.json'
+import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
+import type { Outcome } from '../../api/latch'
+import type { DraftedWorkflowView } from '../../api/types'
+import { Button } from '../../ui/Button'
+import { Card } from '../../ui/Card'
+import { ConfirmLine } from '../../ui/ConfirmLine'
+import { testHooks } from '../../ui/testHooks'
+import { buttonIn, press, wordsOf, type Drawn } from '../../ui/testing'
+import { DraftedCard } from './DraftedCard'
+import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX, STOP_EDITING } from './drafted'
+
+vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
+
+interface Asked {
+  readonly hook: string
+  readonly outcome?: Outcome<DraftedWorkflowView>
+  readonly answer?: { resolve: (view: DraftedWorkflowView) => void; reject: (error: unknown) => void }
+}
+
+/**
+ * The platform behind the card. Each mutation hook notes that its component was drawn. An answer draws the card again from it, and
+ * then, as TanStack Query 5 does, mutate()'s own callbacks run only for a component still drawn, while mutateAsync()'s promise
+ * always settles.
+ */
+const world = vi.hoisted(() => ({
+  view: undefined as DraftedWorkflowView | undefined,
+  drawn: new Set<string>(),
+  asked: [] as Asked[],
+  tab: [] as string[],
+  shown: [] as string[],
+}))
+
+vi.mock('../../api/draftedQueries', () => {
+  const mutation = (hook: string) => () => {
+    world.drawn.add(hook)
+    return {
+      isPending: false,
+      mutate: (_input: unknown, outcome: Outcome<DraftedWorkflowView>) => world.asked.push({ hook, outcome }),
+      mutateAsync: () => new Promise<DraftedWorkflowView>((resolve, reject) => world.asked.push({ hook, answer: { resolve, reject } })),
+    }
+  }
+  return {
+    useDrafted: () => ({ data: world.view, isError: false, refetch: () => undefined }),
+    useEditInN8n: mutation('edit'),
+    useDoneInN8n: mutation('done'),
+    useStopInN8n: mutation('stop'),
+    useDiscardDrafted: mutation('discard'),
+    useSendDrafted: mutation('send'),
+    useSetUpAgain: mutation('set up again'),
+    useSimulateAgain: mutation('simulate again'),
+  }
+})
+vi.mock('../../api/context', () => ({ useErrorWords: () => (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.') }))
+vi.mock('../../api/queries', () => ({ useUseCase: () => ({ data: undefined }) }))
+vi.mock('../../api/workflowQueries', () => ({ useHoldTurnOn: () => () => undefined, useSetUp: () => undefined }))
+vi.mock('../home/primary', () => ({ useMainButton: () => 'primary' }))
+vi.mock('../home/ChatProvider', () => ({
+  useAskForChange: () => () => undefined,
+  useShowRevision: () => (draftedId: string, revision: number) => world.shown.push(`${draftedId} revision ${String(revision)}`),
+}))
+vi.mock('../../ui/newTab', () => ({ openPendingTab: () => ({ go: (url: string) => world.tab.push(`go ${url}`), close: () => world.tab.push('close') }) }))
+
+/** The card's own parts are not exported, so they are drawn out by name, with the shared chrome, as React would draw them. */
+const PARTS = new Set(['Revision', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted'])
+const SHARED: readonly unknown[] = [Card, Button, ConfirmLine]
+
+function elementsOf(node: ReactNode): Drawn[] {
+  if (Array.isArray(node)) return node.flatMap((child: ReactNode) => elementsOf(child))
+  if (!isValidElement<Drawn['props']>(node)) return []
+  const type = node.type as ((props: unknown) => ReactNode) | string
+  const drawOut = typeof type === 'function' && (PARTS.has(type.name) || SHARED.includes(type))
+  const inside: ReactNode = drawOut ? type(node.props) : [node.props.children, node.props['actions'] as ReactNode]
+  return [node, ...elementsOf(inside)]
+}
+
+const REVISION = 1
+const draw = () => {
+  world.drawn.clear()
+  return testHooks.draw(() => elementsOf(DraftedCard({ draftedId: (world.view as DraftedWorkflowView).drafted_id, revision: REVISION })))
+}
+const flush = () => new Promise((done) => setTimeout(done, 0))
+
+/** The platform answers every request asked so far with this view: the card is drawn from it before any callback runs. */
+async function answer(view: DraftedWorkflowView) {
+  world.view = view
+  draw()
+  for (const asked of world.asked.splice(0)) {
+    if (asked.answer) asked.answer.resolve(view)
+    else if (world.drawn.has(asked.hook)) {
+      asked.outcome?.onSuccess?.(view)
+      asked.outcome?.onSettled?.()
+    }
+  }
+  await flush()
+}
+
+async function refuse(error: Error) {
+  for (const asked of world.asked.splice(0)) {
+    if (asked.answer) asked.answer.reject(error)
+    else {
+      asked.outcome?.onError?.(error)
+      asked.outcome?.onSettled?.()
+    }
+  }
+  await flush()
+}
+
+const alerts = (elements: readonly Drawn[]) => elements.filter((element) => element.props['role'] === 'alert').map((element) => wordsOf(element.props.children))
+
+const READY = ready as DraftedWorkflowView
+const OPEN = open as DraftedWorkflowView
+const READ_BACK = readBack as DraftedWorkflowView
+
+describe('a press on the drafted card whose answer draws its button away', () => {
+  beforeEach(() => {
+    testHooks.reset()
+    world.view = undefined
+    world.asked.length = 0
+    world.tab.length = 0
+    world.shown.length = 0
+  })
+
+  it('Edit in the sandbox sends the tab opened by the press to the editor, though the answer swaps the button for the sandbox ones', async () => {
+    world.view = READY
+    press(buttonIn(draw(), EDIT_IN_SANDBOX))
+    await answer(OPEN)
+    expect(world.drawn.has('edit'), 'the answer took the button away').toBe(false)
+    expect(world.tab).toEqual([`go ${OPEN.in_n8n?.editor_url ?? ''}`])
+  })
+
+  it('Edit in the sandbox closes its tab when the platform refuses', async () => {
+    world.view = READY
+    press(buttonIn(draw(), EDIT_IN_SANDBOX))
+    await refuse(new Error('Set your password for the sandbox n8n first.'))
+    expect(world.tab).toEqual(['close'])
+    expect(alerts(draw())).toEqual(['Set your password for the sandbox n8n first.'])
+  })
+
+  it('Done in the sandbox puts the new revision in the chat, though the answer settles this card into one line', async () => {
+    world.view = OPEN
+    press(buttonIn(draw(), DONE_IN_SANDBOX))
+    await answer(READ_BACK)
+    expect(world.drawn.has('done'), 'the older card settled').toBe(false)
+    expect(world.shown).toEqual([`${READ_BACK.drafted_id} revision ${String(READ_BACK.card_revision)}`])
+  })
+
+  it('Stop editing clears what an earlier press said went wrong, though the answer takes Stop editing away', async () => {
+    world.view = OPEN
+    press(buttonIn(draw(), DONE_IN_SANDBOX))
+    await refuse(new Error('I couldn’t read it back from the sandbox.'))
+    expect(alerts(draw())).toEqual(['I couldn’t read it back from the sandbox.'])
+    press(buttonIn(draw(), STOP_EDITING))
+    press(buttonIn(draw(), 'Yes, stop editing'))
+    await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_send: true, can_discard: true })
+    expect(world.drawn.has('stop'), 'the answer took Stop editing away').toBe(false)
+    expect(alerts(draw())).toEqual([])
+  })
+})

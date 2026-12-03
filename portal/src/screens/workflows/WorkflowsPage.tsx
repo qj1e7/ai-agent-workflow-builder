@@ -20,7 +20,7 @@ import { FROM_LIST } from '../../ui/fromList'
 import { IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
-import { draftedPath, draftedRowWords } from '../drafted/drafted'
+import { DRAFT, draftedPath, draftedPill, draftedRowWords, type PillWords } from '../drafted/drafted'
 import { draftPath, savedLeft } from '../home/card'
 import { draftWords } from '../home/home'
 import { NeedRows } from '../home/NeedsSection'
@@ -207,19 +207,20 @@ interface DraftRowProps {
   readonly arrive: boolean
   /** The data attribute that names it, a saved card's or a drafted workflow's. */
   readonly mark: { readonly 'data-draft': string } | { readonly 'data-drafted': string }
+  readonly pill: PillWords
 }
 
 /**
- * A draft under All workflows like any workflow, with the pill Draft: a saved card, or a drafted workflow not set up yet. Its one link
- * opens its card in the chat, where a saved card has Discard.
+ * A draft under All workflows like any workflow: a saved card, with the pill Draft, or a drafted workflow not set up yet, with its
+ * card's own pill. Its one link opens its card in the chat, where a saved card has Discard.
  */
-function DraftRow({ to, words, index, arrive, mark }: DraftRowProps) {
+function DraftRow({ to, words, index, arrive, mark, pill }: DraftRowProps) {
   const ids = useId()
   return (
     <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} {...mark}>
       <Link to={to} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
         <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
-          <Pill tone="off">Draft</Pill>
+          <Pill tone={pill.tone}>{pill.label}</Pill>
         </span>
         <span className={`${styles['cName']} ${styles['cDraft']}`}>
           <b id={`${ids}-name`}>{words.name}</b>
@@ -337,10 +338,10 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
               {draftedRows.map(({ item, words }, index) => (
-                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} />
+                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} pill={draftedPill(item.state, item.in_n8n)} />
               ))}
               {draftRows.map(({ draft, words }, index) => (
-                <DraftRow key={draft.draft_id} to={draftPath(draft.draft_id)} words={words} index={rows.length + draftedRows.length + index} arrive={!back} mark={{ 'data-draft': draft.draft_id }} />
+                <DraftRow key={draft.draft_id} to={draftPath(draft.draft_id)} words={words} index={rows.length + draftedRows.length + index} arrive={!back} mark={{ 'data-draft': draft.draft_id }} pill={DRAFT} />
               ))}
             </ul>
           </div>

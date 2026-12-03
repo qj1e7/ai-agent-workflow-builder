@@ -15,7 +15,7 @@ import { useAsker } from './asker'
 import { DraftedCard } from '../drafted/DraftedCard'
 import { RunCardMessage } from './RunCard'
 import { BehindAnswer, CheckWorkflowsAnswer, DecideAnswer, DecidedAnswer, IdeasSentence, NeedsMeAnswer, OperatorsAnswer, RequestsToOpen, useSaidOnce, type Say } from './StateAnswers'
-import { isAnswer, type Message, type Thread as ThreadState } from './threadState'
+import { isAnswer, sayInRegion, type Message, type Said, type Thread as ThreadState } from './threadState'
 import { Waiting } from './Waiting'
 import styles from './Planner.module.css'
 
@@ -86,14 +86,14 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
 }
 
 /**
- * The person's messages and the Planner's answers, newest last. One polite region reads each answer's sentence once, and a
+ * The person's messages and the Planner's answers, newest last. One polite region reads the newest answer's sentence as it is now, and a
  * newer answer replaces the older one there. The thread lives on the page and is never saved.
  */
 export function Thread({ thread, now, page, memory }: ThreadProps) {
-  const [said, setSaid] = useState<{ id: number; text: string } | null>(null)
+  const [said, setSaid] = useState<Said | null>(null)
   const newest = thread.messages.at(-1)?.id ?? 0
   const panel = useContext(OpensInPanel)?.shown ?? null
-  const sayFor = (id: number): Say => (text) => setSaid((now) => (now?.id === id ? now : { id, text }))
+  const sayFor = (id: number): Say => (text) => setSaid((now) => sayInRegion(now, id, text))
   return (
     <AskPlanner.Provider value={page.ask}>
       <h2 className="visually-hidden" id="thread-h">

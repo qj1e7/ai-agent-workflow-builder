@@ -62,7 +62,7 @@ describe('the slim list beside the chat', () => {
 })
 
 describe('a drafted workflow sent for approval in the slim list', () => {
-  it('is a row after the workflows, with the Draft mark and its name, opening its card in the chat', () => {
+  it('is a row after the workflows, with the card’s own mark and its name, opening its card in the chat', () => {
     const sent = (draftedList as { drafted: DraftedItemView[] }).drafted[1] as DraftedItemView
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -70,7 +70,7 @@ describe('a drafted workflow sent for approval in the slim list', () => {
       </MemoryRouter>,
     )
     expect(html.match(/<li/g)).toHaveLength(2)
-    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['On', 'Draft'])
+    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['On', 'Waiting for approval'])
     expect(html.indexOf('Workflow a')).toBeLessThan(html.indexOf('Release check'))
     expect(html).toContain(`href="/?drafted=${sent.drafted_id}"`)
   })
