@@ -29,6 +29,7 @@ from agent_runtime.contract import (
     ConnectRequest,
     ConnectResult,
     FoundModel,
+    GitHubWorking,
     ModelAccess,
     ModelTestPassed,
     ModelTestResult,
@@ -269,6 +270,31 @@ def test_settings_default_to_the_public_api_and_no_model():
     assert settings.model_base_url is None
     assert settings.model_api_key is None
     assert isinstance(build_runtime(settings).checker, VersionChecker)
+
+
+def test_the_runtime_reads_github_with_no_token_of_its_own(monkeypatch: pytest.MonkeyPatch):
+    """The Fable review of DG13, minor 5. The Planner's software search shows tags in chat, and no
+    record or Systems card names a token the runtime holds, so it reads public GitHub only: a
+    GITHUB_TOKEN still set is never sent, and the connection check says no token is used."""
+    sent: list[tuple[str, str | None]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent.append((request.url.path, request.headers.get("authorization")))
+        return httpx.Response(200, json={"items": [], "total_count": 0})
+
+    client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **options: client(**{"transport": httpx.MockTransport(answer), **options}),
+    )
+    runtime = build_runtime(Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": "ghp_example"}))
+
+    assert runtime.github.check() == GitHubWorking(using_token=False)
+    assert runtime.finder is not None
+    runtime.finder.find("a tool nobody lists", ".*")
+    assert {path for path, _ in sent} == {"/rate_limit", "/search/repositories"}
+    assert {key for _, key in sent} == {None}
 
 
 def test_a_github_token_with_a_trailing_newline_is_kept_without_it():
