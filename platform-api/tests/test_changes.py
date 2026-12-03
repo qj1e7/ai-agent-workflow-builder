@@ -359,6 +359,28 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
     assert again["change_id"] != sent["change_id"], "a new change can start"
 
 
+async def test_its_words_say_the_live_version_keeps_running_only_while_the_workflow_is_on(
+    c: ChangeLab,
+):
+    use_case_id, _, sent = await c.sent()
+    assert (
+        sent["said"] == "Waiting for approval. Version 1 keeps running until an Approver says yes."
+    )
+
+    assert (await c.v.own.lab.move("alice", "pause", use_case_id)).status_code == 200
+    shown = await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/change")
+    assert shown.json()["change"]["said"] == "Waiting for approval. The workflow stays paused."
+    await c.decide(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+    c.tries.outcome = "failed"
+    await c.changes.work_once()
+    failed = "The test run didn't pass, so the change didn't go live."
+    assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
+
+    assert (await c.v.own.lab.move("alice", "resume", use_case_id)).status_code == 200
+    assert (await c.change(sent["change_id"]))["said"] == f"{failed} Version 1 keeps running."
+
+
 async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeLab):
     use_case_id, workflow_id, sent = await c.sent()
     live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
@@ -594,6 +616,7 @@ async def test_a_workflow_changed_outside_goes_back_on_only_through_a_change_fro
     done = await c.done(change)
     assert done["changes"] == ["Now runs every day at 7:30."], "from the approved version"
     sent = await c.send(done)
+    assert sent["said"] == "Waiting for approval. The workflow stays paused.", "it was turned off"
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
     await c.approvals.work_once()
     assert (await c.v.view(use_case_id))["state"] == "changed_outside", "off until it passes"
