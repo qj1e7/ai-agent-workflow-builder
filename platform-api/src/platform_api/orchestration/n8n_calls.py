@@ -800,15 +800,17 @@ STEP_NOT_IN_RECORD = Refused(
 STEPS_NOT_READ = TryLater("Our platform is still reading this version's approval steps.")
 
 
-def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater:
+def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater | None:
     """The Ask an Approver step as the record of the version that runs names it, or as its
     deploy's record will name it, for a test run of a version on its way to live. The block's
     name is the one n8n's own record says runs (NAMED_BY_N8N). A step the record doesn't name has
     no count the platform trusts, so the run stops there: it never asks one Approver in its
-    place, and never leaves by Nothing to change."""
+    place, and never leaves by Nothing to change. None for a version with no record at all, one
+    tried beside the version in use, which runs only as a test run, so the test stops at the
+    step (the Fable review of DG-ASK, minor 4)."""
     record = version.deployed or version.trial
     if record is None:
-        return STEP_NOT_IN_RECORD
+        return None
     if record.asks is None:
         return STEPS_NOT_READ
     return record.asks.get(block, STEP_NOT_IN_RECORD)

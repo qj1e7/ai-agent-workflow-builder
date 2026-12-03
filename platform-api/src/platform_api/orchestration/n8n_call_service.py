@@ -622,6 +622,8 @@ class NodeCalls:
                     return await self._stop_writes(uow, call, record, refused)
                 case AskStep() as named:
                     step = named
+                case None:
+                    pass  # A version only tried runs only as a test, which stops at the step.
         earlier = await self._book.answered_in_run(uow, run_id, call)
         if earlier is not None and replays(call.kind, earlier):
             answer = replayed(call.kind, earlier)
@@ -1256,14 +1258,14 @@ class NodeCalls:
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
         step = admitted.step
-        assert step is not None, "an ask is admitted only with the step its record names"
-        asked = Asked(step.guards, call.work.items)
+        assert step is not None or test, "only a test run asks with no step its record names"
+        asked = Asked(() if step is None else step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused
         moved: Moved[Any]
-        if not actions and not step.asks_with_nothing_proposed:
+        if step is not None and not actions and not step.asks_with_nothing_proposed:
             result, moved = NothingToChange(), working.nothing_to_change(left_out)
-        elif test:
+        elif step is None or test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
         elif self._box is None:
             failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, False, call.node_name)
