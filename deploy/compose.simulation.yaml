@@ -82,7 +82,9 @@ services:
       N8N_PERSONALIZATION_ENABLED: "false"
       N8N_HIRING_BANNER_ENABLED: "false"
       N8N_SECURE_COOKIE: "false"
-      N8N_DISABLED_MODULES: mcp-registry
+      # The MCP registry fetches a list from api.n8n.io. The AI builder and agents add routes
+      # that save a key, which nobody may do here (P2).
+      N8N_DISABLED_MODULES: mcp-registry,instance-ai,agents
       N8N_RUNNERS_AUTH_TOKEN: ${SIM_RUNNERS_TOKEN:?run scripts/simulation.sh}
       EXECUTIONS_DATA_SAVE_ON_SUCCESS: all
       # The platform n8n's limit for each try of a read (ADR 0056), as deploy/compose.yaml sets it.

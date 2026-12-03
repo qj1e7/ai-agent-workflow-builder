@@ -115,6 +115,9 @@ GUARDS = frozenset(
 # deploy/compose.yaml's x-n8n-ssrf (ADR 0059). The simulation n8n must hold the platform n8n's
 # values. Its N8N_SSRF_ALLOWED_HOSTNAMES is its own, and may name only the simulation's hosts.
 SSRF = frozenset({"N8N_SSRF_PROTECTION_ENABLED", "N8N_SSRF_BLOCKED_IP_RANGES"})
+MODULES_OFF = ("mcp-registry", "instance-ai", "agents")
+"""n8n's modules the sandbox n8n turns off: the MCP registry fetches a list from api.n8n.io, and
+the AI builder and agents add routes that save a key, which the editor's forwarder doesn't list."""
 
 
 @dataclass(frozen=True)
@@ -536,6 +539,9 @@ def platform_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> li
     )
     if differ:
         findings.append(f"n8n's {', '.join(differ)} differ from the platform n8n's")
+    off = {m.strip() for m in str(sim_n8n.get("N8N_DISABLED_MODULES") or "").split(",")}
+    if left_on := [m for m in MODULES_OFF if m not in off]:
+        findings.append(f"n8n's N8N_DISABLED_MODULES leaves on {', '.join(left_on)}")
     unchecked = sorted(g for g in GUARDS if bootstrap.get(g) != sim_n8n.get(g))
     if unchecked:
         findings.append(

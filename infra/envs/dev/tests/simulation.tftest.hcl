@@ -207,6 +207,11 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
   }
 
   assert {
+    condition     = toset(split(",", local.simulation_apps["sim-n8n"].env.N8N_DISABLED_MODULES)) == toset(["mcp-registry", "instance-ai", "agents"])
+    error_message = "The sandbox n8n turns off the MCP registry, the AI builder and agents, whose routes can save a key there."
+  }
+
+  assert {
     condition = (
       toset(concat(keys(local.simulation_apps["sim-postgres"].env), keys(local.simulation_apps["sim-postgres"].secrets))) == toset(["POSTGRES_PASSWORD"]) &&
       length(local.simulation_apps["sim-mock-github"].env) == 0 &&

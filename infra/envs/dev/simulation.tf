@@ -76,7 +76,8 @@ locals {
           N8N_VERSION_NOTIFICATIONS_ENABLED = "false"
           N8N_PERSONALIZATION_ENABLED       = "false"
           N8N_HIRING_BANNER_ENABLED         = "false"
-          N8N_DISABLED_MODULES              = "mcp-registry"
+          # The AI builder and agents add routes that save a key, which nobody may do here (P2).
+          N8N_DISABLED_MODULES              = "mcp-registry,instance-ai,agents"
           N8N_RUNNERS_BROKER_LISTEN_ADDRESS = "0.0.0.0"
           EXECUTIONS_DATA_SAVE_ON_SUCCESS   = "all"
           WAB_REQUEST_TIMEOUT_SECONDS       = local.n8n_request_timeout_seconds

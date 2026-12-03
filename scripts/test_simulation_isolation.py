@@ -68,6 +68,7 @@ def good_sim() -> dict[str, Any]:
                     "WAB_NODE_KEY": made_up("SIM_NODE_KEY"),
                     "WAB_START_SECRET": made_up("SIM_START_SECRET"),
                     "NODE_EXTRA_CA_CERTS": "/wab-test-ca/ca.pem",
+                    "N8N_DISABLED_MODULES": "mcp-registry,instance-ai,agents",
                     "WAB_REQUEST_TIMEOUT_SECONDS": "30",
                     "N8N_SSRF_PROTECTION_ENABLED": "true",
                     "N8N_SSRF_BLOCKED_IP_RANGES": "default,100.64.0.0/10",
@@ -345,6 +346,16 @@ class ComposeTest(unittest.TestCase):
                 sim = good_sim()
                 sim["services"]["n8n"]["environment"][name] = value
                 self.assertIn(f"{name} differ from the platform", " ".join(findings(sim)))
+
+    def test_n8n_turns_off_the_modules_that_save_a_key_or_call_out(self) -> None:
+        for value in ("mcp-registry", "mcp-registry,instance-ai", "agents, instance-ai", None):
+            with self.subTest(value=value):
+                sim = good_sim()
+                sim["services"]["n8n"]["environment"]["N8N_DISABLED_MODULES"] = value
+                self.assertIn("N8N_DISABLED_MODULES leaves on", " ".join(findings(sim)))
+        sim = good_sim()
+        sim["services"]["n8n"]["environment"]["N8N_DISABLED_MODULES"] = " agents,instance-ai, mcp-registry"
+        self.assertEqual(findings(sim), [])
 
     def test_an_image_built_under_the_platforms_tag_fails(self) -> None:
         for name, image in (
