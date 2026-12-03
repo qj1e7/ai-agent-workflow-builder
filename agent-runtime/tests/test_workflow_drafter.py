@@ -179,6 +179,27 @@ def test_a_turn_with_no_tool_call_ends_the_draft(catalogue: Catalogue):
     assert (result.why, result.turns) == ("no_tool_call", 1)
 
 
+def test_a_draft_it_can_t_make_says_what_the_drafter_needs_to_know(catalogue: Catalogue):
+    """ADR 0057, decision 3: the person sees more than "I couldn't draft that"."""
+    needs = "Which tickets count as old, and should I close them or delete them?"
+    chat = scripted(AIMessage(content=f"  {needs}\n"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message == f"{COULDNT_DRAFT} {needs}"
+
+
+def test_a_reason_with_the_shape_of_a_key_is_never_shown(catalogue: Catalogue):
+    chat = scripted(
+        AIMessage(content="I can't use the key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.")
+    )
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.message == COULDNT_DRAFT
+
+
 def test_it_stops_when_it_runs_out_of_turns(catalogue: Catalogue):
     looking = [asks(call("find_blocks", {"words": "slack"}, f"c{n}")) for n in range(MOST_TURNS)]
     chat = scripted(*looking)
