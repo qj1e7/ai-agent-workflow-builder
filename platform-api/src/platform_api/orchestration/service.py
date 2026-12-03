@@ -87,6 +87,7 @@ from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
     runs_of,
+    without_stops_of,
     workflows_needing_you,
 )
 from platform_api.orchestration.questions import (
@@ -1327,8 +1328,10 @@ class Orchestrator:
             page.total,
         )
 
-    async def needing_you(self, viewer: Principal) -> dict[UseCaseId, NeedsYouReason]:
-        return workflows_needing_you(await self.runs_for(viewer))
+    async def needing_you(
+        self, viewer: Principal, off: Collection[UseCaseId] = ()
+    ) -> dict[UseCaseId, NeedsYouReason]:
+        return workflows_needing_you(without_stops_of(await self.runs_for(viewer), off))
 
     async def runs_for(self, viewer: Principal) -> PersonRuns:
         async with self._db.transaction("orchestration") as uow:

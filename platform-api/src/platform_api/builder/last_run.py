@@ -2,7 +2,7 @@
 
 All three read `UseCaseView.last_run`, so one run is never described two ways."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Protocol
 
 from platform_api.builder.models import LastRunView, RunStopView
@@ -15,8 +15,11 @@ class RunHistory(Protocol):
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
     ) -> dict[UseCaseId, RunGist]: ...
 
-    async def needing_you(self, viewer: Principal) -> Mapping[UseCaseId, str]:
-        """The workflows in this person's Needs you, each with why."""
+    async def needing_you(
+        self, viewer: Principal, off: Collection[UseCaseId]
+    ) -> Mapping[UseCaseId, str]:
+        """The workflows in this person's Needs you, each with why, while the workflows `off`
+        start no run."""
         ...
 
 

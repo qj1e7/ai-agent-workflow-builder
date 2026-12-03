@@ -196,6 +196,7 @@ from platform_api.orchestration.person_runs import (
     QuestionForYou,
     Stopped,
     Waiting,
+    without_stops_of,
 )
 from platform_api.orchestration.planning import (
     CapabilityRegistry,
@@ -664,6 +665,7 @@ __all__ = [
     "check_value",
     "confirmation_summary",
     "tools_used",
+    "without_stops_of",
     "write_tools_used",
     "Checked",
     "CouldNotCheck",

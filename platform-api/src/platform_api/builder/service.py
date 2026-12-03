@@ -44,6 +44,7 @@ from platform_api.builder.lifecycle import (
     went_live,
 )
 from platform_api.builder.models import (
+    OFF,
     BuildLineView,
     CardChecked,
     CardDefinition,
@@ -295,7 +296,6 @@ def _view(
     now: datetime,
     team_zone: str,
     moving: bool = False,
-    needs_you: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -329,7 +329,6 @@ def _view(
             for a in agents
         ],
         last_run=last_run,
-        needs_you=cast(Any, needs_you),
         left_out=list(row["left_out"]),
         blocks=[] if row["document"] is None else blocks_of(row["document"]),
         grade=_grade(row),
@@ -678,11 +677,6 @@ class Builder:
         )
         now = self._db.clock()
         moving = await self._moving(rows)
-        needing: Mapping[UseCaseId, str] = (
-            {}
-            if self._history is None or viewer is None
-            else await self._history.needing_you(viewer)
-        )
         views = [
             _view(
                 row,
@@ -692,14 +686,22 @@ class Builder:
                 now,
                 self._zone,
                 row["use_case_id"] in moving,
-                needing.get(row["use_case_id"]),
             )
             for row in rows
         ]
+        off = {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
+        needing: Mapping[UseCaseId, str] = (
+            {}
+            if self._history is None or viewer is None
+            else await self._history.needing_you(viewer, off)
+        )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
         return [
             view.model_copy(
-                update={"needs_you": view.needs_you or ("fix" if fix_of(view, operator) else None)}
+                update={
+                    "needs_you": needing.get(UseCaseId(view.use_case_id))
+                    or ("fix" if fix_of(view, operator) else None)
+                }
             )
             for view in views
         ]

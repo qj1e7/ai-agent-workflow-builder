@@ -1,5 +1,5 @@
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
@@ -239,6 +239,12 @@ def runs_of(
     return PersonRuns(
         tuple(asks), tuple(waiting), tuple(stopped), tuple(declined), tuple(questions)
     )
+
+
+def without_stops_of(runs: PersonRuns, off: Collection[UseCaseId]) -> PersonRuns:
+    """This person's runs as Needs you lists them while the workflows `off` start no run: a run
+    that stopped in one waits until it is on again, as its Paused pill says."""
+    return replace(runs, stopped=tuple(s for s in runs.stopped if s.run.use_case_id not in off))
 
 
 NeedsYouReason = Literal["approval", "stopped", "declined", "question"]

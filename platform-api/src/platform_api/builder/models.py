@@ -178,6 +178,9 @@ class UseCaseAgentView(WireModel):
 
 
 type UseCaseState = Literal["draft", "on", "paused", "changed_outside"]
+OFF: frozenset[UseCaseState] = frozenset({"paused", "changed_outside"})
+"""The states that start no run until a person acts. A run that stopped waits out of Needs you
+while its workflow is in one, since the workflow's Paused pill says what to do."""
 
 type ClockTime = Annotated[str, Field(pattern=AT_PATTERN, examples=["09:00"])]
 

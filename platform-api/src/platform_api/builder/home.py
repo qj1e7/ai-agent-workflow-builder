@@ -5,6 +5,7 @@ from typing import Protocol
 from pydantic import Field
 
 from platform_api.builder.models import (
+    OFF,
     DraftView,
     FixReason,
     UseCaseView,
@@ -37,8 +38,9 @@ from platform_api.orchestration import (
     Waiting,
     confirmation_summary,
     set_up_link,
+    without_stops_of,
 )
-from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
+from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
 from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
 
 SHOWN = 10
@@ -542,6 +544,10 @@ def _part[R](
     return page
 
 
+def _off(use_cases: Sequence[UseCaseView]) -> set[UseCaseId]:
+    return {UseCaseId(u.use_case_id) for u in use_cases if u.state in OFF}
+
+
 def _needs_page(
     runs: PersonRuns, live: set[str], names: dict[UserId, str], after: Cursor | None
 ) -> NeedsPage:
@@ -614,7 +620,8 @@ class Home:
         the first page, as Home has it."""
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
-        return _needs_page(await self._runs.runs_for(viewer), live, await self._names(), after)
+        runs = without_stops_of(await self._runs.runs_for(viewer), _off(use_cases))
+        return _needs_page(runs, live, await self._names(), after)
 
     async def waiting_on_others(self, viewer: Principal, after: Cursor | None) -> WaitingPage:
         return _waiting_page(await self._runs.runs_for(viewer), after)
@@ -632,7 +639,9 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
-        needs = _needs_page(runs, {u.use_case_id for u in use_cases}, names, None)
+        needs = _needs_page(
+            without_stops_of(runs, _off(use_cases)), {u.use_case_id for u in use_cases}, names, None
+        )
         waiting = _waiting_page(runs, None)
         operator = Role.OPERATOR in viewer.roles
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []
