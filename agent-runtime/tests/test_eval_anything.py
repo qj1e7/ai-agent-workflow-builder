@@ -362,11 +362,11 @@ def own_time() -> Answered:
     )
 
 
-def test_an_operator_sees_the_quiet_link_and_the_watchlist_s_time_under_a_time_of_its_own():
+def test_an_operator_sees_the_watchlist_s_time_under_a_time_of_its_own_and_no_quiet_link():
     shown = words_of(own_time(), operator=True)
     assert "LangGraph (Newer out): You run 1.2.14. Newest is 1.2.16. [Open it]" in shown
     assert "[Make the Software watchlist run every weekday at 9]" in shown
-    assert shown.endswith("[Build it with any n8n block]")
+    assert "[Build it with any n8n block]" not in shown
     assert "Draft it as an n8n workflow" not in shown
 
 
@@ -388,7 +388,7 @@ EMAIL_ROW = CantRow(
 def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator():
     """The platform hands a task to the drafter when the answer can't lay out the whole of it
     (ADR 0057), so an Operator sees the drafted workflow's card where the answer would be, and
-    an Approver still sees the answer. Words that ask for no task keep it, with the link."""
+    an Approver still sees the answer. Words that ask for no task keep it, with no link."""
     crossed = [part("email it", "cant", "cant_do")]
     cant = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=crossed, asks_for_a_task=True)
     reply = FreeReplyAnswer(form="cant", text="I can't post in Slack yet. Tap Ask the team.")
@@ -397,7 +397,7 @@ def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator
     assert words_of(free, operator=True) == "Drafting it as an n8n workflow"
     assert "email it" in words_of(cant) and "n8n" not in words_of(cant)
     asked = cant.model_copy(update={"asks_for_a_task": False})
-    assert words_of(asked, operator=True).endswith("[Build it with any n8n block]")
+    assert words_of(asked, operator=True).endswith("[Ask the team]")
     ours = Answered(answer=card("Friday bugs"), parts=[], asks_for_a_task=True)
     assert words_of(ours, operator=True).endswith("[Set up]\n[Build it with any n8n block]")
 

@@ -585,7 +585,8 @@ CASE_SENSITIVE: Final = words("teams")
 ACRONYMS: Final = {"AD": "entra", "BI": "powerbi"}
 """Systems named by capitals only, as in "the AD group" or "the Power BI report"."""
 GENERIC: Final = words("email e-mail mail sms")
-"""Systems named by a common word, whose plural, as in "Emails", is not a product's name."""
+"""Systems named by a common word, whose plural, as in "emails", names the same system in any
+case, never a product."""
 TICKET_SYSTEMS: Final = words(
     "jira github gitlab bitbucket servicenow devops trello asana zendesk freshdesk pagerduty"
 )
@@ -740,11 +741,9 @@ def _system_named(raw: str) -> str | None:
     if raw in ACRONYMS:
         return ACRONYMS[raw]
     plural = low.removesuffix("s")
-    return (
-        plural
-        if capital and plural != low and plural in SYSTEMS and plural not in GENERIC
-        else None
-    )
+    if plural == low or plural not in SYSTEMS:
+        return None
+    return plural if plural in GENERIC or capital else None
 
 
 def _system_in(raw: str) -> str | None:

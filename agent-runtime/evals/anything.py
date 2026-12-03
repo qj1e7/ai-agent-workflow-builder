@@ -587,14 +587,9 @@ def _to_the_drafter(result: Answered) -> bool:
 
 
 def _draft_offer(shown: PlannerAnswer) -> list[str]:
-    """The quiet link the platform adds for an Operator to a card from our blocks, and to a can't
-    or a part card unless every part is one it refuses outright (`_offer_draft` in
-    platform-api)."""
-    if isinstance(shown, SetupCardAnswer) or (
-        isinstance(shown, CantAnswer | PartAnswer) and not all(r.unsupported for r in shown.cant)
-    ):
-        return [f"[{ANY_BLOCK}]"]
-    return []
+    """The quiet link the platform adds for an Operator to a card from our blocks
+    (`_offer_draft` in platform-api)."""
+    return [f"[{ANY_BLOCK}]"] if isinstance(shown, SetupCardAnswer) else []
 
 
 def _buttons(shown: PlannerAnswer) -> list[str]:
