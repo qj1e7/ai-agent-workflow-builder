@@ -251,6 +251,56 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
     assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
 
 
+async def test_done_takes_the_copy_out_of_the_person_s_space_so_no_later_edit_goes_unseen(
+    c: ChangeLab,
+):
+    use_case_id, _ = await c.live()
+    base = workflow_digest((await version_row(c.v.own, use_case_id, 1))["document"])
+    change = await c.open(use_case_id)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    c.edit(change, at_seven_thirty)
+
+    await c.done(change)
+
+    assert c.sandbox.returns == [(base, copy_id)], "only the change's own copy goes back"
+    assert c.sandbox.spaces.get(copy_id) is None, "Alice can no longer change what she sends"
+    sent = await c.send(change)
+    assert sent["state"] == "sent" and c.sandbox.spaces.get(copy_id) is None
+
+
+async def test_edit_in_the_sandbox_after_done_puts_the_copy_back_as_done_left_it(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    c.sandbox.index.clear()
+
+    reopened = await c.open(use_case_id)
+
+    assert reopened["editor_url"].rsplit("/", 1)[-1] == copy_id, "even after the gateway restarted"
+    assert c.sandbox.spaces[copy_id] == "alice@example.test"
+    again = await c.done(reopened)
+    assert again["changes"] == ["Now runs every day at 7:30."], "her change came back with it"
+    assert c.sandbox.spaces.get(copy_id) is None
+
+
+async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    copy_id = change["editor_url"].rsplit("/", 1)[-1]
+    c.sandbox.index.clear()
+
+    unchanged = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert (unchanged.status_code, unchanged.json()["detail"]) == (409, NOTHING_CHANGED)
+    assert c.sandbox.spaces[copy_id] == "alice@example.test", "she puts it right there"
+    c.sandbox.keeps_in_spaces = True
+    c.edit(change, at_seven_thirty)
+    stuck = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+    assert stuck.status_code == 503 and (await c.change(change["change_id"]))["state"] == "open"
+
+
 async def test_its_scenarios_run_before_it_can_be_sent(v: Versions):
     driver = Gated()
     c = lab_of(v, Sandbox(), driver)
