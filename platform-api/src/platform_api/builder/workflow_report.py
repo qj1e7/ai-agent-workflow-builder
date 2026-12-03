@@ -580,7 +580,7 @@ def _step(version: _Version, name: str) -> Step:
 
 
 def _read_system(parameters: Mapping[str, JsonValue]) -> str:
-    return READ_SOURCES.get(str(parameters.get("source", "github_releases")), "a source")
+    return READ_SOURCES.get(str(parameters.get("source")), "a source")
 
 
 def _agents(flow: Flow) -> list[str]:
@@ -632,7 +632,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case "write":
             return _writes(version, name)
         case "tell":
-            where = str(block.parameters.get("where", "channel"))
+            where = str(block.parameters.get("where"))
             system, tells = TELL_PLACES.get(where, ("Teams", "tells a place that isn't fixed"))
             return [Touch("posts", system, None, quoted, (tells,))]
         case "system":

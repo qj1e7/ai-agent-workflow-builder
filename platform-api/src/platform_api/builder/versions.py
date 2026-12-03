@@ -37,6 +37,7 @@ from platform_api.orchestration import (
     Unreadable,
     block_id,
     free_name,
+    parameters_as_n8n_runs,
     read_flow,
     schedule_intervals,
     workflow_digest,
@@ -433,13 +434,13 @@ SETTING_FILLS: Mapping[str, Any] = {"binaryMode": "separate"}
 It writes executionOrder "v1" too, but n8n runs a workflow without one in the old order."""
 
 PARAMETER_FILLS: Mapping[str, Mapping[str, Any]] = {
-    "CUSTOM.wabRead": {"source": "github_releases"},
     "n8n-nodes-base.if": {"conditions": {"options": {"leftValue": ""}}},
 }
-"""n8n's own value for a parameter a block leaves out, which n8n fills in before it runs. Its
-editor leaves a parameter at that value out as it saves, or writes it in, so a block nobody
-touched would read as changed. Only the blocks a layout writes otherwise than the editor saves
-them, as docs/evidence/n8n-editor-save shows."""
+"""n8n's own value for a parameter one of its blocks leaves out, which n8n fills in before it
+runs. Its editor leaves a parameter at that value out as it saves, or writes it in, so a block
+nobody touched would read as changed. Only n8n's blocks a layout writes otherwise than the editor
+saves them, as docs/evidence/n8n-editor-save shows. Our own blocks read as n8n runs them from
+the defaults the pack declares (`parameters_as_n8n_runs`)."""
 
 
 def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -462,7 +463,8 @@ def _node_as_n8n_runs(node: object) -> object:
     kind, parameters = given.get("type"), given.get("parameters")
     if not isinstance(kind, str) or not isinstance(parameters, dict):
         return node
-    filled = _filled(PARAMETER_FILLS.get(kind, {}), cast(dict[str, Any], parameters))
+    ours = parameters_as_n8n_runs(kind, cast(dict[str, Any], parameters))
+    filled = _filled(PARAMETER_FILLS.get(kind, {}), ours)
     if kind == SCHEDULE_TYPE:
         filled["rule"] = {**_object(filled.get("rule")), "interval": schedule_intervals(filled)}
     return {**given, "parameters": filled}
