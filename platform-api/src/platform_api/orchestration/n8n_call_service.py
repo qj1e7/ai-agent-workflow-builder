@@ -407,7 +407,7 @@ class NodeCalls:
                 uow, execution
             )
             if run_id is None:
-                match await self._link(uow, execution, failed.facts):
+                match await self._link(uow, execution, failed.facts, failed.node):
                     case TryLater() as later:
                         return later
                     case Refused(detail=detail) | NothingToRun(why=detail):
@@ -570,7 +570,7 @@ class NodeCalls:
         self, uow: UnitOfWork, call: NodeCall, record: RunRecord, problem: Refused
     ) -> Refused:
         """The run stops with the words, and the block shows them (ENGINE-PLAN 2.3.11)."""
-        failure = Failure(FailureReason.SAFETY_DENIED, problem.detail, retryable=False)
+        failure = Failure(FailureReason.SAFETY_DENIED, problem.detail, False, call.node_name)
         match record.state:
             case Working() | Acting() as live:
                 await self._commit(uow, record, live.fail(failure))
@@ -599,7 +599,7 @@ class NodeCalls:
             facts = await self._n8n.execution(call.execution_id)
             if facts is None:
                 return NO_EXECUTION
-            linked = await self._link(uow, call.execution_id, facts)
+            linked = await self._link(uow, call.execution_id, facts, call.node_name)
             if isinstance(linked, TryLater):
                 return linked
             if isinstance(linked, NothingToRun):
@@ -639,8 +639,10 @@ class NodeCalls:
                 return _quiet(kind)
 
     async def _link(
-        self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts
+        self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts, node: str | None
     ) -> RunId | Refused | TryLater | NothingToRun:
+        """The run an execution belongs to. `node` is the block whose call or failure links it,
+        and a start refused here stops its run at that block."""
         quiet = await self._book.quiet(uow, execution)
         if quiet is not None:
             return NothingToRun(quiet)
@@ -698,7 +700,7 @@ class NodeCalls:
                 if isinstance(record, Refused):
                     return record
                 assert isinstance(record.state, Pending)
-                failure = Failure(FailureReason.SAFETY_DENIED, why.detail, retryable=False)
+                failure = Failure(FailureReason.SAFETY_DENIED, why.detail, False, node)
                 await self._commit(uow, record, record.state.fail(failure))
                 await self._store.cancel_outbox(uow, record.run_id)
                 await linked(record.run_id)
@@ -1134,7 +1136,7 @@ class NodeCalls:
         elif test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
         elif self._box is None:
-            failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, retryable=False)
+            failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, False, call.node_name)
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
@@ -1228,7 +1230,7 @@ class NodeCalls:
         match verdict:
             case Deny(reason):
                 words = DENIED[reason]
-                failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+                failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
                 denied = write_denied(DENIED_ON_THE_WIRE[reason], words)
                 await self._commit(uow, record, acting.fail(failure).preceded_by(denied))
                 await self._store.cancel_outbox(uow, run_id)

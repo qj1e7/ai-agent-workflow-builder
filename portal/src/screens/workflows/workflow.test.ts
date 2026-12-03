@@ -62,7 +62,6 @@ import {
   runWhen,
   firstRunWhen,
   runsOf,
-  stepTag,
   timesZone,
   whenWords,
   whoSaysYes,
@@ -401,16 +400,6 @@ describe('when it runs', () => {
     const paused: UseCaseView = { ...AGENTS, state: 'paused' }
     expect(whenWords(paused)).toEqual({ words: 'No schedule', small: '' })
     expect(whenWords({ ...AGENTS, state: 'draft' })).toEqual({ words: 'No schedule', small: '' })
-  })
-})
-
-describe('the steps of what it does', () => {
-  it('say which steps only read, which ask for a yes and which change data after one', () => {
-    expect(WATCHLIST.plan.map((block) => stepTag(block.kind))).toEqual([
-      { words: 'Reads only', writes: false },
-      { words: 'Asks an Approver in Teams', writes: false },
-      { words: 'Changes data, waits for approval', writes: true },
-    ])
   })
 })
 

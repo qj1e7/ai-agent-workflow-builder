@@ -42,7 +42,9 @@ from platform_api.wire import FailureReason as FailureReasonName
 from platform_api.wire import RunOutcome as RunOutcomeName
 from platform_api.wire import RunState as RunStateName
 
-type BlockKind = Literal["agent", "approval", "write_action"]
+type BlockKind = Literal["agent", "approval", "write_action", "step"]
+"""What a step of a run's line is: an agent, the approval step, a write, or step, any other
+block of a workflow drawn from its n8n blocks, such as our Read and Tell or one of n8n's own."""
 
 
 class BlockView(WireModel):

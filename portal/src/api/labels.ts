@@ -1,7 +1,6 @@
 import type {
   ActivityKind,
   ApprovalStepStatus,
-  BlockKind,
   FailureStage,
   Refusal,
   Role,
@@ -61,12 +60,6 @@ export const approvalStepStatusLabel: Record<ApprovalStepStatus, string> = {
 export const verdictLabel: Record<Verdict, string> = {
   approve: 'Approved',
   decline: 'Declined',
-}
-
-export const blockKindLabel: Record<BlockKind, string> = {
-  agent: 'Agent work',
-  approval: 'Approval',
-  write_action: 'Write',
 }
 
 export const runOutcomeLabel: Record<RunOutcome, string> = {

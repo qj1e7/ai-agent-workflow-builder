@@ -770,7 +770,7 @@ def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:
     stop = source_stop(failed.node, failed.block, failed.message)
     retryable = stop is None or stop.delay != "not_found"
     words = failure_words(failed, read_anything)
-    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable=retryable)
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node)
 
 
 def fail_by_report(

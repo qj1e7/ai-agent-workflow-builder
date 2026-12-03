@@ -172,6 +172,12 @@ class RunFailedData(WireModel):
     reason: FailureReason
     retryable: bool
     message: str
+    block: str | None = Field(
+        default=None,
+        description="The block the run stopped at, by its name in n8n: the block whose call the "
+        "platform refused, or the one n8n says failed. Null when no block is known, such as when "
+        "n8n never took the start, and on runs from before.",
+    )
 
 
 class RunRetriedData(WireModel):

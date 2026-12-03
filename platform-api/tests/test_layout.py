@@ -33,9 +33,9 @@ from platform_api.builder.n8n_draft import (
     FIT,
     Checked,
     DraftRefused,
-    block_steps,
     check_draft,
 )
+from platform_api.builder.workflow_report import block_steps
 from platform_api.orchestration import (
     ASK_EXITS,
     KEYS,

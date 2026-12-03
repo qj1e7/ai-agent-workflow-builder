@@ -105,6 +105,9 @@ class Failure:
     reason: FailureReason
     message: str
     retryable: bool
+    block: str | None = None
+    """The block the run stopped at, by its name in n8n, when a block's call was refused or
+    n8n says which block failed."""
 
 
 @dataclass(frozen=True)
@@ -251,6 +254,7 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         reason=failure.reason.value,
         retryable=failure.retryable,
         message=failure.message,
+        block=failure.block,
     )
 
 

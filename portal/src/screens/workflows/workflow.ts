@@ -1,7 +1,7 @@
 import { ApiError } from '../../api/client'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { BlockKind, Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
+import type { Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
@@ -215,16 +215,6 @@ export function whenWords(useCase: ByHandFacts): When {
   if (!schedule) return runsOnlyByHand(useCase) ? { words: RUN_NOW_ONLY, small: '' } : { words: 'No schedule', small: refused ?? '' }
   const words = repeatWords(schedule)
   return { words: words.charAt(0).toUpperCase() + words.slice(1), small: refused ? `${zoneWords(schedule.time_zone)} ${refused}` : zoneWords(schedule.time_zone) }
-}
-
-const STEP_TAGS: Record<BlockKind, { readonly words: string; readonly writes: boolean }> = {
-  agent: { words: 'Reads only', writes: false },
-  approval: { words: 'Asks an Approver in Teams', writes: false },
-  write_action: { words: 'Changes data, waits for approval', writes: true },
-}
-
-export function stepTag(kind: BlockKind): { readonly words: string; readonly writes: boolean } {
-  return STEP_TAGS[kind]
 }
 
 const newestFirst = (a: RunView, b: RunView) => b.started_at.localeCompare(a.started_at) || b.run_id.localeCompare(a.run_id)

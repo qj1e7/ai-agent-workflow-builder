@@ -1,4 +1,4 @@
-import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, RunOutcome, Trigger, Verdict } from '../../api/types'
+import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, N8nBlockView, RunOutcome, Trigger, UseCaseView, Verdict } from '../../api/types'
 import { runId as asRunId, type RunTime } from '../../stream/brand'
 import { parseEvent, type DataOf, type EventOf, type RunEvent } from '../../stream/parse'
 import type { StepIcon, StepState } from '../../ui/StepLine'
@@ -35,6 +35,8 @@ export type Spot =
   | { readonly at: 'started' }
   | { readonly at: 'planner' }
   | { readonly at: 'agent'; readonly index: number }
+  /** Any other block of a workflow drawn from its n8n blocks, such as a Read or a Tell. */
+  | { readonly at: 'step' }
   | { readonly at: 'gate' }
   | { readonly at: 'write' }
   | { readonly at: 'done' }
@@ -145,6 +147,8 @@ export interface RunModel {
   readonly reached: readonly Reached[]
   readonly agents: readonly AgentRef[]
   readonly failedAt: Spot | null
+  /** The block the run stopped at, by its name in n8n, when the stop names one. */
+  readonly stoppedBlock: string | null
   readonly approvalId: string | null
   readonly steps: readonly ApprovalStep[]
   readonly proposed: number
@@ -212,6 +216,7 @@ export const emptyModel: RunModel = {
   reached: [],
   agents: [],
   failedAt: null,
+  stoppedBlock: null,
   approvalId: null,
   steps: [],
   proposed: 0,
@@ -229,7 +234,7 @@ export const emptyModel: RunModel = {
   chat: [],
 }
 
-const RANK: Readonly<Record<Spot['at'], number>> = { started: 0, planner: 1, agent: 2, gate: 3, write: 4, done: 5 }
+const RANK: Readonly<Record<Spot['at'], number>> = { started: 0, planner: 1, step: 1.5, agent: 2, gate: 3, write: 4, done: 5 }
 
 function rank(spot: Spot): number {
   return RANK[spot.at] + (spot.at === 'agent' ? spot.index / 1000 : 0)
@@ -353,6 +358,7 @@ function retried(model: RunModel, event: EventOf<'run_retried'>): RunModel {
   const base: RunModel = {
     ...model,
     failedAt: null,
+    stoppedBlock: null,
     retriedBy: by === null || model.retriedBy.includes(by) ? model.retriedBy : [...model.retriedBy, by],
     spot,
     spotSeq: event.seq,
@@ -510,7 +516,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'run_failed': {
       const { stage, reason, retryable, message } = event.data
       return say(
-        { ...model, failedAt: failedSpot(model, stage), phase: { state: 'failed', stage, reason, retryable, message } },
+        { ...model, failedAt: failedSpot(model, stage), stoppedBlock: event.data.block ?? null, phase: { state: 'failed', stage, reason, retryable, message } },
         { kind: 'stopped', seq: event.seq, at: event.at, stage },
       )
     }
@@ -577,6 +583,39 @@ export interface PlanBlock {
   readonly key: string
   readonly name: string
   readonly kind: BlockKind
+  /** A step's picture, from what its n8n block is. */
+  readonly icon?: StepIcon
+}
+
+/** Each n8n block's picture on a step line. */
+export const BLOCK_ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
+  schedule: 'schedule',
+  start: 'person',
+  manual: 'person',
+  error: 'read',
+  record: 'read',
+  read: 'read',
+  agent: 'read',
+  propose: 'read',
+  ask: 'gate',
+  write: 'write',
+  tell: 'write',
+  report: 'write',
+  branch: 'read',
+  merge: 'read',
+  end: 'read',
+  other: 'read',
+  off: 'read',
+}
+
+/** The steps a run of the workflow draws, each step of a line drawn from n8n blocks with its block's picture. */
+export function planOf(useCase: Pick<UseCaseView, 'plan' | 'blocks'> | undefined): PlanBlock[] | null {
+  if (!useCase) return null
+  const kinds = new Map((useCase.blocks ?? []).map((block) => [block.name, block.kind]))
+  return useCase.plan.map((block) => {
+    const kind = block.kind === 'step' ? kinds.get(block.name) : undefined
+    return { key: block.key, name: block.name, kind: block.kind, ...(kind ? { icon: BLOCK_ICON[kind] } : {}) }
+  })
 }
 
 export type FaceState = 'idle' | 'thinking' | 'working' | 'waiting' | 'success' | 'error' | 'stopped'
@@ -606,7 +645,18 @@ export interface Station {
 
 type Skeleton = Pick<Station, 'key' | 'spot' | 'label' | 'icon' | 'agent'>
 
+/** A plan with no agent was drawn from the workflow's n8n blocks: each block a run meets, by its own name. */
+const fromBlocks = (plan: readonly PlanBlock[] | null): boolean => plan !== null && plan.length > 0 && !plan.some((block) => block.kind === 'agent')
+
+function blockStep(block: PlanBlock): Skeleton {
+  if (block.kind === 'approval') return { key: block.key, spot: { at: 'gate' }, label: block.name, icon: 'gate', agent: null }
+  if (block.kind === 'write_action') return { key: block.key, spot: { at: 'write' }, label: block.name, icon: 'write', agent: null }
+  return { key: block.key, spot: { at: 'step' }, label: block.name, icon: block.icon ?? 'read', agent: null }
+}
+
 function skeleton(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Skeleton[] {
+  const start: Skeleton = { key: 'trigger', spot: { at: 'started' }, label: trigger, icon: model.trigger === 'schedule' ? 'schedule' : 'person', agent: null }
+  if (plan && fromBlocks(plan)) return [start, ...plan.map(blockStep)]
   const agentBlocks = plan?.filter((block) => block.kind === 'agent') ?? []
   const writeBlock = plan?.find((block) => block.kind === 'write_action')
   const hasGate = plan === null || plan.some((block) => block.kind === 'approval')
@@ -618,7 +668,7 @@ function skeleton(model: RunModel, plan: readonly PlanBlock[] | null, trigger: s
     return { key: `agent:${index}`, spot: { at: 'agent', index }, label: block ? stepWords(block) : (agent?.display ?? 'Agent'), icon: 'read', agent }
   })
   return [
-    { key: 'trigger', spot: { at: 'started' }, label: trigger, icon: model.trigger === 'schedule' ? 'schedule' : 'person', agent: null },
+    start,
     ...agents,
     ...(hasGate ? [{ key: 'gate', spot: { at: 'gate' }, label: GATE_STEP, icon: 'gate', agent: null } as const] : []),
     ...(hasWrite ? [{ key: 'write', spot: { at: 'write' }, label: writeBlock ? stepWords(writeBlock) : writeLabel(model.connector), icon: 'write', agent: null } as const] : []),
@@ -639,6 +689,16 @@ function stationOf(stations: readonly Skeleton[], spot: Spot | null): number {
 
 /** The step a stop is drawn at. A stop at the start stays on the start step. */
 const stopStationOf = (stations: readonly Skeleton[], spot: Spot | null): number => (spot?.at === 'started' ? 0 : stationOf(stations, spot))
+
+/**
+ * Where a stop is drawn on a line of n8n blocks: at the block it names, or on the start when that block is no step, as Record the run
+ * and the triggers never are. A stop that names no block is drawn where the run's stage puts it.
+ */
+function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBlock[] | null, model: RunModel): number {
+  const block = model.stoppedBlock
+  if (block === null || !fromBlocks(plan)) return stopStationOf(stations, model.failedAt)
+  return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
+}
 
 function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number): StepState {
   const { phase } = model
@@ -722,7 +782,7 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
 export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Station[] {
   const stations = skeleton(model, plan, trigger)
   const current = stationOf(stations, model.spot)
-  const failed = model.phase.state === 'failed' ? stopStationOf(stations, model.failedAt) : -1
+  const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
   return stations.map((station, index) => {
     const state = stateOf(model, station, index, current, failed)
     const agent = faceAgent(model, station, state)

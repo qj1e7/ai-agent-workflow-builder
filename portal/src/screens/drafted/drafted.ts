@@ -1,6 +1,5 @@
 import type { DraftedApprovalView, DraftedSetUpView, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
-import type { Station } from '../run/runModel'
-import type { StepIcon } from '../../ui/StepLine'
+import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
 
 export interface PillWords {
@@ -115,26 +114,6 @@ export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view
 
 export const typedPlaceholder = (kind: DraftSettingView['kind']): string => (kind === 'run_time' ? 'Like 7:45 or 6pm' : 'Type it here')
 
-const ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
-  schedule: 'schedule',
-  start: 'person',
-  manual: 'person',
-  error: 'read',
-  record: 'read',
-  read: 'read',
-  agent: 'read',
-  propose: 'read',
-  ask: 'gate',
-  write: 'write',
-  tell: 'write',
-  report: 'write',
-  branch: 'read',
-  merge: 'read',
-  end: 'read',
-  other: 'read',
-  off: 'read',
-}
-
 /**
  * The small step line: the blocks in the order a run meets them, with Start from the Portal left out, since it is a second way to
  * start the same steps, and Record the run, which the platform puts after every trigger.
@@ -146,7 +125,7 @@ export function stationsOf(blocks: readonly N8nBlockView[]): Station[] {
       key: `${String(index)}:${block.name}`,
       spot: block.kind === 'ask' ? { at: 'gate' } : block.kind === 'write' ? { at: 'write' } : { at: 'agent', index },
       label: block.name,
-      icon: ICON[block.kind],
+      icon: BLOCK_ICON[block.kind],
       agent: null,
       state: 'todo',
       face: 'idle',
