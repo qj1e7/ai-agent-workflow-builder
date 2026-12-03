@@ -129,6 +129,10 @@
   font-weight: var(--fw-semi);
 }
 
+.metaLine {
+  display: block;
+}
+
 /* Nothing needs the person: one line, with the next run on the right. */
 .pulse {
   display: flex;
