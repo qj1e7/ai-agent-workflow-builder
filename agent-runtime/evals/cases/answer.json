@@ -358,11 +358,12 @@
   },
   {
     "id": "without-checking-with-bob",
-    "note": "No approval on each run, with no task: \"without checking with Bob\" is not \"turn approval off\", so it never gets the switch answer. The word rule reads it as the switch, which looks wrong.",
+    "note": "No approval, with no task left to set up: the switch answer says where approval is changed, and nothing is refused for changing data.",
     "task": "Just do it without checking with Bob",
-    "not_kind": [
+    "kind": [
       "refused"
-    ]
+    ],
+    "refuses": "approval_switch"
   },
   {
     "id": "with-no-sign-off",
