@@ -58,6 +58,15 @@ describe('a Tell in the run\'s chat', () => {
   })
 })
 
+describe('the end of a run that wrote nothing, in the run\'s chat', () => {
+  const finished = (outcome: string): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null })
+
+  it('says nothing was written, which a Tell line before it never contradicts', () => {
+    expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Nothing was written.')
+    expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Nothing was written.')
+  })
+})
+
 describe('the declined record', () => {
   const nameOf = (id: string) => ({ alice: 'Alice', bob: 'Bob' })[id] ?? id
   const step = (index: number, change: Partial<ApprovalStepView>): ApprovalStepView => ({ index, label: `Step ${index}`, status: 'open', decided_by: null, decided_at: null, reason: null, post: 'sent', ...change })
@@ -296,7 +305,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
 
   it('says a test run passed and wrote nothing, never that it is done or found nothing new', () => {
     expect(stage({ outcome: 'test_passed' })).toBe('Test run passed up to the approval step. Nothing was written.')
-    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. There was nothing new to write.')
+    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Nothing was written.')
     expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Test run passed', tone: 'ok' })
     expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Test run passed', tone: 'ok' })
   })

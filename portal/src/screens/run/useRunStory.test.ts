@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { emptyModel, foldWire } from './runModel'
 import { storyOf } from './useRunStory'
-import { runPill, stageWords } from './words'
+import { announcementOf, logRowsOf, runPill, stageWords } from './words'
 
 const event = (seq: number, kind: string, data: Record<string, unknown>) => ({ run_id: 'run_1', seq, ts: '2026-12-03T02:35:46Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind, data })
 
@@ -25,6 +25,37 @@ describe('a test run’s story', () => {
       now: new Date('2026-12-03T02:40:00Z'),
     })
     expect(runPill(story.facts).label).toBe('Test run passed')
-    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. There was nothing new to write.')
+    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Nothing was written.')
+  })
+
+  it('tells one story when it would have posted: both facts stay, and nothing says there was nothing to write (walkthrough 3, E-08)', () => {
+    const would = 'Would have posted to CODESparks Ops. Nothing was sent in a test run.'
+    const model = foldWire(
+      emptyModel,
+      [
+        event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }),
+        event(2, 'told', { line: would, block: 'Post in Teams', status: 'would_have_sent' }),
+        event(3, 'run_succeeded', { outcome: 'nothing_to_write' }),
+      ],
+      'run_1',
+    )
+    const story = storyOf({
+      run: { run_id: 'run_1', started_at: '2026-12-03T02:35:46Z', test: true },
+      live: { shown: model, head: model, loadedUpTo: model.seq },
+      me: undefined,
+      nameOf: (id) => id,
+      useCase: undefined,
+      approval: undefined,
+      advice: undefined,
+      adviceLoading: false,
+      modelOff: false,
+      now: new Date('2026-12-03T02:40:00Z'),
+    })
+    const rows = logRowsOf(model.chat, (id) => id, []).map((row) => row.text)
+    const last = announcementOf(model.chat.at(-1), (id) => id, null)
+    expect(rows).toEqual([would])
+    expect(last).toMatch(/Done\. Nothing was written\.$/)
+    expect(stageWords(story.facts, (id) => id)).toBe('Test run passed. Nothing was written.')
+    expect([...rows, last, stageWords(story.facts, (id) => id)].join(' ')).not.toMatch(/nothing (new )?to write/i)
   })
 })
