@@ -418,7 +418,7 @@ async def test_check_now_keeps_what_n8n_s_test_says(sk: Lab):
     [ours] = list(sk.n8n.credentials)
     sk.n8n.credential_tests[ours] = ("Error", "Forbidden")
 
-    checked = await sk.call("bob", "POST", "/api/v1/settings/systems/zendesk/check")
+    checked = await sk.call("carol", "POST", "/api/v1/settings/systems/zendesk/check")
 
     assert checked.status_code == 200, checked.text
     assert (checked.json()["state"], checked.json()["state_words"]) == (
@@ -456,20 +456,58 @@ async def test_the_key_is_kept_sealed(sk: Lab):
     assert opened is not None and json.loads(opened)["apiToken"] == "zen-token-1234"
 
 
+@dataclass
+class Connections:
+    """The platform's own connection checks, which Home's Needs you reads."""
+
+    checked: list[str]
+
+    async def check_now(self, id: str) -> None:
+        self.checked.append(id)
+
+
+def connections_of(sk: Lab) -> Connections:
+    connections = Connections([])
+    sk.app.state.connections = connections
+    return connections
+
+
 async def test_check_now_on_a_system_checks_the_connection_of_the_same_name_too(sk: Lab):
     """Home's Needs you reads the platform's own connection checks. Check now on Systems runs
-    that check too, so the two never disagree for long about Jira or GitHub."""
+    that check too, once the key check found the system added, so the two never disagree for
+    long about Jira or GitHub."""
     await sk.keys.adopt({"github": ("http://github", None)})
     await sk.keys.sweep()
-    checked: list[str] = []
+    connections = connections_of(sk)
 
-    class Connections:
-        async def check_now(self, id: str) -> None:
-            checked.append(id)
-
-    sk.app.state.connections = Connections()
-
-    answer = await sk.call("bob", "POST", "/api/v1/settings/systems/github/check")
+    answer = await sk.call("carol", "POST", "/api/v1/settings/systems/github/check")
 
     assert answer.status_code == 200, answer.text
-    assert checked == ["github"]
+    assert connections.checked == ["github"]
+
+
+async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: Lab):
+    """The lead's security review of DG9: a check makes the platform call out to the system, so
+    it is gated as adding, updating and fixing are."""
+    await sk.keys.adopt({"github": ("http://github", None)})
+    await sk.keys.sweep()
+    connections = connections_of(sk)
+    sk.n8n.calls.clear()
+
+    refused = await sk.call("bob", "POST", "/api/v1/settings/systems/github/check")
+
+    assert refused.status_code == 403, refused.text
+    assert connections.checked == []
+    assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n tested nothing"
+
+
+async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
+    connections = connections_of(sk)
+    sk.n8n.calls.clear()
+
+    jira = await sk.call("carol", "POST", "/api/v1/settings/systems/jira/check")
+    unknown = await sk.call("carol", "POST", "/api/v1/settings/systems/nowhere/check")
+
+    assert (jira.status_code, unknown.status_code) == (404, 404)
+    assert connections.checked == [], "the connection named jira was not checked"
+    assert not [c for c in sk.n8n.calls if c.endswith("/test")]
