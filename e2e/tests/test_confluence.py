@@ -1,5 +1,6 @@
 """Confluence through the platform, on the mock Confluence: the connection and its check, an agent
-reading the one page the platform may read, and a page it may not read.
+reading the listed page by its title, a page nobody listed by its id (DG13), and a title nobody
+listed, which the platform refuses before Confluence is asked.
 
 Each run's workflow is deleted at the end, so nothing it leaves reaches Alice's Needs you, which
 the browser suite reads after this one."""
@@ -11,6 +12,8 @@ import pytest
 from harness import Api, Json, MockConfluence
 
 INVENTORY_ID = "424242"
+BOARD_SALARIES_ID = "434343"
+"""A page Confluence has that CONFLUENCE_PAGES doesn't list. Confluence's key may read it."""
 READ = "Page reader read the Confluence page Software inventory."
 PAGE_READER: Json = {
     "name": "Page reader",
@@ -117,13 +120,23 @@ def test_an_agent_reads_the_allowed_page_and_asks_nobody(
     assert confluence.reads() == [INVENTORY_ID]
 
 
-def test_a_page_the_platform_may_not_read_stops_the_run_and_leaves_nothing_in_needs_you(
+def test_an_agent_reads_a_page_nobody_listed_by_its_id(
+    api: Api, confluence: MockConfluence, page_reader: str, workflows: list[str], mock_model: None
+) -> None:
+    run_id = read_page(api, page_reader, BOARD_SALARIES_ID, workflows)
+    events = api.stream_until("alice", run_id, {"run_succeeded"})
+    summaries = [e["summary"] for e in events if e["kind"] == "agent_step_finished"]
+    assert "Page reader read the Confluence page Board salaries." in summaries
+    assert confluence.reads() == [BOARD_SALARIES_ID]
+
+
+def test_a_title_nobody_listed_stops_the_run_and_leaves_nothing_in_needs_you(
     api: Api, confluence: MockConfluence, page_reader: str, workflows: list[str], mock_model: None
 ) -> None:
     run_id = read_page(api, page_reader, "Board salaries", workflows)
     events = api.stream_until("alice", run_id, {"run_failed"})
     failed = [e for e in events if e["kind"] == "agent_failed"]
-    assert failed and "may not read that Confluence page" in failed[-1]["data"]["message"]
+    assert failed and "Name the page by its id" in failed[-1]["data"]["message"]
     assert confluence.reads() == [], "Confluence was never asked for the page"
     api.delete("alice", f"/api/v1/use-cases/{workflows.pop()}", expect=(200,))
     stopped = [s["run_id"] for s in api.get("alice", "/api/v1/home")["stopped"]]

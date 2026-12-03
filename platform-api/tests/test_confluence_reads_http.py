@@ -1,5 +1,5 @@
-"""The Confluence page an agent reads while a card run works: one run, one task, and only a page
-on the allowed list."""
+"""The Confluence page an agent reads while a card run works: one run, one task, and a page named
+by its id, or by its title when the page is listed (DG13)."""
 
 from collections.abc import AsyncIterator
 
@@ -9,7 +9,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.db import Database
 from platform_api.orchestration.confluence_reads_http import NOT_CONNECTED
-from platform_api.orchestration.confluence_rest import ConfluencePages
+from platform_api.orchestration.confluence_rest import NAME_IT_BY_ID, ConfluencePages
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import RunId
@@ -71,16 +71,28 @@ async def test_a_page_is_read_by_its_title(client: httpx.AsyncClient):
     assert (r.status_code, r.json()["id"]) == (200, INVENTORY.id)
 
 
-@pytest.mark.parametrize("page", ["999", "Board salaries", "..%2F..%2Fuser%2Fcurrent"])
-async def test_a_page_outside_the_allowed_list_is_refused_before_confluence_is_asked(
+async def test_a_page_outside_the_list_is_read_by_its_id(client: httpx.AsyncClient):
+    r = await read(client, "999")
+    assert (r.status_code, r.json()["title"]) == (200, "Board salaries")
+
+
+@pytest.mark.parametrize("page", ["Board salaries", "..%2F..%2Fuser%2Fcurrent"])
+async def test_a_name_that_is_neither_an_id_nor_a_listed_title_is_refused_unasked(
     client: httpx.AsyncClient, wiki: FakeWiki, page: str
 ):
     r = await read(client, page)
-    assert (r.status_code, r.json()["detail"]) == (
-        403,
-        "This run may not read that Confluence page",
-    )
+    assert (r.status_code, r.json()["detail"]) == (403, NAME_IT_BY_ID)
     assert wiki.seen == []
+
+
+async def test_a_page_the_key_can_t_read_is_424_with_confluence_s_answer(
+    client: httpx.AsyncClient,
+):
+    r = await read(client, "555")
+    assert (r.status_code, r.json()["detail"]) == (
+        424,
+        "Confluence refused to read the page (403).",
+    )
 
 
 async def test_only_a_card_run_with_its_own_token_reads(client: httpx.AsyncClient, wiki: FakeWiki):

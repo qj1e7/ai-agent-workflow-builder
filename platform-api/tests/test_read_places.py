@@ -18,6 +18,7 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadCall,
     Refused,
+    TryLater,
     read_answer,
 )
 from platform_api.settings import settings_from_env
@@ -75,6 +76,21 @@ async def test_a_jira_project_the_key_reaches_is_read_and_one_it_can_t_fails_in_
         refused = read_answer(await unreached.read(JIRA_TICKETS, "HR", None))
     assert isinstance(refused, Refused)
     assert refused.detail.startswith("Jira refused to read HR (400).")
+
+
+async def test_a_confluence_page_the_key_reaches_is_read_by_its_id_and_one_it_can_t_fails(
+    db: Database,
+):
+    """999 is on no list. 555 is a page the key may not read, so Confluence answers 403."""
+    kit = await key_reaching_ops(db)
+    pages = read_sources(kit.jira, FakeWiki().pages_allowed())[CONFLUENCE_PAGE]
+
+    answer = read_answer(await pages.read(CONFLUENCE_PAGE, "999", None))
+    assert isinstance(answer, Answer)
+    assert [item["title"] for item in answer.items] == ["Board salaries"]
+    assert read_answer(await pages.read(CONFLUENCE_PAGE, "555", None)) == TryLater(
+        "Confluence refused to read the page (403)."
+    )
 
 
 async def test_the_editor_offers_the_projects_jira_s_key_can_see(n8n_lab: N8nLab):
