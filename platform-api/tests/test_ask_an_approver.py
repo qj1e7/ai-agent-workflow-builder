@@ -425,3 +425,21 @@ async def test_the_access_review_example_asks_two_approvers_before_its_removal(w
     await w.tick()
     [(_, body)] = w.waits.posts
     assert (body["decision"], json.loads(body["items"])) == ("yes", list(LEAVERS))
+
+
+async def test_an_item_with_broken_text_gets_a_plain_refusal_and_stops_the_run(w: Writes):
+    """The Fable review of DG-ASK, minor 6: a lone surrogate, which JSON allows and UTF-8 can't
+    write, crashed the ask with a 500 that n8n retried."""
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    broken = {"name": "Ann " + chr(0xD800)}
+    answer = await w.call("101", AskCall(resume_url("101"), (LEAVERS[0], broken)), ASK)
+    words = (
+        "Item 2 holds broken text that can't be shown, so the run stops here and nobody is "
+        "asked. Fix or leave out that field before the step."
+    )
+    assert answer == Refused(422, words)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == words
