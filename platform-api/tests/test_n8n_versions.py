@@ -414,7 +414,8 @@ async def test_safety_a_version_through_the_platform_puts_back_the_pause_a_chang
         use_case_id, trying, fixed, CAROL.user_id, frozenset({CAROL.user_id}), stopped_version=1
     )
 
-    assert put == WentLive(paused=paused, version=2)
+    second = await version_row(v.own, use_case_id, 2)
+    assert put == WentLive(paused=paused, version=2, n8n_version_id=second["n8n_version_id"])
     view = await v.view(use_case_id)
     assert (view["state"], view["changed_outside"]) == ("paused" if paused else "on", [])
     assert (v.n8n.workflows[workflow_id]["activeVersionId"] is None) is paused

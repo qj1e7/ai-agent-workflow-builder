@@ -4,7 +4,7 @@ moved, never one saved since."""
 
 import pytest
 
-from platform_api.builder.deploys import NOT_THE_MOVED_VERSION, Stop
+from platform_api.builder.deploys import NOT_THE_MOVED_VERSION, Deploy, Live, Stop
 from platform_api.wiring import BuilderTrials
 from tests.support import CAROL, NOW
 from tests.test_n8n_builder import N8nLab, lab
@@ -16,6 +16,35 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab", "own"]
 
 DEPLOY_FIRST = "Only Deploy to live turns a draft on."
+
+
+def deploy_that_tested(use_case_id: str, n8n_version_id: str) -> Deploy:
+    """Carol's deploy of version 1, moved as `n8n_version_id` and tested, due to turn on."""
+    return Deploy(
+        deploy_id="dep_1",
+        use_case_id=use_case_id,
+        subject_id=f"dw_{use_case_id}",
+        revision=1,
+        digest=None,
+        state="tested",
+        pressed_by=CAROL.user_id,
+        pressed_at=NOW,
+        approval="off",
+        approval_id=None,
+        approved_by=None,
+        approval_off_by=CAROL.user_id,
+        approval_off_at=NOW,
+        version=1,
+        n8n_workflow_id=None,
+        n8n_version_id=n8n_version_id,
+        settings=None,
+        run_digest=None,
+        described=None,
+        test_run_id=None,
+        words=None,
+        gave_up=False,
+        held_for_a_press=False,
+    )
 
 
 async def drafted(own: N8nLab, *, set_up_before_adr_0061: bool) -> tuple[str, str]:
@@ -59,11 +88,11 @@ async def test_the_deploy_turns_on_the_version_it_moved_and_never_one_saved_sinc
     assert since != moved
     trials = BuilderTrials(own.lab.builder, own.lab.h.orchestrator)
 
-    stopped = await trials.turn_on(use_case_id, CAROL, 1, moved)
+    stopped = await trials.turn_on(deploy_that_tested(use_case_id, moved), CAROL)
 
     assert stopped == Stop(NOT_THE_MOVED_VERSION)
     assert own.n8n.workflows[workflow_id]["activeVersionId"] is None, "nothing went live"
-    assert await trials.turn_on(use_case_id, CAROL, 1, since) is None
+    assert await trials.turn_on(deploy_that_tested(use_case_id, since), CAROL) == Live(1, since)
     assert own.n8n.workflows[workflow_id]["activeVersionId"] == since
     published = await version_row(own, use_case_id, 1)
     assert published["published_by"] == "carol", "on in the presser's name"

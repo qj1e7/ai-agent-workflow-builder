@@ -1160,8 +1160,11 @@ class Fixes:
             log.info("fix %s: its test run passed, and it is the version in use", fix_id)
 
     async def _note_decision(self, row: FixRow, approval_id: str | None = None) -> None:
-        """The Approver's yes or no on the run's log, once (ADR 0055, section 8)."""
-        approval_id = approval_id or row.approval_id
+        """The Approver's yes or no on the run's log, once (ADR 0055, section 8). Its deploy
+        holds the request from Deploy to live on."""
+        approval_id = approval_id or (
+            row.approval_id if row.deploy is None else row.deploy.approval_id
+        )
         state = None if approval_id is None else await self._approvals.get(ApprovalId(approval_id))
         if state is None or not state.decisions:
             return

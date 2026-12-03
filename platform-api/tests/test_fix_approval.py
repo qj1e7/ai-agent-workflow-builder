@@ -3,11 +3,12 @@ platform-api with the agent runtime, n8n's record of the run and the builder's t
 
 An Operator asks for a fix on a stopped run. platform-api writes the fix's start itself, with who
 asked from the session, and mints the fix's token only once the log took the start. The fixed
-version is stored under the fix id, and a proposal of it opens a set-up approval (ADR 0051, as
-ADR 0055 amends it): the person who asked and everyone who changed the version are its parties,
-and nobody approves their own work. After a yes, Turn back on runs the one real test run, which
-writes nothing, and only then turns the workflow on. A no leaves the fix off. A fix never changes
-a setting: when the cause needs one, the hand-back asks the person for it."""
+version is stored under the fix id, and a proposal of it makes the fix ready. Deploy to live
+opens its deploy approval (ADR 0061): the person who asked, everyone who changed the version and
+the person who pressed are its parties, and nobody approves their own work. After a yes, the one
+real test run, which writes nothing, tries it, and only then is it turned on. A no leaves the fix
+off. A fix never changes a setting: when the cause needs one, the hand-back asks the person for
+it."""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -20,6 +21,15 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import fixes as fixes_module
+from platform_api.builder.beside_deploys import (
+    NEWER_CAME_FIRST,
+    NOT_TRIED,
+    BesideDeploys,
+    Trying,
+    WentLive,
+)
+from platform_api.builder.deploys import POLL, Deploys, Passed, Stop
+from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import (
     FIX_TOKEN_HEADER,
@@ -29,21 +39,20 @@ from platform_api.builder.fix_parts import (
     fix_token_ok,
 )
 from platform_api.builder.fixes import (
-    APPROVED,
     DECLINED,
     HANDED_BACK,
     NEVER_PROPOSED,
     NOT_IN_THE_WORKFLOW,
     ON,
     ON_PAUSED,
+    READY,
     SETTING,
     STALE,
     TEST_FAILED,
     TESTING,
+    YES_FIRST,
     Fixes,
     FixSettings,
-    Trying,
-    WentLive,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
 from platform_api.db import Database
@@ -65,16 +74,17 @@ from platform_api.orchestration import (
     ModelAccess,
     NodeState,
     RunInN8n,
+    TryAgain,
     WorkflowPlan,
 )
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
-from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, deploys_for
+from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, Trials, deploys_for
 
 pytestmark = pytest.mark.anyio
 
@@ -89,6 +99,10 @@ CAUSE = {
     "failure_kind": "changed_field",
     "detail": "tag",
 }
+DAVE = SeedPerson(
+    UserId("dave"), "dave@example.test", "Dave", frozenset({Role.OPERATOR, Role.APPROVER})
+)
+"""An Operator who is also an Approver and had no part in the stopped version."""
 ALL_PASSED = {
     "happy_path": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
     "replay_the_stop": {"kind": "happy_path", "verdict": "passed", "step": None, "why": None},
@@ -171,11 +185,17 @@ class Models:
 
 @dataclass
 class Tries:
-    """The builder's test run of the fixed version and turning the workflow back on."""
+    """The builder's half of a fix's deploy: the test run of the fixed version beside the version
+    in use, and putting it in use. How the test run ended is the deploy's trials' answer."""
 
     done: list[str] = field(default_factory=list[str])
-    outcome: Literal["passed", "failed"] | None = None
     tried: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    keys: list[str | None] = field(default_factory=list[str | None])
+    """The key each test run was started with."""
+    put_by: list[tuple[UserId, frozenset[UserId]]] = field(
+        default_factory=list[tuple[UserId, frozenset[UserId]]]
+    )
+    """Who each put in use, and its authors."""
     db: Database | None = None
     """Where the builder reads the version in use, under the workflow's lock."""
     breaks: bool = False
@@ -184,18 +204,21 @@ class Tries:
     """The workflow was paused, so the fix is saved for when someone resumes it."""
 
     async def try_beside(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> Trying | str:
+        self,
+        use_case_id: str,
+        document: dict[str, Any],
+        by: Principal,
+        stopped_version: int,
+        key: str | None = None,
+    ) -> Trying | Stop | TryAgain:
         if self.breaks:
             raise RuntimeError("the builder broke")
         if await self._newer(use_case_id, stopped_version):
-            return STALE
+            return Stop(NEWER_CAME_FIRST)
         self.done.append("test run")
         self.tried.append(document)
+        self.keys.append(key)
         return Trying(run_id="run_01TEST", draft="v2")
-
-    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
-        return self.outcome
 
     async def put_live(
         self,
@@ -206,11 +229,12 @@ class Tries:
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
-    ) -> WentLive | str:
+    ) -> WentLive | Stop | TryAgain:
         if await self._newer(use_case_id, stopped_version):
-            return STALE
+            return Stop(NEWER_CAME_FIRST)
         self.done.append("turned on")
-        return WentLive(paused=self.paused, version=stopped_version + 1)
+        self.put_by.append((by, authors))
+        return WentLive(paused=self.paused, version=stopped_version + 1, n8n_version_id="v2")
 
     async def _newer(self, use_case_id: str, stopped_version: int) -> bool:
         assert self.db is not None
@@ -236,6 +260,12 @@ class FixLab:
     models: Models
     tries: Tries
     settings: FixSettings
+    deploys: Deploys
+
+    @property
+    def trials(self) -> Trials:
+        """How the deploy's test run ends: None while it runs."""
+        return self.lab.trials
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.lab.call(user, method, path, body)
@@ -256,6 +286,7 @@ class FixLab:
         lab = self.lab
         view = await lab.start(user="alice")
         assert (await lab.deployed(view, user="carol"))["state"] == "deployed"
+        self.trials.answer = None
         [use_case] = await lab.use_cases()
         async with self.db.transaction("builder") as uow:
             await uow.conn.execute(
@@ -313,7 +344,7 @@ class FixLab:
         )
 
     async def handed_in(self) -> dict[str, Any]:
-        """Asked for, proven, stored and proposed: the fix waits for a yes."""
+        """Asked for, proven, stored and proposed: the fix is ready to deploy."""
         view = await self.ask()
         await self.proven()
         stored = await self.store()
@@ -341,8 +372,24 @@ class FixLab:
             user, "POST", f"/api/v1/deploy-approvals/{approval_id}/decisions", body
         )
 
-    async def turn_back_on(self, fix_id: str, user: str = "alice") -> httpx.Response:
-        return await self.call(user, "POST", f"/api/v1/fixes/{fix_id}/turn-back-on", {})
+    async def deploy(self, fix_id: str, user: str = "alice") -> httpx.Response:
+        return await self.call(user, "POST", f"/api/v1/fixes/{fix_id}/deploy", {})
+
+    async def pressed(self, user: str = "alice") -> dict[str, Any]:
+        """Handed in, then Deploy to live pressed with approval on: it waits for a yes."""
+        view = await self.handed_in()
+        answer = await self.deploy(view["fix_id"], user)
+        assert answer.status_code == 202, answer.text
+        return answer.json()
+
+    async def work(self) -> None:
+        """The approvals' jobs, the deploys' steps and the fixes' worker, until nothing is due,
+        with the clock on by the time a deploy waits to look at its test run again."""
+        for _ in range(6):
+            await self.lab.approvals.work_once()
+            await self.deploys.work_once()
+            await self.fixes.work_once()
+            self.clock.later(seconds=POLL.total_seconds())
 
     async def fix_events(self) -> list[Any]:
         return [e for e in await self.log.read_after(RUN, 0) if e.kind.startswith("fix_")]
@@ -355,7 +402,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
     await timed.open()
     try:
         people = People(timed)
-        assert await people.seed_dev(DEV_PEOPLE)
+        assert await people.seed_dev((*DEV_PEOPLE, DAVE))
         channel, drafter, n8n = Channel(), Drafter(), N8n()
         approvals = DeployApprovals(
             timed, channel, people, "https://portal.example", TEAM_TIME_ZONE
@@ -384,16 +431,18 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             approvals,
             runtime,
             models,
-            tries,
+            deploys,
             settings,
         )
         drafted.serve_side(fixes)
+        BesideDeploys(timed, fixes, tries, deploys)
         app = create_app(LOCAL_ENV)
         app.state.people = people
         app.state.drafted = drafted
         app.state.fixes = fixes
         app.state.activity_log = log
         app.state.fix_parts = FixParts(layouts, None, None, fixes, fixes)
+        app.state.approval_switch = switch
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             lab = Lab(
@@ -408,7 +457,9 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
                 trials=trials,
                 switch=switch,
             )
-            yield FixLab(lab, timed, clock, log, fixes, runtime, records, models, tries, settings)
+            yield FixLab(
+                lab, timed, clock, log, fixes, runtime, records, models, tries, settings, deploys
+            )
     finally:
         await timed.close()
 
@@ -574,19 +625,27 @@ async def test_a_stored_fix_never_proposed_never_waits_for_a_yes_and_is_dropped_
     assert (dropped["state"], dropped["said"]) == ("dropped", NEVER_PROPOSED)
 
 
-# The proposal and its set-up approval
+# The proposal and Deploy to live
 
 
-async def test_a_proposal_opens_a_set_up_approval_for_the_stored_version(fix_lab: FixLab):
+async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_approval(
+    fix_lab: FixLab,
+):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
-    assert view["state"] == "waiting"
-    state = await fix_lab.lab.approvals.latest(view["fix_id"])
+    ready = await fix_lab.handed_in()
+    assert (ready["state"], ready["said"], ready["approval_id"]) == ("ready", READY, None)
+    assert (ready["can_deploy"], ready["why_not_deploy"]) == (True, None)
+    assert await fix_lab.lab.approvals.latest(ready["fix_id"]) is None, "no request on its own"
+
+    view = await fix_lab.deploy(ready["fix_id"])
+    assert view.status_code == 202, view.text
+    assert view.json()["state"] == "waiting"
+    state = await fix_lab.lab.approvals.latest(ready["fix_id"])
     assert state is not None
     assert (state.request.revision, state.request.sent_by) == (2, "alice")
     assert state.request.parties == {"alice", "carol"}
 
-    page = await fix_lab.page(view["approval_id"])
+    page = await fix_lab.page(view.json()["approval_id"])
     assert page["you_can_decide"] is True
     assert page["digest"] == state.request.digest
     evidence = page["fix"]
@@ -620,12 +679,13 @@ async def test_a_proposal_that_isn_t_the_stored_revision_is_refused(fix_lab: Fix
     wrong = await fix_lab.propose(stored["version"], "sha256:" + "0" * 64)
     assert wrong.status_code == 422
     assert [e.kind for e in await fix_lab.fix_events()] == ["fix_started"]
-    assert await fix_lab.lab.approvals.latest(view["fix_id"]) is None
+    after = await fix_lab.view(view["fix_id"])
+    assert (after["state"], after["can_deploy"]) == ("drafting", False)
 
 
 async def test_the_person_who_asked_for_the_fix_can_never_approve_it(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
+    view = await fix_lab.pressed()
     page = await fix_lab.page(view["approval_id"], user="alice")
     assert page["you_can_decide"] is False
     own = await fix_lab.decide(view["approval_id"], "alice")
@@ -635,7 +695,7 @@ async def test_the_person_who_asked_for_the_fix_can_never_approve_it(fix_lab: Fi
 
 async def test_an_approval_by_a_stranger_is_refused(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
+    view = await fix_lab.pressed()
     not_an_approver = await fix_lab.decide(view["approval_id"], "carol")
     assert not_an_approver.status_code == 403
     stranger = await fix_lab.decide(view["approval_id"], "mallory")
@@ -643,60 +703,59 @@ async def test_an_approval_by_a_stranger_is_refused(fix_lab: FixLab):
     assert (await fix_lab.view(view["fix_id"]))["state"] == "waiting"
 
 
-# Turn back on
-
-
-async def test_a_yes_runs_the_test_run_before_the_workflow_turns_back_on(fix_lab: FixLab):
+async def test_a_yes_runs_the_test_run_before_the_fix_goes_live(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
-    early = await fix_lab.turn_back_on(view["fix_id"])
-    assert early.status_code == 409
-    assert fix_lab.tries.done == []
+    drafting = await fix_lab.ask()
+    early = await fix_lab.deploy(drafting["fix_id"])
+    assert (early.status_code, early.json()["detail"]) == (409, YES_FIRST)
+    await fix_lab.proven()
+    stored = await fix_lab.store()
+    await fix_lab.propose(**stored.json())
+    view = await fix_lab.deploy(drafting["fix_id"])
+    approval_id = view.json()["approval_id"]
+    await fix_lab.work()
+    assert fix_lab.tries.done == [], "nothing is tried before the yes"
 
-    yes = await fix_lab.decide(view["approval_id"], "bob")
+    yes = await fix_lab.decide(approval_id, "bob")
     assert yes.status_code == 201, yes.text
-    await fix_lab.lab.approvals.work_once()
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "approved"
-    assert fix_lab.tries.done == []
-
-    pressed = await fix_lab.turn_back_on(view["fix_id"])
-    assert pressed.status_code == 202, pressed.text
-    assert pressed.json()["state"] == "testing"
-    assert fix_lab.tries.done == ["test run"]
-    page = await fix_lab.page(view["approval_id"])
+    await fix_lab.work()
+    testing = await fix_lab.view(drafting["fix_id"])
+    assert (testing["state"], testing["said"]) == ("testing", TESTING)
+    assert fix_lab.tries.done == ["test run"], "nothing turns on before the test run passed"
+    page = await fix_lab.page(approval_id)
     assert [workflow_digest_of(d) for d in fix_lab.tries.tried] == [page["digest"]]
 
-    await fix_lab.fixes.work_once()
-    assert fix_lab.tries.done == ["test run"], "nothing turns on before the test run passed"
-    fix_lab.tries.outcome = "passed"
-    await fix_lab.fixes.work_once()
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
     assert fix_lab.tries.done == ["test run", "turned on"]
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "on"
+    assert (await fix_lab.view(drafting["fix_id"]))["state"] == "on"
 
 
 async def test_a_test_run_that_doesn_t_pass_leaves_the_workflow_as_it_was(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
-    await fix_lab.decide(view["approval_id"], "bob")
-    await fix_lab.lab.approvals.work_once()
-    await fix_lab.turn_back_on(view["fix_id"])
-    fix_lab.tries.outcome = "failed"
-    await fix_lab.fixes.work_once()
+    view = await approved(fix_lab)
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await fix_lab.work()
     assert fix_lab.tries.done == ["test run"]
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "test_failed"
+    after = await fix_lab.view(view["fix_id"])
+    assert (after["state"], after["said"], after["can_deploy"]) == (
+        "test_failed",
+        TEST_FAILED,
+        False,
+    )
 
 
 @pytest.mark.parametrize(
     ("outcome", "settled", "words"),
-    [("failed", "test_failed", TEST_FAILED), ("passed", "live", ON)],
+    [(Stop(DEPLOY_TEST_FAILED), "test_failed", TEST_FAILED), (Passed(), "live", ON)],
+    ids=["failed", "passed"],
 )
 async def test_the_approval_page_says_where_the_fix_stands_after_the_yes_as_its_run_does(
-    fix_lab: FixLab, outcome: Literal["passed", "failed"], settled: str, words: str
+    fix_lab: FixLab, outcome: Passed | Stop, settled: str, words: str
 ):
     """A fix's approval page said "Setting it up in n8n." after the yes, whatever came of it."""
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
+    view = await fix_lab.pressed()
     approval_id, fix_id = view["approval_id"], view["fix_id"]
 
     async def stands() -> tuple[Any, str]:
@@ -705,34 +764,30 @@ async def test_the_approval_page_says_where_the_fix_stands_after_the_yes_as_its_
 
     assert (await stands())[0] is None, "nothing to say before the yes"
     await fix_lab.decide(approval_id, "bob")
-    await fix_lab.lab.approvals.work_once()
-    assert await stands() == ({"state": "approved", "words": APPROVED}, APPROVED)
-
-    await fix_lab.turn_back_on(fix_id)
+    await fix_lab.work()
     assert await stands() == ({"state": "testing", "words": TESTING}, TESTING)
 
-    fix_lab.tries.outcome = outcome
-    await fix_lab.fixes.work_once()
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = outcome
+    await fix_lab.work()
     assert await stands() == ({"state": settled, "words": words}, words)
 
 
 async def test_a_no_leaves_the_fix_off_and_says_so(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
+    view = await fix_lab.pressed()
     no = await fix_lab.decide(view["approval_id"], "bob", "decline", reason="Not needed")
     assert no.status_code == 201, no.text
-    await fix_lab.lab.approvals.work_once()
+    await fix_lab.work()
     after = await fix_lab.view(view["fix_id"])
     assert (after["state"], after["said"]) == ("declined", DECLINED)
-    refused = await fix_lab.turn_back_on(view["fix_id"])
+    refused = await fix_lab.deploy(view["fix_id"])
     assert (refused.status_code, refused.json()["detail"]) == (409, DECLINED)
     assert fix_lab.tries.done == []
 
 
 async def test_a_replayed_approval_is_refused(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    first = await fix_lab.handed_in()
+    first = await fix_lab.pressed()
     first_page = await fix_lab.page(first["approval_id"])
     no = await fix_lab.decide(first["approval_id"], "bob", "decline", reason="Not needed")
     assert no.status_code == 201
@@ -740,7 +795,7 @@ async def test_a_replayed_approval_is_refused(fix_lab: FixLab):
     assert replayed_no.status_code == 200
     first_token = fix_lab.runtime.started[-1].token
 
-    second = await fix_lab.handed_in()
+    second = await fix_lab.pressed()
     assert second["approval_id"] != first["approval_id"]
     old_yes = await fix_lab.decide(second["approval_id"], "bob", digest="sha256:" + "1" * 64)
     assert old_yes.status_code == 403
@@ -752,15 +807,15 @@ async def test_a_replayed_approval_is_refused(fix_lab: FixLab):
     yes = await fix_lab.decide(second["approval_id"], "bob")
     again = await fix_lab.decide(second["approval_id"], "bob")
     assert (yes.status_code, again.status_code) == (201, 200)
-    await fix_lab.lab.approvals.work_once()
-    assert (await fix_lab.turn_back_on(second["fix_id"])).status_code == 202
-    assert (await fix_lab.turn_back_on(second["fix_id"])).status_code == 202
+    await fix_lab.work()
+    pressed_again = await fix_lab.deploy(second["fix_id"])
+    assert (pressed_again.status_code, pressed_again.json()["detail"]) == (409, TESTING)
     assert fix_lab.tries.done == ["test run"]
 
 
 async def test_a_new_version_of_the_workflow_drops_a_fix_that_still_waits(fix_lab: FixLab):
     use_case_id = await fix_lab.set_up_and_stop()
-    view = await fix_lab.handed_in()
+    view = await fix_lab.pressed()
     async with fix_lab.db.transaction("builder") as uow:
         await uow.conn.execute(
             "UPDATE builder.use_cases SET current_version = 2 WHERE use_case_id = %s",
@@ -772,6 +827,8 @@ async def test_a_new_version_of_the_workflow_drops_a_fix_that_still_waits(fix_la
     assert (refused.status_code, refused.json()["detail"]) == (403, STALE)
     after = await fix_lab.view(view["fix_id"])
     assert (after["state"], after["said"]) == ("dropped", STALE)
+    deploy = await fix_lab.deploys.of_subject(view["fix_id"])
+    assert deploy is not None and deploy.state == "withdrawn"
 
 
 # The hand-back
@@ -801,11 +858,13 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
         {"setting": "repository", "typed": "langchain-ai/langgraph-py"},
     )
     assert answered.status_code == 200, answered.text
-    assert answered.json()["state"] == "waiting"
+    assert answered.json()["state"] == "ready"
+    pressed = await fix_lab.deploy(view["fix_id"])
+    assert pressed.status_code == 202, pressed.text
     state = await fix_lab.lab.approvals.latest(view["fix_id"])
     assert state is not None
-    assert {"alice", "carol"} <= state.request.parties
-    page = await fix_lab.page(answered.json()["approval_id"])
+    assert {"alice", "carol"} <= state.request.parties, "who pressed and who answered"
+    page = await fix_lab.page(pressed.json()["approval_id"])
     assert page["fix"]["changes"] == [
         {
             "block": READ,
@@ -816,7 +875,7 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     ]
 
     assert page["fix"]["read_list"] == (
-        "Once it is turned back on, “langchain-ai/langgraph-py” joins the team's list of "
+        "Once it is deployed to live, “langchain-ai/langgraph-py” joins the team's list of "
         "repositories any workflow may read."
     )
 
@@ -825,14 +884,13 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     async def readable() -> bool:
         return "langchain-ai/langgraph-py" in {o.id for o in await facts.places(GITHUB_RELEASES)}
 
-    assert not await readable()
-    assert (await fix_lab.decide(answered.json()["approval_id"], "bob")).status_code == 201
-    await fix_lab.lab.approvals.work_once()
-    assert not await readable(), "an approved fix nobody turns back on adds nothing"
-    assert (await fix_lab.turn_back_on(view["fix_id"])).status_code == 202
+    assert not await readable(), "a fix waiting for its yes adds nothing"
+    assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
+    await fix_lab.work()
+    assert fix_lab.tries.done == ["test run"]
     assert await readable(), "its test run may read it"
-    fix_lab.tries.outcome = "failed"
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await fix_lab.work()
     assert not await readable(), "a fix whose test run failed adds nothing"
 
 
@@ -869,11 +927,11 @@ async def test_a_version_a_person_made_after_the_proposal_never_lets_the_fix_go_
     fix_lab: FixLab,
 ):
     use_case_id = await fix_lab.set_up_and_stop()
-    before = await fix_lab.handed_in()
+    before = await fix_lab.pressed()
     await bump(fix_lab, use_case_id)
     assert (await fix_lab.decide(before["approval_id"], "bob")).status_code == 403
-    await fix_lab.fixes.work_once()
-    assert (await fix_lab.turn_back_on(before["fix_id"])).status_code == 409
+    await fix_lab.work()
+    assert (await fix_lab.deploy(before["fix_id"])).status_code == 409
     assert fix_lab.tries.done == []
 
 
@@ -881,13 +939,10 @@ async def test_a_version_a_person_made_while_the_fix_is_tried_keeps_it_from_goin
     fix_lab: FixLab,
 ):
     use_case_id = await fix_lab.set_up_and_stop()
-    during = await fix_lab.handed_in()
-    assert (await fix_lab.decide(during["approval_id"], "bob")).status_code == 201
-    await fix_lab.lab.approvals.work_once()
-    assert (await fix_lab.turn_back_on(during["fix_id"])).status_code == 202
+    during = await approved(fix_lab)
     await bump(fix_lab, use_case_id)
-    fix_lab.tries.outcome = "passed"
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
     assert fix_lab.tries.done == ["test run"]
     after = await fix_lab.view(during["fix_id"])
     assert (after["state"], after["said"]) == ("dropped", STALE)
@@ -922,18 +977,19 @@ async def events_of(fix_lab: FixLab, kind: str) -> list[Any]:
     return [e for e in await fix_lab.fix_events() if e.kind == kind]
 
 
-async def approved(fix_lab: FixLab) -> dict[str, Any]:
-    """A fix Bob said yes to, with the yes's job done."""
-    view = await fix_lab.handed_in()
+async def approved(fix_lab: FixLab, user: str = "alice") -> dict[str, Any]:
+    """A fix `user` deployed to live and Bob said yes to, with its test run under way."""
+    view = await fix_lab.pressed(user)
     assert (await fix_lab.decide(view["approval_id"], "bob")).status_code == 201
-    await fix_lab.lab.approvals.work_once()
-    await fix_lab.fixes.work_once()
+    await fix_lab.work()
     return view
 
 
-async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver(fix_lab: FixLab):
+async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver_and_presser(
+    fix_lab: FixLab,
+):
     await fix_lab.set_up_and_stop()
-    view = await approved(fix_lab)
+    view = await approved(fix_lab, user="carol")
     [decided] = await events_of(fix_lab, "fix_decided")
     data = decided.data
     assert (data.fix_id, data.approval_id, data.verdict, data.by, data.by_name) == (
@@ -945,10 +1001,8 @@ async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver(fix
     )
     assert decided.actor.id == "bob"
 
-    assert (await fix_lab.turn_back_on(view["fix_id"], user="carol")).status_code == 202
-    fix_lab.tries.outcome = "passed"
-    await fix_lab.fixes.work_once()
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
     [tried] = await events_of(fix_lab, "fix_tried")
     data = tried.data
     assert (data.approval_id, data.approved_by, data.pressed_by, data.result) == (
@@ -962,10 +1016,10 @@ async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver(fix
 
 async def test_a_no_and_a_test_run_that_failed_go_in_the_run_s_log(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
-    first = await fix_lab.handed_in()
+    first = await fix_lab.pressed()
     no = await fix_lab.decide(first["approval_id"], "bob", "decline", reason="Not needed")
     assert no.status_code == 201
-    await fix_lab.fixes.work_once()
+    await fix_lab.work()
     [declined] = await events_of(fix_lab, "fix_decided")
     assert (declined.data.verdict, declined.data.by, declined.data.reason) == (
         "declined",
@@ -974,9 +1028,8 @@ async def test_a_no_and_a_test_run_that_failed_go_in_the_run_s_log(fix_lab: FixL
     )
 
     second = await approved(fix_lab)
-    await fix_lab.turn_back_on(second["fix_id"])
-    fix_lab.tries.outcome = "failed"
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await fix_lab.work()
     [tried] = await events_of(fix_lab, "fix_tried")
     assert (tried.data.approval_id, tried.data.result) == (second["approval_id"], "test_failed")
 
@@ -985,9 +1038,8 @@ async def test_a_paused_workflow_stays_paused_with_the_fix_and_says_so(fix_lab: 
     await fix_lab.set_up_and_stop()
     view = await approved(fix_lab)
     fix_lab.tries.paused = True
-    await fix_lab.turn_back_on(view["fix_id"])
-    fix_lab.tries.outcome = "passed"
-    await fix_lab.fixes.work_once()
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
     after = await fix_lab.view(view["fix_id"])
     assert (after["state"], after["said"]) == ("on", ON_PAUSED)
     [tried] = await events_of(fix_lab, "fix_tried")
@@ -1008,37 +1060,25 @@ async def test_a_fix_is_proven_only_once_its_replay_of_the_stop_passed(fix_lab: 
     assert (await fix_lab.store()).status_code == 200
 
 
-async def test_a_builder_that_breaks_as_it_tries_the_fix_frees_it_to_be_pressed_again(
+async def test_a_builder_that_breaks_as_it_tries_the_fix_gives_up_and_a_press_tries_again(
     fix_lab: FixLab,
 ):
     await fix_lab.set_up_and_stop()
-    view = await approved(fix_lab)
     fix_lab.tries.breaks = True
-    with pytest.raises(RuntimeError):
-        await fix_lab.turn_back_on(view["fix_id"])
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "approved"
-    fix_lab.tries.breaks = False
-    assert (await fix_lab.turn_back_on(view["fix_id"])).status_code == 202
-    assert fix_lab.tries.done == ["test run"]
-
-
-async def test_a_press_cut_off_before_its_test_run_started_is_freed_after_a_while(
-    fix_lab: FixLab,
-):
-    use_case_id = await fix_lab.set_up_and_stop()
     view = await approved(fix_lab)
-    async with fix_lab.db.transaction("builder") as uow:
-        await uow.conn.execute(
-            "UPDATE builder.fixes SET testing_at = %s, testing_by = 'alice' WHERE fix_id = %s",
-            (uow.now, view["fix_id"]),
-        )
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "testing"
-    fix_lab.clock.later(minutes=6)
-    await fix_lab.fixes.work_once()
-    assert (await fix_lab.view(view["fix_id"]))["state"] == "approved"
-    assert (await fix_lab.turn_back_on(view["fix_id"])).status_code == 202
+    for minutes in range(1, 8):
+        await fix_lab.deploys.work_once(fix_lab.clock.now + timedelta(minutes=minutes))
+    stuck = await fix_lab.view(view["fix_id"])
+    assert (stuck["state"], stuck["said"], stuck["can_deploy"]) == ("testing", NOT_TRIED, True)
+
+    fix_lab.tries.breaks = False
+    again = await fix_lab.deploy(view["fix_id"], user="carol")
+    assert again.status_code == 202, again.text
+    await fix_lab.work()
     assert fix_lab.tries.done == ["test run"]
-    assert use_case_id
+    deploy = await fix_lab.deploys.of_subject(view["fix_id"])
+    assert deploy is not None
+    assert fix_lab.tries.keys == [f"deploy-test:{deploy.deploy_id}"], "keyed by its deploy"
 
 
 async def test_a_start_the_platform_couldn_t_keep_is_ended_in_the_log(
@@ -1165,7 +1205,7 @@ async def test_a_fix_that_waits_for_a_yes_is_in_the_approver_s_needs_you_and_not
     from tests.support import ALICE, BOB
 
     await fix_lab.set_up_and_stop()
-    await fix_lab.handed_in()
+    await fix_lab.pressed()
     waiting = await fix_lab.lab.approvals.waiting_for(BOB)
     assert [state.request.name for state in waiting] == ["a fix for Release check"]
     assert await fix_lab.lab.approvals.waiting_for(ALICE) == []

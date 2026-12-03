@@ -631,6 +631,7 @@ class Changes:
                 return live
             current = await _open_change(uow.conn, use_case_id, lock=True)
             if current is not None:
+                current = await self._with_deploy(current)
                 refused = await self._not_yours(current, person)
                 if refused is not None:
                     return refused
@@ -900,14 +901,20 @@ class Changes:
         return await self._ask(row, deploy.pressed_by)
 
     async def went_live(self, subject_id: str, went: WentLive) -> None:
-        await self._live(subject_id, went.version, went.paused)
+        deploy = await self._deploys.of_subject(subject_id)
+        tried = None if deploy is None else deploy.test_run_id
+        await self._live(subject_id, went.version, went.paused, tried)
 
-    async def _live(self, change_id: str, version: int, paused: bool) -> None:
+    async def _live(
+        self, change_id: str, version: int, paused: bool, test_run_id: str | None
+    ) -> None:
+        """Live as `version`, with the test run its deploy tried it with, which a live change
+        names (changes_live_was_tried)."""
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
-                "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s"
-                " WHERE change_id = %s AND live_at IS NULL",
-                (uow.now, version, paused, change_id),
+                "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s,"
+                " test_run_id = coalesce(test_run_id, %s) WHERE change_id = %s AND live_at IS NULL",
+                (uow.now, version, paused, test_run_id, change_id),
             )
         log.info("change %s is live as version %d", change_id, version)
         self._wake.set()
@@ -1167,7 +1174,7 @@ class Changes:
             case "on":
                 assert deploy is not None and deploy.version is not None
                 paused = not isinstance(await self._life(row), On)
-                await self._live(row.change_id, deploy.version, paused)
+                await self._live(row.change_id, deploy.version, paused, deploy.test_run_id)
             case None | "pressed" | "waiting" if await self._stale(row):
                 await self._approvals.withdraw_waiting(row.change_id)
                 await self._end(row.change_id, "stale", None)
