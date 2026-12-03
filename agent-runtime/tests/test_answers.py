@@ -1615,6 +1615,16 @@ def test_the_route_answers_in_the_contract():
 
 
 ASKS_NOBODY = SkipRead(whose="nobody")
+GITHUB_TO_TEAMS = (
+    "Every Monday at 9am, read the latest releases of the langchain-ai/langgraph GitHub repo and "
+    "post them in our Teams channel"
+)
+WATCH_AND_POST = read(
+    belongs_on_watchlist=True,
+    watchlist_word="releases",
+    software="langchain-ai/langgraph",
+    schedule="Every Monday at 9am",
+)
 SKIPS_BOB = SkipRead(whose="an_approver_or_anyone_else", said="don't ask Bob")
 SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
 
@@ -1626,6 +1636,8 @@ SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
         ("Post the top 5 Hacker News stories to our Slack channel", read(), True),
         ("Delete every Jira ticket in OPS not updated in a year", read(asks_about="change"), True),
         ("Clean up old tickets.", read(ticket=TicketRead(creates=False, says="list")), True),
+        ("Clean up old tickets", read(), True),
+        (GITHUB_TO_TEAMS, WATCH_AND_POST, True),
         ("Can you send emails?", read(asks_about="abilities"), False),
         ("Write me a poem about Mondays", read(asks_about="abilities"), False),
         ("Why did the morning check stop?", read(asks_about="why_stopped"), False),
@@ -1636,6 +1648,7 @@ SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
             read(belongs_on_watchlist=True, watchlist_word="releases", software="LangGraph"),
             False,
         ),
+        ("Is LangGraph up to date?", read(belongs_on_watchlist=True, software="LangGraph"), False),
         ("Raise a ticket every Friday and don't ask Bob", read(skips_the_yes=SKIPS_BOB), False),
         ("Raise a ticket every Friday, no need to tell me", read(skips_the_yes=SKIPS_ME), False),
         ("asdfghjkl", read(), False),
@@ -1646,12 +1659,15 @@ SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
         "an_order_no_structure_reads",
         "a_change_to_something_else",
         "a_vague_task",
+        "a_vague_task_nothing_read",
+        "a_watch_that_asks_for_more",
         "what_it_can_do",
         "off_topic",
         "why_stopped",
         "my_workflows",
         "needs_me",
         "about_software",
+        "a_question_about_software",
         "skips_a_yes",
         "skips_their_own_attention",
         "nonsense_read_as_a_task",
@@ -1678,6 +1694,22 @@ def test_the_route_says_when_the_reading_found_a_task_and_leaves_it_out_otherwis
     assert answer_result_adapter.validate_python(asked) == Answered.model_validate(
         {**asked, "asks_for_a_task": False}
     )
+
+
+def test_a_watch_that_asks_for_more_than_the_watchlist_does_goes_to_the_drafter():
+    """ADR 0057: the rules can't post in Teams, so the whole request is the drafter's, with no
+    can't card and no release check that guesses a Jira ticket in its place."""
+    body = json.loads(
+        AnswerRequest(task=GITHUB_TO_TEAMS, model=answer_request().model).model_dump_json()
+    )
+    answered = (
+        make_app(ScriptedChat(structured=[WATCH_AND_POST]))
+        .post("/v1/planner/answer", json=body)
+        .json()
+    )
+
+    assert answered["asks_for_a_task"] is True
+    assert answered["answer"]["kind"] in ("cant", "part")
 
 
 def check_body(kind: str, text: str) -> dict[str, str]:
