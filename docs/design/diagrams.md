@@ -210,7 +210,7 @@ flowchart TB
 
     subgraph eng["Workflow engine: n8n with our node pack"]
         direction LR
-        e1["Our 8 blocks<br/>Start from the Portal, Read, Agent,<br/>Propose a change, Ask for a yes,<br/>Make the approved changes, Tell,<br/>Report a failure"]
+        e1["Our 9 blocks<br/>Start from the Portal, Record the run,<br/>Read, Agent, Propose a change,<br/>Ask for approval, Make the approved changes,<br/>Tell, Report a failure"]
         e2["n8n's own triggers and flow nodes<br/>Schedule, Manual, Error,<br/>IF, Merge, No Op"]
         e3["Waiting executions<br/>and execution history"]
     end
@@ -266,7 +266,7 @@ flowchart TB
 | Orchestration | Reads for agents | `orchestration/jira_reads_http.py`, `confluence_reads_http.py`, `confluence_rest.py` |
 | Run monitoring | Activity log, copier, event stream, troubleshooter | `monitoring/log.py`, `copier.py`, `cosmos_log.py`, `http.py`, `troubleshooter.py` |
 | Agent runtime | Planner, card runner, tools, Version checker, model access | `agent_runtime/planner.py`, `card_runner.py`, `tools.py`, `confluence.py`, `version_checker.py`, `model_access.py`, `summary.py` |
-| Workflow engine | Our 8 blocks | `n8n-node-pack/src/`, listed in `n8n-node-pack/node-types.json`, built into our n8n image by `deploy/n8n/Dockerfile` |
+| Workflow engine | Our 9 blocks | `n8n-node-pack/src/`, listed in `n8n-node-pack/node-types.json`, built into our n8n image by `deploy/n8n/Dockerfile` |
 | Workflow engine | The shared `run` and `schedule_tick` n8n workflows, for `shared_run` workflows until E10 | `orchestration/workflows/*.n8n.json` |
 
 Paths under `builder/`, `orchestration/` and `monitoring/` are in `platform-api/src/platform_api/`. Paths under `agent_runtime/` are in `agent-runtime/src/`.

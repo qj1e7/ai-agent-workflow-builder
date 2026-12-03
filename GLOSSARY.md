@@ -155,12 +155,15 @@ The web app where Operators build use cases and start runs, watch the live activ
 _Avoid_: Frontend, dashboard
 
 **Node pack**:
-Our own n8n nodes, built into our n8n image: Start from the Portal, Read, Agent, Propose a change, Ask for approval, Make the approved changes, Tell and Report a failure. Ask for approval was called Ask for a yes before 25 Nov 2026, and workflows set up before then keep that name: the platform knows the block by its type, never its name. With them, an n8n workflow can run an agent card, read from another system, add write actions to a proposal, ask for approval, carry out an approved proposal and tell the team. They are the only way an n8n workflow reaches another system. Each one calls only our API, at the address and with the key in n8n's environment, and has no field for either.
+Our own n8n nodes, built into our n8n image: Start from the Portal, Record the run, Read, Agent, Propose a change, Ask for approval, Make the approved changes, Tell and Report a failure. Ask for approval was called Ask for a yes before 25 Nov 2026, and workflows set up before then keep that name: the platform knows the block by its type, never its name. With them, an n8n workflow can run an agent card, read from another system, add write actions to a proposal, ask for approval, carry out an approved proposal and tell the team. They are the only way an n8n workflow reaches another system. Each one calls only our API, at the address and with the key in n8n's environment, and has no field for either.
 _Avoid_: Plugin, integration, custom nodes
 
 **Start from the Portal**:
 The node pack's trigger. It starts a workflow when someone presses Run now, Test run or Retry in the Portal, and only for a start our API signed for that workflow, within five minutes and once.
 _Avoid_: Webhook
+
+**Record the run**:
+The node pack's block that code puts right after each trigger whose first block is not one of ours. Its one call links the run, so it is recorded and shown, and checks the version, so a version that may not run stops there before any of n8n's own blocks runs. Then it passes its items on. Nobody fills anything in (ADR 0051, amended 3 Dec 2026).
 
 **Holder**:
 The person who had a workflow open in the platform's n8n, in their own n8n project, before ADR 0058. Nobody opens one there any more: a live workflow changes through a change to a live workflow. The platform takes back a hold left from before by itself (ADR 0027, ADR 0058).
