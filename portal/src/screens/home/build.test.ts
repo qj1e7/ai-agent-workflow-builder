@@ -1,30 +1,23 @@
 import created from '@contracts/fixtures/builder/agent-use-case.off.created.json'
 import draft from '@contracts/fixtures/builder/use-case.draft.json'
-import success from '@contracts/fixtures/runs/success.json'
-import failure from '@contracts/fixtures/runs/failure.json'
-import rejected from '@contracts/fixtures/runs/rejected.json'
+import approvalOff from '@contracts/fixtures/builder/planner-deploy.approval-off.json'
+import declined from '@contracts/fixtures/builder/planner-deploy.declined.json'
+import deploying from '@contracts/fixtures/builder/planner-deploy.deploying.json'
+import on from '@contracts/fixtures/builder/planner-deploy.on.json'
+import ready from '@contracts/fixtures/builder/planner-deploy.ready.json'
+import testFailed from '@contracts/fixtures/builder/planner-deploy.test-failed.json'
+import waiting from '@contracts/fixtures/builder/planner-deploy.waiting.json'
 import { describe, expect, it } from 'vitest'
-import type { BuildLineView, N8nBlockView, UseCaseView } from '../../api/types'
-import { emptyModel, foldWire, stationsOf, type PlanBlock, type RunModel } from '../run/runModel'
-import { buildLine, buildStage, canvasOf, checksOf, draftPill, lineTimes, turnOnStep, notesOf, replayAt, statusOf, testStatus, testStep } from './build'
+import type { BuildLineView, DeployView, N8nBlockView, PlannerDeployView, UseCaseView } from '../../api/types'
+import { deployLines } from '../drafted/drafted'
+import { emptyModel, stationsOf, type PlanBlock } from '../run/runModel'
+import { buildLine, buildStage, canvasOf, checksOf, draftPill, lineTimes, notesOf, replayAt, statusOf } from './build'
 
 const LOG = created.build_log as BuildLineView[]
 const BLOCKS = created.blocks as N8nBlockView[]
 const PLAN: PlanBlock[] = (draft as UseCaseView).plan.map(({ key, name, kind }) => ({ key, name, kind }))
 const START = Date.parse('2026-11-14T03:00:00Z')
-
-const events = (raw: readonly { run_id: string; seq: number }[], upTo = Infinity): RunModel => foldWire(emptyModel, raw.filter((item) => item.seq <= upTo), raw[0]?.run_id ?? '')
-
-const ended = (model: RunModel, outcome: 'test_passed' | 'nothing_to_write'): RunModel =>
-  foldWire(model, [{ run_id: 'run_01JB8', seq: model.seq + 1, ts: '2026-11-14T03:00:09Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind: 'run_succeeded', data: { outcome } }], 'run_01JB8')
-
-/** The success fixture through the agents' work, before any proposal or yes: where a test run ends before it stops at the gate. */
-const WORKING = events(success, 5)
-const PROPOSED = events(success, 8)
-const PASSED = ended(PROPOSED, 'test_passed')
-const NOTHING_NEW = ended(WORKING, 'nothing_to_write')
-const STOPPED = events(failure)
-const DECLINED = events(rejected)
+const PLANNER: Record<string, unknown> = { ready, 'approval-off': approvalOff, waiting, deploying, on, 'test-failed': testFailed, declined }
 
 describe('the build log, replayed in order with its real gaps', () => {
   it('shows each line the sketch’s step after the one before, or after its real gap when that is longer', () => {
@@ -50,84 +43,53 @@ describe('the build log, replayed in order with its real gaps', () => {
   })
 })
 
-describe('where the set-up stands, from the replay, the test run’s events and the workflow', () => {
-  it('lays out, waits for a test run to exist, tests, then is ready, or back to a draft when the test stopped, and is on only once the platform says so', () => {
-    expect(buildStage(false, false, null, 'draft')).toEqual({ kind: 'laying_out' })
-    expect(buildStage(true, false, null, 'draft'), 'no test run is claimed before the platform names one').toEqual({ kind: 'saved' })
-    expect(buildStage(true, true, null, 'draft')).toEqual({ kind: 'testing' })
-    expect(buildStage(true, true, WORKING.phase, 'draft')).toEqual({ kind: 'testing' })
-    expect(buildStage(true, true, PASSED.phase, 'draft')).toEqual({ kind: 'passed' })
-    expect(buildStage(true, true, NOTHING_NEW.phase, 'draft'), 'a test with nothing new to write still ran end to end').toEqual({ kind: 'passed' })
-    expect(buildStage(true, true, STOPPED.phase, 'draft')).toEqual({ kind: 'stopped' })
-    expect(buildStage(true, true, PASSED.phase, undefined), 'not on before the workflow is read').toEqual({ kind: 'passed' })
-    expect(buildStage(true, true, PASSED.phase, 'on')).toEqual({ kind: 'on' })
+const planner = (name: string): PlannerDeployView => PLANNER[name] as PlannerDeployView
+
+describe('where the set-up stands, from the replay, the platform’s deploy and the workflow', () => {
+  it('lays out while the log replays or the deploy is unread, is ready before the first press, and is on only once the platform says so', () => {
+    expect(buildStage(false, planner('ready'), 'draft')).toEqual({ kind: 'laying_out' })
+    expect(buildStage(true, undefined, 'draft'), 'nothing is claimed before the deploy is read').toEqual({ kind: 'laying_out' })
+    expect(buildStage(true, planner('ready'), 'draft')).toEqual({ kind: 'ready' })
+    expect(buildStage(true, planner('on'), 'draft'), 'the deploy says on before the workflow is read again').toEqual({ kind: 'on' })
+    expect(buildStage(true, planner('ready'), 'on'), 'a workflow that is on is on, whatever else is read').toEqual({ kind: 'on' })
   })
 
-  it('has the sketch’s pill for each stage', () => {
-    const pills = (['laying_out', 'saved', 'testing', 'passed', 'stopped', 'on'] as const).map((kind) => draftPill({ kind }).label)
-    expect(pills).toEqual(['Building', 'Building', 'Building', 'Ready', 'Draft', 'On'])
-  })
-})
-
-describe('starting the test run, once', () => {
-  const held = { testRunId: null, testKey: 'k1', testAsked: null }
-
-  it('starts it once the log has replayed and the platform says the workflow is a draft', () => {
-    expect(testStep(held, false, 'draft')).toBe('wait')
-    expect(testStep(held, true, undefined), 'not before the workflow is read').toBe('wait')
-    expect(testStep(held, true, 'draft')).toBe('start')
-    expect(testStep(held, true, 'on'), 'never for a workflow that is on').toBe('none')
-    expect(testStep(undefined, true, 'draft'), 'never without the set-up it belongs to').toBe('none')
+  it('waits for an Approver, is deployed, or ended with the deploy’s own words, each as the deploy says', () => {
+    expect(buildStage(true, planner('waiting'), 'draft')).toEqual({ kind: 'waiting' })
+    expect(buildStage(true, planner('deploying'), 'draft')).toEqual({ kind: 'deploying' })
+    expect(buildStage(true, planner('test-failed'), 'draft')).toEqual({ kind: 'stopped' })
+    expect(buildStage(true, planner('declined'), 'draft')).toEqual({ kind: 'declined' })
   })
 
-  it('asks once in a card, asks again with the same key in a card drawn again, which reaches the same run, and Test again asks with a new key', () => {
-    expect(testStep({ ...held, testAsked: 'k1' }, true, 'draft', true), 'once asked here, the answer or its problem is waited for').toBe('none')
-    expect(testStep({ ...held, testAsked: 'k1' }, true, 'draft', false), 'a card drawn again before the run was named asks again with the same key').toBe('start')
-    expect(testStep({ ...held, testKey: 'k2', testAsked: 'k1' }, true, 'draft', true)).toBe('start')
-    expect(testStep({ ...held, testRunId: 'run_1' }, true, 'draft'), 'a run the platform named is followed, not started').toBe('none')
+  it('has a stage for every stage of a deploy, and treats a deploy n8n didn’t take as stopped, not as moving', () => {
+    const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
+    for (const state of stages) expect(buildStage(true, { deploy: { ...(planner('deploying').deploy as DeployView), state, stuck: false } }, 'draft').kind, state).toBeDefined()
+    expect(buildStage(true, { deploy: { ...(planner('deploying').deploy as DeployView), stuck: true } }, 'draft')).toEqual({ kind: 'stopped' })
   })
-})
 
-describe('Turn on after the test run', () => {
-  it('turns the workflow on once, only when the test run passed and the workflow is still a draft', () => {
-    expect(turnOnStep({ kind: 'passed' }, 'draft', false)).toBe('turn_on')
-    expect(turnOnStep({ kind: 'passed' }, 'draft', true), 'once asked, the answer is waited for').toBe('none')
-    expect(turnOnStep({ kind: 'passed' }, 'on', false)).toBe('none')
-    expect(turnOnStep({ kind: 'passed' }, undefined, false), 'not before the workflow is read').toBe('none')
-    expect(turnOnStep({ kind: 'stopped' }, 'draft', false), 'a failed test leaves a Draft').toBe('none')
-    expect(turnOnStep({ kind: 'testing' }, 'draft', false)).toBe('none')
+  it('has the drafted card’s pill for each stage, so the same words mean the same state', () => {
+    const kinds = ['laying_out', 'ready', 'waiting', 'deploying', 'stopped', 'declined', 'on'] as const
+    expect(kinds.map((kind) => draftPill({ kind }).label)).toEqual(['Building', 'Draft', 'Waiting for approval', 'Deploying', 'Draft', 'Declined', 'On'])
   })
 })
 
 describe('the build panel’s status line and checks', () => {
-  const inN8n = { inN8n: true, version: 1 }
+  const laid = { version: 1 }
+  const said = (name: string) => deployLines(planner(name))
 
-  it('says what the builder is doing, from the log, then the test run, then what the platform says', () => {
-    expect(statusOf({ kind: 'laying_out' }, [], inN8n)).toBe('Starting…')
-    expect(statusOf({ kind: 'laying_out' }, LOG.slice(0, 3), inN8n)).toBe('Safety checker is checking the write…')
-    expect(statusOf({ kind: 'saved' }, LOG, inN8n), 'until the platform names a test run, the last line of the log stands').toBe('Saved as a draft in n8n.')
-    expect(statusOf({ kind: 'testing' }, LOG, inN8n)).toBe('Test run…')
-    expect(statusOf({ kind: 'passed' }, LOG, inN8n)).toBe('Saved as a draft in n8n.')
-    expect(statusOf({ kind: 'on' }, LOG, inN8n)).toBe('On. Version 1, published in n8n.')
+  it('says what the builder is doing from the log, then where Deploy to live stands in the card’s words, then what the platform says', () => {
+    expect(statusOf({ kind: 'laying_out' }, [], laid)).toBe('Starting…')
+    expect(statusOf({ kind: 'laying_out' }, LOG.slice(0, 3), laid)).toBe('Safety checker is checking the write…')
+    expect(statusOf({ kind: 'ready' }, LOG, laid, said('ready')), 'the build log ends with its own ready line').toBe('Ready to deploy to live.')
+    expect(statusOf({ kind: 'ready' }, LOG, laid, said('approval-off'))).toBe('Approval is off, so it goes live as soon as you deploy it.')
+    expect(statusOf({ kind: 'waiting' }, LOG, laid, said('waiting'))).toBe('Waiting for an Approver. You can’t approve your own draft.')
+    expect(statusOf({ kind: 'deploying' }, LOG, laid, said('deploying'))).toBe("It's being deployed to live now.")
+    expect(statusOf({ kind: 'on' }, LOG, laid, said('on'))).toBe('On. Version 1, published in n8n.')
   })
 
-  it('never says n8n when the platform did not lay the workflow out there', () => {
-    const shared = { inN8n: false, version: 1 }
-    expect(statusOf({ kind: 'passed' }, [], shared)).toBe('Saved as a draft.')
-    expect(statusOf({ kind: 'on' }, [], shared)).toBe('On. Version 1.')
-  })
-
-  it('lists the checks that passed, then how the test run went, in the run’s own words', () => {
-    expect(checksOf(LOG.slice(0, 2), null)).toEqual([{ ok: true, text: 'The blocks fit together.' }])
-    expect(checksOf(LOG, testStatus(PASSED))).toEqual([
-      { ok: true, text: 'The blocks fit together.' },
-      { ok: true, text: 'Every write waits for approval.' },
-      { ok: true, text: 'Test run passed up to the approval step. Nothing was written.' },
-    ])
-    expect(testStatus(STOPPED, "GitHub didn't answer.")).toEqual({ ok: false, text: "The test run stopped. GitHub didn't answer." })
-    expect(testStatus(STOPPED), 'until the platform says why, it says only that it stopped, never a guess from the reason code').toEqual({ ok: false, text: 'The test run stopped.' })
-    expect(testStatus(DECLINED)?.text, 'words that end a sentence get no second full stop').toMatch(/[^.]\.$/)
-    expect(testStatus(WORKING), 'nothing is said while it runs').toBeNull()
+  it('lists the checks the builder passed, from its log alone', () => {
+    expect(checksOf(LOG.slice(0, 2))).toEqual([{ ok: true, text: 'The blocks fit together.' }])
+    expect(checksOf(LOG)).toEqual([{ ok: true, text: 'The blocks fit together.' }])
   })
 
   it('gives the card the safety checker’s note once its line has shown', () => {
@@ -136,62 +98,43 @@ describe('the build panel’s status line and checks', () => {
   })
 })
 
-describe('the canvas, drawn from the blocks and moved only by the test run’s events', () => {
+describe('the canvas, drawn from the blocks and the log', () => {
   const laid = { laid: true, yes: true }
 
   it('hides every block until the log says they were added, and the yes until the safety checker’s note', () => {
-    expect(Object.values(canvasOf(BLOCKS, LOG, { laid: false, yes: false }, null, false).nodes).every((state) => state === 'off')).toBe(true)
-    const before = canvasOf(BLOCKS, LOG, { laid: true, yes: false }, null, false)
+    expect(Object.values(canvasOf(BLOCKS, LOG, { laid: false, yes: false }, false).nodes).every((state) => state === 'off')).toBe(true)
+    const before = canvasOf(BLOCKS, LOG, { laid: true, yes: false }, false)
     expect(before.nodes['Ask an Approver']).toBe('off')
     expect(before.nodes['Read release']).toBe('idle')
     expect(before.edges['Newer?->Ask an Approver']).toBe('off')
-    expect(canvasOf(BLOCKS, LOG, laid, null, false).nodes['Ask an Approver'], 'the yes the safety checker added is ringed').toBe('added')
+    expect(canvasOf(BLOCKS, LOG, laid, false).nodes['Ask an Approver'], 'the yes the safety checker added is ringed').toBe('added')
   })
 
-  it('lights the entry the test run came in by, and the agents’ blocks while they work, never the schedule', () => {
-    const working = canvasOf(BLOCKS, LOG, laid, WORKING, false)
-    expect(working.nodes['Start from the Portal']).toBe('ok')
-    expect(working.nodes['Mon 8:00']).toBe('idle')
-    expect(working.nodes['Read release']).toBe('now')
-    expect(working.edges['Start from the Portal->Read release']).toBe('flow')
-    expect(working.edges['Mon 8:00->Read release']).toBe('idle')
-  })
-
-  it('ticks the blocks a passed test reached, and leaves the yes and the write as they were, since a test asks nobody and writes nothing', () => {
-    const passed = canvasOf(BLOCKS, LOG, laid, PASSED, false)
-    expect(passed.nodes['Read release']).toBe('ok')
-    expect(passed.nodes['Compare']).toBe('ok')
-    expect(passed.nodes['Newer?']).toBe('ok')
-    expect(passed.nodes['Ask an Approver']).toBe('added')
-    expect(passed.nodes['Create ticket']).toBe('idle')
-    expect(passed.edges['Read release->Compare']).toBe('ok')
-    expect(passed.edges['Newer?->Ask an Approver']).toBe('idle')
-    const nothing = canvasOf(BLOCKS, LOG, laid, NOTHING_NEW, false)
-    expect(nothing.nodes['Nothing to change']).toBe('ok')
-    expect(nothing.edges['Newer?->Nothing to change']).toBe('ok')
+  it('ticks nothing, since the real test run is Deploy to live’s and its words come from the deploy', () => {
+    const drawn = canvasOf(BLOCKS, LOG, laid, false)
+    expect(Object.values(drawn.nodes).filter((state) => state === 'ok' || state === 'now')).toEqual([])
+    expect(Object.values(drawn.edges).filter((state) => state === 'ok' || state === 'flow')).toEqual([])
   })
 
   it('drops the safety ring once the workflow is on', () => {
-    expect(canvasOf(BLOCKS, LOG, laid, PASSED, true).nodes['Ask an Approver']).toBe('idle')
+    expect(canvasOf(BLOCKS, LOG, laid, true).nodes['Ask an Approver']).toBe('idle')
   })
 })
 
 describe('the card’s line while it builds', () => {
-  const stations = (model: RunModel) => stationsOf(model, PLAN, 'Mon 8:00')
+  const stations = () => stationsOf(emptyModel, PLAN, 'Mon 8:00')
 
-  it('hides every step until the blocks are added, then the yes until the note, with nothing ticked before the test', () => {
-    expect(buildLine(stations(emptyModel), LOG, { laid: false, yes: false }, false, false).hidden).toEqual(new Set(['trigger', 'agent:0', 'gate', 'write']))
-    const laid = buildLine(stations(emptyModel), LOG, { laid: true, yes: false }, false, false)
+  it('hides every step until the blocks are added, then the yes until the note, with nothing ticked', () => {
+    expect(buildLine(stations(), LOG, { laid: false, yes: false }, false).hidden).toEqual(new Set(['trigger', 'agent:0', 'gate', 'write']))
+    const laid = buildLine(stations(), LOG, { laid: true, yes: false }, false)
     expect(laid.hidden).toEqual(new Set(['gate']))
     expect(laid.stations.map((station) => station.state)).toEqual(['todo', 'todo', 'todo', 'todo'])
     expect(laid.stations[0]?.icon, 'the line starts at the schedule').toBe('schedule')
-    expect(buildLine(stations(emptyModel), LOG, { laid: true, yes: true }, false, false).added).toBe('gate')
-    expect(buildLine(stations(emptyModel), [], { laid: true, yes: true }, false, false).added, 'no ring when the safety checker added nothing').toBeNull()
+    expect(buildLine(stations(), LOG, { laid: true, yes: true }, false).added).toBe('gate')
+    expect(buildLine(stations(), [], { laid: true, yes: true }, false).added, 'no ring when the safety checker added nothing').toBeNull()
   })
 
-  it('follows the test run’s states, and drops the ring once on', () => {
-    const passed = buildLine(stations(PASSED), LOG, { laid: true, yes: true }, true, false)
-    expect(passed.stations.map((station) => station.state)).toEqual(['done', 'done', 'skip', 'skip'])
-    expect(buildLine(stations(PASSED), LOG, { laid: true, yes: true }, true, true).added).toBeNull()
+  it('drops the ring once on', () => {
+    expect(buildLine(stations(), LOG, { laid: true, yes: true }, true).added).toBeNull()
   })
 })

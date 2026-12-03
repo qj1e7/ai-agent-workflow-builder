@@ -98,7 +98,7 @@ function WorkflowNow({ useCaseId, next }: { useCaseId: string; next: Next }) {
 
 /** Where the deploy stands after the yes, in the card's own words, with the way to the workflow once it is on. */
 function DeployOutcome({ view }: { view: DeployApprovalView }) {
-  const lines = deployLines({ state: 'deploying', deploy: view.deploy, approval: view.approval, approval_off: false, can_deploy: false, why_not_deploy: null })
+  const lines = deployLines({ deploy: view.deploy, approval: view.approval, approval_off: false, can_deploy: false, why_not_deploy: null })
   return (
     <>
       {lines.map((line) => (

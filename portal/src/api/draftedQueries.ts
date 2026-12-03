@@ -1,13 +1,15 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { unwrap } from './client'
+import { useEffect, useRef } from 'react'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployApprovalView, DeployDecisionIn } from './types'
+import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployApprovalView, DeployDecisionIn, PlannerDeployView } from './types'
 
 export const DRAFTED_POLL_MS = 2000
 
 export const draftedKey = (user: string, draftedId: string) => ['drafted', user, draftedId] as const
 /** Under the drafted workflows' own key, so whatever changes one reads the list again too. */
 const draftedListKey = (user: string, useCaseId: string | null) => ['drafted', user, 'list', useCaseId] as const
+export const plannerDeployKey = (user: string, useCaseId: string) => ['planner-deploy', user, useCaseId] as const
 export const deployApprovalKey = (user: string, approvalId: string) => ['deploy-approval', user, approvalId] as const
 
 /** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or it is being deployed to live. */
@@ -236,4 +238,56 @@ export function useDecideDeploy(approvalId: string) {
     mutationFn: async (body: DeployDecisionIn) => unwrap(await client.POST('/api/v1/deploy-approvals/{approval_id}/decisions', { params: { path: { approval_id: approvalId } }, body })),
     onSettled: reread,
   })
+}
+
+const PLANNER_MOVES: ReadonlySet<NonNullable<PlannerDeployView['deploy']>['state']> = new Set(['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested'])
+
+/** True while a Planner layout's deploy still moves without a press: it waits for an Approver, or it is being moved, tested and turned on. A deploy n8n didn't take stands still. */
+export function plannerMoving(view: Pick<PlannerDeployView, 'deploy'> | undefined): boolean {
+  const deploy = view?.deploy
+  return deploy != null && !deploy.stuck && PLANNER_MOVES.has(deploy.state)
+}
+
+/**
+ * A Planner layout's way to live: whether Deploy to live may be pressed, its newest deploy and its Approval steps, read again every
+ * couple of seconds while the deploy moves. Once the deploy is on, what reads the workflow is read again. A 404 means the Planner
+ * didn't lay it out, so it has no Deploy to live here.
+ */
+export function usePlannerDeploy(useCaseId: string, enabled = true) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: plannerDeployKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } } })),
+    refetchInterval: (read) => (plannerMoving(read.state.data) ? DRAFTED_POLL_MS : false),
+    enabled: enabled && useCaseId !== '',
+    retry: false,
+  })
+  const went = query.data?.deploy?.state === 'on'
+  const wasOn = useRef(went)
+  useEffect(() => {
+    if (went && !wasOn.current) void Promise.all(['use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+    wasOn.current = went
+  }, [went, queryClient])
+  return query
+}
+
+const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', 'use-cases', 'home', 'teams-messages']
+
+/** Deploy to live for a Planner layout: one press. The platform moves it, tests it and turns it on, and the answer is what the card reads next. */
+export function deployPlannerOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
+  return {
+    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } } })),
+    onSuccess: (view: PlannerDeployView) => queryClient.setQueryData(plannerDeployKey(user, useCaseId), view),
+    onSettled: () => Promise.all(REREAD_AFTER_DEPLOY.map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  }
+}
+
+/** A 409 carries words to show. */
+export function useDeployPlanner(useCaseId: string) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation(deployPlannerOptions(client, queryClient, user, useCaseId))
 }

@@ -15,6 +15,11 @@
   cursor: pointer;
 }
 
+/* The Approval step's chip names what is laid out. It is no button. */
+.chip[data-static] {
+  cursor: default;
+}
+
 button.chip:hover {
   border-color: var(--ink);
 }

@@ -20,7 +20,7 @@ const DRAFTING: PillWords = { label: 'Drafting', tone: 'new' }
 export const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
 const DEPLOYING_PILL: PillWords = { label: 'Deploying', tone: 'wait' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
-const ON: PillWords = { label: 'On', tone: 'on' }
+export const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
@@ -212,7 +212,8 @@ export interface DeployLine {
   readonly useCaseId?: string | null
 }
 
-type Facts = Pick<DraftedWorkflowView, 'state' | 'deploy' | 'approval' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>
+/** What a deploy's lines need, which a drafted workflow, a deploy approval page and a Planner layout all have. A Planner layout has no approval of its own to name. */
+type Facts = Pick<DraftedWorkflowView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'> & { readonly approval?: DraftedWorkflowView['approval'] }
 
 /** What each stage of a deploy says, as a function of the deploy and the card. Every stage of the deploy has a line, so a new one fails to compile. */
 const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView, view: Facts) => DeployLine>> = {
@@ -234,7 +235,7 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
   }),
   test_failed: (deploy) => ({ tone: 'said', words: `${deploy.words ?? DID_NOT_FINISH} ${NOTHING_WENT_LIVE}` }),
   failed: (deploy) => ({ tone: 'said', words: `${deploy.words ?? DID_NOT_FINISH} ${NOTHING_WENT_LIVE}` }),
-  declined: (deploy, view) => ({ tone: 'said', words: declinedWords(view.approval, deploy.words) }),
+  declined: (deploy, view) => ({ tone: 'said', words: declinedWords(view.approval ?? null, deploy.words) }),
   withdrawn: () => ({ tone: 'said', words: GONE_WORDS.withdrawn }),
   expired: () => ({ tone: 'said', words: GONE_WORDS.expired }),
 }
@@ -251,6 +252,18 @@ export function deployLines(view: Facts): DeployLine[] {
   }
   if (view.approval_off && view.can_deploy) lines.push({ tone: 'note', words: APPROVAL_OFF_WORDS })
   return lines
+}
+
+const plain = (words: string): string => words.replaceAll('’', "'")
+
+/**
+ * Everything a deploy says in one run of words: its lines, then why Deploy to live can't be pressed now when no line says it already.
+ * The platform spells its apostrophes straight, so that is compared without them. Empty when there is nothing to say.
+ */
+export function deployWords(view: Facts): string {
+  const lines = deployLines(view).map((line) => line.words)
+  const why = view.why_not_deploy
+  return [...lines, why !== null && !lines.some((line) => plain(line) === plain(why)) ? why : null].filter(Boolean).join(' ')
 }
 
 /** The words above the box while a change is being asked for. */
