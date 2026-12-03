@@ -941,6 +941,15 @@ before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."
 
 
+CANT_DESCRIBE: Final = "Does something the checker can't describe"
+"""The tag of one of n8n's own blocks the class file can't describe, which runs once deployed."""
+
+
+def runs_here(node_type: str) -> bool:
+    """n8n loads the type and the platform doesn't hold it, so a deployed version runs it."""
+    return n8n_blocks.loads(node_type) and n8n_blocks.held(node_type) is None
+
+
 def calls_platform(node_type: str) -> bool:
     spec = NODE_TYPES.get(node_type)
     return spec is not None and spec.kind in CALLS

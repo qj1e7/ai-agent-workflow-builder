@@ -13,6 +13,7 @@ from typing import Any, Literal
 from platform_api.builder.models import N8nBlockKind, N8nBlockView, N8nExitView
 from platform_api.orchestration import (
     ASK_EXITS,
+    CANT_DESCRIBE,
     BlockKind,
     Document,
     Edge,
@@ -25,6 +26,7 @@ from platform_api.orchestration import (
     face,
     grade,
     read_flow,
+    runs_here,
     skipped_in_tests,
     writes,
 )
@@ -178,14 +180,14 @@ def blocks_of(document: Mapping[str, Any]) -> list[N8nBlockView]:
         seen = face(block.type, block.version, block.parameters)
         if seen.kind == "note":
             continue
-        kind = view_kind(seen)
+        kind = view_kind(seen, block.type)
         exits = ASK_EXITS if kind == "ask" else BRANCH_EXITS if kind == "branch" else ()
         views.append(
             N8nBlockView(
                 name=name,
                 kind=kind,
                 badge="ours" if seen.ours else "n8n",
-                tag=seen.tag,
+                tag=tag_of(seen, kind),
                 next=[
                     N8nExitView(
                         exit=exits[edge.exit] if edge.exit < len(exits) else None, to=edge.target
@@ -197,16 +199,21 @@ def blocks_of(document: Mapping[str, Any]) -> list[N8nBlockView]:
     return views
 
 
-def view_kind(seen: Face) -> N8nBlockKind:
-    """A sticky note, a data block and a system block are all other to the run line, which tells
-    them apart by their tag."""
+def view_kind(seen: Face, node_type: str) -> N8nBlockKind:
+    """A sticky note, a data block, a system block and one of n8n's own blocks the checker can't
+    describe are all other to the run line, which tells them apart by their tag. Off is only a
+    block that can't run on this platform: one n8n never loads, or one the platform holds."""
     match seen.kind:
         case None:
-            return "off"
+            return "other" if runs_here(node_type) and not seen.ours else "off"
         case "note" | "shape" | "system":
             return "other"
         case known:
             return known
+
+
+def tag_of(seen: Face, kind: N8nBlockKind) -> str | None:
+    return CANT_DESCRIBE if seen.kind is None and kind == "other" else seen.tag
 
 
 def _exit(edge: Edge) -> int:

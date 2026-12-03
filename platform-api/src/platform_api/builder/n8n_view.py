@@ -7,7 +7,7 @@ from typing import Any, Literal, Protocol
 from pydantic import AwareDatetime, Field
 
 from platform_api.builder.models import N8nBadge, N8nBlockKind, N8nBlockView
-from platform_api.builder.n8n_draft import blocks_of, view_kind
+from platform_api.builder.n8n_draft import blocks_of, tag_of, view_kind
 from platform_api.db import Database
 from platform_api.orchestration import (
     NodeState,
@@ -25,9 +25,10 @@ class N8nNodeView(WireModel):
     type: str
     kind: N8nBlockKind = Field(
         description="What the block does, as on the set-up card. other is a sticky note or one "
-        "of n8n's own blocks that shapes the data, reads a system or posts a notice, and off a "
-        "block the class file turns off, or does not know, for what it is or what it was asked "
-        "to do; type and tag say which."
+        "of n8n's own blocks that shapes the data, reads a system, posts a notice or does "
+        "something the checker can't describe, which runs once deployed (ADR 0061), and off a "
+        "block that can't run on this platform, as n8n never loads it or the platform holds it; "
+        "type and tag say which."
     )
     badge: N8nBadge = Field(
         default="ours",
@@ -113,9 +114,9 @@ def graph(document: Mapping[str, Any] | None) -> tuple[list[N8nNodeView], list[N
             N8nNodeView(
                 name=node["name"],
                 type=str(node.get("type", "")),
-                kind=view_kind(seen),
+                kind=(kind := view_kind(seen, block.type)),
                 badge="ours" if seen.ours else "n8n",
-                tag=seen.tag,
+                tag=tag_of(seen, kind),
                 position=[float(position[0]), float(position[1])],
                 disabled=bool(node.get("disabled", False)),
             )

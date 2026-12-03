@@ -119,8 +119,9 @@ class N8nBlockView(WireModel):
         "error start a run; record (Record the run), read, agent, propose, ask (Ask an Approver), "
         "write (Make the approved changes), tell and report are our blocks; branch (IF), merge "
         "and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a "
-        "system or posts a notice, as its tag says; off is a block the class file turns off, or "
-        "does not know, for what it is or what it was asked to do."
+        "system, posts a notice or does something the checker can't describe, which runs once "
+        "deployed, as its tag says; off is a block that can't run on this platform, as n8n never "
+        "loads it or the platform holds it (ADR 0061)."
     )
     badge: N8nBadge = Field(
         default="ours",
