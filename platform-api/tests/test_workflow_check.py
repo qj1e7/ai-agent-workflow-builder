@@ -2018,16 +2018,27 @@ def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_i
     ]
 
 
-@pytest.mark.parametrize("trigger", ["n8n-nodes-base.jiraTrigger", "n8n-nodes-base.githubTrigger"])
+@pytest.mark.parametrize(
+    ("trigger", "system"),
+    [
+        ("n8n-nodes-base.jiraTrigger", "Jira"),
+        ("n8n-nodes-base.githubTrigger", "Github"),
+        ("n8n-nodes-base.emailReadImap", "Email (IMAP)"),
+        ("n8n-nodes-base.figmaTrigger", "Figma"),
+        ("n8n-nodes-base.someNewTrigger", "its system"),
+    ],
+)
 def test_a_trigger_that_registers_something_in_another_system_is_on_the_writes_list(
-    trigger: str,
+    trigger: str, system: str
 ) -> None:
     """The Fable review of DG10, minor 3. A Jira Trigger adds a webhook in Jira when the
-    workflow goes on, so the record names it as one of n8n's changes, never asked."""
+    workflow goes on, so the record names it as one of n8n's changes, never asked, with the
+    system it registers itself in, by n8n's own name for the block (the team lead's call after
+    the DG10 fix). A type the image doesn't serve is one too, deny by default."""
     document = link(
         with_trigger(release_check(), trigger, "On a change"), "On a change", "Read release"
     )
-    assert WriteAsked("On a change", False, False) in asked_before_writes(document)
+    assert WriteAsked("On a change", False, False, system) in asked_before_writes(document)
 
 
 @pytest.mark.parametrize(

@@ -508,6 +508,7 @@ def test_the_safety_checker_s_types_are_the_catalogue_s(capsys: pytest.CaptureFi
     assert {"n8n-nodes-base.webhook", "@n8n/n8n-nodes-langchain.mcpTrigger"} <= set(held["starts"])
     assert "n8n-nodes-base.wait" not in held["starts"]
     assert set(held["starts"]) >= LISTENS, "each trigger that changes nothing is one n8n starts at"
+    assert held["starts"]["n8n-nodes-base.jiraTrigger"] == "Jira Trigger", "n8n's own name"
 
 
 def defaults(root: Path) -> None:
