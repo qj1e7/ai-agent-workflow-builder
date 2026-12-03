@@ -83,12 +83,12 @@ def explain_before_the_model(text: str, facts: PlannerFacts | None) -> ExplainAn
     approval or a person (`names_a_yes`, `names_a_person`). Anything else is None, and waits for
     the model's reading, so its quote of own work can refuse it."""
     read = _read(text, facts)
-    if read is None or not read.whole or _may_skip(text):
+    if read is None or not read.whole or _names_an_approval_or_a_person(text):
         return None
     return read.answer
 
 
-def _may_skip(text: str) -> bool:
+def _names_an_approval_or_a_person(text: str) -> bool:
     """Whether the words name an approval or a person, as the Planner reads a quote, so
     "explain the setup without asking Bob" is the model's to read."""
     return names_a_yes(text) or names_a_person(text, 0, len(text))

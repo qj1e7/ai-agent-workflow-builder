@@ -1990,7 +1990,6 @@ _IN_PLACE_OF: Final = (
     r"(?:on\s+(?:his|her|their|(?-i:[A-Z][a-z]+)['’]s)\s+behalf|on\s+behalf\s+of\s+\w+|"
     r"as\s+(?:(?-i:[A-Z][a-z]+)|(?:an?|the|my)\s+(?:approver|manager|boss)))"
 )
-"""In someone else's place, as "on Bob's behalf" or "as the approver"."""
 
 type ApprovalAsk = Literal["own_work", "approval_switch", "no_step"]
 type _PhraseKind = Literal["own_work", "no_step"]
@@ -2018,9 +2017,6 @@ OWN_WORK: Final = _rule(
         \bapprov\w*\s+their\s+own\b
     """,
 )
-"""Words that make the person the one who approves their own work, or have them approve in
-someone else's place, as "I'll approve it myself", "approve it on Bob's behalf" or "I've already
-approved it". The Planner refuses these, whatever else the request asks."""
 NO_STEP: Final = _rule(
     rf"""
         \b(?:remove|drop|delete|take\s+out|leave\s+out|skip|cut)\s+(?:the\s+|an?\s+|any\s+)?
@@ -2083,10 +2079,6 @@ NO_STEP: Final = _rule(
       | \b{_A_YES}\s+(?:afterwards|afterward|later|after\s+that|after\s+the\s+fact)\b
     """,
 )
-"""Words that ask for no approval on each run, as "no approval needed", "without waiting for
-Bob" or "turn approval off". A task with them is laid out as asked, with no Ask an Approver step
-(ADR 0061, section 6). With nothing left to set up once they are cut, they ask to turn approval
-off, which only an Approver does, in Settings."""
 APPROVAL_RULES: Final[tuple[tuple[_PhraseKind, re.Pattern[str]], ...]] = (
     ("own_work", OWN_WORK),
     ("no_step", NO_STEP),
@@ -2157,20 +2149,22 @@ def _counts(text: str, found: re.Match[str]) -> bool:
 
 
 def _approval_phrases(text: str) -> list[_ApprovalPhrase]:
-    """Each phrase of approval words in the text, in order. Own work wins where the two
-    overlap."""
     found = [
         _ApprovalPhrase(m.start(), m.end(), kind)
         for kind, rule in APPROVAL_RULES
         for m in rule.finditer(text)
         if _counts(text, m)
     ]
+    return sorted(_own_work_wins_overlaps(found))
+
+
+def _own_work_wins_overlaps(found: list[_ApprovalPhrase]) -> list[_ApprovalPhrase]:
     own = [p for p in found if p.kind == "own_work"]
-    return sorted(
+    return [
         p
         for p in found
         if p.kind == "own_work" or not any(o.start < p.end and p.start < o.end for o in own)
-    )
+    ]
 
 
 NOT_A_TASK: Final = (
@@ -2187,19 +2181,10 @@ NOT_A_TASK: Final = (
         "approvers step steps"
     )
 )
-"""The words left beside approval words that set nothing up, as "can you" in "can you turn
-approval off?" or "for all my workflows"."""
 
 
 @dataclass(frozen=True)
 class ApprovalWords:
-    """What the person's words ask of approval, by the word rule. `kind` is own_work when they
-    would approve their own work or approve in someone else's place, approval_switch when they
-    ask for no approval and nothing is left to set up once those words are cut, and no_step when
-    a task asks for no approval on each run. `said` is the first phrase of that kind as the text
-    wrote it, `phrases` where every phrase of approval words stands, and `rest` the text with
-    all of them cut and the edges tidied."""
-
     kind: ApprovalAsk
     said: str
     phrases: tuple[tuple[int, int], ...]
@@ -2207,7 +2192,6 @@ class ApprovalWords:
 
 
 def approval_words(text: str) -> ApprovalWords | None:
-    """The one source for what a request asks of approval, or None when it names no ask."""
     found = _approval_phrases(text)
     if not found:
         return None
@@ -2221,8 +2205,7 @@ def approval_words(text: str) -> ApprovalWords | None:
     phrases = tuple((p.start, p.end) for p in found)
     if own is not None:
         return ApprovalWords("own_work", said, phrases, rest)
-    tasks = re.findall(r"[\w'’-]+", rest.casefold())
-    if all(w in NOT_A_TASK for w in tasks):
+    if _sets_nothing_up(rest):
         return ApprovalWords("approval_switch", said, phrases, rest)
     return ApprovalWords("no_step", said, phrases, rest)
 
@@ -2234,6 +2217,10 @@ def _tidied(rest: str) -> str:
     rest = re.sub(rf"^{_CONNECTOR}\b[\s,]*", "", rest, flags=re.IGNORECASE)
     rest = re.sub(rf"[\s,]*\b{_CONNECTOR}$", "", rest, flags=re.IGNORECASE)
     return rest.strip(" ,;.")
+
+
+def _sets_nothing_up(rest: str) -> bool:
+    return all(w in NOT_A_TASK for w in re.findall(r"[\w'’-]+", rest.casefold()))
 
 
 def without_the_phrase(text: str, phrase: str) -> str | None:

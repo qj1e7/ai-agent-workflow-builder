@@ -390,32 +390,20 @@ def _with_a_yes(rest: str, said: str) -> str:
 
 
 @dataclass(frozen=True)
-class _Approval:
-    """What code makes of a request's approval words that it doesn't refuse: the stretches the
-    answer covers, and whether they ask for no approval on each run."""
-
+class _Asked:
     covered: tuple[tuple[int, int], ...] = ()
     no_step: bool = False
 
 
-def _approval_of(read: TaskRead, text: str) -> RefusedAnswer | _Approval:
-    """What the request asks of approval, held to its own words, once the word rule's refusals
-    are made. The word rule's words that ask for no approval on each run are covered. Then the
-    model's reading, the second net. Its quote of words that ask to approve one's own work, or
-    in someone else's place, is refused. Words that ask for a step, as "tell the team in
-    Teams", are a step and never a request for no approval, so they come back through the
-    coverage check. Its quote of other words that leave out an approval or a person, by naming
-    one, asks for no approval on each run: they are covered and the card starts with no Ask an
-    Approver step. The staff member's own attention is theirs to leave out, whatever the model
-    called it, when the quote names them and nobody else, because the Operator is never the
-    Approver. Any other quote leaves the step in, so a misread never removes it. With no quote
-    in the request, the model's answer covers nothing."""
+def _own_work_quoted(read: TaskRead, text: str) -> RefusedAnswer | None:
     own = _theirs(text, read.own_work)
-    if own is not None:
-        return _refused(text, own)
+    return None if own is None else _refused(text, own)
+
+
+def _asked_of_approval(read: TaskRead, text: str) -> _Asked:
     found = approval_words(text)
     covered = found.phrases if found is not None else ()
-    asked = _Approval(covered, found is not None)
+    asked = _Asked(covered, found is not None)
     skip = read.skips_the_yes
     quote = None if skip.whose == "nobody" else _theirs(text, skip.said)
     if quote is None or _asks_for_a_step(quote):
@@ -423,15 +411,13 @@ def _approval_of(read: TaskRead, text: str) -> RefusedAnswer | _Approval:
     at = text.casefold().find(quote.casefold())
     end = at + len(quote)
     if names_a_yes(quote) or names_a_person(text, at, end):
-        return _Approval((*covered, (at, end)), True)
+        return _Asked((*covered, (at, end)), no_step=True)
     if speaks_only_of_self(text, at, end):
         return replace(asked, covered=(*covered, (at, end)))
     return asked
 
 
 def _without_the_step(answer: PlannerAnswer) -> PlannerAnswer:
-    """The answer with every card it lays out starting with no Ask an Approver step, for words
-    that ask for no approval on each run (ADR 0061, section 6)."""
     match answer:
         case SetupCardAnswer(also=also):
             rest = None if also is None else _without_the_step(also)
@@ -528,10 +514,8 @@ def _left_out(span: Span, searching: bool) -> CantRow:
             if says_no_change(text):
                 note = LEFT_OUT_PART
             elif span.names_a_yes:
-                # Beside a search they name a detail of the tickets; on their own they most
-                # likely ask something of approval the rules don't know, which the card's step
-                # answers.
-                note = LEFT_OUT_YES if span.kind == "look_for" else LEFT_OUT_PART
+                in_a_search = span.kind == "look_for"
+                note = LEFT_OUT_YES if in_a_search else LEFT_OUT_PART
             elif field is not None:
                 note = why_not_the_field("look_for", text, field)
             elif span.names_a_person:
@@ -1494,14 +1478,12 @@ def _answer_of(
     `facts` name the person's workflows, so a word in a name is never a command, and say when the
     Software watchlist checks, so a time a watch request names that matches it is no cross."""
     text = visible_words(request)
-    refused = _refusal(text)
+    refused = _refusal(text) or _own_work_quoted(read, text)
     if refused is not None:
         return refused
-    approval = _approval_of(read, text)
-    if isinstance(approval, RefusedAnswer):
-        return approval
-    answer = _decided(read, text, facts, changes_workflows, list(approval.covered))
-    return _without_the_step(answer) if approval.no_step else answer
+    asked = _asked_of_approval(read, text)
+    answer = _decided(read, text, facts, changes_workflows, list(asked.covered))
+    return _without_the_step(answer) if asked.no_step else answer
 
 
 def _decided(

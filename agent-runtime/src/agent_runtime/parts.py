@@ -377,8 +377,6 @@ def _the_only_question(text: str, clauses: list[Span]) -> list[Span]:
 
 
 def _asks_own_work(read: TaskRead | None, clause: str) -> bool:
-    """Whether the clause asks the person to approve their own work, or to approve in someone
-    else's place, by the word rule or by the model's quote, whichever answer the request got."""
     found = approval_words(clause)
     quoted = read is not None and read.own_work and locate(clause, read.own_work) is not None
     return (found is not None and found.kind == "own_work") or bool(quoted)

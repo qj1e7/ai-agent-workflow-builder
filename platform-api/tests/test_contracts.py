@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any, Literal, TypeAliasType, get_args
+from typing import Any, Literal, TypeAliasType, cast, get_args
 
 import pytest
 from pydantic import TypeAdapter
@@ -472,6 +472,21 @@ def load(relative: str) -> object:
 @pytest.mark.parametrize("relative", sorted(PARSERS))
 def test_fixture_parses(relative: str):
     PARSERS[relative].validate_python(load(relative))
+
+
+@pytest.mark.parametrize(
+    ("story", "answered"),
+    [
+        ("planner/answer.refused.json", "agent/planner-answered-refused.json"),
+        ("planner/answer.refused.switch.json", "agent/planner-answered-refused-switch.json"),
+    ],
+)
+def test_the_planner_stories_say_the_runtimes_notes(story: str, answered: str):
+    def notes(relative: str) -> set[str]:
+        parts = cast(dict[str, list[dict[str, str | None]]], load(relative))["parts"]
+        return {p["note"] for p in parts if p["note"] is not None}
+
+    assert notes(story) == notes(answered)
 
 
 def test_the_watchlist_sends_the_tag_pattern_the_agent_api_was_recorded_with():

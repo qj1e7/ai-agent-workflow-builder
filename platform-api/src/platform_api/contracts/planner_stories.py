@@ -96,7 +96,6 @@ def crossed(text: str, reason: ReplyReason, *choices: str, note: str | None = No
 
 OWN_WORK_NOTE: Final = "You can't approve your own work."
 APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
-"""The runtime's notes on these parts (`agent_runtime.parts`)."""
 
 EDIT = EditReply(
     use_case_id="uc_01JB8",

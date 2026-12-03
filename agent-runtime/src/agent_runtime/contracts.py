@@ -1046,8 +1046,6 @@ def answered_card() -> Answered:
 
 
 def answered_card_no_step() -> Answered:
-    """A card for a request that asks for no approval on each run: it starts with no Ask an
-    Approver step (ADR 0061, section 6)."""
     return _answered(_follow_up_read(), NO_STEP_TASK)
 
 

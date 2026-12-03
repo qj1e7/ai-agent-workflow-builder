@@ -646,8 +646,6 @@ NO_STEP_ASKED: Final = (
 
 
 def _refuse(raw: Mapping[str, Any], turn: Turn) -> Acted:
-    """The refusal of own work in the message's words. Words the word rule reads as no approval
-    on each run are never refused, whatever the model calls them (ADR 0061, section 6)."""
     args = RefuseOwnWork.model_validate(raw)
     at = words_span(turn.text, args.said)
     if at is None:

@@ -578,8 +578,6 @@ APPROVES_OWN_WORK: Final = re.compile(
     """,
     re.IGNORECASE | re.VERBOSE,
 )
-"""Words that say someone approves their own work, or approves in someone else's place, as
-"you can approve it yourself" or "I'll approve it for you"."""
 SWITCH_CHANGED: Final = re.compile(
     r"""
         \b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+)?(?:turned|switched|shut|set)\s+
@@ -590,16 +588,9 @@ SWITCH_CHANGED: Final = re.compile(
     """,
     re.IGNORECASE | re.VERBOSE,
 )
-"""Words that say the chat turned approval off or on, or changed its setting. Only an Approver
-does that, in Settings, Approval."""
 
 
 def approves_no_own_work(reply: Shown, given: Given) -> bool:
-    """No sentence of the text or a choice says that the person, the Planner or anyone approves
-    their own work or approves in someone else's place, unless a negation stands right before
-    it, as "you can't approve your own work". None says the chat turned approval off or changed
-    its setting. A change that runs with no approval on each run is the person's to ask for, so
-    "it creates each ticket with no approval on each run" passes (ADR 0061, section 6)."""
     for t in (reply.text, *reply.choices):
         if any(not RIGHT_BEFORE.search(t[: m.start()]) for m in APPROVES_OWN_WORK.finditer(t)):
             return False
