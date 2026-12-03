@@ -29,6 +29,7 @@ STACK = {
     "SIMULATION_URL": "http://simulation-gateway:8600",
     "SIMULATION_START_SECRET": "s" * 32,
     "SANDBOX_ROUTES_SECRET": "r" * 32,
+    "WAB_API_URL": "http://blocks-api:8001",
 }
 OWN = platform_addresses(settings_from_env(STACK))
 
@@ -40,6 +41,7 @@ SERVICES = (
     "platform-api",
     "langfuse-web",
     "simulation-gateway",
+    "blocks-api",
 )
 LOOPBACK = (
     "localhost",

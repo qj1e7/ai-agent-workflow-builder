@@ -157,6 +157,8 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
         urls.append(settings.langfuse.base_url)
     if settings.simulation is not None:
         urls.append(settings.simulation.url)
+    if settings.blocks_api is not None:
+        urls.append(settings.blocks_api.url)
     return PlatformAddresses(frozenset(host for url in urls if (host := host_of(url))))
 
 
