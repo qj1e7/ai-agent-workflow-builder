@@ -352,7 +352,7 @@ describe('the tabs', () => {
   it('offer How it works to an Operator and to nobody else', () => {
     expect(tabFrom('how', true)).toBe('how')
     expect(tabFrom('how', false)).toBe('systems')
-    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Systems', 'People and permissions', 'AI model', 'How it works'])
-    expect(settingsTabsFor(false).map((tab) => tab.label)).toEqual(['Systems', 'People and permissions', 'AI model'])
+    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Systems', 'Team defaults', 'People and permissions', 'AI model', 'How it works'])
+    expect(settingsTabsFor(false).map((tab) => tab.label)).toEqual(['Systems', 'Team defaults', 'People and permissions', 'AI model'])
   })
 })

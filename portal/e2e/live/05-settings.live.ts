@@ -125,6 +125,20 @@ test('an Operator adds Zendesk from the picker, and a wrong key shows the platfo
   expect(await everythingOnThePage(page)).not.toContain('not-a-real-token')
 })
 
+test('Team defaults lists the four defaults for an Operator, and gives an Approver no button to change them', async ({ page, browser }) => {
+  await openSettings(page, 'defaults')
+  await expect(settingsTab(page, 'Team defaults')).toHaveAttribute('aria-pressed', 'true')
+  const rows = page.getByRole('list', { name: 'Team defaults' }).getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+  await expect(page.getByRole('main')).toContainText('It never guesses a time to run.')
+  const bob = await signedInAs(browser, 'bob')
+  const bobPage = await bob.newPage()
+  await openSettings(bobPage, 'defaults')
+  await expect(bobPage.getByRole('main')).toContainText('Operators change these.')
+  await expect(bobPage.getByRole('list', { name: 'Team defaults' }).getByRole('button')).toHaveCount(0)
+  await bob.close()
+})
+
 test('an Approver who is not an Operator sees every tab read-only', async ({ browser }, info) => {
   const bob = await signedInAs(browser, 'bob')
   const page = await bob.newPage()
