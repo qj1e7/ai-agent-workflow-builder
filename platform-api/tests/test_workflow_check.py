@@ -423,9 +423,13 @@ def test_a_block_n8n_loads_that_can_t_run_here_says_why_and_runs_anyway(
         "n8n-nodes-base.gitTool",
         "n8n-nodes-community.anything",
         "wab.read",
+        "n8n-nodes-base.noSuchBlock",
+        "CUSTOM.anything",
     ],
 )
 def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> None:
+    """The Fable review of DG10, minor 6: a name in n8n's package or ours that the image doesn't
+    serve loads no more than a community block, so the deploy page must not say it runs."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
         ("block_off", f'"Off" uses {block_type}, which our n8n doesn\'t load.', False)
     ]
