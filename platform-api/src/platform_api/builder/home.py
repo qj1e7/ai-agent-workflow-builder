@@ -145,7 +145,7 @@ class QuestionItem(WireModel):
 
 
 class DeployApprovalItem(WireModel):
-    """A drafted workflow's set-up approval that this person may decide now (ADR 0051)."""
+    """A drafted workflow's deploy approval that this person may decide now (ADR 0051)."""
 
     approval_id: str
     drafted_id: str
@@ -302,7 +302,7 @@ class HomeOut(WireModel):
         "stopped, declined and questions_for_me. Null when all are here."
     )
     deploy_approvals: list[DeployApprovalItem] = Field(
-        description="Drafted workflows' set-up approvals this person may decide now, the newest "
+        description="Drafted workflows' deploy approvals this person may decide now, the newest "
         "first. They are part of Needs you, and the Teams button counts them with the runs."
     )
     drafts: list[DraftItem] = Field(description="An Operator's own drafts, the last saved first.")

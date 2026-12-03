@@ -1,14 +1,15 @@
 """Set-up approvals (ADR 0051, flow steps 7 to 9): the run gate's rules, a Teams card, and the
 builder's set-up once approved, each job keyed by our own request id."""
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 import psycopg
 import pytest
 
-from platform_api.db import Database
+from platform_api.db import Database, json
 from platform_api.orchestration.approvals import (
+    ApprovalPolicy,
     Approved,
     Closed,
     Declined,
@@ -18,6 +19,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.deploy_approvals import (
+    STEPS,
     ApprovedSetUp,
     Decided,
     DecisionRefused,
@@ -128,12 +130,23 @@ async def test_a_sent_revision_is_posted_in_teams_with_who_can_t_decide(lab: Lab
     assert isinstance(state.status, Open)
 
 
-async def test_the_card_says_when_two_approvers_are_needed_in_turn(lab: Lab):
-    await lab.approvals.send(replace(ASK, drafted_id="dw_2", approvers=2))
-    await lab.approvals.send(ASK)
-    await lab.approvals.work_once()
+async def test_a_waiting_request_for_two_approvers_is_replaced_by_one_for_one(
+    lab: Lab, db: Database
+):
+    """A request sent before 3 Dec 2026 for two Approvers, one after the other, never answers a
+    new send: one Approver decides a deploy (ADR 0061, the team lead's answer 2)."""
+    old = await lab.approvals.send(ASK)
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.setup_requests SET policy = %s WHERE approval_id = %s",
+            (json([{"label": "First Approver"}, {"label": "Second Approver"}]), old.id),
+        )
 
-    assert sorted(n.approvers for n in lab.channel.posted) == [1, 2]
+    new = await lab.approvals.send(ASK)
+
+    assert new.id != old.id and new.policy == ApprovalPolicy(STEPS)
+    gone = await lab.approvals.get(old.id)
+    assert gone is not None and gone.request.ended is Ended.CANCELLED
 
 
 async def test_only_an_approver_who_may_decide_it_sees_it_waiting_for_them(lab: Lab):
@@ -205,26 +218,27 @@ async def test_a_decline_keeps_its_reason_and_sets_nothing_up(lab: Lab):
     assert (outcome.verdict, outcome.reason, outcome.nothing) == (
         "declined",
         "Not needed",
-        "Nothing was set up.",
+        "Nothing went live.",
     )
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.status == Declined(BOB.user_id, 0)
 
 
+@pytest.mark.parametrize("earlier", ["Too risky without a yes", "Too risky without approval"])
 async def test_a_reason_recorded_in_the_earlier_words_reads_in_today_s(
-    lab: Lab, postgres: PostgresUrls
+    lab: Lab, postgres: PostgresUrls, earlier: str
 ):
-    """The team lead's rule of 25 Nov: a decline recorded as "Too risky without a yes" reads as
-    "Too risky without approval", in Teams and on the page. Decisions are append-only, so only
-    the owner can put the earlier words in."""
+    """The team lead's rules of 25 Nov and 3 Dec: a decline recorded in earlier words reads as
+    "Too risky as it is", in Teams and on the page. Decisions are append-only, so only the owner
+    can put the earlier words in."""
     request = await lab.approvals.send(ASK)
     await lab.approvals.decide(request.id, BOB, Verdict.DECLINE, DIGEST, "Not needed")
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
-        conn.execute("UPDATE orchestration.setup_decisions SET reason = 'Too risky without a yes'")
+        conn.execute("UPDATE orchestration.setup_decisions SET reason = %s", (earlier,))
     await lab.approvals.work_once()
 
     [outcome] = lab.channel.updated
-    assert outcome.reason == "Too risky without approval"
+    assert outcome.reason == "Too risky as it is"
 
 
 async def test_a_new_revision_replaces_a_request_that_still_waits(lab: Lab):

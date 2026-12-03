@@ -13,7 +13,7 @@ with attach_keys, as layout does (point 2). The safety checker grades the result
 and it is tried on practice systems. To change it more, the person opens their change again,
 which puts the copy back in their space as Done left it.
 
-Send. Once its scenarios ran, the candidate goes for a set-up approval keyed by the change's own
+Send. Once its scenarios ran, the candidate goes for a deploy approval keyed by the change's own
 id, never n8n's. The person who changed the copy and the sender are its parties, and none of them
 may give the yes. A change to who can use a system needs two Approvers, one after the other. The
 approval page leads with what differs from the live version.
@@ -82,7 +82,6 @@ from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.builder.versions import changes_between
 from platform_api.builder.workflow_report import (
-    EachRun,
     SetUp,
     Team,
     WorkflowReport,
@@ -457,14 +456,10 @@ class ChangeView(WireModel):
     )
     grade: Grade | None = Field(description="The safety checker's grade, once it is read back.")
     findings: list[str] = Field(description="Why it isn't safe, in the checker's words.")
-    approvers: Literal[1, 2] | None = Field(
-        description="How many Approvers it needs, once it is read back: two, one after the "
-        "other, when it changes who can use a system."
-    )
     simulation: SimulationView | None = Field(
         description="Its scenarios on practice systems, once it is read back."
     )
-    approval_id: str | None = Field(description="Its set-up approval, once it is sent.")
+    approval_id: str | None = Field(description="Its deploy approval, once it is sent.")
     live_version: int | None = Field(description="The version it went live as.")
     reason: str | None = Field(description="Why an Approver declined it, from the short list.")
     can_done: bool = Field(description="Whether you can press Done now: you opened it.")
@@ -734,7 +729,7 @@ class Changes:
         return await self._viewed(change_id, person)
 
     async def send(self, change_id: str, sender: Principal) -> ChangeView | Refused | NotFound:
-        """Sends the candidate for a set-up approval keyed by the change's id. Its parties are
+        """Sends the candidate for a deploy approval keyed by the change's id. Its parties are
         the person who changed the copy and the sender. Two Approvers, one after the other, when
         it changes who can use a system. Sending again while it waits answers the same. It holds
         the change's lock, as Open and Done do, so the request names the candidate the change
@@ -761,7 +756,6 @@ class Changes:
         if workflow_digest(row.document) != row.digest:
             log.error("change %s no longer matches its digest", change_id)
             return Refused(COPY_GONE)
-        report = await self._report(row)
         base = await _version_document(conn, row.use_case_id, row.base_version)
         request = await self._approvals.send(
             DeployAsk(
@@ -774,7 +768,6 @@ class Changes:
                 ),
                 parties=frozenset({row.opened_by, sender.user_id}),
                 sent_by=sender.user_id,
-                approvers=approvers_for(report),
             )
         )
         await conn.execute(
@@ -806,7 +799,7 @@ class Changes:
         self._wake.set()
         return await self._viewed(change_id, person)
 
-    # The set-up approval's change side
+    # The deploy approval's change side
 
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith(CHANGE_PREFIX)
@@ -1095,7 +1088,6 @@ class Changes:
             base_version=row.base_version,
             made_by=names[row.opened_by],
             changes=changes_between(base, row.document),
-            approvers=approvers_for(report),
             checks=[
                 ChangeCheckView.model_validate(
                     {"check": check, "passed": passed, "words": CHECK_WORDS[check]}
@@ -1207,12 +1199,10 @@ class Changes:
         yours = viewer.user_id == row.opened_by
         editor = None if self._editors is None else self._editors.editor_url
         changes: list[str] = []
-        approvers: Literal[1, 2] | None = None
         if row.document is not None:
             async with self._db.connection("builder") as conn:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
-            approvers = approvers_for(await self._report(row))
         operator = Role.OPERATOR in viewer.roles
         why_not_send = await self._why_not_send(row, state)
         return ChangeView(
@@ -1233,7 +1223,6 @@ class Changes:
             changes=changes,
             grade=row.grade,
             findings=list(row.findings),
-            approvers=approvers,
             simulation=simulation,
             approval_id=row.approval_id,
             live_version=row.live_version,
@@ -1243,15 +1232,6 @@ class Changes:
             why_not_send=None if state in OVER else why_not_send,
             can_discard=operator and state in DISCARDS,
         )
-
-
-def approvers_for(report: WorkflowReport) -> Literal[1, 2]:
-    """Two when a write in it needs two Approvers on each run: it changes who can use a system."""
-    access = any(
-        isinstance(write.decides, EachRun) and write.decides.approvers >= 2
-        for write in report.approves
-    )
-    return 2 if access else 1
 
 
 def _all_passed(simulation: SimulationView) -> bool:

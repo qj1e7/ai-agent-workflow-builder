@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import httpx
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
@@ -284,14 +284,11 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
     return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
 
 
-def _who_can_decide(notice: SetUpNotice) -> str:
-    if notice.approvers == 2:
-        return "Two Approvers, one after the other, who are not part of this workflow"
-    return "Any Approver who is not part of this workflow"
+WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow"
 
 
 def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
-    """A set-up approval: code's own In short, then who can decide. Nothing is set up until an
+    """A deploy approval: code's own In short, then who can decide. Nothing goes live until an
     Approver approves it on the page the button opens."""
     not_deciding: list[CardElement] = (
         [
@@ -309,14 +306,15 @@ def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
     return AdaptiveCard(
         body=[
             _runs(
-                _plain(notice.sent_by, weight="bolder"),
-                TextRun(text=" asks to set up "),
+                TextRun(text="Deploy to live: "),
                 _plain(notice.name, weight="bolder"),
-                TextRun(text=". Nothing is set up until an Approver approves it."),
+                TextRun(text=", from "),
+                _plain(notice.sent_by, weight="bolder"),
+                TextRun(text=". Nothing goes live until an Approver approves it."),
             ),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
             TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text=_who_can_decide(notice))),
+            _runs(TextRun(text=WHO_CAN_DECIDE)),
             *not_deciding,
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
@@ -325,8 +323,8 @@ def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
 
 def practice_deploy_text(notice: SetUpNotice) -> str:
     return (
-        f"{notice.sent_by} asks to set up {notice.name}. "
-        "Open the approval page to decide. Nothing is set up until an Approver approves it."
+        f"Deploy to live: {notice.name}, from {notice.sent_by}. "
+        "Open the approval page to decide. Nothing goes live until an Approver approves it."
     )
 
 

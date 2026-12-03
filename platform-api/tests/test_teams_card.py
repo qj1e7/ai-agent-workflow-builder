@@ -108,8 +108,7 @@ def every_card() -> dict[str, AdaptiveCard]:
         ),
         "outcome on its own": outcome_card(APPROVED),
         "the one-time check": check_card(),
-        "set-up, one Approver": deploy_card(SET_UP),
-        "set-up, two Approvers": deploy_card(replace(SET_UP, approvers=2)),
+        "deploy": deploy_card(SET_UP),
     }
 
 
@@ -525,10 +524,9 @@ def test_without_a_webhook_the_channel_is_the_practice_copy():
     assert approval_channel(settings, practice) == (practice, None)
 
 
-def test_a_set_up_card_names_the_two_approvers_in_turn_when_it_needs_two() -> None:
-    one = texts(wire(deploy_card(SET_UP)), "TextRun", "text")
-    two = texts(wire(deploy_card(replace(SET_UP, approvers=2))), "TextRun", "text")
-    assert "Any Approver who is not part of this workflow" in one
-    assert not any("Two Approvers" in words for words in one)
-    assert "Two Approvers, one after the other, who are not part of this workflow" in two
-    assert not any(words.startswith("Any Approver") for words in two)
+def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_decides() -> None:
+    said = "".join(texts(wire(deploy_card(SET_UP)), "TextRun", "text"))
+    assert said.startswith(f"Deploy to live: {SET_UP.name}, from {SET_UP.sent_by}.")
+    assert "Nothing goes live until an Approver approves it." in said
+    assert "Any Approver who is not part of this workflow" in said
+    assert "Two Approvers" not in said

@@ -377,9 +377,6 @@ class ChangeEvidenceView(WireModel):
         description="What differs from the live version, in plain words: each step added, "
         "deleted or changed, when it runs and its settings."
     )
-    approvers: Literal[1, 2] = Field(
-        description="Two, one after the other, when it changes who can use a system."
-    )
     checks: list[ChangeCheckView]
     simulation: SimulationView = Field(description="Its scenarios on practice systems.")
 

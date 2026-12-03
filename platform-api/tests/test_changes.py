@@ -6,7 +6,7 @@ and Pause never waits for any of it. Where there is no sandbox n8n, nothing is o
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Literal
 
@@ -18,7 +18,6 @@ from platform_api.builder.changes import (
     APPROVAL_LINE,
     APPROVED,
     COPY_GONE,
-    DECIDED,
     DONE_FIRST,
     FLAGGED,
     LIVE,
@@ -27,7 +26,6 @@ from platform_api.builder.changes import (
     STALE,
     TEST_FAILED,
     Changes,
-    approvers_for,
     candidate_of,
     only_the_opener,
 )
@@ -38,13 +36,6 @@ from platform_api.builder.lifecycle import On
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
-from platform_api.builder.workflow_report import (
-    EachRun,
-    SetUp,
-    WriteApproval,
-    quoted,
-    workflow_report,
-)
 from platform_api.db import hold_workflow
 from platform_api.orchestration import (
     NO_SANDBOX,
@@ -256,7 +247,7 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
 
     assert (done["state"], done["grade"], done["editor_url"]) == ("checked", "safe", None)
     assert done["changes"] == ["Now runs every day at 7:30."]
-    assert (done["can_send"], done["why_not_send"], done["approvers"]) == (True, None, 1)
+    assert (done["can_send"], done["why_not_send"]) == (True, None)
     reopened = await c.open(use_case_id)
     assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
 
@@ -357,7 +348,7 @@ async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_c
     assert page["you_can_decide"] is True
     assert page["drafted_id"] == sent["change_id"] and page["revision"] == 2
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
-    assert page["change"]["approvers"] == 1 and page["change"]["made_by"] == "Alice"
+    assert page["change"]["made_by"] == "Alice"
     assert page["report"]["approval"] == APPROVAL_LINE
     own = await c.page(approval_id, "alice")
     assert own["you_can_decide"] is False, "Alice made it and sent it"
@@ -691,33 +682,15 @@ async def test_a_copy_the_sandbox_lost_drops_the_change(c: ChangeLab):
     assert (await c.change(change["change_id"]))["state"] == "abandoned"
 
 
-async def test_a_change_to_who_can_use_a_system_needs_two_approvers_in_turn(
-    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setattr(changes_module, "approvers_for", lambda _: 2)
+async def test_a_change_to_who_can_use_a_system_needs_one_approver(c: ChangeLab):
+    """ADR 0061, the team lead's answer 2: two Approvers come only through an Ask an Approver step
+    inside a workflow, never at deploy."""
     _, _, sent = await c.sent()
     approval_id = sent["approval_id"]
-    assert sent["approvers"] == 2
+
     assert (await c.decide(approval_id, "bob")).status_code == 201
-    assert (await c.change(sent["change_id"]))["state"] == "sent", "one yes is not enough"
-    again = await c.decide(approval_id, "bob")
-    assert again.status_code == 200, "Bob's yes again is his first one, never the second"
-    bob = await c.page(approval_id, "bob")
-    assert bob["you_can_decide"] is False, "nobody gives both"
-    assert (await c.change(sent["change_id"]))["state"] == "sent"
-    carol = await c.call("carol", "GET", f"/api/v1/deploy-approvals/{approval_id}")
-    assert carol.json()["you_can_decide"] is False
-    decided = await c.call("carol", "POST", f"/api/v1/changes/{sent['change_id']}/discard")
-    assert (decided.status_code, decided.json()["detail"]) == (409, DECIDED)
 
-
-async def test_two_approvers_when_a_write_in_it_needs_two_on_each_run(c: ChangeLab):
-    use_case_id, _ = await c.live()
-    first = await version_row(c.v.own, use_case_id, 1)
-    report = workflow_report(SetUp("n8n", first["document"], {}), await c.v.builder.todays_rules())
-    assert approvers_for(report) == 1
-    two = WriteApproval(quoted("Remove access"), EachRun(2), "")
-    assert approvers_for(replace(report, approves=(*report.approves, two))) == 2
+    assert (await c.page(approval_id, "bob"))["approval"]["status"] == "approved"
 
 
 def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():

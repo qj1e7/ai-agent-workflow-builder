@@ -106,7 +106,6 @@ def change_fixtures() -> dict[str, WireModel]:
         changes=[],
         grade=None,
         findings=[],
-        approvers=None,
         simulation=None,
         approval_id=None,
         live_version=None,
@@ -167,7 +166,6 @@ def change_fixtures() -> dict[str, WireModel]:
             base_version=1,
             made_by="Carol",
             changes=lines,
-            approvers=1,
             checks=[
                 ChangeCheckView(
                     check="every_scenario_passed",
