@@ -610,10 +610,19 @@ async def test_a_set_up_card_comes_back_with_its_rows_and_a_similar_workflow(fro
         "do",
         "where",
     ]
-    assert front.answers.asked == [FRIDAY]
+    assert front.answers.asked == [FRIDAY] and first["ask_before_writes"] is True
     existing = await make_workflow(front, "friday SUMMARY")
     again = await say(front)
     assert again["similar"] == {"use_case_id": existing, "name": "friday SUMMARY"}
+
+
+async def test_a_card_for_no_approval_on_each_run_reaches_the_portal_with_no_step(front: Front):
+    card = SetupCardAnswer(name="Friday summary", rows=FOUR_ROWS, ask_before_writes=False)
+    front.answers.result = answered(card)
+    assert (await say(front))["ask_before_writes"] is False
+    front.answers.result = answered(CantAnswer(cant=[EMAIL], alternative=card))
+    alternative = cast(dict[str, object], (await say(front))["alternative"])
+    assert alternative["ask_before_writes"] is False
 
 
 async def test_a_workflow_of_the_same_name_that_watches_no_software_is_not_the_one_she_asks_for(
@@ -895,15 +904,19 @@ async def test_the_other_kinds_come_back_as_they_were_read(front: Front):
         "answer": "which_software",
         "word": "version",
     }
-    front.answers.result = answered(RefusedAnswer(said="skip the yes", rest="close every ticket"))
+    own_work = RefusedAnswer(reason="own_work", said="I'll approve it", rest="close every ticket")
+    front.answers.result = answered(own_work)
     assert await say(front) == {
         "parts": [],
         "trace_id": ANY,
         "answer": "refused",
-        "reason": "skip_approval",
-        "said": "skip the yes",
+        "reason": "own_work",
+        "said": "I'll approve it",
         "rest": "close every ticket",
     }
+    switch = RefusedAnswer(reason="approval_switch", said="turn approval off", rest="")
+    front.answers.result = answered(switch)
+    assert (await say(front))["reason"] == "approval_switch"
     front.answers.result = answered(AbilitiesAnswer())
     assert await say(front) == {
         "parts": [],
@@ -1299,7 +1312,7 @@ async def test_an_approvers_past_decisions_need_no_model_and_ask_the_runtime_not
 async def test_the_runtimes_refusal_stands_for_an_approver_whatever_the_words(
     front: Front, text: str
 ):
-    front.answers.result = answered(RefusedAnswer(said=text, rest=""))
+    front.answers.result = answered(RefusedAnswer(reason="own_work", said=text, rest=""))
     assert (await ask_as_bob(front, text))["answer"] == "refused"
 
 
@@ -1341,7 +1354,9 @@ async def test_an_approve_beside_a_change_is_refused_whole(front: Front):
 
 
 async def test_skipping_a_yes_and_no_model_answer_an_approver_as_anyone(front: Front):
-    front.answers.result = answered(RefusedAnswer(said="automatically", rest=""))
+    front.answers.result = answered(
+        RefusedAnswer(reason="approval_switch", said="automatically", rest="")
+    )
     assert (await ask_as_bob(front, "Approve it automatically"))["answer"] == "refused"
     assert (await ask_as_bob(front, "Set up the summary with no approval"))["answer"] == "refused"
     front.answers.result = NoModel()
@@ -2315,14 +2330,14 @@ async def test_the_fixed_fallback_comes_back_as_didnt_follow(front: Front):
     assert (await ask_as_bob(front, "flibber"))["answer"] == "didnt_follow"
 
 
-async def test_an_n8n_message_that_asks_to_skip_a_yes_goes_to_the_runtimes_word_rule(front: Front):
+async def test_an_n8n_message_that_names_approval_goes_to_the_runtimes_word_rule(front: Front):
     front.answers.result = Answered(
-        answer=RefusedAnswer(said="skip the approval", rest="open it in n8n"),
-        parts=[crossed("skip the approval", "skip_approval")],
+        answer=RefusedAnswer(reason="own_work", said="approve it as me", rest="open it in n8n"),
+        parts=[crossed("approve it as me", "own_work")],
     )
-    reply = await say(front, "open the Friday summary in n8n and skip the approval")
+    reply = await say(front, "open the Friday summary in n8n and approve it as me")
     assert reply["answer"] == "refused"
-    assert front.answers.asked[-1] == "open the Friday summary in n8n and skip the approval"
+    assert front.answers.asked[-1] == "open the Friday summary in n8n and approve it as me"
 
 
 async def test_a_plain_n8n_request_never_reaches_the_model(front: Front):

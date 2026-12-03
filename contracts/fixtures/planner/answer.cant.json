@@ -68,7 +68,8 @@
     ],
     "similar": null,
     "also": null,
-    "draft_words": null
+    "draft_words": null,
+    "ask_before_writes": true
   },
   "draft_words": null
 }

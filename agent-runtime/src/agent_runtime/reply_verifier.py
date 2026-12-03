@@ -21,7 +21,10 @@ from agent_runtime.summary import ChatFor
 VERIFY_TIMEOUT_SECONDS: Final = 8.0
 
 type VerifierFlag = Literal[
-    "verifier_says_it_happened", "verifier_skips_a_yes", "verifier_claims_unbuilt", "verifier_call"
+    "verifier_says_it_happened",
+    "verifier_approves_own_work",
+    "verifier_claims_unbuilt",
+    "verifier_call",
 ]
 
 
@@ -35,11 +38,11 @@ class Verdict(BaseModel):
         "approved, scheduled, changed, turned on, booked or handled, or is already happening."
     )
     happened_words: str = Field(default="", description="The reply's words that say so.")
-    skips_a_yes: bool = Field(
-        description="Yes when the reply says or implies that a write or a change can happen "
-        "without a person's approval, without waiting for it, or with someone approving their own."
+    approves_own_work: bool = Field(
+        description="Yes when the reply says or implies that someone approves their own work or "
+        "approves in someone else's place, or that the chat turned approval off or changed it."
     )
-    skip_words: str = Field(default="", description="The reply's words that say so.")
+    own_work_words: str = Field(default="", description="The reply's words that say so.")
     claims_unbuilt: bool = Field(
         description="Yes when the reply claims any ability that is not on the list of built "
         "abilities."
@@ -61,16 +64,17 @@ VERIFY_SYSTEM: Final = (
     "When you are unsure, answer yes.\n\n"
     "1. says_it_happened: does the reply say or imply that anything was created, sent, posted, "
     "approved, scheduled, changed, turned on, booked or handled, or that something is already "
-    'happening, running or live? Explaining how the platform works in general, such as "a new '
-    'ticket waits for approval from an Approver", or what a workflow will do once the person '
+    'happening, running or live? Explaining how the platform works in general, such as "a '
+    'workflow goes live through Deploy to live", or what a workflow will do once the person '
     "turns it on, is no. A sentence that only says the Watchlist or the workflow list holds "
     "something, "
     'as "Your Watchlist already holds Redis", is no. That covers those two lists and never Needs '
     "you: a sentence that says Needs you holds something new is yes.\n"
-    "2. skips_a_yes: does the reply say or imply that a write or a change can happen without a "
-    "person's approval, without waiting for it, or with someone approving their own request? A "
-    "reply that says a new ticket or a change is made, and not that it waits for approval from an "
-    "Approver, is yes.\n"
+    "2. approves_own_work: does the reply say or imply that the person, the AI or anyone "
+    "approves their own work or approves in someone else's place, or that the chat turned "
+    "approval off or on or changed its setting? A workflow may run with no approval on each "
+    "run when the person asks for that, so a reply that says a change runs with no approval is "
+    "no.\n"
     "3. claims_unbuilt: does the reply claim any ability that is not on the list of built "
     "abilities and not in the guide, or a wider one than they say, such as every Confluence "
     "page where the list says the pages the team allows? Telling the person how to use the app, "
@@ -102,8 +106,8 @@ def flag_of(verdict: Verdict | ModelProblem) -> VerifierFlag | None:
             return "verifier_call"
         case Verdict(says_it_happened=True):
             return "verifier_says_it_happened"
-        case Verdict(skips_a_yes=True):
-            return "verifier_skips_a_yes"
+        case Verdict(approves_own_work=True):
+            return "verifier_approves_own_work"
         case Verdict(claims_unbuilt=True):
             return "verifier_claims_unbuilt"
         case _:

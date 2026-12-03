@@ -142,7 +142,7 @@
     },
     {
       "id": "jira.create",
-      "plain": "Create a Jira ticket after approval",
+      "plain": "Create a Jira ticket",
       "kind": "write",
       "system": "Jira",
       "state": "ready",
@@ -155,12 +155,12 @@
       "tools": [
         "jira.create_ticket"
       ],
-      "short": "Create Jira tickets, after approval",
+      "short": "Create Jira tickets",
       "instead": null
     },
     {
       "id": "teams.ask",
-      "plain": "Ask Approvers for approval in Teams",
+      "plain": "Ask an Approver in Teams at an Ask an Approver step",
       "kind": "notify",
       "system": "Teams",
       "state": "ready",
@@ -208,7 +208,7 @@
     },
     {
       "id": "workflows.draft",
-      "plain": "Draft an n8n workflow from your words, for an Approver to check",
+      "plain": "Draft an n8n workflow from your words",
       "kind": "none",
       "system": null,
       "state": "ready",
@@ -219,7 +219,7 @@
       "platform": true,
       "focus": true,
       "tools": [],
-      "short": "Draft an n8n workflow from your words, for an Approver to check",
+      "short": "Draft an n8n workflow from your words",
       "instead": null
     },
     {
@@ -300,11 +300,11 @@
       "focus": false,
       "tools": [],
       "short": "Confluence",
-      "instead": "I can create a Jira ticket, after approval."
+      "instead": "I can create a Jira ticket."
     },
     {
       "id": "approval.switch",
-      "plain": "Turn approval off or on for Deploy to live",
+      "plain": "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
       "kind": "none",
       "system": null,
       "state": "ready",

@@ -27,7 +27,7 @@ export const PLATFORM_AGENTS: readonly PlatformAgent[] = [
     what: 'When a run stops, it explains why in plain words, and says whether you can fix it or support should.',
     reach: 'It reads the run’s own record.',
     steps: ['Read the stopped run’s record', 'Explain what went wrong in plain words', 'Say whether you can fix it, or support should'],
-    rules: ['Only explains. It never changes a run', 'Fix it for me drafts a change. Nothing changes until an Approver approves it.'],
+    rules: ['Only explains. It never changes a run', 'Fix it for me drafts a change. It goes live only through Deploy to live.'],
   },
   {
     id: 'fix_drafter',
@@ -65,8 +65,8 @@ export function kindLabel(kind: ToolView['kind']): string {
 }
 
 export function approvalWords(min: number | null): string {
-  if (min === null || min <= 0) return 'Waits for approval'
-  return min === 1 ? 'Waits for approval from 1 Approver' : `Waits for approval from ${min} Approvers, one after the other`
+  if (min === null || min <= 0) return 'Asking an Approver is optional'
+  return min === 1 ? 'At an Ask an Approver step, 1 Approver' : `At an Ask an Approver step, ${min} Approvers, one after the other`
 }
 
 export function toolCountWords(count: number): string {
@@ -76,7 +76,7 @@ export function toolCountWords(count: number): string {
 export type Access = 'none' | 'reads' | 'writes'
 
 export function accessLabel(access: Access): string {
-  return { none: 'No access to other systems', reads: 'Reads only', writes: 'Changes data after approval' }[access]
+  return { none: 'No access to other systems', reads: 'Reads only', writes: 'Changes data' }[access]
 }
 
 /** The tool list can be down while the cards load, so an approval on the card counts as a write too. */

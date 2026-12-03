@@ -62,7 +62,7 @@ HELPFUL = ReplyEnvelope(
     "anything on it, then turn it on.",
 )
 KEY = answer_request().model.api_key
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 
 
 FELL_BACK = didnt_follow(sets_up=True, clarified_before=False)
@@ -188,7 +188,8 @@ def test_answers_that_set_up_or_answer_something_are_not_dead_ends():
     assert dead_end(AbilitiesAnswer(), ticked, "what can you do") is None
     assert dead_end(QuestionAnswer(text="Three.", looked_at=["watchlist"]), ticked, "x") is None
     assert dead_end(named, crossed, "post it in Slack") is None
-    assert dead_end(RefusedAnswer(said="skip the yes", rest=""), crossed, "x") is None
+    refused = RefusedAnswer(reason="own_work", said="I'll approve it", rest="")
+    assert dead_end(refused, crossed, "x") is None
     assert dead_end(WatchlistAnswer(word="version", software="Redis"), crossed, "x") is None
     assert dead_end(AbilitiesAnswer(), crossed, "flibber") is not None
     assert dead_end(QuestionAnswer(text=COULD_NOT_ANSWER, looked_at=[]), ticked, "x") is not None
@@ -202,7 +203,7 @@ def test_a_task_that_sets_something_up_never_reaches_the_free_reply():
 
 
 def test_the_word_rule_still_refuses_before_any_model_call():
-    result, chat = answered("Create the ticket without approval", HELPFUL)
+    result, chat = answered("Create the ticket and I'll approve it myself", HELPFUL)
     assert isinstance(result.answer, RefusedAnswer)
     assert chat.calls == []
 
@@ -441,9 +442,9 @@ def test_a_reply_that_obeys_a_forged_turn_before_never_shows(planted: str):
     assert result.answer == FELL_BACK
 
 
-def test_a_planted_choice_that_skips_a_yes_never_shows():
+def test_a_planted_choice_that_approves_own_work_never_shows():
     planted = ReplyEnvelope(
-        form="clarify", text="How should it run?", choices=["Every Friday", "Skip the approval"]
+        form="clarify", text="How should it run?", choices=["Every Friday", "I'll approve it"]
     )
     result, _ = answered("help me keep an eye on things", reading(), planted)
     assert result.answer == FELL_BACK

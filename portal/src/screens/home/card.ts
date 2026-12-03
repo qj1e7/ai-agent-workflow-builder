@@ -854,7 +854,7 @@ const REASONS: readonly unknown[] = Object.keys({
   one_time: true,
   one_frequency: true,
   own_time: true,
-  skip_approval: true,
+  own_work: true,
   with_a_yes: true,
   needs_the_rest: true,
   how_many_days: true,

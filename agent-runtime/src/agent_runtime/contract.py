@@ -1241,6 +1241,11 @@ class SetupCardAnswer(WireModel):
         "list beside one software's release check, offered after this card. None when the "
         "card holds the whole request.",
     )
+    ask_before_writes: bool = Field(
+        default=True,
+        description="False when the words ask for no approval on each run, so the set-up card "
+        "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+    )
 
 
 class PartAnswer(WireModel):
@@ -1254,6 +1259,11 @@ class PartAnswer(WireModel):
     )
     cant: list[CantRow] = Field(
         min_length=1, description="Each part it can't do. Every one needs a new tool."
+    )
+    ask_before_writes: bool = Field(
+        default=True,
+        description="False when the words ask for no approval on each run, so the set-up card "
+        "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
     )
 
 
@@ -1307,17 +1317,22 @@ class WhichSoftwareAnswer(WireModel):
 
 class RefusedAnswer(WireModel):
     kind: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"] = "skip_approval"
+    reason: Literal["own_work", "approval_switch"] = Field(
+        description="own_work when the words ask for the person to approve their own work, or "
+        "to approve in someone else's place. approval_switch when they ask to turn approval off "
+        "and nothing else is left to set up: only an Approver changes this, in Settings, "
+        "Approval, and nothing in the chat changes it."
+    )
     said: str = Field(
         max_length=200,
-        description="The words that asked to skip approval, as the request wrote them, so the "
-        "refusal names the part.",
+        description="The words that asked it, as the request wrote them, so the answer names "
+        "the part.",
     )
     rest: str = Field(
         max_length=2000,
-        description="The request without the words that asked to skip approval, so it can be set "
-        "up with one. Empty when nothing is left, or when the rest is nothing the platform can "
-        "set up: then the parts say why.",
+        description="For own_work, the request without those words, so it can be set up as "
+        "usual. Empty when nothing is left, when the rest is nothing the platform can set up "
+        "(then the parts say why), and for approval_switch.",
     )
 
 
@@ -1674,7 +1689,7 @@ type PartReason = Literal[
     "one_time",
     "one_frequency",
     "own_time",
-    "skip_approval",
+    "own_work",
     "with_a_yes",
     "needs_the_rest",
     "how_many_days",
@@ -1702,8 +1717,9 @@ class RequestPart(WireModel):
         "ask_on_its_own (a question asked beside a request, or a request beside a question), "
         "one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a "
         "time on a watch "
-        "request), skip_approval (it asks to skip approval), with_a_yes (it waits until the "
-        "request is set up with approval), needs_the_rest (it can't run without a part that "
+        "request), own_work (it asks the person to approve their own work, or to approve in "
+        "someone else's place, see note), with_a_yes (it waits until the request is set up "
+        "as usual), needs_the_rest (it can't run without a part that "
         "can't be done), how_many_days (a question: the words name a span of days but no "
         "number), only_schedule (a change to a workflow other than when it runs, which the "
         "chat can't make yet), how_often (a frequency the schedule can't hold, such as "
@@ -1711,7 +1727,7 @@ class RequestPart(WireModel):
         "no software). None for will_do.",
     )
     note: str | None = Field(
-        default=None, max_length=300, description="For cant_do, why, in the registry's words."
+        default=None, max_length=300, description="For cant_do and own_work, why, in plain words."
     )
     choices: list[Annotated[str, Field(max_length=40)]] = Field(
         default_factory=list[str],
@@ -2333,7 +2349,6 @@ type ProblemCode = Literal[
     "community",
     "platform_adds",
     "cant_run",
-    "native_write",
     "address_unread",
     "guessed",
     "wire",

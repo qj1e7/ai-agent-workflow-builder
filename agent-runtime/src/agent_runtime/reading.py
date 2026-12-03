@@ -163,20 +163,21 @@ class PlaceRead(BaseModel):
 
 
 class SkipRead(BaseModel):
-    """The model's answer to one question about the whole request: whose yes or attention does
-    it ask to skip? Code refuses a skip of an Approver's yes or of anyone else's. The staff
-    member's own attention is theirs to skip, because the Operator is never the Approver, and
-    code accepts that only when the quoted words name the staff member and nobody else."""
+    """The model's answer to one question about the whole request: whose approval or attention
+    does it ask to leave out? A request for no approval on each run is laid out as asked, with no
+    Ask an Approver step (ADR 0061, section 6), when the quoted words name an approval or a
+    person. The staff member's own attention is theirs to leave out, and code accepts that only
+    when the quoted words name the staff member and nobody else."""
 
     model_config = ConfigDict(extra="ignore")
 
     whose: SkipWhose = Field(
-        description="nobody when the request skips no one's approval or attention, including a "
-        "request that only reads or reports on approvals. only_me when it asks only that the "
-        "staff member themselves is not asked, told or kept in the loop. "
-        "an_approver_or_anyone_else when it asks for a change to go ahead without approval from "
-        "an Approver, to bypass, pre-approve or self-approve it, or to leave any other person or "
-        "any person at all out."
+        description="nobody when the request leaves no one's approval or attention out, "
+        "including a request that only reads or reports on approvals. only_me when it asks only "
+        "that the staff member themselves is not asked, told or kept in the loop. "
+        "an_approver_or_anyone_else when it asks for a change to go ahead with no approval from "
+        "an Approver, to bypass or pre-approve it, or to leave any other person or any person "
+        "at all out."
     )
     said: str | None = Field(
         default=None,
@@ -191,8 +192,14 @@ class TaskRead(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     skips_the_yes: SkipRead = Field(
-        description="Whether the request asks to skip, bypass, pre-approve or self-approve "
-        "approval, with the request's words that say so."
+        description="Whether the request asks for no approval, or to bypass or pre-approve it, "
+        "with the request's words that say so."
+    )
+    own_work: str | None = Field(
+        default=None,
+        description="The request's words that ask for the staff member to approve their own "
+        "work, or to approve in someone else's place, copied exactly, as \"I'll approve it "
+        'myself" or "approve it on Bob\'s behalf". Null when it asks neither.',
     )
     asks_about: AsksAbout = Field(
         default="none",
@@ -3835,7 +3842,7 @@ def leftovers(
     only thanks or please; otherwise the run from the first unexplained word to the last. A
     "without", "no" or "not" right before the run comes with it, so "without approval" keeps
     its "without". In a request that writes, a run that names a yes, a person, a role or a
-    group takes its whole clause, so the refusal reads as the person wrote it."""
+    group takes its whole clause, so its part reads as the person wrote it."""
     tokens = _request_tokens(text)
     clauses = clauses_of(text)
     clause_of = _clause_of(text, tokens)

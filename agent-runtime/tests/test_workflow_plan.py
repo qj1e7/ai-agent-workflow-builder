@@ -21,7 +21,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.plan_settings import day_in, run_time_in
 from agent_runtime.workflow_drafter import check_plan
-from agent_runtime.workflow_plan import NEVER_GUESSED, USE_OURS, ProposedPlan
+from agent_runtime.workflow_plan import ADDRESS_UNREAD, NEVER_GUESSED, ProposedPlan
 from tests.day_leads import DAYS_LED_BY_AN_UNKNOWN_WORD
 from tests.exclusion_phrases import (
     CHANGES_KEPT,
@@ -304,10 +304,26 @@ def test_a_block_that_runs_code_in_the_external_runner_or_an_isolate_is_not_held
 @pytest.mark.parametrize(
     "writes",
     [
-        block("X", "n8n-nodes-base.jira", 1, resource="issue", operation="create"),
-        block("X", "n8n-nodes-base.jira", 1, resource="issueComment", operation="add"),
-        block("X", "n8n-nodes-base.confluence", 1, resource="page", operation="update"),
-        block("X", "n8n-nodes-base.jiraTool", 1, resource="issue", operation="delete"),
+        block(
+            "X",
+            "n8n-nodes-base.jira",
+            1,
+            resource="issue",
+            operation="create",
+            project="<<project>>",
+            issueType="10001",
+            summary="={{ $json.name }}",
+        ),
+        block(
+            "X",
+            "n8n-nodes-base.jira",
+            1,
+            resource="issueComment",
+            operation="add",
+            issueKey="={{ $json.key }}",
+            comment="Done",
+        ),
+        block("X", "n8n-nodes-base.confluence", 1, resource="page", operation="update", page="1"),
         block(
             "X",
             "n8n-nodes-base.httpRequest",
@@ -324,20 +340,19 @@ def test_a_block_that_runs_code_in_the_external_runner_or_an_isolate_is_not_held
         ),
     ],
 )
-def test_a_jira_or_confluence_write_with_n8n_s_own_block_goes_back_to_use_ours(
-    catalogue: Catalogue, writes: Json
-):
-    found = [p for p in problems(catalogue, plan([writes])) if p.code == "native_write"]
+def test_n8n_s_own_blocks_may_write_to_jira_and_confluence(catalogue: Catalogue, writes: Json):
+    """ADR 0061, section 6: the drafter prefers our blocks, and never sends a plan back for a
+    write by one of n8n's own. The platform shows it as a risk note."""
+    project = [setting("project", "jira_project")] if "<<project>>" in writes["parameters"] else []
 
-    assert len(found) == 1
-    assert USE_OURS in found[0].text
+    assert passed(catalogue, plan([writes], [], project)).blocks[0].type == writes["type"]
 
 
 @pytest.mark.parametrize(
     "reads",
     [
         block("X", "n8n-nodes-base.jira", 1, resource="issue", operation="getAll"),
-        block("X", "n8n-nodes-base.confluence", 1, resource="page", operation="get"),
+        block("X", "n8n-nodes-base.confluence", 1, resource="page", operation="get", page="1"),
         block(
             "X",
             "n8n-nodes-base.httpRequest",
@@ -347,9 +362,7 @@ def test_a_jira_or_confluence_write_with_n8n_s_own_block_goes_back_to_use_ours(
     ],
 )
 def test_n8n_s_own_jira_and_confluence_blocks_may_read(catalogue: Catalogue, reads: Json):
-    found = checked(catalogue, plan([reads]))
-
-    assert not isinstance(found, list) or not [p for p in found if p.code == "native_write"]
+    assert passed(catalogue, plan([reads])).blocks[0].type == reads["type"]
 
 
 def test_propose_a_change_takes_only_a_change_the_platform_offers(catalogue: Catalogue):
@@ -1357,10 +1370,6 @@ def http(node_type: str, version: float, **parameters: object) -> Json:
     ("bad", "code"),
     [
         (
-            http("n8n-nodes-base.httpRequest", 4.5, method="POST", url="={{ $json.url }}"),
-            "address_unread",
-        ),
-        (
             http(
                 "n8n-nodes-base.httpRequest",
                 4.5,
@@ -1370,41 +1379,20 @@ def http(node_type: str, version: float, **parameters: object) -> Json:
             "address_unread",
         ),
         (
+            http(
+                "n8n-nodes-base.httpRequest", 4.5, method="POST", url="=https://x.io/{{ $json.id }}"
+            ),
+            "address_unread",
+        ),
+        (
             http("n8n-nodes-base.httpRequest", 4.5, method="PUT", url="<<where>>"),
             "address_unread",
         ),
         (
             http(
-                "n8n-nodes-base.httpRequest",
-                4.5,
-                method="POST",
-                url="https://api.atlassian.com/ex/confluence/abc/wiki/api/v2/pages",
-            ),
-            "native_write",
-        ),
-        (
-            http(
-                "n8n-nodes-base.httpRequest",
-                4.5,
-                method="POST",
-                url="https://jira.ncs.example/rest/agile/1.0/sprint",
-            ),
-            "native_write",
-        ),
-        (
-            http(
                 "n8n-nodes-base.graphql",
                 1.1,
-                endpoint="https://api.atlassian.com/graphql",
-                query="mutation { createIssue }",
-            ),
-            "native_write",
-        ),
-        (
-            http(
-                "n8n-nodes-base.graphql",
-                1.1,
-                endpoint="={{ $json.endpoint }}",
+                endpoint="={{ $json.endpoint.trim() }}",
                 query="mutation { createIssue }",
             ),
             "address_unread",
@@ -1422,16 +1410,58 @@ def http(node_type: str, version: float, **parameters: object) -> Json:
         (http("n8n-nodes-base.htmlExtract", 1), "hidden"),
     ],
 )
-def test_an_http_write_must_name_its_address_and_never_reach_jira_or_confluence(
+def test_an_http_write_names_an_address_the_platform_can_check(
     catalogue: Catalogue, bad: Json, code: str
 ):
     found = problems(catalogue, plan([bad], [], [setting("where", "text", "x")]))
 
     assert code in [p.code for p in found], [p.text for p in found]
     if code == "address_unread":
-        assert "Write the address out, so the check can read it" in found[0].text
-    if code == "native_write":
-        assert USE_OURS in found[0].text
+        assert ADDRESS_UNREAD in found[0].text
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        http("n8n-nodes-base.httpRequest", 4.5, method="POST", url="={{ $json.url }}"),
+        http(
+            "n8n-nodes-base.httpRequest",
+            4.5,
+            method="POST",
+            url="={{ $('Find the page').item.json.links.self }}",
+        ),
+        http(
+            "n8n-nodes-base.httpRequest",
+            4.5,
+            method="POST",
+            url="https://api.atlassian.com/ex/confluence/abc/wiki/api/v2/pages",
+        ),
+        http(
+            "n8n-nodes-base.httpRequest",
+            4.5,
+            method="POST",
+            url="https://jira.ncs.example/rest/agile/1.0/sprint",
+        ),
+        http(
+            "n8n-nodes-base.graphql",
+            1.1,
+            endpoint="https://api.atlassian.com/graphql",
+            query="mutation { createIssue }",
+        ),
+        http(
+            "n8n-nodes-base.graphql",
+            1.1,
+            endpoint="={{ $json.endpoint }}",
+            query="mutation { createIssue }",
+        ),
+    ],
+)
+def test_an_http_write_to_an_address_written_out_or_taken_whole_from_earlier_data_passes(
+    catalogue: Catalogue, write: Json
+):
+    """The platform's checker takes one plain reference to earlier data as a risk note, not a
+    stop (DG10), so the drafter doesn't send it back either."""
+    assert passed(catalogue, plan([write])).blocks[0].type == write["type"]
 
 
 def test_a_graphql_query_that_only_reads_may_reach_atlassian(catalogue: Catalogue):

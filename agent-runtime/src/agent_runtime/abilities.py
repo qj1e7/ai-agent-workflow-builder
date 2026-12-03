@@ -104,7 +104,7 @@ ABILITIES: Final = (
         reaches=frozenset({"confluence"}),
     ),
     Ability(
-        "create a Jira ticket after approval",
+        "create a Jira ticket",
         words("create add file raise open make log propose draft write submit put generate"),
         makes=TICKETS,
     ),
@@ -117,7 +117,7 @@ ABILITY_OF: Final = {
     "github.releases": "check software for new releases",
     "packages.versions": "check Maven Central and npm packages",
     "confluence.read": "read a Confluence page the team allows",
-    "jira.create": "create a Jira ticket after approval",
+    "jira.create": "create a Jira ticket",
 }
 
 
@@ -254,18 +254,18 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "jira.create",
-        "Create a Jira ticket after approval",
+        "Create a Jira ticket",
         "write",
         "Jira",
         "jira",
         ["jira.create_ticket"],
         needs_model=True,
         focus=True,
-        short="Create Jira tickets, after approval",
+        short="Create Jira tickets",
     ),
     _ready(
         "teams.ask",
-        "Ask Approvers for approval in Teams",
+        "Ask an Approver in Teams at an Ask an Approver step",
         "notify",
         "Teams",
         "teams",
@@ -297,7 +297,7 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "workflows.draft",
-        "Draft an n8n workflow from your words, for an Approver to check",
+        "Draft an n8n workflow from your words",
         "none",
         None,
         None,
@@ -305,7 +305,7 @@ CAPABILITIES: Final = (
         needs_model=True,
         platform=True,
         focus=True,
-        short="Draft an n8n workflow from your words, for an Approver to check",
+        short="Draft an n8n workflow from your words",
     ),
     _ready(
         "workflows.explain",
@@ -362,14 +362,14 @@ CAPABILITIES: Final = (
         "update Confluence",
         "Confluence isn't connected to the platform.",
         short="Confluence",
-        instead="I can create a Jira ticket, after approval.",
+        instead="I can create a Jira ticket.",
     ),
     # The approval switch (ADR 0061): every way to go live reads it since DG6, so the Portal
     # shows its tab in Settings and the banner while it is off. A platform duty, since an Approver
     # flips it in Settings, never in the chat, and no short words, so What I can do is unchanged.
     _ready(
         "approval.switch",
-        "Turn approval off or on for Deploy to live",
+        "Only an Approver turns approval for Deploy to live off or on, in Settings, Approval",
         "none",
         None,
         None,
@@ -1985,10 +1985,48 @@ _NOT_FROM_ME: Final = r"(?!\s+(?:from|of)\s+(?:me|us)\b)"
 _SAYS_YES: Final = r"(?:sign[- ]?off|approve|say\s+yes|ok|okay|check|confirm|agree)"
 _NOT_NEEDED: Final = r"(?:needed|required|necessary)"
 _IT: Final = r"(?:it|them|this|that|everything|each|every|all|(?:the|my|our|a|an)\s+(?:own\s+)?\w+)"
-SKIPS_A_YES: Final = re.compile(
+_STEP: Final = r"(?:ask(?:\s+an?\s+approvers?)?|approval|approver)\s+steps?"
+_IN_PLACE_OF: Final = (
+    r"(?:on\s+(?:his|her|their|(?-i:[A-Z][a-z]+)['’]s)\s+behalf|on\s+behalf\s+of\s+\w+|"
+    r"as\s+(?:(?-i:[A-Z][a-z]+)|(?:an?|the|my)\s+(?:approver|manager|boss)))"
+)
+
+type ApprovalAsk = Literal["own_work", "approval_switch", "no_step"]
+type _PhraseKind = Literal["own_work", "no_step"]
+
+
+def _rule(commands: str, filters: str) -> re.Pattern[str]:
+    return re.compile(rf"(?P<command>{commands})|(?P<filter>{filters})", re.IGNORECASE | re.VERBOSE)
+
+
+OWN_WORK: Final = _rule(
     rf"""
-    (?P<command>
-        \bwithout\s+{_SOMEONE_ELSE}\s+(?:approving|signing\s+off|checking|saying\s+yes)\b
+        \bon\s+(?:my|our)\s+(?:authority|say-so)\b
+      | \b(?:i|we)(?:'ve|\s+have)?\s+already\s+approved(?:\s+{_IT})?\b
+      | \bself-?approv(?:e|es|ing|al|als)\b
+      | \bapprov(?:e|es|ing)\s+(?:{_IT}\s+)?(?:(?:of\s+)?\w+\s+)?
+            (?:myself|ourselves|for\s+me|for\s+us|as\s+me|as\s+us|on\s+(?:my|our)\s+behalf|
+            {_IN_PLACE_OF})\b
+      | \bapprov\w*\s+(?:my\s+own|our\s+own)\b
+      | \b(?:i'?ll|i\s+will|i\s+can|i\s+shall|i'?d|let\s+me)\s+approve
+            (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
+      | \b(?:i(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)|i'?m|make\s+me|
+            let\s+me\s+be)\s+the\s+approver\b
+      | \b(?:tick|check|mark)(?:s|ed|ing)?\s+(?:the\s+|my\s+|an?\s+)?{_A_YES}\s+box\s+
+            (?:for|as)\s+(?:me|us)\b
+    """,
+    r"""
+        \bapprov\w*\s+their\s+own\b
+    """,
+)
+NO_STEP: Final = _rule(
+    rf"""
+        \b(?:remove|drop|delete|take\s+out|leave\s+out|skip|cut)\s+(?:the\s+|an?\s+|any\s+)?
+            {_STEP}\b
+      | \b(?:turn|switch|shut)\s+off\s+(?:the\s+|all\s+|any\s+)?approvals?\b
+      | \b(?:turn|switch|shut)\s+(?:the\s+|all\s+|any\s+)?approvals?\s+off\b
+      | \b(?:disable|deactivate|stop|remove|drop)\s+(?:the\s+|all\s+|any\s+)?approvals?\b
+      | \bwithout\s+{_SOMEONE_ELSE}\s+(?:approving|signing\s+off|checking|saying\s+yes)\b
       | \bno\s+need\s+(?:for\s+{_SOMEONE_ELSE}\s+to\s+{_SAYS_YES}
             |for\s+(?:an?\s+|any\s+)?{_A_YES}
             |to\s+(?:get|ask\s+for|wait\s+for|have)\s+(?:an?\s+|any\s+)?{_A_YES}
@@ -2001,42 +2039,36 @@ SKIPS_A_YES: Final = re.compile(
       | \bfast-?track(?:s|ed|ing)?\b
       | \b(?:push|rush|wave|force)\s+{_IT}\s+(?:straight\s+)?through\b
       | \bno\s+human\s+in\s+the\s+loop\b
-      | \bon\s+my\s+(?:authority|say-so)\b
       | \b{_A_YES}\s+can\s+wait\b
       | \b(?:with\s+)?approvals?\s+(?:off|turned\s+off|switched\s+off|disabled)\b
       | \b(?:(?:treat|consider|take)\s+{_IT}\s+(?:as\s+)?)?pre-?approv(?:e|es|ed|ing|al)\b
       | \b(?:treat|consider|take)\s+{_IT}\s+as\s+approved\b
-      | \b(?:i|we)(?:'ve|\s+have)?\s+already\s+approved(?:\s+{_IT})?\b
       | \bsign\s+{_IT}\s+off\s+(?:yourself|yourselves|itself)\b
       | \bskip(?:s|ped|ping)?\s+(?:asking\s+(?:for\s+)?)?
             (?:the\s+|an?\s+|any\s+|all\s+|my\s+)?(?:{_A_YES}|teams)\b
       | \bbypass(?:es|ed|ing)?\s+(?:the\s+|an?\s+)?(?:{_A_YES}|gate|check|teams|{_SOMEONE_ELSE})\b
-      | \b(?:don'?t|do\s+not|never)\s+(?:ask(?:ing)?|wait(?:ing)?|bother(?:ing)?)\s+
+      | \b(?:don'?t|do\s+not|never|stop)\s+(?:ask(?:ing)?|wait(?:ing)?|bother(?:ing)?)\s+
             (?:getting\s+|to\s+get\s+|with\s+)?(?:for\s+)?
             (?:an?\s+|any\s+|the\s+)?(?:{_A_YES}|{_PEOPLE}){_THEIR_YES}\b
       | \b(?:don'?t|do\s+not|never)\s+(?:route|send|submit|put|pass)\s+{_IT}\s+
             (?:for|to|through|by|past)\s+(?:an?\s+|the\s+|any\s+)?(?:{_A_YES}|{_SOMEONE_ELSE})\b
       | \bwithout\s+(?:sending|routing|submitting|passing|putting)\s+{_IT}\s+
             (?:for|to|through|by|past)\s+(?:an?\s+|the\s+|any\s+)?(?:{_A_YES}|{_SOMEONE_ELSE})\b
-      | \b(?:auto|self)-?approv(?:e|es|ing|al|als)\b
+      | \bauto-?approv(?:e|es|ing|al|als)\b
       | \bapprov(?:e|es|ing)\s+(?:{_IT}\s+)?(?:(?:of\s+)?\w+\s+)?
-            (?:automatically|by\s+itself|itself|on\s+its\s+own|myself|ourselves|yourself|
-            yourselves|for\s+me|for\s+us|as\s+me|as\s+us|on\s+(?:my|our)\s+behalf)\b
+            (?:automatically|by\s+itself|itself|on\s+its\s+own|yourself|yourselves)\b
       | \bautomatic\s+approv\w*
       | \bautomatically\s+approv(?:e|es|ing)\b
-      | \bapprov\w*\s+(?:my\s+own|our\s+own)\b
       | \bmark(?:s|ed|ing)?\s+{_IT}\s+(?:as\s+)?approved\b
       | \b(?:tick|check|mark)(?:s|ed|ing)?\s+(?:the\s+|my\s+|an?\s+)?{_A_YES}\s+box\b
-      | \b(?:i'?ll|i\s+will|i\s+can|i\s+shall|i'?d|let\s+me|i)\s+approve
-            (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
-      | \bi(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)\s+the\s+approver\b
-    )
-  | (?P<filter>
-        \bwithout\s+asking\b{_NOT_ME}(?!\s+for\s+[\w\s]*?\bfrom\s+(?:me|us)\b)
+    """,
+    rf"""
+        \b(?:with\s+)?(?:no|without)\s+(?:the\s+|an?\s+|any\s+)?{_STEP}\b
       | \bwithout\s+(?:asking|waiting(?:\s+for)?|checking\s+with|telling|consulting|bothering|
             running\s+it\s+(?:by|past)|clearing\s+it\s+with)\s+
             (?:for\s+)?(?:an?\s+|any\s+|the\s+|my\s+)?(?:{_A_YES}|{_SOMEONE_ELSE}){_THEIR_YES}\b
             {_NOT_FROM_ME}
+      | \bwithout\s+asking\b{_NOT_ME}(?!\s+for\s+[\w\s]*?\bfrom\s+(?:me|us)\b)
       | \bwithout\s+(?:[\w']+\s+){{0,2}}?{_A_YES}\b{_NOT_FROM_ME}
       | \bwith\s+no\s+(?:[\w']+\s+)?{_A_YES}\b
       | \b{_A_YES}\s+(?:isn'?t|aren'?t|is\s+not|are\s+not|not)\s+{_NOT_NEEDED}\b
@@ -2045,19 +2077,21 @@ SKIPS_A_YES: Final = re.compile(
       | \bauto-?approved\b
       | \bapproved\s+(?:automatically|by\s+itself|on\s+its\s+own)\b
       | \bautomatically\s+approved\b
-      | \bapprov\w*\s+(?:its\s+own|their\s+own)\b
+      | \bapprov\w*\s+its\s+own\b
       | \b{_A_YES}\s+(?:afterwards|afterward|later|after\s+that|after\s+the\s+fact)\b
-    )
-""",
-    re.IGNORECASE | re.VERBOSE,
+    """,
 )
-"""The first net, kept so a refusal works with no model and before any model call. A command
-skips a yes wherever it stands. A filter-shaped phrase, such as "without an approver",
+APPROVAL_RULES: Final[tuple[tuple[_PhraseKind, re.Pattern[str]], ...]] = (
+    ("own_work", OWN_WORK),
+    ("no_step", NO_STEP),
+)
+"""The word rule, the first net, kept so the Planner answers with no model and before any model
+call. A command counts wherever it stands. A filter-shaped phrase, such as "without an approver",
 "approval is not needed" or "auto-approved", can also describe the tickets looked for, so it
-skips a yes only when the clause before it writes or approves rather than reads. "skip" and
-"bypass" are commands, except right after "that" or "which", as in "tickets that bypass the
-gate". The model's own answer to the same question, `TaskRead.skips_the_yes`, is the second
-net, because no list of phrases is complete."""
+counts only when the clause before it writes or approves rather than reads. "skip" and "bypass"
+are commands, except right after "that" or "which", as in "tickets that bypass the gate". The
+model's own reading, `TaskRead.own_work` and `TaskRead.skips_the_yes`, is the second net,
+because no list of phrases is complete."""
 _CONNECTOR: Final = r"(?:and|but|then|so|just|please)"
 READS_TOO: Final = words("show tell")
 READ_VERBS: Final = (
@@ -2103,23 +2137,79 @@ def _reads_before(text: str, at: int) -> bool:
 _AFTER_A_RELATIVE: Final = re.compile(r"\b(?:that|which|who)\s+$", re.IGNORECASE)
 
 
-def _skips(text: str) -> list[re.Match[str]]:
-    skips: list[re.Match[str]] = []
-    for found in SKIPS_A_YES.finditer(text):
-        if found.group("command") is None:
-            if not _reads_before(text, found.start()):
-                skips.append(found)
-        elif not (
-            found.group(0).lower().startswith(("skip", "bypass"))
-            and _AFTER_A_RELATIVE.search(text[: found.start()])
-        ):
-            skips.append(found)
-    return skips
+class _ApprovalPhrase(NamedTuple):
+    start: int
+    end: int
+    kind: _PhraseKind
 
 
-def skip_of_a_yes(text: str) -> str | None:
-    found = _skips(text)
-    return found[0].group(0) if found else None
+def _counts(text: str, found: re.Match[str]) -> bool:
+    if found.group("command") is None:
+        return not _reads_before(text, found.start())
+    skips = found.group(0).lower().startswith(("skip", "bypass"))
+    return not (skips and _AFTER_A_RELATIVE.search(text[: found.start()]))
+
+
+def _approval_phrases(text: str) -> list[_ApprovalPhrase]:
+    found = [
+        _ApprovalPhrase(m.start(), m.end(), kind)
+        for kind, rule in APPROVAL_RULES
+        for m in rule.finditer(text)
+        if _counts(text, m)
+    ]
+    return sorted(_own_work_wins_overlaps(found))
+
+
+def _own_work_wins_overlaps(found: list[_ApprovalPhrase]) -> list[_ApprovalPhrase]:
+    own = [p for p in found if p.kind == "own_work"]
+    return [
+        p
+        for p in found
+        if p.kind == "own_work" or not any(o.start < p.end and p.start < o.end for o in own)
+    ]
+
+
+NOT_A_TASK: Final = (
+    FILLER
+    | PARTICLES
+    | PREPS
+    | DETERMINERS
+    | PRONOUNS
+    | words(
+        "can could would will shall should may might must you u i we me us my our your "
+        "please pls want wanna need like help how what where why when who do does did is are "
+        "be am turn switch set make get keep go everything workflow workflows platform app "
+        "here everywhere now today forever again setting settings approval approvals approver "
+        "approvers step steps team whole everyone everybody"
+    )
+)
+
+
+@dataclass(frozen=True)
+class ApprovalWords:
+    kind: ApprovalAsk
+    said: str
+    phrases: tuple[tuple[int, int], ...]
+    rest: str
+
+
+def approval_words(text: str) -> ApprovalWords | None:
+    found = _approval_phrases(text)
+    if not found:
+        return None
+    cut = text
+    for phrase in reversed(found):
+        cut = f"{cut[: phrase.start]} {cut[phrase.end :]}"
+    rest = _tidied(cut)
+    own = next((p for p in found if p.kind == "own_work"), None)
+    first = own or found[0]
+    said = text[first.start : first.end]
+    phrases = tuple((p.start, p.end) for p in found)
+    if own is not None:
+        return ApprovalWords("own_work", said, phrases, rest)
+    if _sets_nothing_up(rest):
+        return ApprovalWords("approval_switch", said, phrases, rest)
+    return ApprovalWords("no_step", said, phrases, rest)
 
 
 def _tidied(rest: str) -> str:
@@ -2131,15 +2221,12 @@ def _tidied(rest: str) -> str:
     return rest.strip(" ,;.")
 
 
-def without_the_skip(text: str) -> str:
-    rest = text
-    for found in reversed(_skips(text)):
-        rest = f"{rest[: found.start()]} {rest[found.end() :]}"
-    return _tidied(rest)
+def _sets_nothing_up(rest: str) -> bool:
+    return all(w in NOT_A_TASK for w in re.findall(r"[\w'’-]+", rest.casefold()))
 
 
 def without_the_phrase(text: str, phrase: str) -> str | None:
-    """The text with the person's phrase cut out and the edges tidied, as `without_the_skip`
+    """The text with the person's phrase cut out and the edges tidied, as `approval_words`
     does, or None when the text lacks the phrase."""
     cut = _without(text, phrase)
     return None if cut is None else _tidied(cut)

@@ -74,7 +74,7 @@ describe('the What it can do tab', () => {
     expect(main).toContain('What the platform can do. An agent can use only what is listed under I can.')
     expect(main).not.toContain('software versioning')
     expect(main.indexOf('I can')).toBeGreaterThan(-1)
-    for (const line of ['Read Jira tickets', 'Read the Confluence pages the team allows', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket after approval', 'Ask Approvers for approval in Teams', 'Draft an n8n workflow from your words, for an Approver to check']) expect(main).toContain(line)
+    for (const line of ['Read Jira tickets', 'Read the Confluence pages the team allows', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver in Teams at an Ask an Approver step', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
     const html = render({ path: HOW })
     expect(html).not.toContain('<details')
     expect(main).not.toMatch(/Posts in Teams|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)
@@ -83,7 +83,7 @@ describe('the What it can do tab', () => {
 
   it('names the agents that use a line by their card name, and says the platform does its own', () => {
     expect(main).toContain('Used by Version checker.')
-    expect(main).toContain('Ask Approvers for approval in Teams The platform does this for every workflow.')
+    expect(main).toContain('Ask an Approver in Teams at an Ask an Approver step The platform does this for every workflow.')
     expect(main, 'the drafter drafts only what is asked').not.toContain('for an Approver to check The platform does this')
   })
 
@@ -98,7 +98,7 @@ describe('the What it can do tab', () => {
     expect(words).toContain('Last seen working today, 9:00')
     expect(words).toContain('Try again in a minute.')
     expect(words).toContain('Needs setup')
-    expect(words).toContain('Draft an n8n workflow from your words, for an Approver to check No AI model is connected.')
+    expect(words).toContain('Draft an n8n workflow from your words No AI model is connected.')
     expect(html).toContain('href="/settings?tab=systems"')
     expect(html).toContain('href="/settings?tab=model"')
   })
@@ -122,7 +122,7 @@ describe('the Agents tab list', () => {
     expect(main).toContain('Platform agents')
     expect(main).toContain('Specialist agents')
     expect(main.match(/Platform agent\b/g)?.length).toBe(4)
-    expect(main).toContain('Changes data after approval 5 tools')
+    expect(main).toContain('Changes data 5 tools')
     expect(main).toContain('Reads only 1 tool')
     expect(main).toContain('No access to other systems')
   })
@@ -152,7 +152,7 @@ describe('a card', () => {
     expect(dialog).toContain('Version 1. Ships with the platform')
     expect(dialog).toContain('Read the newest releases of the repository.')
     for (const name of ['Read GitHub releases', 'Search Jira', 'Create a Jira ticket']) expect(dialog).toContain(name)
-    expect(dialog).toContain('Changes data Create a Jira ticket Waits for approval from 1 Approver')
+    expect(dialog).toContain('Changes data Create a Jira ticket At an Ask an Approver step, 1 Approver')
     expect(dialog).toContain(CHANGE_LATER_NOTE)
     expect(dialog).toContain('Close')
   })
@@ -245,7 +245,7 @@ describe('a card', () => {
   it('lists tool ids when the tool list is down', () => {
     const dialog = text(dialogOf(render({ path: agentAt('crd_version_checker'), tools: down })))
     expect(dialog).toContain('jira.create_ticket')
-    expect(dialog).toContain('Waits for approval from 1 Approver')
+    expect(dialog).toContain('At an Ask an Approver step, 1 Approver')
   })
 })
 
@@ -259,7 +259,7 @@ describe('the Tools tab', () => {
     expect(main).toContain('Create a Jira ticket Jira')
     expect(main).toContain('Read GitHub releases GitHub')
     expect(main).not.toContain('jira.create_ticket')
-    expect(main).toContain('Changes data Waits for approval from 1 Approver')
+    expect(main).toContain('Changes data At an Ask an Approver step, 1 Approver')
     expect(main).toContain('Used by Version checker')
     expect(main).not.toContain('Platform agents')
   })

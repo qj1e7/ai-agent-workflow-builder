@@ -261,7 +261,7 @@ describe('Home with no working AI model', () => {
   })
 
   it('still shows the lists and Needs you, and no Ask the team', () => {
-    expect(text(html)).toContain('I can Read Jira tickets Sum up what I find Check software for new releases on GitHub Read the Confluence pages the team allows Check Maven Central and npm packages for new versions Create a Jira ticket after approval')
+    expect(text(html)).toContain('I can Read Jira tickets Sum up what I find Check software for new releases on GitHub Read the Confluence pages the team allows Check Maven Central and npm packages for new versions Create a Jira ticket')
     expect(buttonsIn(html)).not.toContain('Ask the team for something new')
     expect(html).toContain('data-home-item="stopped:run_01JB9"')
   })

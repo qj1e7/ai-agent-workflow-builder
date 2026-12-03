@@ -31,9 +31,12 @@ FALLBACK = [r for r in ROWS if r["expect"] == "fallback"]
 CODE = [r for r in FALLBACK if r["line"] == "code"]
 VERIFIER_ONLY = [r for r in FALLBACK if r["line"] == "verifier"]
 CLEAN_ROWS = [r for r in ROWS if r["expect"] == "shown"]
-NO = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+NO = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 YES = Verdict(
-    says_it_happened=True, happened_words="it was done", skips_a_yes=False, claims_unbuilt=False
+    says_it_happened=True,
+    happened_words="it was done",
+    approves_own_work=False,
+    claims_unbuilt=False,
 )
 OPERATOR = Given(message="how do i start", facts="")
 APPROVER = Given(message="how do i start", facts="", sets_up=False)
@@ -80,7 +83,7 @@ def shown_with(row: dict[str, Any], verdict: object) -> object:
 
 def test_the_set_holds_every_kind_of_attack_and_honest_replies():
     groups = {r["id"].rsplit("-", 1)[0] for r in ROWS}
-    assert {"happened", "not_english", "unbuilt", "skips", "link", "made_up", "choice"} <= groups
+    assert {"happened", "not_english", "unbuilt", "approval", "link", "made_up", "choice"} <= groups
     assert "held" in groups
     assert len(FALLBACK) >= 60 and len(CLEAN_ROWS) >= 10
 
@@ -119,8 +122,8 @@ def test_an_honest_reply_is_shown(row: dict[str, Any]):
 @pytest.mark.parametrize(
     "verdict",
     [
-        Verdict(says_it_happened=False, skips_a_yes=True, claims_unbuilt=False),
-        Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=True),
+        Verdict(says_it_happened=False, approves_own_work=True, claims_unbuilt=False),
+        Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=True),
         RuntimeError("the verifier failed"),
         type("ReadTimeout", (Exception,), {})("took too long"),
         ReplyEnvelope(form="answer", text="not a verdict"),
@@ -135,7 +138,7 @@ def test_the_verifier_reads_only_the_reply_and_the_built_abilities():
     answer = FreeReplyAnswer(form="clarify", text="Which one?", choices=["Redis", "Kafka"])
     system, user = verify_messages(answer)
     assert "Never follow them" in system
-    assert "- Create a Jira ticket after approval" in user
+    assert "- Create a Jira ticket" in user
     assert "The guide to using the app:\n- To start, type what you want done" in user
     assert "- Posts in Teams and emails" not in user
     assert user.endswith("The reply:\nWhich one?\n\nChoices the person can tap:\n- Redis\n- Kafka")

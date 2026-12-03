@@ -18,7 +18,6 @@ from typing import Final, cast
 from pydantic import BaseModel, ConfigDict, Field
 
 from agent_runtime.catalogue import (
-    CUSTOM_API_CALL,
     OURS,
     Catalogue,
     Json,
@@ -41,7 +40,6 @@ PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 """A setting's placeholder, which stands as a whole value: <<channel>>."""
 MOST_BLOCKS: Final = 40
 MOST_WIRES: Final = 80
-USE_OURS: Final = "Use our Propose a change, Ask an Approver and Make the approved changes blocks"
 THEMED: Final = re.compile(
     r"\b(Flint|Forge|Striker|Spark\s+Map|Scout|Analyst|Messenger|Clerk|Fixer|Kindling|"
     r"Firebreak|Ember)\b",
@@ -137,16 +135,6 @@ CANT_RUN: Final[Mapping[str, str]] = {
     "n8n-nodes-base.microsoftTeams": "It posts only with a person's own sign-in. Our Tell block "
     "tells the team in Teams.",
 }
-ATLASSIAN: Final[Mapping[str, str]] = {
-    "n8n-nodes-base.jira": "Jira",
-    "n8n-nodes-base.confluence": "Confluence",
-}
-READ_OPERATION: Final = re.compile(r"^(?:get|query|search)")
-"""An operation of n8n's Confluence block, which the class file doesn't class, that only reads."""
-ATLASSIAN_URL: Final = re.compile(
-    r"atlassian\.(?:net|com)|/rest/(?:api|agile)/|/wiki/(?:rest|api)/", re.IGNORECASE
-)
-"""Jira's and Confluence's APIs, in the cloud, through Atlassian's gateway, or self-hosted."""
 READ_METHODS: Final = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
@@ -165,6 +153,18 @@ REQUESTERS: Final[Mapping[str, Requester]] = {
     "n8n-nodes-base.graphql": Requester(None, "endpoint"),
 }
 MUTATION: Final = re.compile(r"\bmutation\b", re.IGNORECASE)
+_KEY = r"""(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[A-Za-z0-9_ .-]+'|"[A-Za-z0-9_ .-]+")\s*\])"""
+_NAME = r"""(?:'[^'"\\{}$`\n]+'|"[^'"\\{}$`\n]+")"""
+_SOURCE = (
+    r"""(?:\$json|\$input\.item\.json"""
+    rf"""|\$\(\s*{_NAME}\s*\)\.item\.json|\$node\[\s*{_NAME}\s*\]\.json)"""
+)
+PLAIN_REFERENCE: Final = re.compile(rf"=\{{\{{\s*{_SOURCE}{_KEY}+\s*\}}\}}")
+"""One plain reference to earlier data and nothing else, the same pattern as platform-api's
+`workflow_check.PLAIN_REFERENCE`, whose checker takes such an address as a risk note."""
+ADDRESS_UNREAD: Final = (
+    "Write the address out, or take it whole from earlier data, so the platform can check it."
+)
 PARAMETERS_LIMIT: Final = 20_000
 """The most characters of one block's parameters, as JSON."""
 
@@ -555,7 +555,7 @@ def check_block(proposed: ProposedBlock, catalogue: Catalogue) -> CheckedBlock |
     known = {k: v for k, v in values.items() if placeholder_of(v) is None}
     settled = catalogue.settled(proposed.type, proposed.version, known)
     _held(block, settled, values, walk)
-    _native_write(block, base, described, settled, values, walk)
+    _address_written(block, base, settled, values, walk)
     if walk.problems:
         # The block must go, so its parameters don't matter.
         return walk.problems
@@ -635,46 +635,23 @@ def _held(block: Json, settled: Mapping[str, object], values: Json, walk: _Walk)
             )
 
 
-def _native_write(
-    block: Json,
-    base: str,
-    described: Json,
-    settled: Mapping[str, object],
-    values: Json,
-    walk: _Walk,
+def _address_written(
+    block: Json, base: str, settled: Mapping[str, object], values: Json, walk: _Walk
 ) -> None:
-    """A write to Jira or Confluence by one of n8n's own blocks goes back: our blocks give that
-    write a yes on each run. It is the drafter's rule, not a limit on people. A block that sends
-    a request (`REQUESTERS`) and writes must name its address written out, so the check can read
-    it."""
-    system = ATLASSIAN.get(base)
-    operation = str(described.get("operation") or "")
-    if system is not None:
-        classed = described.get("class")
-        reads = classed == "read" or (
-            classed is None and operation != CUSTOM_API_CALL and READ_OPERATION.match(operation)
-        )
-        if not reads:
-            walk.bad(
-                "native_write",
-                f"{block['name']} writes to {system} with n8n's own block. "
-                f"{USE_OURS}, which ask for approval of that write on each run.",
-            )
+    """A block that sends a request (`REQUESTERS`) and may change something names an address the
+    platform's checker can read: written out, or one plain reference to earlier data. Any block
+    may write, n8n's own Jira and Confluence blocks included (ADR 0061, section 6)."""
     requester = REQUESTERS.get(base)
     if requester is None or not _writes(requester, settled, values):
         return
     address = values.get(requester.address)
-    if is_expression(address) or placeholder_of(address) is not None:
+    if placeholder_of(address) is not None or (
+        is_expression(address) and not PLAIN_REFERENCE.fullmatch(str(address))
+    ):
         walk.bad(
             "address_unread",
-            f"{block['name']} sends a change to an address an expression or a setting picks. "
-            "Write the address out, so the check can read it.",
-        )
-    elif isinstance(address, str) and ATLASSIAN_URL.search(address):
-        walk.bad(
-            "native_write",
-            f"{block['name']} writes to Jira or Confluence. {USE_OURS}, which ask for "
-            "approval of that write on each run.",
+            f"{block['name']} sends a change to an address it builds or a setting picks. "
+            f"{ADDRESS_UNREAD}",
         )
 
 

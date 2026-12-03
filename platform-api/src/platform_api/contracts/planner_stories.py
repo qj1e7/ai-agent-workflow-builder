@@ -10,6 +10,7 @@ import asyncio
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
 from platform_api.builder.cards import VERSION_CHECKER, sorted_for_library
 from platform_api.builder.models import CardList, UnderstoodRowView, UseCaseList, Via
@@ -92,6 +93,9 @@ def does(text: str) -> PartView:
 def crossed(text: str, reason: ReplyReason, *choices: str, note: str | None = None) -> PartView:
     return PartView(text=text, mark="cant", reason=reason, note=note, choices=list(choices))
 
+
+OWN_WORK_NOTE: Final = "You can't approve your own work."
+APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
 
 EDIT = EditReply(
     use_case_id="uc_01JB8",
@@ -367,9 +371,29 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         ),
         "planner/answer.which_software.json": WhichSoftwareReply(word="version"),
         "planner/answer.refused.json": RefusedReply(
-            reason="skip_approval",
-            said="without waiting for approval",
+            reason="own_work",
+            said="I'll approve it myself",
             rest="Create the ticket",
+            parts=[
+                crossed("Create the ticket", "with_a_yes"),
+                crossed("I'll approve it myself", "own_work", note=OWN_WORK_NOTE),
+            ],
+        ),
+        "planner/answer.refused.switch.json": RefusedReply(
+            reason="approval_switch",
+            said="Turn approval off",
+            rest="",
+            parts=[crossed("Turn approval off", "cant_do", note=APPROVAL_SWITCH_NOTE)],
+        ),
+        "planner/answer.setup_card.no_step.json": SETUP_CARD.model_copy(
+            update={
+                "ask_before_writes": False,
+                "parts": [
+                    does("Every Friday"),
+                    does("sum up the tickets we closed this week"),
+                    does("no approval needed"),
+                ],
+            }
         ),
         "planner/answer.abilities.json": AbilitiesReply(),
         "planner/answer.abilities.how_to_start.json": AbilitiesReply(
