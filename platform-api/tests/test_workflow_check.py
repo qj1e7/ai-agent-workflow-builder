@@ -2018,16 +2018,27 @@ def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_i
     ]
 
 
-@pytest.mark.parametrize("trigger", ["n8n-nodes-base.jiraTrigger", "n8n-nodes-base.githubTrigger"])
+@pytest.mark.parametrize(
+    ("trigger", "system"),
+    [
+        ("n8n-nodes-base.jiraTrigger", "Jira"),
+        ("n8n-nodes-base.githubTrigger", "Github"),
+        ("n8n-nodes-base.emailReadImap", "Email (IMAP)"),
+        ("n8n-nodes-base.figmaTrigger", "Figma"),
+        ("n8n-nodes-base.someNewTrigger", "its system"),
+    ],
+)
 def test_a_trigger_that_registers_something_in_another_system_is_on_the_writes_list(
-    trigger: str,
+    trigger: str, system: str
 ) -> None:
     """The Fable review of DG10, minor 3. A Jira Trigger adds a webhook in Jira when the
-    workflow goes on, so the record names it as one of n8n's changes, never asked."""
+    workflow goes on, so the record names it as one of n8n's changes, never asked, with the
+    system it registers itself in, by n8n's own name for the block (the team lead's call after
+    the DG10 fix). A type the image doesn't serve is one too, deny by default."""
     document = link(
         with_trigger(release_check(), trigger, "On a change"), "On a change", "Read release"
     )
-    assert WriteAsked("On a change", False, False) in asked_before_writes(document)
+    assert WriteAsked("On a change", False, False, system) in asked_before_writes(document)
 
 
 @pytest.mark.parametrize(
@@ -2176,6 +2187,36 @@ def test_an_address_that_is_one_plain_reference_to_earlier_data_is_a_risk_note(u
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
 
 
+@pytest.mark.parametrize(
+    "next_url",
+    [
+        "={{ $response.body.next }}",
+        "={{ $response.body.links.next }}",
+        '={{ $response.headers["x-next-page"] }}',
+        "={{ $response.headers.link }}",
+    ],
+)
+def test_a_next_page_address_the_last_response_names_is_a_risk_note(next_url: str) -> None:
+    """The team lead's call after the DG10 fix: HTTP Request's pagination takes the next page's
+    address from the response it just had, as $json takes one from earlier data. The far server
+    picks it, and DG-NET's door and n8n's SSRF protection judge it when it runs."""
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, next_page(next_url)) == NOTED
+
+
+@pytest.mark.parametrize(
+    "next_url",
+    [
+        "={{ $response.body }}",
+        "={{ $response.body.next + '/x' }}",
+        "={{ $response.statusCode }}",
+        "={{ $response.body.next }}{{ 'http://blocks-api:8001/' }}",
+    ],
+    ids=["the-whole-body", "joined", "not-body-or-headers", "a-second-expression"],
+)
+def test_safety_a_response_reference_that_isn_t_one_plain_reference_stops(next_url: str) -> None:
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, next_page(next_url)) == STOPPED
+
+
 def test_a_written_out_platform_address_stops() -> None:
     url = "http://platform-api:8000/internal/v1/runs"
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
@@ -2251,24 +2292,204 @@ def test_safety_a_parameter_whose_name_holds_an_address_word_is_read_as_an_addre
     address: str,
     found: list[Any],
 ) -> None:
-    """The Fable review of DG10, M1: a name that contains url, uri, endpoint, host, server,
-    address, proxy or domain holds an address, as nextURL and feedUrl do. Written out it is
+    """The Fable review of DG10, M1: a name with one of the words url, uri, endpoint, host,
+    server, proxy or domain holds an address, as nextURL and feedUrl do. Written out it is
     checked, one plain reference is a risk note, and anything else stops."""
     assert address_rules(block_type, version, parameters(address)) == found
 
 
 @pytest.mark.parametrize(
     "parameters",
-    [{"host": 2130706433}, {"url": 3232235521}, {"options": {"endpoint": True}}],
-    ids=["127.0.0.1-as-one-number", "192.168.0.1-as-one-number", "a-flag"],
+    [
+        {"host": 2130706433},
+        {"url": 3232235521},
+        {"options": {"endpoint": 2130706433.0}},
+        {"contextUi": {"contextValue": {"ipAddress": 2130706433}}},
+    ],
+    ids=[
+        "127.0.0.1-as-one-number",
+        "192.168.0.1-as-one-number",
+        "a-number-with-a-point",
+        "under-the-word-address",
+    ],
 )
-def test_safety_a_number_or_a_flag_under_an_address_word_is_judged_never_skipped(
+def test_safety_a_number_under_an_address_word_is_judged_never_skipped(
     parameters: dict[str, Any],
 ) -> None:
     """The security review of the DG10 fix (MEDIUM, fail-open): 2130706433 is 127.0.0.1 written
-    as one number. Every value under a name that holds an address is judged: a number as the
-    address it reads as, and one that still can't be judged stops."""
+    as one number. Every number under a name that holds an address is judged as the address it
+    reads as, and one that still can't be judged stops."""
     assert address_rules("n8n-nodes-base.someNewBlock", 1, parameters) == STOPPED
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        ("n8n-nodes-base.someNewBlock", 1, {"options": {"endpoint": True}}),
+        ("n8n-nodes-base.someNewBlock", 1, {"url": False}),
+        ("n8n-nodes-base.whatsApp", 1.1, {"additionalFields": {"previewUrl": True}}),
+        ("n8n-nodes-base.googleDrive", 3, {"options": {"useDomainAdminAccess": True}}),
+        (
+            "n8n-nodes-base.zoom",
+            1,
+            {"additionalFields": {"settings": {"joinBeforeHost": True, "hostVideo": False}}},
+        ),
+    ],
+    ids=["endpoint", "url", "previewUrl", "useDomainAdminAccess", "joinBeforeHost"],
+)
+def test_a_flag_is_never_an_address(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """The team lead's call after the DG10 fix: true and false name no place a block can call,
+    so a flag under an address word, such as WhatsApp's previewUrl, is no address."""
+    assert address_rules(block_type, version, parameters) == []
+
+
+JOINED = "={{ $json.first + ' ' + $json.last }}"
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        ("n8n-nodes-base.harvest", 1, {"additionalFields": {"hourly_rate": JOINED}}),
+        ("n8n-nodes-base.harvest", 1, {"additionalFields": {"default_hourly_rate": 3}}),
+        ("n8n-nodes-base.awsElb", 1, {"additionalFields": {"securityGroups": JOINED}}),
+        ("n8n-nodes-base.freshservice", 1, {"additionalFields": {"observers": JOINED}}),
+        (
+            "n8n-nodes-base.awsS3",
+            2,
+            {"additionalFields": {"serversideEncryptionCustomerAlgorithm": JOINED}},
+        ),
+        ("n8n-nodes-base.awsS3", 2, {"additionalFields": {"serverSideEncryption": "aws:kms"}}),
+    ],
+    ids=["hourly", "hourly-number", "security", "observer", "serverside", "serverSide-kms"],
+)
+def test_a_benign_word_that_holds_an_address_word_is_no_address(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """The team lead's call after the security review of the DG10 polish: the address words are
+    matched anywhere in a name, and the catalogue's words that hold one but name no address are
+    left out first: url in hourly, uri in security, server in observer and in serverside."""
+    assert address_rules(block_type, version, parameters) == []
+
+
+ATTACK = "={{ 'http://blocks' + '-api:8001/x' }}"
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "callbackurl",
+        "hostname",
+        "websiteurl",
+        "ftpsiteurl",
+        "subdomains",
+        "allowedURLs",
+        "alternativeHosts",
+        "remote_server_list",
+        "proxy_grpc",
+        "URL",
+        "securityUrl",
+        "hourlyEndpoint",
+        "observerHost",
+        "serversideProxy",
+    ],
+)
+def test_safety_a_name_that_holds_an_address_word_anywhere_is_an_address(name: str) -> None:
+    """Deny by default (the security review of the DG10 polish): an address word counts wherever
+    it sits in a name, in any case, so a name written as one lower-case word counts, and a benign
+    word beside an address word leaves the address word in."""
+    assert address_rules("n8n-nodes-base.someNewBlock", 1, {"options": {name: ATTACK}}) == STOPPED
+    plain = {"options": {name: "={{ $json.next }}"}}
+    assert address_rules("n8n-nodes-base.someNewBlock", 1, plain) == NOTED
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        ("n8n-nodes-base.hubspot", 2.2, {"additionalFields": {"streetAddress": "12 Main St"}}),
+        (
+            "n8n-nodes-base.hubspot",
+            2.2,
+            {"additionalFields": {"streetAddress": "1 Main Street, Springfield"}},
+        ),
+        ("n8n-nodes-base.freshdesk", 1, {"additionalFields": {"address": "Springfield"}}),
+        ("n8n-nodes-base.awsSes", 1, {"fromEmailAddress": "ops@example.com"}),
+        (
+            "n8n-nodes-base.microsoftDynamicsCrm",
+            1,
+            {"additionalFields": {"emailaddress1": "ops@example.com"}},
+        ),
+    ],
+    ids=["a-street", "a-street-and-town", "a-town", "an-email", "an-email-in-dynamics"],
+)
+def test_a_written_street_or_email_address_passes(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """The team lead's call after the DG10 fix: under the word address, a written value that is
+    clearly free text, with a space or an @ in it, is a street or an email address, so it passes."""
+    assert address_rules(block_type, version, parameters) == []
+
+
+def test_an_email_address_in_a_block_the_class_file_describes_passes() -> None:
+    assert address_rules("n8n-nodes-base.microsoftOutlook", 2, outlook_send("a@example.com")) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "found"),
+    [
+        ("={{ $json.street + ', ' + $json.city }}", STOPPED),
+        ("platform-api", STOPPED),
+        ("blocks-api", STOPPED),
+        ("n8n", STOPPED),
+        (" postgres ", STOPPED),
+        ("http://blocks-api:8001/x", STOPPED),
+        ("http://ops@platform-api:8000/", STOPPED),
+        (ATTACK, STOPPED),
+        ("127.0.0.1", STOPPED),
+        ("[::1]:8000", STOPPED),
+        ("blocks-api:8001", STOPPED),
+        (2130706433, STOPPED),
+        ("={{ $json.street }}", NOTED),
+        ("https://example.com/hook", []),
+        ("example.com", []),
+    ],
+    ids=[
+        "an-expression-that-isn-t-one-plain-reference",
+        "a-single-label-platform-service",
+        "blocks-api",
+        "n8n",
+        "postgres-with-spaces-round-it",
+        "a-platform-url",
+        "a-platform-url-with-an-at",
+        "joined-with-a-scheme",
+        "loopback",
+        "ipv6-loopback-and-port",
+        "a-service-and-port",
+        "127.0.0.1-as-one-number",
+        "one-plain-reference",
+        "a-public-url",
+        "a-public-host",
+    ],
+)
+def test_safety_under_the_word_address_every_value_but_free_text_is_judged(
+    value: str | int, found: list[Any]
+) -> None:
+    """The security review of the DG10 polish: under the word address, every expression is
+    judged as any address is, and so is every written value but clear free text, a single word
+    such as platform-api included. The platform's own stops, an expression that isn't one plain
+    reference stops, and a public address passes. Outlook's send is a block the class file
+    describes, so only the address rule reads it."""
+    parameters = {"contextUi": {"contextValue": {"ipAddress": value}}}
+    assert address_rules("n8n-nodes-base.hubspot", 1, parameters) == found
+    street = {"additionalFields": {"address": value}}
+    assert address_rules("n8n-nodes-base.freshdesk", 1, street) == found
+    assert address_rules("n8n-nodes-base.microsoftOutlook", 2, outlook_send(value)) == found
+
+
+def outlook_send(address: str | int) -> dict[str, Any]:
+    emails = {"emailAddresses": {"values": [{"address": address}]}}
+    return {"resource": "message", "operation": "send", "additionalFields": emails}
 
 
 def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:

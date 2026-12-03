@@ -1156,6 +1156,12 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 | `second_yes` | Note | "Asks for approval twice on one path." |
 | `platform_shape`, `platform_setting` and `not_platform_workflow` | Stop, unchanged | Only the platform's own n8n workflows meet them, at bootstrap. |
 
+**After the reviews (4 Dec 2026).** The team lead's calls on the DG10 fix and its security review.
+
+- Addresses. A parameter holds an address when url, uri, endpoint, host, server, address, proxy or domain sits anywhere in its name once the benign words hourly, security, observer and serverside are left out, and each value under it but a flag is judged, except, under the word address alone, a written value with a space or an @ in it and no `//` or `:/`: written out it stops when it is the platform's own, as an expression it is a risk note only as one plain reference to earlier data or to the last response's body or headers, and any other expression stops.
+- Triggers. A trigger not on `LISTENS` stays on the deploy record's changes with `ours=false`, and the deploy page reads "Starts runs from <system> and registers itself there" for it.
+- Practice tries after the upgrade. Builder 0042 leaves every old grade ungraded, so once after the upgrade the versions sweep starts a practice-system try (ADR 0054) for each version in use that it grades from ungraded and that never had one. This stays as it is.
+
 **You see.**
 
 - [ ] A draft with HTTP Request and a native Jira update deploys after Bob reads two risk notes, and runs.
