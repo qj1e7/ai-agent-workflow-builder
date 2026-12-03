@@ -129,8 +129,9 @@ def package(node_type: str) -> str:
 
 
 def loads(node_type: str) -> bool:
-    """Whether the platform's n8n loads this type: one of ours, or a built-in block it doesn't
-    leave out."""
+    """Whether the platform's n8n may load this type: one of ours, or a built-in block it doesn't
+    leave out, read by its name alone. A name the image doesn't serve counts, so a reader that
+    asks whether n8n would run a block errs toward yes. `SERVED` is the image's own list."""
     if node_type.startswith(OURS):
         return True
     return package(node_type) in SHIPPED and node_type not in LEFT_OUT

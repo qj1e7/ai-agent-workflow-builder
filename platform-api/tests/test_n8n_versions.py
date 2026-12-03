@@ -500,6 +500,7 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     [
         ("n8n-nodes-base.executeWorkflow", "which can't run on this platform"),
         ("n8n-nodes-base.executeCommand", "which our n8n doesn't load"),
+        ("n8n-nodes-base.somethingNobodyClassed", "which our n8n doesn't load"),
     ],
 )
 async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_type: str, said: str):
@@ -516,7 +517,7 @@ async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_ty
         "n8n-nodes-base.httpRequest",
         "n8n-nodes-base.code",
         "n8n-nodes-base.webhook",
-        "n8n-nodes-base.somethingNobodyClassed",
+        "n8n-nodes-base.crypto",
     ],
 )
 async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, node_type: str):

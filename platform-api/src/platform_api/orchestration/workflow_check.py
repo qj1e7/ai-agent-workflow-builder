@@ -587,10 +587,10 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
 
 
 def _off_blocks(flow: Flow) -> Iterable[Finding]:
-    """A block n8n holds off here, or never loads, stops the version. One the class file can't
-    describe by its type, its version or what it was asked to do is a risk note: n8n runs it as it
-    is, once the version is deployed (ADR 0061, section 5). The address a block calls is
-    `_addresses`'s."""
+    """A block n8n holds off here, or never loads, stops the version: only a type the image
+    serves loads (the Fable review of DG10, minor 6). One the class file can't describe by its
+    type, its version or what it was asked to do is a risk note: n8n runs it as it is, once the
+    version is deployed (ADR 0061, section 5). The address a block calls is `_addresses`'s."""
     for block in flow.blocks.values():
         if (hold := n8n_blocks.held(block.type)) is not None:
             yield _found(
@@ -604,7 +604,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
         verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
         if not isinstance(verdict, Off) or verdict.because == "address":
             continue
-        if verdict.because == "type" and n8n_blocks.loads(block.type):
+        if verdict.because == "type" and block.type in n8n_blocks.SERVED:
             yield _found(
                 "operation_off",
                 block.name,
@@ -956,8 +956,9 @@ CANT_DESCRIBE: Final = "Does something the checker can't describe"
 
 
 def runs_here(node_type: str) -> bool:
-    """n8n loads the type and the platform doesn't hold it, so a deployed version runs it."""
-    return n8n_blocks.loads(node_type) and n8n_blocks.held(node_type) is None
+    """The image serves the type and the platform doesn't hold it, so a deployed version runs
+    it."""
+    return node_type in n8n_blocks.SERVED and n8n_blocks.held(node_type) is None
 
 
 def calls_platform(node_type: str) -> bool:
