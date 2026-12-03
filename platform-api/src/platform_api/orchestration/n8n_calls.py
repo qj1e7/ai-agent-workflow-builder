@@ -71,7 +71,17 @@ from platform_api.orchestration.write_actions import (
     describe,
     one_line,
 )
-from platform_api.shared import JIRA_SITE_CHANGED, ApprovalId, N8nExecutionId, RunId, UserId
+from platform_api.shared import (
+    DELETED_BEFORE_WORDS,
+    JIRA_SITE_CHANGED,
+    UNKNOWN_PUBLISHER_WORDS,
+    VERSION_FAILED_CHECK,
+    WRITES_REFUSED_WORDS,
+    ApprovalId,
+    N8nExecutionId,
+    RunId,
+    UserId,
+)
 from platform_api.wire import Trigger
 
 type NodeKind = Literal["record", "read", "agent", "propose", "ask", "write", "tell"]
@@ -463,16 +473,12 @@ SELF_TEST_FAILS = Refused(
     "the platform. Nothing is wrong.",
 )
 BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform's n8n.")
-VERSION_FAILED = Refused(403, "This version failed the check.")
-UNKNOWN_PUBLISHER = Refused(403, "Published by someone we don't know.")
-WRITES_REFUSED = Refused(
-    403,
-    "Writes refused: this version can make a change without approval. Add the approval step back, "
-    "or undo the change, in the Portal.",
-)
+VERSION_FAILED = Refused(403, VERSION_FAILED_CHECK)
+UNKNOWN_PUBLISHER = Refused(403, UNKNOWN_PUBLISHER_WORDS)
+WRITES_REFUSED = Refused(403, WRITES_REFUSED_WORDS)
 """A version the safety checker graded anything but safe never asks for a yes and never writes
 (ENGINE-PLAN 2.3.11): its ask and its writes are refused, and the run stops."""
-DELETED_BEFORE = Refused(403, "This workflow was deleted. Nothing was written.")
+DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 """A run of a deleted workflow never asks and never writes, whatever n8n still does (D7)."""
 NOT_ON = Refused(409, "This workflow is not on, so its schedule does not run it.")
 START_UNKNOWN = Refused(403, "This start is not one our platform made.")
@@ -505,10 +511,6 @@ NOT_FAILED = Refused(409, "n8n does not say this execution failed.")
 NOTHING_READ = Refused(403, "A Tell reports only what this run read, and it has read nothing yet.")
 NOT_A_WATCHLIST_RUN = Refused(409, "Only the Software watchlist reads and checks the watchlist.")
 NO_TELL_FLOW = Refused(409, "This platform has no Tell flow, so it sends no notice.")
-CANNOT_SEAL = (
-    "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
-    "set."
-)
 
 
 def run_stopped(why: str) -> Refused:
@@ -768,7 +770,7 @@ def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:
     stop = source_stop(failed.node, failed.block, failed.message)
     retryable = stop is None or stop.delay != "not_found"
     words = failure_words(failed, read_anything)
-    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable=retryable)
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node)
 
 
 def fail_by_report(

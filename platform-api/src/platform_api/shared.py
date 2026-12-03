@@ -60,6 +60,20 @@ JIRA_SITE_CHANGED = (
 )
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
+VERSION_FAILED_CHECK = "This version failed the check."
+UNKNOWN_PUBLISHER_WORDS = "Published by someone we don't know."
+"""Why a version may not run (D5), refused at the first call of its run's execution, which
+stops the run as it starts. Neither is about a write."""
+WRITES_REFUSED_WORDS = (
+    "Writes refused: this version can make a change without approval. Add the approval step "
+    "back, or undo the change, in the Portal."
+)
+DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
+CANNOT_SEAL = (
+    "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
+    "set."
+)
+"""Why a run stops at its Ask for approval, before it asks anyone and before any write."""
 BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 

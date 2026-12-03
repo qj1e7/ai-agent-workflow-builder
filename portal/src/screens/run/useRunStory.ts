@@ -4,7 +4,7 @@ import { isOperator } from '../../api/me'
 import type { ApprovalView, Me, RunView, UseCaseView } from '../../api/types'
 import { declineReasons, foundOf } from './decision'
 import type { LiveRun } from './liveRun'
-import { stationsOf, type PlanBlock, type RunModel, type Station } from './runModel'
+import { planOf, stationsOf, type RunModel, type Station } from './runModel'
 import { stageAnswers, type Answer } from './stageAnswers'
 import { settledOf, stageFactsOf, triggerWords, type NameOf, type Settled, type StageFacts } from './words'
 import type { TroubleshootingProps } from './Outcome'
@@ -19,9 +19,7 @@ export function useNameOf(model: RunModel): NameOf {
   return (id) => model.people[id] ?? displayName(people, id)
 }
 
-export function planOf(useCase: UseCaseView | undefined): PlanBlock[] | null {
-  return useCase ? useCase.plan.map((block) => ({ key: block.key, name: block.name, kind: block.kind })) : null
-}
+export { planOf }
 
 export interface RunStory {
   readonly model: RunModel

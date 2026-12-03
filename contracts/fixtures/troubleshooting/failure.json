@@ -4,7 +4,8 @@
     "stage": "working",
     "reason": "AgentError",
     "retryable": true,
-    "message": "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service Unavailable three times"
+    "message": "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
+    "block": null
   },
   "advice": {
     "explanation": "An agent could not finish its work.",
@@ -14,7 +15,7 @@
   },
   "answers": {
     "what_happened": "GitHub didn't answer at 10:14.",
-    "what_affected": "Nothing. No ticket was written.",
+    "what_affected": "Nothing was written.",
     "safe_to_retry": "Yes. Nothing was written, so a retry is safe.",
     "retry": {
       "possible": true,

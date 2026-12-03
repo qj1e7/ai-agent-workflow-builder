@@ -231,6 +231,51 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "The platform was updated while this run was on the old shared workflow, which the "
         "update removed, so the run could not carry on.",
     ),
+    (
+        "pending",
+        "SafetyDenied",
+        False,
+        "This version failed the check.",
+        "The run stopped as it started, because this version of the workflow hasn't passed the "
+        "safety check.",
+    ),
+    (
+        "pending",
+        "SafetyDenied",
+        False,
+        "Published by someone we don't know.",
+        "The run stopped as it started, because the platform can't tell who published this "
+        "version of the workflow.",
+    ),
+    (
+        "working",
+        "SafetyDenied",
+        False,
+        "Writes refused: this version can make a change without approval. Add the approval step "
+        "back, or undo the change, in the Portal.",
+        "The run stopped before it asked for approval, because this version of the workflow can "
+        "make a change without approval.",
+    ),
+    (
+        "working",
+        "SafetyDenied",
+        False,
+        "This workflow was deleted. Nothing was written.",
+        "The run stopped before it asked for approval, because the workflow was deleted.",
+    ),
+    (
+        "working",
+        "SafetyDenied",
+        False,
+        "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is "
+        "not set.",
+        "The run stopped before it asked for approval, because the platform can't keep n8n's "
+        "resume address safe.",
+    ),
+]
+
+SAFETY_STOPS_BEFORE_A_WRITE = [
+    row for row in STOPS if row[1] == "SafetyDenied" and row[0] != "acting"
 ]
 
 
@@ -305,10 +350,36 @@ def test_no_model_connected_is_told_to_connect_one():
     assert "connect an AI model in Settings" in advice.suggestion
 
 
-def test_nothing_was_written_before_the_write_step():
+def test_nothing_was_written_before_the_write_step_whatever_the_workflow_writes():
     for row in STOPS:
         if row[0] != "acting":
-            assert answers(stopped(row)).what_affected == "Nothing. No ticket was written."
+            assert answers(stopped(row)).what_affected == "Nothing was written."
+
+
+@pytest.mark.parametrize("row", SAFETY_STOPS_BEFORE_A_WRITE, ids=lambda row: row[3][:30])
+def test_a_safety_stop_before_any_write_says_nothing_of_a_blocked_write_or_of_jira(
+    row: tuple[FailureStage, FailureReason, bool, str, str],
+):
+    stop = stopped(row)
+    advice, got = explain_failure(stop), answers(stop)
+    said = " ".join(
+        [
+            advice.explanation,
+            advice.likely_cause,
+            advice.suggestion,
+            got.what_affected,
+            got.safe_to_retry,
+        ]
+    )
+    assert "blocked the write" not in said
+    assert "Jira" not in said and "ticket" not in said
+    assert advice.suggested_action == "ask_maintainer" and not got.retry.possible
+
+
+def test_each_safety_stop_before_any_write_has_its_own_advice():
+    advice = [explain_failure(stopped(row)) for row in SAFETY_STOPS_BEFORE_A_WRITE]
+    assert len({a.explanation for a in advice}) == len(advice)
+    assert explain("SafetyDenied") not in advice
 
 
 def test_at_the_write_step_a_write_may_have_reached_jira_and_no_answer_says_start_a_new_run():

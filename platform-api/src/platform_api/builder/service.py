@@ -83,7 +83,6 @@ from platform_api.builder.n8n_draft import (
     NotSafe,
     blocks_of,
     check_draft,
-    read_only_steps,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, MadeKeys, ReleaseReader
 from platform_api.builder.planning import (
@@ -131,7 +130,7 @@ from platform_api.builder.versions import (
 )
 from platform_api.builder.views import template_view
 from platform_api.builder.watchlist import Watchlist
-from platform_api.builder.workflow_report import Team
+from platform_api.builder.workflow_report import Team, block_steps
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     GITHUB_RELEASES,
@@ -303,7 +302,7 @@ def _view(
     state = _state(lifecycle)
     held = schedule is not None and schedule.held is not None
     plan = (
-        plan_for_cards([a.card for a in agents]) or read_only_steps(row["document"])
+        plan_for_cards([a.card for a in agents]) or block_steps(row["document"])
         if template.key == AGENT_CARDS.key
         else template_view(template).blocks
     )

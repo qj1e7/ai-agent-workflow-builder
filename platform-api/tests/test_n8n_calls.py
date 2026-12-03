@@ -493,6 +493,18 @@ async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run
     assert run.state.failure.reason is FailureReason.SAFETY_DENIED
     assert not run.state.failure.retryable
     assert t.sources.reads == []
+    [stop] = [e for e in await t.h.log.read_after(run_id, 0) if e.kind == "run_failed"]
+    assert stop.data.model_dump()["block"] == "Read release", "the block whose call was refused"
+
+
+async def test_a_start_stopped_at_record_the_run_names_that_block(t: Calls):
+    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE))
+    run_id = await t.pending_run()
+    start = await issue_start(t.h.db, "test-start-secret", run_id, "test", WORKFLOW, "hook-1")
+    t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
+    assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
+    [stop] = [e for e in await t.h.log.read_after(run_id, 0) if e.kind == "run_failed"]
+    assert stop.data.model_dump()["block"] == "Record the run"
 
 
 async def test_a_retry_joins_its_original_run_and_gets_the_blocks_earlier_answers(t: Calls):

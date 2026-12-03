@@ -17,7 +17,8 @@ from typing import Any, Literal
 from pydantic import JsonValue
 
 from platform_api.builder.cards import card_spec
-from platform_api.builder.models import CardView
+from platform_api.builder.models import BlockKind as PlanKind
+from platform_api.builder.models import BlockView, CardView, N8nBlockKind
 from platform_api.builder.n8n_draft import blocks_of
 from platform_api.builder.versions import schedule_of, schedule_words
 from platform_api.orchestration import (
@@ -581,17 +582,49 @@ def _kind(flow: Flow, name: str) -> BlockKind | None:
 
 def _step(version: _Version, name: str) -> Step:
     block = version.flow.blocks[name]
+    ours = face(block.type, block.version, block.parameters).ours
+    return Step(_quote(name), ours, _tag(block, name in version.on_approval))
+
+
+def _tag(block: Block, on_approval: bool) -> str:
     seen = face(block.type, block.version, block.parameters)
     match seen.kind:
         case None:
-            tag = UNCLASSED if seen.ours else ON_SET_UP if name in version.on_approval else NOT_YET
+            return UNCLASSED if seen.ours else ON_SET_UP if on_approval else NOT_YET
         case "read":
-            tag = f"Reads {_read_system(block.parameters)}"
+            return f"Reads {_read_system(block.parameters)}"
         case "shape" | "system":
-            tag = seen.tag or UNCLASSED
+            return seen.tag or UNCLASSED
         case kind:
-            tag = OUR_TAGS.get(kind, UNCLASSED)
-    return Step(_quote(name), seen.ours, tag)
+            return OUR_TAGS.get(kind, UNCLASSED)
+
+
+OFF_THE_LINE: frozenset[N8nBlockKind] = frozenset(
+    {"schedule", "start", "manual", "error", "record"}
+)
+"""The line's first step stands for whatever started the run, and Record the run, which the
+platform puts after each trigger, is never a step of its own."""
+LINE_KINDS: Mapping[N8nBlockKind, PlanKind] = {"ask": "approval", "write": "write_action"}
+
+
+def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
+    """The run line's steps for a workflow with no agent to name a step after, as a drafted one
+    or one made in n8n may be: each block a run meets, in order and by its own name, tagged with
+    what it does as the report tags it."""
+    blocks = [] if document is None else blocks_of(document)
+    if document is None or not blocks or any(block.kind == "agent" for block in blocks):
+        return []
+    flow = read_flow(document)
+    on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
+    return [
+        BlockView(
+            key=f"step_{number}",
+            name=block.name,
+            description=_tag(flow.blocks[block.name], on_approval=False),
+            kind=LINE_KINDS.get(block.kind, "step"),
+        )
+        for number, block in enumerate(on_line, start=1)
+    ]
 
 
 def _read_system(parameters: Mapping[str, JsonValue]) -> str:

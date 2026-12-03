@@ -8,7 +8,17 @@ from pydantic import Field
 
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.source_stops import CAUSES, Delay, SourceStop, headline, read_stop
-from platform_api.shared import JIRA_SITE_CHANGED, NO_START_BLOCK, WRITE_STOP_ADVICE, RunId
+from platform_api.shared import (
+    CANNOT_SEAL,
+    DELETED_BEFORE_WORDS,
+    JIRA_SITE_CHANGED,
+    NO_START_BLOCK,
+    UNKNOWN_PUBLISHER_WORDS,
+    VERSION_FAILED_CHECK,
+    WRITE_STOP_ADVICE,
+    WRITES_REFUSED_WORDS,
+    RunId,
+)
 from platform_api.wire import FailureReason, WireModel
 
 type SuggestedAction = Literal[
@@ -171,6 +181,58 @@ SITE_CHANGED = Advice(
 )
 
 
+NOTHING_READ_OR_WRITTEN = "Nothing was read or written."
+NOTHING_WRITTEN = "Nothing was written."
+
+SAFETY_STOPS: Mapping[str, Advice] = {
+    VERSION_FAILED_CHECK: Advice(
+        explanation="The run stopped as it started, because this version of the workflow hasn't "
+        "passed the safety check.",
+        likely_cause="The safety checker found a problem in this version, or hasn't checked it "
+        "yet. No run of it goes on until it passes.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to look at this "
+        "version, then start a new run once it passes the check.",
+    ),
+    UNKNOWN_PUBLISHER_WORDS: Advice(
+        explanation="The run stopped as it started, because the platform can't tell who "
+        "published this version of the workflow.",
+        likely_cause="It was published in n8n by an account the platform can't match to anyone "
+        "on the People list. No run of it goes on.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to check who "
+        "published this version, then start a new run.",
+    ),
+    WRITES_REFUSED_WORDS: Advice(
+        explanation="The run stopped before it asked for approval, because this version of the "
+        "workflow can make a change without approval.",
+        likely_cause="The workflow was changed so that a write can run without the approval "
+        "step, so the safety checker refuses this version's writes.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_WRITTEN} Put the approval step back, or undo the change, in "
+        "the Portal, then start a new run.",
+    ),
+    DELETED_BEFORE_WORDS: Advice(
+        explanation="The run stopped before it asked for approval, because the workflow was "
+        "deleted.",
+        likely_cause="Someone deleted the workflow while this run was going.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_WRITTEN} A deleted workflow runs no more, so nothing else is "
+        "needed unless it was deleted by mistake.",
+    ),
+    CANNOT_SEAL: Advice(
+        explanation="The run stopped before it asked for approval, because the platform can't "
+        "keep n8n's resume address safe.",
+        likely_cause="SETTINGS_ENCRYPTION_KEY is not set on the platform.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_WRITTEN} Ask a maintainer to set SETTINGS_ENCRYPTION_KEY, then "
+        "start a new run.",
+    ),
+}
+"""The safety checker's stops before any write, by the words the run stopped with. Each says
+what stopped the run, so none is taken for a blocked write."""
+
+
 STOPPED_WHILE_WRITING = Advice(
     explanation=ADVICE["StoppedByUpdate"].explanation,
     likely_cause="The run started before the update and was making its changes.",
@@ -249,6 +311,8 @@ def explain_failure(failure: RunFailedData) -> Advice:
         return WRITE_REFUSED
     if failure.reason == "SafetyDenied" and failure.message == JIRA_SITE_CHANGED:
         return SITE_CHANGED
+    if failure.reason == "SafetyDenied" and failure.message in SAFETY_STOPS:
+        return SAFETY_STOPS[failure.message]
     if failure.reason == "StoppedByUpdate" and failure.stage == "acting":
         return STOPPED_WHILE_WRITING
     if (
@@ -436,7 +500,6 @@ class Answers(WireModel):
     next: Literal["retry", "report"]
 
 
-NOTHING_WRITTEN = "Nothing. No ticket was written."
 # The log holds a write's done event only once the whole write step succeeds, and Jira can make a
 # ticket and lose its answer, so at the write step nobody can say from the log what was written.
 MAYBE_WRITTEN = "The approved write may or may not have reached Jira."
