@@ -335,6 +335,29 @@ async def test_a_press_after_approval_is_turned_back_on_asks_for_a_deploy_that_g
     assert len(lab.n8n.held) == 1, "n8n holds one workflow for it"
 
 
+async def test_a_deploy_the_worker_can_t_take_holds_up_no_other_and_never_moves(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG4 safety review, minor 10: an error on one row, here a press no target owns, ended the
+    worker's round before any step ran, every round."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval) VALUES ('dep_nobody', 'uc_nobody', 'pressed', 'alice', %s, 'asked')",
+            (NOW,),
+        )
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+
+    await lab.work()
+
+    assert (await record(lab, view["drafted_id"])).state == "on"
+    assert lab.deploys is not None
+    nobody = await lab.deploys.get("dep_nobody")
+    assert nobody is not None and nobody.state == "pressed", "it stays where it was"
+
+
 STEPS = {"approval_off": 0, "moved": 1, "tested": 2}
 """How many of the worker's rounds take a press with approval off to each step."""
 
