@@ -53,6 +53,7 @@ from platform_api.orchestration import (
     copy_owner,
     grade,
     sandbox_form,
+    unpinned_for_tests,
     workflow_digest,
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
@@ -756,13 +757,16 @@ async def test_a_change_to_who_can_use_a_system_needs_one_approver(c: ChangeLab)
     assert (await c.page(approval_id, "bob"))["approval"]["status"] == "approved"
 
 
+SCHEDULE, NO_OP = "n8n-nodes-base.scheduleTrigger", "n8n-nodes-base.noOp"
+
+
 def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
     live = {
         "name": "Release check",
         "nodes": [
-            {"name": "Every day", "type": "n8n-nodes-base.scheduleTrigger", "parameters": {}},
-            {"name": "Notify", "type": "n8n-nodes-base.noOp", "parameters": {"a": 1}},
-            {"name": "Gone", "type": "n8n-nodes-base.noOp", "parameters": {}},
+            {"name": "Every day", "type": SCHEDULE, "typeVersion": 1.2, "parameters": {}},
+            {"name": "Notify", "type": NO_OP, "typeVersion": 1, "parameters": {"a": 1}},
+            {"name": "Gone", "type": NO_OP, "typeVersion": 1, "parameters": {}},
         ],
         "connections": {},
         "settings": {"timezone": "Asia/Singapore", "errorWorkflow": "wfError", "callers": "x"},
@@ -771,7 +775,7 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
     copy = sandbox_form(live)
     copy["nodes"] = [n for n in copy["nodes"] if n["name"] != "Gone"]
     copy["nodes"][1]["parameters"] = {"a": 2}
-    copy["nodes"].append({"name": "Added", "type": "n8n-nodes-base.noOp", "parameters": {}})
+    copy["nodes"].append({"name": "Added", "type": NO_OP, "typeVersion": 1, "parameters": {}})
     copy["settings"]["timezone"] = "Europe/London"
 
     candidate = candidate_of(copy, live, {}, "uc1")
@@ -784,6 +788,33 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
         "Added “Added”.",
         "Changed its settings: the time zone.",
     ]
+
+
+def test_the_candidate_pins_each_block_a_test_run_would_run_for_real_before_it_is_approved():
+    """DG-PIN: a change that adds one of n8n's blocks that would post, write or call out gets
+    its pin in the candidate, so the approval binds it and the deploy's test run writes it to n8n
+    with the version. A pin the live version had is kept."""
+    live = {
+        "name": "Release check",
+        "nodes": [
+            {"name": "Every day", "type": SCHEDULE, "typeVersion": 1.2, "parameters": {}},
+            {"name": "Tell", "type": "CUSTOM.wabTell", "parameters": {}},
+            {"name": "Hook", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2},
+        ],
+        "connections": {"Every day": {"main": [[{"node": "Tell", "type": "main", "index": 0}]]}},
+        "settings": {},
+        "pinData": {"Hook": [{"json": {"kept": True}}]},
+    }
+    copy = sandbox_form(live)
+    copy["nodes"].append({"name": "Run code", "type": "n8n-nodes-base.code", "typeVersion": 2})
+
+    candidate = candidate_of(copy, live, {}, "uc1")
+
+    assert candidate["pinData"] == {
+        "Hook": [{"json": {"kept": True}}],
+        "Run code": [{"json": {"skipped": "Run code skipped in the test run."}}],
+    }
+    assert unpinned_for_tests(candidate) == []
 
 
 def test_a_candidate_with_n8n_s_own_block_first_gets_record_the_run_before_it():
