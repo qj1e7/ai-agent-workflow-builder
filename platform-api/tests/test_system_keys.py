@@ -597,7 +597,7 @@ async def test_an_operator_s_key_for_a_system_the_settings_hold_gives_way_at_sta
     """The lead's review of the M1 fix: a Jira key an Operator renewed before the refusal must
     give way to the settings' key under the fixed id, and at no moment may the record name a
     place n8n doesn't hold. Startup is the seed, then the first key sweep."""
-    given = {**GIVEN, "jira": SETTINGS_JIRA}
+    given: dict[KeySystem, N8nKey] = {**GIVEN, "jira": SETTINGS_JIRA}
     first = platform_keys(sk, given)
     await first.adopt({"jira": JIRA_PLACE})
     await first.sweep()

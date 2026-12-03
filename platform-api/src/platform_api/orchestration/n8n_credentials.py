@@ -25,7 +25,9 @@ n8n (ADR 0058), which the platform noted then and never treats as its own (quara
 """
 
 import asyncio
+import base64
 import hashlib
+import hmac
 import json
 import logging
 import secrets
@@ -33,6 +35,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
+from urllib.parse import quote, quote_plus
 
 import httpx
 
@@ -67,6 +70,7 @@ TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
 CANT_TEST_NOW: Final = "n8n couldn't test it just now. Try again in a minute."
+COULDNT_TEST: Final = "n8n couldn't test {name} with what was filled in, so check each field."
 DATABASE_DIDNT_CONNECT: Final = (
     "{name} didn't take these details, or couldn't be reached with them, so check each one."
 )
@@ -81,6 +85,10 @@ class Vault(Protocol):
     def seal(self, key: str) -> str: ...
 
     def open(self, sealed: str) -> str | None: ...
+
+    def mark(self, text: str) -> str:
+        """An HMAC of `text` under a key derived from SETTINGS_ENCRYPTION_KEY."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -122,17 +130,31 @@ def state_of(tested: Tested) -> tuple[KeyState, str | None] | None:
             return None
 
 
-def fingerprint(kind: str, data: Mapping[str, Any], salt: str) -> str:
-    """Says whether there is new data for a key, without keeping the secret."""
+type Mark = Callable[[str], str]
+
+
+def fingerprint(kind: str, data: Mapping[str, Any], salt: str, mark: Mark) -> str:
+    """Says whether there is new data for a key, without keeping the secret. It is an HMAC under a
+    key derived from SETTINGS_ENCRYPTION_KEY, so someone who reads the database can't check a
+    guessed password against it (the Fable review of DG9, minor 7)."""
     body = json.dumps({"kind": kind, "data": dict(data)}, sort_keys=True)
-    return f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
+    return f"{salt}:{mark(salt + body)}"
 
 
-def _same(kind: str, data: Mapping[str, Any], kept: str | None) -> bool:
+def _same(kind: str, data: Mapping[str, Any], kept: str | None, mark: Mark) -> bool:
     if kept is None or ":" not in kept:
         return False
     salt = kept.partition(":")[0]
-    return secrets.compare_digest(fingerprint(kind, data, salt), kept)
+    return secrets.compare_digest(fingerprint(kind, data, salt, mark), kept)
+
+
+_PROCESS_KEY = secrets.token_bytes(32)
+
+
+def _process_mark(text: str) -> str:
+    """With no SETTINGS_ENCRYPTION_KEY, a key of this process alone, so each start makes the keys
+    from the settings again."""
+    return hmac.new(_PROCESS_KEY, text.encode(), hashlib.sha256).hexdigest()
 
 
 def key_id() -> str:
@@ -178,8 +200,6 @@ class Putting:
     account: str | None
     tested: bool
     by: str
-    secrets: tuple[str, ...]
-    """The values n8n's answer must never repeat."""
 
 
 @dataclass(frozen=True)
@@ -208,6 +228,7 @@ class PlatformKeys:
         self._api = api
         self._keys = dict(keys)
         self._vault = vault
+        self._mark: Mark = _process_mark if vault is None else vault.mark
         self._home = home or (lambda: platform_project(db))
         self._lock = asyncio.Lock()
         """One look at n8n's keys at a time, so a sweep never deletes a key another is making or
@@ -275,23 +296,15 @@ class PlatformKeys:
                     await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
                 ).fetchone()
             key = key_id() if row is None else row["id"]
-            try:
-                await self._api.delete_credential(key)
-                made = await self._api.create_credential(
-                    key, putting.name, putting.kind, putting.data, home
-                )
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not take %s's key: %s", putting.name, answered(error))
-                return Put(TryLater(CANT_TEST_NOW))
             sealed = self._vault.seal(json.dumps(dict(putting.data)))
             state, words = state_of(tried) or ("not_tested", None)
-            print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8))
+            print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
             async with self._db.transaction("orchestration") as uow:
                 await uow.conn.execute(
                     "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                     " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
                     " address, account, added_by, added_at, state, state_words, tested_at)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
+                    " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
                     " %s, %s, %s)"
                     " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind,"
                     " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
@@ -306,8 +319,6 @@ class PlatformKeys:
                         putting.system,
                         putting.kind,
                         print_,
-                        made.created_at,
-                        made.updated_at,
                         uow.now,
                         sealed,
                         putting.address,
@@ -322,6 +333,27 @@ class PlatformKeys:
                 verb = "added" if row is None else "updated"
                 await _history.record_change(
                     uow, "systems", UserId(putting.by), f"{putting.name} was {verb}."
+                )
+            # The record comes first, with n8n's stamps empty, so n8n never holds the new key
+            # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
+            # no check counts the key as made, and a sweep makes it again from the record.
+            try:
+                await self._api.delete_credential(key)
+                made = await self._api.create_credential(
+                    key, putting.name, putting.kind, putting.data, home
+                )
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning(
+                    "n8n did not take %s's key, so the next sweep makes it from the record: %s",
+                    putting.name,
+                    answered(error),
+                )
+                return Put(tried)
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET n8n_created_at = %s,"
+                    " n8n_updated_at = %s WHERE id = %s AND fingerprint = %s",
+                    (made.created_at, made.updated_at, key, print_),
                 )
             log.info("an Operator %s %s's key in n8n", verb, putting.name)
             return Put(tried)
@@ -349,7 +381,9 @@ class PlatformKeys:
         except N8nError as error:
             if error.status == 400:
                 return NotPassed(
-                    _scrubbed(f"n8n didn't take what was filled in: {error}", putting.secrets)
+                    _scrubbed(
+                        f"n8n didn't take what was filled in: {error}", secrets_in(putting.data)
+                    )
                 )
             return TryLater(CANT_TEST_NOW)
         except httpx.HTTPError:
@@ -357,7 +391,7 @@ class PlatformKeys:
         try:
             if not putting.tested:
                 return NoTest()
-            return await self._tested(trial, putting.system, putting.secrets)
+            return await self._tested(trial, putting.system, secrets_in(putting.data))
         finally:
             try:
                 await self._api.delete_credential(trial)
@@ -375,7 +409,8 @@ class PlatformKeys:
         except N8nError as error:
             if error.status is not None and error.status >= 500:
                 return TryLater(CANT_TEST_NOW)
-            raise
+            log.warning("n8n's test of %s's key answered %s", name, answered(error))
+            return NotPassed(COULDNT_TEST.format(name=name))
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         if works:
@@ -466,7 +501,7 @@ class PlatformKeys:
                     "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
                 )
                 if row["system"] in self._keys:
-                    await self._seed(uow, cast(KeySystem, row["system"]))
+                    await self._seed(uow, row["system"])
             log.warning(
                 "took off the %s key %s put on Systems, at %s: the platform's own blocks use %s"
                 " from its settings, so the settings' key is the one in use",
@@ -536,7 +571,7 @@ class PlatformKeys:
                     log.warning("the platform can't open %s's key, so it is not made", row["id"])
                     continue
                 present = row["id"] in held and row["n8n_created_at"] is not None
-                same = _same(row["kind"], data, row["fingerprint"])
+                same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
                     last = row["tested_at"]
                     if last is None or self._db.clock() - last >= TEST_DAILY:
@@ -586,7 +621,7 @@ class PlatformKeys:
         assert self._api is not None
         system = CATALOGUE.get(row["system"])
         name = row["system"] if system is None else system.name
-        print_ = fingerprint(row["kind"], data, secrets.token_hex(8))
+        print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
         try:
             made = await self._api.create_credential(
                 row["id"], f"{name}, a System key", row["kind"], data, home
@@ -678,7 +713,9 @@ _SECRET_NAMES: Final = ("token", "secret", "password", "key")
 
 
 def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
-    """The values of a key's fields whose names say they are secret."""
+    """The values of a key's fields whose names say they are secret: the one list a save and
+    every test after hide from n8n's words. It covers each field n8n marks a password on every
+    form Settings, Systems draws (tests/test_system_keys.py)."""
     return tuple(
         value
         for name, value in data.items()
@@ -687,11 +724,25 @@ def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def _scrubbed(words: str, hidden: Sequence[str]) -> str:
-    """n8n's words with every secret taken out, short and on one line."""
-    for value in hidden:
-        if len(value) >= 4:
-            words = words.replace(value, "…")
+    """n8n's words with every secret taken out, as written, URL-encoded or in base64, short and on
+    one line."""
+    forms = {form for value in hidden if len(value) >= 4 for form in _written(value)}
+    for form in sorted(forms, key=len, reverse=True):
+        words = words.replace(form, "…")
     return " ".join(words.split())[:400]
+
+
+def _written(value: str) -> set[str]:
+    raw = value.encode()
+    encoded = {base64.b64encode(raw).decode(), base64.urlsafe_b64encode(raw).decode()}
+    return {
+        value,
+        quote(value, safe=""),
+        quote(value),
+        quote_plus(value),
+        *encoded,
+        *(e.rstrip("=") for e in encoded),
+    }
 
 
 _history = ConfirmationStore()

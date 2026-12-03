@@ -261,9 +261,6 @@ class SystemKeys:
         except N8nError, httpx.HTTPError:
             return CantRead()
         data |= platform_fields(place.host, sendable)
-        hidden = tuple(
-            str(values[f.name]) for f in drawn.fields if f.kind == "secret" and f.name in values
-        )
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -274,7 +271,6 @@ class SystemKeys:
                 place.account,
                 drawn.form.tested,
                 person.user_id,
-                hidden,
             )
         )
         match put.tested:
