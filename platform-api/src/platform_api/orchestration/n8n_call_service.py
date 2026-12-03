@@ -697,7 +697,8 @@ class NodeCalls:
             start = await self._book.start(uow, facts.start_nonce)
         version = None
         if version_id is not None:
-            version = await self._workflows.version(facts.workflow_id, version_id)
+            ran_with = facts.settings or {}
+            version = await self._workflows.version(facts.workflow_id, version_id, ran_with)
         link = decide_link(facts, retried, start, version, uow.now, own.on)
 
         async def linked(run_id: RunId) -> RunId:

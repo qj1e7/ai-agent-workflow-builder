@@ -157,7 +157,7 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
-from platform_api.settings import KeySystem, N8nKey, Settings
+from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
 log = logging.getLogger(__name__)
@@ -431,6 +431,10 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
         held[spec.said] = SystemPlace(
             spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
         )
+    # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
+    # unless the platform's own GitHub key names another. A record that names a system with no
+    # address never runs (deploys.still_in_place), and the release check reads GitHub (DG7).
+    held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
     return held
 
 
@@ -726,6 +730,7 @@ async def build(settings: Settings) -> Services:
         simulations=use_case_simulations,
         tell_flow=settings.teams_tell_webhook_url is not None,
         reads=read_sources(settings, jira, confluence),
+        systems=systems,
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.

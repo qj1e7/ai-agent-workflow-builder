@@ -20,7 +20,7 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
-from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, record_of
+from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, record_of
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
@@ -59,6 +59,7 @@ from platform_api.shared import UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, NOW, TEAM_ZONE
 from tests.test_builder_lifecycle import Lab, ModelConnected, start_run
+from tests.test_drafted_workflows import HELD
 from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, Drafts, N8nLab, lab
 from tests.test_n8n_lifecycle import Workflows, made, move, version_row
 from tests.test_watchlist_n8n import Starts, World, watchlist_before_the_move, world
@@ -153,6 +154,7 @@ def on_n8n(
         requests=requests,
         time_zone=ZoneInfo(zone),
         simulations=simulations,
+        systems=HeldNow(HELD),
     )
     lab.app.state.builder = lab.builder
 
@@ -480,7 +482,7 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     second = await version_row(v.own, use_case_id, 2)
     assert (second["published_by"], second["published_in"]) == (None, "n8n")
     ran = await v.builder.facts.version(workflow_id, second["n8n_version_id"])
-    assert ran is not None and ran.unknown, "its runs stop at their first block (D5)"
+    assert ran is None, "never deployed, so its runs stop at their first block, as for D5"
     versions = (await v.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
     assert versions["versions"][0] | {"at": None} == versions["versions"][0] | {
         "at": None,

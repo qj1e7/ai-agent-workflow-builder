@@ -23,6 +23,7 @@ from platform_api.builder.deploys import (
     CarryPath,
     Deploy,
     NotCarried,
+    Systems,
     carry,
     carry_from,
     counted,
@@ -629,6 +630,7 @@ class Builder:
         simulations: UseCaseSimulations | None = None,
         tell_flow: bool = False,
         reads: Mapping[str, SourceReads] | None = None,
+        systems: Systems | None = None,
     ) -> None:
         self._db = db
         self._tell_flow = tell_flow
@@ -647,7 +649,7 @@ class Builder:
         self._history = history
         self._n8n = n8n
         self.public_base_url = public_base_url
-        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads)
+        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads, systems)
         """What node calls ask of the builder, and what a draft is graded against."""
         self._jira_projects = frozenset(
             place.id for entry in writes if entry.connector == "jira" for place in entry.places

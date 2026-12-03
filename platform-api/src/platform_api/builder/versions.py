@@ -472,6 +472,12 @@ def _settings(settings: Mapping[str, Any] | None) -> dict[str, Any]:
     return {**SETTING_FILLS, **given}
 
 
+def same_settings(ran: Mapping[str, Any] | None, deployed: Mapping[str, Any] | None) -> bool:
+    """Whether an execution runs with the settings a version was deployed with, each as n8n runs
+    with them: n8n fills in the ones it runs with by default, such as binaryMode (spike DG-S2)."""
+    return _settings(ran) == _settings(deployed)
+
+
 def _as_n8n_runs(document: Mapping[str, Any]) -> dict[str, Any]:
     """The workflow with n8n's own value wherever a block leaves one out, so two workflows n8n
     runs the same way compare equal however its editor saved them."""

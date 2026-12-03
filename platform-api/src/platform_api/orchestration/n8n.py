@@ -634,6 +634,8 @@ class ExecutionRecord:
     nodes: Mapping[str, NodeRun] = field(default_factory=dict[str, "NodeRun"])
     """Each block's tries, from the run data, also those of a block that went on past its
     failure. Read only with the execution's data."""
+    settings: Mapping[str, JsonValue] | None = None
+    """The settings it runs with, from its workflowData. Read only with the execution's data."""
 
 
 @dataclass(frozen=True)
@@ -1001,7 +1003,13 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _ran(execution),
         _failed_block(execution),
         node_runs(_at(execution.data, *result, "runData")),
+        _settings_ran(execution),
     )
+
+
+def _settings_ran(execution: _ExecutionOut) -> Mapping[str, JsonValue] | None:
+    settings = (execution.workflow_data or {}).get("settings")
+    return cast(dict[str, JsonValue], settings) if isinstance(settings, dict) else None
 
 
 def _failed_block(execution: _ExecutionOut) -> dict[str, Any] | None:
@@ -1524,7 +1532,12 @@ def _listed(out: _ListedOut) -> ListedWorkflow:
 def _facts(record: ExecutionRecord) -> ExecutionFacts:
     retry_of = None if record.retry_of is None else N8nExecutionId(record.retry_of)
     return ExecutionFacts(
-        record.workflow_id, record.mode, retry_of, record.start_nonce, record.version_id
+        record.workflow_id,
+        record.mode,
+        retry_of,
+        record.start_nonce,
+        record.version_id,
+        record.settings,
     )
 
 

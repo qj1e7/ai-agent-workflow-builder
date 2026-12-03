@@ -247,7 +247,12 @@ class N8nLab:
     ) -> BuilderWorkflowFacts:
         reader = releases or Releases(ReleasesRead(releases=[]))
         return BuilderWorkflowFacts(
-            self.lab.h.db, self.lab.builder, reader, WRITES, reads=reads or {}
+            self.lab.h.db,
+            self.lab.builder,
+            reader,
+            WRITES,
+            reads=reads or {},
+            systems=HeldNow(HELD),
         )
 
 
@@ -273,6 +278,7 @@ def with_n8n(lab: Lab, drafts: N8nWorkflows, time_zone: ZoneInfo = TEAM_TIME_ZON
         n8n=drafts,
         writes=WRITES,
         time_zone=time_zone,
+        systems=HeldNow(HELD),
     )
     lab.app.state.builder = lab.builder
 
@@ -450,7 +456,9 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    assert await facts.version("wf1", draft) == RanVersion("safe", None)
+    assert await facts.version("wf1", draft) == RanVersion("safe", None), (
+        "moved by its deploy and not yet on, so it runs only as that deploy's test run"
+    )
     assert await facts.version("wf1", "v-unknown") is None
 
 

@@ -198,8 +198,9 @@ async def record_the_run(
     async with h.db.transaction("orchestration") as uow:
         start = await CallBook().issue_start(uow, RunId(run_id), kind, workflow_id)
     mode = "manual" if kind == "test" else "webhook"
+    settings = v.n8n.workflows[workflow_id].get("settings")
     executions = Executions(
-        {TEST_EXECUTION: ExecutionFacts(workflow_id, mode, None, start.nonce, ran)}
+        {TEST_EXECUTION: ExecutionFacts(workflow_id, mode, None, start.nonce, ran, settings)}
     )
     facts, sources = v.builder.facts, FakeSources()
     calls = NodeCalls(

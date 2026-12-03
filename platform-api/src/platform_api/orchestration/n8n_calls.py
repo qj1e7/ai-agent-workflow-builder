@@ -142,6 +142,11 @@ class ExecutionFacts:
     version_id: str | None
     """n8n's workflowVersionId: the published version, or a draft run by hand. A retry has none
     and runs its original's."""
+    settings: Mapping[str, Json] | None = None
+    """The settings the execution runs with, from its workflowData. n8n runs a change to a
+    workflow's settings alone at once, under the same version id (spike DG-S2), so the first
+    call compares them with the deployed version's. None when n8n gave none, which matches no
+    deployed version."""
 
 
 class N8nReads(Protocol):
@@ -157,6 +162,21 @@ class Publisher:
 
 
 @dataclass(frozen=True)
+class Deployed:
+    """The deploy record that makes a version deployed (ADR 0061, section 4), as a run of it
+    reads it."""
+
+    record: str
+    by: UserId
+    """Who pressed Deploy to live, or made the version by a carry path such as Save schedule.
+    A write the record doesn't ask an Approver for runs in their name."""
+    unasked: frozenset[str]
+    """Our writes, by block name, that some path reaches with no Ask an Approver step before
+    it. Only these may write with no approved request. Any other write needs one, a write the
+    record doesn't name included."""
+
+
+@dataclass(frozen=True)
 class RanVersion:
     grade: Grade
     publisher: Publisher | None
@@ -165,9 +185,11 @@ class RanVersion:
     """Every other author of the workflow it runs: whoever published that same n8n version
     before, and the authors of a workflow a roll back, an Undo or the yes put back published
     again. A run of it is their work too (ADR 0026)."""
-    tried: bool = False
-    """A draft an Approver said yes to, which the builder put beside the version in use for its
-    one test run. It counts in the version check for a test run only (`counted_for`)."""
+    deployed: Deployed | None = None
+    """The record that makes it deployed. None for a version that runs only as its own deploy's
+    test run: one Deploy to live moved into the platform's n8n and is testing, or one tried
+    beside the version in use. The version check counts it for a test run only
+    (`counted_for`)."""
 
     @property
     def parties(self) -> tuple[UserId, ...]:
@@ -221,7 +243,14 @@ class WorkflowFacts(Protocol):
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None: ...
 
-    async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None: ...
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: Mapping[str, Json] | None = None
+    ) -> RanVersion | None:
+        """The version, if it may run: one a deploy record makes deployed, with each system it
+        names still in place, or one that runs only as its deploy's test run. With `settings`,
+        those an execution runs with must be the deployed version's too, as a run's first call
+        checks them. None for any other."""
+        ...
 
     async def agents(self) -> Sequence[NodeOption]: ...
 
@@ -585,9 +614,9 @@ def check_start(
 
 
 def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
-    """The version as the version check counts it for a start. A tried draft is none of ours
-    for any start but a test run, as it was before its yes."""
-    return None if version is not None and version.tried and not test else version
+    """The version as the version check counts it for a start. One that isn't deployed, which
+    runs only as its deploy's test run, is none of ours for any start but a test run."""
+    return None if version is not None and version.deployed is None and not test else version
 
 
 def version_problem(version: RanVersion | None) -> Refused | None:
