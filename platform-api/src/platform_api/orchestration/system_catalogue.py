@@ -371,7 +371,9 @@ def _field(
 ) -> FormField:
     name = str(prop["name"])
     options = cast(Mapping[str, Any], prop.get("typeOptions") or {})
-    default = prop.get("default")
+    # n8n's database host is localhost, the platform's own machine, never the team's database.
+    database = isinstance(form.address, Database) and name == form.address.host
+    default = None if database else prop.get("default")
     kind: FieldKind = {"number": "number", "boolean": "switch", "options": "choice"}.get(
         str(prop.get("type")), "secret" if options.get("password") else "text"
     )  # type: ignore[assignment]
