@@ -1,5 +1,6 @@
 import hmac
 import logging
+from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol, Self, TypedDict
 
@@ -97,6 +98,18 @@ class ApprovalActionView(WriteActionView):
         description="Where this write goes, as the Approver reads it before saying yes: "
         '"the practice Jira", or the host of the Jira set up now. "a Jira that is no longer set '
         'up" when the target names another Jira site, or none, so the write would be refused.'
+    )
+
+
+class GuardedStepView(WireModel):
+    block: str = Field(description="The block's name in the workflow, as its maker wrote it.")
+    words: str = Field(
+        description='What it does, in code\'s words, such as "Could change data in GitLab".'
+    )
+    system: str | None = Field(description="The system it reaches, when code can tell.")
+    changes: bool = Field(
+        description="It is one of n8n's own blocks that could change something, which is why the "
+        "step asks even when nothing was proposed."
     )
 
 
@@ -308,6 +321,17 @@ class ApprovalView(WireModel):
     questions: list[QuestionView] = Field(
         description="What Approvers asked the requester, the first asked first. A question "
         "decides nothing. Once the request is decided they stay here, read only."
+    )
+    guards: list[GuardedStepView] = Field(
+        description="The next steps the run's Ask an Approver step guards: the blocks after its "
+        "Yes exit before the next such step, in the workflow's order, leaving out blocks that "
+        "only route or reshape items. Empty for a request made before they were kept. With no "
+        "actions, these are what the Approver approves."
+    )
+    read: list[str] = Field(
+        description="What the run brought to the step, one item a line, each field by its name. "
+        "The values are the run's data. A yes passes these items on to the steps above, and "
+        "nothing else. Empty when it brought none."
     )
 
 
@@ -705,6 +729,8 @@ async def get_approval(
         not_checked=list(detail.not_checked),
         requester=detail.requester,
         questions=[question_view(q) for q in detail.questions],
+        guards=[GuardedStepView(**asdict(step)) for step in detail.asked.guards],
+        read=list(detail.asked.item_lines),
     )
 
 

@@ -1,10 +1,11 @@
 import hashlib
 import hmac
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Literal, NewType, Protocol
+from typing import Any, Final, Literal, NewType, Protocol
 from urllib.parse import urlsplit
 
 import httpx
@@ -65,12 +66,27 @@ WAKE_POLICY = WakePolicy()
 type WakeDecision = Literal["yes", "no", "no_answer"]
 
 
+NO_ITEMS: Final = "[]"
+
+
+def passed_on(items: Sequence[Mapping[str, Any]]) -> str:
+    """The items a wake passes on, as the text its mac covers."""
+    return json.dumps(list(items), separators=(",", ":"), ensure_ascii=False)
+
+
 def wake_mac(
-    node_key: str, execution: N8nExecutionId, request: ApprovalId, decision: WakeDecision
+    node_key: str,
+    execution: N8nExecutionId,
+    request: ApprovalId,
+    decision: WakeDecision,
+    items: str = NO_ITEMS,
 ) -> str:
-    """The mac Ask for a yes checks: HMAC-SHA256 with WAB_NODE_KEY over the execution id, our
-    request id and the decision, one per line (n8n-node-pack/README.md)."""
-    message = "\n".join((execution, request, decision))
+    """The mac Ask an Approver checks: HMAC-SHA256 with WAB_NODE_KEY over the execution id, our
+    request id, the decision and the SHA-256 of the items it passes on, one per line
+    (n8n-node-pack/README.md). Yes passes on the items the Approvers saw, so the steps after it
+    get exactly those."""
+    digest = hashlib.sha256(items.encode()).hexdigest()
+    message = "\n".join((execution, request, decision, digest))
     return hmac.new(node_key.encode(), message.encode(), hashlib.sha256).hexdigest()
 
 
@@ -109,7 +125,11 @@ type WakeAnswer = Delivered | Gone
 
 class Waker(Protocol):
     async def wake(
-        self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision
+        self,
+        held: HeldWait,
+        request_id: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Any]] = (),
     ) -> WakeAnswer:
         """Raises DispatchFailure when n8n did not take it, to be tried again."""
         ...
@@ -170,6 +190,12 @@ class ApprovalNotice:
     steps: tuple[AskedStep, ...] = ()
     not_deciding: tuple[str, ...] = ()
     owner_name: str = ""
+    guards: tuple[str, ...] = ()
+    """The steps an Ask an Approver step guards, one line each (DG-ASK)."""
+    read: tuple[str, ...] = ()
+    """The first few items the run brought to the step, one line each, as data."""
+    read_count: int = 0
+    """How many items it brought."""
 
 
 @dataclass(frozen=True)
@@ -310,17 +336,23 @@ class N8nWaker:
         self._client = client
 
     async def wake(
-        self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision
+        self,
+        held: HeldWait,
+        request_id: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Any]] = (),
     ) -> WakeAnswer:
         url = self._box.open(held.sealed_url)
         path = None if url is None else resume_path(url, held.execution_id)
         if path is None:
             raise DispatchFailure("the resume address could not be opened")
-        mac = wake_mac(self._node_key, held.execution_id, request_id, decision)
+        text = passed_on(items)
+        mac = wake_mac(self._node_key, held.execution_id, request_id, decision, text)
         body = {
             "execution_id": held.execution_id,
             "request_id": request_id,
             "decision": decision,
+            "items": text,
             "mac": mac,
         }
         try:

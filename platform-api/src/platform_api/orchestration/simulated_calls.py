@@ -644,7 +644,7 @@ class SimulatedCalls:
     def _note(
         self, run: SimulatedRun, call: NodeCall, answer: CallResult, replayed: bool = False
     ) -> CallResult:
-        asked = {k: v for k, v in asdict(call.work).items() if k != "resume_url"}
+        asked = {k: v for k, v in asdict(call.work).items() if k not in ("resume_url", "items")}
         outcome, status, detail, items = _shown(answer)
         record = CallRecord(
             at=self._clock(),

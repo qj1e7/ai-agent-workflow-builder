@@ -15,7 +15,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Awaitable, Mapping, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
@@ -29,6 +29,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.block_sources import source_stop
 from platform_api.orchestration.cards import TOOL_RULES
+from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -182,6 +183,80 @@ class Publisher:
 
 
 @dataclass(frozen=True)
+class GuardedStep:
+    """A block that runs only after an Ask an Approver step's Yes exit, as the Approver reads it
+    (DG-ASK)."""
+
+    block: str
+    words: str
+    """What it does, in code's words, such as "Could change data in GitLab"."""
+    system: str | None
+    """The system it reaches, when code can tell."""
+    changes: bool
+    """One of n8n's own blocks that could change something, deny by default. Our Make the
+    approved changes is not one: it makes only what an Approver approved."""
+
+
+@dataclass(frozen=True)
+class AskStep:
+    approvers: int
+    """How many Approvers decide, one after the other: 1 or 2."""
+    guards: tuple[GuardedStep, ...]
+
+    @property
+    def asks_with_nothing_proposed(self) -> bool:
+        return any(step.changes for step in self.guards)
+
+
+ASKED_ITEMS_LIMIT: Final = 100
+"""The most items an Ask an Approver step shows its Approvers and passes on, as many as a Read
+returns."""
+ASKED_BYTES_LIMIT: Final = 128 * 1024
+"""The most bytes of them, written as compact JSON."""
+FIELDS_SHOWN: Final = 8
+VALUE_LIMIT: Final = 80
+ITEM_LIMIT: Final = 300
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What an Ask an Approver step showed its Approvers beside the proposal, kept with the
+    request (DG-ASK): the steps it guards, and what the run brought to it, which Yes passes on."""
+
+    guards: tuple[GuardedStep, ...] = ()
+    items: tuple[Mapping[str, Json], ...] = ()
+
+    @property
+    def item_lines(self) -> tuple[str, ...]:
+        return tuple(item_line(item) for item in self.items)
+
+
+def item_line(item: Mapping[str, Json]) -> str:
+    """One item the run read, on one line in code's words: each field by its name, as n8n holds
+    it. Its values are the run's data, so a reader shows them as data, and one shaped like a key
+    shows as hidden, since the card goes where many people read it."""
+    fields = list(item.items())
+    shown = [f"{name}: {_value(value)}" for name, value in fields[:FIELDS_SHOWN]]
+    more = len(fields) - FIELDS_SHOWN
+    if more > 0:
+        shown.append(f"and {more} more")
+    return one_line(KEY_SHAPE.sub(HIDDEN, ", ".join(shown)) or "an empty item", ITEM_LIMIT)
+
+
+def _value(value: Json) -> str:
+    match value:
+        case str():
+            text = value
+        case None:
+            text = "none"
+        case bool() | int() | float():
+            text = json.dumps(value)
+        case _:
+            text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+    return one_line(text, VALUE_LIMIT)
+
+
+@dataclass(frozen=True)
 class Deployed:
     """The deploy record that makes a version deployed (ADR 0061, section 4), as a run of it
     reads it."""
@@ -205,6 +280,10 @@ class Deployed:
     """When Deploy to live was pressed on what it deploys, through every carry, which is when the
     record took each system's address and account. A key renewed after it is one the record
     never saw, and the run's log says so."""
+    asks: Mapping[str, AskStep] = field(default_factory=dict[str, AskStep])
+    """Each Ask an Approver step, by block name, with its Approver count and what it guards. A
+    record from before DG-ASK names none until the deploys' worker works them out, and a step it
+    doesn't name asks as it did before: about a proposal only, with the run's own Approvers."""
 
 
 @dataclass(frozen=True)
@@ -446,6 +525,9 @@ class ProposeCall:
 class AskCall:
     resume_url: str
     """$execution.resumeUrl, which n8n signs. It is kept sealed and never shown."""
+    items: tuple[Mapping[str, Json], ...] = ()
+    """What the run brings to the step, each item's data as n8n holds it: the Approver reads it,
+    and Yes passes it on to the steps after."""
 
 
 @dataclass(frozen=True)
@@ -1174,6 +1256,25 @@ class WritingAs:
 type WriteAdmission = Carry | StopRun | Answered | EndTest | ActAsDeployed | Refused
 
 
+def carries_on(
+    state: RunState, execution: N8nExecutionId, held: TheRequest | None, now: datetime
+) -> Moved[Working] | None:
+    """A call from the execution that waits for an approved request to carry on means n8n took
+    the yes, even when our record of the wake is missing: the run works again in it (DG-ASK). A
+    lost run takes it only until its request would have expired, as a write does."""
+    if held is None or not held.woke(execution):
+        return None
+    match state:
+        case AwaitingApproval(on_yes="carry_on") as waiting:
+            return waiting.carry_on(execution, now)
+        case Lost(on_yes="carry_on") as lost if (
+            held.request.expires_at is None or now <= held.request.expires_at
+        ):
+            return lost.carry_on(execution, now)
+        case _:
+            return None
+
+
 def admit_write(
     state: RunState,
     execution: N8nExecutionId,
@@ -1198,10 +1299,10 @@ def admit_write(
             return Carry(acting, None)
         case Acting():
             return ANOTHER_EXECUTION
-        case AwaitingApproval() as waiting if held is not None and held.woke(execution):
+        case AwaitingApproval(on_yes="act") as waiting if held is not None and held.woke(execution):
             took = waiting.woken(execution, now)
             return Carry(took.state, took)
-        case Lost() as lost if (
+        case Lost(on_yes="act") as lost if (
             held is not None
             and held.woke(execution)
             and (held.request.expires_at is None or now <= held.request.expires_at)
