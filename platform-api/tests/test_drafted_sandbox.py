@@ -671,6 +671,41 @@ async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_i
     assert lab.sandbox.spaces == {}, "Alice can no longer edit a copy the platform doesn't track"
 
 
+async def test_done_keeps_nothing_while_the_copy_can_t_leave_the_person_s_space(lab: Lab):
+    """What Done reads is final: the copy leaves Alice's space first. While the sandbox won't
+    take it back, Done keeps no revision, so nothing she saves there goes unseen in what is
+    sent."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    lab.sandbox.keeps_in_spaces = True
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+
+    stuck = await lab.call("alice", "POST", path)
+
+    assert stuck.status_code == 503, "Done kept it while Alice could still change her copy"
+    assert stuck.json()["detail"] == NOT_READ
+    after = await lab.read(view["drafted_id"])
+    assert (after["revision"], after["can_send"]) == (view["revision"], False)
+    assert after["in_n8n"] is not None
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+
+
+async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(lab: Lab):
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["name"] == "Read new releases":
+            node["onError"] = "continueRegularOutput"
+    lab.sandbox.index.clear()
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+
+    refused = await lab.call("alice", "POST", path)
+
+    assert refused.status_code == 409 and "onError" in refused.json()["detail"]
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "even after a restart"
+    assert (await lab.read(view["drafted_id"]))["in_n8n"]["revision"] == view["revision"]
+
+
 async def test_a_copy_that_didn_t_move_back_on_done_is_moved_back_by_the_sweep(lab: Lab):
     view = await lab.answer(await lab.start())
     workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
