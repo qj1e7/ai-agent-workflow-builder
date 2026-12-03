@@ -1,4 +1,5 @@
 import alice from '@contracts/fixtures/approvals/apr_01JB8.alice.json'
+import erin from '@contracts/fixtures/approvals/access_review.erin.json'
 import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import teams from '@contracts/fixtures/stubs/teams-messages.json'
 import decidedTeams from '@contracts/fixtures/stubs/teams-messages.decided.json'
@@ -12,7 +13,7 @@ import { ApiProvider } from '../api/context'
 import { approvalQuery } from '../api/queries'
 import { authorizedFetch, createDevSession } from '../api/session'
 import type { ApprovalView, Me, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
-import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withDeploys } from './TeamsPanel'
+import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, SEE_EVERY_ITEM, TeamsDecide, TEAMS_TITLE, withDeploys } from './TeamsPanel'
 import { wrapTabIn } from '../ui/sidePanel'
 
 const BOB = bob as ApprovalView
@@ -172,6 +173,15 @@ describe('the practice Teams drawer', () => {
     expect(renderToStaticMarkup(<TeamsDecide approval={ALICE_APPROVAL} decision={idle} />)).toBe('')
     expect(renderToStaticMarkup(<TeamsDecide approval={{ ...BOB, you_can_decide: false, why_not: 'not_an_approver' }} decision={idle} />)).toBe('')
     expect(renderToStaticMarkup(<TeamsDecide approval={undefined} decision={idle} />)).toBe('')
+  })
+
+  it('offers no Approve or Decline when the run read items, and says to see every item on the approval page', () => {
+    const html = renderToStaticMarkup(<TeamsDecide approval={erin as ApprovalView} decision={idle} />)
+    expect(html).not.toContain('<button')
+    expect(text(html)).toBe(SEE_EVERY_ITEM)
+    expect(SEE_EVERY_ITEM).toBe('See every item on the approval page before you decide.')
+    expect(renderToStaticMarkup(<TeamsDecide approval={{ ...(erin as ApprovalView), you_can_decide: false, why_not: 'not_eligible' }} decision={idle} />)).toBe('')
+    expect(renderToStaticMarkup(<TeamsDecide approval={{ ...(erin as ApprovalView), read: [] }} decision={idle} />)).toContain('Approve')
   })
 
   it('offers nothing more once this person’s decision is recorded, and says what was recorded', () => {
