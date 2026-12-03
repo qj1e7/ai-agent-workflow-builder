@@ -967,6 +967,21 @@ async def test_a_draft_whose_copy_the_sandbox_lost_is_no_longer_said_to_be_open_
     assert after["can_edit_in_n8n"] is True
 
 
+async def test_the_workflows_list_notices_a_copy_the_sandbox_lost(gatewayed: Gatewayed):
+    """Walkthrough 3, B-00 and C-01: Workflows listed a draft as In n8n after the sandbox lost its
+    copy, until the draft itself was opened. A list asks as a read does, at most once a minute
+    for each draft open there, so its next read is honest."""
+    lab = gatewayed.lab
+    view, _ = await lost_in_the_sandbox(gatewayed)
+    listed = "/api/v1/drafted-workflows"
+
+    await lab.call("alice", "GET", listed)
+    await lab.drafted.settle()
+
+    after = (await lab.call("alice", "GET", listed)).json()["drafted"]
+    assert [d["in_n8n"] for d in after if d["drafted_id"] == view["drafted_id"]] == [False]
+
+
 async def test_an_open_copy_the_sandbox_can_t_show_now_stays_open(lab: Lab):
     view = await lab.answer(await lab.start())
     await lab.open(view)
