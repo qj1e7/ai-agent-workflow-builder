@@ -17,6 +17,7 @@ from platform_api.builder.cards import (
     plan_for_cards,
     tool_list,
 )
+from platform_api.builder.deploys import turning_on
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE, Trying, WentLive
 from platform_api.builder.held_before import HeldBefore, held_before
@@ -44,6 +45,7 @@ from platform_api.builder.lifecycle import (
     went_live,
 )
 from platform_api.builder.models import (
+    ApprovalStepView,
     BuildLineView,
     CardChecked,
     CardDefinition,
@@ -77,11 +79,12 @@ from platform_api.builder.models import (
 from platform_api.builder.moves import NOT_MOVED_YET, Moves
 from platform_api.builder.n8n_draft import (
     ADDING,
-    SAVED,
+    READY,
     Checked,
     DraftRefused,
     N8nNotReady,
     NotSafe,
+    approval_steps,
     blocks_of,
     check_draft,
 )
@@ -142,7 +145,6 @@ from platform_api.orchestration import (
     ChangedInN8n,
     Expected,
     Grade,
-    Graded,
     N8nDrafts,
     N8nError,
     N8nTarget,
@@ -151,7 +153,6 @@ from platform_api.orchestration import (
     RunSpec,
     RunStarted,
     RunStarter,
-    SavedDraft,
     SavedSchedule,
     Schedule,
     ScheduleBook,
@@ -229,6 +230,20 @@ def _set_up_approved(row: Mapping[str, Any]) -> bool:
     """Version 1 came from a set-up approval or a Planner layout from our own blocks, never from
     n8n's editor as a workflow made in n8n was (ADR 0058, point 4)."""
     return row["made_in_n8n_by"] is None
+
+
+async def _undeployed_draft(conn: Connection, use_case_id: str) -> bool:
+    """A Draft the platform carries in n8n whose Deploy to live has not passed its test run. One
+    on the shared run workflow, where the platform has no n8n, has nothing to deploy."""
+    row = await (
+        await conn.execute(
+            "SELECT draft, engine, deleted_at FROM builder.use_cases WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+    ).fetchone()
+    if row is None or row["deleted_at"] is not None or not row["draft"]:
+        return False
+    return row["engine"] == "own" and not await turning_on(conn, use_case_id)
 
 
 def _own(row: Mapping[str, Any]) -> bool:
@@ -365,12 +380,17 @@ class AgentUseCaseRefused:
 
 
 @dataclass(frozen=True)
-class InN8n:
-    """The draft saved in n8n, and what happened while it was laid out."""
+class LaidOut:
+    """The layout the checker graded, and what happened while it was laid out."""
 
-    saved: SavedDraft
-    graded: Graded
+    checked: Checked
     log: tuple[BuildLineView, ...]
+
+
+@dataclass(frozen=True)
+class NotDeployed:
+    """A Draft the platform carries in n8n goes on only as the last step of its Deploy to live
+    (ADR 0061)."""
 
 
 @dataclass(frozen=True)
@@ -747,9 +767,14 @@ class Builder:
 
     async def turn_on_use_case(
         self, use_case_id: str, principal: Principal
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotDeployed | None:
         """Publishes a draft's version 1 and turns it on. An own workflow reads On only once n8n
-        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing."""
+        has every trigger live (ENGINE-PLAN 2.5), and a draft of one goes on only as the last step
+        of its Deploy to live, once its test run passed (ADR 0061). Asking again changes
+        nothing."""
+        async with self._db.connection("builder") as conn:
+            if await _undeployed_draft(conn, use_case_id):
+                return NotDeployed()
         moved = await self._move(
             use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
         )
@@ -1514,9 +1539,9 @@ class Builder:
     async def create_agent_use_case(
         self, principal: Principal, body: CreateAgentUseCase
     ) -> UseCaseCreated | AgentUseCaseRefused | DraftRefused | N8nNotReady:
-        """Where this platform lays workflows out in n8n, a new use case is born on its own n8n
-        workflow, saved there as a draft (ENGINE-PLAN 2.5). The draft is saved before any row
-        here, so a failure in n8n sets nothing up."""
+        """A new use case is born a Draft. Where this platform lays workflows out in n8n, it is
+        laid out as a workflow of its own (ENGINE-PLAN 2.5) and kept here: only Deploy to live
+        moves it into the platform's n8n (ADR 0061)."""
         errors: list[tuple[tuple[str | int, ...], str]] = []
         chosen: list[tuple[CardView, dict[str, str]]] = []
         for index, agent in enumerate(body.agents):
@@ -1537,19 +1562,12 @@ class Builder:
         async with self._db.connection("builder") as conn:
             taken = await names_in_use(conn, use_case_id)
         body = body.model_copy(update={"name": free_name(body.name, taken)})
-        drafted = None
+        laid = None
         if self._n8n is not None:
-            drafted = await self._draft_in_n8n(self._n8n, use_case_id, body, chosen)
-            if isinstance(drafted, DraftRefused | N8nNotReady):
-                return drafted
-        try:
-            claimed = await self._insert_agent_use_case(
-                use_case_id, principal, body, chosen, drafted
-            )
-        except Exception:
-            if self._n8n is not None and drafted is not None:
-                await self._n8n.remove(drafted.saved.workflow_id)
-            raise
+            laid = await self._laid_out_new(use_case_id, body, chosen)
+            if isinstance(laid, DraftRefused | N8nNotReady):
+                return laid
+        claimed = await self._insert_agent_use_case(use_case_id, principal, body, chosen, laid)
         await self.simulations.start(claimed)
         if body.schedule is not None:
             try:
@@ -1561,28 +1579,27 @@ class Builder:
             except Exception:
                 await self.delete_use_case(use_case_id, principal)
                 raise
-        if drafted is None:
+        if laid is None:
             return UseCaseCreated(use_case_id=use_case_id, version=1)
-        if body.on:
-            # Born a draft in n8n, and on only once n8n has every trigger live. When n8n does not
-            # turn it on, it stays a draft and its page says so.
-            await self.turn_on_use_case(use_case_id, principal)
+        document = laid.checked.document
         return UseCaseCreated(
             use_case_id=use_case_id,
             version=1,
-            n8n_workflow_id=drafted.saved.workflow_id,
-            grade=drafted.graded.grade,
-            build_log=list(drafted.log),
-            blocks=blocks_of(drafted.saved.document),
+            grade=laid.checked.graded.grade,
+            build_log=list(laid.log),
+            blocks=blocks_of(document),
+            approval_steps=[
+                ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
+                for step in approval_steps(document)
+            ],
         )
 
-    async def _draft_in_n8n(
+    async def _laid_out_new(
         self,
-        n8n: N8nDrafts,
         use_case_id: str,
         body: CreateAgentUseCase,
         chosen: Sequence[tuple[CardView, Mapping[str, str]]],
-    ) -> InN8n | DraftRefused | N8nNotReady:
+    ) -> LaidOut | DraftRefused | N8nNotReady:
         clock = self._db.clock
         started = BuildLineView(at=clock(), kind="status", text=ADDING)
         schedule = (
@@ -1595,13 +1612,8 @@ class Builder:
             return checked
         at = clock()
         lines = [BuildLineView(at=at, kind=kind, text=text) for kind, text in checked.lines]
-        try:
-            saved = await n8n.save_draft(checked.document)
-        except (N8nError, httpx.HTTPError) as error:
-            log.warning("n8n did not take the draft of %s: %s", use_case_id, error)
-            return N8nNotReady("n8n did not take the draft. Try again in a minute.")
-        done = BuildLineView(at=clock(), kind="status", text=SAVED)
-        return InN8n(saved, checked.graded, (started, *lines, done))
+        ready = BuildLineView(at=clock(), kind="status", text=READY)
+        return LaidOut(checked, (started, *lines, ready))
 
     async def _laid_out(
         self,
@@ -1637,24 +1649,20 @@ class Builder:
         principal: Principal,
         body: CreateAgentUseCase,
         chosen: Sequence[tuple[CardView, Mapping[str, str]]],
-        drafted: InN8n | None,
+        laid: LaidOut | None,
     ) -> Claimed | None:
-        """With its version laid out in n8n and graded, its try on practice systems is claimed
-        in the same transaction."""
-        engine = "shared_run" if drafted is None else "own"
-        workflow_id = None if drafted is None else drafted.saved.workflow_id
+        """With its version laid out and graded, its try on practice systems is claimed in the
+        same transaction."""
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
-                " left_out, draft, engine, n8n_workflow_id) VALUES (%s, %s, %s, 1, %s, %s, %s, %s)",
+                " left_out, draft, engine) VALUES (%s, %s, %s, 1, %s, true, %s)",
                 (
                     use_case_id,
                     principal.user_id,
                     uow.now,
                     body.left_out,
-                    drafted is not None or not body.on,
-                    engine,
-                    workflow_id,
+                    "shared_run" if laid is None else "own",
                 ),
             )
             await uow.conn.execute(
@@ -1668,10 +1676,10 @@ class Builder:
                     body.instruction,
                     json({}),
                     uow.now,
-                    None if drafted is None else drafted.saved.version_id,
-                    None if drafted is None else drafted.graded.grade,
-                    None if drafted is None else json(drafted.saved.document),
-                    None if drafted is None else run_digest(drafted.saved.document),
+                    None,
+                    None if laid is None else laid.checked.graded.grade,
+                    None if laid is None else json(laid.checked.document),
+                    None if laid is None else run_digest(laid.checked.document),
                 ),
             )
             for position, (card, values) in enumerate(chosen):

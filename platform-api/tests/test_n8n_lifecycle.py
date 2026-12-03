@@ -55,11 +55,26 @@ async def own(lab: Lab) -> AsyncIterator[N8nLab]:
     yield N8nLab(lab, n8n)
 
 
-async def made(own: N8nLab, **changes: Any) -> tuple[str, str]:
-    created = await own.create({**BODY, **changes})
-    assert created.status_code == 201, created.text
-    body = created.json()
-    return body["use_case_id"], body["n8n_workflow_id"]
+async def made(own: N8nLab, on: bool = False, **changes: Any) -> tuple[str, str]:
+    """Set up, then moved into the platform's n8n by Deploy to live with approval off: on when
+    `on`, else a draft there while its test run runs."""
+    body = {**BODY, **changes}
+    use_case_id = await (own.deployed(body) if on else own.moved(body))
+    row = await own.row(
+        "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+    )
+    assert row is not None
+    return use_case_id, row["n8n_workflow_id"]
+
+
+async def passed_its_test(own: N8nLab, use_case_id: str) -> None:
+    """Its deploy's test run passed, so turning it on is the deploy's last step (ADR 0061)."""
+    async with own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'tested', next_at = NULL"
+            " WHERE use_case_id = %s AND state = 'moved'",
+            (use_case_id,),
+        )
 
 
 async def version_row(own: N8nLab, use_case_id: str, version: int) -> dict[str, Any]:
@@ -79,6 +94,7 @@ async def move(own: N8nLab, action: str, use_case_id: str, user: str = "alice") 
 
 async def test_safety_turn_it_on_says_on_only_once_n8n_has_every_trigger_live(own: N8nLab):
     use_case_id, workflow_id = await made(own)
+    await passed_its_test(own, use_case_id)
     own.n8n.publishing = ["in_progress", "in_progress"]
     turned_on = await move(own, "turn-on", use_case_id, "carol")
     assert turned_on.status_code == 200, turned_on.text
@@ -100,6 +116,7 @@ async def test_safety_turn_it_on_says_on_only_once_n8n_has_every_trigger_live(ow
 
 async def test_safety_turn_it_on_stays_a_draft_when_n8n_never_has_its_triggers_live(own: N8nLab):
     use_case_id, workflow_id = await made(own)
+    await passed_its_test(own, use_case_id)
     own.n8n.publishing = list(NEVER_LIVE)
     refused = await move(own, "turn-on", use_case_id)
     assert refused.status_code == 503
@@ -112,6 +129,7 @@ async def test_safety_turn_it_on_stays_a_draft_when_n8n_never_has_its_triggers_l
 async def test_safety_a_trigger_still_moving_is_not_live(own: N8nLab):
     """Ask for a yes counts as a trigger in n8n's publication status (P7 Q19)."""
     use_case_id, _ = await made(own)
+    await passed_its_test(own, use_case_id)
     own.n8n.publishing = ["published with a trigger pending"] * 200
     refused = await move(own, "turn-on", use_case_id)
     assert refused.status_code == 503
@@ -292,6 +310,7 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
     it up and Carol turned it on, so its scheduled runs are Carol's work, which they can never
     approve."""
     use_case_id, workflow_id = await made(own)
+    await passed_its_test(own, use_case_id)
     assert (await move(own, "turn-on", use_case_id, "carol")).status_code == 200
     version_id = (await version_row(own, use_case_id, 1))["n8n_version_id"]
     ran = await own.facts().version(workflow_id, version_id)
@@ -323,6 +342,7 @@ async def test_safety_only_a_version_graded_safe_ever_goes_live(own: N8nLab):
     assert view["state"] == "paused"
 
     draft_id, draft_workflow = await made(own)
+    await passed_its_test(own, draft_id)
     await regrade(own, draft_id, "needs_a_fix")
     assert (await move(own, "turn-on", draft_id)).status_code == 409
     assert own.n8n.workflows[draft_workflow]["activeVersionId"] is None

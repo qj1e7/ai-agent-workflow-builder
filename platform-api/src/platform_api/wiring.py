@@ -28,9 +28,10 @@ from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
+from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.refinements import Refinements, RefineSettings
-from platform_api.builder.service import NoTestRun, NotMovedYet
+from platform_api.builder.service import NotDeployed, NoTestRun, NotMovedYet
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
@@ -180,6 +181,7 @@ class Services:
     trace_scores: TraceScores
     approval_switch: ApprovalSwitch
     deploys: Deploys
+    planner_deploys: PlannerDeploys
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     teams_webhook: TeamsWorkflowsWebhook | None = None
@@ -283,6 +285,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.people = services.people
     app.state.approval_switch = services.approval_switch
     app.state.deploys = services.deploys
+    app.state.planner_deploys = services.planner_deploys
     app.state.confluence = services.confluence
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
@@ -384,6 +387,8 @@ class BuilderTrials:
                 return TryAgain(detail)
             case NotSafe():
                 return Stop(NOT_SAFE_NOW)
+            case NotDeployed():
+                return Stop(TEST_FAILED)
             case HeldBefore(words):
                 return Stop(words)
             case None:
@@ -784,6 +789,8 @@ async def build(settings: Settings) -> Services:
         deploy_systems(settings, n8n_keys(settings)),
     )
     drafted.serve_deploys(deploys)
+    planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)
+    drafted.serve_side(planner_deploys.side)
     fixes = Fixes(
         db,
         activity,
@@ -890,6 +897,7 @@ async def build(settings: Settings) -> Services:
         trace_scores=trace_scores,
         approval_switch=approval_switch,
         deploys=deploys,
+        planner_deploys=planner_deploys,
         copier=copier,
         cosmos=cosmos,
         teams_webhook=webhook,

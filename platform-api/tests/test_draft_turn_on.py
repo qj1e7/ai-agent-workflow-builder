@@ -1,5 +1,9 @@
-"""Set up as a draft, try it with a test run that stops at the yes, then turn it on (ADR 0044)."""
+"""A Planner layout is set up as a draft. Where the platform carries workflows in n8n, only Deploy
+to live takes it there and turns it on (ADR 0061, DEPLOY-GATE-PLAN DG5). On the shared run
+workflow, where the platform has no n8n, a draft is tried with a test run that stops at the yes,
+then turned on (ADR 0044)."""
 
+from collections.abc import AsyncIterator
 from datetime import timedelta
 from typing import Any
 
@@ -7,6 +11,7 @@ import httpx
 import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.deploys import GONE
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     Deleted,
@@ -23,11 +28,14 @@ from platform_api.builder.lifecycle import (
     to_columns,
     turn_on,
 )
+from platform_api.builder.n8n_draft import READY
+from platform_api.builder.versions import run_digest
 from platform_api.monitoring.events import RunSucceeded, StepFinished, WriteActionProposed
 from platform_api.orchestration.runs import AwaitingApproval, Leg, Outcome, StepName, Succeeded
 from platform_api.shared import N8nExecutionId, RunId
 from tests import test_builder_lifecycle
-from tests.support import NOW
+from tests.fake_n8n import FakeN8n
+from tests.support import BOB, NOW
 from tests.test_builder_lifecycle import (
     ALICE_ID,
     VALUES,
@@ -37,6 +45,7 @@ from tests.test_builder_lifecycle import (
     versions,
 )
 from tests.test_card_runs import output, ticket
+from tests.test_n8n_builder import Drafts, Planner, planner_for, with_n8n
 
 pytestmark = pytest.mark.anyio
 
@@ -88,7 +97,7 @@ async def set_up(lab: Lab, body: dict[str, Any]) -> str:
 
 
 async def draft(lab: Lab) -> str:
-    return await set_up(lab, {"on": False, "schedule": EVERY_MONDAY})
+    return await set_up(lab, {"schedule": EVERY_MONDAY})
 
 
 async def use_case(lab: Lab, use_case_id: str) -> dict[str, Any]:
@@ -131,10 +140,16 @@ async def test_a_workflow_set_up_off_is_a_draft_with_its_schedule_and_no_next_ru
     assert changes(await versions(lab, use_case_id)) == [], "nothing is published yet"
 
 
-async def test_a_workflow_set_up_without_on_is_on_as_before(lab: Lab):
-    use_case_id = await set_up(lab, {"schedule": EVERY_MONDAY})
-    view = await use_case(lab, use_case_id)
-    assert view["state"] == "on"
+async def test_on_is_no_longer_a_way_to_set_a_workflow_up(lab: Lab):
+    body = {
+        "name": "LangGraph release check",
+        "instruction": "Check LangGraph for new releases.",
+        "agents": [{"card_id": VERSION_CHECKER_ID, "values": VALUES}],
+        "on": True,
+    }
+    r = await lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
+    assert r.status_code == 422, "only Deploy to live puts a workflow on"
+    assert await lab.listed() == []
 
 
 async def test_run_now_on_a_draft_is_refused_and_starts_nothing(lab: Lab):
@@ -209,6 +224,7 @@ async def test_a_test_run_started_on_a_draft_stops_at_the_yes_after_it_is_turned
 
 async def test_a_test_run_of_a_workflow_that_is_on_still_asks_for_a_yes(lab: Lab):
     use_case_id = await set_up(lab, {})
+    assert (await turn_on_as(lab, "alice", use_case_id)).status_code == 200
     run_id = await try_it(lab, use_case_id)
 
     await work_leg(lab, run_id)
@@ -295,3 +311,237 @@ async def test_only_an_operator_turns_a_workflow_on(lab: Lab):
 async def test_turning_on_an_unknown_workflow_is_404(lab: Lab):
     r = await turn_on_as(lab, "alice", "uc_nope")
     assert (r.status_code, r.json()) == (404, {"detail": "No such workflow"})
+
+
+N8N_BODY: dict[str, Any] = {
+    "name": "LangGraph release check",
+    "instruction": "Create a Jira ticket when LangGraph has a new release.",
+    "agents": [{"card_id": VERSION_CHECKER_ID, "values": VALUES}],
+    "schedule": {"day": "every_day", "at": "08:00"},
+}
+
+
+@pytest.fixture
+async def planner(lab: Lab) -> AsyncIterator[Planner]:
+    n8n = FakeN8n()
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n)
+    yield planner
+    await planner.drafted.settle()
+
+
+async def set_up_in(planner: Planner) -> str:
+    made = await planner.lab.call("alice", "POST", "/api/v1/agent-use-cases", N8N_BODY)
+    assert made.status_code == 201, made.text
+    return made.json()["use_case_id"]
+
+
+async def test_set_up_keeps_the_layout_and_puts_nothing_in_the_platform_s_n8n(planner: Planner):
+    made = await planner.lab.call("alice", "POST", "/api/v1/agent-use-cases", N8N_BODY)
+
+    assert made.status_code == 201, made.text
+    body = made.json()
+    assert planner.n8n.workflows == {}, "only Deploy to live moves it there"
+    assert "n8n_workflow_id" not in body
+    assert body["approval_steps"] == [
+        {
+            "write": "Create ticket",
+            "kept": True,
+            "words": "It waits for an Approver on each run, before each ticket is made.",
+        }
+    ]
+    assert body["build_log"][-1]["text"] == READY
+    assert "Ask an Approver" in [b["name"] for b in body["blocks"]]
+    kept = await planner.row(
+        "SELECT u.draft, u.engine, u.n8n_workflow_id, v.n8n_version_id, v.digest, v.document"
+        " FROM builder.use_cases u JOIN builder.use_case_versions v USING (use_case_id)"
+        " WHERE u.use_case_id = %s",
+        body["use_case_id"],
+    )
+    assert (kept["draft"], kept["engine"], kept["n8n_workflow_id"], kept["n8n_version_id"]) == (
+        True,
+        "own",
+        None,
+        None,
+    )
+    assert kept["digest"] == run_digest(kept["document"])
+    view = await planner.read(body["use_case_id"])
+    assert (view["can_deploy"], view["why_not_deploy"], view["deploy"]) == (True, None, None)
+    assert view["approval_steps"] == body["approval_steps"]
+
+
+async def test_turn_on_refuses_a_layout_that_never_went_through_deploy_to_live(planner: Planner):
+    use_case_id = await set_up_in(planner)
+
+    refused = await turn_on_as(planner.lab, "alice", use_case_id)
+
+    assert (refused.status_code, refused.json()) == (
+        409,
+        {"detail": "It hasn't gone live yet. Deploy it to live from its set-up card."},
+    )
+    assert (await use_case(planner.lab, use_case_id))["state"] == "draft"
+    assert planner.n8n.workflows == {}
+
+
+async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(planner: Planner):
+    use_case_id = await set_up_in(planner)
+
+    pressed = await planner.press(use_case_id, user="carol")
+
+    assert pressed.status_code == 200, pressed.text
+    after = pressed.json()
+    assert (after["deploy"]["state"], after["can_deploy"], after["why_not_deploy"]) == (
+        "waiting",
+        False,
+        "Waiting for an Approver. You can't approve your own draft.",
+    )
+    assert planner.n8n.workflows == {}, "nothing is in the platform's n8n before the yes"
+    approval_id = after["approval_link"].rsplit("/", 1)[1]
+    for party in ("alice", "carol"):
+        assert (await planner.approve(approval_id, user=party)).status_code == 403
+    page = await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    assert page.json()["writes"] == [
+        {"block": "Create ticket", "asked": True, "words": "Waits for an Approver"}
+    ]
+    assert {"system": "Jira", "address": "https://jira.example.test"}.items() <= next(
+        s for s in page.json()["systems"] if s["system"] == "Jira"
+    ).items()
+    assert (await planner.approve(approval_id)).status_code == 201
+    await planner.work()
+
+    view = await use_case(planner.lab, use_case_id)
+    assert view["state"] == "on"
+    [(workflow_id, held)] = planner.n8n.workflows.items()
+    assert held["activeVersionId"] is not None, "published in n8n"
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "on"
+    assert (deploy.approval, deploy.approved_by, deploy.pressed_by) == ("asked", "bob", "carol")
+    assert (deploy.n8n_workflow_id, deploy.version) == (workflow_id, 1)
+    assert deploy.n8n_version_id is not None
+    assert await planner.deploys.record_of(workflow_id, deploy.n8n_version_id) == deploy
+    assert await planner.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "carol"),
+        ("waiting", None),
+        ("approved", "bob"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "carol"),
+    ]
+    done = await planner.read(use_case_id)
+    assert (done["can_deploy"], done["why_not_deploy"], done["deploy"]["approved_by"]) == (
+        False,
+        None,
+        "Bob",
+    )
+
+
+async def test_with_approval_off_one_press_takes_it_to_on(planner: Planner):
+    await planner.switch.turn_off(BOB, confirmed=True)
+    use_case_id = await set_up_in(planner)
+    assert (await planner.read(use_case_id))["approval_off"] is True
+
+    pressed = await planner.press(use_case_id)
+    await planner.work()
+
+    assert pressed.json()["approval_link"] is None
+    assert (await use_case(planner.lab, use_case_id))["state"] == "on"
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None
+    assert (deploy.state, deploy.approval, deploy.approval_off_by) == ("on", "off", "bob")
+    assert await planner.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "alice"),
+        ("approval_off", "alice"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "alice"),
+    ]
+
+
+async def test_pause_and_resume_of_a_deployed_layout_need_no_new_deploy(planner: Planner):
+    await planner.switch.turn_off(BOB, confirmed=True)
+    use_case_id = await set_up_in(planner)
+    await planner.press(use_case_id)
+    await planner.work()
+
+    assert (await planner.lab.move("alice", "pause", use_case_id)).json()["state"] == "paused"
+    assert (await planner.lab.move("alice", "resume", use_case_id)).json()["state"] == "on"
+    assert (await turn_on_as(planner.lab, "alice", use_case_id)).json()["state"] == "on"
+    async with planner.lab.h.db.connection("builder") as conn:
+        count = await (
+            await conn.execute(
+                "SELECT count(*) AS n FROM builder.deploys WHERE use_case_id = %s", (use_case_id,)
+            )
+        ).fetchone()
+    assert count is not None and count["n"] == 1
+
+
+async def test_a_layout_laid_out_in_n8n_before_dg5_is_adopted_and_goes_on(planner: Planner):
+    """A Planner draft saved in the platform's n8n before Deploy to live keeps its workflow there:
+    the move takes it as it is, by its digest (Appendix E)."""
+    use_case_id = await set_up_in(planner)
+    kept = await planner.row(
+        "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s", use_case_id
+    )
+    saved = await Drafts(planner.n8n, planner.lab.h.db).save_draft(kept["document"])
+    async with planner.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET n8n_workflow_id = %s WHERE use_case_id = %s",
+            (saved.workflow_id, use_case_id),
+        )
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET n8n_version_id = %s WHERE use_case_id = %s",
+            (saved.version_id, use_case_id),
+        )
+    await planner.switch.turn_off(BOB, confirmed=True)
+
+    await planner.press(use_case_id)
+    await planner.work()
+
+    assert list(planner.n8n.workflows) == [saved.workflow_id], "no second workflow"
+    assert (await use_case(planner.lab, use_case_id))["state"] == "on"
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None
+    assert (deploy.n8n_workflow_id, deploy.n8n_version_id) == (saved.workflow_id, saved.version_id)
+
+
+async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_try(planner: Planner):
+    await planner.switch.turn_off(BOB, confirmed=True)
+    use_case_id = await set_up_in(planner)
+    await planner.press(use_case_id)
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None
+    kept = await planner.row(
+        "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s", use_case_id
+    )
+    left = await Drafts(planner.n8n, planner.lab.h.db).save_draft(kept["document"])
+    async with planner.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET n8n_workflow_id = %s WHERE use_case_id = %s",
+            (left.workflow_id, use_case_id),
+        )
+
+    await planner.work()
+
+    assert list(planner.n8n.workflows) == [left.workflow_id]
+    assert (await use_case(planner.lab, use_case_id))["state"] == "on"
+
+
+async def test_a_layout_deleted_after_the_press_never_goes_live(planner: Planner):
+    use_case_id = await set_up_in(planner)
+    pressed = (await planner.press(use_case_id, user="carol")).json()
+    assert (await planner.lab.move("alice", "delete", use_case_id)).status_code == 200
+
+    approval_id = pressed["approval_link"].rsplit("/", 1)[1]
+    page = (await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    assert (page["you_can_decide"], page["why_not"]) == (False, GONE)
+    refused = await planner.approve(approval_id)
+    await planner.work()
+
+    assert refused.status_code == 403
+    assert planner.n8n.workflows == {}
+
+
+async def test_only_an_operator_presses_deploy_to_live(planner: Planner):
+    use_case_id = await set_up_in(planner)
+    assert (await planner.press(use_case_id, user="bob")).status_code == 403
+    assert (await planner.press("uc_nope")).status_code == 404

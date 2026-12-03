@@ -30,7 +30,6 @@ from platform_api.builder.layout import (
 )
 from platform_api.builder.n8n_draft import (
     CHECKING,
-    EVERY_WRITE,
     FIT,
     ApprovalStep,
     Checked,
@@ -152,7 +151,6 @@ def test_the_build_log_reads_as_the_sketch_s_set_up_card() -> None:
             "I added an approval step. Before each ticket is made, "
             "an Approver must approve it in Teams.",
         ),
-        ("check", EVERY_WRITE),
     )
 
 

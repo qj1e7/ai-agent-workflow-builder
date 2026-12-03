@@ -31,8 +31,7 @@ from platform_api.orchestration import (
 ADDING = "Adding blocks in n8n…"
 FIT = "The blocks fit together."
 CHECKING = "Safety checker is checking the write…"
-EVERY_WRITE = "Every write waits for approval."
-SAVED = "Saved as a draft in n8n."
+READY = "Ready to deploy to live."
 WHAT_IS_WRITTEN: Mapping[str, str] = {
     "Create ticket": "each ticket",
     "Create tickets": "each ticket",
@@ -144,8 +143,6 @@ def check_draft(
     if changes:
         lines.append(("status", CHECKING))
     lines.extend(("note", added_line(step.write)) for step in steps if step.kept)
-    if changes:
-        lines.append(("check", EVERY_WRITE))
     lines.extend(("note", test_run_skips(name)) for name in notices_in(laid))
     return Checked(dict(laid), graded, tuple(lines))
 

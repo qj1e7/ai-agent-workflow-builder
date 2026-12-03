@@ -37,7 +37,6 @@ STILL_HERE: dict[str, set[str]] = {
     "builder/changes_http.py": {"Set-up approval"},
     "builder/explain.py": {"Set-up approval"},
     "builder/fix_http.py": {"Set-up approval"},
-    "builder/n8n_draft.py": {"Every write waits"},
     "builder/workflow_report.py": {"Set-up approval"},
     "monitoring/fix_events.py": {"Turn back on"},
     "orchestration/http.py": {"Set-up approval"},
