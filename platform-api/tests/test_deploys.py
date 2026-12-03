@@ -1024,3 +1024,33 @@ async def test_a_record_that_keeps_no_settings_never_matches(
         conn.execute("UPDATE builder.deploys SET settings = NULL WHERE use_case_id = 'uc_n'")
 
     assert await facts.version("wf_uc_n", "v1", check) is None
+
+
+async def test_a_run_finds_the_record_whose_settings_it_runs_with(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 4. n8n keeps a version's id when only its settings change. A
+    time zone saved, then undone, leaves two records naming the same n8n version: the newer one
+    for the other time zone, and the older one for what runs again."""
+    laid = lay_out(RELEASE_CHECK)
+    elsewhere = deepcopy(laid)
+    elsewhere["settings"]["timezone"] = "Europe/London"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_t", laid)
+        _stored(conn, "uc_t", 2, "v1", elsewhere)
+    async with lab.db.transaction("builder") as uow:
+        source = await counted(uow.conn, "uc_t", run_digest(laid))
+        saved = Carrying("save_schedule", "uc_t", 2, "wf_uc_t", "v1", elsewhere, UserId("alice"))
+        await carry(uow, saved, source, laid)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET pressed_at = %s WHERE carried_from = %s",
+            (NOW + timedelta(hours=1), source_id),
+        )
+        _stored(conn, "uc_t", 3, "v1", laid)
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+
+    ran = await facts.version("wf_uc_t", "v1", RanWith(laid["settings"]))
+
+    assert ran is not None and ran.deployed is not None
+    assert ran.deployed.record == source_id
