@@ -822,11 +822,9 @@ async def record_of(
     writes and systems from its first call to its write. A record with no settings never
     makes a version deployed."""
     records = await counted_for(conn, n8n_workflow_id, n8n_version_id)
-    match check:
-        case Linked(record=linked) | RanWith(linked=Linked(record=linked)):
-            records = [d for d in records if d.deploy_id == linked]
-        case RanWith():
-            pass
+    linked = check if isinstance(check, Linked) else check.linked
+    if linked is not None:
+        records = [d for d in records if d.deploy_id == linked.record]
     return next((d for d in records if runs_with(check, d.settings)), None)
 
 

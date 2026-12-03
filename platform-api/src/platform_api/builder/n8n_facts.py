@@ -123,10 +123,8 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
     return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
 
 
-def _deployed(record: Deploy | None, pressed: Deploy | None) -> Deployed | None:
+def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
     """The record as a run reads it, in the name of `pressed`, the press it was carried from."""
-    if record is None or pressed is None:
-        return None
     writes = () if record.described is None else record.described.writes
     asked = {block for write in writes if write.asked for block in write.fed_by}
     unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
@@ -213,8 +211,7 @@ class BuilderWorkflowFacts:
         A run's first call passes RanWith, what n8n runs with: those settings must be the ones
         that record or deploy names, and none from n8n never are. Its later checks pass Linked,
         the record that first call found, and only that record counts then. Any other n8n
-        version is none
-        of ours, a version the platform stored with no record included.
+        version is none of ours, a version the platform stored with no record included.
 
         Its grade is the newest stored version's that holds this n8n version, with its
         publisher. A version nobody published has none, and one published in n8n by someone we
@@ -234,7 +231,9 @@ class BuilderWorkflowFacts:
                 )
             ).fetchall()
             record = await record_of(conn, n8n_workflow_id, version_id, settings)
-            pressed = None if record is None else await pressed_for(conn, record)
+            deployed = (
+                None if record is None else _deployed(record, await pressed_for(conn, record))
+            )
             testing = (
                 await moved_for_its_test(conn, n8n_workflow_id, version_id)
                 if record is None
@@ -268,7 +267,7 @@ class BuilderWorkflowFacts:
         ]
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
         publisher = _publisher(newest["published_by"], newest["published_in"])
-        return RanVersion(newest["grade"], publisher, also, _deployed(record, pressed), trial)
+        return RanVersion(newest["grade"], publisher, also, deployed, trial)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]
