@@ -338,15 +338,25 @@ class Channels:
         return ChannelList(list(self.seen), self.stale_since, self.stale_since is not None)
 
 
+@dataclass
 class Facts:
+    """The team's lists as the checker reads them: the places each Read source may read, and
+    the places each write may land."""
+
+    reads: dict[str, frozenset[str]] = field(
+        default_factory=lambda: {
+            "jira_tickets": frozenset({"MOCK"}),
+            "confluence_page": frozenset({"123456"}),
+        }
+    )
+    writes: dict[str, frozenset[str]] = field(
+        default_factory=lambda: {"jira.create_ticket": frozenset({"MOCK"})}
+    )
+
     async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
         repos = frozenset({"fastapi/fastapi", *adding.get("github_releases", ())})
         return KnownOptions(
-            frozenset(),
-            {"github_releases": repos},
-            {"jira.create_ticket": frozenset({"MOCK"})},
-            {},
-            {},
+            frozenset(), {"github_releases": repos, **self.reads}, self.writes, {}, {}
         )
 
 
@@ -361,6 +371,7 @@ class Lab:
     client: httpx.AsyncClient
     sandbox: Sandbox = field(default_factory=Sandbox)
     editors: Editors = field(default_factory=Editors)
+    facts: Facts = field(default_factory=Facts)
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -428,13 +439,13 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
     channel, drafter, n8n = Channel(), Drafter(), N8n()
-    sandbox, editors = Sandbox(), Editors()
+    sandbox, editors, facts = Sandbox(), Editors(), Facts()
     approvals = SetUpApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db,
         drafter,
         approvals,
-        Facts(),
+        facts,
         n8n,
         "https://portal.example",
         TEAM_TIME_ZONE.key,
@@ -448,7 +459,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     app.state.drafted = drafted
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Lab(db, drafted, approvals, drafter, n8n, channel, client, sandbox, editors)
+        yield Lab(db, drafted, approvals, drafter, n8n, channel, client, sandbox, editors, facts)
     await drafted.settle()
 
 

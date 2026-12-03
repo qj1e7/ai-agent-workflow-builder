@@ -17,7 +17,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.orchestration import WorkflowPlan
 from platform_api.orchestration.sandbox_staff import DIDNT_ANSWER, SET_PASSWORD
-from tests.test_drafted_layout import block, release_check, wire
+from tests.test_drafted_layout import block, release_check, setting, wire
 from tests.test_drafted_workflows import EDITOR, Lab, drafted, lab
 
 pytestmark = pytest.mark.anyio
@@ -85,6 +85,52 @@ async def test_a_choice_the_question_doesn_t_offer_is_refused(lab: Lab):
     assert refused["detail"] == "Pick one of the choices."
     view = await lab.answer(view, "jira_project", choice="MOCK")
     assert setting_of(view, "jira_project")["mark"] == "filled"
+
+
+CLOSED_THIS_WEEK = "statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC"
+"""The JQL the drafter wrote for the walkthrough's request (3 Dec 2026)."""
+
+
+def told_after_a_read(source: str, kind: str, query: str | None = None) -> WorkflowPlan:
+    """A read of a place nobody has named yet, then our Tell: the walkthrough's "Every Friday at
+    5pm, read the Jira tickets closed this week and tell the team in Teams", as drafted."""
+    read = {"source": source, "place": f"<<{kind}>>"} | ({"query": query} if query else {})
+    return WorkflowPlan.model_validate(
+        {
+            "name": "Closed this week",
+            "blocks": [
+                block("Every Friday", "n8n-nodes-base.scheduleTrigger", 1.4, rule="<<run_time>>"),
+                block("Read it", "CUSTOM.wabRead", 1, **read),
+                block("Tell the team", "CUSTOM.wabTell", 1, where="channel", what="result"),
+            ],
+            "wires": [wire("Every Friday", "Read it"), wire("Read it", "Tell the team")],
+            "settings": [
+                setting("run_time", "run_time", "friday 17:00", "Every Friday", "rule"),
+                setting(kind, kind, None, "Read it", "place"),
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "kind", "query", "place"),
+    [
+        ("jira_tickets", "jira_project", CLOSED_THIS_WEEK, "MOCK"),
+        ("confluence_page", "confluence_page", None, "123456"),
+    ],
+)
+async def test_a_read_asks_for_a_place_the_team_may_read_and_the_answer_is_not_flagged(
+    lab: Lab, source: str, kind: str, query: str | None, place: str
+):
+    lab.facts.writes = {}
+    lab.drafter.answers = [drafted(told_after_a_read(source, kind, query))]
+    view = await lab.start(answered=False)
+
+    asked = setting_of(view, kind)
+    assert (view["question"], asked["waits"]) == (kind, None)
+    assert [c["value"] for c in asked["choices"]] == [place]
+    view = await lab.answer(view, kind, choice=place)
+    assert (view["needed"], view["flags"], view["report"]["flags"]) == (0, 0, [])
 
 
 async def test_a_flag_a_needed_place_causes_is_not_counted_while_it_is_asked(lab: Lab):
