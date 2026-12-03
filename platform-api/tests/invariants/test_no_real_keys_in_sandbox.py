@@ -7,6 +7,7 @@ as `sandbox` and `simulation_n8n`."""
 
 import ast
 import json
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ pytestmark = pytest.mark.anyio
 __all__ = ["gatewayed", "lab"]
 
 PACKAGE = Path(platform_api.__file__).parent
+TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
@@ -153,6 +155,18 @@ async def test_words_shaped_like_a_key_stop_before_anything_is_drafted(lab: Lab)
     assert answer.status_code == 409, answer.text
     assert answer.json()["detail"] == KEY_PASTED
     assert lab.drafter.asked == []
+
+
+def test_a_key_typed_into_a_block_never_reaches_a_copy_for_practice_systems():
+    typed = http_request()
+    typed["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {"parameters": [{"name": "Authorization", "value": f"Basic {TYPED}"}]},
+        "jsonBody": json.dumps({"api_key": TYPED}),
+    }
+    planned = plan_copy(version(typed), keys(), {})
+    assert isinstance(planned, MockSetup), planned
+    assert TYPED not in json.dumps(planned.document)
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
