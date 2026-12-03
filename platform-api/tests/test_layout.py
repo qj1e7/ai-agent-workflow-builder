@@ -33,8 +33,8 @@ from platform_api.builder.n8n_draft import (
     FIT,
     Checked,
     DraftRefused,
+    block_steps,
     check_draft,
-    read_only_steps,
 )
 from platform_api.orchestration import (
     ASK_EXITS,
@@ -444,17 +444,44 @@ def test_a_document_the_checker_cannot_read_is_left_as_it_is() -> None:
     assert fixed_for_you(broken, "wf9", ERROR_WORKFLOW, TEAM_ZONE).fixed == ()
 
 
-def test_a_workflow_that_only_reads_has_a_read_step_for_each_read_block() -> None:
-    second = {"id": "r2", "name": "Read again", "type": TYPE_OF["read"], "parameters": {}}
-    made = made_in_the_editor(second)
-    made["connections"]["Read"] = {"main": [[{"node": "Read again", "type": "main", "index": 0}]]}
-    steps = read_only_steps(made)
-    assert [(step.key, step.name, step.kind) for step in steps] == [
-        ("read_1", "Read", "agent"),
-        ("read_2", "Read", "agent"),
+def test_a_workflow_with_no_agent_lists_each_block_a_run_meets_by_its_own_name() -> None:
+    tell = {"id": "t1", "name": "Tell Teams channel", "type": TYPE_OF["tell"], "parameters": {}}
+    record = {"id": "c1", "name": "Record the run", "type": TYPE_OF["record"], "parameters": {}}
+    made = made_in_the_editor(record, tell)
+    made["connections"][SCHEDULE_TRIGGER] = {
+        "main": [[{"node": "Record the run", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Record the run"] = {
+        "main": [[{"node": "Read", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Read"] = {
+        "main": [[{"node": "Tell Teams channel", "type": "main", "index": 0}]]
+    }
+    steps = block_steps(made)
+    assert [(step.name, step.kind) for step in steps] == [
+        ("Read", "step"),
+        ("Tell Teams channel", "step"),
+    ], "the schedule is the line's first step, and Record the run is never one"
+    assert [step.description for step in steps] == ["Reads GitHub", "Tells the team"]
+    assert block_steps(None) == []
+
+
+def test_a_workflow_with_no_agent_keeps_its_approval_step_and_its_write_in_run_order() -> None:
+    ask = {"id": "a1", "name": "Ask for approval", "type": TYPE_OF["ask"], "parameters": {}}
+    write = {"id": "w1", "name": "Create the ticket", "type": TYPE_OF["write"], "parameters": {}}
+    made = made_in_the_editor(ask, write)
+    made["connections"]["Read"] = {
+        "main": [[{"node": "Ask for approval", "type": "main", "index": 0}]]
+    }
+    made["connections"]["Ask for approval"] = {
+        "main": [[], [{"node": "Create the ticket", "type": "main", "index": 0}]]
+    }
+    assert [(step.name, step.kind) for step in block_steps(made)] == [
+        ("Read", "step"),
+        ("Ask for approval", "approval"),
+        ("Create the ticket", "write_action"),
     ]
-    assert read_only_steps(None) == []
 
 
 def test_a_workflow_with_an_agent_names_its_steps_after_its_agents() -> None:
-    assert read_only_steps(lay_out(RELEASE_CHECK)) == [], "the Version checker names the step"
+    assert block_steps(lay_out(RELEASE_CHECK)) == [], "the Version checker names the step"

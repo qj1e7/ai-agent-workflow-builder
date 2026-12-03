@@ -70,3 +70,51 @@ describe('the flow of the latest run', () => {
     expect(ranWords('2026-11-02T00:00:00Z', NOW)).toBe('with the Mon 2 Nov run')
   })
 })
+
+describe('the flow of a workflow n8n carries with no agent', () => {
+  const N8N: UseCaseView = {
+    ...UC,
+    agents: [],
+    plan: [
+      { key: 'step_1', name: 'Read langgraph releases', description: 'Reads GitHub', kind: 'step' },
+      { key: 'step_2', name: 'Tell Teams channel', description: 'Tells the team', kind: 'step' },
+    ],
+  }
+  const event = (seq: number, kind: string, data: object) => ({
+    run_id: 'run_n8n',
+    seq,
+    ts: '2026-11-04T02:14:00Z',
+    actor: { kind: 'platform', id: 'platform', display: 'Platform' },
+    summary: kind,
+    kind,
+    data,
+  })
+  const created = event(1, 'run_created', { use_case_id: 'uc_n8n', use_case_version: 1, started_by: 'bob', trigger: 'person' })
+  const stoppedAt = (block: string | null, stage = 'working') =>
+    run([created, event(2, 'run_failed', { stage, reason: 'SafetyDenied', retryable: false, message: 'This version failed the check.', block })])
+  const statesOf = (flow: ReturnType<typeof flowOf>) => flow.steps.map((step) => step.state)
+
+  it('lists every block a run meets, Tell included, by its own name and tag', () => {
+    const flow = flowOf(N8N, null, NOW)
+    expect(flow.steps.map((step) => step.label).slice(1)).toEqual(['Read langgraph releases', 'Tell Teams channel'])
+    expect(flow.steps.map((step) => step.tag)).toEqual(['No system access', 'Reads GitHub', 'Tells the team'])
+  })
+
+  it('draws the stop on the block where the execution stopped', () => {
+    const flow = flowOf(N8N, stoppedAt('Tell Teams channel'), NOW)
+    expect(statesOf(flow)).toEqual(['done', 'done', 'err'])
+    expect(flow.note?.key).toBe(flow.steps[2]?.key)
+    expect(statesOf(flowOf(N8N, stoppedAt('Read langgraph releases', 'pending'), NOW))).toEqual(['done', 'err', 'todo'])
+  })
+
+  it('draws a stop at Record the run on the start, and never counts Record the run as a step', () => {
+    const flow = flowOf(N8N, stoppedAt('Record the run', 'pending'), NOW)
+    expect(statesOf(flow)).toEqual(['err', 'todo', 'todo'])
+    expect(flow.steps.some((step) => step.label === 'Record the run')).toBe(false)
+  })
+
+  it('draws every block done once a run of it succeeds, none skipped', () => {
+    const done = run([created, event(2, 'run_succeeded', { outcome: 'nothing_to_write' })])
+    expect(statesOf(flowOf(N8N, done, NOW))).toEqual(['done', 'done', 'done'])
+  })
+})
