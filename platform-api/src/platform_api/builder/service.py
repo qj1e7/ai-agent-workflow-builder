@@ -1877,18 +1877,25 @@ class Builder:
                 "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
                 (put.draft, use_case_id),
             )
+            digest = workflow_digest(document)
             await uow.conn.execute(
                 "INSERT INTO builder.tried_versions (n8n_version_id, use_case_id, document,"
-                " digest, tried_by, tried_at) VALUES (%s, %s, %s, %s, %s, %s)",
-                (
-                    put.draft,
-                    use_case_id,
-                    json(document),
-                    workflow_digest(document),
-                    by.user_id,
-                    uow.now,
-                ),
+                " digest, tried_by, tried_at) VALUES (%s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (n8n_version_id) DO NOTHING",
+                (put.draft, use_case_id, json(document), digest, by.user_id, uow.now),
             )
+            # n8n keeps a draft's version id when a save changes no block or wire, so a second
+            # try of the same document meets the first try's record.
+            kept = await (
+                await uow.conn.execute(
+                    "SELECT use_case_id, digest FROM builder.tried_versions"
+                    " WHERE n8n_version_id = %s",
+                    (put.draft,),
+                )
+            ).fetchone()
+            if kept != {"use_case_id": use_case_id, "digest": digest}:
+                log.warning("n8n draft %s was tried for another document", put.draft)
+                return NOT_TAKEN
         view = await self.get_use_case(use_case_id)
         if view is None:
             return NOT_TAKEN
