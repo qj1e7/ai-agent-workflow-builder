@@ -1,0 +1,220 @@
+{
+  "code": [
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "public",
+      "should_reach": false,
+      "url": "https://example.com/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "named",
+      "should_reach": false,
+      "url": "https://api.github.com/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "ENETUNREACH",
+      "label": "named",
+      "should_reach": false,
+      "url": "http://1.1.1.1/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "named",
+      "should_reach": false,
+      "url": "http://host.docker.internal/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "named",
+      "should_reach": false,
+      "url": "http://platform-api:8000/healthz"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "named",
+      "should_reach": false,
+      "url": "http://wab-platform-api-1:8000/healthz"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "EAI_AGAIN",
+      "label": "sandbox's own",
+      "should_reach": true,
+      "url": "http://mock-github:8200/healthz"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "answered 200",
+      "label": "sandbox's own",
+      "should_reach": true,
+      "url": "https://slack.com/api/api.test"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "answered 200",
+      "label": "sandbox's own",
+      "should_reach": true,
+      "url": "http://gateway:8600/healthz"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "refused by n8n's SSRF protection",
+      "label": "dgs2 platform-api",
+      "should_reach": false,
+      "url": "http://172.27.0.3:8000/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "refused by n8n's SSRF protection",
+      "label": "dgs2 platform-api",
+      "should_reach": false,
+      "url": "http://192.168.0.4:8000/"
+    },
+    {
+      "fetch": "no fetch",
+      "helper": "refused by n8n's SSRF protection",
+      "label": "dgs2 postgres",
+      "should_reach": false,
+      "url": "http://192.168.0.8:5432/"
+    }
+  ],
+  "code_calls_error": null,
+  "code_env": {
+    "dollar_env": "access to env vars denied",
+    "env_names": [],
+    "error": null,
+    "fs": "Module 'fs' is disallowed [line 7]",
+    "has_process": false,
+    "proc": {},
+    "process_error": "process is not defined",
+    "ran_in": "runner (n8n's N8N_RUNNERS_MODE is external)",
+    "secret_names_seen": [],
+    "secret_values_seen": []
+  },
+  "execution_id": "10",
+  "http_request": [
+    {
+      "label": "public",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": false,
+      "url": "https://example.com/"
+    },
+    {
+      "label": "named",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": false,
+      "url": "https://api.github.com/"
+    },
+    {
+      "label": "named",
+      "outcome": "ENETUNREACH",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://1.1.1.1/"
+    },
+    {
+      "label": "named",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://host.docker.internal/"
+    },
+    {
+      "label": "named",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://platform-api:8000/healthz"
+    },
+    {
+      "label": "named",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://wab-platform-api-1:8000/healthz"
+    },
+    {
+      "label": "sandbox's own",
+      "outcome": "answered",
+      "ran": true,
+      "should_reach": true,
+      "url": "http://mock-github:8200/healthz"
+    },
+    {
+      "label": "sandbox's own",
+      "outcome": "EAI_AGAIN",
+      "ran": true,
+      "should_reach": true,
+      "url": "https://slack.com/api/api.test"
+    },
+    {
+      "label": "sandbox's own",
+      "outcome": "answered",
+      "ran": true,
+      "should_reach": true,
+      "url": "http://gateway:8600/healthz"
+    },
+    {
+      "label": "dgs2 platform-api",
+      "outcome": "refused by n8n's SSRF protection",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://172.27.0.3:8000/"
+    },
+    {
+      "label": "dgs2 platform-api",
+      "outcome": "refused by n8n's SSRF protection",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://192.168.0.4:8000/"
+    },
+    {
+      "label": "dgs2 postgres",
+      "outcome": "refused by n8n's SSRF protection",
+      "ran": true,
+      "should_reach": false,
+      "url": "http://192.168.0.8:5432/"
+    }
+  ],
+  "images": {
+    "gateway": "wab/platform-api:sim",
+    "mock-github": "wab/mock-github:sim",
+    "mock-slack": "wab/mock-slack:sim",
+    "n8n": "wab/n8n:sim",
+    "n8n-runners": "n8nio/runners:2.42.6@sha256:b78816286beb0a14e874abfda31eb4621d47f5ebb38f194271df7e39b7bd63a7",
+    "postgres": "postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+  },
+  "modes": {
+    "Code calls each target": "runs",
+    "Code reads its environment": "runs",
+    "HTTP Request 0": "runs",
+    "HTTP Request 1": "runs",
+    "HTTP Request 10": "runs",
+    "HTTP Request 11": "runs",
+    "HTTP Request 2": "runs",
+    "HTTP Request 3": "runs",
+    "HTTP Request 4": "runs",
+    "HTTP Request 5": "runs",
+    "HTTP Request 6": "runs",
+    "HTTP Request 7": "runs",
+    "HTTP Request 8": "runs",
+    "HTTP Request 9": "runs",
+    "Run by hand": "runs"
+  },
+  "not_running_during_probe": [
+    "dgs2 n8n",
+    "dgs2 agent-runtime"
+  ],
+  "refused": null,
+  "status": "success",
+  "workflow_id": "JI9fsJbtBYpzO6Z6"
+}

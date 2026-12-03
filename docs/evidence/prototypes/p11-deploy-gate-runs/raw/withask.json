@@ -1,0 +1,234 @@
+{
+  "harness": {
+    "ask": {
+      "error": "Test run passed up to the approval step. Nothing was written.",
+      "execution_ms": 11,
+      "output": [],
+      "output_is_pin": true,
+      "pinned": false,
+      "ran": true,
+      "status": "error"
+    },
+    "first_call": {
+      "block": "Read release",
+      "error": null,
+      "execution_ms": 32,
+      "output": [
+        {
+          "id": "1.2.16",
+          "kind": "release",
+          "name": "1.2.16",
+          "published_at": "2026-10-28T09:00:00Z"
+        },
+        {
+          "id": "1.2.15",
+          "kind": "release",
+          "name": "1.2.15",
+          "published_at": "2026-10-27T02:00:00Z"
+        }
+      ],
+      "output_is_pin": false,
+      "pinned": false,
+      "ran": true,
+      "status": "success"
+    },
+    "flags": [
+      "checker_off",
+      "digest",
+      "would_make"
+    ],
+    "n8n_status": "error",
+    "outcome": "test_passed",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 with ask harness 2."
+        ],
+        [
+          "execution_linked",
+          "n8n execution 10 is carrying the run (manual)."
+        ],
+        [
+          "agent_joined",
+          "Planner brought in Version checker."
+        ],
+        [
+          "agent_message",
+          "Planner asked Version checker to do its part of the task."
+        ],
+        [
+          "agent_step_started",
+          "Version checker reads the releases of langchain-ai/langgraph."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker read 10 releases of langchain-ai/langgraph. The newest is 1.2.16."
+        ],
+        [
+          "agent_step_started",
+          "Version checker searches Jira project MOCK."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker found no tickets in MOCK."
+        ],
+        [
+          "agent_step_started",
+          "Version checker drafts a Jira ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_step_finished",
+          "Version checker proposed a ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_message",
+          "Version checker reported to the room: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "agent_message",
+          "Planner agreed and will propose the ticket for approval."
+        ],
+        [
+          "step_finished",
+          "Workflow step run_agents finished: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "write_action_proposed",
+          "The workflow proposed 1 change: Create Jira ticket in MOCK: New release 1.2.16 of langchain-ai/langgraph."
+        ],
+        [
+          "run_succeeded",
+          "Test run passed up to the approval step. Nothing was written."
+        ]
+      ],
+      "executions": [
+        {
+          "execution_id": "10",
+          "mode": "manual"
+        }
+      ],
+      "outcome": "test_passed",
+      "reason": null,
+      "run_id": "run_01M8XFD3KHH7SE8FZN7RDK0MFJ",
+      "state": "succeeded",
+      "written": []
+    },
+    "state": "succeeded",
+    "tickets_made": 0
+  },
+  "trunk": {
+    "ask": {
+      "error": "Test run passed up to the approval step. Nothing was written.",
+      "execution_ms": 11,
+      "output": [],
+      "output_is_pin": true,
+      "pinned": false,
+      "ran": true,
+      "status": "error"
+    },
+    "first_call": {
+      "block": "Read release",
+      "error": null,
+      "execution_ms": 35,
+      "output": [
+        {
+          "id": "1.2.16",
+          "kind": "release",
+          "name": "1.2.16",
+          "published_at": "2026-10-28T09:00:00Z"
+        },
+        {
+          "id": "1.2.15",
+          "kind": "release",
+          "name": "1.2.15",
+          "published_at": "2026-10-27T02:00:00Z"
+        }
+      ],
+      "output_is_pin": false,
+      "pinned": false,
+      "ran": true,
+      "status": "success"
+    },
+    "flags": [],
+    "n8n_status": "error",
+    "outcome": "test_passed",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 with ask trunk."
+        ],
+        [
+          "execution_linked",
+          "n8n execution 9 is carrying the run (manual)."
+        ],
+        [
+          "agent_joined",
+          "Planner brought in Version checker."
+        ],
+        [
+          "agent_message",
+          "Planner asked Version checker to do its part of the task."
+        ],
+        [
+          "agent_step_started",
+          "Version checker reads the releases of langchain-ai/langgraph."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker read 10 releases of langchain-ai/langgraph. The newest is 1.2.16."
+        ],
+        [
+          "agent_step_started",
+          "Version checker searches Jira project MOCK."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker found no tickets in MOCK."
+        ],
+        [
+          "agent_step_started",
+          "Version checker drafts a Jira ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_step_finished",
+          "Version checker proposed a ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_message",
+          "Version checker reported to the room: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "agent_message",
+          "Planner agreed and will propose the ticket for approval."
+        ],
+        [
+          "step_finished",
+          "Workflow step run_agents finished: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "write_action_proposed",
+          "The workflow proposed 1 change: Create Jira ticket in MOCK: New release 1.2.16 of langchain-ai/langgraph."
+        ],
+        [
+          "run_succeeded",
+          "Test run passed up to the approval step. Nothing was written."
+        ]
+      ],
+      "executions": [
+        {
+          "execution_id": "9",
+          "mode": "manual"
+        }
+      ],
+      "outcome": "test_passed",
+      "reason": null,
+      "run_id": "run_01M8XFD2SJS0565FZCCEW3YKPS",
+      "state": "succeeded",
+      "written": []
+    },
+    "state": "succeeded",
+    "tickets_made": 0
+  }
+}

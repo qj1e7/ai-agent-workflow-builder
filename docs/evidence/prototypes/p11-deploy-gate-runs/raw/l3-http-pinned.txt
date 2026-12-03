@@ -1,0 +1,5 @@
+test run run_01M8XFWE2YM17TJB9BGQWMRGMR: failed None, n8n error mode manual
+HTTP Request POST: {"error": null, "execution_ms": 0, "output": [{"pinned": "HTTP Request POST is pinned for test runs"}], "output_is_pin": true, "pinned": true, "ran": true, "status": "success"}
+logger saw nothing
+control, unpinned and run by hand: {"error": null, "execution_ms": 4, "output": [{}], "output_is_pin": false, "pinned": false, "ran": true, "status": "success"}
+control logger saw ['/code', '/http-request', '/rest/api/2/issuetype'], mock Slack posts 1
