@@ -1058,9 +1058,9 @@ def test_a_read_that_needs_no_key_still_comes_after_one_of_our_steps() -> None:
     "url",
     [
         "={{ $json.link }}",
-        "=https://feeds.example/?q={{ $json.summary }}",
+        "={{ $('Compare').item.json.feed }}",
     ],
-    ids=["from-the-run", "with-what-the-run-read"],
+    ids=["from-the-run", "from-a-block-before"],
 )
 def test_a_feed_whose_address_an_expression_picks_is_a_risk_note(url: str) -> None:
     """The run picks where it reads, which the Approver reads as a risk (ADR 0061, section 5).
@@ -1973,6 +1973,15 @@ NOTED = [("address_by_expression", False, False)]
         '={{ atob("aHR0cDovL3BsYXRmb3JtLWFwaTo4MDAw") }}',
         '={{ $json.path + "http://postgres:5432/" }}',
         "={{ $json.ok ? 'http://n8n:5678/' : $json.url }}",
+        '={{ "http://platform\\x2dapi:8000/" }}',
+        '={{ "http://platform\\u002dapi:8000/" }}',
+        "=http://platform-api{{ $json.port }}/",
+        "={{ $json.scheme }}//n8n:5678/",
+        "={{ String.fromCharCode(104, 116, 116, 112) + $json.rest }}",
+        "=https://api.example.com/items/{{ $json.id }}",
+        "={{ $json.base }}/a",
+        "=http://platform-api:8000/",
+        '={{ $json["u" + "rl"] }}',
     ],
     ids=[
         "a-constant",
@@ -1983,28 +1992,52 @@ NOTED = [("address_by_expression", False, False)]
         "worked-out-from-no-run-data",
         "a-platform-host-beside-run-data",
         "a-platform-host-in-a-choice",
+        "an-escape-x",
+        "an-escape-u",
+        "a-host-glued-to-a-part",
+        "a-part-glued-to-a-host",
+        "built-beside-run-data",
+        "a-path-from-run-data",
+        "a-path-after-run-data",
+        "an-expression-with-no-part",
+        "a-key-built-from-literals",
     ],
 )
-def test_safety_an_expression_that_names_the_platform_s_address_stops(url: str) -> None:
-    """The security review of DG10 (MEDIUM, a parser differential): an expression is not always
-    the run's data. One that only joins literals is worked out and judged as written, one that
-    reads no run data but can't be worked out fails closed, and one that names a host of the
-    platform's anywhere stops whatever else it reads."""
-    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
+def test_safety_an_address_expression_that_isn_t_one_plain_reference_stops(url: str) -> None:
+    """The security review of DG10: working JavaScript out is a parser race, so the checker
+    doesn't try. An address written as an expression runs only when it is one plain reference to
+    earlier data, which the run's data picks. Any other stops, with words that say how to write
+    it so the platform can check it."""
+    document = with_block(
+        release_check(), "n8n-nodes-base.httpRequest", "Call it", "Compare", 4.2, {"url": url}
+    )
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    [found] = [f for f in graded.findings if "address" in f.rule]
+    assert (found.rule, found.stops, found.runs_anyway) == ("platform_address", True, True)
+    assert "Write the address out, or take it whole from earlier data" in found.text
 
 
 @pytest.mark.parametrize(
     "url",
-    ["={{ $json.link }}", "=https://api.example.com/items/{{ $json.id }}", "={{ $json.base }}/a"],
+    [
+        "={{ $json.url }}",
+        '={{ $json["url"] }}',
+        "={{$json.link}}",
+        '={{ $json.links["first"] }}',
+        "={{ $('Read release').item.json.url }}",
+        '={{ $node["Read release"].json.url }}',
+        "={{ $input.item.json.url }}",
+    ],
 )
-def test_an_address_the_run_s_data_picks_is_a_risk_note(url: str) -> None:
-    """The team lead's call: n8n's SSRF protection judges it when it runs."""
+def test_an_address_that_is_one_plain_reference_to_earlier_data_is_a_risk_note(url: str) -> None:
+    """The team lead's call: the run's data picks it, and DG-NET's door and n8n's SSRF protection
+    judge it when it runs."""
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
 
 
-def test_an_address_written_as_an_expression_of_literals_is_judged_as_written() -> None:
-    url = "={{ 'https://feeds.example/' + 'a.xml' }}"
-    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == []
+def test_a_written_out_platform_address_stops() -> None:
+    url = "http://platform-api:8000/internal/v1/runs"
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
 
 
 @pytest.mark.parametrize(
