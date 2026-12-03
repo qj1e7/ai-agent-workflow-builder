@@ -1,0 +1,181 @@
+"""The Read block's Jira source (ENGINE-PLAN 2.2): a query runs only inside one of the team's
+projects, as `project = "P" AND (<where>) ORDER BY <order>`, and only that project's tickets pass
+on, at most the cap."""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+import pytest
+
+from platform_api.db import Database
+from platform_api.orchestration.jira import JiraIssue, SearchResult
+from platform_api.orchestration.jira_tickets import JiraTickets
+from platform_api.orchestration.n8n_calls import (
+    GITHUB_RELEASES,
+    JIRA_TICKETS,
+    READ_LIMIT,
+    Answer,
+    ReadRefused,
+    Refused,
+    TryLater,
+    read_answer,
+)
+from tests.practice import PracticeKit
+
+pytestmark = pytest.mark.anyio
+
+CLOSED_THIS_WEEK = "statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC"
+"""The JQL the drafter wrote for the walkthrough's request (3 Dec 2026)."""
+MADE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+
+def ticket(key: str) -> JiraIssue:
+    return JiraIssue(key, key.split("-")[0], f"Ticket {key}", "", "To Do", MADE, None, MADE)
+
+
+@dataclass
+class Jira:
+    """Jira's search as the reader calls it."""
+
+    issues: list[JiraIssue] = field(default_factory=list[JiraIssue])
+    cut_off: bool = False
+    asked: list[tuple[str, int]] = field(default_factory=list[tuple[str, int]])
+
+    async def jql(self, jql: str, limit: int) -> SearchResult:
+        self.asked.append((jql, limit))
+        return SearchResult(self.issues, self.cut_off)
+
+    def browse_url(self, key: str) -> str:
+        return f"https://jira.example/browse/{key}"
+
+
+@pytest.mark.parametrize(
+    ("query", "sent"),
+    [
+        (
+            CLOSED_THIS_WEEK,
+            'project = "MOCK" AND (statusCategory = Done AND resolved >= startOfWeek()) '
+            "ORDER BY resolved DESC",
+        ),
+        (None, 'project = "MOCK"'),
+        ("  ", 'project = "MOCK"'),
+        ("order by created asc", 'project = "MOCK" ORDER BY created asc'),
+        ("(a = 1) OR (b = 2)", 'project = "MOCK" AND ((a = 1) OR (b = 2))'),
+        ('text ~ "order by (me"', 'project = "MOCK" AND (text ~ "order by (me")'),
+        (
+            "summary ~ 'it\\'s ) OR (' ORDER BY key",
+            'project = "MOCK" AND (summary ~ ' + "'it\\'s ) OR (') ORDER BY key",
+        ),
+    ],
+)
+async def test_a_query_runs_inside_its_project_with_its_order_kept_last(
+    query: str | None, sent: str
+):
+    jira = Jira()
+    await JiraTickets(("MOCK",), jira).read(JIRA_TICKETS, "MOCK", query)
+    assert jira.asked == [(sent, READ_LIMIT)]
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "statusCategory = Done) OR (project = OPS",
+        "statusCategory = Done) ORDER BY (created",
+        "(statusCategory = Done",
+        "statusCategory = Done)",
+        'text ~ "never closed',
+        "summary ~ 'it\\' OR project = OPS",
+    ],
+)
+async def test_a_query_that_could_reach_past_its_project_is_refused_and_never_sent(query: str):
+    jira = Jira()
+    read = await JiraTickets(("MOCK",), jira).read(JIRA_TICKETS, "MOCK", query)
+    assert isinstance(read, ReadRefused)
+    assert isinstance(read_answer(read), Refused), "n8n's next try is refused the same way"
+    assert jira.asked == []
+
+
+@pytest.mark.parametrize(
+    ("source", "place"),
+    [
+        (JIRA_TICKETS, "OPS"),
+        (JIRA_TICKETS, "mock"),
+        (JIRA_TICKETS, 'MOCK" OR project = "OPS'),
+        (GITHUB_RELEASES, "MOCK"),
+    ],
+)
+async def test_a_place_that_is_not_one_of_the_team_s_projects_is_refused_unasked(
+    source: str, place: str
+):
+    jira = Jira([ticket("OPS-1")])
+    read = await JiraTickets(("MOCK",), jira).read(source, place, None)
+    assert isinstance(read, ReadRefused)
+    assert jira.asked == []
+
+
+async def test_only_the_project_s_tickets_pass_on_whatever_jira_sends():
+    jira = Jira([ticket("MOCK-1"), ticket("OPS-7"), ticket("MOCK-2")])
+    read = await JiraTickets(("MOCK",), jira).read(JIRA_TICKETS, "MOCK", None)
+    answer = read_answer(read)
+    assert isinstance(answer, Answer)
+    assert [item["id"] for item in answer.items] == ["MOCK-1", "MOCK-2"]
+
+
+async def test_a_read_asks_for_the_cap_and_says_when_jira_had_more():
+    jira = Jira([ticket(f"MOCK-{n}") for n in range(1, READ_LIMIT + 1)], cut_off=True)
+    answer = read_answer(await JiraTickets(("MOCK",), jira).read(JIRA_TICKETS, "MOCK", None))
+    assert isinstance(answer, Answer)
+    assert (len(answer.items), answer.cut_off) == (READ_LIMIT, True)
+    assert [limit for _, limit in jira.asked] == [READ_LIMIT]
+
+    jira.cut_off = False
+    answer = read_answer(await JiraTickets(("MOCK",), jira).read(JIRA_TICKETS, "MOCK", None))
+    assert isinstance(answer, Answer) and answer.cut_off is False
+
+
+def searches(kit: PracticeKit) -> int:
+    return sum(call.endswith("/search") for call in kit.store.calls)
+
+
+async def test_each_ticket_passes_on_as_one_item_with_what_a_person_reads(db: Database):
+    kit = PracticeKit(db)
+    await kit.store.create("MOCK", "Fix the login", "Steps...", [], "Bug", assignee="Dana Lim")
+    await kit.store.create("OPS", "Someone else's", "", [], "Task")
+    await kit.store.create("MOCK", "Still open", "", [], "Task")
+    done = await kit.store.mark_done("MOCK-1")
+    assert done is not None and done.done_at is not None
+
+    read = await JiraTickets(("MOCK",), kit.jira).read(
+        JIRA_TICKETS, "MOCK", "statusCategory = Done"
+    )
+
+    assert read == [
+        {
+            "kind": "ticket",
+            "id": "MOCK-1",
+            "title": "Fix the login",
+            "status": "Done",
+            "issue_type": "Bug",
+            "assignee": "Dana Lim",
+            "created_at": done.created_at.astimezone(UTC).isoformat(),
+            "updated_at": done.updated_at.astimezone(UTC).isoformat(),
+            "done_at": done.done_at.astimezone(UTC).isoformat(),
+            "url": "/jira/MOCK-1",
+        }
+    ]
+
+
+async def test_a_query_jira_refuses_is_refused_in_its_words_and_jira_is_asked_once(db: Database):
+    kit = PracticeKit(db)
+    read = await JiraTickets(("MOCK",), kit.jira).read(JIRA_TICKETS, "MOCK", "nosuchfield = 1")
+    assert isinstance(read, ReadRefused)
+    assert "(400)" in read.detail and "'nosuchfield'" in read.detail
+    assert isinstance(read_answer(read), Refused)
+    assert searches(kit) == 1
+
+
+async def test_a_jira_that_is_down_is_tried_again_later(db: Database):
+    kit = PracticeKit(db)
+    kit.store.fail_next(503, times=3)
+    read = await JiraTickets(("MOCK",), kit.jira).read(JIRA_TICKETS, "MOCK", None)
+    assert isinstance(read_answer(read), TryLater)
