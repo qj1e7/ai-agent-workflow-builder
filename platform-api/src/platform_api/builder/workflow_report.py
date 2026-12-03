@@ -494,22 +494,15 @@ def _flags(findings: Sequence[Finding], override_built: bool) -> tuple[Flag, ...
     run on this platform."""
     flags: list[Flag] = []
     for rule, row in FLAG_RULES.items():
-        clears = row.clears
-        takes = _takes(clears)
-        if isinstance(clears, ApproverMayAccept) and not override_built:
-            clears, takes = CantRun(), NOT_YET_TAKES
-        flags += [
-            Flag(
-                rule,
-                None if f.block is None else _quote(f.block),
-                row.what,
-                row.why,
-                clears,
-                takes,
-            )
-            for f in findings
-            if f.rule == rule
-        ]
+        for f in findings:
+            if f.rule != rule:
+                continue
+            clears = f.clears or row.clears
+            takes = _takes(clears)
+            if isinstance(clears, ApproverMayAccept) and not override_built:
+                clears, takes = CantRun(), NOT_YET_TAKES
+            block = None if f.block is None else _quote(f.block)
+            flags.append(Flag(rule, block, row.what, row.why, clears, takes))
     return tuple(flags)
 
 
@@ -519,8 +512,8 @@ def _takes(clears: Clears) -> str:
             return "Fix it in n8n. Code makes sure of it in every workflow it lays out."
         case NeedsAnAnswer():
             return "The person setting it up answers it, in the chat or in n8n."
-        case NeedsASetting():
-            return "An Operator fixes it in Settings or the agent library. No approval clears it."
+        case NeedsASetting(where):
+            return f"{where} No approval clears it."
         case CantRun():
             return "Nobody can clear it in the app. The platform itself would have to change."
         case ApproverMayAccept():

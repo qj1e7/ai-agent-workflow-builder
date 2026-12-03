@@ -78,8 +78,8 @@ class ExplainFlag(WireModel):
     why: str
     clears: ClearedBy = Field(
         description="fixed_for_you: code puts it right whenever it lays a workflow out. "
-        "needs_an_answer: the person setting it up answers it. needs_a_setting: an Operator fixes "
-        "it in Settings or the agent library. cant_run: nobody can clear it in the app. "
+        "needs_an_answer: the person setting it up answers it. needs_a_setting: someone allows "
+        "it outside the workflow, where takes says. cant_run: nobody can clear it in the app. "
         "approver_may_accept: an Approver may accept it at set-up."
     )
     takes: str = Field(description="Who can clear it, in words to show.")
