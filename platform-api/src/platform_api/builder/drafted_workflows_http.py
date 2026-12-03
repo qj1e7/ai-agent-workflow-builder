@@ -266,8 +266,13 @@ async def done_drafted_in_n8n(
     description="Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy "
     "is changed back to the revision and leaves your space there, and the drafted workflow can "
     "be changed, opened again or turned on. Only the person who opened it can. Stopping one "
-    "nobody has open changes nothing.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    "nobody has open changes nothing. 503 when the sandbox n8n didn't take the copy back, and it "
+    "stays open.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_DRAFT),
+        503: error_response("The sandbox n8n didn't take the copy back"),
+    },
 )
 async def stop_drafted_in_n8n(
     drafted_id: str, principal: Drafter, drafted: CurrentDrafted

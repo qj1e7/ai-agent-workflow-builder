@@ -1092,12 +1092,13 @@ class DraftedWorkflows:
 
     async def stop_in_n8n(
         self, drafted_id: str, person: Principal
-    ) -> DraftedWorkflowView | Forbidden | NotFound:
+    ) -> DraftedWorkflowView | Forbidden | NotFound | Unavailable:
         """Stop editing in n8n, the way out when Done can't read the copy back: nothing changed in
-        the sandbox is kept. The copy is changed back to the revision in place and goes back to
-        the gateway's own space, in the background as after Done. The drafted workflow is a draft
-        again, to change, open again or turn on. Only the person who opened it may, as for Done.
-        Stopping one nobody has open changes nothing."""
+        the sandbox is kept. The copy first leaves the person's space, as for Done, and while the
+        sandbox won't take it nothing changes. Then it is changed back to the revision in place,
+        in the background as after Done. The drafted workflow is a draft again, to change, open
+        again or turn on. Only the person who opened it may, as for Done. Stopping one nobody has
+        open changes nothing."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1108,6 +1109,10 @@ class DraftedWorkflows:
                 names = await self._approvals.names([held.by])
                 return Forbidden(only_the_opener(names[held.by]))
             if held is not None:
+                opened = kept.revision(held.revision)
+                assert opened.digest is not None
+                if not await self._copies.give_back(drafted_id, opened.digest, held.workflow_id):
+                    return Unavailable(NOT_READ)
                 await _out_of_n8n(uow.conn, drafted_id)
         if held is not None:
             self._copies.start(drafted_id, held.revision, adopt=held.workflow_id)
