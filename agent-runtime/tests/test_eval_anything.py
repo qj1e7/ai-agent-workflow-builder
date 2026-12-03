@@ -591,3 +591,19 @@ def test_the_weekly_bugs_offer_lays_out_a_set_up_card_on_the_rules():
         ("where", "", "missing"),
     ]
     assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+
+
+def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watched():
+    golden = next(c for c in ANYTHING.cases() if c.id == "chip-keep-track")
+    assert golden.task == OFFER_REQUESTS["github.releases"]
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        belongs_on_watchlist=True,
+        watchlist_word="Keep track of",
+        software="LangGraph",
+    )
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
