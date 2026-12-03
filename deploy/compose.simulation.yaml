@@ -127,6 +127,8 @@ services:
       N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
       GENERIC_TIMEZONE: Asia/Singapore
     networks: [runners]
+    # Its launcher can exit and stay down, and Code then waits for a runner (DG-S2).
+    restart: unless-stopped
 
   # platform-api's own bootstrap, on the simulation's PostgreSQL. It sets up the simulation n8n's
   # owner, checks its blocks and guards, and loads the error workflow and the self-test.

@@ -30,6 +30,7 @@ from platform_api.builder.answer_limit import AnswerLimit
 from platform_api.db import Database
 from platform_api.monitoring import Copier
 from platform_api.monitoring import http as monitoring_http
+from platform_api.n8n_door import OnlyN8nRoutes, door_for
 from platform_api.nul_guard import RefuseNul
 from platform_api.orchestration import (
     confluence_reads_http,
@@ -126,6 +127,10 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.add_middleware(RefuseDeepJson, max_bytes=settings.max_body_bytes)
     app.add_exception_handler(RequestValidationError, refuse_invalid_request)
     app.state.people = auth.people_for(settings.auth)
+    if settings.blocks_api is not None:
+        door = door_for(settings.blocks_api)
+        logging.getLogger("platform_api").info("%s", door)
+        app.add_middleware(OnlyN8nRoutes, door=door)
     app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)

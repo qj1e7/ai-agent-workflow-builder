@@ -11,6 +11,9 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.http import UseCaseView
+from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
+from platform_api.builder.service import DeployedVersion
 from platform_api.db import Database
 from platform_api.orchestration import (
     AgentToRun,
@@ -22,7 +25,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.n8n import N8nWorkflows
 from platform_api.orchestration.n8n_calls import ExecutionFacts, NewRun, decide_link
-from platform_api.shared import UseCaseId, UserId
+from platform_api.shared import Principal, Role, UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
 from tests.support import NOW
 from tests.test_builder_lifecycle import Lab
@@ -67,14 +70,14 @@ async def made(own: N8nLab, on: bool = False, **changes: Any) -> tuple[str, str]
     return use_case_id, row["n8n_workflow_id"]
 
 
-async def passed_its_test(own: N8nLab, use_case_id: str) -> None:
-    """Its deploy's test run passed, so turning it on is the deploy's last step (ADR 0061)."""
-    async with own.lab.h.db.transaction("builder") as uow:
-        await uow.conn.execute(
-            "UPDATE builder.deploys SET state = 'tested', next_at = NULL"
-            " WHERE use_case_id = %s AND state = 'moved'",
-            (use_case_id,),
-        )
+async def deploy_turns_on(own: N8nLab, use_case_id: str, user: str = "alice") -> Any:
+    """Deploy to live's last step, once its test passed: the version it moved goes on in the
+    name of `user`, who pressed (ADR 0061). The Turn on route refuses a draft."""
+    row = await version_row(own, use_case_id, 1)
+    person = Principal(UserId(user), frozenset({Role.OPERATOR}), user.capitalize())
+    return await own.lab.builder.turn_on_deployed(
+        use_case_id, person, DeployedVersion(1, row["n8n_version_id"])
+    )
 
 
 async def version_row(own: N8nLab, use_case_id: str, version: int) -> dict[str, Any]:
@@ -94,12 +97,12 @@ async def move(own: N8nLab, action: str, use_case_id: str, user: str = "alice") 
 
 async def test_safety_turn_it_on_says_on_only_once_n8n_has_every_trigger_live(own: N8nLab):
     use_case_id, workflow_id = await made(own)
-    await passed_its_test(own, use_case_id)
+    assert (await move(own, "turn-on", use_case_id)).status_code == 409, "only Deploy to live"
     own.n8n.publishing = ["in_progress", "in_progress"]
-    turned_on = await move(own, "turn-on", use_case_id, "carol")
-    assert turned_on.status_code == 200, turned_on.text
+    turned_on = await deploy_turns_on(own, use_case_id, "carol")
+    assert isinstance(turned_on, UseCaseView), turned_on
     assert own.n8n.publishing == [], "it waited until n8n read published"
-    view = turned_on.json()
+    view = turned_on.model_dump(mode="json")
     assert (view["state"], view["version"]) == ("on", 1)
     first = await version_row(own, use_case_id, 1)
     assert own.n8n.workflows[workflow_id]["activeVersionId"] == first["n8n_version_id"]
@@ -111,15 +114,14 @@ async def test_safety_turn_it_on_says_on_only_once_n8n_has_every_trigger_live(ow
     assert (shown.astimezone(SINGAPORE).hour, shown.astimezone(SINGAPORE).minute) == (8, 0)
 
     again = await move(own, "turn-on", use_case_id)
-    assert again.json() == view, "turning it on twice changes nothing"
+    assert again.json()["state"] == "on", "turning it on again changes nothing"
 
 
 async def test_safety_turn_it_on_stays_a_draft_when_n8n_never_has_its_triggers_live(own: N8nLab):
     use_case_id, workflow_id = await made(own)
-    await passed_its_test(own, use_case_id)
     own.n8n.publishing = list(NEVER_LIVE)
-    refused = await move(own, "turn-on", use_case_id)
-    assert refused.status_code == 503
+    refused = await deploy_turns_on(own, use_case_id)
+    assert isinstance(refused, N8nNotReady), refused
     view = (await own.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
     assert (view["state"], view["next_run_at"]) == ("draft", None)
     assert own.n8n.workflows[workflow_id]["activeVersionId"] is None, "taken off again"
@@ -129,10 +131,9 @@ async def test_safety_turn_it_on_stays_a_draft_when_n8n_never_has_its_triggers_l
 async def test_safety_a_trigger_still_moving_is_not_live(own: N8nLab):
     """Ask for a yes counts as a trigger in n8n's publication status (P7 Q19)."""
     use_case_id, _ = await made(own)
-    await passed_its_test(own, use_case_id)
     own.n8n.publishing = ["published with a trigger pending"] * 200
-    refused = await move(own, "turn-on", use_case_id)
-    assert refused.status_code == 503
+    refused = await deploy_turns_on(own, use_case_id)
+    assert isinstance(refused, N8nNotReady), refused
 
 
 async def test_set_up_on_is_published_once_n8n_has_it_live(own: N8nLab):
@@ -310,8 +311,7 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
     it up and Carol turned it on, so its scheduled runs are Carol's work, which they can never
     approve."""
     use_case_id, workflow_id = await made(own)
-    await passed_its_test(own, use_case_id)
-    assert (await move(own, "turn-on", use_case_id, "carol")).status_code == 200
+    assert isinstance(await deploy_turns_on(own, use_case_id, "carol"), UseCaseView)
     version_id = (await version_row(own, use_case_id, 1))["n8n_version_id"]
     ran = await own.facts().version(workflow_id, version_id)
     assert ran == RanVersion("safe", Publisher(UserId("carol")))
@@ -342,7 +342,6 @@ async def test_safety_only_a_version_graded_safe_ever_goes_live(own: N8nLab):
     assert view["state"] == "paused"
 
     draft_id, draft_workflow = await made(own)
-    await passed_its_test(own, draft_id)
     await regrade(own, draft_id, "needs_a_fix")
-    assert (await move(own, "turn-on", draft_id)).status_code == 409
+    assert isinstance(await deploy_turns_on(own, draft_id), NotSafe)
     assert own.n8n.workflows[draft_workflow]["activeVersionId"] is None

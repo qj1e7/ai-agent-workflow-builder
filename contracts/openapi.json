@@ -29257,7 +29257,7 @@
                 }
               }
             },
-            "description": "It hasn't gone live yet. Deploy it to live from its set-up card. Or: This version did not pass the safety check, so it cannot be turned on."
+            "description": "Only Deploy to live turns a draft on. Or: This version did not pass the safety check, so it cannot be turned on."
           },
           "422": {
             "content": {

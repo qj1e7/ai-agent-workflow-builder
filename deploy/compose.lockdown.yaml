@@ -41,8 +41,8 @@ x-through-the-proxy: &through-the-proxy
   HTTPS_PROXY: http://egress-proxy:3128
   http_proxy: http://egress-proxy:3128
   https_proxy: http://egress-proxy:3128
-  NO_PROXY: localhost,127.0.0.1,postgres,cosmos,n8n,agent-runtime,bootstrap,platform-api,portal,n8n-mcp
-  no_proxy: localhost,127.0.0.1,postgres,cosmos,n8n,agent-runtime,bootstrap,platform-api,portal,n8n-mcp
+  NO_PROXY: localhost,127.0.0.1,postgres,cosmos,n8n,agent-runtime,bootstrap,platform-api,blocks-api,portal,n8n-mcp
+  no_proxy: localhost,127.0.0.1,postgres,cosmos,n8n,agent-runtime,bootstrap,platform-api,blocks-api,portal,n8n-mcp
 
 services:
   egress-proxy:

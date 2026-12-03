@@ -17,7 +17,6 @@ from platform_api.builder.cards import (
     plan_for_cards,
     tool_list,
 )
-from platform_api.builder.deploys import turning_on
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE, Trying, WentLive
 from platform_api.builder.held_before import HeldBefore, held_before
@@ -232,18 +231,18 @@ def _set_up_approved(row: Mapping[str, Any]) -> bool:
     return row["made_in_n8n_by"] is None
 
 
-async def _undeployed_draft(conn: Connection, use_case_id: str) -> bool:
-    """A Draft the platform carries in n8n whose Deploy to live has not passed its test run. One
-    on the shared run workflow, where the platform has no n8n, has nothing to deploy."""
+async def _an_own_draft(conn: Connection, use_case_id: str) -> bool:
+    """A Draft the platform carries in n8n: a Planner layout or a drafted workflow that Deploy to
+    live hasn't turned on. One on the shared run workflow, where the platform has no n8n, has
+    nothing to deploy."""
     row = await (
         await conn.execute(
-            "SELECT draft, engine, deleted_at FROM builder.use_cases WHERE use_case_id = %s",
+            "SELECT 1 FROM builder.use_cases WHERE use_case_id = %s AND draft"
+            " AND deleted_at IS NULL AND engine = 'own'",
             (use_case_id,),
         )
     ).fetchone()
-    if row is None or row["deleted_at"] is not None or not row["draft"]:
-        return False
-    return row["engine"] == "own" and not await turning_on(conn, use_case_id)
+    return row is not None
 
 
 def _own(row: Mapping[str, Any]) -> bool:
@@ -391,12 +390,6 @@ NOT_DEPLOYED_YET = "It isn't in n8n yet. Deploy to live runs its test run, which
 
 
 @dataclass(frozen=True)
-class NotDeployed:
-    """A Draft the platform carries in n8n goes on only as the last step of its Deploy to live
-    (ADR 0061)."""
-
-
-@dataclass(frozen=True)
 class Relaid:
     """A version as n8n holds it after the platform laid it out again."""
 
@@ -520,7 +513,27 @@ class ScheduleInN8n:
     runs is changed in n8n."""
 
 
-type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays
+@dataclass(frozen=True)
+class NotDeployed:
+    """A Draft the platform carries in n8n, a drafted workflow's or a Planner layout's, goes on
+    only as the last step of its Deploy to live (ADR 0061)."""
+
+
+@dataclass(frozen=True)
+class DeployedVersion:
+    """The version a deploy moved into the platform's n8n, and tested."""
+
+    version: int
+    n8n_version_id: str
+
+
+@dataclass(frozen=True)
+class NotThatVersion:
+    """The version in use is not the one the deploy moved, as when a schedule saved on the Draft
+    gave it a new n8n version since."""
+
+
+type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays | NotThatVersion
 
 
 @dataclass(frozen=True)
@@ -772,15 +785,30 @@ class Builder:
         self, use_case_id: str, principal: Principal
     ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotDeployed | None:
         """Publishes a draft's version 1 and turns it on. An own workflow reads On only once n8n
-        has every trigger live (ENGINE-PLAN 2.5), and a draft of one goes on only as the last step
-        of its Deploy to live, once its test run passed (ADR 0061). Asking again changes
-        nothing."""
+        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing. A Draft n8n would
+        carry is refused: only Deploy to live turns it on (`turn_on_deployed`, ADR 0061)."""
         async with self._db.connection("builder") as conn:
-            if await _undeployed_draft(conn, use_case_id):
+            if await _an_own_draft(conn, use_case_id):
                 return NotDeployed()
         moved = await self._move(
             use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
         )
+        return await self._after(use_case_id, principal, moved)
+
+    async def turn_on_deployed(
+        self, use_case_id: str, principal: Principal, deployed: DeployedVersion
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None:
+        """Deploy to live's last step, in the name of the person who pressed: publishes the
+        version the deploy moved and tested, and turns it on. When the version in use is another,
+        nothing goes live. Asking again changes nothing."""
+        moved = await self._move(
+            use_case_id,
+            lambda state, _template, _now: turn_on(state),
+            principal.user_id,
+            deployed=deployed,
+        )
+        if isinstance(moved, NotThatVersion):
+            return moved
         return await self._after(use_case_id, principal, moved)
 
     async def _after(
@@ -1321,11 +1349,17 @@ class Builder:
         return SweepOut(found=len(found))
 
     async def _move(
-        self, use_case_id: str, move: Move, by: UserId, recorded: Recorded | None = None
+        self,
+        use_case_id: str,
+        move: Move,
+        by: UserId,
+        recorded: Recorded | None = None,
+        deployed: DeployedVersion | None = None,
     ) -> Moved | N8nNotReady | NotSafe | HeldBefore | None:
         """An own workflow's n8n state follows the move before it is recorded: on is published
         with every trigger live, anything else is off. The lock is held across n8n's answer, so
-        moves of one workflow never cross there either."""
+        moves of one workflow never cross there either. With `deployed`, the version in use must
+        be that one, read under the same lock."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1342,6 +1376,11 @@ class Builder:
             ).fetchone()
             if row is None:
                 return None
+            if deployed is not None and (row["current_version"], row["n8n_version_id"]) != (
+                deployed.version,
+                deployed.n8n_version_id,
+            ):
+                return NotThatVersion()
             before = lifecycle_of(row)
             after = move(before, row["template"], uow.now)
             if (

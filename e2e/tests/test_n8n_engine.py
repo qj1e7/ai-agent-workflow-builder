@@ -83,7 +83,7 @@ def test_the_sketch_flow_runs_on_the_workflow_s_own_n8n_workflow(api: Api, mock_
     tickets = ticket_count(api)
     refused = api.post("alice", f"/api/v1/use-cases/{use_case_id}/turn-on", expect=(409,))
     assert refused.json()["detail"] == (
-        "It hasn't gone live yet. Deploy it to live from its set-up card."
+        "Only Deploy to live turns a draft on."
     )
 
     api.deploy("alice", use_case_id)

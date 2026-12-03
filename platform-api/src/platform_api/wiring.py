@@ -14,6 +14,7 @@ from platform_api.builder.changes import Changes
 from platform_api.builder.deploys import (
     GONE,
     NOT_SAFE_NOW,
+    NOT_THE_MOVED_VERSION,
     TEST_DIDNT_START,
     TEST_FAILED,
     Deploys,
@@ -31,7 +32,7 @@ from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.refinements import Refinements, RefineSettings
-from platform_api.builder.service import NotDeployed, NoTestRun, NotMovedYet
+from platform_api.builder.service import DeployedVersion, NoTestRun, NotMovedYet, NotThatVersion
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
@@ -381,14 +382,17 @@ class BuilderTrials:
             case _:
                 return None
 
-    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None:
-        match await self._builder.turn_on_use_case(use_case_id, by):
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
+        deployed = DeployedVersion(version, n8n_version_id)
+        match await self._builder.turn_on_deployed(use_case_id, by, deployed):
             case N8nNotReady(detail):
                 return TryAgain(detail)
             case NotSafe():
                 return Stop(NOT_SAFE_NOW)
-            case NotDeployed():
-                return Stop(TEST_FAILED)
+            case NotThatVersion():
+                return Stop(NOT_THE_MOVED_VERSION)
             case HeldBefore(words):
                 return Stop(words)
             case None:
@@ -918,12 +922,14 @@ async def build(settings: Settings) -> Services:
 
 def n8n_keys(settings: Settings) -> dict[KeySystem, N8nKey]:
     """The keys Key Vault gives, and with none for Jira while the practice Jira serves, its
-    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one."""
+    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one. n8n
+    reaches it at its door, and platform-api asks it at its own address."""
     keys = dict(settings.n8n_keys)
     if "jira" not in keys and settings.jira.practice:
         url = f"{settings.platform_internal_url}/practice-jira"
+        door = url if settings.blocks_api is None else f"{settings.blocks_api.url}/practice-jira"
         token = practice_reader_token(settings.callback_signing_key)
-        data = {"domain": url, "personalAccessToken": token}
+        data = {"domain": door, "personalAccessToken": token}
         keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
     return keys
 

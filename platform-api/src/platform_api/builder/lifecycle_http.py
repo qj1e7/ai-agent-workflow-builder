@@ -74,7 +74,7 @@ N8N_NOT_READY = error_response(
 )
 N8N_CHANGED = error_response(CHANGED_IN_N8N)
 NOT_SAFE = "This version did not pass the safety check, so it cannot be turned on."
-NOT_DEPLOYED = "It hasn't gone live yet. Deploy it to live from its set-up card."
+DEPLOY_FIRST = "Only Deploy to live turns a draft on."
 
 
 NOT_PUT_IN_USE = "This version did not pass the safety check, so it was not put in use."
@@ -189,7 +189,7 @@ async def put_back_approved(
     responses={
         **OPERATORS_ONLY,
         404: NOT_FOUND,
-        409: error_response(f"{NOT_DEPLOYED} Or: {NOT_SAFE}"),
+        409: error_response(f"{DEPLOY_FIRST} Or: {NOT_SAFE}"),
         503: N8N_NOT_READY,
     },
 )
@@ -198,7 +198,7 @@ async def turn_on_use_case(
 ) -> UseCaseView:
     turned = await builder.turn_on_use_case(use_case_id, principal)
     if isinstance(turned, NotDeployed):
-        raise HTTPException(409, NOT_DEPLOYED)
+        raise HTTPException(409, DEPLOY_FIRST)
     return _moved(turned)
 
 

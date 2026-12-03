@@ -82,3 +82,12 @@ What is left:
 - **A written IPv6 address** fails in RSS Read on 2.42.6 with or without the protection ("Invalid port in url"), so the probe could not show such a call being attempted.
 - **The bootstrap does not check this setting** on the running n8n, as it checks the guards of ADR 0051. The checks above read the files, not the running n8n.
 - **Azure gets it with the next deploy,** which the team lead approves. This amendment does not change what an RSS Read version needs before it is set up. The team lead decides that.
+
+## Amended on 3 Dec 2026 (DG-NET): n8n calls our API at a door of its own
+
+This replaces the allowed name in the list above. The allow list made every route of platform-api reachable from any block, with any header, which locally and in e2e meant acting as any person with `X-Dev-User`.
+
+- **The door.** n8n's `WAB_API_URL` and platform-api's are the same address, and platform-api also listens on its port. A request there gets only `/internal/v1/n8n/` and the practice Jira's REST API, which n8n's own Jira block reads with its browse-only key, and Not Found for the rest. The door goes by the address and port the connection reached, never the Host header, which n8n lets a block write and SSRF protection never reads (`platform_api/n8n_door.py`).
+- **Compose.** n8n calls `http://blocks-api:8001`. `blocks-api` is platform-api's alias on the `blocks` network, which only the two sit on and which has no way out, so every port at that address is the door. `WAB_API_OWN_NETWORK=true` stops platform-api's start when the name finds no address of its own. n8n allows only `blocks-api`, and no longer `platform-api`. `scripts/n8n-guards.sh` checks all of it.
+- **Azure.** n8n calls `http://platform-api:8001`, a port opened inside the environment alone, as n8n's broker is, in plain HTTP inside the environment. Container Apps has no network the two share alone, and its ingress picks the app by the Host header, so a block can reach any app with ingress, platform-api's public listener included. So every such app must refuse a caller without its own key, and `infra/envs/dev/tests/n8n.tftest.hcl` fails until a new app says how in `callers_need_a_key`.
+- **What is left.** Blocks that aren't HTTP, such as Postgres, are outside SSRF protection, and n8n shares the default network with the platform's PostgreSQL. `platform_addresses.py` lists the platform's own addresses for DG9 and DG10 to stop them, and nothing calls it yet.

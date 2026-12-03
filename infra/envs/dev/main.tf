@@ -139,6 +139,17 @@ locals {
     name => "https://${name}.${ingress.external ? "" : "internal."}${module.container_env.default_domain}"
   }
 
+  # How each app with ingress refuses a caller without its own key. The environment's ingress
+  # picks the app by the Host header, so a block in n8n that reaches it by any allowed name can
+  # name another app there. Being in the environment must grant nothing, and
+  # tests/n8n.tftest.hcl fails until a new app with ingress is listed here (DG-NET).
+  callers_need_a_key = {
+    platform-api  = "Entra sign-in on every person's route, and the node key on n8n's routes."
+    agent-runtime = "X-Agent-Key on every route but /healthz and the static /v1/agents (agent-runtime/tests/test_api.py)."
+    n8n           = "Its owner's session or an API key, and the runners' token on its broker's port. A Webhook trigger answers anyone who reaches n8n (ADR 0051), and Start from the Portal checks the start secret."
+    portal        = "None needed: it serves the Portal's own files, and sends every API call to platform-api's public address."
+  }
+
   postgres_admin_login = "wabadmin"
   platform_roles = {
     owner         = "wab_owner"
@@ -412,8 +423,15 @@ locals {
 
   # More ports each app listens on, reachable only from inside the environment.
   internal_ports = {
-    n8n = [5679]
+    n8n          = [5679]
+    platform-api = [8001]
   }
+
+  # n8n's door into platform-api (DG-NET). platform-api also listens on this port, reachable only
+  # from inside the environment by the app's name, and answers there only what n8n calls. It is
+  # plain HTTP inside the environment, as the task runner's broker is. The public ingress stays on
+  # 8000, which a block reaches as anyone on the internet does, so Entra sign-in guards it.
+  blocks_api_url = "http://platform-api:${local.internal_ports["platform-api"][0]}"
 }
 
 locals {
@@ -449,6 +467,7 @@ locals {
           N8N_BASE_URL           = local.url["n8n"]
           N8N_OWNER_EMAIL        = var.n8n_owner_email
           PLATFORM_INTERNAL_URL  = local.url["platform-api"]
+          WAB_API_URL            = local.blocks_api_url
           COSMOS_ENDPOINT        = module.cosmos.endpoint
           ACTIVITY_READER        = "cosmos"
           JIRA_API_FLAVOR        = var.jira_api_flavor
@@ -573,10 +592,10 @@ locals {
           EXECUTIONS_DATA_MAX_AGE         = "720"
           EXECUTIONS_DATA_SAVE_ON_SUCCESS = "all"
           WAB_REQUEST_TIMEOUT_SECONDS     = local.n8n_request_timeout_seconds
-          WAB_API_URL                     = local.url["platform-api"]
+          WAB_API_URL                     = local.blocks_api_url
           # SSRF protection lets every name past it that this list names, whatever it resolves to.
-          # Our blocks call our API, so its host is the one entry.
-          N8N_SSRF_ALLOWED_HOSTNAMES = trimprefix(local.url["platform-api"], "https://")
+          # Our blocks call our API's door, so its host is the one entry.
+          N8N_SSRF_ALLOWED_HOSTNAMES = split(":", trimprefix(local.blocks_api_url, "http://"))[0]
         },
         var.n8n_editor_external ? {
           N8N_PROTOCOL                      = "https"

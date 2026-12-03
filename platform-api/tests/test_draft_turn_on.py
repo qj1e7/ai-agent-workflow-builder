@@ -378,7 +378,7 @@ async def test_turn_on_refuses_a_layout_that_never_went_through_deploy_to_live(p
 
     assert (refused.status_code, refused.json()) == (
         409,
-        {"detail": "It hasn't gone live yet. Deploy it to live from its set-up card."},
+        {"detail": "Only Deploy to live turns a draft on."},
     )
     assert (await use_case(planner.lab, use_case_id))["state"] == "draft"
     assert planner.n8n.workflows == {}
@@ -557,5 +557,7 @@ async def test_a_test_run_of_a_layout_not_yet_deployed_says_deploy_to_live_runs_
         "alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs", {"test": True}
     )
 
-    assert (refused.status_code, refused.json().get("detail")) == (409, NOT_DEPLOYED_YET), refused.text
+    assert (refused.status_code, refused.json().get("detail")) == (409, NOT_DEPLOYED_YET), (
+        refused.text
+    )
     assert planner.n8n.workflows == {}

@@ -380,8 +380,8 @@ class Trials:
     turned: Stop | TryAgain | None = None
     runs: dict[str, str] = field(default_factory=dict[str, str])
     """Each test run started, by the key it was started with."""
-    on: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
-    """Each workflow turned on, with who turned it on."""
+    on: list[tuple[str, str, int, str]] = field(default_factory=list[tuple[str, str, int, str]])
+    """Each workflow turned on, with who turned it on and the version and n8n version named."""
 
     async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop:
         return self.runs.setdefault(key, f"run_{len(self.runs) + 1}")
@@ -389,9 +389,11 @@ class Trials:
     async def outcome(self, run_id: str) -> Passed | Stop | None:
         return self.answer
 
-    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None:
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
         if self.turned is None:
-            self.on.append((use_case_id, by.user_id))
+            self.on.append((use_case_id, by.user_id, version, n8n_version_id))
         return self.turned
 
 

@@ -315,6 +315,9 @@ _Avoid_: Untested block
 **Skipped**:
 A run that n8n started while an earlier run of the same workflow was still waiting for approval. It stops at its first step and does nothing, so Approvers never see two requests for one change. The Portal says "An earlier run is still waiting for approval."
 
+**n8n's door**:
+Where n8n's blocks reach our platform: the address in n8n's `WAB_API_URL`, on a port of its own, and locally the name `blocks-api` on a network n8n and our platform share alone. It answers only node calls and the practice Jira's API, so a block can't act as a person there (ADR 0059, amended 3 Dec 2026).
+
 **Node call**:
 One call from a block of the node pack to our platform, such as a Read or an Agent. The first call of a run links its n8n execution to the run. Our platform keeps each block's first answer and gives it again when n8n repeats or retries the call, so no agent runs twice and no change is proposed twice.
 _Avoid_: Step call, webhook

@@ -216,14 +216,18 @@ class DeployApprovals:
         self._wake.set()
 
     async def send(self, ask: DeployAsk) -> SetUpRequest:
-        """A request for this revision. Sending the same revision again while its request still
-        waits answers that request. One sent before 3 Dec 2026 for two Approvers is replaced."""
+        """A request for this revision. Sending the same ask again while its request still waits
+        answers that request. One with other parties or another sender is replaced, so a request
+        never answers a press whose presser it doesn't name. One sent before 3 Dec 2026 for two
+        Approvers is replaced."""
         async with self._db.transaction("orchestration") as uow:
             for waiting in await _requests_of(uow, ask.drafted_id, lock=True):
                 if waiting.ended is None and not await _decisions(uow, waiting.id):
                     if (
                         waiting.revision == ask.revision
                         and waiting.digest == ask.digest
+                        and waiting.parties == ask.parties
+                        and waiting.sent_by == ask.sent_by
                         and waiting.policy.steps == STEPS
                     ):
                         return waiting

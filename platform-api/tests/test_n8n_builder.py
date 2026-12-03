@@ -112,8 +112,10 @@ class FakedTestRuns:
     async def outcome(self, run_id: str) -> Passed | None:
         return Passed() if self.passes else None
 
-    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None:
-        return await self.on.turn_on(use_case_id, by)
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
+        return await self.on.turn_on(use_case_id, by, version, n8n_version_id)
 
 
 class LabLike(Protocol):

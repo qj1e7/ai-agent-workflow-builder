@@ -16,7 +16,7 @@ every path to it passes an Ask an Approver step."""
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
@@ -26,7 +26,7 @@ from psycopg import sql
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.versions import run_digest
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
-from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     RETRY_POLICY,
     ApprovalOff,
@@ -79,10 +79,11 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
     "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
     "approved": frozenset({"moved", "failed", "withdrawn"}),
     "approval_off": frozenset({"moved", "failed", "withdrawn"}),
-    "moved": frozenset({"tested", "test_failed", "failed"}),
-    "tested": frozenset({"on", "failed"}),
+    "moved": frozenset({"tested", "test_failed", "failed", "withdrawn"}),
+    "tested": frozenset({"on", "failed", "withdrawn"}),
 }
-"""Every step a deploy may take. Nothing leaves an ended state."""
+"""Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
+gave up at any step before on (`ends_at_a_press`)."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
 """The steps logged in the name of the person who pressed: the press, the press with approval
 off, and the turn on, which publishes the version as theirs."""
@@ -98,6 +99,10 @@ TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
 GONE: Final = "The workflow was deleted since."
+NOT_THE_MOVED_VERSION: Final = (
+    "Another version was saved after it moved into n8n, so it stays off. Press Deploy to live "
+    "again."
+)
 NO_LONGER_AN_OPERATOR: Final = (
     "The person who pressed Deploy to live is no longer an Operator, so it stays off. An Operator "
     "can press Deploy to live again."
@@ -208,7 +213,11 @@ class Trials(Protocol):
         """None while the test run still runs."""
         ...
 
-    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None: ...
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
+        """Publishes the version the deploy moved, and nothing else."""
+        ...
 
 
 class Rules(Protocol):
@@ -278,51 +287,29 @@ class Deploys:
         self._wake.set()
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy:
-        """Deploy to live. With the switch on it asks an Approver; off, it goes at once. Pressing
-        again while a deploy is on its way answers that deploy, and tries a step that gave up
-        again, except that with the switch off a deploy still waiting for an Approver is
-        withdrawn and this press goes at once (ADR 0061, section 2)."""
-        off = await self._off()
-        going = await self.going(pressing.use_case_id)
-        if going is not None and going.state == "waiting" and off is not None:
-            if going.drafted_id is not None:
-                await self._approvals.withdraw_waiting(going.drafted_id)
-            await self._reach(going, Reached("withdrawn", {}, person.user_id))
-        elif going is not None:
-            if going.gave_up:
-                await self._again(going)
-            return going
+        """Deploy to live. With the switch on it asks an Approver; off, it goes at once. The
+        switch is read under the workflow's deploy lock, so the press and its record name the
+        same switch. Pressing again while a deploy is on its way answers that deploy, and tries a
+        step that gave up again, unless the switch says that deploy must end and this press start
+        afresh (`ends_at_a_press`)."""
         deploy_id = new_id("dep")
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"deploy:{pressing.use_case_id}", alone=True)
-            if (raced := await _going(uow.conn, pressing.use_case_id)) is not None:
-                return raced
-            described = await self._describe(pressing.document)
-            await uow.conn.execute(
-                "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
-                " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-                " approval_off_at, systems, writes, next_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    deploy_id,
-                    pressing.use_case_id,
-                    pressing.drafted_id,
-                    pressing.revision,
-                    pressing.digest,
-                    "pressed" if off is None else "approval_off",
-                    person.user_id,
-                    uow.now,
-                    "asked" if off is None else "off",
-                    None if off is None else off.by,
-                    None if off is None else off.at,
-                    _systems_json(described.systems),
-                    _writes_json(described.writes),
-                    None if off is None else uow.now,
-                ),
-            )
-            await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
-            if off is not None:
-                await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+            off = await self._off()
+            going = await _going(uow.conn, pressing.use_case_id)
+            if going is not None and ends_at_a_press(going, off):
+                if going.state == "waiting" and going.drafted_id is not None:
+                    await self._approvals.withdraw_waiting(going.drafted_id)
+                await self._reach(going, Reached("withdrawn", {}, person.user_id))
+                going = None
+            if going is None:
+                described = await self._describe(pressing.document)
+                await _insert(uow, deploy_id, pressing, person, off, described)
+            elif going.gave_up:
+                await _again(uow.conn, going, person.user_id, uow.now)
+        self.nudge()
+        if going is not None:
+            return going
         log.info(
             "%s pressed Deploy to live on %s, approval %s",
             person.user_id,
@@ -333,7 +320,6 @@ class Deploys:
         assert deploy is not None
         if off is None:
             deploy = await self._send(deploy, pressing.ask)
-        self.nudge()
         return deploy
 
     async def decided(self, approval_id: ApprovalId) -> None:
@@ -407,12 +393,9 @@ class Deploys:
         """Sends each press still to be sent, follows each deploy waiting for an Approver, works
         out what each record is missing, then takes every step that is due."""
         now = now or self._db.clock()
-        for deploy in await self._all("state = 'pressed'"):
-            await self._resend(deploy)
-        for deploy in await self._all("state = 'waiting'"):
-            await self._follow(deploy)
-        for deploy in await self._all("systems IS NULL OR run_digest IS NULL AND state = 'on'"):
-            await self._fill(deploy)
+        await self._each("state = 'pressed'", self._resend)
+        await self._each("state = 'waiting'", self._follow)
+        await self._each("systems IS NULL OR run_digest IS NULL AND state = 'on'", self._fill)
         async with self._db.transaction("builder") as uow:
             rows = await (
                 await uow.conn.execute(
@@ -436,7 +419,19 @@ class Deploys:
             except Exception as error:
                 log.exception("deploy %s: the %s step failed", deploy.deploy_id, deploy.state)
                 step = TryAgain(f"the step could not be done ({type(error).__name__})")
-            await self._after(deploy, step, now)
+            try:
+                await self._after(deploy, step, now)
+            except Exception:
+                log.exception("deploy %s: the %s step was not kept", deploy.deploy_id, deploy.state)
+
+    async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
+        """Takes each deploy alone. One the worker can't take is logged and left where it is, so
+        nothing of it moves, and the rest go on."""
+        for deploy in await self._all(where):
+            try:
+                await take(deploy)
+            except Exception:
+                log.exception("deploy %s: the worker could not take it", deploy.deploy_id)
 
     async def _step(self, deploy: Deploy) -> Step:
         presser = await self._presser(deploy)
@@ -487,7 +482,10 @@ class Deploys:
                 return Reached("test_failed", {"words": words})
 
     async def _turn_on(self, deploy: Deploy, presser: Principal) -> Step:
-        match await self._trials.turn_on(deploy.use_case_id, presser):
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        match await self._trials.turn_on(
+            deploy.use_case_id, presser, deploy.version, deploy.n8n_version_id
+        ):
             case None:
                 return Reached("on", {}, deploy.pressed_by)
             case Stop(words):
@@ -649,12 +647,6 @@ class Deploys:
     def _target(self, deploy: Deploy) -> Target:
         return next(target for target in self._targets if target.owns(deploy))
 
-    async def _again(self, deploy: Deploy) -> None:
-        await self._set(
-            deploy, {"gave_up_at": None, "attempt": 0, "error": None, "next_at": self._db.clock()}
-        )
-        self.nudge()
-
     async def _attempt(self, deploy_id: str) -> int:
         async with self._db.connection("builder") as conn:
             row = await (
@@ -704,21 +696,30 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
     return sql.SQL("UPDATE builder.deploys SET {} WHERE ").format(assignments) + sql.SQL(where)
 
 
+def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
+    """Every system a record names still has the address and account it names, as "Hold one
+    meaning of deployed version" asks. A system recorded with no address is never in place,
+    since nothing says where it pointed, and nor is a record not yet described. DG7 asks this at
+    a run's first call."""
+    return described is not None and all(
+        place.address is not None and held.get(place.system) == place for place in described.systems
+    )
+
+
+def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
+    """A press ends the deploy on its way, and starts a new one, when the switch has changed
+    what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
+    an Approver goes at once. With it on, one pressed with approval off that gave up asks an
+    Approver: pressing again must never take it live with no yes. One still trying is left to
+    finish as it was pressed, since a step may be running."""
+    if off is not None:
+        return going.state == "waiting"
+    return going.approval == "off" and going.gave_up
+
+
 def write_words(write: AskedWrite) -> str:
     """How the deploy approval page says whether the write waits for an Approver on each run."""
     return ASKED_WORDS if write.asked else SKIPPED_WORDS
-
-
-async def turning_on(conn: Connection, use_case_id: str) -> bool:
-    """Its deploy passed its test run, so the deploy's last step may turn it on: the one way a
-    Draft the platform carries in n8n goes on."""
-    row = await (
-        await conn.execute(
-            "SELECT 1 FROM builder.deploys WHERE use_case_id = %s AND state = 'tested'",
-            (use_case_id,),
-        )
-    ).fetchone()
-    return row is not None
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
@@ -731,12 +732,57 @@ async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
     return None if row is None else _deploy(row)
 
 
+async def _insert(
+    uow: UnitOfWork,
+    deploy_id: str,
+    pressing: Pressing,
+    person: Principal,
+    off: ApprovalOffFlip | None,
+    described: Described,
+) -> None:
+    await uow.conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
+        " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
+        " approval_off_at, systems, writes, next_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            deploy_id,
+            pressing.use_case_id,
+            pressing.drafted_id,
+            pressing.revision,
+            pressing.digest,
+            "pressed" if off is None else "approval_off",
+            person.user_id,
+            uow.now,
+            "asked" if off is None else "off",
+            None if off is None else off.by,
+            None if off is None else off.at,
+            _systems_json(described.systems),
+            _writes_json(described.writes),
+            None if off is None else uow.now,
+        ),
+    )
+    await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
+    if off is not None:
+        await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+
+
+async def _again(conn: Connection, deploy: Deploy, by: UserId, now: datetime) -> None:
+    """A press on a deploy that gave up tries its step again, and the log names who pressed."""
+    fields = {"gave_up_at": None, "attempt": 0, "error": None, "next_at": now}
+    await conn.execute(
+        _update(fields, "deploy_id = %(deploy_id)s"), {**fields, "deploy_id": deploy.deploy_id}
+    )
+    await _log(conn, deploy.deploy_id, "pressed", by, now)
+
+
 async def _log(
     conn: Connection, deploy_id: str, state: DeployState, by: UserId | None, at: datetime
 ) -> None:
+    """One row for each state a deploy reaches, and one for each press, which may come again."""
     await conn.execute(
         "INSERT INTO builder.deploy_steps (deploy_id, state, by, at) VALUES (%s, %s, %s, %s)"
-        " ON CONFLICT (deploy_id, state) DO NOTHING",
+        " ON CONFLICT DO NOTHING",
         (deploy_id, state, by, at),
     )
 

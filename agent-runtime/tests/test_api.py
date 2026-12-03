@@ -8,6 +8,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
@@ -511,6 +512,30 @@ def test_the_right_key_runs_the_task():
 def test_a_bad_key_is_refused_before_the_body_is_read():
     client = without_key(make_app(FakeSource(langgraph_tags()), Posts()))
     assert client.post("/v1/tasks", json={}).status_code == 401
+
+
+OPEN = {"/healthz", "/v1/agents", "/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
+"""What answers without the key: the health check, the static card list and FastAPI's docs."""
+
+
+def test_every_other_route_refuses_a_caller_without_the_key():
+    """On Container Apps a block in n8n can reach this app through the environment's shared
+    ingress by writing its name in a Host header, so being on the network must grant nothing
+    (DG-NET). A route added without the key fails here."""
+    app = create_app(SETTINGS, make_runtime(FakeSource(langgraph_tags()), Posts()))
+    client = TestClient(app)
+    routes = [
+        (method, route.path)
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path not in OPEN
+        for method in sorted(route.methods or ())
+    ]
+    assert len(routes) >= 10
+    answers = {
+        (method, path): client.request(method, path.replace("{", "").replace("}", "")).status_code
+        for method, path in routes
+    }
+    assert {route: code for route, code in answers.items() if code != 401} == {}
 
 
 @pytest.mark.parametrize("path", ["/healthz", "/v1/agents"])
