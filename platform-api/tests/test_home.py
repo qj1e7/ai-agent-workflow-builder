@@ -607,6 +607,27 @@ async def test_a_new_version_s_passed_test_run_takes_the_stop_off_as_any_newer_r
     assert await lab.run_ids("alice", "stopped") == []
 
 
+async def last_run_of(lab: Lab, use_case_id: str) -> str | None:
+    view = (await lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return None if view["last_run"] is None else view["last_run"]["run_id"]
+
+
+async def test_a_workflow_s_last_run_is_its_own_or_a_new_version_s_passed_test_run(lab: Lab):
+    use_case_id = await workflow(lab)
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) is None, "it never ran"
+
+    lab.h.advance(timedelta(seconds=1))
+    stopped = await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) == stopped
+
+    lab.h.advance(timedelta(seconds=1))
+    passed = await tried(lab, use_case_id, passed=True)
+    assert await last_run_of(lab, use_case_id) == passed, "it put the new version live"
+
+
 async def needs_you_of(lab: Lab, user: str, use_case_id: str) -> tuple[str, str | None]:
     view = (await lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
     return view["state"], view["needs_you"]
