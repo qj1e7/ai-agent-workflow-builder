@@ -425,7 +425,9 @@ class Deploys:
             return await _going(conn, use_case_id)
 
     async def of_approval(self, approval_id: ApprovalId) -> Deploy | None:
-        return await self._one("approval_id = %s", approval_id)
+        """The press the deploy approval was asked for. A carried record keeps its source's
+        approval, so it is never one: the Approver never saw what it carries."""
+        return await self._one("approval_id = %s AND state <> 'carried'", approval_id)
 
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
         """The newest record that makes this n8n version deployed, whatever settings a run of
