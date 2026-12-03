@@ -1,8 +1,23 @@
 {
-  "parts": [],
+  "parts": [
+    {
+      "text": "Create the ticket",
+      "mark": "cant",
+      "reason": "with_a_yes",
+      "note": null,
+      "choices": []
+    },
+    {
+      "text": "I'll approve it myself",
+      "mark": "cant",
+      "reason": "own_work",
+      "note": "You can't approve your own work.",
+      "choices": []
+    }
+  ],
   "trace_id": null,
   "answer": "refused",
-  "reason": "skip_approval",
-  "said": "without waiting for approval",
+  "reason": "own_work",
+  "said": "I'll approve it myself",
   "rest": "Create the ticket"
 }

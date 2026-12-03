@@ -217,7 +217,7 @@ class PartView(WireModel):
     reason: ReplyReason | None = Field(
         description="Why, for a cant or a question: not_followed (no rule read it), cant_do (see "
         "note), ask_on_its_own, one_day, one_time or one_frequency (a schedule with two, see "
-        "choices), own_time (a time on a watch request), skip_approval, with_a_yes, "
+        "choices), own_time (a time on a watch request), own_work (see note), with_a_yes, "
         "needs_the_rest, how_many_days, only_schedule (a change to a workflow other than when it "
         "runs), how_often (a schedule it can't hold, such as monthly), which_software (a watch of "
         "more than one thing, as 'track them', that names no software), and operators (a change "
@@ -286,6 +286,14 @@ DRAFT_WORDS_FIELD: Final = Field(
 )
 
 
+ASK_BEFORE_WRITES_FIELD: Final = Field(
+    default=True,
+    description="False when the words ask for no approval on each run, so the set-up card starts "
+    "with its Approval step removed and its risk note shown (ADR 0061, section 6). The card sends "
+    "it back as the set-up's ask_before_writes.",
+)
+
+
 class SetupCardReply(Reply):
     answer: Literal["setup_card"] = "setup_card"
     name: str
@@ -300,6 +308,7 @@ class SetupCardReply(Reply):
         "list beside one software's release check, offered after this card.",
     )
     draft_words: str | None = DRAFT_WORDS_FIELD
+    ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
 
 
 class PartReply(Reply):
@@ -309,6 +318,7 @@ class PartReply(Reply):
     cant: list[CantRowView]
     similar: SimilarWorkflow | None
     draft_words: str | None = DRAFT_WORDS_FIELD
+    ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
 
 
 def _covers_may_be_absent(schema: JsonDict) -> None:
@@ -355,9 +365,17 @@ class WhichSoftwareReply(Reply):
 
 class RefusedReply(Reply):
     answer: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"]
-    said: str
-    rest: str
+    reason: Literal["own_work", "approval_switch"] = Field(
+        description="own_work when the words ask for the person to approve their own work, or "
+        "to approve in someone else's place. approval_switch when they ask to turn approval off "
+        "and nothing else is left to set up: the Portal says only an Approver can change this in "
+        "Settings, Approval, and nothing changes."
+    )
+    said: str = Field(description="The words that asked it, as the request wrote them.")
+    rest: str = Field(
+        description="For own_work, the request without those words, to set up as usual. Empty "
+        "when nothing can be offered, and for approval_switch."
+    )
 
 
 class AbilitiesReply(Reply):
@@ -708,8 +726,9 @@ YES_WORDS: Final = re.compile(
     r"skip\w*|loop|permission|consent|ok(?:ay)?|go-?ahead|without|auto\w*|myself|own)\b",
     re.IGNORECASE,
 )
-"""The words a request to skip a yes is made of. A message about n8n with one of them goes to the
-runtime, whose word rule refuses a skipped yes before anything else (ADR 0047)."""
+"""The words a request about approval is made of. A message about n8n with one of them goes to the
+runtime first, whose word rule refuses a request to approve one's own work and answers a request
+to turn approval off before anything else (ADR 0061, section 6)."""
 NOT_IN_N8N: Final = (
     "Workflows don't open in the platform's n8n any more. Ask for a change in the chat."
 )
@@ -1005,9 +1024,9 @@ def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     block, when the answer can't lay out the whole task with our blocks: a part card, a can't
     or a free reply's can't. Whether the registry names each part doesn't matter. Everything
     else stays with the Planner: a set-up card from our blocks, which keeps its quiet link, a
-    refusal, a clarifying question, and every answer to words that ask for no task, as help, a
-    question about what the Planner can do or about the person's own workflows, small talk,
-    off-topic words and nonsense."""
+    refusal of own work or the approval switch's answer, a clarifying question, and every answer
+    to words that ask for no task, as help, a question about what the Planner can do or about
+    the person's own workflows, small talk, off-topic words and nonsense."""
     if not asks_for_a_task:
         return False
     match reply:
@@ -1119,8 +1138,9 @@ class PlannerFront:
 
     async def _draft(self, text: str, viewer: Principal, drafted: DraftedWorkflows) -> PlannerReply:
         """Answered by the platform, never a model: only an Operator may draft, and the drafter
-        starts on the words unchanged (ADR 0051, flow step 1). A request that names a yes goes to
-        the runtime first, whose word rule refuses a skipped yes (ADR 0047)."""
+        starts on the words unchanged (ADR 0051, flow step 1). A request that names approval goes
+        to the runtime first, which refuses only own work and answers a request to turn approval
+        off (ADR 0061, section 6)."""
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
         match await drafted.start(viewer, text, same_words_within=SAME_WORDS_WITHIN):
@@ -1200,19 +1220,21 @@ class PlannerFront:
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:
-            case SetupCardAnswer(name=name, rows=rows, also=also):
+            case SetupCardAnswer(name=name, rows=rows, also=also, ask_before_writes=ask):
                 return SetupCardReply(
                     name=name,
                     rows=_rows(rows),
                     similar=await self._similar(name),
                     also=await self._rest(also, viewer),
+                    ask_before_writes=ask,
                 )
-            case PartAnswer(name=name, rows=rows, cant=cant):
+            case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
                     name=name,
                     rows=_rows(rows),
                     cant=[_cant_row(c) for c in cant],
                     similar=await self._similar(name),
+                    ask_before_writes=ask,
                 )
             case CantAnswer(cant=cant, alternative=alternative):
                 return CantReply(
@@ -1271,9 +1293,12 @@ class PlannerFront:
         match alternative:
             case None:
                 return None
-            case SetupCardAnswer(name=name, rows=rows):
+            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask):
                 return SetupCardReply(
-                    name=name, rows=_rows(rows), similar=await self._similar(name)
+                    name=name,
+                    rows=_rows(rows),
+                    similar=await self._similar(name),
+                    ask_before_writes=ask,
                 )
             case WatchlistAnswer() as watch:
                 return await self._watch(watch, viewer)

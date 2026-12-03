@@ -677,6 +677,7 @@ class SetupCardAnswer(WireModel):
     also: (
         Annotated[SetupCardAnswer | PartAnswer | CantAnswer, Field(discriminator="kind")] | None
     ) = None
+    ask_before_writes: bool = True
 
 
 class PartAnswer(WireModel):
@@ -684,6 +685,7 @@ class PartAnswer(WireModel):
     name: str = Field(min_length=1, max_length=60)
     rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
     cant: list[CantRow] = Field(min_length=1)
+    ask_before_writes: bool = True
 
 
 type Alternative = Annotated[SetupCardAnswer | WatchlistAnswer, Field(discriminator="kind")]
@@ -716,7 +718,7 @@ class WhichSoftwareAnswer(WireModel):
 
 class RefusedAnswer(WireModel):
     kind: Literal["refused"] = "refused"
-    reason: Literal["skip_approval"] = "skip_approval"
+    reason: Literal["own_work", "approval_switch"]
     said: str = Field(max_length=200)
     rest: str = Field(max_length=2000)
 
@@ -904,7 +906,7 @@ type PartReason = Literal[
     "one_time",
     "one_frequency",
     "own_time",
-    "skip_approval",
+    "own_work",
     "with_a_yes",
     "needs_the_rest",
     "how_many_days",
