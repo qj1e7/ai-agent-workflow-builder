@@ -1557,6 +1557,47 @@ def second_yes() -> Doc:
     return link(without(document, "Create ticket"), "Ask an Approver", "Ask again", 1)
 
 
+def proposed_after_the_step(before: str = "Ask an Approver", exit_index: int = 1) -> Doc:
+    """The release check with Propose a change between a block and Create ticket."""
+    document = release_check()
+    document["nodes"].append(
+        {
+            "id": "p",
+            "name": "Propose",
+            "type": "CUSTOM.wabProposeChange",
+            "typeVersion": 1,
+            "parameters": {"action": "jira.create_ticket", "place": "MOCK"},
+        }
+    )
+    targets = document["connections"][before]["main"][exit_index]
+    targets[:] = [t for t in targets if t["node"] != "Create ticket"]
+    targets.append({"node": "Propose", "type": "main", "index": 0})
+    return link(document, "Propose", "Create ticket")
+
+
+def test_a_change_proposed_after_the_step_is_a_risk_note() -> None:
+    """DG-ASK open point 4: its proposal comes after the Approvers decided, so they never see it
+    and the gateway refuses the write. That fails closed, so it runs, but the Operator is told."""
+    after = grade(proposed_after_the_step(), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert (after.grade, [(f.rule, f.block, f.text) for f in after.findings]) == (
+        "can_run",
+        [
+            (
+                "proposed_after_the_step",
+                "Propose",
+                "“Propose” proposes its change after “Ask an Approver”, so the Approvers never "
+                "see it and the change is refused. Put it before the step.",
+            )
+        ],
+    )
+    before = proposed_after_the_step("Newer?", 0)
+    before["connections"]["Propose"]["main"] = [
+        [{"node": "Ask an Approver", "type": "main", "index": 0}]
+    ]
+    link(before, "Ask an Approver", "Create ticket", 1)
+    assert grade(before, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
+
+
 def notice_channel(value: object) -> Callable[[], Doc]:
     return changed(release_notice, "Tell Slack", "parameters", "channelId", "value", value=value)
 
@@ -1652,6 +1693,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     ),
     "no_yes_before_write": gate_removed,
     "second_yes": second_yes,
+    "proposed_after_the_step": proposed_after_the_step,
     "reads_before_the_step": changed(
         release_check,
         "Create ticket",
@@ -1742,6 +1784,7 @@ FATES: dict[str, str] = {
     "run_time_unshowable": "note",
     "no_yes_before_write": "note",
     "second_yes": "note",
+    "proposed_after_the_step": "note",
     "reads_before_the_step": "stop",
 }
 """DG10's table (DEPLOY-GATE-PLAN, "Turn blocking findings into risk notes"): what each rule does
