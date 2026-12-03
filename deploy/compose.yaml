@@ -164,14 +164,17 @@ services:
       # 0056). Our image makes n8n read it for a GET, HEAD or OPTIONS only, and platform-api's stop
       # words say it (scripts/n8n-guards.sh).
       WAB_REQUEST_TIMEOUT_SECONDS: "30"
-      # Our blocks call only this API, with this key, and check each start with the secret.
-      WAB_API_URL: http://platform-api:8000
+      # Our blocks call only this API, with this key, and check each start with the secret. It is
+      # platform-api's door for n8n (DG-NET): platform-api reads the same address, and answers
+      # there only what n8n calls, on that port and at its address on the blocks network.
+      WAB_API_URL: http://blocks-api:8001
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
-      # SSRF protection lets n8n call only this inside host, our API, which our blocks call. An n8n
-      # key pointed at another service on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs
-      # that service's name here too, as compose.e2e.yaml adds the mocks.
-      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api
+      # SSRF protection lets n8n call only this inside host, our API's door, which our blocks and
+      # n8n's Jira block with the practice Jira's key call. An n8n key pointed at another service
+      # on the stack (N8N_KEY_GITHUB_URL, N8N_KEY_JIRA_URL) needs that service's name here too, as
+      # compose.e2e.yaml adds the mocks. platform-api's own name is never here.
+      N8N_SSRF_ALLOWED_HOSTNAMES: blocks-api
     # The task runner's broker listens on port 5679 of n8n's address on the runners network alone,
     # so no other service reaches it. Docker gives that address only as n8n starts, so n8n looks up
     # its own name there, n8n-broker, first, and doesn't start without it.
@@ -191,6 +194,7 @@ services:
       default: {}
       runners:
         aliases: [n8n-broker]
+      blocks: {}
     volumes:
       - n8ndata:/home/node/.n8n
     # BusyBox wget ignores NO_PROXY and asks a proxy even for localhost, so the check never uses one.
@@ -361,6 +365,8 @@ services:
       # The same two values n8n has: our API checks the node pack's key and signs each start.
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
+      # n8n's door, the same address n8n has. platform-api also listens on its port.
+      WAB_API_URL: http://blocks-api:8001
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to
@@ -411,6 +417,11 @@ services:
       SLACK_API_URL: ${SLACK_API_URL:-}
     ports:
       - "${PLATFORM_API_HOST_PORT:-8000}:8000"
+    networks:
+      default: {}
+      # blocks-api is platform-api's name for n8n alone. Every port at this address is the door.
+      blocks:
+        aliases: [blocks-api]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=2)"]
       interval: 3s
@@ -550,6 +561,10 @@ networks:
   # runner reaches n8n's broker, and n8n's own port 5678 too, as any service on the default network
   # does, which takes code that got out of the runner's sandbox.
   runners:
+    internal: true
+  # n8n and platform-api only, with no way out. n8n's blocks reach platform-api here alone, by the
+  # name blocks-api, and platform-api answers them only what n8n calls (DG-NET).
+  blocks:
     internal: true
   # n8n-mcp and the agent runtime only, with no way out (ADR 0060).
   knowledge:

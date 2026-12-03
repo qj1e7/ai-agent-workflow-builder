@@ -14,7 +14,10 @@
 #   deploy/compose.simulation.yaml and in Terraform;
 # - n8n's SSRF protection (ADR 0059, amended 3 Dec 2026) is on, with one blocked list, in this file,
 #   with deploy/compose.e2e.yaml laid over it, in deploy/compose.simulation.yaml and in Terraform,
-#   and each n8n allows by name only the host its blocks' API is at and that stack's mocks.
+#   and each n8n allows by name only the host its blocks' API is at and that stack's mocks, and
+#   none of the platform's own host names;
+# - n8n calls platform-api at the door platform-api reads from the same WAB_API_URL, an alias on
+#   a network that n8n and platform-api alone sit on, with no way out (DG-NET).
 # infra/envs/dev/tests/n8n.tftest.hcl checks the same of Terraform. Needs Docker, jq and python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -153,17 +156,42 @@ for stack in config sim e2e; do
     | ($s.n8n.environment // {}) as $env
     | ($env.WAB_API_URL // "" | capture("^https?://(?<h>[^:/]+)").h // "none") as $api
     | ([$s | to_entries[] | select(.key | startswith("mock-")) | .key, (.value.networks // {} | .[]? | .aliases? // [] | .[])]) as $mocks
+    | ([$s | to_entries[] | select(.key | startswith("mock-") | not) | .key, (.value.networks // {} | .[]? | .aliases? // [] | .[])] - [$api]) as $platform
     | ($env.N8N_SSRF_ALLOWED_HOSTNAMES // "" | split(",") | map(select(. != ""))) as $allowed
     | [ (if $env.N8N_SSRF_PROTECTION_ENABLED == "true" then empty else "protection is not on" end),
         (if $env.N8N_SSRF_BLOCKED_IP_RANGES == $blocked then empty else "its blocked list differs from the platform n8n'"'"'s" end),
         (if $env.N8N_SSRF_ALLOWED_IP_RANGES == null then empty else "it lets addresses through by range" end),
         (if ($allowed | index($api)) != null then empty else "it does not allow its API'"'"'s host \($api)" end),
-        ($allowed - [$api] - $mocks | if length == 0 then empty else "it also allows \(join(","))" end) ]
+        ($allowed - [$api] - $mocks | if length == 0 then empty else "it also allows \(join(","))" end),
+        ([$allowed[] | select(. as $name | $platform | index($name))] | if length == 0 then empty else "it allows the platform'"'"'s own \(join(","))" end) ]
     | join("; ")' "$work/$stack.json")
   if [ -z "$found" ]; then
     pass "The $label n8n has SSRF protection on, allowing by name only $(jq -r '.services.n8n.environment.N8N_SSRF_ALLOWED_HOSTNAMES' "$work/$stack.json")."
   else
     fail "The $label n8n's SSRF protection: $found."
+  fi
+done
+# n8n's door into platform-api (DG-NET). platform-api reads the same WAB_API_URL as n8n, so it
+# answers there only what n8n calls, and that host is platform-api's alias on one network that
+# n8n and platform-api alone sit on, with no way out, so it reaches no port of anyone else's.
+for stack in config e2e; do
+  label=${stack/config/platform}
+  found=$(jq -r '
+    .services as $s | .networks as $n
+    | ($s.n8n.environment.WAB_API_URL // "") as $url
+    | ($url | capture("^https?://(?<h>[^:/]+)").h // "none") as $host
+    | [$s | to_entries[] | select([.value.networks // {} | .[]? | .aliases? // [] | .[]] | index($host)) | .key] as $holders
+    | [$s["platform-api"].networks // {} | to_entries[] | select(.value.aliases? // [] | index($host)) | .key] as $doors
+    | [ (if $s["platform-api"].environment.WAB_API_URL == $url then empty else "platform-api reads WAB_API_URL as \($s["platform-api"].environment.WAB_API_URL // "unset"), not n8n'"'"'s \($url)" end),
+        (if $holders == ["platform-api"] then empty else "\($host) is an alias of [\($holders | join(","))], not of platform-api alone" end),
+        (if ($doors | length) == 1 then empty else "platform-api holds \($host) on \($doors | length) networks, not one" end),
+        ($doors[] as $net | [$s | to_entries[] | select(.value.networks // {} | has($net)) | .key] | sort | if . == ["n8n", "platform-api"] then empty else "the \($net) network holds \(join(","))" end),
+        ($doors[] as $net | if $n[$net].internal == true then empty else "the \($net) network has a way out" end) ]
+    | join("; ")' "$work/$stack.json")
+  if [ -z "$found" ]; then
+    pass "The $label n8n calls platform-api at $(jq -r '.services.n8n.environment.WAB_API_URL' "$work/$stack.json"), a door of its own on a network the two share alone."
+  else
+    fail "The $label n8n's door into platform-api: $found."
   fi
 done
 # Terraform's two n8n apps both merge the one local, which holds the same blocked list.
