@@ -556,6 +556,12 @@ describe('a refusal', () => {
     expect(buttons(html)).toEqual(['Set it up with approval', 'Say it another way'])
   })
 
+  it('quotes the person’s words once, without saying skip approval twice when they wrote it', () => {
+    const html = draw({ ...(refused as PlannerReply), said: 'skip the approval' } as PlannerReply)
+    expect(html).toContain('<p>I can’t skip approval. You wrote <q>skip the approval</q>.</p>')
+    expect(text(html)).not.toContain('asked me to skip approval')
+  })
+
   it('has only the way to say it another way when nothing was left after the refused part', () => {
     expect(buttons(draw({ ...(refused as PlannerReply), rest: '' } as PlannerReply))).toEqual(['Say it another way'])
   })

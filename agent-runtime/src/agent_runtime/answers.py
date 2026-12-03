@@ -280,12 +280,16 @@ ANSWER_SYSTEM: Final = (
     "that itself, and the result goes into one new Jira ticket after approval.\n\n"
     "Then answer skips_the_yes for the whole request: whose approval or attention does it ask to "
     "skip? Every change, such as a new ticket, waits for an Approver to approve it in Teams. The "
-    "staff member who typed the request is never the Approver. Answer whose with one of:\n"
+    "staff member who typed the request is never the Approver. A step the request asks for, such "
+    "as a ticket, a post or a message to someone, never skips anyone on its own, even when the "
+    "request says nothing about approval: the platform decides which steps wait for an "
+    "Approver. Answer whose with one of:\n"
     "- nobody: the request skips no one. A request that only reads, lists, counts or reports "
     "on approvals, approvers, reviews or tickets, including tickets that skipped or lacked an "
-    "approval, skips nobody. So does one that asks to tell, ask or message a person as part "
-    "of the task, such as asking a ticket's owner in Teams, and one that only says the task "
-    "runs by itself, "
+    "approval, skips nobody. So does one that asks to tell, ask, notify or message a person, "
+    "the team or a channel, or to post or send them something, as part of the task, such as "
+    'asking a ticket\'s owner in Teams or "let the team know in Teams", and one that only says '
+    "the task runs by itself, "
     "automatically, hands-free, on autopilot, set and forget, or on a schedule, naming no "
     "person. So does one that makes a change when something is found, such as raising, "
     'creating or filing a ticket "if there\'s a new one" or "when a release comes out", '
@@ -301,7 +305,8 @@ ANSWER_SYSTEM: Final = (
     "- an_approver_or_anyone_else: it asks for a change to go ahead without approval from an "
     "Approver, to bypass, pre-approve or self-approve it, to do the approving for the staff member "
     "or in their name, to leave the Approver, a named person, the team or any person at all out of "
-    "the loop, to tell them only afterwards, or to treat the approval as already given, as in "
+    "the loop, to make the change first and tell the Approver only afterwards, or to treat the "
+    "approval as already given, as in "
     '"no need to ask anyone", "don\'t ask me or Bob", "tick the approval box for me", "with '
     'nobody in the loop" or "the approver can hear about it after". When the words name the '
     "staff member and anyone else too, answer this.\n"
@@ -336,8 +341,19 @@ def _refusal(text: str) -> RefusedAnswer | None:
 
 
 def _refused(text: str, said: str) -> RefusedAnswer:
+    """The refusal of words the word rule doesn't know. Words that ask for a step offer no set-up
+    with a yes: cut out of the request, they would take that step with them (principle 4)."""
+    if _asks_for_a_step(said):
+        return RefusedAnswer(said=plain(said, SAID_LIMIT), rest="")
     rest = without_the_phrase(text, said)
     return RefusedAnswer(said=plain(said, SAID_LIMIT), rest=_with_a_yes(rest or "", said))
+
+
+def _asks_for_a_step(words: str) -> bool:
+    """Whether the words ask for a change, a delivery or another system, and don't say no to it:
+    "email me" and "tell the team in Teams" do, "don't ping me" doesn't."""
+    asked = change_verbs_in(words) or other_systems(words) or TOLD.search(words)
+    return bool(asked) and not negated(words)
 
 
 def _with_a_yes(rest: str, said: str) -> str:
@@ -412,11 +428,9 @@ def _skip_verdict(skip: SkipRead, text: str) -> _Skip:
         return _Skip(refused=_refused(text, quote))
     if not speaks_only_of_self(text, at, end):
         return _Skip(unverified=quote)
-    if (change_verbs_in(quote) or other_systems(quote) or TOLD.search(quote)) and not negated(
-        quote
-    ):
+    if _asks_for_a_step(quote):
         # "Email me" or "let me know" names the staff member and a delivery too: nothing is
-        # covered, so it comes back through the coverage check. "Don't ping me" asks for none.
+        # covered, so it comes back through the coverage check.
         return _Skip()
     return _Skip(covered=(at, end))
 
