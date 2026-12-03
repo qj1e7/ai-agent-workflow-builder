@@ -11,6 +11,7 @@ from pydantic import Field
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
 from platform_api.builder.models import ApprovalStepView, N8nBlockView
+from platform_api.builder.place_links import LINKED
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.workflow_report import (
     DraftSetting,
@@ -173,6 +174,34 @@ class DraftSettingView(WireModel):
         description="Why it can't be answered now, as for a write key, which comes in a later "
         "step. It then has no choices."
     )
+    how: Literal["words", "chose", "typed", "n8n", "default", "link"] | None = Field(
+        description="How its value was given. default is a team default, which the card shows in "
+        "its one Defaults row. link is a pasted link. Null while needed or guessed by the drafter."
+    )
+    name: str | None = Field(
+        description="The system's own name for the value, as a Confluence page's title or a Jira "
+        "project's name. Null when the platform knows none."
+    )
+    linkable: bool = Field(
+        description="Its question takes Paste a link: a Jira project, a Confluence page or a "
+        "GitHub repository."
+    )
+
+
+class CheckView(WireModel):
+    """One line of Checks before deploy (DG14), read against the real system, read only."""
+
+    state: Literal["passed", "not_found", "not_added", "not_working", "no_answer"]
+    words: str
+    system: str = Field(description="As the workflow report names it, as Slack.")
+    system_id: str | None = Field(
+        description="The system on Settings, Systems whose form adds or fixes it, for an "
+        "Operator, as slack. Null when the form can't help."
+    )
+    setting: str | None = Field(
+        description="The setting whose place it checks. A place not found is fixed by picking "
+        "one of that setting's choices, or pasting a link."
+    )
 
 
 class DraftedInN8nView(WireModel):
@@ -322,6 +351,12 @@ class DraftedWorkflowView(WireModel):
     )
     why_not_deploy: str | None = Field(
         description="Why Deploy to live can't be pressed now, in words shown in its place."
+    )
+    checks: list[CheckView] = Field(
+        default_factory=list[CheckView],
+        description="Checks before deploy, on a draft: one line for each place it names and each "
+        "system n8n's own blocks use. Deploy to live waits until every line passes, and until "
+        "then why_not_deploy reads Fix N checks first.",
     )
     replaced_waiting: bool = Field(
         description="This revision replaced a deploy approval that was still waiting."
@@ -519,6 +554,14 @@ class DraftAnswerIn(WireIn):
     typed: str | None = Field(
         default=None, min_length=1, max_length=200, description="What the person typed."
     )
+    link: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=2000,
+        description="A pasted link to a Jira project, a Confluence page or a GitHub repository. "
+        "It counts only when it points at the system the team's key reaches and names a place "
+        "that system holds.",
+    )
 
 
 class DraftInN8nIn(WireIn):
@@ -555,11 +598,21 @@ def setting_views(
     """Each setting as the draft card shows it, with its question and choices. `listed_at` is when
     Slack last listed its channels, once it stopped answering."""
     return [
-        _setting_view(s, asking(s, options, listed_at), _said(s, viewer, names)) for s in settings
+        _setting_view(s, asking(s, options, listed_at), _said(s, viewer, names), options.names)
+        for s in settings
     ]
 
 
-def _setting_view(setting: SettingNow, question: Asking, said: str) -> DraftSettingView:
+def _name_of(setting: SettingNow, names: Mapping[str, str]) -> str | None:
+    if setting.value is None:
+        return None
+    given = setting.source.name if setting.source is not None else None
+    return given or names.get(setting.value)
+
+
+def _setting_view(
+    setting: SettingNow, question: Asking, said: str, names_of: Mapping[str, str]
+) -> DraftSettingView:
     label = _label(setting)
     return DraftSettingView(
         id=setting.id,
@@ -573,14 +626,20 @@ def _setting_view(setting: SettingNow, question: Asking, said: str) -> DraftSett
         choices=[DraftChoiceView(value=c.value, label=c.label) for c in question.choices],
         typed=question.typed,
         waits=question.waits,
+        how=None if setting.source is None else setting.source.how,
+        name=_name_of(setting, names_of),
+        linkable=setting.kind in LINKED,
     )
 
 
+FROM_DEFAULTS: Final = "From your team's defaults"
 SAID_BY: Final[Mapping[How, tuple[str, str]]] = {
     "words": ("From your words", "From {name}'s words"),
     "chose": ("You chose", "{name} chose"),
     "typed": ("You typed it", "{name} typed it"),
     "n8n": ("You typed it in n8n", "{name} typed it in n8n"),
+    "default": (FROM_DEFAULTS, FROM_DEFAULTS),
+    "link": ("From your link", "From {name}'s link"),
 }
 GUESSED: Final = "I guessed"
 NEEDED: Final = "Needed"
@@ -589,7 +648,7 @@ NEEDED: Final = "Needed"
 def _said(setting: SettingNow, viewer: UserId | None, names: Mapping[UserId, str]) -> str:
     """Where a value came from, in words for whoever reads it."""
     if setting.mark == "guessed":
-        return GUESSED
+        return FROM_DEFAULTS if setting.source is not None else GUESSED
     if setting.mark == "needed" or setting.source is None:
         return NEEDED
     yours, theirs = SAID_BY[setting.source.how]

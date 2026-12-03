@@ -17,7 +17,8 @@
     {
       "write": "Make the ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each change is made."
+      "words": "It waits for an Approver on each run, before each change is made.",
+      "from_words": false
     }
   ],
   "settings": [],
@@ -28,6 +29,7 @@
   "can_deploy": false,
   "can_discard": false,
   "why_not_deploy": null,
+  "checks": [],
   "replaced_waiting": false,
   "approval": null,
   "deploy": null,

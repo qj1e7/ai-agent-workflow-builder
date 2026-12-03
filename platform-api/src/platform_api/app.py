@@ -22,6 +22,7 @@ from platform_api.builder import (
     n8n_http,
     planner_http,
     refine_http,
+    team_defaults_http,
     team_requests_http,
     watchlist_http,
 )
@@ -137,6 +138,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     app.include_router(builder_http.router)
     app.include_router(lifecycle_http.router)
     app.include_router(drafted_workflows_http.router)
+    app.include_router(team_defaults_http.router)
     app.include_router(fix_http.router)
     app.include_router(fixes_http.router)
     app.include_router(changes_http.router)

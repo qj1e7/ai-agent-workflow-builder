@@ -48,9 +48,11 @@ from platform_api.builder.service import (
     NotThatVersion,
 )
 from platform_api.builder.simulations import Simulations
+from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
 from platform_api.db import Database
+from platform_api.key_places import KeyPlaces
 from platform_api.legacy_n8n_drain import LegacyN8nDrain
 from platform_api.monitoring import (
     ActivityLog,
@@ -229,6 +231,7 @@ class Services:
     changes: Changes | None = None
     refine_parts: FixParts | None = None
     refinements: Refinements | None = None
+    team_defaults: TeamDefaults | None = None
 
 
 def simulations_for(
@@ -357,6 +360,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.people = services.people
     app.state.approval_switch = services.approval_switch
     app.state.system_keys = services.system_keys
+    app.state.team_defaults = services.team_defaults
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.confluence = services.confluence
@@ -923,6 +927,16 @@ async def build(settings: Settings) -> Services:
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
     ready_here: tuple[PlatformReady, ...] = ("workflows.simulate",) if simulations.available else ()
+    # DG14: what the team's keys reach, and the team's defaults a new draft copies in.
+    slack_keys = keys or SettingsKeys(
+        {}
+        if (slack := settings.n8n_keys.get("slack")) is None
+        else {"slack": key_in_use("slack", slack)}
+    )
+    slack_channels = SlackChannels(slack_keys)
+    places = KeyPlaces(jira_reads, confluence, github, slack_channels, system_keys, systems.held)
+    team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
+    await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(
         db,
         WorkflowDrafting(db, model_settings, agents),
@@ -931,13 +945,15 @@ async def build(settings: Settings) -> Services:
         n8n.drafts,
         settings.public_base_url,
         settings.team_time_zone.key,
-        SlackChannels(settings.n8n_keys.get("slack")),
+        slack_channels,
         # People edit a draft's copy in the sandbox n8n, never the platform's (ADR 0058, decision
         # 3), and only where its editor is linked.
         sandbox_staff,
         simulations=simulations,
         sandbox=simulation_client,
         tell_flow=settings.teams_tell_webhook_url is not None,
+        places=places,
+        defaults=team_defaults,
     )
     deploy_approvals.serve(drafted)
     approval_switch = ApprovalSwitch(db, people)
@@ -1076,6 +1092,7 @@ async def build(settings: Settings) -> Services:
         in_n8n=(None if n8n.drafts is None else InN8nViews(db, people, RunsInN8n(db, n8n.landing))),
         keys=keys,
         system_keys=system_keys,
+        team_defaults=team_defaults,
         key_sweep=key_sweep,
         legacy_drain=(
             None

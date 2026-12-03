@@ -1,6 +1,18 @@
 from datetime import UTC, datetime
 
 from platform_api.auth import ApprovalSwitchChange, Me
+from platform_api.builder.team_defaults_http import (
+    ASKED as ASKED_EACH_TIME,
+)
+from platform_api.builder.team_defaults_http import (
+    TEAMS_CHANNEL,
+    TIME_ZONE,
+    DefaultChangeOut,
+    DefaultChoiceOut,
+    TeamDefaultIn,
+    TeamDefaultOut,
+    TeamDefaultsOut,
+)
 from platform_api.orchestration.agents import Connected, FoundModel, ModelProblem
 from platform_api.orchestration.approval_switch import Flip, Off, On
 from platform_api.orchestration.confirmations import SettingsChange
@@ -310,8 +322,70 @@ def systems_view(principal: Principal) -> SystemsView:
     )
 
 
+DEFAULT_CHANGED = datetime(2026, 12, 4, 2, 5, tzinfo=UTC)
+
+
+def team_defaults(principal: Principal) -> TeamDefaultsOut:
+    """The team's defaults as an Operator, Alice, or an Approver, Bob, reads them (DG14): the
+    Jira project from the watchlist's, who approves asked each time."""
+    can = Role.OPERATOR in principal.roles
+    projects = [("MOCK", "Practice board"), ("SUP", "Support"), ("OPS", "Operations")]
+    return TeamDefaultsOut(
+        rows=[
+            TeamDefaultOut(
+                key="jira_project",
+                label="Jira project",
+                value="OPS",
+                words="Operations",
+                choices=[DefaultChoiceOut(value=k, label=f"{k}, {n}") for k, n in projects],
+                can_change=can,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="approvers",
+                label="Who approves",
+                value=None,
+                words=ASKED_EACH_TIME,
+                choices=[
+                    DefaultChoiceOut(
+                        value="Any Approver on the team", label="Any Approver on the team"
+                    )
+                ],
+                can_change=can,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="teams_channel",
+                label="Teams channel",
+                value=None,
+                words=TEAMS_CHANNEL,
+                choices=[],
+                can_change=False,
+                why_short=None,
+            ),
+            TeamDefaultOut(
+                key="time_zone",
+                label="Time zone",
+                value="Asia/Singapore",
+                words=TIME_ZONE,
+                choices=[],
+                can_change=False,
+                why_short=None,
+            ),
+        ],
+        you_can_change=can,
+        changes=[
+            DefaultChangeOut(summary="Alice set the Jira project to OPS.", at=DEFAULT_CHANGED)
+        ],
+    )
+
+
 def settings_fixtures() -> dict[str, WireModel]:
     return {
+        "settings/team-defaults.alice.json": team_defaults(ALICE),
+        "settings/team-defaults.bob.json": team_defaults(BOB),
+        "settings/team-default.in.json": TeamDefaultIn(value="OPS"),
+        "settings/team-default.ask.in.json": TeamDefaultIn(value=None),
         "settings/systems.alice.json": systems_view(ALICE),
         "settings/systems.bob.json": systems_view(BOB),
         "settings/system.form.zendesk.json": form_out(system_form("zendesk")),

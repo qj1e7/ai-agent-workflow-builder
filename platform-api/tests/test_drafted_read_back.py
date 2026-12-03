@@ -25,6 +25,7 @@ from tests.test_n8n_versions import saved_in_n8ns_editor
 
 FACTS = DrafterFacts(
     jira_projects=["MOCK", "OPS"],
+    jira_writes=["MOCK", "OPS"],
     repositories=["langchain-ai/langgraph"],
     channels=["#support"],
 )

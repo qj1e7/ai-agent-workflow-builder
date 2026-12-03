@@ -20,7 +20,8 @@ before anything is kept or sent."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+import re
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -31,6 +32,13 @@ from psycopg.types.json import Jsonb
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
+from platform_api.builder.checks_before_deploy import (
+    Check,
+    Places,
+    checks_for,
+    fix_first,
+    places_of,
+)
 from platform_api.builder.deploys import (
     Deploy,
     Deploys,
@@ -72,6 +80,7 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import (
     AfterYesView,
     ChangeEvidenceView,
+    CheckView,
     DeployApprovalView,
     DeployDecisionIn,
     DeploySystemView,
@@ -96,6 +105,14 @@ from platform_api.builder.layout import DraftedLayout, lay_out_drafted
 from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
+from platform_api.builder.place_links import (
+    LINKED,
+    LinkKind,
+    Named,
+    NotAdded,
+    Unreached,
+    named_by,
+)
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
@@ -105,6 +122,7 @@ from platform_api.builder.simulations import (
     Simulations,
 )
 from platform_api.builder.sweep import grading_mark
+from platform_api.builder.team_defaults import TeamDefaults, copied_into
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Publication, authors_json, run_digest
@@ -595,8 +613,14 @@ class DraftedWorkflows:
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
         tell_flow: bool = False,
+        places: Places | None = None,
+        defaults: TeamDefaults | None = None,
     ) -> None:
         self._db = db
+        self._places = places
+        """What the team's keys reach: the questions' lists, a pasted link and the checks before
+        deploy (DG14). None where nothing is reachable, as in a test, which checks nothing."""
+        self._defaults = defaults
         self._tell_flow = tell_flow
         """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
         team."""
@@ -984,9 +1008,10 @@ class DraftedWorkflows:
         """An answer to one of its questions, or a guessed setting changed: code reads it and
         lays out the next revision, with no model. Words shaped like a key are refused before
         anything is kept. The person who answers becomes a party to its deploy approval."""
-        if answer.typed is not None and PASTED_KEY.search(answer.typed):
+        given_text = answer.typed or answer.link
+        if given_text is not None and PASTED_KEY.search(given_text):
             return Refused(KEY_PASTED)
-        if (answer.choice is None) == (answer.typed is None):
+        if sum(x is not None for x in (answer.choice, answer.typed, answer.link)) != 1:
             return Refused(NOT_A_CHOICE)
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
@@ -1003,9 +1028,15 @@ class DraftedWorkflows:
             )
             if setting is None:
                 return Refused(NO_SUCH_SETTING)
-            read = read_answer(
-                setting, await self._options(), choice=answer.choice, typed=answer.typed
-            )
+            options = await self._options()
+            named: Named | None = None
+            if answer.link is not None:
+                linked = await self._linked(setting, answer.link, options)
+                if isinstance(linked, str):
+                    return Refused(linked)
+                named, read = linked, Answered(linked.value, True)
+            else:
+                read = read_answer(setting, options, choice=answer.choice, typed=answer.typed)
             if isinstance(read, Unread):
                 return Refused(read.words)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
@@ -1013,8 +1044,9 @@ class DraftedWorkflows:
             plan = with_answer(
                 newest.plan, setting.id, read.value, "filled" if read.filled else "needed"
             )
-            how: How = "chose" if answer.choice is not None else "typed"
-            given = {setting.id: Source(read.value, how, person.user_id)} if read.filled else {}
+            how: How = "link" if named else "chose" if answer.choice is not None else "typed"
+            source = Source(read.value, how, person.user_id, None if named is None else named.name)
+            given = {setting.id: source} if read.filled else {}
             before = {k: v for k, v in newest.sources.items() if k != setting.id}
             new = await self._keep(
                 uow.conn,
@@ -1032,6 +1064,16 @@ class DraftedWorkflows:
             )
         await self._started(drafted_id, new)
         return await self._viewed(drafted_id, person)
+
+    async def _linked(self, setting: SettingNow, link: str, facts: DrafterFacts) -> Named | str:
+        """The place a pasted link names, through the system's key, or why not in words. A
+        project for Propose a change must be one of the team's own, as when picked."""
+        if setting.kind not in LINKED or self._places is None:
+            return NO_LINK
+        named = await named_by(self._places, cast(LinkKind, setting.kind), link)
+        if isinstance(named, Named) and _writes_elsewhere(setting, facts, named.value):
+            return NOT_OURS
+        return named
 
     async def open_in_n8n(
         self, drafted_id: str, person: Principal, revision: int
@@ -1696,11 +1738,15 @@ class DraftedWorkflows:
         async with self._db.connection("builder") as conn:
             taken = await names_in_use(conn, kept.use_case_id)
         plan = never_guessed(plan).model_copy(update={"name": free_name(plan.name, taken)})
-        laid = await self._laid(kept.use_case_id, plan, error_workflow)
         before = _drafted_before(kept, number)
-        sources = carried(
-            {} if before is None else before.sources, plan, {}, kept.revision(number).asked_by
-        )
+        earlier: Sources = {} if before is None else before.sources
+        defaulted: dict[str, Source] = {}
+        if self._defaults is not None:
+            # Copied now, as guesses: nothing reads a team default once the draft is made (DG14).
+            defaults = await self._defaults.values()
+            plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
+        laid = await self._laid(kept.use_case_id, plan, error_workflow)
+        sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
         claimed = await _finish(
             self._db,
             kept.drafted_id,
@@ -1924,6 +1970,11 @@ class DraftedWorkflows:
         answerable = sum(s.mark == "needed" and q.waits is None for s, q in asked)
         waiting = [(s, q) for s, q in asked if s.mark == "needed" and q.waits is not None]
         stops = report.stops
+        lived = _lived(mine)
+        editing = lived == "draft" and kept.in_n8n is None
+        checks = await self._checks(checked.settings, newest.document, report) if editing else ()
+        wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
+        failing = sum(not c.passed for c in checks)
         why = (
             answer_first(answerable)
             if answerable
@@ -1933,10 +1984,10 @@ class DraftedWorkflows:
             if stops
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
+            else fix_first(failing)
+            if failing
             else None
         )
-        lived = _lived(mine)
-        editing = lived == "draft" and kept.in_n8n is None
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"
         question = next_question(checked.settings, options) if editing else None
@@ -1967,9 +2018,12 @@ class DraftedWorkflows:
                 "needed": needed,
                 "risky": len(report.notes),
                 "approval_steps": [
-                    ApprovalStepView(write=s.write, kept=s.kept, words=s.words)
+                    ApprovalStepView(
+                        write=s.write, kept=s.kept, words=s.words, from_words=s.kept and wanted
+                    )
                     for s in approval_steps(newest.document)
                 ],
+                "checks": [_check_view(c) for c in checks],
                 "settings": setting_views(
                     checked.settings, options, viewer and viewer.user_id, checked.names, listed_at
                 ),
@@ -2001,6 +2055,22 @@ class DraftedWorkflows:
                 ),
             }
         )
+
+    async def _checks(
+        self, settings: Sequence[SettingNow], document: Mapping[str, Any], report: WorkflowReport
+    ) -> tuple[Check, ...]:
+        """Checks before deploy (DG14): each place the settings name, and each system n8n's own
+        blocks call, read through the team's keys."""
+        if self._places is None:
+            return ()
+        nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+        theirs = {
+            str(node.get("name"))
+            for node in nodes
+            if not str(node.get("type", "")).startswith("CUSTOM.")
+        }
+        used = [t.system for t in report.touches if t.system and t.block.text in theirs]
+        return await checks_for(self._places, self._places, places_of(settings), used)
 
     async def _in_n8n_view(self, kept: Kept, viewer: Principal | None) -> DraftedInN8nView | None:
         held = kept.in_n8n
@@ -2048,14 +2118,19 @@ class DraftedWorkflows:
             if listed.stale and listed.as_of is not None
             else None
         )
-        # One question asks for a Read's, a change's and n8n's Jira block's project, so it offers
-        # the team's projects, where a change may land, until DG14's lists read Jira's.
-        projects = {project for places in known.writes.values() for project in places}
+        # A Read's and n8n's Jira block's project is any Jira's key can see. One a change lands
+        # in is one of the team's own, which its question offers alone (DG14).
+        ours = sorted({project for places in known.writes.values() for project in places})
+        reached = () if self._places is None else await self._places.jira_projects()
+        seen = [] if isinstance(reached, Unreached | NotAdded) else list(reached)
+        projects = [*ours, *sorted(n.value for n in seen if n.value not in ours)]
         return DrafterFacts(
-            jira_projects=sorted(projects),
+            jira_projects=projects[:JIRA_LISTED],
             confluence_pages=sorted(page.id for page in pages),
             repositories=sorted(repo.id for repo in repositories),
             channels=listed.channels,
+            jira_writes=ours,
+            names={n.value: n.name for n in seen} | {page.id: page.name for page in pages},
         ), when
 
 
@@ -2527,15 +2602,59 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
     )
 
 
+JIRA_LISTED: Final = 100
+"""The most Jira projects the drafter and the question take, the team's own first."""
+NO_LINK: Final = "A link can't answer this question. Pick one of the choices."
+NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects. Pick one of them."
+
+
+def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:
+    return setting.kind == "jira_project" and setting.writes and project not in facts.jira_writes
+
+
+def _check_view(check: Check) -> CheckView:
+    return CheckView(
+        state=check.state,
+        words=check.words,
+        system=check.system,
+        system_id=check.system_id,
+        setting=check.setting,
+    )
+
+
 def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:
     return {
-        setting_id: Source(str(s["value"]), s["how"], None if s["by"] is None else UserId(s["by"]))
+        setting_id: Source(
+            str(s["value"]), s["how"], None if s["by"] is None else UserId(s["by"]), s.get("name")
+        )
         for setting_id, s in (held or {}).items()
     }
 
 
+ASKS_FOR_APPROVAL: Final = re.compile(
+    r"\b(?:approv\w*|sign[- ]off|signs off|ask (?:an? |two |2 )?approvers?"
+    r"|ask \w+ (?:first|before))\b",
+    re.IGNORECASE,
+)
+"""Words that ask for an approval, read by code: only these mark the step From your words."""
+
+
+def asks_for_approval(words: str) -> bool:
+    """Whether the person's own words asked for an approval. Words that say not to, as "no
+    approval needed", don't."""
+    if re.search(r"\b(?:no|without|skip|don't need|doesn't need)\b[^.]{0,20}\bapprov", words, re.I):
+        return False
+    return ASKS_FOR_APPROVAL.search(words) is not None
+
+
 def _sources_json(sources: Sources) -> Jsonb:
-    return json({k: {"value": s.value, "how": s.how, "by": s.by} for k, s in sources.items()})
+    return json(
+        {
+            k: {"value": s.value, "how": s.how, "by": s.by}
+            | ({} if s.name is None else {"name": s.name})
+            for k, s in sources.items()
+        }
+    )
 
 
 def carried(
@@ -2546,6 +2665,12 @@ def carried(
     not the plan's, so they carry as they are."""
     sources: dict[str, Source] = {}
     for setting in plan.settings:
+        if setting.mark == "guessed" and setting.value is not None:
+            # A team default stays one only while the guess is the default's own value.
+            was = given.get(setting.id) or before.get(setting.id)
+            if was is not None and was.how == "default" and was.value == setting.value:
+                sources[setting.id] = was
+            continue
         if setting.mark != "filled" or setting.value is None:
             continue
         was = given.get(setting.id) or before.get(setting.id)

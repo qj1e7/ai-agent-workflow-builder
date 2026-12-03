@@ -28,7 +28,8 @@ from platform_api.shared import UserId
 from tests.test_drafted_layout import block, release_check, setting, wire
 
 FACTS = DrafterFacts(
-    jira_projects=["MOCK", "OPS"],
+    jira_projects=["MOCK", "OPS", "SUP"],
+    jira_writes=["MOCK", "OPS"],
     confluence_pages=["Team leavers"],
     repositories=["langchain-ai/langgraph", "fastapi/fastapi"],
     channels=["#support", "#eng-housekeeping"],

@@ -24,7 +24,10 @@ from tests.test_drafted_layout import ZONE, laid, release_check
 from tests.test_layout import GOLDEN
 
 FACTS = DrafterFacts(
-    jira_projects=["MOCK"], repositories=["langchain-ai/langgraph"], channels=["#support"]
+    jira_projects=["MOCK"],
+    jira_writes=["MOCK"],
+    repositories=["langchain-ai/langgraph"],
+    channels=["#support"],
 )
 # Each built at run time, so no secret scanner reads one as leaked. None is a real key.
 PASSWORD = "plain" + "words" + "42"

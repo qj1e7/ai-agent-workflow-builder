@@ -1209,6 +1209,12 @@ class DrafterFacts(WireModel):
     channels: list[str] = Field(default_factory=list[str])
     agent_cards: list[LibraryCard] = Field(default_factory=list[LibraryCard])
     write_keys: list[WriteKeyFact] = Field(default_factory=list[WriteKeyFact])
+    jira_writes: list[str] = Field(default_factory=list[str], exclude=True)
+    """Where Propose a change may write, the team's projects (NodeCatalog). Never sent to the
+    drafter: its `jira_projects` already hold them (DG14)."""
+    names: dict[str, str] = Field(default_factory=dict[str, str], exclude=True)
+    """The system's own name for a value the questions offer, as Operations for OPS or a
+    Confluence page's title for its id. Never sent to the drafter."""
 
 
 class PlanBlock(WireModel):
