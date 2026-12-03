@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE
 from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import VersionMade
 from platform_api.builder.sweep import Drifted
@@ -121,31 +122,30 @@ async def test_safety_roll_back_to_a_version_kept_from_n8n_s_editor_is_refused(v
 async def test_safety_roll_back_to_the_yes_put_back_on_a_version_kept_from_n8n_is_refused(
     v: Versions,
 ):
+    """From DG7 the yes is never put back on a version kept from n8n's editor at all: it was
+    never deployed, so nothing can be carried from it, and so nothing to roll back to."""
     use_case_id, workflow_id = await on_and_changed(v)
-    assert (await v.add_yes("carol", use_case_id, in_use=2)).status_code == 200
-    assert (await v.rollback("alice", use_case_id, 1, in_use=3)).status_code == 200
     before = writes(v, workflow_id)
 
-    answer = await v.rollback("carol", use_case_id, 3, in_use=4)
+    answer = await v.add_yes("carol", use_case_id, in_use=2)
 
-    assert refused(answer) == (409, NOT_APPROVED)
+    assert refused(answer) == (409, NOT_DEPLOYED_IN_USE)
     assert writes(v, workflow_id) == before
 
 
 async def test_safety_undo_back_to_a_version_kept_from_n8n_s_editor_is_refused(v: Versions):
+    """From DG7 a schedule is never saved on a version kept from n8n's editor at all: it was
+    never deployed, so nothing can be carried from it, and so there is nothing to undo."""
     use_case_id, workflow_id = await on_and_changed(v, at_seven_thirty)
     path = f"/api/v1/use-cases/{use_case_id}/schedule"
     body = {"day": "monday", "at": "09:00", "expected_version": 2}
-    assert (await v.call("carol", "PUT", path, body)).status_code == 200
     before = writes(v, workflow_id)
 
-    answer = await v.call(
-        "carol", "POST", f"/api/v1/use-cases/{use_case_id}/versions/3/undo", {"via": "page"}
-    )
+    answer = await v.call("carol", "PUT", path, body)
 
-    assert refused(answer) == (409, NOT_APPROVED)
+    assert refused(answer) == (409, NOT_DEPLOYED_IN_USE)
     assert writes(v, workflow_id) == before
-    assert (await v.view(use_case_id))["version"] == 3
+    assert (await v.view(use_case_id))["version"] == 2
 
 
 async def test_safety_put_back_of_a_version_in_use_kept_from_n8n_s_editor_is_refused(
