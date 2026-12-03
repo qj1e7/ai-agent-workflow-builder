@@ -20,6 +20,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
+from platform_api.orchestration.n8n_calls import ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
@@ -119,6 +120,10 @@ class ReadFieldView(WireModel):
         description="The whole value, as text: a string as it is, anything else as compact JSON. "
         "It is the run's data. Nothing is hidden: an item with anything shaped like a key stops "
         "the run before anyone is asked."
+    )
+    kind: ValueKind = Field(
+        description='What the value is, so the page tells the number 5 from the text "5": text, '
+        "a number, true or false, empty (null), a list, or fields of their own."
     )
 
 

@@ -225,7 +225,7 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
   })
 
   it('draws values as plain text, never as links or markup', () => {
-    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example' }] }] }
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text' }] }] }
     const drawn = draw(odd, { found: null, me: 'erin' })
     expect(drawn).not.toContain('<a href')
     expect(drawn).toContain('&lt;a href=')
@@ -238,12 +238,12 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
       { name: 'said', value: 'null', kind: 'text' },
       { name: 'gone', value: 'null', kind: 'empty' },
       { name: 'on', value: 'true', kind: 'true_or_false' },
-      { name: 'ids', value: '["u1"]', kind: 'list' },
-      { name: 'more', value: '{"a": 1}', kind: 'fields' },
+      { name: 'ids', value: '[1, 2]', kind: 'list' },
+      { name: 'more', value: '{}', kind: 'fields' },
     ]
     const typed = { ...ERIN, read: [{ fields }] } as ApprovalView
     const drawn = text(draw(typed, { found: null, me: 'erin' }))
-    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids ["u1"] List more {"a": 1} Fields')
+    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [1, 2] List more {} Fields')
   })
 
   it('says it needs two Approvers one after the other, and whose turn it is', () => {

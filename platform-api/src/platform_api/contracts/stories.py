@@ -748,7 +748,12 @@ ACCESS_REVIEW_GUARDS = [
 
 
 def _read_item(**fields: str) -> ReadItemView:
-    return ReadItemView(fields=[ReadFieldView(name=k, value=v) for k, v in fields.items()])
+    return ReadItemView(
+        fields=[
+            *(ReadFieldView(name=k, value=v, kind="text") for k, v in fields.items()),
+            ReadFieldView(name="daysSinceSignIn", value="112", kind="number"),
+        ]
+    )
 
 
 ACCESS_REVIEW_READ = [

@@ -13987,6 +13987,10 @@
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ValueKind",
+            "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
+          },
           "name": {
             "description": "The field's name, as n8n holds it.",
             "title": "Name",
@@ -14000,7 +14004,8 @@
         },
         "required": [
           "name",
-          "value"
+          "value",
+          "kind"
         ],
         "title": "ReadFieldView",
         "type": "object"
@@ -19249,6 +19254,17 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "ValueKind": {
+        "enum": [
+          "text",
+          "number",
+          "true_or_false",
+          "empty",
+          "list",
+          "fields"
+        ],
+        "type": "string"
       },
       "Variation": {
         "enum": [

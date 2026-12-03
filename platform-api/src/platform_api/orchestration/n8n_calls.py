@@ -219,6 +219,11 @@ VALUE_ON_THE_CARD: Final = 80
 ITEM_ON_THE_CARD: Final = 300
 
 
+type ValueKind = Literal["text", "number", "true_or_false", "empty", "list", "fields"]
+"""What a field's value is, so the page tells the number 5 from the text "5" (the Fable review of
+DG-ASK, minor 5)."""
+
+
 @dataclass(frozen=True)
 class ShownField:
     """One field of an item the run read, as the approval page shows it: whole, since an item
@@ -226,6 +231,7 @@ class ShownField:
 
     name: str
     value: str
+    kind: ValueKind
 
 
 @dataclass(frozen=True)
@@ -262,9 +268,29 @@ def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
     """Each field by its name, with its whole value as text: a string as it is, anything else as
     compact JSON. The values are the run's data, so a reader shows them as data."""
     return tuple(
-        ShownField(name, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+        ShownField(
+            name,
+            value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
+            _kind_of(value),
+        )
         for name, value in item.items()
     )
+
+
+def _kind_of(value: Json) -> ValueKind:
+    match value:
+        case str():
+            return "text"
+        case bool():
+            return "true_or_false"
+        case int() | float():
+            return "number"
+        case None:
+            return "empty"
+        case list():
+            return "list"
+        case _:
+            return "fields"
 
 
 def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
