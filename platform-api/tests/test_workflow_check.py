@@ -1355,6 +1355,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
         release_check, "Read release", "credentials", value={"slackApi": {"id": JIRA_KEY}}
     ),
     "runs_before_ours": lambda: link(release_notice(), "Start from the Portal", "Tell Slack"),
+    "ours_set_to_go_on": changed(release_check, "Read release", "alwaysOutputData", value=True),
     "no_run_time": changed(
         release_check, "Daily 8:00", "parameters", "rule", value={"interval": []}
     ),
@@ -1395,6 +1396,48 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     "second_yes": second_yes,
 }
 """For each rule, the release check broken in that one way."""
+
+
+@pytest.mark.parametrize(
+    ("options", "said"),
+    [
+        ({"alwaysOutputData": True}, "Always Output Data"),
+        ({"onError": "continueRegularOutput"}, "On Error"),
+        ({"onError": "continueErrorOutput"}, "On Error"),
+        ({"continueOnFail": True}, "Continue On Fail"),
+    ],
+)
+@pytest.mark.parametrize("name", ["Read release", "Compare", "Ask for approval", "Create ticket"])
+def test_safety_one_of_ours_set_to_go_on_lets_n8n_run_what_comes_after_whatever_we_say(
+    name: str, options: dict[str, Any], said: str
+) -> None:
+    """n8n 2.42.6 passes an empty answer on as an item with alwaysOutputData, and a thrown error
+    on with onError or continueOnFail, so a no from the platform would not stop the run. Never
+    live, and no test run (ADR 0051, section 3)."""
+    document = release_check()
+    node(document, name).update(options)
+
+    [found] = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
+    assert (found.rule, found.grade, found.block, found.runs_anyway) == (
+        "ours_set_to_go_on",
+        "needs_a_fix",
+        name,
+        True,
+    )
+    assert said in found.text
+    assert [f.rule for f in unchecked(document, KEYS_MADE)] == ["ours_set_to_go_on"]
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{"onError": "stopWorkflow"}, {"alwaysOutputData": False}, {"continueOnFail": False}],
+)
+def test_one_of_ours_that_stops_on_a_no_as_n8n_does_by_itself_passes(
+    options: dict[str, Any],
+) -> None:
+    document = release_check()
+    node(document, "Read release").update(options)
+    assert grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
 
 
 def test_every_rule_has_a_row_saying_what_it_is_why_it_matters_and_who_clears_it() -> None:

@@ -141,6 +141,7 @@ type RuleId = Literal[
     "key_not_made",
     "key_for_other_block",
     "runs_before_ours",
+    "ours_set_to_go_on",
     "no_run_time",
     "run_time_unshowable",
     "unknown_agent",
@@ -265,6 +266,9 @@ class Block:
     """The keys it names, by the n8n credential type each is for."""
     disabled: bool = False
     """Turned off in n8n's editor. n8n passes items straight through it (ADR 0051)."""
+    options: Mapping[str, JsonValue] = field(default_factory=dict[str, JsonValue])
+    """n8n's options on it beyond what it does, as its editor's Settings tab sets them, such as
+    its retries or going on past a failure: every field but n8n's own ids."""
 
     @property
     def spec(self) -> NodeType | None:
@@ -313,6 +317,10 @@ def parse(document: Mapping[str, Any]) -> N8nDocument:
     return parsed
 
 
+N8N_IDS = frozenset({"id", "webhookId"})
+"""The ids n8n keeps on a block of its own, which say nothing about how it runs."""
+
+
 def read_flow(document: Mapping[str, Any]) -> Flow:
     """Each of our blocks reads with its parameters as n8n runs it, since n8n's editor leaves a
     default out as it saves. Raises Unreadable when the document is not an n8n workflow's shape."""
@@ -325,6 +333,7 @@ def read_flow(document: Mapping[str, Any]) -> Flow:
             node.typeVersion,
             node.credentials,
             node.disabled,
+            {k: v for k, v in (node.model_extra or {}).items() if k not in N8N_IDS},
         )
         for node in parsed.nodes
     }
@@ -364,6 +373,7 @@ def grade(
         *_words(flow),
         *_keys(flow, {} if known is None else known.keys),
         *_ours_first(flow),
+        *_ours_go_on(flow),
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
@@ -374,9 +384,9 @@ def grade(
 def unchecked(document: Mapping[str, Any], keys: Mapping[str, str]) -> tuple[Finding, ...]:
     """What n8n would run in the document whatever the platform says: one of its own blocks that
     is off, reads an address that isn't public, posts where an expression picks or calls out a
-    whole channel, names a key the platform did not make, or runs before any of ours. `keys` is
-    each key the platform made, by id, with its n8n credential type. A document the checker can't
-    read counts as one, since n8n may still run it."""
+    whole channel, names a key the platform did not make, or runs before any of ours or past one
+    of ours set to go on. `keys` is each key the platform made, by id, with its n8n credential
+    type. A document the checker can't read counts as one, since n8n may still run it."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
@@ -388,6 +398,7 @@ def unchecked(document: Mapping[str, Any], keys: Mapping[str, str]) -> tuple[Fin
         *_words(flow),
         *_keys(flow, keys),
         *_ours_first(flow),
+        *_ours_go_on(flow),
     )
     return tuple(finding for finding in found if finding.runs_anyway)
 
@@ -693,6 +704,11 @@ before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."
 
 
+def calls_platform(node_type: str) -> bool:
+    spec = NODE_TYPES.get(node_type)
+    return spec is not None and spec.kind in CALLS
+
+
 def _ours_first(flow: Flow) -> Iterable[Finding]:
     """On every way from a trigger, one of our blocks that calls the platform comes before the
     first of n8n's own blocks for a system. That call links the run, so it is recorded and shown,
@@ -720,6 +736,42 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
             f'"{name}" runs before any of our steps. {OURS_FIRST}',
             runs_anyway=True,
         )
+
+
+BLOCK_OPTIONS: Mapping[str, str] = {
+    "alwaysOutputData": "Always Output Data",
+    "executeOnce": "Execute Once",
+    "retryOnFail": "Retry On Fail",
+    "maxTries": "Max. Tries",
+    "waitBetweenTries": "Wait Between Tries",
+    "onError": "On Error",
+    "continueOnFail": "Continue On Fail",
+    "notes": "Notes",
+    "notesInFlow": "Display Note in Flow",
+}
+"""A block's options, by the names n8n's editor shows them under."""
+GOES_ON = ("alwaysOutputData", "onError", "continueOnFail")
+"""The options that let the blocks after one run when it fails or answers nothing (ADR 0051,
+section 3). n8n 2.42.6 passes an empty answer on as one empty item with alwaysOutputData, and a
+thrown error on as items with onError or continueOnFail. Execute Once is not one: a refused call
+still throws."""
+STOPS = (None, False, "stopWorkflow")
+"""What each of those options holds when it is off, as n8n runs a block that leaves it out."""
+
+
+def _ours_go_on(flow: Flow) -> Iterable[Finding]:
+    """Each of our blocks that calls the platform stops the run when the platform says no, as for
+    a paused workflow or a version that failed the check. One set to go on lets n8n run the
+    blocks after it whatever the platform says, so the finding runs anyway."""
+    for block in flow.of_kind(*CALLS):
+        if set_on := [BLOCK_OPTIONS[key] for key in GOES_ON if block.options.get(key) not in STOPS]:
+            yield _fix(
+                "ours_set_to_go_on",
+                block.name,
+                f'"{block.name}" has {", ".join(set_on)} on, so the steps after it run even when '
+                "the platform says stop. Turn it off in n8n.",
+                runs_anyway=True,
+            )
 
 
 def _places(flow: Flow) -> Iterable[Finding]:
@@ -1321,6 +1373,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Our first step records the run and checks its version. Before it, nothing is checked.",
         "One of our steps comes first, so every run is recorded.",
         FixedForYou("Added Record the run after each trigger, so every run is recorded."),
+    ),
+    "ours_set_to_go_on": FlagRow(
+        "Goes on when one of our steps says stop",
+        "Our steps stop the run when the platform says no, as for a paused workflow or a version "
+        "that failed the check. Set to go on, the steps after it run anyway.",
+        "Each of our steps stops the run when the platform says no.",
+        NeedsAnAnswer(),
     ),
     "no_run_time": FlagRow(
         "Has no time to run",

@@ -81,7 +81,12 @@ from platform_api.orchestration.dispatch import (
     WorkflowEngine,
     without_addresses,
 )
-from platform_api.orchestration.n8n_calls import StartKind
+from platform_api.orchestration.n8n_calls import (
+    FromTheStop,
+    FromTheTrigger,
+    RetryFrom,
+    StartKind,
+)
 from platform_api.orchestration.n8n_starts import RunStarts
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
@@ -400,6 +405,19 @@ class NotRetryable:
 type RetryResult = Retried | NotRetryable | NotFound
 
 
+class RetryChecks(Protocol):
+    async def retry_from(
+        self, workflow_id: str, execution: N8nExecutionId | None, test: bool
+    ) -> RetryFrom | NotRetryable:
+        """Where a failed run may carry on from, or why not, by the checks its first call makes:
+        its workflow deleted or not on, the version that ran graded failed, and the block it
+        stopped at. `execution` is the run's newest, or None when n8n never ran it."""
+        ...
+
+
+NOT_CHECKED = "The platform can't check this run just now, so it wasn't retried."
+
+
 def approval_link(approval_id: ApprovalId) -> str:
     return f"/approvals/{approval_id}"
 
@@ -674,7 +692,12 @@ class Orchestrator:
         self._wake_policy = wake_policy
         self._landing = landing
         self._starts = starts
+        self._retries: RetryChecks | None = None
         self._wake = asyncio.Event()
+
+    def serve_retries(self, checks: RetryChecks) -> None:
+        """The node calls' side, bound once both are built."""
+        self._retries = checks
 
     async def start_run(
         self, spec: RunSpec, principal: Principal, idempotency_key: str
@@ -1262,29 +1285,44 @@ class Orchestrator:
     async def _retry_in_n8n(
         self, uow: UnitOfWork, record: RunRecord, state: Failed, by: Actor, at: datetime
     ) -> RetryResult:
-        """n8n's own retry of the run's newest execution, from the block that stopped (2.3.10),
-        never Failed.retry(): the retry execution joins the run on its first call. A run n8n
-        never ran starts again. A second press while a retry of the same execution is on its way,
-        or was taken by n8n and has not called yet, asks n8n nothing, so the run never carries two
+        """Never Failed.retry(): a run carries on only past the checks its first call makes,
+        made here before n8n is asked for anything. n8n's own retry of the run's newest
+        execution picks up at the block that stopped (2.3.10), and the retry execution joins the
+        run on its first call. It keeps every block before the stop as it ran, so a stop at any
+        block but one of ours that calls the platform, and a run n8n never ran, start again from
+        the trigger instead. A run that stopped while making changes can only be carried on by
+        n8n's retry. A second press while a retry of the same execution is on its way, or was
+        taken by n8n and has not called yet, asks n8n nothing, so the run never carries two
         retries."""
+        target = record.spec.n8n
+        assert target is not None
         execution = await self._store.newest_execution(uow, record.run_id)
         resumes: Literal["pending", "acting"] = (
             "acting" if isinstance(state.resume, ResumeAct) else "pending"
         )
-        if execution is None:
-            moved = state.start_again(by, uow.now)
-            if moved is None:
-                return NotRetryable("n8n holds no execution of this run to retry.")
-            await self._commit(uow, record, moved, retried_by=UserId(by.id))
-            await self._enqueue_start(uow, record.run_id, "retry", moved.state.attempt, at)
-            return Retried(resumes)
         since = uow.now - RETRY_PATIENCE
-        if await self._store.retry_asked(uow, record.run_id, execution, since):
+        if execution is not None and await self._store.retry_asked(
+            uow, record.run_id, execution, since
+        ):
             return Retried(resumes)
+        if self._retries is None:
+            return NotRetryable(NOT_CHECKED)
+        test = record.spec.test or record.spec.stops_at_gate
+        match await self._retries.retry_from(target.workflow_id, execution, test):
+            case NotRetryable() as refused:
+                return refused
+            case FromTheTrigger() if (moved := state.start_again(by, uow.now)) is not None:
+                await self._commit(uow, record, moved, retried_by=UserId(by.id))
+                kind: StartKind = "test" if test else "retry"
+                await self._enqueue_start(uow, record.run_id, kind, moved.state.attempt, at)
+                return Retried(resumes)
+            case FromTheStop() | FromTheTrigger():
+                pass
+        if execution is None:
+            return NotRetryable("n8n holds no execution of this run to retry.")
         await self._store.save_run(uow, record, state, retried_by=UserId(by.id))
         await self._activity.append(uow, record.run_id, [state.retry_in_n8n(by)])
-        assert record.spec.n8n is not None
-        payload = {"execution_id": execution, "workflow_id": record.spec.n8n.workflow_id}
+        payload = {"execution_id": execution, "workflow_id": target.workflow_id}
         await self._store.enqueue(uow, record.run_id, RETRY, payload, at)
         return Retried(resumes)
 

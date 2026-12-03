@@ -668,6 +668,57 @@ def decide_link(
     return UNKNOWN_START
 
 
+@dataclass(frozen=True)
+class FromTheStop:
+    """n8n's own retry carries the run on at the block that stopped, one of ours that calls the
+    platform. Its call is the retry's first, so it checks the version again before any block
+    after it runs (2.3.10)."""
+
+
+@dataclass(frozen=True)
+class FromTheTrigger:
+    """The run starts again from its trigger, so its first call checks it before any of n8n's own
+    blocks runs. n8n's retry keeps every block before the stop as it ran, Record the run too, so
+    a stop at one of n8n's own blocks would run on with nothing checked."""
+
+
+type RetryFrom = FromTheStop | FromTheTrigger
+
+RETRY_DELETED = "This workflow was deleted, so the run can't be retried."
+RETRY_NOT_ON = "This workflow is not on, so the run can't be retried."
+RETRY_UNKNOWN_PUBLISHER = (
+    "Someone we don't know published this version, so the run can't be retried."
+)
+RETRY_VERSION_FAILED = "This version failed the check, so the run can't be retried."
+RETRY_UNREAD = "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
+
+
+def retry_refusal(
+    own: OwnWorkflow | NothingToRun | None, version: RanVersion | None, ran: bool, test: bool
+) -> str | None:
+    """Why a failed run may not carry on now: the checks a run's first call makes, made before n8n
+    is asked for anything. Its workflow deleted, not on, or the version that ran graded failed or
+    published by someone we don't know. `ran` is False for a run n8n never ran, whose new start's
+    first call checks its version. A test run stops at the yes and writes nothing, so it carries
+    on whether or not the workflow is on, as it started (ADR 0044)."""
+    match own:
+        case None:
+            return RETRY_DELETED
+        case NothingToRun(why=why):
+            return why
+        case OwnWorkflow(on=False) if not test:
+            return RETRY_NOT_ON
+        case _:
+            pass
+    match version_problem(version) if ran else None:
+        case None:
+            return None
+        case problem if problem == UNKNOWN_PUBLISHER:
+            return RETRY_UNKNOWN_PUBLISHER
+        case _:
+            return RETRY_VERSION_FAILED
+
+
 def _besides(person: UserId, joined: tuple[UserId, ...]) -> tuple[UserId, ...]:
     return tuple(other for other in joined if other != person)
 

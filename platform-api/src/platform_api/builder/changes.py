@@ -42,6 +42,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space
 from platform_api.builder.drafted_views import (
     AfterYes,
@@ -622,7 +623,8 @@ class Changes:
         """Takes the copy out of the person's space, so nothing saved there after Done goes
         unseen, then reads it back as the change's candidate, grades it with today's rules and
         tries it on practice systems. Only its opener presses Done. Something shaped like a key
-        in it, or no change at all, comes back as words, and the copy goes back into their space
+        in it, a field on one of our blocks that no layout gives it, or no change at all, comes
+        back as words, and the copy goes back into their space
         to put right."""
         row = await self._settled(change_id)
         if row is None:
@@ -660,6 +662,8 @@ class Changes:
                     "refused to read change %s back from the sandbox: it holds a key", change_id
                 )
                 return await self._put_back(uow.conn, locked, held, person, Refused(KEY_IN_N8N))
+            if (unheld := unheld_on_ours(copy)) is not None:
+                return await self._put_back(uow.conn, locked, held, person, Refused(unheld))
             if sandbox_digest(copy) == sandbox_digest(base):
                 return await self._put_back(
                     uow.conn, locked, held, person, Refused(NOTHING_CHANGED)

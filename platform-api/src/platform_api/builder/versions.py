@@ -29,6 +29,7 @@ from platform_api.builder.models import (
 )
 from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
+    BLOCK_OPTIONS,
     TYPE_OF,
     Block,
     Day,
@@ -513,9 +514,9 @@ def run_digest(document: Mapping[str, Any]) -> str:
 
 def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
     """What differs from one workflow to the next, in plain words: when it runs, each block
-    deleted, added, turned off or on, or changed by name, with a new version of its block or a
-    new key, then how the blocks connect and its settings. A plain comparison of the two
-    workflows as n8n runs them, never a guess at why."""
+    deleted, added, turned off or on, or changed by name, with a new version of its block, a new
+    key or other options, then how the blocks connect and its settings. A plain comparison of
+    the two workflows as n8n runs them, never a guess at why."""
     after = _as_n8n_runs(after)
     before = None if before is None else _as_n8n_runs(before)
     try:
@@ -552,11 +553,28 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
             lines.append(f"Changed “{name}” to another version of its block.")
         if _key_ids(was) != _key_ids(block):
             lines.append(f"Changed the key on “{name}”.")
+        if (options := _options_changed(was, block)) is not None:
+            lines.append(f"Changed {options} on “{name}”.")
     if set(old.blocks) == set(new.blocks) and set(old.edges) != set(new.edges):
         lines.append("Changed how the blocks connect.")
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
     return lines or [NO_CHANGE]
+
+
+def _options_changed(was: Block, block: Block) -> str | None:
+    """Which of a block's options differ, by the names n8n's editor shows them under. An option
+    left out is one n8n runs it without."""
+    keys = {
+        key
+        for key in was.options.keys() | block.options.keys()
+        if was.options.get(key) != block.options.get(key)
+    }
+    if not keys:
+        return None
+    named = [label for key, label in BLOCK_OPTIONS.items() if key in keys]
+    others = sorted(keys - set(BLOCK_OPTIONS))
+    return ", ".join([*named, *(f"“{key}”" for key in others)])
 
 
 def _key_ids(block: Block) -> dict[str, object]:

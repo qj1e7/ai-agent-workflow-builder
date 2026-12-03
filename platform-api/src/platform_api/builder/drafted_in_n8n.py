@@ -45,6 +45,7 @@ from platform_api.builder.versions import schedule_of
 from platform_api.builder.workflow_report import KEY_SHAPE
 from platform_api.orchestration import (
     ASK_EXITS,
+    OURS,
     TYPE_OF,
     DrafterFacts,
     PlanBlock,
@@ -364,20 +365,36 @@ def _key_picked(block: str) -> str:
     )
 
 
+def unheld_on(node: Mapping[str, Any]) -> str | None:
+    """A field n8n holds on the block that no layout gives it, in words that say where: anything
+    but what a block is made of, and retries on one of n8n's own. On one of ours that calls the
+    platform, such a field can let the blocks after it run when the platform says no."""
+    fields = set(node) - NODE_FIELDS
+    if str(node.get("type", "")).startswith(OURS):
+        fields -= RETRIES
+    if not fields:
+        return None
+    return (
+        f"“{node.get('name')}” has {', '.join(sorted(fields))} set in n8n, which the platform "
+        f"can't read back yet. {AGAIN}"
+    )
+
+
+def unheld_on_ours(document: Mapping[str, Any]) -> str | None:
+    """The first block of ours with a field no layout gives it, for a copy read back whole, such
+    as a change's (ADR 0058, decision 5), where n8n's own blocks keep their fields."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    ours = (node for node in nodes if str(node.get("type", "")).startswith(OURS))
+    return next((words for node in ours if (words := unheld_on(node)) is not None), None)
+
+
 def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> str | None:
     """What n8n holds that a plan can't, in words that say where."""
     for node in nodes:
         if not isinstance(node.get("name"), str) or not node["name"]:
             return f"A block in n8n has no name, which the platform can't read back. {AGAIN}"
-        name = str(node.get("name"))
-        fields = set(node) - NODE_FIELDS
-        if str(node.get("type", "")).startswith("CUSTOM."):
-            fields -= RETRIES
-        if fields:
-            return (
-                f"“{name}” has {', '.join(sorted(fields))} set in n8n, which the platform can't "
-                f"read back yet. {AGAIN}"
-            )
+        if (words := unheld_on(node)) is not None:
+            return words
     for source, outputs in connections.items():
         if not isinstance(outputs, dict):
             return NOT_A_WORKFLOW

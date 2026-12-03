@@ -657,6 +657,7 @@ async def build(settings: Settings) -> Services:
         switch=n8n.drafts,
         nudge=orchestrator.nudge,
     )
+    orchestrator.serve_retries(node_calls)
     request_channel = request_channel_for(settings)
     team_requests = TeamRequests(
         db, request_channel, orchestrator, activity, settings.public_base_url

@@ -3,7 +3,7 @@
 as spike P7 recorded n8n answering, to our API's node calls."""
 
 import json
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
+from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.agents import CardsInputs, CardSpec
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
@@ -28,8 +29,11 @@ from platform_api.orchestration.n8n_calls import (
     AskCall,
     CannotRun,
     ExecutionFacts,
+    FailedExecution,
     NewRun,
     NodeCatalog,
+    NothingToRun,
+    OwnWorkflow,
     Publisher,
     RanVersion,
     WriteAnswer,
@@ -46,7 +50,7 @@ from platform_api.orchestration.runs import (
     Succeeded,
     Working,
 )
-from platform_api.orchestration.service import Orchestrator, Retried
+from platform_api.orchestration.service import NotRetryable, Orchestrator, Retried
 from platform_api.orchestration.spec import CardRun, CardsTask, N8nTarget, RunSpec
 from platform_api.orchestration.store import RETRY, START, RunRecord, Store
 from platform_api.orchestration.write_actions import WriteGateway
@@ -67,10 +71,12 @@ from tests.test_n8n_calls import (
     CARD,
     JIRA,
     OTHER_WORKFLOW,
+    REPO,
     WORKFLOW,
     FakeN8n,
     FakeSources,
 )
+from tests.test_n8n_failures import FakeFailures
 from tests.test_n8n_wait import (
     N8N,
     NODE_KEY,
@@ -90,6 +96,19 @@ SECRET = "test-start-secret"
 HOOK = "hook-7"
 OWN = replace(SPEC, n8n=N8nTarget(WORKFLOW, HOOK))
 PINNED = CARD.model_copy(update={"version": 3})
+READ_BLOCK = {
+    "name": "Read release",
+    "type": TYPE_OF["read"],
+    "typeVersion": 1,
+    "parameters": {"source": "github_releases", "place": REPO},
+}
+TOP_STORIES = {
+    "name": "Top stories",
+    "type": "n8n-nodes-base.hackerNews",
+    "typeVersion": 1,
+    "parameters": {},
+}
+"""One of n8n's own blocks, which never calls the platform."""
 
 
 @dataclass
@@ -131,6 +150,12 @@ class PinnedWorkflows(SpecWorkflows):
     """Runs the card the run's spec pinned, as the builder's facts do."""
 
     ran: list[CardSpec | None] = field(default_factory=list[CardSpec | None])
+    on: bool = True
+    """Turned on, and neither paused nor a draft."""
+
+    async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
+        own = await super().workflow(n8n_workflow_id)
+        return replace(own, on=self.on) if isinstance(own, OwnWorkflow) else own
 
     async def agent_run(
         self, agent_id: str, values: Mapping[str, str], pinned: CardSpec | None = None
@@ -157,6 +182,7 @@ class Engine(Writes):
     pinned: PinnedWorkflows
     sources: FakeSources
     switch: Switch
+    failures: FakeFailures
 
     async def failed_run(self) -> tuple[RunId, str]:
         """A run n8n started, whose Read failed and whose execution stopped."""
@@ -168,6 +194,29 @@ class Engine(Writes):
         await self.call(execution, READ, "Read release")
         await self.failed_by_its_deadline(run_id)
         self.sources.down = False
+        self.stopped_at(execution, READ_BLOCK)
+        return run_id, execution
+
+    def stopped_at(self, execution: str, block: Mapping[str, Any]) -> None:
+        """n8n's record: the execution ended in an error at this block, as the execution ran it."""
+        facts = self.n8n.executions[execution]
+        self.failures.failed[execution] = FailedExecution(
+            N8nExecutionId(execution), facts, str(block["name"]), "It did not answer.", block
+        )
+
+    async def stopped_at_n8n_s_own_block(self, spec: RunSpec = OWN) -> tuple[RunId, str]:
+        """A run whose Read answered, then n8n's own block after it failed, as the sweep reads
+        n8n's record of it."""
+        run_id = await self.start(spec)
+        await self.tick()
+        pending = await self.state(run_id)
+        assert isinstance(pending, Pending)
+        execution = pending.claimant or self.trigger.executions[-1]
+        await self.call(execution, READ, "Read release")
+        self.stopped_at(execution, TOP_STORIES)
+        await self.calls.sweep()
+        failed = await self.state(run_id)
+        assert isinstance(failed, Failed) and failed.failure.retryable
         return run_id, execution
 
     async def start(self, spec: RunSpec = OWN, by: Principal = ALICE) -> RunId:
@@ -216,6 +265,7 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             {"jira": PRACTICE_SITE},
             box=box,
             gateway=gateway,
+            failures=(failures := FakeFailures()),
             switch=(switch := Switch()),
         )
         records = N8nRecords()
@@ -256,10 +306,12 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             waker=N8nWaker(N8N, NODE_KEY, box, waker_client),
             starts=starts,
         )
+        orchestrator.serve_retries(calls)
         engine = Engine(h, reads, workflows, calls, waits, orchestrator, FakeLanding())
         engine.flaky, engine.trigger, engine.records = flaky, trigger, records
         engine.api = api
         engine.pinned, engine.sources, engine.switch = workflows, sources, switch
+        engine.failures = failures
         yield engine
         await starts.close()
 
@@ -403,6 +455,7 @@ async def test_retry_is_n8n_s_own_retry_of_the_run_s_newest_execution_from_the_o
     e.sources.down = True
     await e.call(execution, READ, "Read release")
     await e.failed_by_its_deadline(run_id)
+    e.stopped_at(execution, READ_BLOCK)
 
     assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
     assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending"), "pressed twice"
@@ -493,12 +546,101 @@ async def test_a_retry_n8n_refuses_is_given_up_and_the_run_stays_failed(e: Engin
     e.sources.down = True
     await e.call(execution, READ, "Read release")
     await e.failed_by_its_deadline(run_id)
+    e.stopped_at(execution, READ_BLOCK)
     e.records.retry_answer = "succeeded"
     await e.orchestrator.retry(run_id, ALICE)
     await e.tick(timedelta(seconds=3))
     [row] = await e.outbox(RETRY)
     assert row["status"] == "given_up" and "409" in row["last_error"]
     assert isinstance(await e.state(run_id), Failed)
+
+
+async def test_safety_a_retry_of_a_stop_at_n8n_s_own_block_starts_again_from_the_trigger(
+    e: Engine,
+):
+    """n8n's retry picks up at the block that stopped and keeps every block before it as it ran
+    (n8n 2.42.6, run in a throwaway container): Record the run, or our first block, would not run
+    again, and n8n's own blocks would run with no check of the version. So the run starts again
+    from its trigger, and its first call checks it."""
+    run_id, _ = await e.stopped_at_n8n_s_own_block()
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    assert isinstance(await e.state(run_id), Pending), "it starts again"
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [], "n8n's own retry is never asked"
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now", "retry"]
+    again = e.trigger.executions[-1]
+    await e.call(again, READ, "Read release")
+    joined = await e.state(run_id)
+    assert isinstance(joined, Working) and joined.execution == again
+
+
+async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_again(e: Engine):
+    """Never the live version through its trigger. It stops at the yes and writes nothing, so it
+    starts again while the workflow is a draft, as it started."""
+    e.pinned.on = False
+    run_id, _ = await e.stopped_at_n8n_s_own_block(replace(OWN, stops_at_gate=True))
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+    assert e.trigger.posts == [] and e.records.retries == []
+    assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+def needs_a_fix(e: Engine) -> None:
+    e.pinned.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE.user_id))
+
+
+def by_someone_unknown(e: Engine) -> None:
+    e.pinned.versions["v1"] = RanVersion("safe", Publisher(None))
+
+
+def paused(e: Engine) -> None:
+    e.pinned.on = False
+
+
+def deleted(e: Engine) -> None:
+    e.pinned.gone.add(WORKFLOW)
+
+
+@pytest.mark.parametrize(
+    ("since", "said"),
+    [
+        (needs_a_fix, "This version failed the check, so the run can't be retried."),
+        (
+            by_someone_unknown,
+            "Someone we don't know published this version, so the run can't be retried.",
+        ),
+        (paused, "This workflow is not on, so the run can't be retried."),
+        (deleted, "This workflow was deleted, so the run can't be retried."),
+    ],
+)
+async def test_safety_a_retry_is_refused_before_n8n_is_asked_when_its_first_call_would_be(
+    e: Engine, since: Callable[[Engine], None], said: str
+):
+    """The checks the first call of a run makes, made again before n8n is asked to carry it on:
+    the version as the sweep graded it, whether the workflow is on, and whether it was deleted."""
+    run_id, _ = await e.failed_run()
+    since(e)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(said)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now"]
+    assert isinstance(await e.state(run_id), Failed)
+
+
+async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_later(e: Engine):
+    run_id, execution = await e.failed_run()
+    e.failures.unread.add(execution)
+
+    refused = await e.orchestrator.retry(run_id, ALICE)
+
+    assert refused == NotRetryable(
+        "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
+    )
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
 async def test_a_start_names_its_kind_and_a_test_run_never_goes_to_the_trigger(e: Engine):
