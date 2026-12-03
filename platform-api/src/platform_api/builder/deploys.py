@@ -426,7 +426,7 @@ class Deploys:
 
     async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
         """Takes each deploy alone. One the worker can't take is logged and left where it is, so
-        nothing of it moves, and the rest go on (DG4 safety review, minor 10)."""
+        nothing of it moves, and the rest go on."""
         for deploy in await self._all(where):
             try:
                 await take(deploy)
@@ -699,8 +699,8 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
 def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
     """Every system a record names still has the address and account it names, as "Hold one
     meaning of deployed version" asks. A system recorded with no address is never in place,
-    since nothing says where it pointed, and nor is a record not yet described (DG4 safety
-    review, minor 11). DG7 asks this at a run's first call."""
+    since nothing says where it pointed, and nor is a record not yet described. DG7 asks this at
+    a run's first call."""
     return described is not None and all(
         place.address is not None and held.get(place.system) == place for place in described.systems
     )
@@ -710,8 +710,8 @@ def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     """A press ends the deploy on its way, and starts a new one, when the switch has changed
     what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
     an Approver goes at once. With it on, one pressed with approval off that gave up asks an
-    Approver: pressing again must never take it live with no yes (DG4 safety review, M1). One
-    still trying is left to finish as it was pressed, since a step may be running."""
+    Approver: pressing again must never take it live with no yes. One still trying is left to
+    finish as it was pressed, since a step may be running."""
     if off is not None:
         return going.state == "waiting"
     return going.approval == "off" and going.gave_up
