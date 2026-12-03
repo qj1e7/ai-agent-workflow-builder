@@ -2192,9 +2192,18 @@ def test_safety_a_parameter_whose_name_holds_an_address_word_is_read_as_an_addre
     assert address_rules(block_type, version, parameters(address)) == found
 
 
-def test_a_flag_or_a_number_under_an_address_word_is_no_address() -> None:
-    parameters = {"otherOptions": {"unfurl_links": True, "unfurl_media": False}, "hourly": 3}
-    assert address_rules("n8n-nodes-base.slack", 2.3, parameters) == []
+@pytest.mark.parametrize(
+    "parameters",
+    [{"host": 2130706433}, {"url": 3232235521}, {"options": {"endpoint": True}}],
+    ids=["127.0.0.1-as-one-number", "192.168.0.1-as-one-number", "a-flag"],
+)
+def test_safety_a_number_or_a_flag_under_an_address_word_is_judged_never_skipped(
+    parameters: dict[str, Any],
+) -> None:
+    """The security review of the DG10 fix (MEDIUM, fail-open): 2130706433 is 127.0.0.1 written
+    as one number. Every value under a name that holds an address is judged: a number as the
+    address it reads as, and one that still can't be judged stops."""
+    assert address_rules("n8n-nodes-base.someNewBlock", 1, parameters) == STOPPED
 
 
 def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:
