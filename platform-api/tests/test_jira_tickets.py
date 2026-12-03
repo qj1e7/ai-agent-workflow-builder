@@ -2,6 +2,7 @@
 projects, as `project = "P" AND (<where>) ORDER BY <order>`, and only that project's tickets pass
 on, at most the cap."""
 
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -171,11 +172,16 @@ async def test_each_ticket_passes_on_as_one_item_with_what_a_person_reads(db: Da
     ]
 
 
-async def test_a_query_jira_refuses_is_refused_in_its_words_and_jira_is_asked_once(db: Database):
+async def test_a_query_jira_refuses_is_refused_in_our_words_and_jira_is_asked_once(
+    db: Database, caplog: pytest.LogCaptureFixture
+):
+    """Jira's own words can name projects, fields or users the platform's account sees, so they
+    go to the platform team's log, never back to the block (the safety review's m4)."""
     kit = PracticeKit(db)
-    read = await JiraTickets(("MOCK",), kit.jira).read(JIRA_TICKETS, "MOCK", "nosuchfield = 1")
-    assert isinstance(read, ReadRefused)
-    assert "(400)" in read.detail and "'nosuchfield'" in read.detail
+    with caplog.at_level(logging.WARNING):
+        read = await JiraTickets(("MOCK",), kit.jira).read(JIRA_TICKETS, "MOCK", "nosuchfield = 1")
+    assert read == ReadRefused("Jira refused the query (400). Check the fields and values in it.")
+    assert "'nosuchfield'" in caplog.text
     assert isinstance(read_answer(read), Refused)
     assert searches(kit) == 1
 
