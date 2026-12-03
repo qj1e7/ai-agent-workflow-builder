@@ -2333,7 +2333,6 @@ type ProblemCode = Literal[
     "community",
     "platform_adds",
     "cant_run",
-    "native_write",
     "address_unread",
     "guessed",
     "wire",
