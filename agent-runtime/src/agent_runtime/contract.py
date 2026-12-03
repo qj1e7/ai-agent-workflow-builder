@@ -1140,6 +1140,11 @@ class TurnTrace(WireModel):
 
 
 type PlatformReady = Literal["workflows.simulate"]
+NOT_READY_HERE: Final = (
+    "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it "
+    "works shows them: a connection they use isn't set up or isn't answering. The Planner never "
+    "says it can do one."
+)
 """A planned capability the platform turns on where it has what it needs, as Simulation mode
 where there is a simulation n8n (ADR 0054)."""
 
@@ -1171,6 +1176,11 @@ class AnswerRequest(WireModel):
         max_length=4,
         description="The planned capabilities the platform has turned on where it runs. Only "
         "these are Ready in the Planner's prompts beside the registry's own.",
+    )
+    not_ready_here: list[str] = Field(
+        default_factory=list[str],
+        max_length=40,
+        description=NOT_READY_HERE,
     )
 
 
@@ -1737,6 +1747,9 @@ answer_result_adapter: TypeAdapter[AnswerResult] = TypeAdapter(AnswerResult)
 class CheckPartRequest(WireModel):
     kind: RowKind
     text: str = Field(min_length=1, max_length=200)
+    not_ready_here: list[str] = Field(
+        default_factory=list[str], max_length=40, description=NOT_READY_HERE
+    )
 
 
 class PartFits(WireModel):
