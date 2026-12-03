@@ -581,9 +581,8 @@ def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
 
 
 def jira_projects(settings: Settings) -> tuple[str, ...]:
-    """The team's Jira projects: where a Read block may read tickets and where a Jira write may
-    land. One setting, WATCHLIST_JIRA_PROJECT, holds them for both, so a draft's one Jira question
-    offers the right projects for a read and for a write."""
+    """The team's Jira projects, where a Jira write may land: WATCHLIST_JIRA_PROJECT. A Read
+    block reads any project Jira's key can see (DG13)."""
     return (settings.watchlist_jira_project,)
 
 
@@ -594,11 +593,9 @@ def node_writes(settings: Settings) -> list[WriteEntry]:
     return [replace(write, places=places) for write in NODE_WRITES]
 
 
-def read_sources(
-    settings: Settings, jira: JqlSearch, confluence: ConfluencePages
-) -> dict[str, SourceReads]:
+def read_sources(jira: JqlSearch, confluence: ConfluencePages) -> dict[str, SourceReads]:
     """The Read block's sources besides GitHub's releases, which the builder reads itself."""
-    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira_projects(settings), jira)}
+    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira)}
 
 
 def request_channel_for(settings: Settings) -> TeamsRequestChannel:
@@ -835,7 +832,7 @@ async def build(settings: Settings) -> Services:
         keys=keys,
         simulations=use_case_simulations,
         tell_flow=settings.teams_tell_webhook_url is not None,
-        reads=read_sources(settings, jira, confluence),
+        reads=read_sources(jira, confluence),
         systems=systems,
         addresses=platform_addresses(settings),
     )

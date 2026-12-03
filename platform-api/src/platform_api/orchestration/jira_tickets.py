@@ -1,10 +1,11 @@
-"""The Read block's Jira source (ENGINE-PLAN 2.2): the team's Jira projects, and the tickets a
-query finds in one of them.
+"""The Read block's Jira source (ENGINE-PLAN 2.2): the projects Jira's key can see, and the
+tickets a query finds in one of them.
 
-The projects come from the platform's settings. A place is one of them, written exactly as the
-settings write it, and nothing else, so neither a block nor a person can name another project.
-A block's query is JQL without the project. It runs as `project = "P" AND (<where>) ORDER BY
-<order>`, so it can narrow the project's tickets and sort them, and never reach past them.
+A place is any Jira project key, and Jira's key on Settings, Systems decides which projects it
+reaches (ADR 0061, section 4). Only a key in Jira's shape goes into the query, so a place can't
+add JQL of its own. A block's query is JQL without the project. It runs as `project = "P" AND
+(<where>) ORDER BY <order>`, so it can narrow the project's tickets and sort them, and never
+reach past them.
 """
 
 import logging
@@ -13,7 +14,14 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, Protocol
 
-from platform_api.orchestration.jira import JiraIssue, JiraRefused, JiraUnavailable, SearchResult
+from platform_api.orchestration.jira import (
+    JiraError,
+    JiraIssue,
+    JiraProject,
+    JiraRefused,
+    JiraUnavailable,
+    SearchResult,
+)
 from platform_api.orchestration.n8n_calls import (
     JIRA_TICKETS,
     READ_LIMIT,
@@ -24,16 +32,24 @@ from platform_api.orchestration.n8n_calls import (
     SourceRead,
 )
 from platform_api.orchestration.write_actions import Json
+from platform_api.shared import STORED_JIRA_PROJECT_PATTERN
 
-NOT_ALLOWED: Final = ReadRefused("That Jira project is not one the platform may read.")
+NOT_A_PROJECT: Final = ReadRefused(
+    "That place is not a Jira project key, such as MOCK or AB_1, so Jira was not asked."
+)
 UNBALANCED: Final = ReadRefused("The Jira query's brackets don't match, so it was not run.")
 UNCLOSED: Final = ReadRefused("The Jira query has a quote that isn't closed, so it was not run.")
 LOOSE_ESCAPE: Final = ReadRefused(
     "The Jira query has a backslash outside quotes, so it was not run."
 )
-QUERY_REFUSED: Final = "Jira refused the query{status}. Check the fields and values in it."
-"""Our words for a query Jira refuses. Jira's own can name projects, fields or users the
-platform's account sees, so only the platform team's log holds them."""
+QUERY_REFUSED: Final = (
+    "Jira refused to read {project}{status}. Check that Jira's key on Settings, Systems can see "
+    "the project, and the fields and values in the query."
+)
+"""Our words for a read Jira refuses. Jira answers the same for a project its key can't see as
+for one it doesn't have, or a query with a field it doesn't know. Jira's own words can name
+projects, fields or users the platform's account sees, so only the platform team's log holds
+them."""
 _ORDER_BY: Final = re.compile(r"(?<![\w.])order\s+by\b", re.IGNORECASE)
 
 log = logging.getLogger(__name__)
@@ -41,6 +57,8 @@ log = logging.getLogger(__name__)
 
 class JqlSearch(Protocol):
     async def jql(self, jql: str, limit: int) -> SearchResult: ...
+
+    async def projects(self) -> list[JiraProject]: ...
 
     def browse_url(self, key: str) -> str: ...
 
@@ -86,24 +104,34 @@ def _when(at: datetime | None) -> str | None:
 
 
 class JiraTickets:
-    """Where a Read block reads Jira tickets, so the editor's options, the checker and the check
-    at run time list the same projects."""
+    """Where a Read block reads Jira tickets: the editor lists the projects Jira's key can see,
+    and a run reads whichever project its block names."""
 
-    def __init__(self, projects: Sequence[str], jira: JqlSearch) -> None:
-        self._projects = tuple(projects)
+    def __init__(self, jira: JqlSearch) -> None:
         self._jira = jira
 
     async def places(self, source: str) -> Sequence[NodeOption]:
+        """None while Jira can't list them, as when it is down, so the editor offers nothing to
+        pick rather than a guess."""
         if source != JIRA_TICKETS:
             return []
-        return [NodeOption(project, project) for project in self._projects]
+        try:
+            projects = await self._jira.projects()
+        except JiraError as error:
+            log.warning("Jira could not list its projects for the editor: %s", error)
+            return []
+        return [
+            NodeOption(project.key, project.name)
+            for project in projects
+            if STORED_JIRA_PROJECT_PATTERN.match(project.key)
+        ]
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
-        """At most READ_LIMIT of the project's tickets, in the query's order. A query Jira
+        """At most READ_LIMIT of the project's tickets, in the query's order. A read Jira
         refuses is refused in our words, since asking again changes nothing. A Jira that is down
         is a try again. Only tickets of the project pass on, whatever Jira sends."""
-        if source != JIRA_TICKETS or place not in self._projects:
-            return NOT_ALLOWED
+        if source != JIRA_TICKETS or STORED_JIRA_PROJECT_PATTERN.match(place) is None:
+            return NOT_A_PROJECT
         jql = scoped(place, query or "")
         if isinstance(jql, ReadRefused):
             return jql
@@ -112,7 +140,7 @@ class JiraTickets:
         except JiraRefused as refused:
             log.warning("Jira refused a Read block's query in %s: %s", place, refused)
             status = "" if refused.status is None else f" ({refused.status})"
-            return ReadRefused(QUERY_REFUSED.format(status=status))
+            return ReadRefused(QUERY_REFUSED.format(project=place, status=status))
         except JiraUnavailable as unavailable:
             return ReadFailed(str(unavailable))
         items = [self._item(issue) for issue in page.issues if issue.project == place]

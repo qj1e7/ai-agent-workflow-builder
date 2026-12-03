@@ -29,7 +29,6 @@ from platform_api.orchestration.n8n_calls import (
     ReadFailed,
     ReadItems,
     ReadSources,
-    Refused,
 )
 from platform_api.orchestration.teams import TeamsStub
 from platform_api.settings import ConfluencePage, ConfluenceSettings, settings_from_env
@@ -248,7 +247,8 @@ class NoFacts:
         return []
 
 
-async def test_a_read_block_is_offered_and_may_name_only_the_allowed_pages(wiki: FakeWiki):
+async def test_a_read_block_is_offered_the_listed_pages_and_may_name_another(wiki: FakeWiki):
+    """The listed pages seed the editor's list. Confluence's key decides what is read (DG13)."""
     pages = wiki.pages_allowed()
     catalog = NodeCatalog(NoFacts(), pages, [])  # type: ignore[arg-type]
     offered = await catalog.options("places", {"source": CONFLUENCE_PAGE})
@@ -258,8 +258,7 @@ async def test_a_read_block_is_offered_and_may_name_only_the_allowed_pages(wiki:
     ]
     assert await catalog.options("places", {"source": "github_releases"}) == []
     assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "123456", None)) is None
-    refused = await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None))
-    assert refused == Refused(422, 'Our platform does not know the place "999".')
+    assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None)) is None
     assert wiki.seen == []
 
 
@@ -286,7 +285,6 @@ async def test_a_read_block_reads_confluence_from_its_pages_and_github_as_before
     assert (
         await catalog.unknown_in(ReadCall(GITHUB_RELEASES, "langchain-ai/langgraph", None)) is None
     )
-    assert await catalog.unknown_in(ReadCall(CONFLUENCE_PAGE, "999", None)) is not None
     assert await sources.read(GITHUB_RELEASES, "langchain-ai/langgraph", None) == [
         {"kind": "release", "id": "1.2.16"}
     ]
