@@ -229,37 +229,49 @@ The approval page reads "Withdrawn" with "Withdrawn, because the draft was disca
 
 New words for the team lead to confirm: "Discard", "Discard this draft? You can’t get it back.", "Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.", "Yes, discard it", "Discarded. Nothing was set up.", "Withdrawn", "Withdrawn, because the draft was discarded. Nothing was set up." and "Withdrawn before an answer". "Keep the draft" is the words of a saved card's Discard.
 
-## Connections, team defaults, picks and checks, 3 Dec 2026 (designed, not built)
+## Systems, team defaults, picks and checks, 3 Dec 2026, round 2 (designed, not built)
 
 Status: **designed, not built** (principle 5). None of these screens exists in the Portal. Each shows in the sketch only, and the app must not claim any of it until it ships.
 
-An n8n block needs a connection, some choices and IDs that are hard to find. These screens take that work off the person. Two sketch switches above the window drive them: "Connection setup" (Option A or Option B) and "Test connection" (Passes or Fails). "View as" has a new Carol, Admin.
+An n8n block needs a system it can reach, and a few choices and IDs that are hard to find. These screens take that work off the person. One sketch switch above the window, "Test connection" (Passes or Fails), plays the test result. Round 1 had two options for where setup starts, and a "Carol, Admin" demo person. Both are gone.
 
-- **Connections, set up once and never per workflow.** Settings, Connections lists Jira, GitHub, Teams, GitLab, Slack and Confluence with one status each: Working, Needs setup or Not working, with the reason. Each has a short guided setup: paste the address, sign in or paste a key, Test connection, done. The key is never shown back. Operators never see it.
-  - **Option A.** The setup opens inside the system's card in Settings, Connections. From a draft, "Open Connections" leads there with the setup already open.
-  - **Option B.** A draft that needs a system that isn't connected says "Slack isn't connected yet." with "Connect Slack". It opens the same steps as a card in the chat. Settings lists the result, and has "Connect in chat" for a system that still needs setup.
-  - **Who may connect.** Only an admin does. Anyone else sees "Ask an admin". **To confirm** with the team lead and the sponsor.
-- **Team defaults.** A second tab in Settings holds the Jira project, the Teams channel, the time zone and who approves. Each is chosen from chips, or set to "Ask each time". The drafter fills them in, and the draft card shows them in one "Defaults" row as grey guesses with a change. A run time is never guessed. **To confirm:** who may change the defaults (the sketch lets Operators and admins).
-- **Pick instead of type.** A question about a place (project, channel, page, repository) shows chips with names from the real system, and "Paste a link". A pasted link becomes the named choice, such as "Confluence page: Release notes", marked "From your link". A link that names nothing the system holds is refused in words. The one-question-at-a-time flow stays.
-- **Checks before sending.** One line per check against the real systems, such as "Jira project OPS found", or "Slack channel #access-review not found. Pick one of these." with chips. A system that isn't connected or isn't working reads "Slack isn't connected yet, so I can't check #eng-housekeeping." with its fix. Send shows only when every check passes, and until then the footer says "Fix 1 check first".
+**The page's name is "Systems".** "Tools" already means one thing an agent can do in the GLOSSARY, so it would clash. "System" is how the GLOSSARY and AGENTS.md already speak of Jira, GitLab and Teams ("another system"). The button reads "Add a system".
+
+- **One page for any system n8n can connect to.** n8n describes, for each system, the fields its connection needs, so the form is drawn from that description and never designed per system. Settings, Systems lists every system that is added, with "Add a system" above it. The picker shows 21 real n8n systems, with a search box. Ones already added read "Added" and can't be picked again.
+- **The flow.** Add a system, find one, the form appears, fill it in, Test connection, Done. The key is never shown back.
+  - Jira asks for an address, an email and an API token.
+  - GitLab asks for a server address and an access token.
+  - Microsoft Teams has no fields, only "Sign in with Microsoft".
+  - Other systems ask for what n8n says they need, for example Slack a bot token, Postgres a host, database, user name and password.
+- **One flow, two doors.** Settings keeps the full list. The chat opens the same form as a card when a draft needs a system that isn't added: "Slack isn’t added yet, so I can’t check #eng-housekeeping." with "Add Slack". Both end the same way, and the draft's checks update at once.
+- **No Admin.** The product has two roles, Operator and Approver. Any Operator adds, updates or fixes a system. Each row says who did it, for example "Added by Carol, today 10:02", and "Updated by Alice, today 10:07" after a change. Bob, Approver, only reads.
+- **What workflows can do with it.** Each row says so in plain words, in three groups: Reads (for example "Read Zendesk tickets"), Posts messages, and Changes data, each change asked to an Approver first. Anything the platform hasn't labelled shows under "Not available yet", with one reason: "Not labelled yet, so workflows can’t use it."
+- **Limits relaxed.** An Approver's yes is for a change to data in another system, and nothing else. Adding or updating a system, changing team defaults and picking places need no approval, and the sketch has no approval wording there.
+- **Team defaults** (kept from round 1). A second tab in Settings holds the Jira project, the Teams channel, the time zone and who approves. Each is chosen from chips, or set to "Ask each time". The draft card shows them in one "Defaults" row as grey guesses with a change. A run time is never guessed. Operators change them.
+- **Pick instead of type** (kept). A question about a place shows chips with names from the real system, and "Paste a link". A pasted link becomes the named choice, such as "Confluence page: Release notes", marked "From your link". A link that names nothing the system holds is refused in words.
+- **Checks before sending** (kept). One line per check against the real systems. A system that isn't added or isn't working reads "Slack isn’t added yet, so I can’t check #eng-housekeeping." with "Add Slack" or "Fix Confluence". Send shows only when every check passes, and until then the footer says "Fix 1 check first".
 
 Where to click:
 
-1. Option A: View as Carol, Admin, then Settings. Press "Set up Slack", fill the steps, Test connection, Done. Press "Fix Confluence" with "Test connection" on Fails to see the failure.
-2. Option B: Carol, Admin, then type the "Close stale GitLab issues" request from the Draft a workflow task. Press "Connect Slack" in the Checks.
-3. Team defaults is the second tab in Settings. As Bob, Approver, it is read only.
-4. For picks and checks, ask for "Remove leavers from GitLab", answer the time, then use "Paste a link" on the page question.
+1. Settings, then the Systems tab. Press "Add a system", type "zen", pick Zendesk, fill the three fields, Test connection, Done. Set "Test connection" to Fails, then press "Fix Confluence" to see the failure.
+2. The three example forms: press "Renew Jira" (address, email, API token), "Update GitLab" (server address, access token) and "Update" on Microsoft Teams (Sign in with Microsoft). Each opens the same form inside its row.
+3. In the chat, type the "Close stale GitLab issues" request from the Draft a workflow task, answer the two questions, and press "Add Slack" in the checks.
+4. As Bob, Approver, Settings, Systems is read only. Team defaults is the second tab.
+5. For picks and checks, ask for "Remove leavers from GitLab", answer the time, then use "Paste a link" on the page question.
 
-Other changes made while here:
+Other changes made while here (round 1, still true):
 
-- The draft card's footer words now match the Portal: "Answer 1 question first", or "Answer this question, then N more".
-- A connection that isn't set up reads "Needs setup", not "Not set up", as the capability registry's states do.
-- The "Draft a workflow" task starts with Slack connected, so it still plays end to end.
+- The draft card's footer words match the Portal: "Answer 1 question first", or "Answer this question, then N more".
+- The "Draft a workflow" task starts with Slack added, so it still plays end to end.
+- The Jira key page no longer says "Ask the admin". It says any Operator can renew it, and its button opens "Renew Jira" in Settings, Systems.
+- The line "An admin can add it in Settings" about n8n access is gone.
 
 Open questions for the team lead:
 
-- The key row on a draft still says "An Operator adds them in Settings." That is a write key for a block. Does it join Connections, so an admin adds it?
+- The key row on a draft still says "An Operator adds them in Settings." That is a write key for a block. Does it join Systems?
 - Should "Paste a link" cover Slack? A Slack link holds an ID, not a name, so the sketch leaves it out.
 - The Teams channel for approvals is a new question on the stale-issues draft. Does an approval go to a channel, or to each Approver?
+- "Not labelled yet" is one reason for every unlabelled action. Does the platform know a better reason for each?
+- The sketch fills the fields from n8n's own description. In the app, who checks that n8n's description is right for a system the team hasn't tried?
 
-New words for the team lead to confirm (switch "New words" to Show to see them in place): Needs setup, Not working, Ask an admin, Only an admin can connect a system, Open Connections, Connect Slack, Fix Confluence, Set up Slack, Connect in chat, Address, Sign in or paste a key, Test connection, "The key goes straight to the platform's vault. Nobody sees it again, not even you.", Team defaults, Defaults, "Filled in from your team's defaults. Change any of them.", Paste a link, Use link, From your link, Checks before sending, "Pick one of these.", "Fix N checks first".
+New words for the team lead to confirm (switch "New words" to Show to see them in place): Systems, Add a system, Find a system, "Pick the one you want workflows to use. n8n tells us what it needs.", Added, Pick another system, "Fill in what Jira needs", "n8n says Jira needs 3 things.", "Sign in with Microsoft", "Sign in with Microsoft first", "Fill in Address first", Test connection, Update, Renew, "Added by Carol, today 10:02.", "Updated by Alice, today 10:07.", Reads, Posts messages, "Changes data, each change asked to an Approver first", Not available yet, "Not labelled yet, so workflows can’t use it.", "Any Operator can add, update or fix a system.", "Operators add, update and fix systems.", "Nothing called “x” in n8n’s list.", "isn’t added yet", Add Slack, Fix Confluence, Team defaults, Defaults, "Filled in from your team’s defaults. Change any of them.", Paste a link, Use link, From your link, Checks before sending, "Pick one of these.", "Fix N checks first".

@@ -925,7 +925,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .read h2 { font-size: var(--fs-head); font-weight: 700; }
 .read ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 
-/* Connections, team defaults, picks and checks (designed, not built) */
+/* Systems, team defaults, picks and checks (designed, not built) */
 .conn.open { grid-column: 1 / -1; }
 .act-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .cset { display: grid; gap: 14px; padding: 16px 18px; border-radius: var(--r-md); background: var(--subtle); border: 1px solid var(--line); animation: rise var(--t-panel) var(--ease-out) both; }
@@ -941,6 +941,20 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .cs-test { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .cs-run { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
 .cs-foot { border-top: 0; padding-top: 0; }
+.cs-f { display: grid; gap: 4px; width: 100%; max-width: 440px; font-weight: 600; }
+.cs-f input { font-weight: 400; }
+.cs-body input[type="search"] { max-width: 440px; }
+[data-cslist] { width: 100%; }
+.cs-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; width: 100%; }
+.cs-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px 6px 8px; border: 1.5px solid var(--line); border-radius: var(--r-sm); background: var(--surface); font: inherit; font-weight: 600; color: var(--ink); text-align: start; cursor: pointer; }
+.cs-opt .sys { width: 30px; height: 30px; border-radius: 8px; }
+.cs-opt .sys svg { width: 16px; height: 16px; }
+.cs-opt .s { margin-inline-start: auto; font-weight: 400; }
+.cs-opt:disabled { cursor: default; color: var(--text-2); background: var(--subtle); border-style: dashed; }
+.cs-opt:not(:disabled):focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.can { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px 20px; align-items: start; }
+.can .s { display: block; margin-top: 4px; }
+@media (hover: hover) and (pointer: fine) { .cs-opt:not(:disabled):hover { border-color: var(--ink); background: var(--subtle); } }
 .chk { display: grid; gap: 2px; margin-top: 4px; }
 .chk-h { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
 .chk .pt { padding: 8px 0; }
@@ -965,12 +979,11 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <p class="lead">Version 3, drawn in the Mission control look, light (ADR 0052, 22 Nov 2026). Home is the Planner’s box, Needs you and a board of workflows. After a question it becomes a chat, with a slim list of workflows docked beside it. A run opens on a light stage. Sample data only.</p>
   </header>
   <div class="demo">
-    <div class="ctl"><span class="lbl" id="who-l">View as</span><div class="seg" id="whoSeg" role="group" aria-labelledby="who-l"><button type="button" data-u="alice">Alice</button><button type="button" data-u="maint">Alice, with n8n access</button><button type="button" data-u="bob">Bob, Approver</button><button type="button" data-u="carol">Carol, Admin</button></div></div>
+    <div class="ctl"><span class="lbl" id="who-l">View as</span><div class="seg" id="whoSeg" role="group" aria-labelledby="who-l"><button type="button" data-u="alice">Alice</button><button type="button" data-u="maint">Alice, with n8n access</button><button type="button" data-u="bob">Bob, Approver</button></div></div>
     <div class="ctl"><span class="lbl" id="speed-l">Speed</span><div class="seg" id="speed" role="group" aria-labelledby="speed-l"><button type="button" data-k="1">1x</button><button type="button" data-k="0.5">2x</button><button type="button" data-k="0">Instant</button></div></div>
     <div class="ctl"><span class="lbl" id="trace-l">Tracing</span><div class="seg" id="trace" role="group" aria-labelledby="trace-l"><button type="button" data-tr="on">On</button><button type="button" data-tr="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="sbx-l">Sandbox</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
-    <div class="ctl"><span class="lbl" id="conn-l">Connection setup</span><div class="seg" id="connSeg" role="group" aria-labelledby="conn-l"><button type="button" data-copt="a">Option A: in Settings</button><button type="button" data-copt="b">Option B: from the chat</button></div></div>
     <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
@@ -1029,13 +1042,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
 
   <section class="read" aria-labelledby="h-conn">
-    <h2 id="h-conn">Connections, defaults, picks and checks, 3 Dec 2026 (designed, not built)</h2>
+    <h2 id="h-conn">Systems, defaults, picks and checks, 3 Dec 2026 (designed, not built)</h2>
     <ul>
-      <li>Switch “Connection setup” between Option A and Option B. A sets a system up in Settings, Connections. B starts from the chat when a draft needs a system that isn’t connected. Both use the same steps: address, sign in or paste a key, Test connection, done. “Test connection” set to Fails shows the failed state.</li>
-      <li>View as Carol, Admin to connect. Only an admin connects a system. Anyone else sees “Ask an admin”. This rule is to confirm.</li>
-      <li>Connections shows each system as Working, Needs setup or Not working, with the reason. Slack needs setup and Confluence is not working, to show both.</li>
-      <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed.</li>
-      <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. A link becomes the named choice. Draft “Remove leavers from GitLab” to see it.</li>
+      <li>One page sets up any system n8n can connect to. In Settings, Systems, press “Add a system”, find one in the list, fill in what n8n says it needs, then Test connection. Try Jira (address, email, API token), GitLab (server address, access token) and Microsoft Teams (a sign-in, no fields).</li>
+      <li>The same form opens as a card in the chat when a draft needs a system that isn’t added: draft “Close stale GitLab issues” and press “Add Slack”.</li>
+      <li>Any Operator adds, updates or fixes a system. Each row says who added it and when. Bob, Approver, only reads.</li>
+      <li>Each row says what workflows can do with it: Reads, Posts messages, and Changes data (each change asked to an Approver first). What isn’t labelled yet shows under “Not available yet”.</li>
+      <li>“Test connection” set to Fails shows the failed state. Confluence starts as Not working, so “Fix Confluence” shows the fix.</li>
+      <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed. No approval is needed to change them.</li>
+      <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. Draft “Remove leavers from GitLab” to see it.</li>
       <li>Before Send, “Checks before sending” has one line per check, with chips to fix a miss. Send shows only when every check passes.</li>
     </ul>
   </section>
@@ -1300,7 +1315,7 @@ const wl9 = { day: 'mon', time: '9:00' };
 /* The Software watchlist's last check, which a package's "Open the last check" opens. */
 const SWL_MON = { wf: 'swl', kind: 'Monday’s run, 9:00', state: 'done', log: [['9:00:00', 'Started on schedule.'], ['9:00:01', 'Version checker asked GitHub, Maven Central and npm for the newest version of 6 software.'], ['9:00:03', 'Couldn’t read LangServe on GitHub: GitHub answered 404 Not Found.', 'bad'], ['9:00:04', 'Log4j core: OSV lists no known vulnerabilities in 2.24.1.'], ['9:00:05', 'Found nothing new, so nothing was written.']] };
 const WORLD = {
-  user: 'alice', maint: false, admin: false, stage: 'stopped', run: { when: 'done', read: 'err', compare: '', yes: '', write: '' },
+  user: 'alice', maint: false, stage: 'stopped', run: { when: 'done', read: 'err', compare: '', yes: '', write: '' },
   appr: 'none', apprUI: null, fix: 'none', cause: 'quiet', reason: '', asked: '', paused: {}, focus: null, key: true, gone: {}, histOpen: {}, runs: { swlMon: SWL_MON }, schedEdit: null, sd: null, pendingEdit: '',
   wf: {
     fastapi: { name: 'FastAPI release check', soft: 'fastapi', sched: d8, then: 'jira', ver: 3, yes: true, by: 'Alice', on: '2 Nov' },
@@ -2066,7 +2081,7 @@ function softView(k, full = false) {
     <div><dt>Source</dt><dd>${srcAt(s)} <span class="muted small">${srcOf(s)}</span></dd></div></dl>${acts}</div>`;
 }
 const keyView = () => `<div class="pv" data-live="key"><div class="pv-head"><div><p class="pv-kind">Connection</p><h3>Jira key</h3></div><span class="pill lg" data-s="wait">Expires Friday</span></div>
-  <p class="pv-sent">After Friday 14 Nov, nothing can be written to Jira until the key is renewed. Only an admin can renew it.</p>
+  <p class="pv-sent">After Friday 14 Nov, nothing can be written to Jira until the key is renewed. Any Operator can renew it in Settings, Systems.</p>
   <div class="pv-actions" data-live="key-act"></div></div>`;
 const listView = (k) => ({
   needs: '<div class="pv"><div class="pv-head"><h3>Needs you</h3></div><div class="needs" data-live="needs"></div></div>',
@@ -2385,7 +2400,7 @@ function refresh() {
   $$('[data-live="cset"]').forEach(patchCset);
   $$('[data-live="soft-act"]').forEach((el) => { el.innerHTML = softActs(el.dataset.soft); });
   $$('[data-live="soft-hist"]').forEach((el) => { el.hidden = !W.histOpen[el.dataset.soft]; el.innerHTML = W.histOpen[el.dataset.soft] ? softHist(el.dataset.soft) : ''; });
-  set('key-act', W.key ? '<button class="btn" type="button" data-keyask>Ask the admin to renew it</button>' : `<span class="okline">${ICON.check}Asked the admin in Teams.</span>`);
+  set('key-act', W.key ? (canEdit() ? '<button class="btn" type="button" data-keyask>Renew the Jira key</button>' : '<span class="muted">An Operator renews it.</span>') : `<span class="okline">${ICON.check}The Jira key was renewed.</span>`);
   $$('[data-live="run"]').forEach(patchRun);
   $$('[data-live="fixappr"]').forEach(patchFixAppr);
   $$('[data-live="appr"]').forEach(patchAppr);
@@ -2485,12 +2500,12 @@ function goHome() {
 function setUser() {
   const bob = W.user === 'bob';
   app.dataset.user = W.user;
-  $('#av').textContent = bob ? 'B' : W.admin ? 'C' : 'A';
-  $('#who').textContent = bob ? 'Bob, Approver' : W.admin ? 'Carol, Admin' : W.maint ? 'Alice, Operator, n8n access' : 'Alice, Operator';
+  $('#av').textContent = bob ? 'B' : 'A';
+  $('#who').textContent = bob ? 'Bob, Approver' : W.maint ? 'Alice, Operator, n8n access' : 'Alice, Operator';
   $('#me').title = $('#who').textContent;
-  $('#hi').textContent = bob ? 'Good morning, Bob' : W.admin ? 'Good morning, Carol' : 'Good morning, Alice';
+  $('#hi').textContent = bob ? 'Good morning, Bob' : 'Good morning, Alice';
   $('#heroH').textContent = bob ? needsHead() : 'What can I help you with today?';
-  press($('#whoSeg'), 'data-u', bob ? 'bob' : W.admin ? 'carol' : W.maint ? 'maint' : 'alice');
+  press($('#whoSeg'), 'data-u', bob ? 'bob' : W.maint ? 'maint' : 'alice');
 }
 function scene(over, fresh) {
   stopAll();
@@ -3146,7 +3161,7 @@ function softAsk(s) {
   return pushCard(behindCard());
 }
 async function n8nAsk(s) {
-  if (!W.maint) return pushText('Only people with n8n access can open n8n. An admin can add it in Settings.');
+  if (!W.maint) return pushText('Only people with n8n access can open n8n.');
   const id = findWf(s) || 'fastapi';
   W.focus = id;
   pushText('Here it is in n8n.');
@@ -3817,23 +3832,49 @@ function vote(b) {
 }
 function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML = v ? '<span>Added your note.</span>' : ''; }
 
-/* ---------- Connections, team defaults, pick instead of type, checks before sending (designed, not built) ----------
-   Two options are open for where a connection is set up: A, in Settings, Connections, or B, from the chat when a draft needs a system that isn't connected. Both use the same steps. */
-let CONNOPT = 'a';
+/* ---------- Systems, team defaults, pick instead of type, checks before sending (designed, not built) ----------
+   One way to add a system. n8n says which fields each system needs, so one form is drawn from that, never designed per system. It starts in the chat when a draft needs a system that isn't added, and Settings, Systems has the full list with "Add a system". */
 let TESTRES = 'pass';
-const SYS = {
-  jira: { name: 'Jira', ic: 'write', practice: true, addr: 'codesparks.atlassian.net', uses: ['Read Jira tickets', 'Create a Jira ticket after approval'] },
-  github: { name: 'GitHub', ic: 'code', addr: 'github.com', uses: ['Check software for new releases on GitHub'] },
-  teams: { name: 'Teams', ic: 'msg', practice: true, addr: 'codesparks.sharepoint.com', uses: ['Ask Approvers for approval in Teams'] },
-  gitlab: { name: 'GitLab', ic: 'code', addr: 'gitlab.codesparks.example', uses: ['Read GitLab projects and issues'] },
-  slack: { name: 'Slack', ic: 'msg', addr: 'codesparks.slack.com', uses: ['Post a list in a Slack channel'] },
-  confluence: { name: 'Confluence', ic: 'book', addr: 'codesparks.atlassian.net/wiki', uses: ['Read the Confluence pages the team allows'] },
+const ME = 'Alice';
+const TX = (l, p) => [l, 'text', p];
+const KEY = (l) => [l, 'secret', 'Paste it here'];
+const NYR = 'Not labelled yet, so workflows can’t use it.';
+/* What n8n says each system needs (fields, or a sign-in) and what workflows can do with it. r: reads, p: posts messages, c: changes data, n: not labelled yet. */
+const CAT = {
+  jira: { name: 'Jira', ic: 'write', practice: true, fields: [TX('Address', 'codesparks.atlassian.net'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
+  gitlab: { name: 'GitLab', ic: 'code', fields: [TX('Server address', 'gitlab.codesparks.example'), KEY('Access token')], r: ['Read GitLab projects and issues'], p: [], c: ['Close a GitLab issue', 'Remove a person from a project'], n: ['Delete a project'] },
+  teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
+  slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
+  github: { name: 'GitHub', ic: 'code', fields: [KEY('Access token')], r: ['Read GitHub releases'], p: [], c: [], n: ['Open a pull request'] },
+  confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'codesparks.atlassian.net/wiki'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read the Confluence pages the team allows'], p: [], c: [], n: ['Edit a page'] },
+  servicenow: { name: 'ServiceNow', ic: 'write', fields: [TX('Instance address', 'codesparks.service-now.example'), TX('User name', 'svc-workflows'), KEY('Password')], r: ['Read incidents'], p: [], c: ['Update an incident'], n: ['Create a change request'] },
+  zendesk: { name: 'Zendesk', ic: 'msg', fields: [TX('Address', 'codesparks.zendesk.example'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Zendesk tickets'], p: [], c: ['Update a ticket'], n: ['Merge tickets'] },
+  sheets: { name: 'Google Sheets', ic: 'book', signin: 'Google', fields: [], r: ['Read a sheet'], p: [], c: ['Add a row'], n: ['Delete a sheet'] },
+  notion: { name: 'Notion', ic: 'book', fields: [KEY('Integration token')], r: ['Read pages'], p: [], c: ['Add a page'], n: ['Delete a page'] },
+  airtable: { name: 'Airtable', ic: 'book', fields: [KEY('Access token')], r: ['Read records'], p: [], c: ['Add a record'], n: ['Delete a record'] },
+  pagerduty: { name: 'PagerDuty', ic: 'write', fields: [KEY('API key')], r: ['Read incidents'], p: [], c: ['Acknowledge an incident'], n: ['Resolve an incident'] },
+  hubspot: { name: 'HubSpot', ic: 'write', fields: [KEY('Access token')], r: ['Read contacts'], p: [], c: ['Update a contact'], n: ['Delete a contact'] },
+  outlook: { name: 'Outlook', ic: 'msg', signin: 'Microsoft', fields: [], r: ['Read the shared inbox'], p: ['Send an email'], c: [], n: ['Delete an email'] },
+  linear: { name: 'Linear', ic: 'write', fields: [KEY('API key')], r: ['Read issues'], p: [], c: ['Create an issue'], n: ['Delete an issue'] },
+  asana: { name: 'Asana', ic: 'write', fields: [KEY('Access token')], r: ['Read tasks'], p: [], c: ['Create a task'], n: ['Delete a task'] },
+  trello: { name: 'Trello', ic: 'write', fields: [KEY('API key'), KEY('Token')], r: ['Read cards'], p: [], c: ['Create a card'], n: ['Delete a board'] },
+  salesforce: { name: 'Salesforce', ic: 'write', signin: 'Salesforce', fields: [], r: ['Read accounts'], p: [], c: ['Update an account'], n: ['Delete a record'] },
+  datadog: { name: 'Datadog', ic: 'code', fields: [TX('Site', 'datadoghq.com'), KEY('API key'), KEY('Application key')], r: ['Read monitors'], p: [], c: [], n: ['Mute a monitor'] },
+  sentry: { name: 'Sentry', ic: 'code', fields: [TX('Address', 'sentry.io'), KEY('Auth token')], r: ['Read issues'], p: [], c: ['Resolve an issue'], n: ['Delete a project'] },
+  postgres: { name: 'Postgres', ic: 'code', fields: [TX('Host', 'db.codesparks.example'), TX('Database', 'support'), TX('User name', 'workflows'), KEY('Password')], r: ['Read rows'], p: [], c: ['Add or change rows'], n: ['Run any query'] },
 };
-const CONN0 = { jira: { st: 'ok' }, github: { st: 'ok' }, teams: { st: 'ok' }, gitlab: { st: 'ok' }, slack: { st: 'setup' }, confluence: { st: 'bad', why: 'Confluence didn’t accept the key.', last: 'Last worked on 1 Dec.' } };
-const ST = { ok: ['Working', 'ok'], setup: ['Needs setup', 'idle'], bad: ['Not working', 'err'] };
+const SYS_ORDER = ['jira', 'gitlab', 'teams', 'slack', 'servicenow', 'zendesk', 'confluence', 'sheets', 'notion', 'airtable', 'pagerduty', 'hubspot', 'outlook', 'linear', 'asana', 'trello', 'salesforce', 'datadog', 'sentry', 'postgres', 'github'];
+/* Added systems only. A system that isn't here isn't added. */
+const CONN0 = {
+  jira: { st: 'ok', by: 'Carol', when: 'today 10:02' },
+  github: { st: 'ok', by: 'Carol', when: '12 Nov 09:15' },
+  teams: { st: 'ok', by: 'Dan', when: '12 Nov 09:40' },
+  gitlab: { st: 'ok', by: 'Dan', when: '18 Nov 14:20' },
+  confluence: { st: 'bad', by: 'Carol', when: '20 Nov 11:05', why: 'Confluence didn’t accept the API token.', last: 'Last worked on 1 Dec.' },
+};
+const ST = { ok: ['Working', 'ok'], bad: ['Not working', 'err'] };
 let CONN = clone(CONN0);
 let CSET = null;
-const isAdmin = () => !!W.admin;
 const DEF0 = { jira: 'OPS', teams: 'Approvals', tz: 'Singapore time', appr: 'Any Approver on the team' };
 let DEF = clone(DEF0);
 let DEFED = null;
@@ -3858,79 +3899,90 @@ function readLink(place, url) {
   return null;
 }
 
-/* ----- What a person who can't connect sees, and what an admin sees ----- */
-const sysDown = (id) => CONN[id].st !== 'ok';
-const sysWhy = (id, what) => `${SYS[id].name} ${CONN[id].st === 'bad' ? 'isn’t working' : 'isn’t connected yet'}, so I can’t ${what}.`;
+/* ----- A system that isn't added or isn't working ----- */
+const sysDown = (id) => !CONN[id] || CONN[id].st !== 'ok';
+const sysWhy = (id, what) => `${CAT[id].name} ${CONN[id] ? 'isn’t working' : 'isn’t added yet'}, so I can’t ${what}.`;
+const verb = (id) => (!CONN[id] ? 'Add' : CONN[id].st === 'bad' ? 'Fix' : id === 'jira' && W.key ? 'Renew' : 'Update');
 function connAct(id) {
-  const n = SYS[id].name;
-  if (!isAdmin()) return `<span class="act-row"><button class="btn ghost sm" type="button" data-csask="${id}">${nw('Ask an admin')}</button><span class="s">${nw('Only an admin can connect a system.')}</span></span>`;
-  if (CONNOPT === 'a') return `<span class="act-row"><button class="btn sm" type="button" data-csgo="${id}">${nw('Open Connections')}</button></span>`;
-  return `<span class="act-row"><button class="btn sm" type="button" data-csopen="${id}|chat">${nw(CONN[id].st === 'bad' ? `Fix ${n}` : `Connect ${n}`)}</button></span>`;
+  if (!canEdit()) return `<span class="act-row"><span class="s">${nw('Operators add, update and fix systems.')}</span></span>`;
+  return `<span class="act-row"><button class="btn sm" type="button" data-csopen="${id}|chat">${nw(`${verb(id)} ${CAT[id].name}`)}</button></span>`;
 }
 
-/* ----- The guided setup: address, sign in or a key, Test connection, done. The key is never shown back. ----- */
-const csReady = (c) => !!c.addr.trim() && (c.how === 'signin' ? c.signed : c.how === 'key' && !!c.key.trim());
+/* ----- The one form: drawn from what n8n says the system needs. Test connection, then done. The key is never shown back. ----- */
+const csFields = (c) => CAT[c.id].fields;
+const csFirstMissing = (c) => csFields(c).find((f) => !(c.vals[f[0]] || '').trim());
+const csReady = (c) => !!c.id && (CAT[c.id].signin ? c.signed : !csFirstMissing(c));
 function csMissing(c) {
-  const n = SYS[c.id].name;
-  return !c.addr.trim() ? 'Add the address first' : !c.how ? 'Sign in or paste a key first' : c.how === 'signin' ? `Sign in to ${n} first` : 'Paste the key first';
+  if (CAT[c.id].signin) return `Sign in with ${CAT[c.id].signin} first`;
+  return `Fill in ${csFirstMissing(c)[0]} first`;
 }
 function csTestHTML(c) {
-  const n = SYS[c.id].name;
+  const n = CAT[c.id].name;
   const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
   if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
   if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
-  if (c.phase === 'fail') return `<p class="callout">${ICON.alert}<span>${nw(`${n} didn’t accept it. Check the address and the key, then test again.`)}</span></p>${test}`;
+  if (c.phase === 'fail') return `<p class="callout">${ICON.alert}<span>${nw(`${n} didn’t accept it. Check what you filled in, then test again.`)}</span></p>${test}`;
   return test;
 }
+function csFind(c) {
+  const q = (c.q || '').trim().toLowerCase();
+  const hit = SYS_ORDER.filter((id) => CAT[id].name.toLowerCase().includes(q)).sort((x, y) => !!CONN[x] - !!CONN[y]);
+  return `<ul class="cs-list" aria-label="Systems n8n can connect to">${hit.map((id) => CONN[id] ? `<li><button class="cs-opt" type="button" disabled><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span><span class="s">${nw('Added')}</span></button></li>` : `<li><button class="cs-opt" type="button" data-cspick="${id}"><span class="sys" aria-hidden="true">${ICON[CAT[id].ic]}</span><span>${CAT[id].name}</span></button></li>`).join('')}</ul>${hit.length ? '' : `<p class="small muted" role="status">${nw(`Nothing called “${esc(c.q.trim())}” in n8n’s list.`)}</p>`}`;
+}
 function csHTML(c) {
-  const n = SYS[c.id].name;
-  const how = (k, t) => `<button type="button" data-cshow="${k}" aria-pressed="${c.how === k}">${nw(t)}</button>`;
-  const two = !c.how ? '' : c.how === 'signin'
-    ? (c.signed ? `<span class="okline">${ICON.check}${nw('Signed in as carol@codesparks.example.')}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${n}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can read ${n}.`)}</span>`)
-    : `<input type="password" data-cskey autocomplete="new-password" spellcheck="false" aria-label="${n} key" placeholder="Paste the key" value="${c.phase === 'pass' ? '' : esc(c.key)}"><span class="s">${nw('The key goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>`;
+  if (!c.id) return `<div class="cset" aria-label="Add a system"><div class="cs-body"><label for="csQ"><b>${nw('Add a system')}</b></label><span class="s">${nw('Pick the one you want workflows to use. n8n tells us what it needs.')}</span><input id="csQ" data-csq type="search" autocomplete="off" spellcheck="false" placeholder="Find a system" aria-label="Find a system" value="${esc(c.q || '')}"><div data-cslist>${csFind(c)}</div></div></div>`;
+  const S = CAT[c.id];
+  const n = S.name;
+  const v = (id) => verb(id);
+  const fields = S.signin
+    ? (c.signed ? `<span class="okline">${ICON.check}${nw(`Signed in as ${ME.toLowerCase()}@codesparks.example.`)}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${S.signin}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can use ${n}.`)}</span>`)
+    : S.fields.map((f, i) => `<label class="cs-f" for="csf${i}">${nw(f[0])}<input id="csf${i}" data-csf="${esc(f[0])}" type="${f[1] === 'secret' ? 'password' : 'text'}" autocomplete="${f[1] === 'secret' ? 'new-password' : 'off'}" spellcheck="false" placeholder="${esc(f[2])}" value="${c.phase === 'pass' && f[1] === 'secret' ? '' : esc(c.vals[f[0]] || '')}"></label>${f[1] === 'secret' ? `<span class="s">${nw('It goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>` : ''}`).join('');
+  const lead = S.signin ? `${n} signs in, so there is nothing to fill in.` : `n8n says ${n} needs ${S.fields.length === 1 ? 'one thing' : S.fields.length + ' things'}.`;
   const done = c.phase === 'pass';
-  return `<div class="cset" aria-label="Connect ${n}"><ol class="cs-steps">
-    <li class="cs-step"${c.addr.trim() ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><label for="csAddr">${nw('Address')}</label><input id="csAddr" data-csaddr type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${SYS[c.id].addr}" value="${esc(c.addr)}"></div></li>
-    <li class="cs-step"${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l" id="csHowL">${nw('Sign in or paste a key')}</span><span class="pick" role="group" aria-labelledby="csHowL">${how('signin', 'Sign in')}${how('key', 'Paste a key')}</span>${two}</div></li>
-    <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
+  return `<div class="cset" aria-label="${v(c.id)} ${n}"><ol class="cs-steps">
+    <li class="cs-step" data-cs1${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><span class="cs-l">${nw(S.signin ? `Sign in to ${n}` : `Fill in what ${n} needs`)}</span><span class="s">${nw(lead)}</span>${fields}${!c.fix && c.where === 'settings' ? `<button class="linkbtn" type="button" data-csback>${nw('Pick another system')}</button>` : ''}</div></li>
+    <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
   </ol></div>`;
 }
-const csSig = (c) => (c ? [c.id, c.where, c.how, c.signed, c.phase].join('|') : '');
+const csSig = (c) => (c ? [c.id, c.where, c.fix, c.signed, c.phase, c.q === undefined ? '' : 'q'].join('|') : '');
 function patchCset(el) {
-  const id = el.dataset.id;
-  const sig = `${csSig(CSET && CSET.id === id ? CSET : null)}|${CONN[id].st}|${CONNOPT}`;
+  const here = el.dataset.where === 'chat' ? CSET && CSET.where === 'chat' && CSET.id === el.dataset.id : CSET && CSET.where === 'settings' && (CSET.fix ? CSET.id === el.dataset.id : !el.dataset.id);
+  const sig = `${here ? csSig(CSET) : 'none'}|${el.dataset.where === 'chat' && !here ? (CONN[el.dataset.id] ? CONN[el.dataset.id].st : 'x') : ''}`;
   if (el.dataset.sig === sig) return;
   el.dataset.sig = sig;
-  const n = SYS[id].name;
-  if (CSET && CSET.id === id) {
-    const head = el.dataset.where === 'chat' ? `<div class="c-head"><b>${nw(CONN[id].st === 'bad' ? `Fix ${n}` : `Connect ${n}`)}</b><span class="c-hr"><span class="pill" data-s="${ST[CONN[id].st][1]}">${nw(ST[CONN[id].st][0])}</span></span></div>` : '';
+  const id = el.dataset.id;
+  if (here) {
+    const n = id ? CAT[id].name : '';
+    const head = el.dataset.where === 'chat' ? `<div class="c-head"><b>${nw(`${verb(id)} ${n}`)}</b><span class="c-hr">${CONN[id] ? `<span class="pill" data-s="${ST[CONN[id].st][1]}">${nw(ST[CONN[id].st][0])}</span>` : ''}</span></div>` : '';
     el.innerHTML = `${head}${csHTML(CSET)}<div class="c-foot cs-foot"><span class="c-left">${nw('You can stop at any step. Nothing changes until the test passes.')}</span><span class="c-act"><button class="btn ghost sm" type="button" data-cscancel>${nw('Cancel')}</button></span></div>`;
   } else if (el.dataset.where === 'chat') {
-    el.innerHTML = CONN[id].st === 'ok' ? `<div class="c-head"><b>${nw(`${n} is connected`)}</b><span class="pill" data-s="ok">${nw('Working')}</span></div><p class="small muted">${nw('Everyone can use it now. Nobody can see the key.')}</p>`
-      : `<div class="c-head"><b>${nw(`Connect ${n}`)}</b><span class="pill" data-s="${ST[CONN[id].st][1]}">${nw(ST[CONN[id].st][0])}</span></div><p class="small muted">${nw('Stopped. Nothing changed.')}</p>`;
+    const n = CAT[id].name;
+    el.innerHTML = CONN[id] && CONN[id].st === 'ok' ? `<div class="c-head"><b>${nw(`${n} is added`)}</b><span class="pill" data-s="ok">${nw('Working')}</span></div><p class="small muted">${nw(`Added by ${CONN[id].fixed || CONN[id].by}, ${CONN[id].when}. Nobody can see the key.`)}</p>`
+      : `<div class="c-head"><b>${nw(`${verb(id)} ${n}`)}</b></div><p class="small muted">${nw('Stopped. Nothing changed.')}</p>`;
   } else el.innerHTML = '';
 }
 const csCard = (id) => `<div class="card" data-live="cset" data-id="${id}" data-where="chat"></div>`;
-function csOpen(id, where) {
-  CSET = { id, where, addr: CONN[id].st === 'bad' ? SYS[id].addr : '', how: '', signed: false, key: '', phase: 'edit' };
+function csOpen(id, where, fix) {
+  CSET = { id, where, fix: !!fix, q: '', vals: {}, signed: false, phase: 'edit' };
+  if (fix && CONN[id]) CAT[id].fields.forEach((f) => { if (f[1] === 'text') CSET.vals[f[0]] = f[2]; });
 }
 async function csStart(id, where) {
-  csOpen(id, where);
+  csOpen(id, where, !!CONN[id]);
   if (where === 'chat') {
     await showChat();
     await fold();
-    pushCard(csCard(id), 'lead', CONN[id].st === 'bad' ? `${SYS[id].name} isn’t working. Let’s fix it.` : `${SYS[id].name} isn’t connected yet. Let’s connect it.`);
-    vis('#msgs #csAddr')?.focus();
+    pushCard(csCard(id), 'lead', CONN[id] ? `${CAT[id].name} isn’t working. Let’s fix it.` : `${CAT[id].name} isn’t added yet. Let’s add it.`);
+    vis('#msgs [data-csf], #msgs [data-cssign]')?.focus();
   } else {
     refresh();
-    vis('#csAddr')?.focus();
+    vis('[data-csf], [data-cssign], #csQ')?.focus();
   }
 }
-async function csGo(id) {
-  csOpen(id, 'settings');
+async function csGo(id, fix) {
+  csOpen(id, 'settings', fix);
   W.stab = 0;
   await showPage('settings', false, 'chat');
-  vis('#csAddr')?.focus();
+  vis('[data-csf], [data-cssign], #csQ')?.focus();
 }
 async function csTest() {
   const c = CSET;
@@ -3939,49 +3991,60 @@ async function csTest() {
   refresh();
   await new Promise((r) => setTimeout(r, 1300 * K));
   if (CSET !== c) return;
-  if (TESTRES === 'pass') { c.phase = 'pass'; c.key = ''; } else c.phase = 'fail';
+  if (TESTRES === 'pass') { c.phase = 'pass'; for (const f of csFields(c)) if (f[1] === 'secret') c.vals[f[0]] = ''; } else c.phase = 'fail';
   refresh();
   vis('[data-csdone], [data-cstest]')?.focus();
 }
 function csDone() {
   const c = CSET;
   if (!c || c.phase !== 'pass') return;
-  CONN[c.id] = { st: 'ok' };
+  const old = CONN[c.id];
+  CONN[c.id] = old ? { ...old, st: 'ok', fixed: `${ME}, today 10:07` } : { st: 'ok', by: ME, when: 'today 10:07' };
+  if (c.id === 'jira') W.key = false;
   CSET = null;
   refresh();
-  toast(`${SYS[c.id].name} is connected. It is Working.`);
+  toast(`${CAT[c.id].name} is ${!old ? 'added' : old.st === 'bad' ? 'working again' : 'updated'}. It is Working.`);
 }
-const patchCsTest = () => { if (CSET) $$('[data-cstestbox]').forEach((el) => { el.innerHTML = csTestHTML(CSET); }); };
+const patchCsTest = () => {
+  if (!CSET || !CSET.id) return;
+  $$('[data-cstestbox]').forEach((el) => { el.innerHTML = csTestHTML(CSET); });
+  $$('[data-cs1]').forEach((el) => { el.toggleAttribute('data-done', csReady(CSET)); });
+};
 
-/* ----- Settings: Connections, and Team defaults ----- */
-const STABS = () => ['Connections', 'Team defaults', 'People and permissions', 'AI model', ...(canEdit() ? ['How it works'] : [])];
+/* ----- Settings: Systems, and Team defaults ----- */
+const STABS = () => ['Systems', 'Team defaults', 'People and permissions', 'AI model', ...(canEdit() ? ['How it works'] : [])];
+function canDo(S, id) {
+  const grp = (t, items, none, extra = '') => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw(none)}</span>`}${extra}</dd></div>`;
+  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r, 'Nothing yet')}${grp('Posts messages', S.p, 'Nothing yet')}${grp('Changes data, each change asked to an Approver first', S.c, 'Nothing yet')}${S.n.length ? grp('Not available yet', S.n, '', `<span class="s">${nw(NYR)}</span>`) : ''}</dl>`;
+}
 function connCard(id) {
-  const S = SYS[id];
+  const S = CAT[id];
   const c = CONN[id];
   const n = S.name;
   const jira = id === 'jira';
-  const open = CSET && CSET.id === id && CSET.where === 'settings';
-  const when = c.st === 'ok' ? 'Checked today, 8:02' : c.st === 'bad' ? c.last : 'Never connected';
-  const note = jira ? '<p class="callout">' + ICON.alert + '<span><b>Jira key</b> expires Friday</span></p>'
+  const open = CSET && CSET.where === 'settings' && CSET.fix && CSET.id === id;
+  const by = `Added by ${c.by}, ${c.when}.`;
+  const when = c.st === 'ok' ? `${by}${c.fixed ? ` Updated by ${c.fixed}.` : ''} Checked today 8:02.` : `${by} ${c.last}`;
+  const note = jira && W.key ? '<p class="callout">' + ICON.alert + '<span><b>Jira key</b> expires Friday</span></p>'
     : c.st === 'bad' ? `<p class="callout">${ICON.alert}<span>${nw(c.why)}</span></p>` : '';
   const check = `<button class="btn ghost sm" type="button" data-toast="Checked just now. ${n} answered.">${nw('Check now')}</button>`;
-  let foot;
-  if (c.st === 'ok') foot = `${check}${jira ? '<span class="c-act" data-live="key-act"></span>' : ''}`;
-  else if (!isAdmin()) foot = `<button class="btn ghost sm" type="button" data-csask="${id}">${nw('Ask an admin')}</button>`;
-  else if (open) foot = '';
-  else foot = CONNOPT === 'a' ? `<button class="btn sm" type="button" data-csopen="${id}|settings">${nw(c.st === 'bad' ? `Fix ${n}` : `Set up ${n}`)}</button>`
-    : `<button class="btn sm" type="button" data-csopen="${id}|chat">${nw('Connect in chat')}</button><span class="s">${nw('It opens in the chat, with the same steps.')}</span>`;
-  const wait = c.st !== 'ok' && !isAdmin() ? `<p class="small muted">${nw('Only an admin can connect a system.')}</p>` : '';
-  return `<article class="conn${c.st === 'ok' ? '' : c.st === 'setup' ? ' off' : ''}${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    <dl class="uses"><dt>${nw(c.st === 'setup' ? 'What would use it' : 'What uses it')}</dt><dd><ul>${S.uses.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></dl>${note}${wait}
+  const can = canEdit();
+  const urgent = c.st === 'bad' || (jira && W.key);
+  const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
+  const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
+  return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
+    ${canDo(S, id)}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
 function connHTML() {
-  const ids = Object.keys(SYS);
+  const ids = SYS_ORDER.filter((i) => CONN[i]);
   const ok = ids.filter((i) => CONN[i].st === 'ok').length;
-  return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'setup' ? 'off' : CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span></p>
-  <p class="small muted">${nw(isAdmin() ? 'You are an admin, so you can connect a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Only an admin connects or changes one.')}</p>
+  const adding = CSET && CSET.where === 'settings' && !CSET.fix;
+  const can = canEdit();
+  return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
+  <p class="small muted">${nw(can ? 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Operators add, update and fix them.')}</p>
+  ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
   <div class="conn-grid">${ids.map(connCard).join('')}</div>`;
 }
 const DEFROWS = [
@@ -4003,7 +4066,7 @@ function defsHTML() {
     return `<li><span><b>${nw(r.label)}</b><span class="s">${nw(sub)}</span></span><span class="defv">${v ? `<span class="chip">${esc(v)}</span>` : '<span class="chip ask">Ask each time</span>'}</span><span class="act">${can && !down ? `<button class="linkbtn" type="button" data-defchg="${r.id}" aria-expanded="${ed}">${nw('Change')}</button>` : ''}</span>${ed ? chips : ''}</li>`;
   }).join('');
   return `<p>${nw('The Planner fills these in when it drafts a workflow. Each one shows on the draft as a guess you can change. It never guesses a time to run.')}</p>
-  ${can ? '' : `<p class="small muted">${nw('Operators and admins change these.')}</p>`}
+  ${can ? '' : `<p class="small muted">${nw('Operators change these.')}</p>`}
   <ul class="rows defs">${rows}</ul>`;
 }
 function settingsView() {
@@ -4011,7 +4074,7 @@ function settingsView() {
   const t = STABS()[tab];
   return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
   <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((x, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(x)}</button>`).join('')}</div>
-  <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv"${t === 'Connections' ? ' data-live="conns"' : t === 'Team defaults' ? ' data-live="defs"' : ''}>${t === 'Connections' || t === 'Team defaults' ? '' : `<p class="muted">${nw('In the app, this tab stays as it is today.')}</p>`}</div></div>`;
+  <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv"${t === 'Systems' ? ' data-live="conns"' : t === 'Team defaults' ? ' data-live="defs"' : ''}>${t === 'Systems' || t === 'Team defaults' ? '' : `<p class="muted">${nw('In the app, this tab stays as it is today.')}</p>`}</div></div>`;
 }
 function patchHtml(k, html) { $$(`[data-live="${k}"]`).forEach((el) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } }); }
 
@@ -4028,7 +4091,7 @@ function dLinked(form) {
   const s = dT(d).settings.find((x) => x.id === id);
   const P = PLACE[s.place];
   const name = readLink(s.place, $('input', form).value);
-  const miss = !name ? `I couldn’t find a ${P.noun.toLowerCase()} in that link.` : !(name in P.items) ? `${SYS[P.sys].name} has no ${P.noun.toLowerCase()} called ${name}.` : '';
+  const miss = !name ? `I couldn’t find a ${P.noun.toLowerCase()} in that link.` : !(name in P.items) ? `${CAT[P.sys].name} has no ${P.noun.toLowerCase()} called ${name}.` : '';
   if (miss) { d.pasteMiss = miss; refresh(); vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
   d.vals[id] = { value: name, src: 'From your link' };
   Object.assign(d, { pasting: null, pasteMiss: '', picking: null });
@@ -4202,7 +4265,7 @@ async function openSetup(k) {
 }
 Object.assign(TASKS, {
   draft: {
-    start: () => { resetConn(); CONN.slack = { st: 'ok' }; scene({}, true); },
+    start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(REQ_DRAFT);
@@ -4282,8 +4345,8 @@ function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', 
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
 const whoWorld = (u, keepFix = false) => {
-  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', admin: u === 'carol', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
-  return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint', admin: u === 'carol' };
+  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
+  return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
 };
 const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
 $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(parseFloat(b.dataset.k)); });
@@ -4313,8 +4376,8 @@ app.addEventListener('submit', (e) => {
 app.addEventListener('input', (e) => {
   if (playing) return;
   if (e.target.matches('[data-fwhy]')) fWhy(e.target);
-  if (CSET && e.target.matches('[data-csaddr]')) { CSET.addr = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
-  if (CSET && e.target.matches('[data-cskey]')) { CSET.key = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
+  if (CSET && e.target.matches('[data-csf]')) { CSET.vals[e.target.dataset.csf] = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
+  if (CSET && e.target.matches('[data-csq]')) { CSET.q = e.target.value; const l = $('[data-cslist]', e.target.parentElement); if (l) l.innerHTML = csFind(CSET); }
 });
 $('#trace').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTrace(b.dataset.tr === 'on'); });
 app.addEventListener('click', (e) => {
@@ -4357,14 +4420,13 @@ app.addEventListener('click', (e) => {
   if (pick('[data-drop]')) { dropDraft(pick('[data-parts]')); return; }
   if (pick('[data-dq]')) { dAnswer(pick('[data-dq]')); return; }
   if (pick('[data-dpaste]')) { const [k, id] = pick('[data-dpaste]').dataset.dpaste.split('|'); const d = W.dw[k]; d.pasting = d.pasting === id ? null : id; d.pasteMiss = ''; refresh(); if (d.pasting) vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
-  if (pick('[data-csgo]')) { quiet(csGo(pick('[data-csgo]').dataset.csgo)); return; }
-  if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(csStart(id, where)); return; }
-  if (pick('[data-cshow]')) { CSET.how = pick('[data-cshow]').dataset.cshow; if (CSET.how === 'key') CSET.signed = false; refresh(); vis('[data-cskey], [data-cssign]')?.focus(); return; }
+  if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(id ? csStart(id, where) : csStart('', where)); return; }
+  if (pick('[data-cspick]')) { CSET.id = pick('[data-cspick]').dataset.cspick; refresh(); vis('[data-csf], [data-cssign]')?.focus(); return; }
+  if (pick('[data-csback]')) { CSET.id = ''; CSET.vals = {}; CSET.signed = false; CSET.phase = 'edit'; refresh(); vis('#csQ')?.focus(); return; }
   if (pick('[data-cssign]')) { CSET.signed = true; refresh(); vis('[data-cstest]')?.focus(); return; }
   if (pick('[data-cstest]')) { quiet(csTest()); return; }
   if (pick('[data-csdone]')) { csDone(); return; }
   if (pick('[data-cscancel]')) { CSET = null; refresh(); return; }
-  if (pick('[data-csask]')) { const id = pick('[data-csask]').dataset.csask; toast(`Asked the admins in Teams to connect ${SYS[id].name}. Their answer will show here.`); return; }
   if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-defset]')) { const [id, v] = pick('[data-defset]').dataset.defset.split('|'); DEF[id] = v; DEFED = null; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-dtype]')) { const d = W.dw[pick('[data-dtype]').dataset.dtype]; d.typing = true; refresh(); vis(`[data-dtf="${d.key}"] input`)?.focus(); return; }
@@ -4428,7 +4490,7 @@ app.addEventListener('click', (e) => {
   if (pick('[data-remove]')) { W.gone[pick('[data-remove]').dataset.remove] = true; refresh(); return; }
   if (pick('[data-restore]')) { W.gone[pick('[data-restore]').dataset.restore] = false; refresh(); return; }
   if (pick('[data-hist]')) { const k = pick('[data-hist]').dataset.hist; W.histOpen[k] = !W.histOpen[k]; refresh(); return; }
-  if (pick('[data-keyask]')) { W.key = false; refresh(); return; }
+  if (pick('[data-keyask]')) { quiet(csGo('jira', true)); return; }
   if (pick('[data-change]')) { const id = pick('[data-change]').dataset.change; quiet(goHome().then(() => editAsk('', id, true))); return; }
   if (pick('[data-pause]')) { const id = pick('[data-pause]').dataset.pause; W.paused[id] = !W.paused[id]; refresh(); toast(W.paused[id] ? 'Paused. It won’t run until you resume it.' : 'On again.'); return; }
   if (pick('[data-addsoft]')) {
@@ -4465,7 +4527,8 @@ app.addEventListener('change', (e) => {
   if (t.dataset.then) { W.drafts[t.dataset.then].then = t.value; patchParts(t.closest('[data-parts]')); $(`[data-then="${t.dataset.then}"]`)?.focus(); }
 });
 app.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csaddr], [data-cskey]')) { e.preventDefault(); if (csReady(CSET)) quiet(csTest()); return; }
+  if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csf]')) { e.preventDefault(); if (csReady(CSET)) quiet(csTest()); return; }
+  if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csq]')) { e.preventDefault(); const first = $('[data-cspick]', e.target.parentElement); if (first) first.click(); return; }
   if (e.key === 'Escape' && $('.menu:not([hidden])')) { const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
   const g = e.target.closest && e.target.closest('.cv.edit [data-node]');
   if (g && !playing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(g.dataset.node); }
@@ -4496,9 +4559,7 @@ function setSbx(v) { SBX = v; press($('#sbxSeg'), 'data-sbx', v); if (paging) re
 function setDrift(on) { DRIFT = on; press($('#driftSeg'), 'data-drift', on ? 'on' : 'off'); if (paging) renderPage(); refresh(); }
 $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSbx(b.dataset.sbx); });
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
-$('#connSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; CONNOPT = b.dataset.copt; press($('#connSeg'), 'data-copt', CONNOPT); if (CSET) CSET = null; if (paging) renderPage(); refresh(); });
 $('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
-press($('#connSeg'), 'data-copt', CONNOPT);
 press($('#testSeg'), 'data-test', TESTRES);
 press($('#sbxSeg'), 'data-sbx', SBX);
 press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
