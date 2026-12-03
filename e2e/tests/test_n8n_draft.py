@@ -40,7 +40,7 @@ def test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n(api: Api) ->
         "schedule": {"day": "every_day", "at": "08:00"},
     }
     created = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
-    assert created["grade"] == "safe"
+    assert created["grade"] == "can_run"
     assert [line["text"] for line in created["build_log"]] == SKETCH_LOG
     assert [step["kept"] for step in created["approval_steps"]] == [True]
     use_case_id = created["use_case_id"]

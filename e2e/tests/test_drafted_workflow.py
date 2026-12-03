@@ -1,7 +1,8 @@
 """A workflow drafted from Carol's words with the mock model, its questions answered one at a time,
 deployed to live by Carol, approved by Bob, moved into the real n8n with the approved digest,
-tested by the real test run, which writes nothing, and turned on in Carol's name (ADR 0061). The drafter runs in the agent runtime against the
-pinned catalogue. Where no sandbox n8n is linked, nobody edits a draft in n8n."""
+tested by the real test run, which writes nothing, and turned on in Carol's name (ADR 0061). The
+drafter runs in the agent runtime against the pinned catalogue. Where no sandbox n8n is linked,
+nobody edits a draft in n8n."""
 
 import secrets
 import time
@@ -69,7 +70,7 @@ def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
 
     view = drafted_now(api, drafted_id, SETTLED)
     assert view["state"] == "draft", view.get("said")
-    assert (view["needed"], view["flags"], view["can_deploy"]) == (1, 0, False), view["report"]
+    assert (view["needed"], view["risky"], view["can_deploy"]) == (1, 0, False), view["report"]
     assert (view["question"], view["why_not_deploy"]) == (APPROVERS, "Answer 1 question first")
     names = [b["name"] for b in view["blocks"]]
     assert names[:2] == ["Every Monday", "Start from the Portal"]
