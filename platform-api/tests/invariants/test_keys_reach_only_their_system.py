@@ -109,7 +109,7 @@ async def test_our_blocks_call_jira_where_the_record_and_n8n_s_key_name_it(sk: L
         return httpx.Response(200, json={"accountId": "a", "name": "bot", "timeZone": "UTC"})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
-    told = SettingsJira("Task", "https://jira.example.test/browse/{key}")
+    told = SettingsJira("Task", "https://writer.example.test", "https://writer/browse/{key}")
     writer = JiraRestAdapter(
         "https://writer.example.test", "datacenter", JiraAuth.bearer("writer"), client
     )

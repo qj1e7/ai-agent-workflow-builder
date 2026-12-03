@@ -43,8 +43,10 @@ class SettingsJira:
     """What the platform's settings say of whichever Jira our blocks read."""
 
     issue_type: str
+    address: str
+    """The Jira the settings name: JIRA_BASE_URL's, or the practice Jira's."""
     browse_url: str
-    """Where people open a ticket of the Jira the settings name, with {key} in it."""
+    """Where people open a ticket of that Jira, with {key} in it."""
 
 
 class SystemJira:
@@ -108,14 +110,14 @@ class SystemJira:
 
 
 def reading(key: KeyInUse, settings: SettingsJira, client: httpx.AsyncClient) -> JiraRestAdapter:
-    """The adapter for one Jira key. The settings' browse address goes with a key the settings
-    give, and an Operator's Jira opens a ticket at its own address."""
+    """The adapter for one Jira key. A ticket of the Jira the settings name opens at the settings'
+    browse address, and any other Jira's at its own address."""
     flavor = FLAVOR_OF[key.kind]
     if flavor == "cloud":
         auth = JiraAuth.basic(str(key.data.get("email") or ""), str(key.data.get("apiToken") or ""))
     else:
         auth = JiraAuth.bearer(str(key.data.get("personalAccessToken") or ""))
-    browse = settings.browse_url if key.from_settings else None
+    browse = settings.browse_url if key.address == settings.address else None
     return JiraRestAdapter(
         key.address, flavor, auth, client, issue_type=settings.issue_type, browse_url=browse
     )

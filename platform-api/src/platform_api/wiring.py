@@ -284,7 +284,7 @@ def jira_for(
         token = practice_token(settings.callback_signing_key)
         reader = practice_reader_token(settings.callback_signing_key)
         practice = PracticeJira(db, token, settings.public_base_url, reader)
-        base_url = f"{settings.platform_internal_url}/practice-jira"
+        base_url = jira_address(settings)
         auth = JiraAuth.of(jira.flavor, token, PRACTICE_EMAIL)
     else:
         practice = None
@@ -294,6 +294,12 @@ def jira_for(
         base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
     )
     return adapter, practice
+
+
+def jira_address(settings: Settings) -> str:
+    """Where the write connector calls Jira: JIRA_BASE_URL, or the practice Jira platform-api
+    serves at its own address."""
+    return settings.jira.base_url or f"{settings.platform_internal_url}/practice-jira"
 
 
 def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
@@ -319,7 +325,7 @@ def system_jira(
     )
     given = n8n_keys(settings).get("jira")
     found = keys or SettingsKeys({} if given is None else {"jira": key_in_use("jira", given)})
-    told = SettingsJira(settings.jira.issue_type, settings.jira.browse_url)
+    told = SettingsJira(settings.jira.issue_type, jira_address(settings), settings.jira.browse_url)
     return SystemJira(found, told, client, vetted, writer)
 
 
@@ -475,11 +481,7 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     Jira has two identities (DG13). Jira is where n8n's Jira block and our reads go, with Jira's
     key. APPROVED_JIRA is where approved changes go, as the JIRA_ writer account, which only the
     write connector holds. With no Jira key, our reads go as that writer too, so Jira names it."""
-    writer = (
-        SystemPlace(APPROVED_JIRA, f"{settings.platform_internal_url}/practice-jira", None)
-        if settings.jira.practice
-        else SystemPlace(APPROVED_JIRA, settings.jira.base_url, settings.jira.email)
-    )
+    writer = SystemPlace(APPROVED_JIRA, jira_address(settings), settings.jira.email)
     held = {
         APPROVED_JIRA: writer,
         "Jira": SystemPlace("Jira", writer.address, writer.account),

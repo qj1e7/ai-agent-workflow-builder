@@ -138,7 +138,7 @@ def practice_jira(db: Database) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app))
 
 
-PRACTICE_TOLD = SettingsJira("Task", "/jira/{key}")
+PRACTICE_TOLD = SettingsJira("Task", PRACTICE, "/jira/{key}")
 
 
 async def test_on_the_practice_jira_our_reads_browse_and_only_the_writer_makes_a_ticket(
@@ -199,7 +199,7 @@ OPERATOR_KEY = KeyInUse(
     "carol@b",
     from_settings=False,
 )
-TOLD = SettingsJira("Task", "https://jira.example.test/browse/{key}")
+TOLD = SettingsJira("Task", "https://jira.example.test", "https://jira.example.test/browse/{key}")
 
 
 def reads_of(rows: Rows, settings: Called, vetted: httpx.AsyncClient, writer: Called) -> SystemJira:
@@ -257,3 +257,25 @@ async def test_an_operator_s_jira_that_resolves_to_the_platform_s_own_address_is
     with pytest.raises(JiraUnavailable):
         await reads.whoami()
     assert settings.seen == writer.seen == []
+
+
+async def test_a_ticket_read_from_another_jira_opens_at_that_jira():
+    """The settings' browse address is the writer's Jira's, so a read key for another Jira opens
+    its tickets at its own address."""
+    elsewhere = KeyInUse(
+        "jira",
+        "jiraSoftwareServerPatApi",
+        {"domain": "https://reader.example.test", "personalAccessToken": "n8n-reader-token"},
+        "https://reader.example.test",
+        None,
+        from_settings=True,
+    )
+    settings, operators, writer = Called(), Called(), Called()
+
+    here = reads_of(Rows(READ_KEY), settings, operators.client(), writer)
+    there = reads_of(Rows(elsewhere), settings, operators.client(), writer)
+    await here.whoami()
+    await there.whoami()
+
+    assert here.browse_url("MOCK-1") == "https://jira.example.test/browse/MOCK-1"
+    assert there.browse_url("MOCK-1") == "https://reader.example.test/browse/MOCK-1"
