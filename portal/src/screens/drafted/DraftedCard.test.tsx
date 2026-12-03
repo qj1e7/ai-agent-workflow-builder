@@ -24,7 +24,7 @@ import type { CantReply, DraftedWorkflowView, ExplainSetting, Me, PartReply, Pla
 import { holdTurnOn } from '../../api/workflowQueries'
 import { Answer, type Page } from '../home/AnswerCards'
 import { ChatProvider } from '../home/ChatProvider'
-import { CardLive } from '../home/primary'
+import { AskPlanner, CardLive } from '../home/primary'
 import { DraftedCard } from './DraftedCard'
 import { CHANGED_SINCE_CHECK } from './drafted'
 import { REFINE_IT, REFINE_NEVER, roundWords } from './Refinement'
@@ -208,8 +208,27 @@ describe('the drafted workflow card', () => {
 
   it('says why it was not drafted, with Ask the team', () => {
     const html = card(notDrafted as DraftedWorkflowView)
-    expect(text(html)).toContain('I couldn\'t draft that.')
+    expect(text(html)).toContain('I couldn’t draft that')
     expect(buttons(html)).toEqual(['Ask the team'])
+  })
+
+  const NOT_DRAFTED = notDrafted as DraftedWorkflowView
+  const BECAUSE = 'The only Jira change I can make is creating a ticket. I can’t close, delete or edit old tickets.'
+
+  it('says once that it couldn’t draft it, under a heading that says so, never “The n8n workflow” (walkthrough 2, B4-02)', () => {
+    const words = text(card({ ...NOT_DRAFTED, said: `I couldn't draft that. ${BECAUSE}` }))
+    expect(words.startsWith('I couldn’t draft that')).toBe(true)
+    expect(words).toContain(BECAUSE)
+    expect(words.match(/couldn['’]t draft/gi)).toHaveLength(1)
+    expect(words).not.toContain('The n8n workflow')
+  })
+
+  it('offers the task the drafter could draft instead as a button that sends it, to an Operator in the chat', () => {
+    const view = { ...NOT_DRAFTED, said: `I couldn't draft that. ${BECAUSE}`, instead: 'List the tickets not updated for 90 days' }
+    const inChat = (me?: Me) => render(<AskPlanner.Provider value={() => undefined}><DraftedCard draftedId={view.drafted_id} revision={view.card_revision} /></AskPlanner.Provider>, { view, me })
+    expect(buttons(inChat())).toEqual(['Try “List the tickets not updated for 90 days”', 'Ask the team'])
+    expect(buttons(inChat(BOB)), 'an Approver’s words never start a draft').toEqual(['Ask the team'])
+    expect(buttons(card(view)), 'outside the chat nothing could send it').toEqual(['Ask the team'])
   })
 })
 
