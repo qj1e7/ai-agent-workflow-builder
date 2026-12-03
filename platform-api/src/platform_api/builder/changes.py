@@ -177,7 +177,9 @@ IN_SHORT: Final = (
     "Approver approves it."
 )
 IN_SANDBOX_SAID: Final = "Set in the sandbox"
-"""A change is always made in a sandbox copy, so its settings were set there."""
+"""A change is always made in a sandbox copy, so a setting it changed was set there."""
+NOT_CHANGED_SAID: Final = "Not changed"
+"""A setting the version in use already had, as the change left it."""
 APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
 CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "Every scenario passed on practice systems.",
@@ -1042,12 +1044,22 @@ class Changes:
 
     async def _report(self, row: ChangeRow) -> WorkflowReport:
         """Code's report of the candidate under today's rules, as a workflow a person changed in
-        n8n, which goes live only after a yes."""
+        n8n, which goes live only after a yes. Only a setting the version in use didn't have
+        says it was set in the sandbox."""
         assert row.document is not None
         cards = {c.card_id: c for c in await self._cards.list()}
         team = await self._rules.todays_rules()
+        async with self._db.connection("builder") as conn:
+            base = await _version_document(conn, row.use_case_id, row.base_version)
+        had = {
+            (s.label, s.value) for s in workflow_report(SetUp("n8n", base, cards), team).settings
+        }
         report = workflow_report(SetUp("n8n", row.document, cards, IN_SANDBOX_SAID), team)
-        return replace(report, approval=APPROVAL_LINE)
+        settings = tuple(
+            replace(s, said=NOT_CHANGED_SAID) if (s.label, s.value) in had else s
+            for s in report.settings
+        )
+        return replace(report, settings=settings, approval=APPROVAL_LINE)
 
     async def _evidence(self, row: ChangeRow, report: WorkflowReport) -> ChangeEvidenceView:
         assert row.document is not None and row.digest is not None
