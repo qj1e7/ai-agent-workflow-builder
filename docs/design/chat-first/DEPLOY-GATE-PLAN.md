@@ -1000,6 +1000,7 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 - [ ] Lane 8. Read a system's Reads and Changes rows. Save `l8-rows.png`. Pass when no change is listed that the checker would refuse.
 - [ ] Lane 9. Renew Jira's token from the Jira key panel with the same address and account, then change Jira's address, while the release check is live. Save `l9-changed.png`. Pass when the renewal keeps it on, and the address change pauses it with the words above until Deploy to live puts it back.
 - [ ] Lane 10. Run axe and a keyboard pass over the picker and the form. Save `l10-a11y.png`. Pass when there is no serious issue.
+- [ ] From the Fable review of DG9 (4 Dec 2026), on n8n 2.42.6 in the live lane. Add Postgres at a host PRIVATE_SYSTEM_HOSTS names with `ssl: require`, and see whether n8n checks the certificate against the pinned IP the key holds (minor 10, inferred, not run). If it fails, the form says so beside the SSL choice, so nobody picks `disable` and sends the password in clear. Check too that the scoped API key may read `/credentials/schema/{type}`, which types lack the allowed-domain fields (PagerDuty and Postgres were not verified, and their keys are made unbound), and whether n8n's credential test goes through its SSRF protection.
 
 **Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
 
@@ -1106,6 +1107,7 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 - [ ] `grade` returns `stops` and `notes`, and `_graded` has two states, `can_run` and `cant_run`. Each rule of `RuleId` and `FLAG_RULES` takes the fate the table below gives it, and `test_workflow_check.py` holds the same table, so a rule with no fate fails. A stop guards the platform or names what can't run as written, and limits nothing a workflow may do. Fixed for you means code puts it right whenever it lays a version out and lists it under what the platform added, and a version that still breaks the rule stops.
 - [ ] `_ours_first` counts every block that isn't ours on a path from a trigger, HTTP Request, Code, n8n's data blocks and any block the class file doesn't class included, not only the blocks for a system. Code adds Record the run right after each trigger, so this never limits a workflow.
 - [ ] The class file names the address of every block that calls one, HTTP Request's included, so `platform_address` and `address_by_expression` read it.
+- [ ] From the Fable review of DG9 (4 Dec 2026). A system that answers with a redirect to an allow-listed platform host, such as `blocks-api`, passes n8n's SSRF allow list on that hop. It gains nothing today, because those routes need the step key, which a redirect can't carry, but `platform_address` and the DevNet move must not widen it (minor 12). And n8n's own blocks before our first block run before the first call's check, which matters more now that a system can change while the platform runs, so `_ours_first` closes it here (minor 13).
 - [ ] Bump `GRADING_RULES`, so the versions sweep re-grades every stored version with no data migration (`builder/sweep.py:478 _regraded`). Re-grading makes no version deployed. A stored version that turns `can_run` still needs a deploy record to run.
 - [ ] The deploy page reads "Some paths skip the Ask an Approver step" for a write that isn't asked on every path, as a risk note.
 - [ ] `unchecked` goes. The key sweep, Turn on, test runs and the first call stop only a `cant_run` version, so a deployed workflow with an n8n write block is never taken off.
@@ -1340,6 +1342,7 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 
 - [ ] Our Read block reads any Jira project, Confluence page or GitHub repository its System key can reach. The checker and the drafter stop refusing a place.
 - [ ] `CONFLUENCE_PAGES` and `WATCHLIST_JIRA_PROJECT` stay only as seeds for DG14's team defaults. Propose a change's places stay as they are, because the team lead's answer covered Read only.
+- [ ] Once our blocks read their key from System keys, lift DG9's refusal of Jira and GitHub on Settings, Systems: `SET_IN_SETTINGS` in `orchestration/system_catalogue.py` goes, and so does the key sweep's hand-back of an Operator's key for them (`PlatformKeys._hand_back`). Until then the deploy record and the approval card would name a Jira our blocks never write to (the Fable review of DG9, M1).
 
 **You see.**
 
@@ -1683,7 +1686,7 @@ Other risks:
 - **Docker disk is tight.** Each lane removes only its own compose project, and never the `wab` stack.
 - **Propose a change keeps its allowed places (DG13).** The team lead's answer covered our Read block only. Jira reads and Propose places share one setting today (`wiring.py:379,386`), so DG13 splits them.
 - **The tenant run gates DG8 and so DG15 (DG-S3, DG8).** Only the team lead can run the flow in the team's tenant. Every other unit carries on, and DG8 and DG15 wait at stack-ready for `tenant-run.md`.
-- **A DevNet system needs its host named for n8n (DG-NET).** n8n's SSRF protection refuses private addresses unless the host is allowed by name. The DevNet move adds each system's host to `N8N_SSRF_ALLOWED_HOSTNAMES`, as the e2e mocks are added now.
+- **A DevNet system needs its host named for n8n (DG-NET).** n8n's SSRF protection refuses private addresses unless the host is allowed by name. The DevNet move adds each system's host to `N8N_SSRF_ALLOWED_HOSTNAMES`, as the e2e mocks are added now. The same names go in platform-api's `PRIVATE_SYSTEM_HOSTS`, the one list, which is what lets Settings, Systems add a database there, since n8n reaches a database outside its SSRF protection (the Fable review of DG9, M2).
 - **The Azure host for our blocks' routes is the team lead's to apply (DG-NET).** The Terraform change lands with DG-NET, and Azure keeps the old host until the team lead applies it. Azure runs OIDC, so `X-Dev-User` does nothing there meanwhile.
 
 ## Appendix D. Links and reading list
