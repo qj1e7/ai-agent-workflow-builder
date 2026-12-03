@@ -304,7 +304,7 @@ function RefusedAnswer({ reply, typed, page }: { reply: Extract<PlannerReply, { 
       }
     >
       <p>
-        You asked me to skip approval: <q>{reply.said}</q>.
+        I can’t skip approval. You wrote <q>{reply.said}</q>.
       </p>
       <p>Any Approver on your team except you decides on your requests, in Teams. Nobody approves their own work, and nothing approves itself.</p>
       <CardFold summary="Details">
