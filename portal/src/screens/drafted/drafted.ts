@@ -19,6 +19,7 @@ const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
 const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
+const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
  * The one pill, in ADR 0053's four states: a drafted workflow is a Draft while its one-time check is asked for, given or refused, and
@@ -37,6 +38,8 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
       return DRAFT
     case 'not_drafted':
       return null
+    case 'discarded':
+      return DISCARDED
   }
 }
 
@@ -79,6 +82,14 @@ export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
 export const STOP_EDITING = 'Stop editing'
 export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
+
+/** Discard sits last on a draft its drafter may drop, and asks first, in Stop editing's way. */
+export const DISCARD = 'Discard'
+export const KEEP_THE_DRAFT = 'Keep the draft'
+export const YES_DISCARD = 'Yes, discard it'
+export const DISCARDED_WORDS = 'Discarded. Nothing was set up.'
+export const sureDiscard = (view: Pick<DraftedWorkflowView, 'state'>): string =>
+  view.state === 'waiting' ? 'Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this draft? You can’t get it back.'
 const SANDBOX_BUILDING = 'Building it in the sandbox.'
 const SANDBOX_BUILT = 'Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.'
 const SANDBOX_NO_ANSWER = 'The sandbox didn’t answer.'

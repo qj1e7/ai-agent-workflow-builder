@@ -42,7 +42,7 @@ describe('the sandbox on the draft card', () => {
   it('built: says it has only practice keys, and offers Edit in the sandbox beside Turn on', () => {
     const html = card(BUILT)
     expect(text(html)).toContain('Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on', 'Discard'])
   })
 
   it('read back from the sandbox reads like a built draft', () => {
@@ -55,7 +55,7 @@ describe('the sandbox on the draft card', () => {
     const html = card(withSandbox({ state: 'building', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Waiting for the sandbox' }))
     expect(text(html)).toContain('Building it in the sandbox.')
     expect(text(html)).toContain('Waiting for the sandbox')
-    expect(buttons(html)).toEqual(['Ask for a change'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Discard'])
     expect(html).not.toContain('disabled')
   })
 
@@ -84,20 +84,20 @@ describe('the sandbox on the draft card', () => {
     const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: SANDBOX_DIDNT_ANSWER }))
     expect(text(html)).toContain('The sandbox didn’t answer.')
     expect(text(html)).not.toContain(SANDBOX_DIDNT_ANSWER)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Try again'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Try again', 'Discard'])
     expect(buttons(html)).not.toContain('Turn on')
   })
 
   it('no answer behind a question: the question comes first, as the platform says', () => {
     const html = card(withSandbox({ state: 'not_answered', workflow_id: null, findings: [], sent_back: false }, { can_edit_in_n8n: false, can_send: false, why_not_send: 'Answer 1 question first' }))
     expect(text(html)).toContain('Answer 1 question first')
-    expect(buttons(html)).toEqual(['Ask for a change'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Discard'])
   })
 
   it('unavailable: says nothing about a sandbox and offers no sandbox button', () => {
     const html = card(unavailable as DraftedWorkflowView)
     expect(text(html)).not.toMatch(/sandbox/i)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Turn on'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Turn on', 'Discard'])
   })
 
   it('open: the person who opened it has the sandbox editor link, Done in the sandbox and Stop editing, and nothing else', () => {

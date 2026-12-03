@@ -82,7 +82,7 @@ describe('the drafted workflow card', () => {
     expect(words).toMatch(/Added \d+ things? every workflow needs\./)
     expect(html).toContain('data-check')
     expect(words.split(CHECK)).toHaveLength(2)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on'])
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on', 'Discard'])
     expect(words).not.toContain('Send for approval')
   })
 
@@ -91,7 +91,7 @@ describe('the drafted workflow card', () => {
     expect(text(html)).toContain('Answer 2 questions first')
     expect(text(html)).toContain(CHECK)
     expect(buttons(html)).toEqual(expect.not.arrayContaining(['Turn on', 'Send for approval']))
-    expect(buttons(html).at(-1)).toBe('Edit in the sandbox')
+    expect(buttons(html).slice(-2)).toEqual(['Edit in the sandbox', 'Discard'])
     expect(html).not.toContain('disabled')
   })
 
@@ -142,7 +142,7 @@ describe('the drafted workflow card', () => {
     expect(text(html)).not.toContain('Waiting for approval')
     expect(text(html)).toContain('Waiting for an Approver to check it.')
     expect(text(html)).toContain(CHECK)
-    expect(buttons(html), 'nothing for its author to press').toEqual([])
+    expect(buttons(html), 'nothing for its author to press but Discard, which withdraws it').toEqual(['Discard'])
   })
 
   it('after the yes, it says who checked it and offers Turn on again, beside Open it', () => {
@@ -248,7 +248,7 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
 
   it('never blocks Turn on: a failed case leaves the same buttons as no simulation at all', () => {
     expect(buttons(card(simulated as DraftedWorkflowView))).toEqual(buttons(card(ready as DraftedWorkflowView)))
-    expect(buttons(card(simulated as DraftedWorkflowView)).at(-1)).toBe('Turn on')
+    expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Turn on', 'Discard'])
   })
 
   it('names the blocks no case could try', () => {
@@ -325,7 +325,7 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
     expect(words.indexOf('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(words.indexOf('A case failed on practice systems.'))
     expect(words).toContain(REFINE_NEVER)
     expect(buttons(html)).toContain(REFINE_IT)
-    expect(buttons(html).at(-1)).toBe('Turn on')
+    expect(buttons(html).slice(-2)).toEqual(['Turn on', 'Discard'])
   })
 
   it('never shows a dead button: no Refine it for someone who can’t start it', () => {

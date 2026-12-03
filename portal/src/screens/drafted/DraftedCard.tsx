@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
+import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, SimulationView, UseCaseState } from '../../api/types'
@@ -23,12 +23,15 @@ import {
   CANCELLED_WAITING_WORDS,
   checkedOnceWords,
   declinedWords,
+  DISCARD,
+  DISCARDED_WORDS,
   draftedPill,
   draftedTitle,
   flagsWords,
   DONE_IN_SANDBOX,
   EDIT_IN_SANDBOX,
   inN8nWords,
+  KEEP_THE_DRAFT,
   ONE_TIME_CHECK,
   revisionWords,
   sandboxLine,
@@ -37,9 +40,11 @@ import {
   settledWords,
   stationsOf,
   STOP_EDITING,
+  sureDiscard,
   SURE_STOP_EDITING,
   TURN_ON_NOW,
   WAITING_FOR_CHECK,
+  YES_DISCARD,
 } from './drafted'
 import { DraftedSettings } from './DraftedSettings'
 import { Refinement } from './Refinement'
@@ -187,6 +192,34 @@ function StopEditing({ view, onProblem }: { view: DraftedWorkflowView; onProblem
   )
 }
 
+/** Discard, last among the card's buttons, asks first: an approval still waiting is withdrawn, and the draft can't be got back. */
+function DiscardDrafted({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const words = useErrorWords()
+  const discard = useDiscardDrafted(view.drafted_id)
+  const latch = useLatch()
+  if (!confirming) return <Button onClick={() => setConfirming(true)}>{DISCARD}</Button>
+  return (
+    <ConfirmLine
+      groupName={DISCARD}
+      question={sureDiscard(view)}
+      keep={KEEP_THE_DRAFT}
+      yes={YES_DISCARD}
+      busy={discard.isPending}
+      onKeep={() => setConfirming(false)}
+      onYes={() =>
+        pressOnce<DraftedWorkflowView>(latch, (outcome) => discard.mutate(undefined, outcome), {
+          onSuccess: () => onProblem(null),
+          onError: (error) => {
+            setConfirming(false)
+            onProblem(words(error))
+          },
+        })
+      }
+    />
+  )
+}
+
 function EditInN8n({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const words = useErrorWords()
   const edit = useEditInN8n(view.drafted_id)
@@ -287,6 +320,7 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
       </ButtonLink>,
     )
   }
+  if (view.can_discard) actions.push(<DiscardDrafted key="discard" view={view} onProblem={onProblem} />)
   return <>{actions}</>
 }
 
@@ -395,6 +429,13 @@ export function DraftedCard({ draftedId, revision }: { draftedId: string; revisi
     return (
       <Card title={draftedTitle(view)}>
         <p className={styles['note']}>{settledWords(revision, view.card_revision)}</p>
+      </Card>
+    )
+  }
+  if (view.state === 'discarded') {
+    return (
+      <Card title={draftedTitle(view)} pill={<Head view={view} revision={revision} />}>
+        <p className={styles['note']}>{DISCARDED_WORDS}</p>
       </Card>
     )
   }
