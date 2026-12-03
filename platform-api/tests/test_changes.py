@@ -365,6 +365,19 @@ async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_c
     assert c.channel.posted[-1].name == "a change to LangGraph release check"
 
 
+async def test_only_a_setting_the_sandbox_copy_changed_says_it_was_set_there(c: ChangeLab):
+    """Walkthrough 3, F-07: the change approval said Set in the sandbox under every setting,
+    though only the run time had changed."""
+    _, _, sent = await c.sent()
+
+    settings = (await c.page(sent["approval_id"], "bob"))["report"]["settings"]
+
+    said = {"".join(part["text"] for part in s["label"]): s["said"] for s in settings}
+    assert said.pop("Run time") == "Set in the sandbox"
+    assert said, "the workflow has settings the change left alone"
+    assert set(said.values()) == {"Not changed"}, said
+
+
 async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_its_test_passes(
     c: ChangeLab,
 ):
