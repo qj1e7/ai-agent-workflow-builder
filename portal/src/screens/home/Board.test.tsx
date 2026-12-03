@@ -103,11 +103,11 @@ describe('a drafted workflow sent for approval on Home’s board', () => {
   )
   const tile = html.slice(html.indexOf(`data-drafted-id="${sent.drafted_id}"`))
 
-  it('is a tile after the workflows, counted with them, as the sketch draws it: Draft, and when it was sent for approval', () => {
+  it('is a tile after the workflows, counted with them: the card’s own pill, and when it was sent for approval', () => {
     expect(html.match(/<li/g)).toHaveLength(2)
     expect(html).toMatch(/Your workflows <span[^>]*>2<\/span>/)
     expect(tile).toContain('Release check')
-    expect(tile).toContain('>Draft<')
+    expect(tile).toContain('>Waiting for approval<')
     expect(tile).toMatch(/Last run<\/b><span>Sent for approval [^<]*9:03\.<\/span>/)
   })
 
