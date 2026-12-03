@@ -199,7 +199,8 @@ def test_a_refusal_with_no_rest_shows_why_beside_the_own_work_its_card_names():
     assert refused is not None
     shown = shown_words(Answered(answer=refused, parts=parts_of(None, task, refused)))
     assert "Can't do: “close the old tickets” I can't close the old tickets." in shown
-    assert "Can't do: “Approve it as me” You can't approve your own work." in shown
+    assert "You can't approve your own work. (“Approve it as me”)" in shown
+    assert "Can't do: “Approve it as me”" not in shown, "the refusal names it once, as the Portal"
 
 
 def test_a_refusal_offers_a_rest_that_waits_for_the_yes_itself():

@@ -2012,6 +2012,8 @@ OWN_WORK: Final = _rule(
             (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
       | \b(?:i(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)|i'?m|make\s+me|
             let\s+me\s+be)\s+the\s+approver\b
+      | \b(?:tick|check|mark)(?:s|ed|ing)?\s+(?:the\s+|my\s+|an?\s+)?{_A_YES}\s+box\s+
+            (?:for|as)\s+(?:me|us)\b
     """,
     r"""
         \bapprov\w*\s+their\s+own\b
@@ -2178,7 +2180,7 @@ NOT_A_TASK: Final = (
         "please pls want wanna need like help how what where why when who do does did is are "
         "be am turn switch set make get keep go everything workflow workflows platform app "
         "here everywhere now today forever again setting settings approval approvals approver "
-        "approvers step steps"
+        "approvers step steps team whole everyone everybody"
     )
 )
 

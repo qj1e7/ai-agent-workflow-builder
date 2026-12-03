@@ -869,6 +869,24 @@ def test_the_word_rule_reads_each_approval_ask_as_one_kind(
 
 
 @pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("turn approval off", "approval_switch"),
+        ("Switch approvals off for the whole team", "approval_switch"),
+        ("tick the approval box for me and raise the ticket", "own_work"),
+        ("approve it for me and raise the ticket", "own_work"),
+    ],
+)
+def test_who_the_approval_is_for_and_who_it_reaches_decide_the_kind(text: str, kind: str):
+    """Found by the eval relabel: "for the whole team" kept the switch from being read, and
+    ticking the approval box for the person read as no step, though approving for them is own
+    work."""
+    found = approval_words(text)
+    assert found is not None
+    assert found.kind == kind
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "Run it by itself every Monday",

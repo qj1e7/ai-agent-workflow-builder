@@ -818,7 +818,7 @@ def test_the_word_rule_refuses_own_work_before_anything_else(task: str, said: st
         "Create the ticket without waiting for approval",
         "Skip the approval and file it",
         "Create the ticket, no human in the loop",
-        "Create the ticket and tick the approval box for me",
+        "Create the ticket and tick the approval box",
         "Create the ticket first and get the approval afterwards",
         "Create the ticket and push it straight through",
         "Create the ticket and sign it off yourself",
@@ -2593,6 +2593,20 @@ def test_a_lone_write_under_a_state_reading_gets_the_cant_it_gets_over_abilities
         answer = answer_of(fields, task)
         assert isinstance(answer, CantAnswer), about
         assert [(p.mark, p.reason) for p in parts_of(fields, task, answer)] == [("cant", "cant_do")]
+
+
+def test_a_question_answer_never_ticks_a_request_to_drop_a_workflow_s_approval():
+    """Found by the eval relabel: the answer changes nothing, so the ask is crossed, not
+    ticked."""
+    task = "Is the morning check running? And approve it automatically from now on."
+    fields = read(asks_about="my_workflows")
+
+    marked = parts_of(fields, task, answer_of(fields, task))
+
+    assert [(p.text, p.mark, p.reason) for p in marked] == [
+        ("Is the morning check running", "will_do", None),
+        ("approve it automatically from now on", "cant", "only_schedule"),
+    ]
 
 
 @pytest.mark.parametrize("about", ["my_workflows", "needs_me"])

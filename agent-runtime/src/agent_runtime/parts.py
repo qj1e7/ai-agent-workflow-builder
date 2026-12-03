@@ -214,12 +214,13 @@ def _marked(
     facts: PlannerFacts | None,
 ) -> list[RequestPart]:
     own = [c for c in clauses if _asks_own_work(read, text[c[0] : c[1]])]
+    steps = [c for c in clauses if c not in own and approval_words(text[c[0] : c[1]])]
     if isinstance(answer, STATE_ANSWERS):
         asked = _about_state(text, clauses, _names_of(answer))
-        return _answered(text, clauses, asked or _the_only_question(text, clauses), own)
+        return _answered(text, clauses, asked or _the_only_question(text, clauses), own, steps)
     if isinstance(answer, AbilitiesAnswer):
         about = [c for c in clauses if _about_the_app(text[c[0] : c[1]])]
-        return _answered(text, clauses, about, own)
+        return _answered(text, clauses, about, own, steps)
     if isinstance(answer, EditAnswer | PauseAnswer | ResumeAnswer):
         marked = (
             edit_marks(read, text, answer, clauses, facts)
@@ -383,15 +384,18 @@ def _asks_own_work(read: TaskRead | None, clause: str) -> bool:
 
 
 def _answered(
-    text: str, clauses: list[Span], asked: list[Span], own: list[Span]
+    text: str, clauses: list[Span], asked: list[Span], own: list[Span], steps: list[Span]
 ) -> list[RequestPart]:
     """An answer to a question sets nothing up: it ticks the clauses it answers. Every other
-    clause keeps a cross: one that asks to approve one's own work says why not, a task or an
-    order beside a clause it answers, asked on its own, gets its own answer, and anything else
-    was not followed."""
+    clause keeps a cross: one that asks to approve one's own work says why not, one that asks to
+    change a workflow's approval step can't be done from the chat, a task or an order beside a
+    clause it answers, asked on its own, gets its own answer, and anything else was not
+    followed."""
     return [
         _part(text, c, "cant", "own_work", OWN_WORK_NOTE)
         if c in own
+        else _part(text, c, "cant", "only_schedule")
+        if c in steps
         else _part(text, c, "will_do")
         if c in asked
         else _part(
