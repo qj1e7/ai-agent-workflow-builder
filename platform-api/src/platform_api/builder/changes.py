@@ -58,6 +58,15 @@ from platform_api.builder.explain import view_of
 from platform_api.builder.fixes import STALE as FIX_STALE
 from platform_api.builder.fixes import Tries, Trying
 from platform_api.builder.layout import record_runs
+from platform_api.builder.lifecycle import (
+    ChangedOutside,
+    Deleted,
+    Draft,
+    Lifecycle,
+    On,
+    Paused,
+    lifecycle_of,
+)
 from platform_api.builder.service import NOT_TAKEN, UNREAD_TEST
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
@@ -108,35 +117,31 @@ WORK_EVERY: Final = timedelta(seconds=5)
 CHANGE_PREFIX: Final = "chg_"
 
 # The words people see. Each is listed under "Words to confirm" in the pull request.
-OPEN: Final = "Open in your sandbox copy. Version {base} keeps running until an Approver says yes."
+OPEN: Final = "Open in your sandbox copy."
 READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
 CHECKED: Final = "Checked on practice systems. Send it for approval when it's ready."
-SENT: Final = "Waiting for approval. Version {base} keeps running until an Approver says yes."
+SENT: Final = "Waiting for approval."
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
-TRIED: Final = (
-    "Approved. Trying it with a test run, which writes nothing. Version {base} keeps running."
-)
 LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
 )
-TEST_FAILED: Final = (
-    "The test run didn't pass, so the change didn't go live. Version {base} keeps running."
-)
-DECLINED: Final = "Declined. Version {base} keeps running."
-EXPIRED: Final = "Nobody approved it in time, so it was dropped. Version {base} keeps running."
+TEST_FAILED: Final = "The test run didn't pass, so the change didn't go live."
+DECLINED: Final = "Declined."
+EXPIRED: Final = "Nobody approved it in time, so it was dropped."
 STALE: Final = (
     "The workflow changed since, so this change was dropped. Make a new sandbox copy to change it."
 )
-DISCARDED: Final = "Discarded. Version {base} keeps running."
+DISCARDED: Final = "Discarded."
+KEEPS_RUNNING: Final = "Version {base} keeps running."
+KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
+STAYS_PAUSED: Final = "The workflow stays paused."
 COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
 )
-NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried. Version {base} keeps running."
-NOT_AS_APPROVED: Final = (
-    "It isn't the version an Approver approved, so it wasn't tried. Version {base} keeps running."
-)
+NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried."
+NOT_AS_APPROVED: Final = "It isn't the version an Approver approved, so it wasn't tried."
 TURN_ON_FIRST: Final = "Turn it on first. A draft can't be changed in the sandbox."
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can't be opened there."
@@ -260,7 +265,7 @@ STATE_WORDS: Final[Mapping[ChangeState, str]] = {
     "checked": CHECKED,
     "sent": SENT,
     "approved": APPROVED,
-    "tried": TRIED,
+    "tried": APPROVED,
     "test_failed": TEST_FAILED,
     "declined": DECLINED,
 }
@@ -269,21 +274,45 @@ ENDED_WORDS: Final[Mapping[str, str]] = {
     "stale": STALE,
     "abandoned": DISCARDED,
 }
+UNTIL_YES: Final[frozenset[ChangeState]] = frozenset({"open", "sent"})
+MEANWHILE: Final[frozenset[ChangeState]] = frozenset(
+    {"open", "sent", "tried", "test_failed", "declined"}
+)
+"""The states whose words say what runs meanwhile, as a dropped change's do unless it went
+stale."""
 
 
-def said(row: ChangeRow, state: ChangeState) -> str:
+def and_meanwhile(words: str, life: Lifecycle | None, base: int, until_yes: bool = False) -> str:
+    """The words, then what runs meanwhile as the workflow's lifecycle says: the version in use
+    keeps running only while the workflow is on."""
+    match life:
+        case On():
+            then = (KEEPS_RUNNING_UNTIL_YES if until_yes else KEEPS_RUNNING).format(base=base)
+        case Paused() | ChangedOutside():
+            then = STAYS_PAUSED
+        case Draft() | Deleted() | None:
+            return words
+    return f"{words} {then}"
+
+
+def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
+    """The change's words, the same wherever they show. `life` is its workflow's lifecycle now."""
     match state:
         case "live":
             return (LIVE_PAUSED if row.stays_paused else LIVE).format(live=row.live_version)
+        case "abandoned" if row.ended_why == "abandoned" and row.reason:
+            return row.reason
+        case "abandoned" if row.ended_why == "stale":
+            return STALE
         case "abandoned":
-            words = row.reason if row.ended_why == "abandoned" and row.reason else None
-            return (words or ENDED_WORDS[row.ended_why or "abandoned"]).format(
-                base=row.base_version
-            )
-        case "test_failed" if row.problem:
-            return row.problem
+            words = ENDED_WORDS[row.ended_why or "abandoned"]
+        case "test_failed":
+            words = row.problem or TEST_FAILED
+        case _ if state in MEANWHILE:
+            words = STATE_WORDS[state]
         case _:
-            return STATE_WORDS[state].format(base=row.base_version)
+            return STATE_WORDS[state]
+    return and_meanwhile(words, life, row.base_version, state in UNTIL_YES)
 
 
 def candidate_of(
@@ -577,7 +606,7 @@ class Changes:
         if state in ("read_back", "checked"):
             return await self._view_of(row, person)
         if state != "open":
-            return Refused(said(row, state))
+            return Refused(await self._said(row, state))
         if row.opened_by != person.user_id:
             names = await self._approvals.names([row.opened_by])
             return Forbidden(only_the_opener(names[row.opened_by]))
@@ -708,7 +737,7 @@ class Changes:
             name=row.name,
             use_case_id=row.use_case_id,
             report=view_of(report, row.use_case_id, row.name),
-            held=STALE if row.digest != state.request.digest else self._held(row, report),
+            held=STALE if row.digest != state.request.digest else await self._held(row, report),
             change=await self._evidence(row, report),
         )
 
@@ -719,7 +748,7 @@ class Changes:
         row = await self._settled(state.request.drafted_id)
         if row is None or row.document is None or row.digest != state.request.digest:
             return STALE
-        return self._held(row, await self._report(row))
+        return await self._held(row, await self._report(row))
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
         """The yes came: the candidate goes into n8n as the workflow's draft, beside the live
@@ -740,7 +769,7 @@ class Changes:
         assert row.document is not None
         if workflow_digest(row.document) != approved.digest:
             log.error("change %s no longer matches the digest its Approver saw", change_id)
-            await self._fail(change_id, NOT_AS_APPROVED.format(base=row.base_version))
+            await self._fail(change_id, NOT_AS_APPROVED)
             return SetUpFinished()
         approver = approved.approvers[-1]
         names = await self._approvals.names([approver])
@@ -767,7 +796,7 @@ class Changes:
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
         row = await self._row(approved.drafted_id)
         if row is not None and row.tried_at is None:
-            await self._fail(row.change_id, NOT_TRIED.format(base=row.base_version))
+            await self._fail(row.change_id, NOT_TRIED)
 
     # The worker
 
@@ -888,15 +917,20 @@ class Changes:
             case "checked":
                 return None
             case _:
-                return said(row, state)
+                return await self._said(row, state)
 
-    def _held(self, row: ChangeRow, report: WorkflowReport) -> str | None:
+    async def _held(self, row: ChangeRow, report: WorkflowReport) -> str | None:
         state = change_state(row, False)
         if state in OVER:
-            return said(row, state)
+            return await self._said(row, state)
         if report.flags:
             return FLAGGED_NOW
         return None
+
+    async def _said(self, row: ChangeRow, state: ChangeState) -> str:
+        async with self._db.connection("builder") as conn:
+            found = await (await conn.execute(_LIFE, (row.use_case_id,))).fetchone()
+        return said(row, state, None if found is None else lifecycle_of(found))
 
     async def _report(self, row: ChangeRow) -> WorkflowReport:
         """Code's report of the candidate under today's rules, as a workflow a person changed in
@@ -1054,7 +1088,7 @@ class Changes:
             use_case_id=row.use_case_id,
             name=row.name,
             state=state,
-            said=said(row, state),
+            said=await self._said(row, state),
             base_version=row.base_version,
             opened_by=row.opened_by,
             opened_by_name=names[row.opened_by],
@@ -1104,6 +1138,11 @@ async def _version_document(conn: Connection, use_case_id: str, version: int) ->
     assert row is not None and row["document"] is not None
     return cast(dict[str, Any], row["document"])
 
+
+_LIFE: Final = (
+    "SELECT paused_at, paused_by, deleted_at, deleted_by, draft, changed_outside_at,"
+    " changed_outside FROM builder.use_cases WHERE use_case_id = %s"
+)
 
 _COLUMNS: Final = (
     "change_id, use_case_id, name, base_version, base_digest, opened_by, opened_at, copy_id,"

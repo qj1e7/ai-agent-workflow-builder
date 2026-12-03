@@ -352,7 +352,8 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
     await c.changes.work_once()
 
     after = await c.change(sent["change_id"])
-    assert (after["state"], after["said"]) == ("test_failed", TEST_FAILED.format(base=1))
+    assert after["state"] == "test_failed"
+    assert after["said"] == f"{TEST_FAILED} Version 1 keeps running."
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
     again = await c.open(use_case_id)
@@ -580,7 +581,8 @@ async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: Ch
     await c.approvals.work_once()
 
     after = await c.change(sent["change_id"])
-    assert (after["state"], after["said"]) == ("test_failed", NOT_AS_APPROVED.format(base=1))
+    assert after["state"] == "test_failed"
+    assert after["said"] == f"{NOT_AS_APPROVED} Version 1 keeps running."
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
 
