@@ -349,6 +349,44 @@ async def test_me_and_my_n8n_describe_sandbox_access(lab: Lab):
     assert theirs["set_password_url"] is None and theirs["access"] is False
 
 
+async def test_the_people_list_says_the_sandbox_account_its_person_sees(lab: Lab):
+    """One source per fact: Carol's row on the People list and her own n8n line read the same
+    sandbox account, never an old staff account in the platform's n8n (ADR 0058)."""
+    await lab.give(CAROL)
+    async with lab.db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET n8n_user_id = 'old-staff-account' WHERE id = 'carol'"
+        )
+
+    async def row(client: httpx.AsyncClient, person: str = "carol") -> str:
+        listed = (await client.get("/api/v1/people", headers={"X-Dev-User": "alice"})).json()
+        return next(p["n8n_account"] for p in listed["people"] if p["id"] == person)
+
+    async def mine(client: httpx.AsyncClient) -> str:
+        return (await client.get("/api/v1/me/n8n", headers={"X-Dev-User": "carol"})).json()[
+            "account"
+        ]
+
+    async def give(client: httpx.AsyncClient, on: bool) -> str:
+        given = await client.put(
+            "/api/v1/people/carol/n8n-access",
+            json={"n8n_access": on},
+            headers={"X-Dev-User": "alice"},
+        )
+        assert given.status_code == 200, given.text
+        return given.json()["n8n_account"]
+
+    async with await client_for(lab) as client:
+        assert await row(client) == "none", "the old staff account is not her sandbox account"
+        assert (await mine(client), await row(client)) == ("invited", "invited")
+        lab.gateway.accept("carol@example.test")
+        lab.clock.ahead = timedelta(minutes=2)
+        assert (await mine(client), await row(client)) == ("ready", "ready")
+        assert await give(client, True) == "ready"
+        assert [await row(client, p) for p in ("alice", "bob")] == ["none", "none"]
+        assert await give(client, False) == "none", "she may no longer hold it"
+
+
 async def test_without_a_sandbox_the_portal_is_told_editing_is_unavailable(bare: Lab):
     await bare.give(CAROL)
     async with await client_for(bare) as client:
