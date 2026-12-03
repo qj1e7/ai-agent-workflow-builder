@@ -13,7 +13,7 @@ import { useWatchlist } from '../../api/queries'
 import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../software/software'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
-import { cantLines, capabilityCard, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
+import { cantLines, capabilityCard, cardWords, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
 import { cardFrom, upperFirst } from './card'
 import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing, isOwnTime, onlyOwnTime, ownTimeOnCard } from './parts'
 import { PartsList, type Part } from './PartsList'
@@ -432,7 +432,7 @@ function NotLoaded({ list, failed, loading }: NotLoadedProps) {
   )
 }
 
-/** What I can do, in the registry’s short words with the platform’s state of each, or how to start when that was asked, or that it followed none of the request. */
+/** What I can do, the lines How it works lists with the platform’s state of each, or how to start when that was asked, or that it followed none of the request. */
 function AbilitiesAnswer({ reply, typed, page }: { reply: AbilitiesReply; typed: string; page: Page }) {
   const asker = useAsker()
   const nothing = followedNothing(reply)
@@ -442,7 +442,7 @@ function AbilitiesAnswer({ reply, typed, page }: { reply: AbilitiesReply; typed:
   if (!capabilities.data) return <NotLoaded list={capabilities} failed="I couldn’t load what I can do just now." loading="Loading what I can do" />
   if (reply.how_to_start) return <HowToStart view={capabilities.data} page={page} />
   const { can, notYet } = capabilityCard(capabilities.data)
-  return <WhatICanDo lines={can.map((entry) => ({ key: entry.id, text: entry.short, state: stateWords(entry) }))} notYet={notYet} />
+  return <WhatICanDo lines={can.map((entry) => ({ key: entry.id, text: cardWords(entry), state: stateWords(entry) }))} notYet={notYet} />
 }
 
 const MOST_CHOICES = 5

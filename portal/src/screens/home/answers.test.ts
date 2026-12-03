@@ -180,7 +180,7 @@ describe('the lists Home shows without being asked', () => {
   it('hold what the platform can do, the drafter too, and every one of those', () => {
     const groups = capabilityGroups(CAPS)
     const focus = CAPS.capabilities.filter((entry) => entry.focus)
-    expect(focus.map((entry) => entry.id).sort()).toEqual(['confluence.read', 'github.releases', 'jira.create', 'jira.read', 'packages.versions', 'summarise', 'teams.ask', 'workflows.draft'])
+    expect(focus.map((entry) => entry.id).sort()).toEqual(['confluence.read', 'github.releases', 'jira.create', 'jira.read', 'packages.versions', 'runs.explain', 'summarise', 'teams.ask', 'workflows.change', 'workflows.draft', 'workflows.explain'])
     expect(groups.can.map((entry) => entry.id).sort()).toEqual(focus.map((entry) => entry.id).sort())
   })
 

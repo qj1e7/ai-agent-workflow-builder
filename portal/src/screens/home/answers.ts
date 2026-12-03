@@ -408,21 +408,25 @@ export function capabilityGroups(view: CapabilitiesView): CapabilityGroups {
   }
 }
 
-export interface CapabilityLine extends CapabilityView {
-  readonly short: string
-}
-
 export interface CapabilityCard {
-  readonly can: readonly CapabilityLine[]
+  readonly can: readonly CapabilityView[]
   readonly notYet: readonly string[]
 }
 
-/** The chat’s What I can do card, from the registry’s short words: the entries built, with their state, and the names of those that aren’t. */
+/**
+ * The chat’s What I can do card: the registry’s `focus` lines, the ones Home’s lists and How it works show, each with the platform’s
+ * state, and the short names of what isn’t built yet.
+ */
 export function capabilityCard(view: CapabilitiesView): CapabilityCard {
-  const named = view.capabilities.filter((entry): entry is CapabilityLine => entry.short !== null)
-  const built = (entry: CapabilityLine) => entry.state !== 'planned' && entry.state !== 'unsupported'
-  return { can: named.filter(built), notYet: named.filter((entry) => !built(entry)).map((entry) => entry.short) }
+  const built = (entry: CapabilityView) => entry.state !== 'planned' && entry.state !== 'unsupported'
+  return {
+    can: view.capabilities.filter((entry) => entry.focus && built(entry)),
+    notYet: view.capabilities.flatMap((entry) => (!built(entry) && entry.short !== null ? [entry.short] : [])),
+  }
 }
+
+/** A line of the card, in the registry’s short words where it has them. */
+export const cardWords = (entry: CapabilityView): string => entry.short ?? entry.plain
 
 export function stateWords(entry: Pick<CapabilityView, 'state'>): string | null {
   switch (entry.state) {
