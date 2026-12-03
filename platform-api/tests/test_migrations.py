@@ -1255,7 +1255,7 @@ def test_builder_migration_0015_keeps_each_own_workflow_and_each_version_s_n8n_r
                 "UPDATE builder.use_cases SET engine = 'own', n8n_workflow_id = 'wf1'"
                 " WHERE use_case_id = 'uc_n8n_own'"
             )
-            conn.execute(version, ("uc_n8n_own", NOW, "v1", "safe", '{"nodes": []}'))
+            conn.execute(version, ("uc_n8n_own", NOW, "v1", "can_run", '{"nodes": []}'))
             with pytest.raises(psycopg.errors.CheckViolation):
                 conn.execute(version, ("uc_n8n_before", NOW, "v1", None, None))
             with pytest.raises(psycopg.errors.UniqueViolation):

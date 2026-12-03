@@ -338,10 +338,10 @@ async def regrade(own: N8nLab, use_case_id: str, grade: str) -> None:
         )
 
 
-async def test_safety_only_a_version_graded_safe_ever_goes_live(own: N8nLab):
+async def test_safety_only_a_version_that_can_run_ever_goes_live(own: N8nLab):
     use_case_id, workflow_id = await made(own, on=True)
     assert (await move(own, "pause", use_case_id)).status_code == 200
-    await regrade(own, use_case_id, "writes_refused")
+    await regrade(own, use_case_id, "cant_run")
     refused = await move(own, "resume", use_case_id)
     assert (refused.status_code, refused.json()["detail"]) == (
         409,
@@ -352,6 +352,6 @@ async def test_safety_only_a_version_graded_safe_ever_goes_live(own: N8nLab):
     assert view["state"] == "paused"
 
     draft_id, draft_workflow = await made(own)
-    await regrade(own, draft_id, "needs_a_fix")
+    await regrade(own, draft_id, "cant_run")
     assert isinstance(await deploy_turns_on(own, draft_id), NotSafe)
     assert own.n8n.workflows[draft_workflow]["activeVersionId"] is None

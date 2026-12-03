@@ -289,7 +289,7 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
 
     done = await c.done(change)
 
-    assert (done["state"], done["grade"], done["editor_url"]) == ("checked", "safe", None)
+    assert (done["state"], done["grade"], done["editor_url"]) == ("checked", "can_run", None)
     assert done["changes"] == ["Now runs every day at 7:30."]
     assert (done["can_deploy"], done["why_not_deploy"], done["approval_off"]) == (
         True,
@@ -381,16 +381,44 @@ async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
     assert (await c.change(change["change_id"]))["state"] == "checked"
 
 
-async def test_a_change_with_a_flag_can_t_be_deployed(c: ChangeLab):
+def held_off(workflow: dict[str, Any]) -> None:
+    """Adds a block the platform holds off, which can't run here whatever anyone approves."""
+    workflow["nodes"].append(
+        {
+            "name": "Run another workflow",
+            "type": "n8n-nodes-base.executeWorkflow",
+            "typeVersion": 1.2,
+            "parameters": {},
+            "position": [0, 400],
+        }
+    )
+
+
+async def test_a_change_with_a_stop_can_t_be_deployed(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, held_off)
+    done = await c.done(change)
+    assert done["grade"] == "cant_run" and done["findings"]
+    refused = await c.press(change)
+    assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
+    assert await c.deploys.of_subject(change["change_id"]) is None
+
+
+async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeLab):
+    """The write runs with no approval on each run, which the change's findings name, and it
+    can still be deployed (ADR 0061, section 5)."""
     use_case_id, _ = await c.live()
     change = await c.open(use_case_id)
     c.edit(change, without_yes)
     done = await c.done(change)
-    assert done["grade"] != "safe" and done["findings"]
+    assert done["grade"] == "can_run"
+    assert done["findings"] == ['"Create ticket" makes its changes with no approval on each run.']
     assert "Deleted “Ask an Approver”." in done["changes"]
-    refused = await c.press(change)
-    assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
-    assert await c.deploys.of_subject(change["change_id"]) is None
+    assert (done["can_deploy"], done["why_not_deploy"]) == (True, None)
+    pressed = await c.press(change)
+    assert pressed.status_code == 200, pressed.text
+    assert await c.deploys.of_subject(change["change_id"]) is not None
 
 
 async def test_its_maker_and_presser_can_t_approve_and_the_page_leads_with_what_changed(
@@ -891,7 +919,7 @@ def test_safety_record_the_run_set_to_go_on_is_flagged_and_named_as_a_change(
     candidate = candidate_of(copy, live, {}, "uc1")
 
     graded = grade(candidate, ERROR_WORKFLOW, ZONE)
-    assert graded.grade == "needs_a_fix"
+    assert graded.grade == "cant_run"
     assert [(f.rule, f.block) for f in graded.findings] == [("ours_set_to_go_on", RECORD)]
     assert changes_between(live, candidate) == [f"Changed {label} on “{RECORD}”."]
 

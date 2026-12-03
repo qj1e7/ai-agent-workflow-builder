@@ -251,15 +251,6 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
         "working",
         "SafetyDenied",
         False,
-        "Writes refused: this version can make a change without approval. Add the approval step "
-        "back, or undo the change, in the Portal.",
-        "The run stopped before it asked for approval, because this version of the workflow can "
-        "make a change without approval.",
-    ),
-    (
-        "working",
-        "SafetyDenied",
-        False,
         "This workflow was deleted. Nothing was written.",
         "The run stopped before it asked for approval, because the workflow was deleted.",
     ),

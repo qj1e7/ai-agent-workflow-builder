@@ -34,11 +34,8 @@ LABELS = ("Ask for approval",)
 """Matched as written: the block's old name. A sentence may still ask for approval."""
 
 STILL_HERE: dict[str, set[str]] = {
-    "builder/explain.py": {"Set-up approval"},
     "builder/fix_http.py": {"Set-up approval"},
-    "builder/workflow_report.py": {"Set-up approval"},
     "orchestration/http.py": {"Set-up approval"},
-    "orchestration/workflow_check.py": {"Every write waits"},
 }
 
 

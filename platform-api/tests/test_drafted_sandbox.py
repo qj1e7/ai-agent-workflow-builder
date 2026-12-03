@@ -424,7 +424,7 @@ async def test_a_draft_the_sandbox_refused_or_didn_t_answer_for_can_t_be_sent(
 
     view = await lab.answer(first)
 
-    assert (view["sandbox"]["state"], view["needed"], view["flags"]) == (sandbox, 0, 0)
+    assert (view["sandbox"]["state"], view["needed"], view["risky"]) == (sandbox, 0, 0)
     assert (view["can_deploy"], view["why_not_deploy"]) == (False, words)
     path = f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy"
     sent = await lab.call("carol", "POST", path, {"revision": view["revision"]})

@@ -111,7 +111,7 @@ JIRA = WriteEntry(
 DEPLOYED = Deployed("dep_v1", ALICE, {})
 """The record that makes a version deployed: Alice pressed Deploy to live, and an Approver is asked
 before every write, as for every version until DG10."""
-SAFE_BY_ALICE = RanVersion("safe", Publisher(ALICE), deployed=DEPLOYED)
+SAFE_BY_ALICE = RanVersion("can_run", Publisher(ALICE), deployed=DEPLOYED)
 
 
 @dataclass
@@ -399,7 +399,7 @@ async def test_a_run_while_an_earlier_one_waits_for_a_yes_is_skipped(t: Calls):
 
 
 async def test_a_version_published_by_someone_we_dont_know_stops_before_anything_runs(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("safe", Publisher(None), deployed=DEPLOYED)
+    t.workflows.versions["v2"] = RanVersion("can_run", Publisher(None), deployed=DEPLOYED)
     t.started("101", version="v2")
     assert await t.call("101") == UNKNOWN_PUBLISHER
     assert await t.runs() == []
@@ -410,7 +410,7 @@ async def test_a_version_published_by_someone_we_dont_know_stops_before_anything
     "version",
     [
         pytest.param(
-            RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED), id="failed-the-check"
+            RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED), id="failed-the-check"
         ),
         pytest.param(None, id="not-checked-yet"),
     ],
@@ -424,12 +424,6 @@ async def test_a_version_that_did_not_pass_the_check_stops_before_reading(
     assert await t.call("101") == VERSION_FAILED
     assert await t.runs() == []
     assert t.sources.reads == []
-
-
-async def test_writes_refused_still_runs_so_the_gateway_can_refuse_the_write(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("writes_refused", Publisher(ALICE), deployed=DEPLOYED)
-    t.started("101", version="v2")
-    assert await t.call("101") == Answer((RELEASE,))
 
 
 async def test_a_workflow_that_is_not_ours_is_refused(t: Calls):
@@ -509,7 +503,7 @@ async def test_an_expired_start_is_refused(t: Calls):
 
 
 async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED)
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "run_now", WORKFLOW, "hook-1")
     t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
@@ -524,7 +518,7 @@ async def test_a_start_for_a_version_that_failed_the_check_stops_its_pending_run
 
 
 async def test_a_start_stopped_at_record_the_run_names_that_block(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED)
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "test", WORKFLOW, "hook-1")
     t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
@@ -564,14 +558,14 @@ async def test_a_retry_carries_no_version_of_its_own_and_runs_on_its_originals(t
 
 async def test_a_retry_of_a_version_since_graded_failed_is_refused(t: Calls):
     await stopped_on_timeout(t)
-    t.workflows.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED)
+    t.workflows.versions["v1"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     t.started("102", "retry", retry_of="101", version=None)
     assert await t.call("102", node="Compare", work=AgentCall(CARD.id, {})) == VERSION_FAILED
     assert isinstance((await t.only_run()).state, Failed)
 
 
 async def test_a_retry_of_a_stop_that_cannot_be_retried_is_refused(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED)
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     run_id = await t.pending_run()
     start = await issue_start(t.h.db, "test-start-secret", run_id, "run_now", WORKFLOW, "hook-1")
     t.started("101", "webhook", nonce=str(start.body["nonce"]), version="v2")
@@ -841,7 +835,7 @@ async def test_record_the_run_links_the_run_and_lets_the_blocks_after_it_go_on(t
 
 
 async def test_record_the_run_stops_a_version_that_did_not_pass_the_check(t: Calls):
-    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE), deployed=DEPLOYED)
+    t.workflows.versions["v2"] = RanVersion("cant_run", Publisher(ALICE), deployed=DEPLOYED)
     t.started("101", version="v2")
     assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
     assert await t.runs() == []

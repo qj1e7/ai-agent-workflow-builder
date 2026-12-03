@@ -47,7 +47,6 @@ from platform_api.orchestration import (
     Schedule,
     SettingsCheck,
     TryAgain,
-    add_yes,
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
@@ -57,7 +56,7 @@ from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
-from tests.test_drafted_workflows import HELD, Lab, Rules, lab
+from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab, without_an_ask
 from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
 pytestmark = pytest.mark.anyio
@@ -101,6 +100,24 @@ async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party
     assert lab.n8n.saved == [], "nothing is in the platform's n8n before the yes"
     again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
     assert again.status_code == 409, "a second press while it waits, with approval on"
+
+
+async def test_a_draft_deployed_with_a_risk_note_keeps_it_in_its_version_s_findings(lab: Lab):
+    """A workflow's findings are what the checker found in the version in use, one per stop or
+    risk note. A draft whose write has no Ask an Approver step deploys with that note."""
+    lab.drafter.answers = [drafted(without_an_ask())]
+    view = await lab.mine((await lab.start(user="alice"))["drafted_id"])
+
+    after = await lab.deployed(view, user="carol")
+
+    assert (after["state"], after["deploy"]["state"]) == ("deployed", "on")
+    async with lab.db.connection("builder") as conn:
+        rows = await (
+            await conn.execute("SELECT grade, findings FROM builder.use_case_versions")
+        ).fetchall()
+    assert [(row["grade"], row["findings"]) for row in rows] == [
+        ("can_run", ['"Make the ticket" makes its changes with no approval on each run.'])
+    ]
 
 
 async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_presser(lab: Lab):
@@ -583,29 +600,40 @@ async def test_a_change_while_it_waits_withdraws_the_deploy(lab: Lab):
 # The migration
 
 
-def _use_case(conn: psycopg.Connection[Any], use_case_id: str, *, draft: bool) -> None:
+def _use_case(
+    conn: psycopg.Connection[Any], use_case_id: str, *, draft: bool, grade: str = "can_run"
+) -> None:
     conn.execute(
         "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
         " left_out, draft, engine, n8n_workflow_id) VALUES (%s, 'alice', %s, 1, '{}', %s,"
         " 'own', %s)",
         (use_case_id, NOW, draft, f"wf_{use_case_id}"),
     )
-    _version(conn, use_case_id, 1, published=not draft)
+    _version(conn, use_case_id, 1, published=not draft, grade=grade)
 
 
-def _version(conn: psycopg.Connection[Any], use_case_id: str, number: int, *, published: bool):
-    """A version n8n holds, published from the Portal by Carol, or only saved in n8n."""
+def _version(
+    conn: psycopg.Connection[Any],
+    use_case_id: str,
+    number: int,
+    *,
+    published: bool,
+    grade: str = "can_run",
+):
+    """A version n8n holds, published from the Portal by Carol, or only saved in n8n. Before
+    builder 0042 a version that runs was graded safe."""
     document = '{"nodes": [], "connections": {}, "settings": {"timezone": "Asia/Singapore"}}'
     conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, n8n_version_id, grade, document, digest,"
         " published_by, published_in) VALUES (%s, %s, 'agent_cards', 'n', 'i', '{}', %s,"
-        " %s, 'safe', %s, 'dg', %s, %s)",
+        " %s, %s, %s, 'dg', %s, %s)",
         (
             use_case_id,
             number,
             NOW,
             f"v{number}",
+            grade,
             document,
             "carol" if published else None,
             "portal" if published else None,
@@ -623,8 +651,8 @@ def test_the_backfill_records_each_live_version_and_never_a_draft(postgres: Post
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
         try:
             downgrade("builder", postgres.owner, "0036")
-            _use_case(conn, "uc_live", draft=False)
-            _use_case(conn, "uc_draft", draft=True)
+            _use_case(conn, "uc_live", draft=False, grade="safe")
+            _use_case(conn, "uc_draft", draft=True, grade="safe")
 
             upgrade("builder", postgres.owner)
             upgrade("builder", postgres.owner)
@@ -862,15 +890,6 @@ def test_a_carried_version_reports_its_failures_only_to_the_platform_s_error_wor
     assert may_carry("engine_move", "uc", old, deepcopy(old), ERROR_WORKFLOW) is False
 
 
-def test_putting_the_yes_back_may_carry_only_the_ask_before_each_write():
-    skipped = lay_out(RELEASE_CHECK)
-    skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
-    asked = add_yes(skipped, "uc").document
-
-    assert may_carry("add_the_yes_back", "uc", skipped, asked, ERROR_WORKFLOW) is True
-    assert may_carry("add_the_yes_back", "uc", skipped, skipped, ERROR_WORKFLOW) is False
-
-
 def test_a_move_off_the_shared_run_workflow_may_carry_only_code_s_own_layout():
     laid = lay_out(RELEASE_CHECK)
     assert may_carry("engine_move", "uc", laid, deepcopy(laid), ERROR_WORKFLOW) is True
@@ -939,7 +958,7 @@ def _stored(conn: psycopg.Connection[Any], use_case_id: str, number: int, n8n: s
     conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, n8n_version_id, grade, document, digest)"
-        " VALUES (%s, %s, 'agent_cards', 'n', 'i', '{}', %s, %s, 'safe', %s, %s)",
+        " VALUES (%s, %s, 'agent_cards', 'n', 'i', '{}', %s, %s, 'can_run', %s, %s)",
         (use_case_id, number, NOW, n8n, json(doc), run_digest(doc)),
     )
 

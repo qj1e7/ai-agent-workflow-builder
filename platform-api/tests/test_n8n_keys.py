@@ -18,7 +18,7 @@ import pytest
 
 from platform_api.builder import Builder, key_sweep
 from platform_api.builder.key_sweep import OFF_IN_N8N, STILL_ON, TAKEN_OFF, KeySweep
-from platform_api.builder.service import NOT_SHOWN, UNCHECKED_TEST
+from platform_api.builder.service import NOT_SHOWN, STOPPED_TEST
 from platform_api.orchestration import KEYS, N8nError, PlatformKeys
 from platform_api.orchestration.n8n_credentials import (
     GONE_WITHIN,
@@ -26,6 +26,7 @@ from platform_api.orchestration.n8n_credentials import (
     PLANTED_KIND,
     key_test_line,
 )
+from platform_api.orchestration.workflow_check import NO_ADDRESSES
 from platform_api.settings import KeySystem, N8nKey
 from tests.fake_n8n import FakeN8n
 from tests.support import NOW
@@ -103,7 +104,7 @@ async def k(s: InN8n) -> AsyncIterator[Keyed]:
     keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN)
     await keys.adopt(PLACES)
     workflows = Workflows(s.n8n, s.lab.h.db)
-    sweep = KeySweep(s.lab.h.db, keys, workflows)
+    sweep = KeySweep(s.lab.h.db, keys, workflows, NO_ADDRESSES)
     lab: Lab = s.lab
     lab.builder = Builder(
         lab.h.db,
@@ -320,10 +321,15 @@ def slack_in(k: Keyed, workflow_id: str) -> dict[str, Any]:
     return block
 
 
-def deletes_in_slack(workflow: dict[str, Any]) -> None:
-    """n8n's Slack block set to delete, still naming the platform's key, after the trigger."""
+MEMBERS_KEY = "member-slack-key"
+"""A key a member made in n8n, which the platform did not make."""
+
+
+def with_a_member_s_key(workflow: dict[str, Any]) -> None:
+    """n8n's Slack block naming a key the platform did not make, after the trigger: a stop n8n
+    would run anyway, whatever the platform's first call says."""
     [block] = [n for n in workflow["nodes"] if n["name"] == "Tell Slack"]
-    block["parameters"] = {**block["parameters"], "operation": "delete", "timestamp": "1"}
+    block["credentials"] = {"slackApi": {"id": MEMBERS_KEY, "name": "Carol's Slack"}}
 
 
 async def finding(k: Keyed, use_case_id: str) -> tuple[str, str]:
@@ -341,14 +347,14 @@ async def test_the_sweep_takes_off_every_live_version_at_home_n8n_would_run_unch
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     clean, _ = await in_the_platforms_project(k.s)
     with_slack(k, workflow_id)
-    k.n8n.publish_as(workflow_id, carol, deletes_in_slack)
+    k.n8n.publish_as(workflow_id, carol, with_a_member_s_key)
     swept = await k.sweep.sweep()
     assert swept.taken_off == (workflow_id,)
     assert k.n8n.workflows[workflow_id]["activeVersionId"] is None
     assert workflow_id in k.n8n.workflows, "never deleted"
-    assert await finding(k, use_case_id) == ("needs_a_fix", TAKEN_OFF)
+    assert await finding(k, use_case_id) == ("cant_run", TAKEN_OFF)
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{clean}")).json()
-    assert (view["grade"], view["findings"]) == ("safe", [])
+    assert (view["grade"], view["findings"]) == ("can_run", [])
 
 
 async def runs(k: Keyed, use_case_id: str) -> httpx.Response:
@@ -361,12 +367,12 @@ async def test_no_test_run_starts_on_a_draft_n8n_would_run_unchecked(k: Keyed):
     await settled(k)
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     with_slack(k, workflow_id)
-    deletes_in_slack(k.n8n.workflows[workflow_id])
+    with_a_member_s_key(k.n8n.workflows[workflow_id])
     answer = await runs(k, use_case_id)
     assert answer.status_code == 409
-    words = '"Tell Slack" does something that is off: message delete.'
-    assert answer.json()["detail"] == UNCHECKED_TEST.format(found=words)
-    del slack_in(k, workflow_id)["parameters"]["operation"]
+    words = '"Tell Slack" uses a key the platform did not make.'
+    assert answer.json()["detail"] == STOPPED_TEST.format(found=words)
+    slack_in(k, workflow_id)["credentials"] = {"slackApi": {"id": SLACK, "name": "Slack"}}
     assert (await runs(k, use_case_id)).status_code == 201
 
 
@@ -431,7 +437,7 @@ async def test_the_sweep_takes_off_a_live_version_n8n_does_not_show_and_goes_on(
     await settled(k)
     shy, shy_workflow = await in_the_platforms_project(k.s)
     _, other = await in_the_platforms_project(k.s)
-    k.n8n.publish_as(other, await member(k), deletes_in_slack_after_with_slack(k, other))
+    k.n8n.publish_as(other, await member(k), a_member_s_key_after_with_slack(k, other))
     workflows = k.sweep._n8n  # pyright: ignore[reportPrivateUsage]
     kept = workflows.kept
 
@@ -444,12 +450,12 @@ async def test_the_sweep_takes_off_a_live_version_n8n_does_not_show_and_goes_on(
     monkeypatch.setattr(workflows, "workflows_in", unlisted(workflows.workflows_in))
     swept = await k.sweep.sweep()
     assert set(swept.taken_off) == {shy_workflow, other}
-    assert await finding(k, shy) == ("needs_a_fix", TAKEN_OFF)
+    assert await finding(k, shy) == ("cant_run", TAKEN_OFF)
 
 
-def deletes_in_slack_after_with_slack(k: Keyed, workflow_id: str) -> Any:
+def a_member_s_key_after_with_slack(k: Keyed, workflow_id: str) -> Any:
     with_slack(k, workflow_id)
-    return deletes_in_slack
+    return with_a_member_s_key
 
 
 def unlisted(workflows_in: Any) -> Any:
@@ -499,14 +505,19 @@ async def test_a_take_off_whose_mark_is_lost_to_a_restart_is_marked_from_state(
     carol = await member(k)
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     with_slack(k, workflow_id)
-    k.n8n.publish_as(workflow_id, carol, deletes_in_slack)
+    k.n8n.publish_as(workflow_id, carol, with_a_member_s_key)
     async with held_row(k, use_case_id):
         assert (await k.sweep.sweep()).taken_off == (workflow_id,)
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
-    assert view["grade"] == "safe", "not marked while its row was held"
-    restarted = KeySweep(k.s.lab.h.db, k.keys, k.sweep._n8n)  # pyright: ignore[reportPrivateUsage]
+    assert view["grade"] == "can_run", "not marked while its row was held"
+    restarted = KeySweep(
+        k.s.lab.h.db,
+        k.keys,
+        k.sweep._n8n,  # pyright: ignore[reportPrivateUsage]
+        NO_ADDRESSES,
+    )
     assert (await restarted.sweep()).taken_off == ()
-    assert await finding(k, use_case_id) == ("needs_a_fix", OFF_IN_N8N)
+    assert await finding(k, use_case_id) == ("cant_run", OFF_IN_N8N)
 
 
 async def test_a_workflow_turned_off_on_purpose_is_not_marked(k: Keyed):
@@ -523,7 +534,7 @@ async def test_a_workflow_turned_off_on_purpose_is_not_marked(k: Keyed):
     await k.sweep.sweep()
     for use_case_id in (paused, draft):
         view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
-        assert (view["grade"], view["findings"]) == ("safe", []), view
+        assert (view["grade"], view["findings"]) == ("can_run", []), view
 
 
 async def test_a_workflow_n8n_has_off_is_marked_until_it_is_live_again(k: Keyed):
@@ -534,11 +545,11 @@ async def test_a_workflow_n8n_has_off_is_marked_until_it_is_live_again(k: Keyed)
     live = k.n8n.workflows[workflow_id]["activeVersionId"]
     k.n8n.workflows[workflow_id].update(activeVersionId=None, active=False)
     await k.sweep.sweep()
-    assert await finding(k, use_case_id) == ("needs_a_fix", OFF_IN_N8N)
+    assert await finding(k, use_case_id) == ("cant_run", OFF_IN_N8N)
     k.n8n.workflows[workflow_id].update(activeVersionId=live, active=True)
     await k.sweep.sweep()
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
-    assert (view["grade"], view["findings"]) == ("safe", [])
+    assert (view["grade"], view["findings"]) == ("can_run", [])
 
 
 async def test_the_daily_self_test_plants_a_key_n8n_takes(k: Keyed):
@@ -587,13 +598,13 @@ async def test_a_workflow_n8n_did_not_take_off_is_marked_and_tried_again(k: Keye
     carol = await member(k)
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     with_slack(k, workflow_id)
-    k.n8n.publish_as(workflow_id, carol, deletes_in_slack)
+    k.n8n.publish_as(workflow_id, carol, with_a_member_s_key)
     k.n8n.unpublish_answers = [502]
     assert (await k.sweep.sweep()).taken_off == ()
     assert k.n8n.workflows[workflow_id]["activeVersionId"] is not None
-    assert await finding(k, use_case_id) == ("needs_a_fix", STILL_ON)
+    assert await finding(k, use_case_id) == ("cant_run", STILL_ON)
     assert (await k.sweep.sweep()).taken_off == (workflow_id,)
-    assert await finding(k, use_case_id) == ("needs_a_fix", TAKEN_OFF)
+    assert await finding(k, use_case_id) == ("cant_run", TAKEN_OFF)
 
 
 async def test_a_workflow_marked_off_in_n8n_and_then_paused_loses_that_mark(k: Keyed):
@@ -602,11 +613,11 @@ async def test_a_workflow_marked_off_in_n8n_and_then_paused_loses_that_mark(k: K
     use_case_id, workflow_id = await in_the_platforms_project(k.s)
     k.n8n.workflows[workflow_id].update(activeVersionId=None, active=False)
     await k.sweep.sweep()
-    assert await finding(k, use_case_id) == ("needs_a_fix", OFF_IN_N8N)
+    assert await finding(k, use_case_id) == ("cant_run", OFF_IN_N8N)
     assert (await k.s.lab.move("alice", "pause", use_case_id)).status_code == 200
     await k.sweep.sweep()
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
-    assert (view["grade"], view["findings"]) == ("safe", [])
+    assert (view["grade"], view["findings"]) == ("can_run", [])
 
 
 @pytest.mark.parametrize("state", ["paused", "draft"])
@@ -625,7 +636,7 @@ async def test_a_workflow_off_here_that_n8n_runs_unchecked_is_taken_off_with_no_
             {"projectId": PLATFORM_PROJECT, "role": "workflow:owner"}
         ]
     with_slack(k, workflow_id)
-    k.n8n.publish_as(workflow_id, carol, deletes_in_slack)
+    k.n8n.publish_as(workflow_id, carol, with_a_member_s_key)
     assert (await k.sweep.sweep()).taken_off == (workflow_id,)
     view = (await k.s.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
     assert TAKEN_OFF not in view["findings"], view

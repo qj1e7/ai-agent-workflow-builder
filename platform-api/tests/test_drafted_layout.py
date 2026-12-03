@@ -16,7 +16,6 @@ from platform_api.orchestration import (
     TYPE_OF,
     KnownOptions,
     WorkflowPlan,
-    add_yes,
     attach_keys,
     grade,
     made_key,
@@ -142,7 +141,7 @@ def laid(plan: WorkflowPlan) -> dict[str, Any]:
 
 
 def checked(plan: WorkflowPlan) -> dict[str, Any]:
-    return attach_keys(add_yes(laid(plan), "uc_01JDRAFTED").document, KNOWN.keys)
+    return attach_keys(laid(plan), KNOWN.keys)
 
 
 def nodes(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -154,7 +153,7 @@ def test_the_drafted_release_check_passes_the_check_with_no_finding():
 
     graded = grade(document, ERROR_WORKFLOW, ZONE, KNOWN)
 
-    assert (graded.grade, graded.findings) == ("safe", ())
+    assert (graded.grade, graded.findings) == ("can_run", ())
 
 
 def test_each_value_stands_where_its_placeholder_was():
@@ -214,15 +213,17 @@ def test_a_run_time_in_words_code_can_t_read_keeps_its_placeholder():
     assert nodes(document)["Every Monday"]["parameters"]["rule"] == "<<run_time>>"
 
 
-def test_a_write_with_no_yes_before_it_gets_one():
+def test_a_write_with_no_yes_before_it_keeps_no_ask_and_runs_with_a_risk_note():
     plan = release_check().model_dump()
     plan["blocks"] = [b for b in plan["blocks"] if b["name"] != "Ask for a yes"]
     plan["wires"] = [*plan["wires"][:2], wire("Propose a ticket", "Make the ticket")]
 
     document = checked(WorkflowPlan.model_validate(plan))
+    graded = grade(document, ERROR_WORKFLOW, ZONE, KNOWN)
 
-    assert grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings == ()
-    assert any(n["type"] == "CUSTOM.wabAskForYes" for n in document["nodes"])
+    assert graded.grade == "can_run"
+    assert [(f.rule, f.block) for f in graded.notes] == [("no_yes_before_write", "Make the ticket")]
+    assert not any(n["type"] == "CUSTOM.wabAskForYes" for n in document["nodes"])
 
 
 def test_n8n_s_own_block_that_posts_gets_pinned_output_so_a_test_run_sends_nothing():

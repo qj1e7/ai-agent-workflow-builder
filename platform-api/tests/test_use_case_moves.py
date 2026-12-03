@@ -74,7 +74,7 @@ ASK_FOR_A_YES = "Ask an Approver"
 NEW_ERROR_WORKFLOW = "wfErrorReporterAgain"
 
 MOVED = RanVersion(
-    "safe",
+    "can_run",
     Publisher(ALICE.user_id),
     (Publisher(CAROL.user_id), Publisher(DAVE.user_id)),
 )
@@ -222,7 +222,7 @@ async def test_the_move_lays_it_out_in_n8n_with_its_schedule_and_puts_it_live(m:
         4,
     )
     version = await m.version(use_case_id, 4)
-    assert (version["grade"], version["made"]) == ("safe", "moved_to_n8n")
+    assert (version["grade"], version["made"]) == ("can_run", "moved_to_n8n")
     assert m.n8n.workflows[moved.workflow_id]["activeVersionId"] == version["n8n_version_id"]
     view = await m.builder.get_use_case(use_case_id)
     assert view is not None and view.state == "on" and view.next_run_at is not None
@@ -242,7 +242,7 @@ async def test_safety_a_moved_workflow_asks_for_a_yes_before_its_write(m: Moving
     assert isinstance(moved, MovedToN8n)
     workflow = m.n8n.workflows[moved.workflow_id]
     assert before(workflow["nodes"], workflow["connections"], CREATE_TICKET) == {ASK_FOR_A_YES}
-    assert (await m.version(use_case_id, 4))["grade"] == "safe"
+    assert (await m.version(use_case_id, 4))["grade"] == "can_run"
 
 
 async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m: Moving):
@@ -531,7 +531,7 @@ async def test_safety_restore_never_puts_back_a_version_kept_as_unsafe(m: Moving
     assert isinstance(await m.moves.move(use_case_id), MovedToN8n)
     async with m.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET grade = 'writes_refused' WHERE use_case_id = %s"
+            "UPDATE builder.use_case_versions SET grade = 'cant_run' WHERE use_case_id = %s"
             " AND version = 4",
             (use_case_id,),
         )
