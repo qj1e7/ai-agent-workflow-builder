@@ -58,16 +58,19 @@ export interface Pill {
 
 /** What the person who may say yes reads in the pill, on the request and on its run's page. */
 export const YOUR_YES: Pill = { label: 'Needs your approval', tone: 'wait' }
+/** What everyone else reads while it waits. */
+export const WAITING: Pill = { label: 'Waiting for approval', tone: 'wait' }
+export const DECLINED: Pill = { label: 'Declined', tone: 'quiet' }
 
 /** The request's one pill. While it waits, the person who may say yes reads that it needs theirs. */
 export function approvalPill(standing: Standing, canDecide: boolean): Pill {
   switch (standing.is) {
     case 'open':
-      return canDecide ? YOUR_YES : { label: 'Waiting for approval', tone: 'wait' }
+      return canDecide ? YOUR_YES : WAITING
     case 'approved':
       return { label: 'Approved', tone: 'ok' }
     case 'declined':
-      return { label: 'Declined', tone: 'quiet' }
+      return DECLINED
     case 'expired':
       return { label: 'No answer', tone: 'quiet' }
     case 'cancelled':
