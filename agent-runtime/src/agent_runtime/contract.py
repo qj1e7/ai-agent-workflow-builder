@@ -1140,13 +1140,13 @@ class TurnTrace(WireModel):
 
 
 type PlatformReady = Literal["workflows.simulate"]
+"""A planned capability the platform turns on where it has what it needs, as Simulation mode
+where there is a simulation n8n (ADR 0054)."""
 NOT_READY_HERE: Final = (
     "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it "
     "works shows them: a connection they use isn't set up or isn't answering. The Planner never "
     "says it can do one."
 )
-"""A planned capability the platform turns on where it has what it needs, as Simulation mode
-where there is a simulation n8n (ADR 0054)."""
 
 
 class AnswerRequest(WireModel):

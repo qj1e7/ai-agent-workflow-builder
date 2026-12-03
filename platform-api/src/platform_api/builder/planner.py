@@ -1170,6 +1170,7 @@ class PlannerFront:
         key = self._pseudonym_key
         person = None if key is None else pseudonym(key, viewer.user_id)
         trace = TurnTrace(id=self._trace_ids.new(viewer.user_id), chat=chat, person=person)
+        not_ready = await self._not_ready_here()
         try:
             async with asyncio.timeout(ANSWER_LIMIT_SECONDS):
                 result = await self._answers.answer(
@@ -1178,7 +1179,7 @@ class PlannerFront:
                     earlier,
                     changes_workflows=Role.OPERATOR in viewer.roles,
                     trace=trace,
-                    not_ready_here=await self._not_ready_here(),
+                    not_ready_here=not_ready,
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
