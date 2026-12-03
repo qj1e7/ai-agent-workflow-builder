@@ -21,6 +21,15 @@ export interface Thread {
 
 export const EMPTY: Thread = { messages: [], last: 0, chat: null }
 
+/** What the thread's one polite region says: the sentence of the answer it last read. */
+export interface Said {
+  readonly id: number
+  readonly text: string
+}
+
+/** The region after the answer `id` says `text`. A newer answer replaces the older one there. */
+export const sayInRegion = (now: Said | null, id: number, text: string): Said | null => (now?.id === id ? now : { id, text })
+
 export type ThreadAction =
   | { readonly type: 'sent'; readonly text: string; readonly chat: string }
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string }
