@@ -183,6 +183,12 @@ class Deployed:
     approved_by: UserId | None = None
     """The Approver who approved that deploy. None when approval was off, or for a version that
     went live before Deploy to live."""
+    systems: tuple[str, ...] = ()
+    """The systems the record names, as the workflow report names them."""
+    pressed_at: datetime | None = None
+    """When Deploy to live was pressed on what it deploys, through every carry, which is when the
+    record took each system's address and account. A key renewed after it is one the record
+    never saw, and the run's log says so."""
 
 
 @dataclass(frozen=True)

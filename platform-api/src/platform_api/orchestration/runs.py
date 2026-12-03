@@ -2,6 +2,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
+from zoneinfo import ZoneInfo
 
 from platform_api.monitoring import (
     PLATFORM,
@@ -11,6 +12,7 @@ from platform_api.monitoring import (
     ApprovalRequestedData,
     ExecutionLinkedData,
     ExecutionResumedData,
+    KeyRenewedData,
     LegDispatchedData,
     PendingEvent,
     RunCreatedData,
@@ -968,6 +970,19 @@ def execution_linked(execution: N8nExecutionId, mode: str) -> PendingEvent:
         "execution_linked",
         f"n8n execution {execution} is carrying the run ({mode}).",
         ExecutionLinkedData(execution_id=execution, mode=mode),
+    )
+
+
+def key_renewed(system: str, by: str, at: datetime, zone: ZoneInfo) -> PendingEvent:
+    """A system the run's version uses had its key renewed after that version was deployed,
+    which pauses nothing (ADR 0061, section 4)."""
+    shown = at.astimezone(zone)
+    return PendingEvent(
+        PLATFORM,
+        "key_renewed",
+        f"{system}'s key was renewed by {by} on {shown.day} {shown:%b}, {shown:%H:%M}, after "
+        "this version was deployed.",
+        KeyRenewedData(system=system, by=by, at=at),
     )
 
 

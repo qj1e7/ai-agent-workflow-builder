@@ -129,7 +129,15 @@ def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
     writes = () if record.described is None else record.described.writes
     asked = {block for write in writes if write.asked for block in write.fed_by}
     unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
-    return Deployed(record.deploy_id, pressed.pressed_by, unasked, pressed.approved_by)
+    systems = () if record.described is None else record.described.systems
+    return Deployed(
+        record.deploy_id,
+        pressed.pressed_by,
+        unasked,
+        pressed.approved_by,
+        tuple(place.system for place in systems),
+        pressed.pressed_at,
+    )
 
 
 def _publisher(by: str | None, where: str | None) -> Publisher | None:
