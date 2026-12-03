@@ -219,7 +219,7 @@ def read_back(
             takes = place_kinds(blocks[block]).get(path)
             moved = (block, path) not in laid_out
             if (moved and takes != setting.kind) or (takes is not None and takes != setting.kind):
-                return NotReadBack(_moved_words(setting.id, block, takes))
+                return NotReadBack(_moved_words(setting.label, block, takes))
             fills.append(SettingPlace(block=block, parameter=path))
             then.append(place_at(was.get(old, {}), path))
         if not fills:
@@ -334,16 +334,16 @@ def _short(text: str) -> str:
     return text if len(text) <= SHOWN else f"{text[:SHOWN]}…"
 
 
-def _moved_words(setting_id: str, block: str, takes: SettingKind | None) -> str:
+def _moved_words(label: str, block: str, takes: SettingKind | None) -> str:
     """Why a placeholder can't stand where the person moved it in n8n."""
     if takes is None:
         return (
-            f"<<{setting_id}>> moved to a place no setting fills, in “{block}”. Put it back, then "
-            "press Done in the sandbox again."
+            f"The “{label}” setting moved to a place no setting fills, in “{block}”. "
+            "Put it back, then press Done in the sandbox again."
         )
     what = PLACE_WORDS[takes]
     return (
-        f"<<{setting_id}>> moved to a place that takes {what}, in “{block}”. Put it back, or "
+        f"The “{label}” setting moved to a place that takes {what}, in “{block}”. Put it back, or "
         f"type the {what.removeprefix('a ').removeprefix('an ')} in the sandbox, then press Done "
         "in the sandbox again."
     )

@@ -339,8 +339,9 @@ def test_a_repository_s_placeholder_moved_to_where_a_channel_goes_is_refused():
 
     assert isinstance(read, NotReadBack), read
     assert read.words == (
-        "<<repository>> moved to a place that takes a Slack channel, in “Tell support”. Put it "
-        "back, or type the Slack channel in the sandbox, then press Done in the sandbox again."
+        "The “repository” setting moved to a place that takes a Slack channel, in “Tell support”. "
+        "Put it back, or type the Slack channel in the sandbox, then press Done in the sandbox "
+        "again."
     )
 
 
@@ -353,7 +354,7 @@ def test_a_channel_s_placeholder_moved_to_where_an_address_goes_is_refused():
     read = read_back(document, before, checked(before), FACTS, DAN, ZONE)
 
     assert isinstance(read, NotReadBack), read
-    assert read.words.startswith("<<channel_1>> moved to a place that takes an address")
+    assert read.words.startswith("The “channel 1” setting moved to a place that takes an address")
 
 
 def test_a_placeholder_moved_to_a_place_no_setting_fills_is_refused():

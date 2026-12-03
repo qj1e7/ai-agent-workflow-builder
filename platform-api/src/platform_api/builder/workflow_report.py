@@ -83,6 +83,8 @@ class SetUp:
     document: Mapping[str, Any]
     cards: Mapping[str, CardView]
     """The saved card each Agent block names, by its id (ADR 0023)."""
+    said: str | None = None
+    """Where its settings were set, when that is not the default for `laid_by`."""
 
 
 @dataclass(frozen=True)
@@ -381,8 +383,8 @@ _THIS_ITEM = re.compile(r"\$(?:json|input|binary)\b")
 
 def workflow_report(source: Source, team: Team) -> WorkflowReport:
     match source:
-        case SetUp(laid_by, document, cards):
-            return _report(document, cards, laid_by, None, team)
+        case SetUp(laid_by, document, cards, said):
+            return _report(document, cards, laid_by, None, team, said)
         case Drafted(document, cards, settings):
             return _report(document, cards, "drafter", settings, team)
 
@@ -393,6 +395,7 @@ def _report(
     laid_by: Literal["planner", "n8n", "drafter"],
     drafted: tuple[DraftSetting, ...] | None,
     team: Team,
+    said: str | None = None,
 ) -> WorkflowReport:
     graded = grade(document, team.error_workflow, team.time_zone, team.known)
     name = _quote(str(document.get("name") or ""))
@@ -444,7 +447,7 @@ def _report(
     )
     touches = tuple(touch for n in order for touch in _touches(version, n))
     settings = (
-        _set_settings(flow, order, document, team.time_zone, approvers, SAID[laid_by])
+        _set_settings(flow, order, document, team.time_zone, approvers, said or SAID[laid_by])
         if drafted is None
         else tuple(_draft_setting(s) for s in drafted)
     )
@@ -516,7 +519,7 @@ def _flags(findings: Sequence[Finding], override_built: bool) -> tuple[Flag, ...
 def _takes(clears: Clears) -> str:
     match clears:
         case FixedForYou():
-            return "Fix it in n8n. Code makes sure of it in every workflow it lays out."
+            return "The platform adds this itself when it builds a workflow. Here, fix it in n8n."
         case NeedsAnAnswer():
             return "The person setting it up answers it, in the chat or in n8n."
         case NeedsASetting():
@@ -601,7 +604,15 @@ def _card_place(
 ) -> Quoted | None:
     names = [i.name for i in card.inputs if i.kind == kind]
     given = dict(values)
-    return _quote(given[names[0]]) if len(names) == 1 and names[0] in given else None
+    return _given_place(given[names[0]]) if len(names) == 1 and names[0] in given else None
+
+
+def _given_place(place: object) -> Quoted | None:
+    """A place the workflow names, or nothing while it is still a question (`<<jira_project>>`),
+    so the card never shows the placeholder as if it were the place."""
+    if not isinstance(place, str) or PLACEHOLDER.fullmatch(place):
+        return None
+    return _quote(place)
 
 
 def _touches(version: _Version, name: str) -> list[Touch]:
@@ -613,7 +624,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case "read":
             system = _read_system(block.parameters)
             place = block.parameters.get("place")
-            at = _quote(place) if isinstance(place, str) else None
+            at = _given_place(place)
             return [Touch("reads", system, at, quoted, _reads(system, at))]
         case "agent":
             card = version.cards.get(str(block.parameters.get("agent")))
@@ -678,7 +689,7 @@ def _writes(version: _Version, name: str) -> list[Touch]:
                 if rule is None:
                     continue
                 place = block.parameters.get("place")
-                at = _quote(place) if isinstance(place, str) else None
+                at = _given_place(place)
                 proposed[TOOL_PLACES[rule.id][0], at, _verb(rule)] = None
             case _:
                 continue

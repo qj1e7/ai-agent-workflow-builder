@@ -198,8 +198,14 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
     return tuple(settings)
 
 
+RUN_TIME_LABEL: Final = "Run time"
+
+
 def _from_plan(setting: PlanSetting, given: Source | None) -> SettingNow:
     value, mark = setting.value, setting.mark
+    if setting.kind == "run_time":
+        # Code names it: the drafter's own label has been a block's name, "Every Monday at 9am".
+        setting = setting.model_copy(update={"label": RUN_TIME_LABEL})
     if setting.kind == "run_time":
         reading = run_time_of(value)
         if reading is None:

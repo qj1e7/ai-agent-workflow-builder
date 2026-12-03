@@ -936,3 +936,39 @@ def test_record_the_run_is_a_step_and_fixed_for_you_but_never_in_in_short() -> N
         (s.name.text, s.ours, s.tag) for s in report.steps if s.name.text == "Record the run"
     ] == [("Record the run", True, "Records the run")]
     assert "Record" not in text(report.in_short)
+
+
+def test_a_place_still_needed_never_shows_as_its_placeholder_in_short() -> None:
+    from tests.test_drafted_layout import ERROR_WORKFLOW as LAID_ERROR
+    from tests.test_drafted_layout import KNOWN as LAID_KNOWN
+    from tests.test_drafted_layout import checked, release_check
+
+    plan = release_check(run_time=None).model_dump()
+    for setting in plan["settings"]:
+        setting.update({"value": None, "mark": "needed"})
+    document = checked(WorkflowPlan.model_validate(plan))
+    assert "<<" in json.dumps(document)
+    report = workflow_report(Drafted(document, {}, ()), Team(LAID_ERROR, TEAM_ZONE, LAID_KNOWN))
+
+    assert "<<" not in text(report.in_short)
+    assert not any("<<" in text(touch.phrase) for touch in report.touches)
+
+
+def test_a_set_up_can_say_its_settings_were_set_in_the_sandbox() -> None:
+    report = workflow_report(SetUp("n8n", made_in_n8n(), {}, "Set in the sandbox"), TEAM)
+    assert {s.said for s in report.settings} == {"Set in the sandbox"}
+
+
+def test_a_run_time_is_always_called_run_time_not_by_the_drafter_s_words() -> None:
+    from platform_api.builder.drafted_settings import _from_plan
+    from platform_api.orchestration import PlanSetting
+
+    setting = PlanSetting(
+        id="run_time",
+        kind="run_time",
+        label="Every Monday at 9am",
+        fills=[],
+        value="monday 09:00",
+        mark="filled",
+    )
+    assert _from_plan(setting, None).label == "Run time"

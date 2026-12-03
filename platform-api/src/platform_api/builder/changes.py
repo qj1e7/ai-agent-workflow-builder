@@ -162,6 +162,8 @@ IN_SHORT: Final = (
     "A change to a live workflow, made in the sandbox. The live version keeps running until an "
     "Approver approves it."
 )
+IN_SANDBOX_SAID: Final = "Set in the sandbox"
+"""A change is always made in a sandbox copy, so its settings were set there."""
 APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
 CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "Every scenario passed on practice systems.",
@@ -904,7 +906,7 @@ class Changes:
         assert row.document is not None
         cards = {c.card_id: c for c in await self._cards.list()}
         team = await self._rules.todays_rules()
-        report = workflow_report(SetUp("n8n", row.document, cards), team)
+        report = workflow_report(SetUp("n8n", row.document, cards, IN_SANDBOX_SAID), team)
         return replace(report, approval=APPROVAL_LINE)
 
     async def _evidence(self, row: ChangeRow, report: WorkflowReport) -> ChangeEvidenceView:
