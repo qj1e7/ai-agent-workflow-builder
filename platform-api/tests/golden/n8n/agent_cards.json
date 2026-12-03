@@ -105,7 +105,7 @@
       "waitBetweenTries": 2000
     },
     {
-      "id": "8f45249b-1dd3-5b24-83b5-2ed9bf014534",
+      "id": "0abb6ed8-6360-5920-9735-87bbb5642587",
       "name": "Ask an Approver",
       "type": "CUSTOM.wabAskForYes",
       "typeVersion": 1,
