@@ -419,6 +419,7 @@ def grade(
         *_places(flow),
         *_words(flow),
         *_key_shaped(flow),
+        *_key_shaped_beside(document),
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
@@ -1354,12 +1355,33 @@ def _key_shaped(flow: Flow) -> Iterable[Finding]:
             )
 
 
+BESIDE_THE_BLOCKS: Final = ("pinData", "settings", "staticData")
+"""What a version keeps beside its blocks: their pinned output, the workflow's settings, and what
+its triggers saved between runs."""
+
+
+def _key_shaped_beside(document: Mapping[str, Any]) -> Iterable[Finding]:
+    """The same stop for what a version keeps beside its blocks (the Fable review of DG10, minor
+    5)."""
+    if any(KEY_SHAPE.search(text) for text in _all_texts(_beside(document))):
+        yield _found(
+            "key_shaped",
+            None,
+            "Its pinned output, settings or saved state hold something shaped like a key. Take it "
+            "out, and add the key on Settings, Systems.",
+        )
+
+
+def _beside(document: Mapping[str, Any]) -> list[object]:
+    return [document.get(field) for field in BESIDE_THE_BLOCKS]
+
+
 def holds_a_key(document: Mapping[str, Any]) -> bool:
-    """Whether anything a read-back could keep is shaped like a key: the workflow's name, or any
-    string anywhere in a block, its name and parameters, expressions and code included."""
-    return any(
-        KEY_SHAPE.search(text) for text in _all_texts([document.get("name"), document.get("nodes")])
-    )
+    """Whether anything a read-back could keep is shaped like a key: the workflow's name, any
+    string anywhere in a block, its name and parameters, expressions and code included, and what
+    the version keeps beside its blocks."""
+    kept = [document.get("name"), document.get("nodes"), *_beside(document)]
+    return any(KEY_SHAPE.search(text) for text in _all_texts(kept))
 
 
 def _all_texts(value: object) -> Iterable[str]:
