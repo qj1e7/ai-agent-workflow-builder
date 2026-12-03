@@ -191,3 +191,57 @@ async def test_a_pause_made_while_it_is_marked_is_kept_through_put_back(v: Versi
     answer = await put_back(v, use_case_id)
     assert (answer.status_code, answer.json()["state"]) == (200, "paused")
     assert await running_digest(v, workflow_id) is None, "the pause made while marked is kept"
+
+
+async def deployed(v: Versions, use_case_id: str, approval: str) -> None:
+    """Its version 1 went live by Deploy to live with Bob's approval, or while Bob had turned
+    approval off: the one record that counts for it."""
+    off = approval == "off"
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'withdrawn'"
+            " WHERE use_case_id = %s AND version = 1 AND state = 'on'",
+            (use_case_id,),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, approval_off_by, approval_off_at, version, n8n_version_id)"
+            " SELECT 'dep_test_' || use_case_id, use_case_id, 'on', 'alice', %s, %s, %s, %s,"
+            " %s, version, n8n_version_id FROM builder.use_case_versions"
+            " WHERE use_case_id = %s AND version = 1",
+            (
+                uow.now,
+                approval,
+                None if off else "bob",
+                "bob" if off else None,
+                uow.now if off else None,
+                use_case_id,
+            ),
+        )
+
+
+async def use_case(v: Versions, use_case_id: str) -> dict[str, Any]:
+    answer = await v.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+async def test_put_back_writes_back_a_version_deployed_with_approval_off_and_says_so(v: Versions):
+    use_case_id, workflow_id = await drifted(v)
+    await deployed(v, use_case_id, "off")
+    approved = await approved_digest(v, use_case_id)
+
+    before = await use_case(v, use_case_id)
+    answer = await put_back(v, use_case_id)
+
+    assert (before["state"], before["deployed_with_approval_off"]) == ("changed_outside", True)
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()["state"], answer.json()["version"]) == ("on", 1)
+    assert await running_digest(v, workflow_id) == approved
+
+
+async def test_a_version_an_approver_approved_reads_as_approved_once_changed_outside(v: Versions):
+    use_case_id, _ = await drifted(v)
+    await deployed(v, use_case_id, "asked")
+
+    assert (await use_case(v, use_case_id))["deployed_with_approval_off"] is False

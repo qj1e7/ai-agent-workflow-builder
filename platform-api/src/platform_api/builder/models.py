@@ -388,6 +388,12 @@ class UseCaseView(WireModel):
         "Approver approved, in plain words, one per line. Its versions are as the platform kept "
         "them: the change made in n8n is never kept as a version. Empty otherwise.",
     )
+    deployed_with_approval_off: bool = Field(
+        default=False,
+        description="While state is changed_outside: the version Put back writes went live by "
+        "Deploy to live while approval was off, so no Approver approved it (ADR 0061). False "
+        "otherwise.",
+    )
 
 
 class UseCaseList(WireModel):

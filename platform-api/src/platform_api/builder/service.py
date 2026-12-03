@@ -128,6 +128,7 @@ from platform_api.builder.versions import (
     publish,
     run_digest,
     schedule_of,
+    standing_source,
     undo,
     version_view,
     versions_of,
@@ -227,8 +228,9 @@ def _schedule_view(
 
 
 def _set_up_approved(row: Mapping[str, Any]) -> bool:
-    """Version 1 came from a set-up approval or a Planner layout from our own blocks, never from
-    n8n's editor as a workflow made in n8n was (ADR 0058, point 4)."""
+    """Version 1 went live through Deploy to live, approved or with approval off, or through a
+    set-up approval before it, never from n8n's editor as a workflow made in n8n was (ADR 0058,
+    point 4, and ADR 0061)."""
     return row["made_in_n8n_by"] is None
 
 
@@ -428,10 +430,10 @@ type PutBackRefused = (
 NOT_CONNECTED = "This platform is not connected to n8n."
 NOT_CHANGED_OUTSIDE = "It wasn't changed outside the platform, so there is nothing to put back."
 NO_APPROVED_RECORD = (
-    "The platform has no copy of the approved version it can write, so it can't put it back."
+    "The platform has no copy of the deployed version it can write, so it can't put it back."
 )
-NOT_PUT_BACK = "n8n didn't take the approved version, so it stays off. Try again."
-NOT_AS_APPROVED = "n8n didn't keep the approved version as written, so it stays off. Try again."
+NOT_PUT_BACK = "n8n didn't take the deployed version, so it stays off. Try again."
+NOT_AS_APPROVED = "n8n didn't keep the deployed version as written, so it stays off. Try again."
 
 type Republished = (
     UseCaseView
@@ -699,7 +701,26 @@ class Builder:
             return None
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
-        return (await self._views([row], schedules, viewer))[0]
+        view = (await self._views([row], schedules, viewer))[0]
+        if view.state != "changed_outside":
+            return view
+        off = await self._deployed_with_approval_off(use_case_id, view.version)
+        return view.model_copy(update={"deployed_with_approval_off": off})
+
+    async def _deployed_with_approval_off(self, use_case_id: str, version: int) -> bool:
+        """Whether the deploy record of the version Put back writes says approval was off."""
+        async with self._db.connection("builder") as conn:
+            source = standing_source(await versions_of(conn, use_case_id), version)
+            if source is None:
+                return False
+            row = await (
+                await conn.execute(
+                    "SELECT approval FROM builder.deploys"
+                    " WHERE use_case_id = %s AND version = %s AND state = 'on'",
+                    (use_case_id, source),
+                )
+            ).fetchone()
+        return row is not None and row["approval"] == "off"
 
     async def _views(
         self,
@@ -1157,14 +1178,15 @@ class Builder:
         self, use_case_id: str, principal: Principal, via: Via = "page"
     ) -> UseCaseView | PutBackRefused | None:
         """Put back the approved version (ADR 0058, as amended 3 Dec 2026), point 4's roll back
-        to a version an Approver approved before. On a workflow the drift check turned off
-        because it was changed outside the platform, n8n runs the version in use again, the one
-        an Approver approved, as the platform kept it, written over whatever n8n holds now, since
-        nobody may change it there, and read back by its run digest. The mark clears, and the
-        workflow is as it was before it was changed outside: on, or paused if an Operator had
-        paused it. It makes no new version and needs no sandbox n8n. A version in use that no
-        Approver approved, such as one kept from n8n's editor before the drift check, is never
-        put back. Asked again once done, it answers the same."""
+        to the version that went live. On a workflow the drift check turned off because it was
+        changed outside the platform, n8n runs the version in use again, the one deployed to
+        live, whether an Approver approved it or approval was off (ADR 0061), as the platform
+        kept it, written over whatever n8n holds now, since nobody may change it there, and read
+        back by its run digest. The mark clears, and the workflow is as it was before it was
+        changed outside: on, or paused if an Operator had paused it. It makes no new version and
+        needs no sandbox n8n. A version in use that never went live through the platform, such
+        as one kept from n8n's editor before the drift check, is never put back. Asked again once
+        done, it answers the same."""
         if self._n8n is None:
             return N8nNotReady(NOT_CONNECTED)
         async with self._db.transaction("builder") as uow:

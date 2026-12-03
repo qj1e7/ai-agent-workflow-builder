@@ -19,7 +19,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from platform_api.builder import Builder
-from platform_api.builder.fixes import Trying, WentLive
+from platform_api.builder.beside_deploys import Trying, WentLive
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
 from platform_api.builder.service import NO_START, TURNED_OFF

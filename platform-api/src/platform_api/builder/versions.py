@@ -231,6 +231,21 @@ def approved(versions: Sequence[Version], number: int, set_up_approved: bool) ->
     return False
 
 
+def standing_source(versions: Sequence[Version], number: int) -> int | None:
+    """The version whose own standing version `number` has: itself, or the one Save schedule,
+    Undo, Roll back or Add the yes back made it from. None when nothing it came from stands."""
+    by_number = {version.number: version for version in versions}
+    while (version := by_number.get(number)) is not None:
+        match standing(version):
+            case "approved" | "as_set_up":
+                return number
+            case SameAs(number=earlier) if earlier < number:
+                number = earlier
+            case _:
+                return None
+    return None
+
+
 type Undo = (
     Publish | AlreadyUndone | NoSuchVersion | NotAScheduleChange | ChangedSince | NotApproved
 )
