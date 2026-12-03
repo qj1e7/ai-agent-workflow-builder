@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import watchlist from '../../../../contracts/fixtures/builder/use-case.json'
 import type { UseCaseView } from '../../api/types'
+import draftedList from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { DraftedItemView } from '../../api/types'
 import { boardOf } from './boardTiles'
 import { SlimList } from './SlimList'
 
@@ -58,3 +60,19 @@ describe('the slim list beside the chat', () => {
     expect(html).toContain('Needs you')
   })
 })
+
+describe('a drafted workflow sent for approval in the slim list', () => {
+  it('is a row after the workflows, with the Draft mark and its name, opening its card in the chat', () => {
+    const sent = (draftedList as { drafted: DraftedItemView[] }).drafted[1] as DraftedItemView
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <SlimList board={boardOf([made('a')], NOW, [sent])} needs={0} operator />
+      </MemoryRouter>,
+    )
+    expect(html.match(/<li/g)).toHaveLength(2)
+    expect([...html.matchAll(/role="img"[^>]*aria-label="([^"]*)"/g)].map((m) => m[1])).toEqual(['On', 'Draft'])
+    expect(html.indexOf('Workflow a')).toBeLessThan(html.indexOf('Release check'))
+    expect(html).toContain(`href="/?drafted=${sent.drafted_id}"`)
+  })
+})
+

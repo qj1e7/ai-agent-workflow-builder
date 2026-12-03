@@ -3,6 +3,8 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import watchlist from '../../../../contracts/fixtures/builder/use-case.json'
 import type { UseCaseView } from '../../api/types'
+import draftedList from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { DraftedItemView } from '../../api/types'
 import type { StepDraw } from '../../ui/StepLine'
 import { Board, NextUp } from './Board'
 import { BOARD_SHOWN, boardOf } from './boardTiles'
@@ -91,3 +93,26 @@ describe('the line that says nothing needs the person', () => {
     expect(line(null, [])).toBe('')
   })
 })
+
+describe('a drafted workflow sent for approval on Home’s board', () => {
+  const sent = (draftedList as { drafted: DraftedItemView[] }).drafted[1] as DraftedItemView
+  const html = renderToStaticMarkup(
+    <MemoryRouter>
+      <Board board={boardOf([made('a')], NOW, [sent])} steps={new Map()} now={NOW} heading="Your workflows" nameOf={(id) => id} />
+    </MemoryRouter>,
+  )
+  const tile = html.slice(html.indexOf(`data-drafted-id="${sent.drafted_id}"`))
+
+  it('is a tile after the workflows, counted with them, as the sketch draws it: Draft, and when it was sent for approval', () => {
+    expect(html.match(/<li/g)).toHaveLength(2)
+    expect(html).toMatch(/Your workflows <span[^>]*>2<\/span>/)
+    expect(tile).toContain('Release check')
+    expect(tile).toContain('>Draft<')
+    expect(tile).toMatch(/Last run<\/b><span>Sent for approval [^<]*9:03\.<\/span>/)
+  })
+
+  it('opens its card in the chat, as its row on Workflows does', () => {
+    expect(tile).toContain(`href="/?drafted=${sent.drafted_id}"`)
+  })
+})
+

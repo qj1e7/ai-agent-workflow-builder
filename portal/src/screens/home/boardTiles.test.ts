@@ -3,6 +3,8 @@ import watchlist from '../../../../contracts/fixtures/builder/use-case.json'
 import failure from '../../../../contracts/fixtures/runs/failure.json'
 import success from '../../../../contracts/fixtures/runs/success.json'
 import type { UseCaseView } from '../../api/types'
+import draftedList from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { DraftedItemView } from '../../api/types'
 import { keys } from '../../api/queries'
 import { BOARD_SHOWN, boardOf, nextUp, readsOf, stepsOfRun } from './boardTiles'
 
@@ -84,5 +86,25 @@ describe('what the board reads', () => {
     expect(waiting).not.toEqual(keys.runSteps('alice', 'run_2', 'awaiting_approval'))
     expect(waiting).toEqual(keys.runSteps('alice', 'run_1', 'awaiting_approval'))
     expect(waiting.slice(0, 3)).toEqual(keys.run('alice', 'run_1'))
+  })
+})
+
+describe('drafted workflows on the Home board, as the sketch draws them', () => {
+  const [unsent, sent] = (draftedList as { drafted: DraftedItemView[] }).drafted as [DraftedItemView, DraftedItemView]
+  const setUp: DraftedItemView = { ...sent, drafted_id: 'dw_setting_up', state: 'approved' }
+
+  it('lists the ones sent for approval after the workflows, counts them, and leaves out one not sent yet', () => {
+    const { tiles, drafted, total } = boardOf([made('a')], NOW, [unsent, sent, setUp])
+    expect(tiles.map((tile) => tile.useCase.use_case_id)).toEqual(['a'])
+    expect(drafted.map((item) => item.drafted_id)).toEqual([sent.drafted_id, 'dw_setting_up'])
+    expect(total).toBe(3)
+  })
+
+  it('draws them only in the tiles the workflows leave, and still counts every one', () => {
+    const list = Array.from({ length: BOARD_SHOWN - 1 }, (_, index) => made(`w${String(index)}`))
+    const { tiles, drafted, total } = boardOf(list, NOW, [sent, setUp])
+    expect(tiles.length + drafted.length).toBe(BOARD_SHOWN)
+    expect(drafted.map((item) => item.drafted_id)).toEqual([sent.drafted_id])
+    expect(total).toBe(BOARD_SHOWN + 1)
   })
 })
