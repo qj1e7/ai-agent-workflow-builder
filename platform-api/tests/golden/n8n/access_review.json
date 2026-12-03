@@ -1,0 +1,271 @@
+{
+ "name": "Quarterly access review",
+ "nodes": [
+  {
+   "name": "About this workflow",
+   "type": "n8n-nodes-base.stickyNote",
+   "typeVersion": 1,
+   "position": [
+    0,
+    -400
+   ],
+   "parameters": {
+    "content": "## Quarterly access review\nReads who is in the Ops admins group in Microsoft Entra, keeps the accounts with no sign-in for 90 days, and removes them from the group once two Approvers approve, one after the other.\n\nThe Approvers see the accounts before anything is removed. Nobody who started the run or made the workflow can approve it.",
+    "height": 260,
+    "width": 460
+   },
+   "id": "48ac8d2d-1110-5e80-a5e0-c8798987fb84"
+  },
+  {
+   "name": "Every quarter",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.2,
+   "position": [
+    0,
+    0
+   ],
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "months",
+       "monthsInterval": 3,
+       "triggerAtDayOfMonth": 1,
+       "triggerAtHour": 9,
+       "triggerAtMinute": 0
+      }
+     ]
+    }
+   },
+   "id": "2ae45e5b-5e13-5410-8e29-f2787406b687"
+  },
+  {
+   "name": "Start from the Portal",
+   "type": "CUSTOM.wabStartFromPortal",
+   "typeVersion": 1,
+   "position": [
+    0,
+    200
+   ],
+   "parameters": {},
+   "webhookId": "855a1ca2-f9cf-56fa-8786-053e7e8b7f70",
+   "id": "7cbcc21b-5538-58ef-9588-106467f547ed"
+  },
+  {
+   "name": "Record the run",
+   "type": "CUSTOM.wabRecordTheRun",
+   "typeVersion": 1,
+   "position": [
+    220,
+    0
+   ],
+   "parameters": {},
+   "id": "da10e042-1e6b-5a87-ac2c-9c9407ce5759"
+  },
+  {
+   "name": "Read group members",
+   "type": "n8n-nodes-base.microsoftEntra",
+   "typeVersion": 1,
+   "position": [
+    440,
+    0
+   ],
+   "parameters": {
+    "resource": "user",
+    "operation": "getAll",
+    "returnAll": true,
+    "filter": "memberOf/any(g:g/displayName eq 'Ops admins')"
+   },
+   "id": "cfb40db4-87a2-5ea4-9c14-337419c7a4c2"
+  },
+  {
+   "name": "No sign-in for 90 days",
+   "type": "n8n-nodes-base.filter",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ],
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "typeValidation": "loose",
+      "version": 2
+     },
+     "conditions": [
+      {
+       "id": "2b061e5d-50e0-5e86-b3e0-f4b1e253c98a",
+       "leftValue": "={{ $json.signInActivity.lastSignInDateTime }}",
+       "rightValue": "={{ $now.minus({days: 90}).toISO() }}",
+       "operator": {
+        "type": "dateTime",
+        "operation": "before"
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "c0284bda-9456-570b-81d0-f09404b8bc5e"
+  },
+  {
+   "name": "Ask 2 Approvers",
+   "type": "CUSTOM.wabAskForYes",
+   "typeVersion": 1,
+   "position": [
+    880,
+    0
+   ],
+   "parameters": {
+    "approvers": 2
+   },
+   "id": "9ed29483-f58c-5a78-a866-43b668dc49f9"
+  },
+  {
+   "name": "Remove from group",
+   "type": "n8n-nodes-base.microsoftEntra",
+   "typeVersion": 1,
+   "position": [
+    1100,
+    0
+   ],
+   "parameters": {
+    "resource": "user",
+    "operation": "removeGroup",
+    "group": {
+     "__rl": true,
+     "mode": "list",
+     "value": "ops-admins"
+    },
+    "user": {
+     "__rl": true,
+     "mode": "id",
+     "value": "={{ $json.id }}"
+    }
+   },
+   "id": "595f8981-679f-5a6f-84fc-15355bcbfdeb"
+  },
+  {
+   "name": "Tell the team",
+   "type": "CUSTOM.wabTell",
+   "typeVersion": 1,
+   "position": [
+    1320,
+    0
+   ],
+   "parameters": {
+    "where": "channel",
+    "what": "result"
+   },
+   "id": "b4c1ce88-9f1b-51e7-ba8f-f3d4c8481c30"
+  },
+  {
+   "name": "Nothing to change",
+   "type": "n8n-nodes-base.noOp",
+   "typeVersion": 1,
+   "position": [
+    1100,
+    200
+   ],
+   "parameters": {},
+   "id": "bab56182-eed0-5fe7-81c7-2a8b04a7a3f2"
+  }
+ ],
+ "connections": {
+  "Every quarter": {
+   "main": [
+    [
+     {
+      "node": "Record the run",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Start from the Portal": {
+   "main": [
+    [
+     {
+      "node": "Record the run",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Record the run": {
+   "main": [
+    [
+     {
+      "node": "Read group members",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read group members": {
+   "main": [
+    [
+     {
+      "node": "No sign-in for 90 days",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "No sign-in for 90 days": {
+   "main": [
+    [
+     {
+      "node": "Ask 2 Approvers",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask 2 Approvers": {
+   "main": [
+    [],
+    [
+     {
+      "node": "Remove from group",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [],
+    [
+     {
+      "node": "Nothing to change",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Remove from group": {
+   "main": [
+    [
+     {
+      "node": "Tell the team",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Asia/Singapore",
+  "errorWorkflow": "wfErrorReporter01",
+  "saveExecutionProgress": true,
+  "saveManualExecutions": true
+ }
+}

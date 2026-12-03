@@ -31,8 +31,10 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import AlreadyOnN8n, MovedToN8n, WaitsForRun
 from platform_api.db import json
 from platform_api.orchestration import (
+    AskStep,
     Day,
     Deployed,
+    GuardedStep,
     Publisher,
     RanVersion,
     Schedule,
@@ -56,6 +58,9 @@ from tests.test_n8n_write import Writes, w
 from tests.test_orchestrator import ASK_APPROVAL, RUN_AGENTS, WRITE_ACTION
 
 pytestmark = pytest.mark.anyio
+
+CREATE_TICKET_STEP = GuardedStep("Create ticket", "Writes after approval", None, False)
+"""What the move's record says its Ask an Approver step guards (DG-ASK)."""
 
 __all__ = ["lab", "w"]
 
@@ -273,6 +278,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
             None,
             ("GitHub", "Jira", APPROVED_JIRA),
             record.pressed_at,
+            {"Ask an Approver": AskStep(1, (CREATE_TICKET_STEP,))},
         ),
     ), "a move has no press, so its record's own time is when it took each system's place"
     async with m.lab.h.db.connection("orchestration") as conn:

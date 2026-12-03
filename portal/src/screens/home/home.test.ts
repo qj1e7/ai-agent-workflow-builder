@@ -375,6 +375,12 @@ describe('the Approver’s heading', () => {
     expect(approverLine({ ...BOB, confirmations: [], approvals_total: 1 })).toBe('1 change needs your approval.')
     expect(approverLine({ ...BOB, confirmations: [], approvals_total: 5 })).toBe('5 changes need your approval.')
     expect(approverLine({ ...BOB, approvals: [], approvals_total: 0, confirmations: [] })).toBe('Nothing needs your approval.')
+    const ask = BOB.approvals[0]
+    if (!ask) throw new Error('the fixture has no request')
+    const bare = { ...ask, changes: 0, first_changes: [] }
+    expect(approverLine({ ...BOB, confirmations: [], approvals: [bare], approvals_total: 1 })).toBe('1 request waits for your approval.')
+    expect(approverLine({ ...BOB, confirmations: [], approvals: [bare, bare], approvals_total: 2 })).toBe('2 requests wait for your approval.')
+    expect(wordsOf({ kind: 'approval', key: 'a', at: bare.started_at, item: bare }, NOW).title).toBe('A run’s next steps wait for your approval')
     expect(approverLine(BOB), 'a request and two confirmations').toBe('3 things need you.')
     expect(approverHeading({ ...BOB, confirmations: [], approvals_total: 1 })).toBe('1 change needs your approval')
     expect(approverHeading({ ...BOB, approvals: [], approvals_total: 0, confirmations: [] })).toBe('Nothing needs your approval')

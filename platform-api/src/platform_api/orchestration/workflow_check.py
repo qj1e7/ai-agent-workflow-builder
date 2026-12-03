@@ -622,12 +622,20 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
+type AddressName = Literal["calls", "address"]
+"""What a parameter's name says of the values under it: `calls`, an address a block may call, so
+each is judged; `address` alone, maybe a street or an email address, so each is judged but clear
+free text (`_free_text`)."""
 ADDRESS_WORDS: Final = ("url", "uri", "endpoint", "host", "server", "address", "proxy", "domain")
-"""A parameter whose name contains one of these, in any case, holds an address a block may call,
-as nextURL, feedUrl and sseEndpoint do, wherever it sits in its parameters and whatever the class
-file says (the security review of DG10 and the Fable review of DG10, M1, deny by default). Every
-value under it is read as an address, a number or a flag too, so a street address built by an
-expression stops, and so does a flag such as Slack's unfurl_links."""
+"""A parameter whose name holds one of these anywhere, in any case, holds an address a block may
+call, as nextURL, feedUrl, sseEndpoint and websiteurl do, wherever it sits in its parameters and
+whatever the class file says (the security review of DG10 and the Fable review of DG10, M1, deny
+by default)."""
+BENIGN_WORDS: Final = ("hourly", "security", "observer", "serverside")
+"""Words that hold an address word but name no address, which a name is read without first (the
+team lead's call after the security review of the DG10 polish): url in Harvest's hourly_rate, uri
+in AWS's securityGroups, server in Freshservice's observers and in S3's serverSideEncryption. Each
+is from the catalogue scan, and test_workflow_check.py names its parameters."""
 DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
     {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
 )
@@ -695,41 +703,74 @@ def _platform_words(name: str, called: set[Called | None]) -> str:
 
 def _address_values(block: Block) -> list[JsonValue]:
     """The values at the paths the class file names, and every value under a key named like an
-    address anywhere in the block's parameters."""
+    address anywhere in the block's parameters, but clear free text under the word address."""
     listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
-    return [*listed, *_keyed(dict(block.parameters))]
+    keyed = _keyed(dict(block.parameters))
+    return [*listed, *(v for v, named in keyed if named == "calls" or not _free_text(v))]
 
 
-def _keyed(value: JsonValue, named: bool = False) -> Iterable[JsonValue]:
-    """Every value under a key named like an address: each one inside a mapping or a list, and a
-    resource locator whole. Fail closed (the security review of the DG10 fix): a number or a
-    flag is read too, since 2130706433 is 127.0.0.1."""
+def _address_name(key: str) -> AddressName | None:
+    lowered = key.lower()
+    for benign in BENIGN_WORDS:
+        lowered = lowered.replace(benign, " ")
+    found = {word for word in ADDRESS_WORDS if word in lowered}
+    if found - {"address"}:
+        return "calls"
+    return "address" if found else None
+
+
+def _keyed(
+    value: JsonValue, named: AddressName | None = None
+) -> Iterable[tuple[JsonValue, AddressName]]:
+    """Every value under a key named like an address, with what the nearest such name says, or
+    `calls` once any name above it calls: each one inside a mapping or a list, and a resource
+    locator whole. Fail closed (the security review of the DG10 fix): a number is read too, since
+    2130706433 is 127.0.0.1."""
     match value:
         case dict() if named and value.get("__rl") is True:
-            yield value
+            yield value, named
         case dict():
             for key, inner in value.items():
-                yield from _keyed(inner, named or any(w in key.lower() for w in ADDRESS_WORDS))
+                yield from _keyed(
+                    inner, "calls" if named == "calls" else _address_name(key) or named
+                )
         case list():
             for inner in value:
                 yield from _keyed(inner, named)
         case _ if named:
-            yield value
+            yield value, named
         case _:
             return
+
+
+URL_MARK: Final = re.compile(r"[/\\]{2}|:[/\\]")
+"""What a web address holds and free text doesn't: two slashes, or a colon before a slash."""
+
+
+def _free_text(value: JsonValue) -> bool:
+    """Whether a value under the word address is clearly a street or an email address, so no
+    block calls it (the team lead's call after the security review of the DG10 polish): written
+    out, with a space inside it or an @, and nothing a web address holds. An expression, a number
+    and a single word, such as platform-api, are judged."""
+    if isinstance(value, dict) and value.get("__rl") is True:
+        value = value.get("value")
+    if not isinstance(value, str) or value.startswith("=") or URL_MARK.search(value):
+        return False
+    return "@" in value or any(c.isspace() for c in value.strip())
 
 
 def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
     """How one address value reads (the security review of DG10). Written out, it is judged as
     written. As an expression it is the run's data only when it is one plain reference to
     earlier data and nothing else. The checker works no JavaScript out, so any other expression,
-    a literal or a function in it included, can't be checked and fails closed. A number, a flag or
+    a literal or a function in it included, can't be checked and fails closed. A number or
     anything else that isn't text is judged as the text it reads as: one of the platform's own
-    stops as that, and any other that isn't a public web address can't be checked. A resource
-    locator holds the value in its value."""
+    stops as that, and any other that isn't a public web address can't be checked. A flag names
+    no place, so it is no address (the team lead's call after the DG10 fix). A resource locator
+    holds the value in its value."""
     if isinstance(value, dict) and value.get("__rl") is True:
         value = value.get("value")
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     if not isinstance(value, str):
         written = str(value)
@@ -744,13 +785,14 @@ def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
 _KEY = r"""(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[A-Za-z0-9_ .-]+'|"[A-Za-z0-9_ .-]+")\s*\])"""
 _NAME = r"""(?:'[^'"\\{}$`\n]+'|"[^'"\\{}$`\n]+")"""
 _SOURCE = (
-    r"""(?:\$json|\$input\.item\.json"""
+    r"""(?:\$json|\$input\.item\.json|\$response\.body|\$response\.headers"""
     rf"""|\$\(\s*{_NAME}\s*\)\.item\.json|\$node\[\s*{_NAME}\s*\]\.json)"""
 )
 PLAIN_REFERENCE: Final = re.compile(rf"=\{{\{{\s*{_SOURCE}{_KEY}+\s*\}}\}}")
 """An n8n expression that is one plain reference to earlier data and nothing else: $json,
-$input.item.json, $('Block').item.json or $node["Block"].json, then one key or more, each a
-name or a quoted name with no escape. No literal, no joining, no call, no escape."""
+$input.item.json, $('Block').item.json, $node["Block"].json, or the body or headers of the
+response HTTP Request's pagination just had, then one key or more, each a name or a quoted name
+with no escape. No literal, no joining, no call, no escape."""
 
 
 def public_address(value: object) -> bool:
@@ -1444,12 +1486,8 @@ def _n8ns_changes(flow: Flow) -> frozenset[str]:
         for block in flow.blocks.values()
         if not _ours(block.type)
         and not _quiet(block)
-        and (block.name not in started or _registers(block.type))
+        and (block.name not in started or n8n_blocks.registers_in(block.type) is not None)
     )
-
-
-def _registers(node_type: str) -> bool:
-    return n8n_blocks.starts_runs(node_type) and node_type not in n8n_blocks.LISTENS
 
 
 def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
@@ -1486,6 +1524,9 @@ class WriteAsked:
     ours: bool
     """Our Make the approved changes, whose writes the gateway checks. n8n's own write blocks
     never call our API, so the record names them for people only."""
+    registers_in: str | None = None
+    """For a trigger that registers itself in its system as the workflow goes on, that system
+    (`n8n_blocks.registers_in`). Nothing asks before a run starts, so it is never asked."""
 
 
 def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
@@ -1502,6 +1543,7 @@ def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
             block.name,
             block.name in walked.reached and block.name not in walked.unapproved,
             block.name in ours,
+            None if block.name in ours else n8n_blocks.registers_in(block.type),
         )
         for block in flow.blocks.values()
         if block.name in ours | n8ns

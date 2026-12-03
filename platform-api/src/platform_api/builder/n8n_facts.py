@@ -138,6 +138,7 @@ def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
         pressed.approved_by,
         tuple(place.system for place in systems),
         pressed.pressed_at,
+        record.asks,
     )
 
 

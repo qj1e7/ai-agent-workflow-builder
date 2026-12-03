@@ -81,10 +81,11 @@ holds them (`n8n_catalogue.types_of`, which tests/test_n8n_catalogue.py holds it
 _TYPES = json.loads(TYPES_FILE.read_text())
 SERVED: frozenset[str] = frozenset(_TYPES["served"])
 """Every type n8n loads here: its own blocks, the tools it makes of them, and ours."""
-STARTS: frozenset[str] = frozenset(_TYPES["starts"])
-"""The types n8n starts a run at: each trigger, each block it polls, and each with a webhook that
-isn't the one a waiting run resumes by. n8n registers every one of them in a workflow that is on,
-by its type, wherever the block sits and whatever links into it (the Fable review of DG10, B1)."""
+STARTS: Mapping[str, str] = _TYPES["starts"]
+"""The types n8n starts a run at, each with n8n's own name for it: each trigger, each block it
+polls, and each with a webhook that isn't the one a waiting run resumes by. n8n registers every
+one of them in a workflow that is on, by its type, wherever the block sits and whatever links into
+it (the Fable review of DG10, B1)."""
 
 
 LISTENS: frozenset[str] = frozenset(
@@ -122,6 +123,18 @@ def starts_runs(node_type: str) -> bool:
     """Whether n8n may start a run at a block of this type. A type the image doesn't serve counts
     too, so a reader of a workflow fails closed."""
     return node_type in STARTS or node_type not in SERVED
+
+
+def registers_in(node_type: str) -> str | None:
+    """The system a trigger registers itself in as its workflow goes on, by n8n's name for the
+    block without its Trigger and Beta marks, as Jira for the Jira Trigger. None for a type that
+    starts no run or is on LISTENS. A type the image doesn't serve has no name, so "its system"
+    (the team lead's call after the DG10 fix)."""
+    if not starts_runs(node_type) or node_type in LISTENS:
+        return None
+    if (name := STARTS.get(node_type)) is None:
+        return "its system"
+    return " ".join(w for w in name.split() if w not in {"Trigger", "(Beta)"})
 
 
 def package(node_type: str) -> str:

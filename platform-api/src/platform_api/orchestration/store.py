@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from typing import Any, LiteralString
 
 import psycopg
+from psycopg.types.json import Json
 from pydantic import TypeAdapter
 
 from platform_api.db import UnitOfWork, json
@@ -15,6 +16,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
+from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -64,6 +66,7 @@ _state_adapters: dict[str, TypeAdapter[Any]] = {
 _spec_adapter: TypeAdapter[RunSpec] = TypeAdapter(RunSpec)
 _policy_adapter: TypeAdapter[ApprovalPolicy] = TypeAdapter(ApprovalPolicy)
 _actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
+_guards_adapter: TypeAdapter[tuple[GuardedStep, ...]] = TypeAdapter(tuple[GuardedStep, ...])
 
 
 def dump_state(state: RunState) -> tuple[str, dict[str, Any]]:
@@ -434,6 +437,34 @@ class Store:
                 None if held is None else held.execution_id,
                 None if held is None else held.sealed_url,
             ),
+        )
+
+    async def insert_asked(self, uow: UnitOfWork, approval_id: ApprovalId, asked: Asked) -> None:
+        """What the Ask an Approver step showed beside the proposal, kept once with the request
+        it made, so every reader shows the Approvers the same."""
+        await uow.conn.execute(
+            "UPDATE orchestration.approval_requests SET guards = %s, items = %s "
+            "WHERE approval_id = %s",
+            (
+                json(_guards_adapter.dump_python(asked.guards, mode="json")),
+                Json(list(asked.items)),
+                approval_id,
+            ),
+        )
+
+    async def load_asked(self, uow: UnitOfWork, approval_id: ApprovalId) -> Asked:
+        """A request from before DG-ASK, or one that isn't an Ask an Approver step's, has
+        nothing beside its proposal."""
+        row = await (
+            await uow.conn.execute(
+                "SELECT guards, items FROM orchestration.approval_requests WHERE approval_id = %s",
+                (approval_id,),
+            )
+        ).fetchone()
+        if row is None:
+            return Asked()
+        return Asked(
+            _guards_adapter.validate_python(row["guards"] or []), tuple(row["items"] or [])
         )
 
     async def held_wait(self, uow: UnitOfWork, approval_id: ApprovalId) -> HeldWait | None:

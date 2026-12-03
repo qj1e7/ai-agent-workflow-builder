@@ -28,7 +28,8 @@
   {"type":"CUSTOM.wabProposeChange","version":1,"parameters":{},"ran":{"action":"","place":"","title":"","body":"","subject":""},"saved":{}},
   {"type":"CUSTOM.wabStartFromPortal","version":1,"parameters":{},"ran":{},"saved":{}},
   {"type":"CUSTOM.wabRecordTheRun","version":1,"parameters":{},"ran":{},"saved":{}},
-  {"type":"CUSTOM.wabAskForYes","version":1,"parameters":{},"ran":{},"saved":{}},
+  {"type":"CUSTOM.wabAskForYes","version":1,"parameters":{},"ran":{"approvers":1},"saved":{}},
+  {"type":"CUSTOM.wabAskForYes","version":1,"parameters":{"approvers":2},"ran":{"approvers":2},"saved":{"approvers":2}},
   {"type":"CUSTOM.wabMakeApprovedChanges","version":1,"parameters":{},"ran":{},"saved":{}},
   {"type":"CUSTOM.wabReportFailure","version":1,"parameters":{},"ran":{},"saved":{}}
 ]}

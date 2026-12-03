@@ -23,6 +23,8 @@ export type Leg = Schemas['Leg']
 export type StepName = Schemas['StepName']
 
 export type ApprovalView = Schemas['ApprovalView']
+export type GuardedStepView = Schemas['GuardedStepView']
+export type ReadItemView = Schemas['ReadItemView']
 export type ApprovalActionView = Schemas['ApprovalActionView']
 export type ApprovalRef = Schemas['ApprovalRef']
 export type ApprovalStepView = Schemas['platform_api__wire__ApprovalStepView']

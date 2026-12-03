@@ -21,12 +21,14 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
 
 from psycopg import sql
+from pydantic import TypeAdapter
 
+from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
@@ -36,6 +38,7 @@ from platform_api.orchestration import (
     TYPE_OF,
     ApprovalOff,
     Approved,
+    AskStep,
     Closed,
     Declined,
     DeployApprovals,
@@ -114,6 +117,7 @@ POLL: Final = timedelta(seconds=2)
 WORK_EVERY: Final = timedelta(seconds=5)
 
 ASKED_WORDS: Final = "Waits for an Approver"
+TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
 TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
@@ -167,12 +171,21 @@ class AskedWrite:
     """Our Make the approved changes, whose writes the gateway checks by this record. One of
     n8n's own write blocks never calls our API, so the record names it for people only (DG10). A
     record from before DG10 names only ours."""
+    registers_in: str | None = None
+    """For a trigger that registers itself in its system as the workflow goes on, such as a Jira
+    Trigger, that system. None for a write, and in a record from before."""
+    approvers: int = 1
+    """The fewest Approvers an Ask an Approver step that guards it asks, one after the other
+    (DG-ASK). A record from before keeps 1."""
 
 
 @dataclass(frozen=True)
 class Described:
     systems: tuple[SystemPlace, ...]
     writes: tuple[AskedWrite, ...]
+    asks: Mapping[str, AskStep] = field(default_factory=dict[str, AskStep])
+    """What the press worked out of each Ask an Approver step. The record keeps it apart from
+    the systems, as `Deploy.asks`."""
 
 
 @dataclass(frozen=True)
@@ -211,6 +224,10 @@ class Deploy:
     carried_from: str | None = None
     """The record a carry path made this one from. None for a move off the shared run workflow,
     which had none."""
+    asks: Mapping[str, AskStep] | None = None
+    """Each Ask an Approver step of its version, with its count and what it guards (DG-ASK).
+    None until the worker works them out, for a record from before: until then a run of it asks
+    nobody."""
 
 
 @dataclass(frozen=True)
@@ -496,7 +513,12 @@ class Deploys:
         now = now or self._db.clock()
         await self._each("state = 'pressed'", self._resend)
         await self._each("state = 'waiting'", self._follow)
-        await self._each("systems IS NULL OR run_digest IS NULL AND state = 'on'", self._fill)
+        await self._each(
+            "systems IS NULL OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
+            " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
+            " 'carried')",
+            self._fill,
+        )
         async with self._db.transaction("builder") as uow:
             rows = await (
                 await uow.conn.execute(
@@ -693,6 +715,8 @@ class Deploys:
                 "systems": _systems_json(described.systems),
                 "writes": _writes_json(described.writes),
             }
+        if deploy.asks is None:
+            fields["asks"] = _asks_json(ask_steps(document))
         if deploy.run_digest is None and deploy.state == "on":
             fields["run_digest"] = await self._stored_digest(deploy) or run_digest(document)
         await self._set(deploy, fields)
@@ -737,7 +761,9 @@ class Deploys:
         )
         held = await self._systems.held()
         return Described(
-            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems), writes
+            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
+            writes,
+            ask_steps(document),
         )
 
     async def approval_off(self) -> ApprovalOffFlip | None:
@@ -1101,10 +1127,10 @@ async def carry(
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
         " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
-        " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, carried_path,"
-        " carried_from)"
+        " n8n_workflow_id, n8n_version_id, settings, run_digest, systems, writes, asks,"
+        " carried_path, carried_from)"
         " VALUES (%s, %s, 'carried', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s)",
+        " %s, %s, %s)",
         (
             deploy_id,
             carrying.use_case_id,
@@ -1124,6 +1150,7 @@ async def carry(
             if source is None or source.described is None
             else _systems_json(source.described.systems),
             _writes_json(writes),
+            _asks_json(ask_steps(carrying.document)),
             carrying.path,
             None if source is None else source.deploy_id,
         ),
@@ -1181,8 +1208,14 @@ def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
 
 
 def write_words(write: AskedWrite) -> str:
-    """How the deploy approval page says whether the write waits for an Approver on each run."""
-    return ASKED_WORDS if write.asked else SKIPPED_WORDS
+    """How the deploy approval page says whether the write waits for an Approver on each run,
+    and for how many. A trigger that registers itself says so instead, since nothing asks
+    before a run starts."""
+    if write.registers_in is not None:
+        return f"Starts runs from {write.registers_in} and registers itself there"
+    if not write.asked:
+        return SKIPPED_WORDS
+    return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
@@ -1206,8 +1239,8 @@ async def _insert(
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-        " approval_off_at, systems, writes, next_at)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        " approval_off_at, systems, writes, asks, next_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             pressing.use_case_id,
@@ -1222,6 +1255,7 @@ async def _insert(
             None if off is None else off.at,
             _systems_json(described.systems),
             _writes_json(described.writes),
+            _asks_json(described.asks),
             None if off is None else uow.now,
         ),
     )
@@ -1258,9 +1292,16 @@ def _systems_json(systems: Sequence[SystemPlace]) -> object:
 
 
 def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
-    feeds = fed_by(document)
+    feeds, approvers = fed_by(document), write_approvers(document)
     return tuple(
-        AskedWrite(w.block, w.asked, feeds.get(w.block, ()), w.ours)
+        AskedWrite(
+            w.block,
+            w.asked,
+            feeds.get(w.block, ()),
+            w.ours,
+            w.registers_in,
+            approvers.get(w.block, 1),
+        )
         for w in asked_before_writes(document)
     )
 
@@ -1268,10 +1309,24 @@ def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
 def _writes_json(writes: Sequence[AskedWrite]) -> object:
     return json(
         [
-            {"block": w.block, "asked": w.asked, "from": list(w.fed_by), "ours": w.ours}
+            {
+                "block": w.block,
+                "asked": w.asked,
+                "from": list(w.fed_by),
+                "ours": w.ours,
+                "registers_in": w.registers_in,
+                "approvers": w.approvers,
+            }
             for w in writes
         ]
     )
+
+
+_asks_adapter: Final = TypeAdapter(dict[str, AskStep])
+
+
+def _asks_json(asks: Mapping[str, AskStep]) -> object:
+    return json(_asks_adapter.dump_python(dict(asks), mode="json"))
 
 
 def _deploy(row: Mapping[str, Any]) -> Deploy:
@@ -1281,7 +1336,12 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
             tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in row["systems"]),
             tuple(
                 AskedWrite(
-                    w["block"], bool(w["asked"]), tuple(w.get("from", ())), w.get("ours", True)
+                    w["block"],
+                    bool(w["asked"]),
+                    tuple(w.get("from", ())),
+                    w.get("ours", True),
+                    w.get("registers_in"),
+                    w.get("approvers", 1),
                 )
                 for w in row["writes"]
             ),
@@ -1314,4 +1374,5 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         and row["gave_up_at"] is None,
         carried_path=row["carried_path"],
         carried_from=row["carried_from"],
+        asks=None if row["asks"] is None else _asks_adapter.validate_python(row["asks"]),
     )

@@ -34,6 +34,7 @@ from platform_api.orchestration.n8n_calls import (
     AgentCall,
     AgentToRun,
     Answer,
+    AskStep,
     CannotRun,
     Deployed,
     ExecutionFacts,
@@ -108,7 +109,7 @@ JIRA = WriteEntry(
     "project",
     (NodeOption("MOCK", "MOCK"),),
 )
-DEPLOYED = Deployed("dep_v1", ALICE, {})
+DEPLOYED = Deployed("dep_v1", ALICE, {}, asks={"Ask for a yes": AskStep(1, ())})
 """The record that makes a version deployed: Alice pressed Deploy to live, and an Approver is asked
 before every write, as for every version until DG10."""
 SAFE_BY_ALICE = RanVersion("can_run", Publisher(ALICE), deployed=DEPLOYED)

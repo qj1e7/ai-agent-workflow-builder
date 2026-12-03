@@ -220,6 +220,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "approvals/apr_01JB8.bob.json": TypeAdapter(ApprovalView),
     "approvals/apr_01JB8.alice.asked.json": TypeAdapter(ApprovalView),
     "approvals/apr_01JB8.bob.answered.json": TypeAdapter(ApprovalView),
+    "approvals/access_review.bob.json": TypeAdapter(ApprovalView),
+    "approvals/access_review.erin.json": TypeAdapter(ApprovalView),
     "approvals/question.asked.json": TypeAdapter(QuestionView),
     "approvals/question.answered.json": TypeAdapter(QuestionView),
     "approvals/decision.approved.json": TypeAdapter(DecisionOut),
@@ -746,3 +748,16 @@ def test_the_people_fixtures_follow_the_second_person_rule():
     assert dave.pending_approver.confirmation_id == bob.confirmations[0].confirmation_id
     history = SettingsHistoryOut.model_validate(load("settings/history.json"))
     assert (history.changes[0].by, history.changes[0].confirmed_by) == ("alice", "bob")
+
+
+def test_an_ask_with_nothing_proposed_shows_what_it_guards_and_every_item_in_full():
+    """DG-ASK: the Portal draws the access review's approval page from these."""
+    erin = ApprovalView.model_validate(load("approvals/access_review.erin.json"))
+    bob = ApprovalView.model_validate(load("approvals/access_review.bob.json"))
+    assert erin.actions == [] and [s.label for s in erin.steps] == [
+        "Team approver",
+        "Second approver",
+    ]
+    assert [g.block for g in erin.guards if g.changes] == ["Remove from group"]
+    assert erin.you_can_decide and not bob.you_can_decide
+    assert any(f.hidden for item in erin.read for f in item.fields)

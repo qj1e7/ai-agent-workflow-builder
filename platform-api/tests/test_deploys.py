@@ -13,6 +13,7 @@ from typing import Any, LiteralString, cast
 import psycopg
 import pytest
 
+from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
     LEASE,
@@ -48,6 +49,7 @@ from platform_api.orchestration import (
     Schedule,
     SettingsCheck,
     TryAgain,
+    WorkflowPlan,
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
@@ -57,6 +59,8 @@ from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
+from tests.test_access_review import access_review
+from tests.test_drafted_layout import block, release_check
 from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab, without_an_ask
 from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
@@ -149,6 +153,42 @@ async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_press
         ("tested", None),
         ("on", "carol"),
     ]
+
+
+def on_a_jira_change() -> WorkflowPlan:
+    """The release check started by a Jira Trigger, which registers a webhook in Jira as the
+    workflow goes on."""
+    plan = release_check().model_dump()
+    plan["blocks"][0] = block(
+        plan["blocks"][0]["name"], "n8n-nodes-base.jiraTrigger", 1.1, events=["jira:issue_created"]
+    )
+    plan["settings"] = [s for s in plan["settings"] if s["id"] != "run_time"]
+    return WorkflowPlan.model_validate(plan)
+
+
+async def test_a_trigger_that_registers_itself_reads_so_on_the_record_and_its_page(lab: Lab):
+    """The team lead's call after the DG10 fix: a trigger not on LISTENS stays on the record's
+    changes, never ours, but the page says what it does, not that it skips the Ask an Approver
+    step, since nothing asks before a run starts."""
+    lab.drafter.answers = [drafted(on_a_jira_change())]
+    view = await lab.mine((await lab.start(user="alice"))["drafted_id"])
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+
+    page = await lab.call(
+        "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
+    )
+
+    assert page.json()["writes"] == [
+        {
+            "block": "Every Monday",
+            "asked": False,
+            "words": "Starts runs from Jira and registers itself there",
+        },
+        {"block": "Make the ticket", "asked": True, "words": "Waits for an Approver"},
+    ]
+    deploy = await record(lab, view["drafted_id"])
+    assert deploy.described is not None
+    assert AskedWrite("Every Monday", False, (), False, "Jira") in deploy.described.writes
 
 
 async def test_each_record_names_its_systems_address_and_account_and_its_asked_writes(lab: Lab):
@@ -785,6 +825,37 @@ async def test_a_backfilled_record_counts_and_the_worker_works_out_what_it_uses(
     assert back.run_digest is not None
 
 
+async def test_the_worker_works_out_a_record_s_steps_and_leaves_its_systems_as_pressed(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG-ASK. A record from before names no Ask an Approver step, so its runs ask nobody until
+    the worker reads the steps from the version. The systems stay as the press recorded them:
+    working them out again would take today's addresses as the ones the Approver saw."""
+    pressed = SystemPlace("Jira", "https://old.example.test", "old-bot")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_steps", draft=False)
+        conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s WHERE use_case_id = 'uc_steps'",
+            (json(access_review()),),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, version, n8n_workflow_id, n8n_version_id, settings, run_digest, systems,"
+            " writes) VALUES ('dep_steps', 'uc_steps', 'on', 'carol', %s, 'before_adr_0061', 1,"
+            " 'wf_uc_steps', 'v1', '{}', 'dg', %s, '[]')",
+            (NOW, json([{"system": "Jira", "address": pressed.address, "account": "old-bot"}])),
+        )
+    assert lab.deploys is not None
+    before = await lab.deploys.record_of("wf_uc_steps", "v1")
+    assert before is not None and before.asks is None
+
+    await lab.deploys.work_once()
+
+    after = await lab.deploys.record_of("wf_uc_steps", "v1")
+    assert after is not None and after.asks == ask_steps(access_review())
+    assert after.described is not None and after.described.systems == (pressed,)
+
+
 def test_a_system_recorded_with_no_address_is_never_in_place():
     """DG4 safety review, minor 11. A system the platform held no address for is recorded with
     none, and two nulls must never read as the same address."""
@@ -1100,13 +1171,13 @@ def test_each_record_that_named_one_jira_is_described_again_with_both_identities
     postgres: PostgresUrls,
 ):
     """DG13: a record named one Jira for reads and approved changes alike, and on the practice
-    Jira with no address, so every run stopped at its first call. builder 0043 clears what each
+    Jira with no address, so every run stopped at its first call. builder 0044 clears what each
     record that names Jira says it uses, so the deploys' worker describes it again with Jira and
     "Jira, for approved changes". A record that names no Jira keeps what it names."""
     laid = lay_out(RELEASE_CHECK)
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
         try:
-            downgrade("builder", postgres.owner, "0042")
+            downgrade("builder", postgres.owner, "0043")
             _deployed(conn, "uc_practice", laid)
             _deployed(conn, "uc_real", laid)
             _deployed(conn, "uc_github", laid)

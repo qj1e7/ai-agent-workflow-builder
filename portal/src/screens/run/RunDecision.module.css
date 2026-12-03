@@ -82,3 +82,78 @@
   display: grid;
   gap: 8px;
 }
+
+/* Next steps and what the run read, on a request that proposes nothing. Values wrap whole and are never cut. */
+.ask {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ask h4 {
+  margin: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+
+.guards,
+.items {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guards li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.system {
+  color: var(--muted);
+}
+
+.read {
+  min-width: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-card);
+  background: var(--surface);
+}
+
+.itemNo {
+  color: var(--muted);
+}
+
+.read dl {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+}
+
+.read dl > div {
+  display: grid;
+  grid-template-columns: minmax(80px, 30%) minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+.read dt {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.read dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.hidden {
+  color: var(--muted);
+  font-style: italic;
+}

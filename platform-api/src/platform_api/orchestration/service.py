@@ -58,7 +58,12 @@ from platform_api.orchestration.approvals import (
     Verdict,
     approval_status,
 )
-from platform_api.orchestration.cards import ReviewedCards, bind_cards, review_cards
+from platform_api.orchestration.cards import (
+    ReviewedCards,
+    bind_cards,
+    review_cards,
+    with_approvers,
+)
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
     WAKE_POLICY,
@@ -83,8 +88,10 @@ from platform_api.orchestration.dispatch import (
 )
 from platform_api.orchestration.n8n_calls import (
     RETRY_UNREAD,
+    Asked,
     FromTheStop,
     FromTheTrigger,
+    GuardedStep,
     RetryFrom,
     StartKind,
 )
@@ -330,6 +337,9 @@ class ApprovalDetail:
     questions: tuple[Question, ...]
     requester: UserId
     post: Post | None = None
+    asked: Asked = Asked()
+    """What an Ask an Approver step showed beside the proposal: the steps it guards, and what
+    the run brought to it (DG-ASK)."""
 
 
 @dataclass(frozen=True)
@@ -478,19 +488,35 @@ def wake_decision(request: ApprovalRequest, decisions: Iterable[Decision]) -> Wa
 
 
 def request_for(
-    record: RunRecord, proposal: Proposal, now: datetime, time_zone: ZoneInfo
+    record: RunRecord,
+    proposal: Proposal,
+    now: datetime,
+    time_zone: ZoneInfo,
+    approvers: int = 1,
 ) -> ApprovalRequest:
     """The request for a run's proposal. Everyone whose work the run is stays out of it, and it
-    keeps the expiry it was made with (ADR 0024)."""
+    keeps the expiry it was made with (ADR 0024). `approvers` is the count of the Ask an Approver
+    step that asks, from the deploy record: the request asks at least that many, one after the
+    other, and at least as many as the run's own policy."""
     return ApprovalRequest(
         id=ApprovalId(new_id("apr")),
         run_id=record.run_id,
         proposal_id=proposal.id,
         digest=proposal.digest,
-        policy=record.spec.approval_policy,
+        policy=with_approvers(record.spec.approval_policy, approvers),
         parties=record.parties,
         expires_at=after_working_time(now, record.spec.expires_after, time_zone),
     )
+
+
+NOTHING_ASKED = Asked()
+READ_SHOWN = 3
+"""The items a Teams card shows of what the run read. The approval page shows them all."""
+
+
+def guard_line(step: GuardedStep) -> str:
+    """One step an Ask an Approver step guards, as the card and the page say it."""
+    return f"“{step.block}”: {step.words}"
 
 
 async def enqueue_announcement(
@@ -501,8 +527,10 @@ async def enqueue_announcement(
     proposal: Proposal,
     summary: str,
     sites: Sites,
+    asked: Asked = NOTHING_ASKED,
 ) -> None:
-    """The Teams card that asks for a yes, sent by the tick."""
+    """The Teams card that asks for a yes, sent by the tick, with the steps an Ask an Approver
+    step guards and the first few items the run brought to it."""
     names = await store.names(uow, _notice_people(request))
     link = approval_link(request.id)
     await store.enqueue(
@@ -521,6 +549,9 @@ async def enqueue_announcement(
             "steps": _asked_steps(request, names),
             "not_deciding": sorted({names[p] for p in request.parties}),
             "owner_name": names[record.spec.owner],
+            "guards": [guard_line(g) for g in asked.guards],
+            "read": list(asked.item_lines[:READ_SHOWN]),
+            "read_count": len(asked.items),
         },
         uow.now,
     )
@@ -1120,6 +1151,7 @@ class Orchestrator:
             decisions = await self._store.load_decisions(uow, approval_id)
             asked = await load_questions_for(uow, [approval_id])
             post = await self._posts(uow, [approval_id])
+            step = await self._store.load_asked(uow, approval_id)
         match record.state:
             case AwaitingApproval(approval_id=waiting, summary=summary) if waiting == approval_id:
                 found = summary
@@ -1137,6 +1169,7 @@ class Orchestrator:
             asked.get(approval_id, ()),
             requester_of(record.spec, record.started_by),
             post.get(approval_id),
+            step,
         )
 
     async def decide(
@@ -1611,6 +1644,9 @@ class Orchestrator:
             steps=tuple(AskedStep(s["label"], tuple(s["who"])) for s in payload.get("steps", ())),
             not_deciding=tuple(payload.get("not_deciding", ())),
             owner_name=payload.get("owner_name", ""),
+            guards=tuple(payload.get("guards", ())),
+            read=tuple(payload.get("read", ())),
+            read_count=payload.get("read_count", 0),
         )
         ref = await _through_channel(self._channel.announce(notice))
         async with self._db.transaction("orchestration") as uow:
@@ -1734,6 +1770,7 @@ class Orchestrator:
             assert record is not None and request is not None
             held = await self._store.held_wait(uow, approval_id)
             decisions = await self._store.load_decisions(uow, approval_id)
+            passed_on = (await self._store.load_asked(uow, approval_id)).items
             if (
                 held is None
                 or isinstance(record.state, Lost)
@@ -1746,7 +1783,8 @@ class Orchestrator:
                 return
         if self._waker is None:
             raise DispatchFailure("this platform has no WAB_NODE_KEY to sign a wake")
-        answer = await self._waker.wake(held, request.id, decision)
+        items = passed_on if decision == "yes" else ()
+        answer = await self._waker.wake(held, request.id, decision, items)
         if isinstance(answer, Gone) and await self._earlier_wake_landed(row, held):
             answer = Delivered()
         async with self._db.transaction("orchestration") as uow:
@@ -1756,6 +1794,12 @@ class Orchestrator:
                 case Delivered():
                     await self._store.outbox_sent(uow, row.id)
                     match record.state:
+                        case AwaitingApproval(on_yes="carry_on") as waiting if (
+                            decision == "yes" and waiting.approval_id == approval_id
+                        ):
+                            await self._commit(
+                                uow, record, waiting.carry_on(held.execution_id, uow.now)
+                            )
                         case AwaitingApproval() as waiting if (
                             decision == "yes" and waiting.approval_id == approval_id
                         ):

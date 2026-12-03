@@ -81,7 +81,8 @@ const CASES: Record<string, Case> = {
     node: new AskForYes(),
     path: 'calls/ask',
     params: {},
-    sends: { ...FIXED, resume_url: RESUME_URL },
+    // What the run brought to the step, from the item upstream, which the Approvers read in full.
+    sends: { ...FIXED, resume_url: RESUME_URL, items: [{ from: 'upstream' }] },
     answer: { status: 'waiting', request_id: 'req-1' },
   },
   'Make the approved changes': {

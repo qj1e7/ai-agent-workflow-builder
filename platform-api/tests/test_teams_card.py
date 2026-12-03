@@ -349,6 +349,9 @@ def test_no_field_of_the_notice_can_carry_a_secret_into_a_card():
         "steps",
         "not_deciding",
         "owner_name",
+        "guards",
+        "read",
+        "read_count",
     }
     text = json.dumps([wire(card) for card in every_card().values()]).lower()
     assert not any(word in text for word in ("token", "secret", "sig=", "password", "key="))

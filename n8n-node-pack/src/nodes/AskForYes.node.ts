@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import type {
+  IDataObject,
   IExecuteFunctions,
   INodeExecutionData,
   INodeType,
@@ -42,13 +44,27 @@ export class AskForYes implements INodeType {
     group: ['transform'],
     version: 1,
     subtitle: 'Teams',
-    description: 'Our block. Asks any Approver except the person who started the run, in Teams.',
+    description:
+      'Our block. Asks one or two Approvers, one after the other, in Teams, before the steps after Yes. Nobody whose work the run is can approve it.',
     defaults: { name: 'Ask an Approver' },
     inputs: ['main'],
     outputs: ['main', 'main', 'main', 'main'],
     outputNames: EXIT_ORDER.map((e) => EXITS[e]),
     webhooks: [{ name: 'default', httpMethod: 'POST', responseMode: 'onReceived', path: '', restartWebhook: true }],
-    properties: [],
+    properties: [
+      {
+        displayName: 'Approvers',
+        name: 'approvers',
+        type: 'options',
+        noDataExpression: true,
+        default: 1,
+        description: 'How many Approvers approve, one after the other. Two must be two different people.',
+        options: [
+          { name: 'One Approver', value: 1 },
+          { name: 'Two Approvers, One After the Other', value: 2 },
+        ],
+      },
+    ],
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
@@ -56,7 +72,10 @@ export class AskForYes implements INodeType {
     // which only $execution.resumeUrl carries (checked on n8n 2.42.6).
     const resumeUrl = this.evaluateExpression('{{ $execution.resumeUrl }}', 0);
     if (typeof resumeUrl !== 'string') throw new NodeOperationError(this.getNode(), 'n8n gave this block no resume URL.');
-    const answer = await callApi(this, 'calls/ask', { resume_url: resumeUrl });
+    // The Approvers see these items in full, and Yes passes on the copy our API kept, so the steps
+    // after it act on exactly what they saw.
+    const items = this.getInputData().map((item) => item.json);
+    const answer = await callApi(this, 'calls/ask', { resume_url: resumeUrl, items });
     if (answer.status === 'nothing_to_change') return leaveBy('nothing_to_change', this.getInputData());
     if (answer.status !== 'waiting' || !isToken(answer.request_id)) {
       throw new NodeOperationError(this.getNode(), 'Our platform gave an answer to the ask that this block does not know.');
@@ -78,18 +97,41 @@ function answerWake(ctx: IWebhookFunctions): IWebhookResponseData {
   if (!key || body === null || typeof body !== 'object' || Array.isArray(body)) {
     return refuse(ctx, 401, 'Not a signed answer.');
   }
-  const { execution_id, request_id, decision, mac } = body as Record<string, unknown>;
-  if (!isToken(execution_id) || !isToken(request_id) || !isToken(decision)) {
+  const { execution_id, request_id, decision, items, mac } = body as Record<string, unknown>;
+  if (!isToken(execution_id) || !isToken(request_id) || !isToken(decision) || typeof items !== 'string') {
     return refuse(ctx, 401, 'Not a signed answer.');
   }
   // Only the request this execution waits on now, so a wake from an earlier ask cannot resume a later one.
+  // The mac covers the items too, so nobody can swap what Yes passes on.
   if (
     execution_id !== ctx.getExecutionId() ||
     ctx.customData.get(WAITING_REQUEST) !== request_id ||
-    !signedBy(key, [execution_id, request_id, decision], mac)
+    !signedBy(key, [execution_id, request_id, decision, sha256(items)], mac)
   ) {
     return refuse(ctx, 401, 'Not a signed answer.');
   }
   if (!isDecision(decision)) return refuse(ctx, 400, 'Not a decision this block knows.');
-  return { workflowData: leaveBy(decision, [{ json: { request_id, decision } }]) };
+  const told = [{ json: { request_id, decision } }];
+  if (decision !== 'yes') return { workflowData: leaveBy(decision, told) };
+  const seen = passedOn(items);
+  if (seen === null) return refuse(ctx, 400, 'Not items this block can pass on.');
+  return { workflowData: leaveBy('yes', seen.length ? seen : told) };
+}
+
+function sha256(text: string): string {
+  return createHash('sha256').update(text, 'utf8').digest('hex');
+}
+
+/** The items the Approvers saw, each linked to the input item it came from, or null when they are not a list of objects. */
+function passedOn(text: string): INodeExecutionData[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) return null;
+  const objects = parsed.filter((item): item is IDataObject => item !== null && typeof item === 'object' && !Array.isArray(item));
+  if (objects.length !== parsed.length) return null;
+  return objects.map((json, index) => ({ json, pairedItem: { item: index } }));
 }

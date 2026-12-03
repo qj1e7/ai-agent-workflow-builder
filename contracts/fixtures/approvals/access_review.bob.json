@@ -1,0 +1,106 @@
+{
+  "approval_id": "apr_01JB8",
+  "run_id": "run_01JB8",
+  "digest": "sha256:4643d9dfc8577a7b21a6bf16196fde88777715a2e4fb44e786046f80fa921a38",
+  "actions": [],
+  "steps": [
+    {
+      "index": 0,
+      "label": "Team approver",
+      "status": "approved",
+      "decided_by": "bob",
+      "decided_at": "2026-11-03T02:14:40Z",
+      "reason": null,
+      "post": "waiting",
+      "sent_to": [],
+      "sent_at": null
+    },
+    {
+      "index": 1,
+      "label": "Second approver",
+      "status": "open",
+      "decided_by": null,
+      "decided_at": null,
+      "reason": null,
+      "post": "sent",
+      "sent_to": [
+        {
+          "id": "bob",
+          "display": "Bob"
+        }
+      ],
+      "sent_at": "2026-11-03T02:14:10.612000Z"
+    }
+  ],
+  "you_can_decide": false,
+  "why_not": "decided_earlier_step",
+  "use_case_id": "uc_01JB7",
+  "use_case_name": "Quarterly access review",
+  "owner": "alice",
+  "started_by": "alice",
+  "trigger": "person",
+  "retried_by": [],
+  "found": "",
+  "not_checked": [],
+  "requester": "alice",
+  "questions": [],
+  "guards": [
+    {
+      "block": "Remove from group",
+      "words": "Could change data in Microsoft Entra",
+      "system": "Microsoft Entra",
+      "changes": true
+    },
+    {
+      "block": "Tell the team",
+      "words": "Tells the team",
+      "system": "Teams",
+      "changes": false
+    }
+  ],
+  "read": [
+    {
+      "fields": [
+        {
+          "name": "id",
+          "value": "u-7f3a",
+          "hidden": false
+        },
+        {
+          "name": "userPrincipalName",
+          "value": "alee@codesparks.example",
+          "hidden": false
+        },
+        {
+          "name": "displayName",
+          "value": "Ann Lee",
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "fields": [
+        {
+          "name": "id",
+          "value": "u-91c2",
+          "hidden": false
+        },
+        {
+          "name": "userPrincipalName",
+          "value": "bko@codesparks.example",
+          "hidden": false
+        },
+        {
+          "name": "displayName",
+          "value": "Ben Ko",
+          "hidden": false
+        },
+        {
+          "name": "note",
+          "value": "(hidden, looks like a key)",
+          "hidden": true
+        }
+      ]
+    }
+  ]
+}

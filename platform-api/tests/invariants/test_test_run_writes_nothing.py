@@ -18,7 +18,11 @@ from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
     TEST_RUN_WRITES_NOTHING,
+    AskCall,
+    AskStep,
     Deployed,
+    GuardedStep,
+    RecordCall,
     WouldMake,
 )
 from platform_api.orchestration.node_classes import (
@@ -40,6 +44,7 @@ from tests.test_drafted_layout import block, laid, release_check, wire
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_engine import OWN, Engine, e, nodes_of
 from tests.test_n8n_tell import Tells, t
+from tests.test_n8n_wait import resume_url
 from tests.test_n8n_write import MAKE, Writes, read_and_propose, w
 from tests.test_workflow_check import RUN_FOR_REAL, with_block
 from tests.test_workflow_check import release_check as golden
@@ -99,6 +104,31 @@ async def test_a_test_run_with_no_approval_step_ends_at_its_first_write_making_n
 
     assert (await w.run()).state == Succeeded(run_id, Outcome.TEST_PASSED, ())
     assert await w.tickets() == []
+
+
+async def test_a_test_run_stops_at_a_step_before_n8n_s_own_change_and_asks_nobody(w: Writes):
+    """DG-ASK: the step asks with nothing proposed in a real run, since n8n's own Entra block
+    comes after its Yes exit. A test run stops there, passed, and asks nobody."""
+    remove = GuardedStep("Remove from group", "Could change data in Microsoft Entra", None, True)
+    asks = {"Ask 2 Approvers": AskStep(2, (remove,))}
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, {}, asks=asks)
+    )
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, SPEC.owner, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await w.call("101", RecordCall(), "Record the run")
+
+    assert await w.call("101", AskCall(resume_url("101")), "Ask 2 Approvers") == TEST_RUN_STOPS
+
+    assert (await w.run()).state == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    await w.tick()
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    assert await w.h.teams.messages() == [] and w.waits.posts == []
 
 
 async def test_the_write_gateway_refuses_a_test_run_s_write_even_with_a_yes_on_record(w: Writes):

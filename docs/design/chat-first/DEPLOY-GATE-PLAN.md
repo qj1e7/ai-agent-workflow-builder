@@ -5,7 +5,7 @@ After it, a version reaches the platform's n8n only through Deploy to live, and 
 A run waits for an Approver only at an Ask an Approver step, Operators may use any block n8n loads, and the safety checker explains instead of refusing.
 Every unit keeps the app working and keeps the five safety properties under "Hold the safety properties after every unit" true.
 DG-NET and DG-PIN guard the platform itself before DG10 lets any block be deployed. They add no approval for people.
-Units in order are DG-S1, DG-S2, DG-S3, DG0, DG1, DG2, DG3, DG-NET, DG4, DG5, DG6, DG7, DG8, DG9, DG-PIN, DG10, DG11, DG12, DG13, DG14 and DG15, then the deferred DG-S4 and DG16.
+Units in order are DG-S1, DG-S2, DG-S3, DG0, DG1, DG2, DG3, DG-NET, DG4, DG5, DG6, DG7, DG8, DG9, DG-PIN, DG10, DG11, DG12, DG13, DG-ASK, DG14 and DG15, then the deferred DG-S4 and DG16.
 
 ## How to read this
 
@@ -22,7 +22,7 @@ Each unit opens with three facts before its boxes. **Who builds** names the mode
 ### Arm the program
 
 - [ ] State the protocol and this plan to the operator, then stop. Start execution only on the operator's explicit go.
-- [ ] On the operator's go, write this exact text into the standing orders and restate it in your todolist. "Plan `docs/design/chat-first/DEPLOY-GATE-PLAN.md`. Units DG-S1, DG-S2, DG-S3, DG0, DG1, DG2, DG3, DG-NET, DG4, DG5, DG6, DG7, DG8, DG9, DG-PIN, DG10, DG11, DG12, DG13, DG14, DG15, in the dependency graph under Spawn owners. DG8 is stack-ready only once the team lead's run in the team's tenant is recorded. DG-S4 and DG16 wait for the team lead's go. A unit is verified only when its unit, live and perf boxes are all checked. The team lead lands every PR. Done when DG15 is stack-ready with a clean verdict."
+- [ ] On the operator's go, write this exact text into the standing orders and restate it in your todolist. "Plan `docs/design/chat-first/DEPLOY-GATE-PLAN.md`. Units DG-S1, DG-S2, DG-S3, DG0, DG1, DG2, DG3, DG-NET, DG4, DG5, DG6, DG7, DG8, DG9, DG-PIN, DG10, DG11, DG12, DG13, DG-ASK, DG14, DG15, in the dependency graph under Spawn owners. DG8 is stack-ready only once the team lead's run in the team's tenant is recorded. DG-S4 and DG16 wait for the team lead's go. A unit is verified only when its unit, live and perf boxes are all checked. The team lead lands every PR. Done when DG15 is stack-ready with a clean verdict."
 - [ ] Read these from the installed plugin at program start. Re-read them at every tick.
   - [ ] `skills/poteto-mode/playbooks/autopilot-stack.md`
   - [ ] `skills/poteto-mode/playbooks/autopilot-full.md`
@@ -48,6 +48,7 @@ Each unit opens with three facts before its boxes. **Who builds** names the mode
   - [ ] DG10 after DG9, DG-PIN and DG-NET.
   - [ ] Group G4 after DG10. DG11 and DG12 run in parallel. DG12 also waits for DG-S2.
   - [ ] DG13 after DG9 and DG11.
+  - [ ] DG-ASK after DG11, beside DG13. It touches one hunk of `builder/n8n_facts.py`, which DG13 also edits.
   - [ ] DG14 after DG13.
   - [ ] DG15 after DG8, DG12 and DG14, last.
   - [ ] DG-S4 and DG16 only on the team lead's go. DG16 waits for DG-S4, DG7 and DG9.
@@ -1156,6 +1157,12 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 | `second_yes` | Note | "Asks for approval twice on one path." |
 | `platform_shape`, `platform_setting` and `not_platform_workflow` | Stop, unchanged | Only the platform's own n8n workflows meet them, at bootstrap. |
 
+**After the reviews (4 Dec 2026).** The team lead's calls on the DG10 fix and its security review.
+
+- Addresses. A parameter holds an address when url, uri, endpoint, host, server, address, proxy or domain sits anywhere in its name once the benign words hourly, security, observer and serverside are left out, and each value under it but a flag is judged, except, under the word address alone, a written value with a space or an @ in it and no `//` or `:/`: written out it stops when it is the platform's own, as an expression it is a risk note only as one plain reference to earlier data or to the last response's body or headers, and any other expression stops.
+- Triggers. A trigger not on `LISTENS` stays on the deploy record's changes with `ours=false`, and the deploy page reads "Starts runs from <system> and registers itself there" for it.
+- Practice tries after the upgrade. Builder 0042 leaves every old grade ungraded, so once after the upgrade the versions sweep starts a practice-system try (ADR 0054) for each version in use that it grades from ungraded and that never had one. This stays as it is.
+
 **You see.**
 
 - [ ] A draft with HTTP Request and a native Jira update deploys after Bob reads two risk notes, and runs.
@@ -1379,6 +1386,82 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 **Merge.**
 
 - [ ] Root's clean verdict at the exact head SHA.
+- [ ] Bugbot triage done.
+- [ ] Base and verdict are current under the execution playbook and the patch-id rule in `playbooks/shipping.md`.
+- [ ] The root appends it to the base-branch stack and the operator lands it bottom-up.
+
+## Let Ask an Approver guard any step, with one or two Approvers (DG-ASK)
+
+**Who builds.** Opus for the node pack, the gateway, the orchestration approvals and the builder records, then Sonnet for the Portal. **Context.** Orchestration, scope `orchestration`, with the deploy record in the use case builder. **Group.** After DG11, beside DG13. It keeps out of DG13's files, except two small hunks named below.
+
+**Depends on.** DG10 and DG11. DG11 found the gap (its report, open points 1 and 2): Ask an Approver asks only about what Propose a change proposed in the same run, so with nothing proposed its Yes exit never fires, it can't guard one of n8n's own write blocks, and it has no Approver count. Yet the deploy record marks n8n's writes after it "Waits for an Approver" (`builder/deploys.py` `_asked_writes`).
+
+**Files.**
+
+- [ ] Edit `n8n-node-pack/src/nodes/AskForYes.node.ts`, `n8n-node-pack/test/askForYes.test.ts`, `n8n-node-pack/README.md`, and regenerate `n8n-node-pack/node-types.json` and `contracts/n8n/node-types.json`.
+- [ ] Create `orchestration/ask_steps.py`: the blocks each Ask an Approver step guards, and its count. Create `builder/asked_steps.py`: the same in plain words, as the deploy record keeps it.
+- [ ] Edit `orchestration/n8n_calls.py` (`AskCall`, `Deployed`, `TheRequest`), `orchestration/n8n_call_service.py` (`_admit`, `_ask`, `_admit_write`), `orchestration/n8n_calls_http.py` (`AskIn`), `orchestration/runs.py` (`AwaitingApproval`, `Lost`), `orchestration/cards.py` (the policy for a count), `orchestration/store.py`, `orchestration/service.py` (`_dispatch_wake`, `get_approval`, `enqueue_announcement`), `orchestration/dispatch.py` (`wake_mac`, `N8nWaker`, `ApprovalNotice`), `orchestration/teams.py` (`approval_card`) and `orchestration/http.py` (`ApprovalView`).
+- [ ] Create `migrations/orchestration/versions/0040_asked_steps.py` and `migrations/builder/versions/0043_deploy_asks.py`.
+- [ ] Edit `orchestration/pack_defaults.py`, `contracts/n8n/catalogue.json` and `tests/golden/pack_saves.json` for the block's new setting, and `orchestration/simulated_calls.py` in one line, so its record of an ask leaves the items out.
+- [ ] Edit `builder/deploys.py` (`Described`, `AskedWrite`, `_asked_writes`, `_fill`, `carry`, `write_words`), `builder/workflow_report.py` (`_approves`, `tag_of`) and, one hunk in DG13's file, `builder/n8n_facts.py` (`_deployed`).
+- [ ] Edit `contracts/stories.py` and regenerate `contracts/openapi.json` and `contracts/fixtures/`.
+- [ ] Create `tests/test_ask_an_approver.py`, `tests/test_access_review.py` and `tests/golden/n8n/access_review.json`. Edit `tests/test_n8n_wait.py`, `tests/test_n8n_calls.py`, `tests/test_n8n_write.py`, `tests/test_deploys.py`, `tests/test_use_case_moves.py`, `tests/test_teams_card.py`, `tests/test_contracts.py`, `tests/invariants/test_no_self_approval.py` and `tests/invariants/test_test_run_writes_nothing.py`.
+- [ ] Create `portal/src/screens/run/ApprovalAsk.tsx`. Edit `RunDecision.tsx`, `approvalWords.ts`, `happened.ts`, `portal/src/screens/home/ApprovalCards.tsx`, `home.ts`, `portal/src/shell/TeamsPanel.tsx`, `portal/src/api/types.ts` and their tests.
+- [ ] Edit `GLOSSARY.md` (Ask an Approver) and ADR 0061 (an amendment for DG-ASK).
+
+**Build.**
+
+- [ ] Ask an Approver works with nothing proposed. With nothing proposed, it asks when a step after its Yes exit is one of n8n's own blocks that could change something, deny by default (`asked_before_writes`'s list). It leaves by Nothing to change when only our blocks follow it, as today, so the release check with no new release asks nobody.
+- [ ] The step shows the Approver what the run has read so far, the items that reach the step, and the next steps it guards: the blocks after its Yes exit up to the next Ask an Approver step, each by its name, in plain words, with its system, such as "Remove leaver" could change data in GitLab. Blocks that only route or reshape items are left out of the list.
+- [ ] It waits for an Approver, then carries on by Yes, or stops by No or No answer, as today. On Yes with nothing proposed the run goes back to working in the same n8n execution, so the guarded steps and any of our blocks after them run, and the sweep closes the run when n8n ends it. A call from that execution that comes before our record of the wake takes the Yes then, as a write does today.
+- [ ] Yes passes on the items the Approvers saw. Our API keeps them with the request and sends them back in the signed wake, and the mac covers their digest, so the guarded steps act on exactly what was shown. No and No answer pass on the decision only, as today.
+- [ ] The approval page shows every field of every item in full, and a value shaped like a key reads hidden and is marked so. The Teams card shows the first few items cut short and sends the Approver to the page, and the practice Teams panel offers no Approve or Decline when the request has items. A step with more than 100 items or 128 KB stops the run, saying how much it brought (the security review of DG-ASK, finding 2).
+- [ ] n8n's own record of the running block names the step, as for a propose or an agent call. A step the deploy record doesn't name stops the run and asks nobody, and a record whose steps the worker hasn't worked out yet asks nobody until it has. Nothing falls back to one Approver or to Nothing to change (the security review of DG-ASK, finding 1).
+- [ ] The step takes an Approver count of 1 or 2 (its "Approvers" setting). The gateway reads the count from the deploy record of the version that runs, never from the block's call. Two means two different Approvers, one after the other, neither of them a party to the run (the gate's rules: `own_work`, `decided_earlier_step`, `same_person_twice`). A card's tool that needs two Approvers still gets two (ADR 0023).
+- [ ] With a proposal, nothing changes: the request's digest is the proposal's, and the gateway binds the write to the approved request (ADR 0026). The request also shows what the step guards.
+- [ ] The deploy record keeps, for each Ask an Approver step, its count and what it guards, and for each write the fewest Approvers any path asks. `asked` for one of n8n's own writes is true only when the last Ask an Approver step on every path before it is left by Yes, and that step now asks whenever it guards such a write. A record from before keeps its writes, and the deploys' worker works out its steps.
+- [ ] The deploy approval page, the draft card and the run's approval page say the same: "Waits for an Approver" or "Waits for 2 Approvers, one after the other" for every write the step guards, n8n's own included.
+- [ ] A write of ours reached after a Yes with nothing proposed, and with nothing still to make, answers "made 0 of 0" and the run goes on. With something to make and no approved request it stops the run as today.
+- [ ] Approval bookkeeping keys off our own request id: the wake, the held wait and the decisions name the request, never n8n's execution id alone.
+- [ ] In a test run the step stops the run as today, passed, and asks nobody, with a proposal or with only n8n's changes after it.
+- [ ] The access review example, `tests/golden/n8n/access_review.json`: the Ops admins group's members read by n8n's Microsoft Entra block, filtered to those with no sign-in for 90 days, Ask an Approver set to 2, then n8n's Entra block removes each from the group. Its deploy record says the removal waits for 2 Approvers, and a run asks Bob and then Erin, refuses Alice, whose work it is, and refuses Bob twice. Entra, not GitLab, because n8n's GitLab block has no way to remove a member.
+
+**You see.**
+
+- [ ] The approval page of an access review run reads "Its next steps wait for your approval." and "Step 1 of 2. It needs two Approvers, one after the other.", lists “Remove from group” Could change data in Microsoft Entra, and shows every account it read in full. The Teams card shows the same in short, with "See all on the approval page, in full, before you decide."
+
+**Verify, unit.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] `test_ask_an_approver.py` covers a step with nothing proposed that asks, one that leaves by Nothing to change, Yes carrying on in the same execution, a call before our record of the wake, No and No answer stopping, two Approvers in order, a party refused, the same Approver refused twice, the count read from the record and not the call, the items passed back under the mac, a test run stopping, and a write after the Yes with nothing to make. `test_deploys.py` covers the record's steps and counts. `askForYes.test.ts` covers the count setting, the items sent and the items passed on by Yes under the mac. Run `cd platform-api && uv run pytest tests/test_ask_an_approver.py tests/test_access_review.py tests/test_n8n_wait.py tests/test_n8n_write.py tests/test_n8n_calls.py tests/test_deploys.py tests/test_teams_card.py tests/test_contracts.py tests/test_pack_defaults.py tests/invariants -q`, `cd n8n-node-pack && npm test` and `cd portal && npx vitest run`.
+
+**Verify, live.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked. Ten lanes on the configured `swarm workers` model at the PR head, per the boot recipe.
+
+- [ ] Lane 1. Regression lane against trunk. Run the release check to Bob's yes and its ticket at trunk and head. Save `l1-release-check.txt`. Pass when both make one ticket after the yes, and a run with no new release asks nobody.
+- [ ] Lane 2. Add Erin as an Approver on People first. Deploy the access review example with its Entra blocks pinned or mocked, and run it as Alice. Save `l2-access-review.png`. Pass when the approval page lists the removal in Microsoft Entra and every account in full, and says two Approvers.
+- [ ] Lane 3. Alice tries to approve her own run, then Bob approves, then Bob tries again. Save `l3-two.txt`. Pass when Alice and Bob's second try get 403 and the run still waits.
+- [ ] Lane 4. Erin approves second. Save `l4-carried-on.txt`. Pass when n8n's Entra block runs once per account Alice's run showed, with those accounts, and the run succeeds.
+- [ ] Lane 5. Bob declines a second run. Save `l5-declined.txt`. Pass when the Entra block never runs.
+- [ ] Lane 6. Let a third run's request expire. Save `l6-expired.txt`. Pass when it leaves by No answer and the Entra block never runs.
+- [ ] Lane 7. Run a test of the example. Save `l7-test.txt`. Pass when it stops at the step, passed, and nobody is asked.
+- [ ] Lane 8. Open the Teams card of lane 2's request. Save `l8-card.png`. Pass when it names the step's next steps and that 2 Approvers decide.
+- [ ] Lane 9. Run `e2e/tests/test_invariants.py`. Save `l9-invariants.txt`. Pass when all pass.
+- [ ] Lane 10. Open the deploy approval page of the example. Save `l10-deploy.png`. Pass when the removal reads "Waits for 2 Approvers, one after the other".
+
+**Verify, perf.** Tests alone are not sufficient verification. A PR is verified only when its unit, live, and perf boxes are all checked.
+
+- [ ] Metric. Milliseconds of `calls/ask`.
+- [ ] Probe. Fifty asks with 100 items at trunk and head, interleaved.
+- [ ] Baseline. Record trunk's p95 first.
+- [ ] Rule. Head fails above trunk's p95 plus 30 ms.
+
+**Review gate.** The operator reviews before merge, since the approval page and the Teams card change.
+
+- [ ] Copy lane 2, 8 and 10 screenshots into `docs/evidence/2026-12-deploy-gate/DG-ASK-review-<slug>.png`.
+- [ ] Post the screenshots in chat. Stop at merge-ready. Wait for the operator's click.
+
+**Merge.**
+
+- [ ] Root's clean verdict at the exact head SHA, after an `interrogate` pass, since it changes the approval gate.
 - [ ] Bugbot triage done.
 - [ ] Base and verdict are current under the execution playbook and the patch-id rule in `playbooks/shipping.md`.
 - [ ] The root appends it to the base-branch stack and the operator lands it bottom-up.

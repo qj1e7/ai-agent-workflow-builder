@@ -116,6 +116,8 @@ export function approvalsOf(home: HomeOut): Needs {
 export function approverLine(home: HomeOut): string {
   const total = needsTotal(home)
   if (total === 0) return 'Nothing needs your approval.'
+  const bare = home.approvals.length === home.approvals_total && home.approvals.every((item) => item.changes === 0)
+  if (total === home.approvals_total && bare) return `${count(total, 'request')} ${total === 1 ? 'waits' : 'wait'} for your approval.`
   if (total === home.approvals_total) return `${count(total, 'change')} ${total === 1 ? 'needs' : 'need'} your approval.`
   return total === 1 ? '1 thing needs you.' : `${total} things need you.`
 }
@@ -176,7 +178,7 @@ function starterOf(item: ApprovalItem): string {
 
 function approvalWords(item: ApprovalItem, now: Date): ItemWords {
   const tickets = item.first_changes.length === item.changes && item.first_changes.every((change) => change.operation === 'create_ticket')
-  const title = item.changes === 0 ? 'A run is waiting for your approval' : `${count(item.changes, tickets ? 'ticket' : 'change')} ${item.changes === 1 ? 'is' : 'are'} waiting for your approval`
+  const title = item.changes === 0 ? 'A run’s next steps wait for your approval' : `${count(item.changes, tickets ? 'ticket' : 'change')} ${item.changes === 1 ? 'is' : 'are'} waiting for your approval`
   const step = item.steps > 1 ? ` · Step ${item.step + 1} of ${item.steps}` : ''
   const lines = item.first_changes.map((change) => change.title ?? `A change in ${connectorLabel(change.connector)}`)
   const unlisted = item.changes - item.first_changes.length
