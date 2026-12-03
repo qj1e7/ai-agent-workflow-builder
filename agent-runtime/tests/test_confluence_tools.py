@@ -62,13 +62,20 @@ def request_with(*tools: str | None) -> TaskRequest:
     return card_request("run_01JD1").model_copy(update={"inputs": inputs})
 
 
-def run(chat: ScriptedChat, confluence: FakeConfluence | None, request: TaskRequest):
+def run(
+    chat: ScriptedChat,
+    confluence: FakeConfluence | None,
+    request: TaskRequest,
+    asked: list[str] | None = None,
+):
+    """`asked` collects the card each reader was made for, which code gives, never the model."""
+    asked = [] if asked is None else asked
     clock = FakeClock()
     runner = CardRunner(
         github_from(FakeSource(langgraph_tags()[:8])),
         lambda _: None,
         sleep=clock.sleep,
-        confluence_for=lambda _: confluence,
+        confluence_for=lambda _, card: asked.append(card) or confluence,
     )
     inputs = request.inputs
     assert isinstance(inputs, CardsInputs)
@@ -128,8 +135,10 @@ def test_a_page_is_read_as_its_plain_lines():
             AIMessage("Read it."),
         ]
     )
-    result = run(chat, FakeConfluence(), request_with("confluence.read_page"))
+    asked: list[str] = []
+    result = run(chat, FakeConfluence(), request_with("confluence.read_page"), asked)
     assert isinstance(result, TaskFinished)
+    assert asked == ["crd_version_checker"], "the platform reads only the pages this card names"
     page = tool_answers(chat)[0]["data"]
     assert (page["title"], page["version"], page["text"]) == ("Software inventory", 4, PAGE.text)
     assert finished_steps(result) == [
@@ -141,7 +150,7 @@ def test_a_page_is_read_as_its_plain_lines():
 def reader(handler: httpx.MockTransport):
     request = card_request("run_01JD1")
     client = httpx.Client(transport=handler, follow_redirects=True)
-    confluence = PlatformConfluenceFor(BASE, client)(request)
+    confluence = PlatformConfluenceFor(BASE, client)(request, "crd_version_checker")
     assert confluence is not None
     return confluence, request
 
@@ -159,7 +168,7 @@ def test_a_read_asks_the_platform_by_the_pages_name_with_the_token_in_a_header()
     assert sent.url.raw_path.decode().split("?")[0] == (
         "/internal/v1/runs/run_01JD1/confluence/pages/Software%20inventory%20%2F%202026"
     )
-    assert dict(sent.url.params) == {"task": request.task_id}
+    assert dict(sent.url.params) == {"task": request.task_id, "card": "crd_version_checker"}
     assert sent.headers["x-callback-token"] == request.callback.token
 
 

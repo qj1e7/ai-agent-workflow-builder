@@ -47,6 +47,7 @@ PLATFORM_OWNER = UserId("platform")
 KIND_LABELS: Mapping[str, str] = {
     "github_repo": "GitHub repository",
     "jira_project": "Jira project",
+    "confluence_page": "Confluence page",
     "text": "text",
 }
 STARTER_CREATED_AT = datetime(2026, 11, 1, 0, 0, tzinfo=UTC)
@@ -92,8 +93,8 @@ def _one_line(text: str) -> str:
     return " ".join(text.split())
 
 
-# The input a draft is given when a tool it uses needs one and the model left it out. Only
-# the Jira tools need one today; a kind not here is left for check_card to flag.
+# The input a draft is given when a tool it uses needs one and the model left it out: the Jira
+# tools' project and the Confluence page; a kind not here is left for check_card to flag.
 NEEDED_INPUTS: Mapping[str, CardInput] = {
     "jira_project": CardInput(
         name="Jira project",
@@ -101,8 +102,17 @@ NEEDED_INPUTS: Mapping[str, CardInput] = {
         what="The Jira project the agent works in.",
         example="MOCK",
     ),
+    "confluence_page": CardInput(
+        name="Confluence page",
+        kind="confluence_page",
+        what="The Confluence page the agent reads, by its id.",
+        example="123456",
+    ),
 }
 
+
+READ_SCOPE: Mapping[str, str] = {"jira_project": "project", "confluence_page": "page"}
+"""What the input that limits a read names, in the words of a card's check."""
 
 # What a text input is called when it is really the input of a kind a tool needs.
 NAMES_OF_KIND: Mapping[str, frozenset[str]] = {
@@ -242,7 +252,7 @@ def check_card(card: CardDefinition) -> CardChecked:
             why = (
                 "so the platform knows where the agent writes"
                 if rule.target_input
-                else "so the agent knows which project it may read"
+                else f"so the agent knows which {READ_SCOPE.get(kind, 'place')} it may read"
             )
             problem("inputs", f"Add a {label} detail, {why}.")
         elif len(matching) > 1:

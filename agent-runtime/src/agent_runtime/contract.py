@@ -257,7 +257,7 @@ type ToolId = Literal[
 """Every tool, including the two only the Software watchlist check runs (ADR 0025). No card and
 no model can use those two."""
 type ToolKind = Literal["read", "write"]
-type InputKind = Literal["github_repo", "jira_project", "text"]
+type InputKind = Literal["github_repo", "jira_project", "confluence_page", "text"]
 
 CARD_ID_PATTERN = r"^crd_[0-9A-Za-z_]{1,40}$"
 

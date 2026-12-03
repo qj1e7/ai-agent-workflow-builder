@@ -241,6 +241,7 @@ def tools_text() -> str:
 
 _REPO = re.compile(REPO_PATTERN)
 _PROJECT = re.compile(JIRA_PROJECT_PATTERN)
+_PAGE = re.compile(r"[0-9]{1,20}")
 _REPO_VALUE = TypeAdapter(RepoName)
 
 
@@ -255,6 +256,9 @@ def value_problem(kind: InputKind, value: str) -> str | None:
         case "jira_project":
             if not _PROJECT.fullmatch(value):
                 return "is not a Jira project key such as MOCK"
+        case "confluence_page":
+            if not _PAGE.fullmatch(value):
+                return "is not a Confluence page id, the digits after /pages/ in its address"
         case "text":
             if not 1 <= len(value) <= TEXT_INPUT_MAX or "\n" in value or "\r" in value:
                 return f"is not one line of 1 to {TEXT_INPUT_MAX} characters"

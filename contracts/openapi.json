@@ -10566,6 +10566,7 @@
         "enum": [
           "github_repo",
           "jira_project",
+          "confluence_page",
           "text"
         ],
         "type": "string"
@@ -34023,7 +34024,7 @@
     },
     "/internal/v1/runs/{run_id}/confluence/pages/{page}": {
       "get": {
-        "description": "One page by its id, or a listed page by its title. A title nobody listed is refused\nbefore Confluence is asked.",
+        "description": "One page the reading card names, by its id. Any other page, and any title, is refused\nbefore Confluence is asked.",
         "operationId": "read_page_internal_v1_runs__run_id__confluence_pages__page__get",
         "parameters": [
           {
@@ -34050,6 +34051,17 @@
             "required": true,
             "schema": {
               "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the card that reads.",
+            "in": "query",
+            "name": "card",
+            "required": true,
+            "schema": {
+              "description": "The id of the card that reads.",
+              "title": "Card",
               "type": "string"
             }
           },
@@ -34092,7 +34104,7 @@
                 }
               }
             },
-            "description": "The run does not read Confluence, or names a page by a title nobody listed"
+            "description": "The run does not read Confluence, or the reading card names no such page"
           },
           "404": {
             "content": {
