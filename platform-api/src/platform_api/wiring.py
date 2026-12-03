@@ -3,7 +3,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI
@@ -435,7 +436,18 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     # unless the platform's own GitHub key names another. A record naming a system with no
     # address never runs (deploys.still_in_place), and the release check reads GitHub.
     held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
+    # A Tell posts to Teams and emails through the team's Tell flow, whose host is where those
+    # go. With none set up it sends nothing, and setting one up later is a change of address.
+    flow = settings.teams_tell_webhook_url
+    where = TELL_NOT_SET_UP if flow is None else urlsplit(flow).hostname or TELL_NOT_SET_UP
+    for said in TELL_SYSTEMS:
+        held.setdefault(said, SystemPlace(said, where, None))
     return held
+
+
+TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
+"""The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
+TELL_NOT_SET_UP: Final = "not set up"
 
 
 class NoN8nReads:
