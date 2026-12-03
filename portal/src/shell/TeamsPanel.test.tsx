@@ -3,15 +3,16 @@ import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import teams from '@contracts/fixtures/stubs/teams-messages.json'
 import decidedTeams from '@contracts/fixtures/stubs/teams-messages.decided.json'
 import waiting from '@contracts/fixtures/views/success.awaiting_approval.json'
-import { environmentManager, QueriesObserver, QueryClient } from '@tanstack/react-query'
+import { environmentManager, QueriesObserver, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApiClient } from '../api/client'
+import { ApiProvider } from '../api/context'
 import { approvalQuery } from '../api/queries'
 import { authorizedFetch, createDevSession } from '../api/session'
-import type { ApprovalView, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
-import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withSetUps } from './TeamsPanel'
+import type { ApprovalView, Me, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
+import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withSetUps } from './TeamsPanel'
 import { wrapTabIn } from '../ui/sidePanel'
 
 const BOB = bob as ApprovalView
@@ -192,6 +193,29 @@ describe('the practice Teams drawer', () => {
     expect(buttonsOf(html)).toEqual([])
     expect(html).toContain('role="alert"')
     expect(text(html)).toBe('Another Approver decided this step first.')
+  })
+})
+
+describe('the approvals the Teams drawer reads', () => {
+  const RUN_MESSAGE = teams.messages[0] as TeamsStubMessage
+  const SET_UP_MESSAGE: TeamsStubMessage = { ...RUN_MESSAGE, id: 'tm_setup', run_id: null, approval_id: 'apr_SETUP', link: '/setup-approvals/apr_SETUP' }
+  const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+
+  it('reads the approval of a message about a run, and none for a set-up approval, which the Approvals API does not serve', () => {
+    const queryClient = new QueryClient()
+    renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={createDevSession({ getItem: () => 'bob', setItem: () => undefined })} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            {[RUN_MESSAGE, SET_UP_MESSAGE].map((message) => (
+              <Message key={message.id} message={message} me={BOB_ME} onOpen={() => undefined} />
+            ))}
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const read = queryClient.getQueryCache().findAll({ queryKey: ['approval'] }).map((query) => query.queryKey.at(-1))
+    expect(read).toEqual([RUN_MESSAGE.approval_id])
   })
 })
 

@@ -114,7 +114,7 @@ function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
   return <TeamsDecide approval={approval} decision={decision} />
 }
 
-function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
+export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
   return (
     <li className={styles['message']} data-approval-id={message.approval_id}>
       <span className={styles['app']}>
