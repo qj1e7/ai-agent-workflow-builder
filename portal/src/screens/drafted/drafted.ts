@@ -55,7 +55,14 @@ export const CHANGED_SINCE_CHECK = 'Changed since it was approved. Press Turn on
 /** After the check, Turn on works as on any set-up card. */
 export const TURN_ON_NOW = 'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.'
 
-export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string => view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : 'The n8n workflow')
+/** The heading of a draft the drafter couldn't make, which its words then don't say again. */
+export const NOT_DRAFTED_TITLE = 'I couldn’t draft that'
+
+export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string =>
+  view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : view.state === 'not_drafted' ? NOT_DRAFTED_TITLE : 'The n8n workflow')
+
+/** Why a draft wasn't made, past the words its heading already says. Empty when they are all it says. */
+export const notDraftedWords = (said: string | null): string => (said ?? '').replace(/^\s*I couldn['’]t draft that\.?\s*/i, '')
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
 

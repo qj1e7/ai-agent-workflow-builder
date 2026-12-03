@@ -225,7 +225,7 @@ describe('the drafted workflow card', () => {
 
   it('offers the task the drafter could draft instead as a button that sends it, to an Operator in the chat', () => {
     const view = { ...NOT_DRAFTED, said: `I couldn't draft that. ${BECAUSE}`, instead: 'List the tickets not updated for 90 days' }
-    const inChat = (me?: Me) => render(<AskPlanner.Provider value={() => undefined}><DraftedCard draftedId={view.drafted_id} revision={view.card_revision} /></AskPlanner.Provider>, { view, me })
+    const inChat = (me?: Me) => render(<AskPlanner.Provider value={() => undefined}><DraftedCard draftedId={view.drafted_id} revision={view.card_revision} /></AskPlanner.Provider>, { view, ...(me ? { me } : {}) })
     expect(buttons(inChat())).toEqual(['Try “List the tickets not updated for 90 days”', 'Ask the team'])
     expect(buttons(inChat(BOB)), 'an Approver’s words never start a draft').toEqual(['Ask the team'])
     expect(buttons(card(view)), 'outside the chat nothing could send it').toEqual(['Ask the team'])

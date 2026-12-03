@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch } from '../../api/latch'
@@ -11,7 +11,9 @@ import { ConfirmLine } from '../../ui/ConfirmLine'
 import { AskTheTeam } from '../home/AskTheTeam'
 import { Building, DraftPill } from '../home/Building'
 import { useAskForChange, useShowRevision } from '../home/ChatProvider'
-import { useMainButton } from '../home/primary'
+import { offerLabel } from '../home/answers'
+import { useAsker } from '../home/asker'
+import { AskPlanner, useMainButton } from '../home/primary'
 import { Flag, Words } from '../explain/Report'
 import { RunLine } from '../run/RunLine'
 import { openPendingTab } from '../../ui/newTab'
@@ -28,6 +30,7 @@ import {
   draftedPill,
   draftedTitle,
   flagsWords,
+  notDraftedWords,
   DONE_IN_SANDBOX,
   EDIT_IN_SANDBOX,
   inN8nWords,
@@ -406,6 +409,32 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
 }
 
 /**
+ * A draft the drafter couldn't make: the heading says so, the words say why once, and the task it could draft instead is a button
+ * that asks the Planner for it, as a free reply's offer does. Only an Operator in the chat gets it: an Approver's words never start
+ * a draft (ADR 0057), and outside the chat nothing could send it.
+ */
+function NotDrafted({ view, revision }: { view: DraftedWorkflowView; revision: number }) {
+  const main = useMainButton()
+  const ask = useContext(AskPlanner)
+  const operator = useAsker() === 'operator'
+  const said = view.said ?? 'I couldn’t draft that.'
+  const why = notDraftedWords(said)
+  const instead = view.instead && ask && operator ? view.instead : null
+  return (
+    <Card title={draftedTitle(view)} pill={<Head view={view} revision={revision} />} foot={<AskTheTeam capability="Draft an n8n workflow" starter={`I asked the Planner for: ${view.words}\n\n${said}`} />}>
+      {why ? <p className={styles['said']}>{why}</p> : null}
+      {instead ? (
+        <div className={styles['picks']}>
+          <Button variant={main} onClick={() => ask?.(instead)}>
+            {offerLabel(instead)}
+          </Button>
+        </div>
+      ) : null}
+    </Card>
+  )
+}
+
+/**
  * The drafted workflow's card, from the platform's own account of it (ADR 0051). Each card knows its revision: once a newer one
  * exists, an older card settles into one line, so only the newest asks anything.
  */
@@ -446,13 +475,6 @@ export function DraftedCard({ draftedId, revision }: { draftedId: string; revisi
       </Card>
     )
   }
-  if (view.state === 'not_drafted') {
-    const said = view.said ?? 'I couldn’t draft that.'
-    return (
-      <Card title={draftedTitle(view)} pill={<Head view={view} revision={revision} />} foot={<AskTheTeam capability="Draft an n8n workflow" starter={`I asked the Planner for: ${view.words}\n\n${said}`} />}>
-        <p className={styles['said']}>{said}</p>
-      </Card>
-    )
-  }
+  if (view.state === 'not_drafted') return <NotDrafted view={view} revision={revision} />
   return <Revision view={view} />
 }
