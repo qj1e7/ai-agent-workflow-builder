@@ -1,0 +1,53 @@
+# Spike DG-S2 only. Laid over deploy/compose.yaml and compose.e2e.yaml in the compose project dgs2,
+# never over the wab stack, and under compose.simulation-link.yaml in the sandbox phase (env.sh).
+# HARNESS_DIR is this folder, absolute.
+#
+# - platform-api loads overlay/sitecustomize.py. Each patch there is off until its flag file is in
+#   /flags, so with no flag the stack runs the code at its commit as it is.
+# - n8n loads node/MakeApprovedChanges.node.js in place of the built one. It differs only when our
+#   API answers a write with "test": true, so every other answer is handled as before.
+# - harness-logger logs every request it gets, so a block that ran leaves a line there.
+# - Nothing publishes a port: the probes run in the e2e container, on the stack's network.
+# - No Cosmos DB emulator: activity is read from PostgreSQL, the platform's default, so the two
+#   stacks fit in the Docker VM's memory beside the stacks already running there.
+services:
+  platform-api:
+    environment:
+      PYTHONPATH: /harness/overlay
+      ACTIVITY_READER: postgres
+      COSMOS_ENDPOINT: ""
+      COSMOS_KEY: ""
+    volumes:
+      - ${HARNESS_DIR:?}/overlay:/harness/overlay:ro
+      - harness-flags:/flags:ro
+    ports: !reset []
+
+  n8n:
+    environment:
+      N8N_SSRF_ALLOWED_HOSTNAMES: platform-api,mock-github,slack.com,harness-logger
+    volumes:
+      - ${HARNESS_DIR:?}/node/MakeApprovedChanges.node.js:/opt/wab/n8n-nodes-wab/nodes/MakeApprovedChanges.node.js:ro
+    ports: !reset []
+
+  harness-logger:
+    image: python:3.12-slim
+    command: ["python", "-I", "-u", "/logger.py"]
+    volumes:
+      - ${HARNESS_DIR:?}/logger.py:/logger.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  e2e:
+    user: "0"
+    environment:
+      HARNESS_DB_URL: postgresql://wab_owner:${WAB_OWNER_PASSWORD:?}@postgres:5432/platform
+    volumes:
+      - ${HARNESS_DIR:?}:/harness:ro
+      - ${HARNESS_RAW:?}:/out
+      - harness-flags:/flags
+
+volumes:
+  harness-flags: {}
