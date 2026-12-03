@@ -685,6 +685,16 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
     return sql.SQL("UPDATE builder.deploys SET {} WHERE ").format(assignments) + sql.SQL(where)
 
 
+def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
+    """Every system a record names still has the address and account it names, as "Hold one
+    meaning of deployed version" asks. A system recorded with no address is never in place,
+    since nothing says where it pointed, and nor is a record not yet described (DG4 safety
+    review, minor 11). DG7 asks this at a run's first call."""
+    return described is not None and all(
+        place.address is not None and held.get(place.system) == place for place in described.systems
+    )
+
+
 def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     """A press ends the deploy on its way, and starts a new one, when the switch has changed
     what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
