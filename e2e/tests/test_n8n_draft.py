@@ -1,5 +1,6 @@
-"""Set up off, a new workflow is saved in n8n as a draft of its own, and the safety checker graded
-it safe with the yes in front of the write (ENGINE-PLAN 2.5, E4)."""
+"""A new workflow is laid out as an n8n workflow of its own with an Ask an Approver step before the
+write, which the safety checker graded safe (ENGINE-PLAN 2.5, E4). The platform's n8n holds
+nothing of it until Deploy to live moves it there (ADR 0061)."""
 
 import os
 
@@ -12,8 +13,7 @@ SKETCH_LOG = [
     "The blocks fit together.",
     "Safety checker is checking the write…",
     "I added an approval step. Before each ticket is made, an Approver must approve it in Teams.",
-    "Every write waits for approval.",
-    "Saved as a draft in n8n.",
+    "Ready to deploy to live.",
 ]
 
 
@@ -32,20 +32,25 @@ def into(document: Json, target: str) -> list[tuple[str, int]]:
     return found
 
 
-def test_set_up_off_saves_a_draft_in_n8n_that_the_safety_checker_graded_safe(api: Api) -> None:
+def test_set_up_keeps_a_layout_that_only_deploy_to_live_puts_in_n8n(api: Api) -> None:
     body: Json = {
         "name": "e2e release check in n8n",
         "instruction": "Check acme/planted for new releases.",
         "agents": [{"card_id": "crd_version_checker", "values": PLANTED}],
         "schedule": {"day": "every_day", "at": "08:00"},
-        "on": False,
     }
     created = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     assert created["grade"] == "safe"
     assert [line["text"] for line in created["build_log"]] == SKETCH_LOG
+    assert [step["kept"] for step in created["approval_steps"]] == [True]
+    use_case_id = created["use_case_id"]
+    api.get("alice", f"/api/v1/use-cases/{use_case_id}/n8n", expect=(404,))
 
-    held = held_in_n8n(created["n8n_workflow_id"])
-    assert held["activeVersionId"] is None, "the draft is saved, not published"
+    api.deploy("alice", use_case_id)
+
+    workflow_id = api.get("alice", f"/api/v1/use-cases/{use_case_id}/n8n")["workflow_id"]
+    held = held_in_n8n(workflow_id)
+    assert held["activeVersionId"] is not None, "Deploy to live published it"
     types = {node["name"]: node["type"] for node in held["nodes"]}
     [ask] = [node["name"] for node in held["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]
     assert types["Create ticket"] == "CUSTOM.wabMakeApprovedChanges"
@@ -53,7 +58,7 @@ def test_set_up_off_saves_a_draft_in_n8n_that_the_safety_checker_graded_safe(api
     assert held["settings"]["timezone"] == "Asia/Singapore"
     assert held["settings"]["saveExecutionProgress"] is True
 
-    view = api.get("alice", f"/api/v1/use-cases/{created['use_case_id']}")
-    assert view["state"] == "draft"
+    view = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
+    assert view["state"] == "on"
     assert [b["name"] for b in view["blocks"]] == [b["name"] for b in created["blocks"]]
-    api.delete("alice", f"/api/v1/use-cases/{created['use_case_id']}", expect=(200,))
+    api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))

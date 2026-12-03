@@ -36,8 +36,7 @@ def run_agents(api: Api, card_id: str, values: dict[str, str], name: str) -> str
         "instruction": "Run the agent.",
         "agents": [{"card_id": card_id, "values": values}],
     }
-    created = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
-    run_id, started = api.start_run("alice", created["use_case_id"])
+    run_id, started = api.start_run("alice", api.set_up("alice", body))
     assert started.status_code == 201
     return run_id
 
@@ -52,18 +51,21 @@ def approve(api: Api, run_id: str) -> Json:
 
 
 def test_without_a_model_nothing_plans_or_runs(api: Api) -> None:
-    api.turn_model_off()
-    refused = api.post("alice", "/api/v1/builder/plan", {"task": SUMMARY_TASK}, expect=(409,))
-    assert refused.json()["detail"] == "Connect an AI model in Settings first."
+    """Deployed to live while the model was connected, since the deploy's test run runs the
+    agent. Then the model is turned off."""
     body: Json = {
         "name": "No model",
         "instruction": "Run the agent.",
         "agents": [{"card_id": "crd_version_checker", "values": PLANTED}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    api.connect_mock_model()
+    use_case_id = api.set_up("alice", body)
+    api.turn_model_off()
+    refused = api.post("alice", "/api/v1/builder/plan", {"task": SUMMARY_TASK}, expect=(409,))
+    assert refused.json()["detail"] == "Connect an AI model in Settings first."
     stopped = api.post(
         "alice",
-        f"/api/v1/use-cases/{made['use_case_id']}/runs",
+        f"/api/v1/use-cases/{use_case_id}/runs",
         expect=(409,),
         headers={"Idempotency-Key": "no-model"},
     )
@@ -268,7 +270,7 @@ def test_a_second_run_tells_its_agent_the_day_the_first_run_started(
         "instruction": "Run the agent.",
         "agents": [{"card_id": saved["card_id"], "values": {"Jira project": "MOCK"}}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    made = {"use_case_id": api.set_up("alice", body)}
 
     first_day = datetime.now(ZoneInfo("Asia/Singapore")).date()
     first, _ = api.start_run("alice", made["use_case_id"])
