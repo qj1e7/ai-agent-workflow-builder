@@ -27,9 +27,12 @@ refuses a list of address ranges and lets the mocks' and the gateway's host name
 DG-S2).
 
 The copy names no key the version names. A block that runs against a mock names the mock key the
-setup made in the simulation n8n, and every other block names none. A value under a name for a
-key, in a header, a query, a body or a field of one of n8n's blocks, and anything shaped like a key
-in any block, is hidden in the copy, whatever the block's mode (P2).
+setup made in the simulation n8n, and every other block names none. Whatever a block's mode, what
+the copy keeps of it goes to the simulation n8n, so it keeps only what n8n runs a block by, and
+hides every key it can find there (P2): anything shaped like a key, anywhere; in n8n's own blocks,
+a field, a header, a query or a body value under a name for a key, JSON written in a string
+included; and, whole, a value sent with a request that it can't read, such as an expression other
+than one plain reference. A version with a block named like a key is refused.
 
 The setup reaches only the simulation n8n it is given, through that n8n's own API key. The
 simulation gateway gives it the one it holds, at an address only the simulation's network has.
@@ -40,7 +43,6 @@ import json
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
@@ -57,6 +59,7 @@ from platform_api.orchestration.node_classes import (
     Runs,
 )
 from platform_api.orchestration.platform_keys import KEYS
+from platform_api.orchestration.workflow_check import PLAIN_REFERENCE
 
 type Mode = Literal["ours", "runs", "mock", "pinned"]
 type Items = Sequence[Mapping[str, Any]]
@@ -87,7 +90,35 @@ NAMED_LIKE_A_KEY = re.compile(
     r"|(?:^|[-_.\s])(?:auth|key|sig|session|bearer)(?:$|[-_.\s])",
     re.IGNORECASE,
 )
-"""A header, query, body or field name whose value is a key, after camelCase is split."""
+"""A header, query or body name, or a field's in JSON, whose value is a key, after camelCase is
+split."""
+SECRET_FIELD = re.compile(
+    r"token|secret|passw|pwd|api[-_]?key|authori[sz]ation|cookie|signature|private[-_]?key",
+    re.IGNORECASE,
+)
+"""A parameter of one of n8n's blocks whose value is a key. Narrower than NAMED_LIKE_A_KEY, as a
+block's own parameters include issueKey and genericAuthType."""
+SENT = re.compile(r"header|query|body|^json", re.IGNORECASE)
+"""A parameter of one of n8n's blocks that holds what it sends with a request."""
+KEPT_ON_A_BLOCK = (
+    "id",
+    "name",
+    "type",
+    "typeVersion",
+    "position",
+    "parameters",
+    "disabled",
+    "webhookId",
+    "onError",
+    "continueOnFail",
+    "alwaysOutputData",
+    "executeOnce",
+    "retryOnFail",
+    "maxTries",
+    "waitBetweenTries",
+)
+"""What the copy keeps of a block: what n8n runs it by. Notes, pinned output and the rest go."""
+NAMED_LIKE_A_KEY_WHY = "Its name looks like a key, so the simulation copies nothing."
 
 
 @dataclass(frozen=True)
@@ -207,6 +238,9 @@ def plan_copy(
     hosts = frozenset(key.host for key in keys.values())
     for node in cast(list[Mapping[str, Any]], version.get("nodes") or []):
         name, node_type = str(node.get("name")), str(node.get("type"))
+        if KEY_SHAPE.search(name):
+            refused.append(RefusedBlock(HIDDEN, node_type, NAMED_LIKE_A_KEY_WHY))
+            continue
         if any(block.block == name for block in blocks):
             refused.append(RefusedBlock(name, node_type, f'Two blocks share the name "{name}".'))
             continue
@@ -228,9 +262,13 @@ def plan_copy(
     document: dict[str, Any] = {
         "name": _hidden(version.get("name"), by_name=False),
         "nodes": nodes,
-        "connections": deepcopy(cast(Mapping[str, Any], version.get("connections") or {})),
+        "connections": _hidden(version.get("connections") or {}, by_name=False),
         "settings": {
-            **{key: settings[key] for key in KEPT_SETTINGS if key in settings},
+            **{
+                key: _hidden(settings[key], by_name=False)
+                for key in KEPT_SETTINGS
+                if key in settings
+            },
             **SIMULATION_SETTINGS,
         },
     }
@@ -299,11 +337,12 @@ def _mock_key(
 
 
 def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> dict[str, Any]:
-    copied = deepcopy(dict(node))
-    copied.pop("credentials", None)
-    if "parameters" in copied:
-        ours = mode.node_type.startswith(OURS)
-        copied["parameters"] = _hidden(copied["parameters"], by_name=not ours)
+    ours = mode.node_type.startswith(OURS)
+    copied: dict[str, Any] = {
+        field_name: _hidden(node[field_name], by_name=field_name == "parameters" and not ours)
+        for field_name in KEPT_ON_A_BLOCK
+        if field_name in node
+    }
     if key is None or mode.mock is None:
         return copied
     spec = KEYS[mode.mock]
@@ -316,34 +355,55 @@ def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> di
     return copied
 
 
-def _hidden(value: object, *, by_name: bool, in_json: bool = False) -> Any:
-    """The value with every key in it hidden: anything shaped like a key, and with `by_name`, the
-    value of each name and value pair, or field of a JSON object written in a string, whose name
-    is one for a key. Our blocks' own names, such as an Agent's inputs, are left as they are."""
+def _hidden(value: object, *, by_name: bool, sent: bool = False, in_json: bool = False) -> Any:
+    """The value with every key it holds hidden. Anything shaped like a key, always. With
+    `by_name`, for one of n8n's blocks: a field whose name is one for a key, the value of a name
+    and value pair or of a JSON field whose name is one, and, when `sent` with a request, a value
+    it can't read. Our blocks' own names, such as an Agent's inputs, are left as they are."""
     match value:
-        case str() if by_name and (inner := _json(value)) is not None:
-            return json.dumps(_hidden(inner, by_name=True, in_json=True))
+        case str() if by_name:
+            return _hidden_text(value, sent=sent)
         case str():
             return KEY_SHAPE.sub(HIDDEN, value)
         case Mapping():
             pairs = cast(Mapping[object, object], value)
-            hidden = {k: _hidden(v, by_name=by_name, in_json=in_json) for k, v in pairs.items()}
-            if not by_name:
-                return hidden
-            name = hidden.get("name")
-            if isinstance(name, str) and "value" in hidden and _named_like_a_key(name):
-                hidden["value"] = HIDDEN
-            if in_json:
-                for field_name in [k for k in hidden if isinstance(k, str)]:
-                    plain = not isinstance(hidden[field_name], Mapping | list)
-                    if plain and _named_like_a_key(field_name):
-                        hidden[field_name] = HIDDEN
+            hidden: dict[object, object] = {}
+            for name, inner in pairs.items():
+                plain = not isinstance(inner, Mapping | list)
+                named = isinstance(name, str) and (
+                    _named_like_a_key(name) if in_json else SECRET_FIELD.search(name) is not None
+                )
+                within = sent or (isinstance(name, str) and SENT.search(name) is not None)
+                if by_name and plain and named:
+                    hidden[name] = HIDDEN
+                else:
+                    hidden[name] = _hidden(inner, by_name=by_name, sent=within, in_json=in_json)
+            pair_name = hidden.get("name")
+            if by_name and isinstance(pair_name, str) and "value" in hidden:
+                hidden["value"] = HIDDEN if _named_like_a_key(pair_name) else hidden["value"]
             return hidden
         case list():
             items = cast(list[object], value)
-            return [_hidden(v, by_name=by_name, in_json=in_json) for v in items]
+            return [_hidden(v, by_name=by_name, sent=sent, in_json=in_json) for v in items]
         case _:
             return value
+
+
+def _hidden_text(text: str, *, sent: bool) -> str:
+    """A string of one of n8n's blocks. JSON in it, also after the = of an expression, is read and
+    its keys hidden. A value sent with a request that is any other expression than one plain
+    reference, or JSON that doesn't parse, is hidden whole, since a key there may take a form no
+    shape finds."""
+    expression = text.startswith("=")
+    if expression and PLAIN_REFERENCE.fullmatch(text):
+        return text
+    inner = text[1:] if expression else text
+    parsed = _json(inner)
+    if parsed is not None:
+        read = json.dumps(_hidden(parsed, by_name=True, sent=True, in_json=True))
+        return f"={read}" if expression else read
+    unread = expression or inner.lstrip().startswith(("{", "["))
+    return HIDDEN if sent and unread else KEY_SHAPE.sub(HIDDEN, text)
 
 
 def _named_like_a_key(name: str) -> bool:
@@ -352,7 +412,7 @@ def _named_like_a_key(name: str) -> bool:
 
 def _json(text: str) -> object | None:
     """A JSON object or list written in a string, as HTTP Request's JSON headers, query and body
-    hold one. None for anything else, an expression included."""
+    hold one. None for anything else."""
     if not text.lstrip().startswith(("{", "[")):
         return None
     try:

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import (
     BlockMode,
     Copied,
@@ -214,6 +215,7 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
 REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
 NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
 NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
+NAMED_LIKE_A_KEY = "Its name looks like a key, so the simulation copies nothing."
 CALLS_OUT = (
     "It calls an address that isn't written out to one of the simulation's mocks, so its output "
     "is pinned."
@@ -359,6 +361,90 @@ def test_a_key_typed_into_a_block_never_reaches_the_copy() -> None:
     assert sent["url"].startswith("http://mock-github:8200/releases?")
     assert sent["url"].endswith("&page=2")
     assert modes(setup)["Call anything"] == ("runs", None)
+
+
+def test_a_value_sent_with_a_request_that_cant_be_read_is_hidden_whole() -> None:
+    """No guessing: a header, query or body value that is an expression other than one plain
+    reference, or JSON that doesn't parse, may hold a key in a form no shape finds."""
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {
+        "sendBody": True,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({token: '" + SECRET + "'}) }}",
+        "sendHeaders": True,
+        "specifyHeaders": "json",
+        "jsonHeaders": '{"X-Custom": "' + SECRET,
+        "sendQuery": True,
+        "queryParameters": {
+            "parameters": [
+                {"name": "q", "value": "={{ 'made-' + '" + SECRET + "' }}"},
+                {"name": "id", "value": "={{ $json.id }}"},
+                {"name": "page", "value": "2"},
+            ]
+        },
+    }
+    sent = nodes_of(planned(version(typed)))["Call anything"]["parameters"]
+    assert SECRET not in json.dumps(sent)
+    assert sent["jsonBody"] == sent["jsonHeaders"] == HIDDEN
+    query = {q["name"]: q["value"] for q in sent["queryParameters"]["parameters"]}
+    assert query == {"q": HIDDEN, "id": "={{ $json.id }}", "page": "2"}
+
+
+def test_json_written_as_an_expression_is_read_and_its_keys_hidden() -> None:
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {"jsonBody": '={"api_key": "' + SECRET + '", "title": "New"}'}
+    body = nodes_of(planned(version(typed)))["Call anything"]["parameters"]["jsonBody"]
+    assert body.startswith("=")
+    assert json.loads(body[1:]) == {"api_key": HIDDEN, "title": "New"}
+
+
+def test_a_field_named_for_a_key_is_hidden_wherever_it_sits_in_one_of_n8ns_blocks() -> None:
+    typed = node(
+        "Sign in",
+        "n8n-nodes-base.somethingNew",
+        1,
+        {"user": "alice", "password": SECRET, "options": {"clientSecret": SECRET, "size": 3}},
+    )
+    sent = nodes_of(planned(version(typed)))["Sign in"]["parameters"]
+    assert sent == {
+        "user": "alice",
+        "password": HIDDEN,
+        "options": {"clientSecret": HIDDEN, "size": 3},
+    }
+
+
+def test_a_block_keeps_only_what_n8n_runs_it_by_and_a_key_in_a_note_goes() -> None:
+    noted = code()
+    noted |= {
+        "notes": f"The key is {SECRET}",
+        "notesInFlow": True,
+        "color": 3,
+        "pinData": [{"json": {"key": SECRET}}],
+        "onError": "continueRegularOutput",
+        "retryOnFail": True,
+        "maxTries": 2,
+    }
+    setup = planned(version(noted))
+    assert SECRET not in json.dumps(setup.document)
+    assert set(nodes_of(setup)["Run code"]) == {
+        "id",
+        "name",
+        "type",
+        "typeVersion",
+        "position",
+        "parameters",
+        "onError",
+        "retryOnFail",
+        "maxTries",
+    }
+
+
+def test_a_version_with_a_block_named_like_a_key_is_refused_and_never_names_it() -> None:
+    named = node(f"Read {GITHUB_SHAPED}", "n8n-nodes-base.noOp", 1)
+    refused = plan_copy(version(named), keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [b.why for b in refused.blocks] == [NAMED_LIKE_A_KEY]
 
 
 def test_a_version_with_no_key_typed_in_is_copied_as_written() -> None:
