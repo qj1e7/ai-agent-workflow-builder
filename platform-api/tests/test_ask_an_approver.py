@@ -501,3 +501,25 @@ async def test_a_request_with_nothing_proposed_binds_the_steps_and_items_its_app
         answer.request_id, BOB, 0, Verdict.APPROVE, first.request.digest
     )
     assert stale == DecisionRefused(Refusal.STALE_DIGEST)
+
+
+@pytest.mark.parametrize("propose", [True, False], ids=["proposed", "nothing proposed"])
+async def test_safety_a_test_run_of_a_version_only_tried_stops_at_the_step_and_asks_nobody(
+    w: Writes, propose: bool
+):
+    """The Fable review of DG-ASK, minor 4: a version tried beside the one in use has no deploy
+    record to name its steps, so its test run stopped at the step as failed, where it stopped
+    as passed before DG-ASK. Nothing names what the step guards, so the test stops there."""
+    w.workflows.versions["v1"] = replace(SAFE_BY_ALICE, deployed=None, trial=None)
+    run_id = RunId("run_test")
+    record = RunRecord(
+        run_id, SPEC, BOB.user_id, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
+    )
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    assert await ask(w, propose=propose) == TEST_RUN_STOPS
+    run = await w.run()
+    assert run.state == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
