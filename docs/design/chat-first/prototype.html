@@ -990,7 +990,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
@@ -1053,6 +1053,8 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Systems rows say what workflows can read and change. Nothing there mentions an approval on each run.</li>
       <li>The checker’s findings are plain notes under “What looks risky”. None of them blocks anything.</li>
       <li>Play “Access review”. Alice’s words ask for 2 Approvers, so the draft has an approval step. She can remove it, or put it back.</li>
+      <li>The block is called “Ask an Approver” everywhere. The set-up card has an “Approval step” row for each write, with “Remove the step” and “Put it back”.</li>
+      <li>In the Teams drawer, Bob’s own chat has “Approve and deploy”. The channel card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-conn">
@@ -1078,7 +1080,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>The Planner answers in the app’s words: “New releases of LangGraph” on the card, “You already have this one.”, “Add Grafana to the watchlist”, “Add Kubernetes to the watchlist and check it every day”, and a change to when the watchlist runs (#353, #354, #356).</li>
       <li>Jira sits at the rail’s foot beside Teams. It opens the practice Jira, which the sketch doesn’t draw.</li>
       <li>A workflow shows one of four states: Needs you, On, Paused or Draft. Needs you is only for the person who has something to do. Anyone else reads “On · last run stopped” or “On · waiting for approval” (ADR 0053, #355).</li>
-      <li>A new workflow’s card has one Turn on. It runs the test, which writes nothing, and turns the workflow on if it passes (ADR 0053, #352).</li>
+      <li>The Planner’s set-up card builds the workflow, then its one button is “Deploy to live”. It runs the test, which writes nothing, and turns the workflow on if it passes. Play “Ask in my words”.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-mc">
@@ -1274,7 +1276,7 @@ const STEP = {
   when: { id: 'when', short: 'Daily 8:00', kind: 'none', icon: 'when' },
   read: { id: 'read', short: 'Read release', kind: 'read', icon: 'read', agent: 'version' },
   compare: { id: 'compare', short: 'Compare', kind: 'none', icon: 'compare', agent: 'version' },
-  yes: { id: 'yes', short: 'Ask for approval', kind: 'gate', icon: 'gate' },
+  yes: { id: 'yes', short: 'Ask an Approver', kind: 'gate', icon: 'gate' },
   write: { id: 'write', short: 'Create ticket', kind: 'write', icon: 'write', agent: 'writer' },
   tell: { id: 'write', short: 'Tell you', kind: 'tell', icon: 'bell' },
 };
@@ -1489,7 +1491,7 @@ function line(o = {}) {
   return `<ol class="ml">${steps.map((s, i) => `<li class="nd k-${s.kind}${o.off ? ' off' : ''}${s.added ? ' added' : ''}" data-id="${s.id}">
     ${i ? '<i class="mc" aria-hidden="true"><i class="mfill"></i></i>' : ''}
     <span class="md">${ICON[s.icon]}<span class="tick">${ICON.check}</span></span>
-    <span class="nlbl">${s.id === 'when' && o.first ? o.first : s.short}</span>
+    <span class="nlbl">${s.id === 'when' && o.first ? o.first : s.short === 'Ask an Approver' ? nw(s.short) : s.short}</span>
   </li>`).join('')}</ol>`;
 }
 
@@ -2111,7 +2113,7 @@ const CV = {
   when: { x: 90, y: 100, sub: 'Schedule', icon: 'when' },
   read: { x: 265, y: 100, label: 'Read release', sub: 'GitHub', icon: 'read', ours: true },
   compare: { x: 440, y: 100, label: 'Newer?', sub: 'IF', icon: 'fork' },
-  yes: { x: 615, y: 100, label: 'Ask for approval', sub: 'Teams', icon: 'gate', ours: true },
+  yes: { x: 615, y: 100, label: 'Ask an Approver', sub: 'Teams', icon: 'gate', ours: true },
   write: { x: 795, y: 100, label: 'Make approved changes', sub: 'Jira', icon: 'write', ours: true },
   noop: { x: 615, y: 245, label: 'Nothing to change', sub: 'Ends the run', icon: 'stop' },
 };
@@ -2156,7 +2158,7 @@ function canvasSVG(id, o = {}) {
 }
 const buildView = (k) => { const d = W.drafts[k]; return `<div class="pv" data-bview>
   <div class="pv-head"><div><p class="pv-kind" data-bkind>Setting it up…</p><h3>${d.name}</h3><p class="muted" data-bstat>Starting…</p></div><span class="pill lg" data-bpill>Draft</span></div>
-  ${canvasSVG(k, { build: true, draft: { sched: d.sched, yes: d.then === 'jira', then: d.then } })}
+  ${canvasSVG(k, { build: true, draft: { sched: d.sched, yes: d.then === 'jira' && !d.noStep, then: d.then } })}
   <div class="bchecks" data-bchecks></div>
   <p class="small muted">Only our blocks and n8n’s safe ones. The builder saves a draft. It can’t publish by itself.</p>
 </div>`; };
@@ -2207,7 +2209,7 @@ function putBack(id) {
 /* The approval of a change to a live workflow leads with what changed, in plain words (ADR 0058, decision 5). */
 const chgLines = (n, sched, yes) => [
   !sameS(sched, n.sched) ? ['Changed', `the run time. It now runs ${lower(long(sched))}, not ${lower(long(n.sched))}.`] : null,
-  yes !== n.yes ? [yes ? 'Added' : 'Removed', 'the step “Ask for approval”.'] : null,
+  yes !== n.yes ? [yes ? 'Added' : 'Removed', 'the step “Ask an Approver”.'] : null,
 ].filter(Boolean);
 function chgView(id) {
   const c = W.chg;
@@ -2219,7 +2221,7 @@ function chgView(id) {
     : c.status === 'declined' ? '<span class="c-left">Declined by Bob. Version ' + n.ver + ' keeps running.</span>'
     : W.user === 'bob' ? `<button class="btn ghost" type="button" data-chgno>Decline</button><span class="c-act"><button class="btn" type="button" data-chgok>${nw('Approve and deploy')}</button></span>`
     : `<span class="c-left">${nw('You can’t approve your own change. You made it and deployed it.')}</span>`;
-  const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask for approval”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : `<p>${nw('Nothing looks risky.')}</p>`;
+  const risk = noYes ? `<ul class="parts"><li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw('Creates each ticket with no approval on each run')}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li></ul>` : `<p>${nw('Nothing looks risky.')}</p>`;
   return `<div class="pv" data-live="chgp" data-wf="${id}">
     <div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live, a change from Alice’s sandbox copy')}</p><h3>${n.name}</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
     <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${c.lines.map(([k, t]) => `<li><b>${k}</b> ${t}</li>`).join('')}</ul><p class="small muted">${nw(`Version ${n.ver} keeps running until an Approver says yes.`)}</p></div>
@@ -2243,7 +2245,7 @@ function editorHTML() {
   const dirty = !sameS(E.sched, n.sched) || E.yes !== n.yes;
   return `<div class="nx-bar"><span class="nx-brand">n8n sandbox</span><span class="nx-name">${n.name}</span><span class="pill" data-s="${dirty ? 'wait' : 'idle'}">${dirty ? nw('Not deployed') : `Copy of version ${n.ver}`}</span><span class="nx-gap"></span><button class="btn ghost sm" type="button" data-nx-close>Back to the app</button><button class="btn sm" type="button" data-publish>${nw('Deploy to live')}</button></div>
   <div class="nx-body">
-    <aside class="nx-pal" aria-label="Blocks"><b>Blocks you can use</b><ul><li>Schedule</li><li>IF</li><li>Merge</li><li>Nothing to change</li><li>Sticky note</li><li class="ours">Read</li><li class="ours">Agent</li><li class="ours">Ask for approval</li><li class="ours">Make approved changes</li><li>HTTP Request</li><li>Code</li><li>Jira</li></ul><p class="small muted">${nw('Every n8n block works here, HTTP Request and Code included.')}</p></aside>
+    <aside class="nx-pal" aria-label="Blocks"><b>Blocks you can use</b><ul><li>Schedule</li><li>IF</li><li>Merge</li><li>Nothing to change</li><li>Sticky note</li><li class="ours">Read</li><li class="ours">Agent</li><li class="ours">${nw('Ask an Approver')}</li><li class="ours">Make approved changes</li><li>HTTP Request</li><li>Code</li><li>Jira</li></ul><p class="small muted">${nw('Every n8n block works here, HTTP Request and Code included.')}</p></aside>
     <div class="nx-main">${canvasSVG(E.id, { editor: true, draft: E, sel: E.sel })}</div>
     <aside class="nx-insp" aria-label="Settings">${inspHTML()}</aside>
   </div>
@@ -2253,7 +2255,7 @@ function inspHTML() {
   const k = E.sel;
   if (!k) return '<p class="muted">Select a block to see its settings.</p>';
   if (k === 'when') return `<b>Schedule</b><label class="field">Day<select id="nxDay">${dayOpts(E.sched.day)}</select></label><label class="field">Time<select id="nxTime">${timeOpts(E.sched.time)}</select></label><p class="small muted">Singapore time.</p>`;
-  if (k === 'yes') return '<b>Ask for approval</b><p>Our block. Asks any Approver except the person who started the run, in Teams.</p><button class="btn danger sm" type="button" data-delyes>Delete this block</button>';
+  if (k === 'yes') return `<b>${nw('Ask an Approver')}</b><p>Our block. Asks any Approver except the person who started the run, in Teams.</p><button class="btn danger sm" type="button" data-delyes>Delete this block</button>`;
   const info = {
     read: ['Read release', 'Our block. Reads the newest release on GitHub. It can’t change anything.'],
     compare: ['Newer?', 'True when the newest release is newer than the version the team runs.'],
@@ -2268,7 +2270,7 @@ function closeEditor() { const x = $('#n8n'); x.hidden = true; x.innerHTML = '';
 function selectNode(k) { if (!E) return; E.sel = k; renderEditor(); }
 function setTime(t) { if (!E) return; E.sched.time = t; renderEditor(); }
 function setDay(d) { if (!E) return; E.sched.day = d || null; renderEditor(); }
-function delYes() { if (!E) return; E.yes = false; E.sel = null; renderEditor(); toast('Deleted “Ask for approval” in the copy. The live version stays as it is until you deploy the copy.'); }
+function delYes() { if (!E) return; E.yes = false; E.sel = null; renderEditor(); toast('Deleted “Ask an Approver” in the copy. The live version stays as it is until you deploy the copy.'); }
 async function publishEdit() {
   if (!E) return null;
   const { id } = E;
@@ -2278,7 +2280,7 @@ async function publishEdit() {
   const changes = [];
   const parts = [];
   if (!sameS(sched, n.sched)) { changes.push(`Now runs ${lower(long(sched))}.`); parts.push(`Moved to ${short(sched)}`); }
-  if (yes !== n.yes) { changes.push(yes ? 'Put “Ask for approval” back.' : 'Deleted “Ask for approval”.'); parts.push(yes ? 'Put “Ask for approval” back' : 'Deleted “Ask for approval”'); }
+  if (yes !== n.yes) { changes.push(yes ? 'Put “Ask an Approver” back.' : 'Deleted “Ask an Approver”.'); parts.push(yes ? 'Put “Ask an Approver” back' : 'Deleted “Ask an Approver”'); }
   if (!changes.length) { toast('Nothing changed, so there’s nothing to send.'); return null; }
   $('#toast').hidden = true;
   closeEditor();
@@ -2351,7 +2353,7 @@ function patchWf(el) {
   p.dataset.s = s;
   const b = $('[data-live="wf-banner"]', el);
   b.dataset.tone = '';
-  if (drifted(id)) { const next = !canEdit() ? 'An Operator can put back the approved version.' : sbxOn() ? 'Put back the approved version, or change it through the sandbox.' : 'Put back the approved version to undo the change.'; b.dataset.tone = 'err'; b.innerHTML = `<span>${nw(`It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask for approval” is gone. ${next}`)}</span>${canEdit() ? `<span class="c-act"><button class="btn sm" type="button" data-putback="${id}">${nw('Put back the approved version')}</button>${sbxOn() ? `<button class="btn ghost sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}</span>` : ''}`; }
+  if (drifted(id)) { const next = !canEdit() ? 'An Operator can put back the approved version.' : sbxOn() ? 'Put back the approved version, or change it through the sandbox.' : 'Put back the approved version to undo the change.'; b.dataset.tone = 'err'; b.innerHTML = `<span>${nw(`It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask an Approver” is gone. ${next}`)}</span>${canEdit() ? `<span class="c-act"><button class="btn sm" type="button" data-putback="${id}">${nw('Put back the approved version')}</button>${sbxOn() ? `<button class="btn ghost sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}</span>` : ''}`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
@@ -2812,6 +2814,16 @@ const askBlock = (q, d) => `<span class="aq"><span id="pq-${d.key}-${q.id}">${q.
 const askRow = (k, qs, d, before = '', after = '') => `<li class="pt" data-s="ask"><span class="ic" role="img" aria-label="Question">?</span><span class="k">${k}</span><span class="v">${before}${qs.map((q) => askBlock(q, d)).join('')}${after}</span></li>`;
 const noRow = (c) => `<li class="pt wide" data-s="no"><span class="ic" role="img" aria-label="Can’t do">${ICON.x}</span><span class="v"><span><b>${esc(c.label)}.</b> <span class="s">${c.why}</span>${c.ask ? ' <button class="linkbtn" type="button" data-toast="Asked the team. Their answer will show here.">Ask the team</button>' : ''}</span></span></li>`;
 const thenSelect = (d) => `<select data-then="${d.key}" aria-label="Then">${Object.entries(THEN).map(([v, l]) => `<option value="${v}"${v === d.then ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+/* The Planner's set-up card keeps the approval step as a row of its own: Remove the step takes it out and Put it back undoes that (ADR 0061). */
+const P_RISK = 'Creates each ticket with no approval on each run';
+function pStepRow(d) {
+  if (d.then !== 'jira') return '';
+  const may = ['asking', 'built'].includes(d.status);
+  const act = (k, t) => (may ? ` <button class="linkbtn" type="button" data-pstep="${k}">${nw(t)}</button>` : '');
+  if (!d.noStep) return `<li class="pt" data-s="yes"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span><span class="chip">${qn('Ask an Approver')}</span> <span class="s">${nw('It waits for an Approver on each run, before each ticket is made.')}</span>${act('drop', 'Remove the step')}</span></span></li>`;
+  return `<li class="pt" data-s="guess"><span class="ic" aria-hidden="true">${ICON.gate}</span><span class="k">${nw('Approval step')}</span><span class="v"><span>${nw('None. You removed it, so nothing waits for an Approver on each run.')}${act('back', 'Put it back')}</span></span></li>
+  <li class="pt wide" data-s="note"><span class="ic" aria-hidden="true">!</span><span class="v"><span><b>${nw(P_RISK)}</b></span><span class="s">${nw('Without “Ask an Approver”, nobody sees a ticket before it is made.')}</span></span></li>`;
+}
 function partsRows(d) {
   const qs = d.status === 'asking' ? questions(d) : [];
   const of = (k) => qs.filter((q) => q.k === k);
@@ -2820,15 +2832,16 @@ function partsRows(d) {
   const whenDone = d.sched.day !== undefined && (d.sched.time || d.sched.day === 'man');
   const chosen = d.sched.day !== undefined ? `<span class="s">${d.sched.day === 'man' ? 'Only when I run it' : `Every ${d.sched.day ? DAY[d.sched.day] : 'day'}`}</span>` : '';
   const then = (o) => `${THEN[d.then]}${o}`;
-  const yes = d.then === 'jira' ? `<span class="s">${YES_LINE}</span>` : '';
+  const yes = d.then === 'jira' && !d.noStep ? `<span class="s">${YES_LINE}</span>` : '';
   return [
     of('Watch').length ? askRow('Watch', of('Watch'), d) : d.soft ? watchRow(d, S, asking) : '',
     whenDone ? okRow('When', long(d.sched), '', asking ? 'when' : '') : of('When').length ? askRow('When', of('When'), d, chosen) : '',
     d.then === 'jira' && of('Then').length
       ? askRow('Then', of('Then'), d, `<span>${then('')}</span>`, yes)
       : d.then === 'jira' && d.project
-        ? okRow('Then', then(''), `Create 1 Jira ticket in ${d.project}. ${YES_LINE}`, asking ? 'proj' : '')
+        ? okRow('Then', then(''), `Create 1 Jira ticket in ${d.project}.${d.noStep ? '' : ` ${YES_LINE}`}`, asking ? 'proj' : '')
         : okRow('Then', then('')),
+    pStepRow(d),
     ...d.cant.map(noRow),
   ].join('');
 }
@@ -2856,7 +2869,7 @@ function patchParts(c) {
   const left = $('[data-p-left]', c);
   left.className = 'c-left';
   left.textContent = '';
-  $('[data-p-act]', c).innerHTML = `<button class="btn ghost" type="button" data-drop>Never mind</button>${n ? `<span class="waiting dwait">Pick ${n} more to finish</span>` : '<button class="btn" type="button" data-setup>Turn on</button>'}`;
+  $('[data-p-act]', c).innerHTML = `<button class="btn ghost" type="button" data-drop>Never mind</button>${n ? `<span class="waiting dwait">Pick ${n} more to finish</span>` : `<button class="btn" type="button" data-setup>${nw('Set it up')}</button>`}`;
 }
 function pickPart(btn) {
   const c = btn.closest('[data-parts]');
@@ -2985,6 +2998,7 @@ function buildAsk(t) {
   patchParts($('[data-parts]', m));
   return m;
 }
+const pSteps = (d) => stepsFor(d.then).filter((x) => x.id !== 'yes' || !d.noStep);
 async function setupDraft(c) {
   const d = W.drafts[c.dataset.parts];
   if (!d || d.status !== 'asking' || question(d)) return;
@@ -2995,7 +3009,7 @@ async function setupDraft(c) {
   pill.dataset.s = 'run';
   $('[data-p-act]', c).innerHTML = '';
   if (wide()) await openView(`build:${d.key}`);
-  $('[data-p-line]', c).innerHTML = line({ off: true, steps: stepsFor(d.then), first: short(d.sched) });
+  $('[data-p-line]', c).innerHTML = line({ off: true, steps: pSteps(d), first: short(d.sched) });
   const nd = (id) => $(`.nd[data-id="${id}"]`, c);
   bstat('Adding blocks in n8n…');
   for (const id of ['when', 'read', 'compare', 'write']) { nd(id).classList.remove('off'); cvReveal(id); await wait(320); }
@@ -3004,16 +3018,92 @@ async function setupDraft(c) {
     bstat('Safety checker is checking the write…');
     const note = $('[data-p-note]', c);
     note.hidden = false;
-    note.innerHTML = `${fw('safety', 20, 'working')}<span>I added an approval step. Before each ticket is made, an Approver must approve it in Teams.</span>`;
+    note.innerHTML = `${fw('safety', 20, 'working')}<span>${pNote(d)}</span>`;
     await wait(450);
-    nd('yes').classList.remove('off');
-    nd('yes').classList.add('added');
-    cvReveal('yes', true);
-    bcheck('Every write waits for approval.');
-    await wait(450);
+    if (!d.noStep) {
+      nd('yes').classList.remove('off');
+      nd('yes').classList.add('added');
+      cvReveal('yes', true);
+      bcheck('Every write waits for approval.');
+      await wait(450);
+    }
     setFace(note, 'safety', 'success');
   }
   $('[data-p-sim]', c).innerHTML = `<p class="small muted" role="status">${SIM_RUNNING}</p>`;
+  await wait(600);
+  /* Built and tried on practice systems. The person decides to deploy: no test on the real systems and no turning on until then (ADR 0061). */
+  d.status = 'built';
+  pill.textContent = 'Draft';
+  pill.dataset.s = 'idle';
+  $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live still runs the real test, which writes nothing.'));
+  bstat('Ready to deploy to live.');
+  patchParts(c);
+  paintDeployFoot(c);
+  scroll();
+}
+const pNote = (d) => (d.noStep ? nw('There is no approval step, so nothing waits for an Approver on each run.') : 'I added an approval step. Before each ticket is made, an Approver must approve it in Teams.');
+/* The card's last line: the waiting line, or the approval-off line, then Deploy to live. */
+function paintDeployFoot(c) {
+  const d = W.drafts[c.dataset.parts];
+  if (!d || !['built', 'sent'].includes(d.status)) return;
+  const left = $('[data-p-left]', c);
+  const act = $('[data-p-act]', c);
+  const bob = W.user === 'bob';
+  left.className = 'c-left';
+  if (d.status === 'sent') {
+    left.innerHTML = bob ? nw('This needs your approval to go live.') : 'Waiting for an Approver. You can’t approve your own draft.';
+    act.innerHTML = bob ? `<button class="btn" type="button" data-pappr="${d.key}">${nw('Approve and deploy')}</button>` : '';
+    return;
+  }
+  left.innerHTML = APPR.on ? '' : nw('Approval is off, so it goes live as soon as you deploy it.');
+  act.innerHTML = `<button class="btn" type="button" data-pdeploy>${nw('Deploy to live')}</button>`;
+}
+function partsStep(btn) {
+  const c = btn.closest('[data-parts]');
+  const d = W.drafts[c.dataset.parts];
+  if (!d || !['asking', 'built'].includes(d.status)) return;
+  d.noStep = btn.dataset.pstep === 'drop';
+  patchParts(c);
+  if (d.status === 'built') {
+    $('[data-p-line]', c).innerHTML = line({ steps: pSteps(d), first: short(d.sched) });
+    const note = $('[data-p-note]', c);
+    note.innerHTML = `${fw('safety', 20, 'success')}<span>${pNote(d)}</span>`;
+    const v = bview();
+    if (v) $('.cv', v).outerHTML = canvasSVG(d.key, { draft: { sched: d.sched, yes: !d.noStep, then: d.then } });
+    if (v) { $$('[data-bchecks] .okline', v).filter((x) => x.textContent.includes('Every write waits')).forEach((x) => x.remove()); if (!d.noStep) bcheck('Every write waits for approval.'); }
+  }
+  $('[data-p-rows] [data-pstep]', c)?.focus();
+}
+/* Deploy to live: with approval on, it waits for an Approver who didn't make it. With approval off, the real test runs and it goes live in one press. */
+async function pDeploy(c) {
+  const d = W.drafts[c.dataset.parts];
+  if (!d || d.status !== 'built') return;
+  if (!APPR.on) return deployTest(c);
+  d.status = 'sent';
+  d.sentAt = '9:05';
+  const pill = $('[data-p-pill]', c);
+  pill.textContent = 'Waiting';
+  pill.dataset.s = 'wait';
+  patchParts(c);
+  paintDeployFoot(c);
+  refresh();
+}
+async function pApprove(k) {
+  const d = W.drafts[k];
+  const c = $(`[data-parts="${k}"]`);
+  if (!d || !c || d.status !== 'sent' || W.user !== 'bob') return;
+  Object.assign(d, { appr: 'Bob', at: '9:20' });
+  return deployTest(c);
+}
+async function deployTest(c) {
+  const d = W.drafts[c.dataset.parts];
+  d.status = 'testing';
+  patchParts(c);
+  const pill = $('[data-p-pill]', c);
+  pill.textContent = 'Testing';
+  pill.dataset.s = 'run';
+  $('[data-p-act]', c).innerHTML = '';
+  $('[data-p-sim]', c).innerHTML = '<p class="small muted" role="status">The real test run writes nothing.</p>';
   const left = $('[data-p-left]', c);
   left.innerHTML = `${fw('tester', 20, 'working')}<span>Test run…</span>`;
   bstat(d.then === 'jira' ? 'Test run on practice Jira…' : 'Test run…');
@@ -3034,7 +3124,7 @@ async function setupDraft(c) {
   bcheck(d.then === 'jira' ? 'Test run passed on practice Jira.' : 'Test run passed.');
   left.className = 'c-left okline';
   left.innerHTML = `${ICON.check}Test run passed`;
-  /* One Turn on (ADR 0053, item 1): a passed test turns the workflow on, with no second button. */
+  /* A passed test turns the workflow on, with no second button (ADR 0053, item 1, and ADR 0061). */
   d.status = 'ready';
   await wait(450);
   turnOn(c);
@@ -3055,9 +3145,9 @@ function turnOn(c) {
   pill.dataset.s = 'on';
   $('.nd[data-id="yes"]', c)?.classList.remove('added');
   $('[data-p-left]', c).innerHTML = '';
-  $('[data-p-act]', c).innerHTML = `<span class="okline">${ICON.check}On. First run ${firstRun(d.sched)}.</span>`;
+  $('[data-p-act]', c).innerHTML = `<span class="okline">${ICON.check}${nw(d.appr ? `Approved by ${d.appr}, and deployed to live` : 'Deployed to live with approval off')}. On. First run ${firstRun(d.sched)}.</span>`;
   const sim = $('[data-p-sim]', c);
-  if (sim) sim.innerHTML = simDone();
+  if (sim) sim.innerHTML = simDone('');
   const v = bview();
   if (v) { $('[data-bkind]', v).textContent = 'Set up. Version 1.'; bstat('On. Version 1, published in n8n.'); const bp = $('[data-bpill]', v); bp.textContent = 'On'; bp.dataset.s = 'on'; }
   refresh();
@@ -3066,11 +3156,22 @@ function turnOn(c) {
 /* ---------- Teams practice drawer ---------- */
 /* A deploy approval in Teams leads with what the workflow reads and changes, and what looks risky, then the decision (ADR 0061, proposed). */
 const andList = (l) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} and ${l.at(-1)}` : l[0] || 'nothing');
-function deployMsg(d) {
+/* A deploy card in Teams. The Approver's own chat has Approve and deploy. The channel has Open in AI Workflow Builder only, so nobody decides in front of the team (ADR 0061). */
+function pDeployMsg(d, where) {
+  const risky = d.then === 'jira' && d.noStep;
+  const bob = W.user === 'bob';
+  const mine = where === 'chat' && bob;
+  const act = d.status === 'sent'
+    ? `${mine ? `<button class="btn" type="button" data-tpappr="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${mine ? ' ghost' : ''}" type="button" data-tpopen="${d.key}">Open in AI Workflow Builder</button>`
+    : `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`;
+  const writes = d.then === 'jira' ? 'Changes Jira' : 'Changes nothing';
+  return `<div class="tmsg" data-tcard="${where}"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${d.name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads GitHub. ${writes}.`)}</p>${risky ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small"><li>${P_RISK}</li></ul>` : ''}<div class="c-act">${act}</div></div>`;
+}
+function deployMsg(d, where = 'chat') {
   const F = dFacts(d);
   const sys = (kind) => andList([...new Set(F.rwp.filter(([k]) => k === kind).map(([, p]) => p.replace(/<[^>]+>/g, '').split(/[ ,]/)[0]))]);
   const rs = dRisks(d);
-  const may = canDecide(d);
+  const may = canDecide(d) && where === 'chat';
   const act = d.status === 'sent' ? `${may ? `<button class="btn" type="button" data-tdeploy="${d.key}">${nw('Approve and deploy')}</button>` : ''}<button class="btn${may ? ' ghost' : ''}" type="button" data-tsetup="${d.key}">Open in AI Workflow Builder</button>`
     : d.status === 'live' ? `<span class="okline">${nw(`Approved by ${d.appr} at ${d.at}. Deployed to live.`)}</span>`
     : d.status === 'declined' ? '<span class="okline">Declined by Bob at 9:20.</span>'
@@ -3078,7 +3179,12 @@ function deployMsg(d) {
   return `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · ${d.sentAt}</p><p><b>${nw(`Deploy to live: ${dT(d).name}`)}</b>, ${nw('from Alice’s draft.')}</p><p class="small">${nw(`Reads ${sys('Reads')}. Changes ${sys('Changes')}.`)}</p>${rs.length ? `<p class="small"><b>${nw('Looks risky')}</b></p><ul class="caps small">${rs.map((f) => `<li>${f.what}</li>`).join('')}</ul>` : ''}<div class="c-act">${act}</div></div>`;
 }
 function teamsHTML() {
-  const deploys = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded'].includes(d.status)).map(deployMsg).join('');
+  const dws = Object.values(W.dw).filter((d) => d.sentAt && ['sent', 'live', 'declined', 'discarded'].includes(d.status));
+  const pds = Object.values(W.drafts).filter((d) => d.sentAt && ['sent', 'testing', 'ready', 'on'].includes(d.status));
+  const bob = W.user === 'bob';
+  const deploys = [...dws.map((d) => deployMsg(d, 'channel')), ...pds.map((d) => pDeployMsg(d, 'channel'))].join('');
+  const chatMsgs = bob ? [...dws.map((d) => deployMsg(d, 'chat')), ...pds.map((d) => pDeployMsg(d, 'chat'))].join('') : '';
+  const chat = bob ? `<p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0">${nw('Chat · AI Workflow Builder · signed in as Bob')}</p>${chatMsgs || '<p class="tmsg muted">No messages yet.</p>'}` : '';
   const waiting = W.appr === 'waiting' || W.appr === 'approved' || W.appr === 'declined';
   const decider = W.user === 'bob' && W.appr === 'waiting';
   const act = !waiting ? '' : decider
@@ -3086,6 +3192,7 @@ function teamsHTML() {
     : W.appr === 'waiting' ? '<button class="btn" type="button" data-topen>Open in AI Workflow Builder</button>'
     : `<span class="okline">${W.appr === 'approved' ? 'Approved by Bob at 9:04.' : 'Declined by Bob at 9:04.'}</span>`;
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
+  ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
   ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${deploys}${waiting || deploys ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
@@ -3223,6 +3330,7 @@ async function respond(t) {
   const s = t.toLowerCase();
   const after = askedBack;
   askedBack = false;
+  if (/\bapproval\b/.test(s) && /\b(off|disable|stop|skip|without|remove)\b/.test(s) && !/\b(step|ticket|draft)\b/.test(s)) { const m = pushText('Only an Approver can change this in Settings, Approval.'); const q = $('.mb p', m); q.innerHTML = nw(q.innerHTML); return m; }
   if (/\bdraft\b/.test(s) && /\b(workflow|n8n)\b/.test(s)) return draftAsk(t);
   if (/^\s*(please\s+)?explain\b/.test(s)) return explainAsk(s);
   if (tellsThePlanner(s)) return askBack(TOLD, after);
@@ -3380,7 +3488,7 @@ const SIM_KINDS = ['Happy path', 'Nothing new', 'Source not found', 'Timeout', '
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
 const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
-const simDone = (then = 'Turn on still runs the real test, which writes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
+const simDone = (then = 'Deploy to live still runs the real test, which writes nothing.') => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul>${then ? `<p class="small muted">${then}</p>` : ''}</section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const SREASONS = ['Too risky as it is', 'Wrong project or channel', 'Not needed'];
@@ -3774,7 +3882,7 @@ const KEY = (l) => [l, 'secret', 'Paste it here'];
 const CAT = {
   jira: { name: 'Jira', ic: 'write', practice: true, fields: [TX('Address', 'codesparks.atlassian.net'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read Jira tickets', 'Read Jira projects'], p: [], c: ['Create a Jira ticket', 'Change a ticket’s status'], n: ['Delete a project'] },
   gitlab: { name: 'GitLab', ic: 'code', fields: [TX('Server address', 'gitlab.codesparks.example'), KEY('Access token')], r: ['Read GitLab projects and issues'], p: [], c: ['Close a GitLab issue', 'Remove a person from a project'], n: ['Delete a project'] },
-  teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask for approval in Teams'], c: [], n: ['Create a channel'] },
+  teams: { name: 'Microsoft Teams', ic: 'msg', practice: true, signin: 'Microsoft', fields: [], r: ['Read channel names'], p: ['Post in a Teams channel', 'Ask an Approver in Teams'], c: [], n: ['Create a channel'] },
   slack: { name: 'Slack', ic: 'msg', fields: [KEY('Bot token')], r: ['Read channel names'], p: ['Post a list in a Slack channel'], c: [], n: ['Invite a person to a channel'] },
   github: { name: 'GitHub', ic: 'code', fields: [KEY('Access token')], r: ['Read GitHub releases'], p: [], c: [], n: ['Open a pull request'] },
   confluence: { name: 'Confluence', ic: 'book', fields: [TX('Web address', 'codesparks.atlassian.net/wiki'), TX('Email', 'you@codesparks.example'), KEY('API token')], r: ['Read the Confluence pages the team allows'], p: [], c: [], n: ['Edit a page'] },
@@ -4088,6 +4196,7 @@ const pickBox = (d, s) => `${pickFor(d, s, pasteBtn(d, s))}${pasteForm(d, s)}`;
 function refreshDrafts() {
   $$('[data-live="dcard"]').forEach(patchDCard);
   $$('[data-live="setup"], [data-live="scard"]').forEach(patchSetup);
+  $$('#msgs [data-parts]').forEach(paintDeployFoot);
   $$('[data-live="d-pill"]').forEach((p) => { const d = W.dw[p.dataset.k]; if (!d) return; const [t, s] = d.status === 'discarded' ? [nw('Withdrawn'), 'idle'] : dPill(d); p.innerHTML = t; p.dataset.s = s; });
 }
 function seeded(t, status, over = {}) {
@@ -4246,6 +4355,36 @@ Object.assign(TASKS, {
       await showPage('slog:stale', true);
     },
   },
+  psetup: {
+    start: () => {
+      scene({ user: 'bob' }, true);
+      /* Alice's set-up card from "Ask in my words", built and sent, waiting for an Approver. */
+      const d = parseReq(REQ);
+      Object.assign(d, { status: 'sent', sentAt: '9:05', project: 'MOCK' });
+      d.sched.time = '9:00';
+      W.drafts[d.key] = d;
+      const m = pushCard(partsCard(d), 'lead', nw('Alice set this up. It needs your approval to go live.'));
+      const c = $('[data-parts]', m);
+      patchParts(c);
+      $('[data-p-line]', c).innerHTML = line({ steps: pSteps(d), first: short(d.sched) });
+      $('[data-p-sim]', c).innerHTML = simDone(nw('Deploy to live still runs the real test, which writes nothing.'));
+      const pill = $('[data-p-pill]', c);
+      pill.textContent = 'Waiting';
+      pill.dataset.s = 'wait';
+      paintDeployFoot(c);
+    },
+    async run() {
+      await wait(700);
+      await tap($('[data-teams]'));
+      openTeams();
+      await wait(1600);
+      const b = vis('[data-tpappr]');
+      await tap(b);
+      const k = b.dataset.tpappr;
+      closeTeams();
+      await pApprove(k);
+    },
+  },
   access: {
     start: () => { resetConn(); CONN.slack = { st: 'ok', by: 'Carol', when: 'today 10:02' }; CONN.confluence = { st: 'ok', by: 'Carol', when: '20 Nov 11:05' }; scene({}, true); },
     async run() {
@@ -4357,6 +4496,11 @@ app.addEventListener('click', (e) => {
   if (pick('[data-tclose]')) { closeTeams(); return; }
   if (pick('[data-tsetup]')) { const k = pick('[data-tsetup]').dataset.tsetup; closeTeams(); quiet(openView(`setup:${k}`)); return; }
   if (pick('[data-tdeploy]')) { const k = pick('[data-tdeploy]').dataset.tdeploy; closeTeams(); sApprove(k); toast(`Approved. ${dT(W.dw[k]).name} is live.`); return; }
+  if (pick('[data-tpappr]')) { const k = pick('[data-tpappr]').dataset.tpappr; closeTeams(); quiet(pApprove(k)); toast('Approved. It is going live.'); return; }
+  if (pick('[data-tpopen]')) { const k = pick('[data-tpopen]').dataset.tpopen; closeTeams(); $(`[data-parts="${k}"]`)?.scrollIntoView({ block: 'center' }); return; }
+  if (pick('[data-pstep]')) { partsStep(pick('[data-pstep]')); return; }
+  if (pick('[data-pdeploy]')) { quiet(pDeploy(pick('[data-parts]'))); return; }
+  if (pick('[data-pappr]')) { quiet(pApprove(pick('[data-pappr]').dataset.pappr)); return; }
   if (pick('[data-topen]')) { closeTeams(); quiet(openView('appr')); return; }
   if (pick('[data-tclose-after]')) { const ok = pick('.approve'); closeTeams(); if (ok) quiet(approve()); else decline(); return; }
   if (pick('[data-focus-box]')) { cin.focus(); return; }
