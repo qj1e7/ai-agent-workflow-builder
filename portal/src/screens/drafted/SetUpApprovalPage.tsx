@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideSetUp, useSetUpApproval } from '../../api/draftedQueries'
+import { useUseCase } from '../../api/queries'
 import { pressOnce, useLatch } from '../../api/latch'
 import type { AfterYesView, DraftedSetUpView, SetUpApprovalView, SetUpDeclineReason, SetUpDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
@@ -10,6 +11,7 @@ import { Checks, Flag, Settings, Touches, WhoApproves, Words } from '../explain/
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
+import { StatusPills } from '../workflows/Status'
 import { approvedWords, declinedWords, setUpLine, type PillWords } from './drafted'
 import { approvalOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
@@ -19,11 +21,14 @@ const notFound = (error: unknown): boolean => error instanceof ApiError && error
 
 export const PICK_A_REASON = 'Pick a reason first'
 
-/** The pill of a fix or change after the yes, in the sketch's words: Approved, Testing, Back on, Test failed. Ended reads Cancelled, as a closed request does. */
+/**
+ * The pill of a fix or change after the yes: Approved, Testing or Test failed. Ended reads Cancelled, as a closed request does. Once
+ * it is live the pill stays Approved, never the sketch's Back on: the workflow may be paused since, and the page says where it stands now.
+ */
 const AFTER_YES_PILL: Readonly<Record<AfterYesView['state'], PillWords>> = {
   approved: { label: 'Approved', tone: 'ok' },
   testing: { label: 'Testing', tone: 'wait' },
-  live: { label: 'Back on', tone: 'ok' },
+  live: { label: 'Approved', tone: 'ok' },
   test_failed: { label: 'Test failed', tone: 'bad' },
   ended: { label: 'Cancelled', tone: 'quiet' },
 }
@@ -61,36 +66,63 @@ const GONE: Readonly<Record<Gone, string>> = {
 
 const OPEN_THE_RUN = 'Open the run'
 const OPEN_THE_WORKFLOW = 'Open the workflow'
+const DELETED_SINCE = 'The workflow was deleted since.'
+
+const workflowPage = (useCaseId: string) => `/workflows/${encodeURIComponent(useCaseId)}`
+
+interface Next {
+  readonly words: string
+  readonly to: string
+  /** The way goes to the workflow's own page, which a deleted workflow no longer has. */
+  readonly workflow: boolean
+}
+
+/**
+ * Where the workflow stands now, read from the workflow itself, in the pill Workflows shows: the yes is history, and the workflow may
+ * have been turned on, paused or deleted since (principle 7). No way to a deleted workflow's page is offered.
+ */
+function WorkflowNow({ useCaseId, next }: { useCaseId: string; next: Next }) {
+  const workflow = useUseCase(useCaseId)
+  const deleted = workflow.isError && notFound(workflow.error)
+  return (
+    <>
+      {workflow.data ? (
+        <p className={styles['said']}>
+          Now <StatusPills useCase={workflow.data} />
+        </p>
+      ) : deleted ? (
+        <p className={styles['said']}>{DELETED_SINCE}</p>
+      ) : null}
+      {deleted && next.workflow ? null : (
+        <p>
+          <ButtonLink to={next.to}>{next.words}</ButtonLink>
+        </p>
+      )}
+    </>
+  )
+}
 
 function SetUpOutcome({ setUp }: { setUp: DraftedSetUpView }) {
   const line = setUpLine(setUp)
   return (
     <>
       <p className={line.kind === 'set_up' ? styles['ok'] : styles['said']}>{line.words}</p>
-      {line.kind === 'set_up' && line.useCaseId !== null ? (
-        <p>
-          <ButtonLink to={`/workflows/${encodeURIComponent(line.useCaseId)}`}>Open it</ButtonLink>
-        </p>
-      ) : null}
+      {line.kind === 'set_up' && line.useCaseId !== null ? <WorkflowNow useCaseId={line.useCaseId} next={{ words: 'Open it', to: workflowPage(line.useCaseId), workflow: true }} /> : null}
     </>
   )
 }
 
 /** A fix's or a change's state after the yes, in the words its run's or workflow's page shows, with the way to that page, where the next step is. */
 function AfterYes({ view, after }: { view: SetUpApprovalView; after: AfterYesView }) {
-  const next = view.fix
-    ? { words: OPEN_THE_RUN, to: `/runs/${encodeURIComponent(view.fix.run_id)}` }
+  const at = view.fix
+    ? { useCaseId: view.fix.use_case_id, next: { words: OPEN_THE_RUN, to: `/runs/${encodeURIComponent(view.fix.run_id)}`, workflow: false } }
     : view.change
-      ? { words: OPEN_THE_WORKFLOW, to: `/workflows/${encodeURIComponent(view.change.use_case_id)}` }
+      ? { useCaseId: view.change.use_case_id, next: { words: OPEN_THE_WORKFLOW, to: workflowPage(view.change.use_case_id), workflow: true } }
       : null
   return (
     <>
       <p className={after.state === 'live' ? styles['ok'] : styles['said']}>{after.words}</p>
-      {next ? (
-        <p>
-          <ButtonLink to={next.to}>{next.words}</ButtonLink>
-        </p>
-      ) : null}
+      {at ? <WorkflowNow useCaseId={at.useCaseId} next={at.next} /> : null}
     </>
   )
 }
