@@ -82,9 +82,7 @@ def test_the_sketch_flow_runs_on_the_workflow_s_own_n8n_workflow(api: Api, mock_
     use_case_id = created["use_case_id"]
     tickets = ticket_count(api)
     refused = api.post("alice", f"/api/v1/use-cases/{use_case_id}/turn-on", expect=(409,))
-    assert refused.json()["detail"] == (
-        "Only Deploy to live turns a draft on."
-    )
+    assert refused.json()["detail"] == ("Only Deploy to live turns a draft on.")
 
     api.deploy("alice", use_case_id)
 
@@ -170,8 +168,9 @@ def test_resume_url_alone_writes_nothing(api: Api, mock_model: None):
 
 def test_gate_removed(api: Api, mock_model: None):
     """Someone deletes Ask an Approver in n8n and publishes. A run of that version writes nothing:
-    our records never graded it, so it stops at its first call, and the gateway would refuse a
-    write with no yes anyway (ENGINE-PLAN 2.3.11)."""
+    no deploy record makes it deployed, so it stops at its first call (DG7). Were it deployed, its
+    record asks an Approver for that write on every path, so the gateway would refuse it with no
+    approved request anyway (ADR 0061, section 4)."""
     created = set_up(api, "e2e engine gate removed", on=True)
     use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
     held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")

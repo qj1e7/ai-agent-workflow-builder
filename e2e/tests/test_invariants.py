@@ -107,6 +107,45 @@ def test_p1_only_a_deployed_version_runs_live(api: Api, mock_model: None):
     tidy(api, use_case_id)
 
 
+def test_p1_a_settings_change_in_n8n_stops_the_next_run_at_once(api: Api, mock_model: None):
+    """n8n runs a change to a workflow's settings alone under the same version id (spike DG-S2),
+    so the drift check would see it only at its next look. The first call compares the settings
+    the execution runs with against the deploy record's, and stops it there (DG7)."""
+    created = set_up(api, "e2e invariants P1 settings", on=True)
+    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
+    held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
+    settings = {**held["settings"], "timezone": "America/New_York"}
+    N8N_OWNER.call("PATCH", f"/workflows/{workflow_id}", {"settings": settings})
+    assert (
+        N8N_OWNER.call("GET", f"/workflows/{workflow_id}")["activeVersionId"]
+        == (held["activeVersionId"])
+    ), "n8n keeps the version id"
+    tickets = len(api.tickets())
+
+    run_id, _ = api.start_run("carol", use_case_id)
+    stopped = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval", "succeeded"})
+
+    assert (stopped["state"], stopped["reason"]) == ("failed", "SafetyDenied"), stopped
+    assert len(api.tickets()) == tickets
+    tidy(api, use_case_id)
+
+
+def test_p1_a_version_save_schedule_carried_runs(api: Api, mock_model: None):
+    """Save schedule is a new n8n version, which runs because its carried record names it (DG7)."""
+    created = set_up(api, "e2e invariants P1 carried", on=True)
+    use_case_id = created["use_case_id"]
+    view = api.get("carol", f"/api/v1/use-cases/{use_case_id}")
+    body = {"day": "monday", "at": "09:30", "expected_version": view["version"]}
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    api.request("carol", "PUT", path, expect=(200,), json_body=body)
+
+    run_id, _ = api.start_run("carol", use_case_id)
+    reached = api.wait_for_state("carol", run_id, {"failed", "awaiting_approval", "succeeded"})
+
+    assert reached["state"] == "awaiting_approval", reached
+    tidy(api, use_case_id)
+
+
 @pytest.mark.skipif(
     os.environ.get("E2E_SIMULATION") != "on",
     reason="P2 needs the sandbox n8n of a stack linked to the simulation: "
