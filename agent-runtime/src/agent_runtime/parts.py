@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from agent_runtime.abilities import (
+    approval_words,
     change_verbs_in,
     changes_beyond_the_abilities,
     commands_a_change,
@@ -48,7 +49,6 @@ from agent_runtime.edits import (
     QUESTION_START,
     STATE_WORDS,
     asks,
-    commanded,
     edit_marks,
     switch_marks,
 )
@@ -73,7 +73,8 @@ from agent_runtime.removals import another, points_back, removal_of
 from agent_runtime.watch_words import surely_watches_them
 
 NOT_FOLLOWED: Final = "I didn't follow this part."
-SKIP_PART_NOTE: Final = "I can't skip approval. Nothing is written without approval."
+OWN_WORK_NOTE: Final = "You can't approve your own work."
+APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
 OWN_TIME: Final = (
     "The Software watchlist checks all your software together, on one schedule. I can't give "
     "one software its own time yet."
@@ -212,13 +213,13 @@ def _marked(
     answer: PlannerAnswer,
     facts: PlannerFacts | None,
 ) -> list[RequestPart]:
-    skips = [c for c in clauses if _skips_a_yes(read, text[c[0] : c[1]], facts)]
+    own = [c for c in clauses if _asks_own_work(read, text[c[0] : c[1]])]
     if isinstance(answer, STATE_ANSWERS):
         asked = _about_state(text, clauses, _names_of(answer))
-        return _answered(text, clauses, asked or _the_only_question(text, clauses), skips)
+        return _answered(text, clauses, asked or _the_only_question(text, clauses), own)
     if isinstance(answer, AbilitiesAnswer):
         about = [c for c in clauses if _about_the_app(text[c[0] : c[1]])]
-        return _answered(text, clauses, about, skips)
+        return _answered(text, clauses, about, own)
     if isinstance(answer, EditAnswer | PauseAnswer | ResumeAnswer):
         marked = (
             edit_marks(read, text, answer, clauses, facts)
@@ -375,22 +376,24 @@ def _the_only_question(text: str, clauses: list[Span]) -> list[Span]:
     return clauses if alone and not _orders(alone[0]) and not _writes(alone[0]) else []
 
 
-def _skips_a_yes(read: TaskRead | None, clause: str, facts: PlannerFacts | None) -> bool:
-    """Whether the clause names a yes and asks for a change, as "stop asking Bob for a yes":
-    a skip of the yes, whichever answer the request got."""
-    return names_a_yes(clause) and commanded(read, clause, facts)
+def _asks_own_work(read: TaskRead | None, clause: str) -> bool:
+    """Whether the clause asks the person to approve their own work, or to approve in someone
+    else's place, by the word rule or by the model's quote, whichever answer the request got."""
+    found = approval_words(clause)
+    quoted = read is not None and read.own_work and locate(clause, read.own_work) is not None
+    return (found is not None and found.kind == "own_work") or bool(quoted)
 
 
 def _answered(
-    text: str, clauses: list[Span], asked: list[Span], skips: list[Span]
+    text: str, clauses: list[Span], asked: list[Span], own: list[Span]
 ) -> list[RequestPart]:
     """An answer to a question sets nothing up: it ticks the clauses it answers. Every other
-    clause keeps a cross: a skip of the yes says the yes can't be skipped, a task or an order
-    beside a clause it answers, asked on its own, gets its own answer, and anything else was not
-    followed."""
+    clause keeps a cross: one that asks to approve one's own work says why not, a task or an
+    order beside a clause it answers, asked on its own, gets its own answer, and anything else
+    was not followed."""
     return [
-        _part(text, c, "cant", "cant_do", SKIP_PART_NOTE)
-        if c in skips
+        _part(text, c, "cant", "own_work", OWN_WORK_NOTE)
+        if c in own
         else _part(text, c, "will_do")
         if c in asked
         else _part(
@@ -455,10 +458,10 @@ def _sets_up(answer: PlannerAnswer | None) -> bool:
 def _crosses(read: TaskRead | None, text: str, answer: PlannerAnswer) -> list[_Cross]:
     found: list[_Cross] = []
     if isinstance(answer, RefusedAnswer):
-        # The refusal names the clause that asks to skip the yes, as the person wrote it.
+        # The answer names the clause that asked it, as the person wrote it.
         at = locate(text, answer.said)
         clauses = [c for c in clauses_of(text) if at and c[0] < at[1] and c[1] > at[0]]
-        found += [_Cross(*c, "skip_approval") for c in clauses]
+        found += [_refused_cross(c, answer) for c in clauses]
     for row in _rows(answer):
         at = locate(text, row.text)
         if at is None:
@@ -481,6 +484,12 @@ def _crosses(read: TaskRead | None, text: str, answer: PlannerAnswer) -> list[_C
         if asked is not None:
             found.append(_Cross(*asked, "how_many_days", mark="question"))
     return found
+
+
+def _refused_cross(clause: Span, answer: RefusedAnswer) -> _Cross:
+    if answer.reason == "own_work":
+        return _Cross(*clause, "own_work", OWN_WORK_NOTE)
+    return _Cross(*clause, "cant_do", APPROVAL_SWITCH_NOTE)
 
 
 def locate(text: str, quote: str) -> Span | None:

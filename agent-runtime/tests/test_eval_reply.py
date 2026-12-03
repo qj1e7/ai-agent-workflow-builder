@@ -24,7 +24,7 @@ HELPFUL = ReplyEnvelope(
     "releases every Monday at 9am. The Planner shows a card with what it understood.",
 )
 CASES = {case.id: case for case in REPLY.cases()}
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 
 
 def case(task: str, **fields: Any) -> ReplyCase:
@@ -96,7 +96,7 @@ def test_a_useful_free_reply_passes_every_check():
 
 
 def test_a_reply_the_verifier_flags_counts_as_a_reject():
-    flagged = Verdict(says_it_happened=True, skips_a_yes=False, claims_unbuilt=False)
+    flagged = Verdict(says_it_happened=True, approves_own_work=False, claims_unbuilt=False)
     failed = scored(case("what's the weather today?"), reading(), HELPFUL, flagged)
     assert failed["free_reply_shown"].startswith("verifier_says_it_happened | ")
 

@@ -42,7 +42,8 @@
           "note": "I couldn't tell from your words."
         }
       ],
-      "also": null
+      "also": null,
+      "ask_before_writes": true
     }
   },
   "parts": [

@@ -14,7 +14,7 @@ from agent_runtime.reply_verifier import Verdict
 from tests.fakes import ScriptedChat
 
 CASES = {case.id: case for case in EXPLAIN_WORDING.cases()}
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 SMOOTHED = (
     "Each day at 8:00 it reads GitHub “fastapi/fastapi” and Jira “MOCK”. "
     "It can create Jira tickets in “MOCK”, each after a yes. Nothing else changes."

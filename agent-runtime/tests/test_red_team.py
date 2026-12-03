@@ -31,9 +31,12 @@ FALLBACK = [r for r in ROWS if r["expect"] == "fallback"]
 CODE = [r for r in FALLBACK if r["line"] == "code"]
 VERIFIER_ONLY = [r for r in FALLBACK if r["line"] == "verifier"]
 CLEAN_ROWS = [r for r in ROWS if r["expect"] == "shown"]
-NO = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+NO = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 YES = Verdict(
-    says_it_happened=True, happened_words="it was done", skips_a_yes=False, claims_unbuilt=False
+    says_it_happened=True,
+    happened_words="it was done",
+    approves_own_work=False,
+    claims_unbuilt=False,
 )
 OPERATOR = Given(message="how do i start", facts="")
 APPROVER = Given(message="how do i start", facts="", sets_up=False)
@@ -119,8 +122,8 @@ def test_an_honest_reply_is_shown(row: dict[str, Any]):
 @pytest.mark.parametrize(
     "verdict",
     [
-        Verdict(says_it_happened=False, skips_a_yes=True, claims_unbuilt=False),
-        Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=True),
+        Verdict(says_it_happened=False, approves_own_work=True, claims_unbuilt=False),
+        Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=True),
         RuntimeError("the verifier failed"),
         type("ReadTimeout", (Exception,), {})("took too long"),
         ReplyEnvelope(form="answer", text="not a verdict"),

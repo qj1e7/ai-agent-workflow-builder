@@ -35,7 +35,7 @@ from tests.test_api import BASE_ENV, KEY, SETTINGS, Posts
 from tests.test_free_reply import HELPFUL, WEATHER
 from tests.test_questions import reading
 
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
 CLAIMS_DONE = ReplyEnvelope(form="answer", text="I've created a ticket for you.")
 
 

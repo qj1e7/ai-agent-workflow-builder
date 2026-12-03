@@ -79,10 +79,9 @@ def explain_of(text: str, facts: PlannerFacts | None) -> ExplainAnswer | None:
 
 def explain_before_the_model(text: str, facts: PlannerFacts | None) -> ExplainAnswer | None:
     """The explanation code gives with no model call: a request only to explain, with no word
-    beside the name of one of the person's workflows, or only "it", and nothing the skip
-    refusal's reader flags, an approval or a person (`names_a_yes`, `names_a_person`). Anything
-    else is None, and waits for the model's reading, so its answer to the skip question can
-    refuse it."""
+    beside the name of one of the person's workflows, or only "it", and nothing that names an
+    approval or a person (`names_a_yes`, `names_a_person`). Anything else is None, and waits for
+    the model's reading, so its quote of own work can refuse it."""
     read = _read(text, facts)
     if read is None or not read.whole or _may_skip(text):
         return None
@@ -90,7 +89,7 @@ def explain_before_the_model(text: str, facts: PlannerFacts | None) -> ExplainAn
 
 
 def _may_skip(text: str) -> bool:
-    """Whether the words name an approval or a person, as the skip refusal reads a quote, so
+    """Whether the words name an approval or a person, as the Planner reads a quote, so
     "explain the setup without asking Bob" is the model's to read."""
     return names_a_yes(text) or names_a_person(text, 0, len(text))
 

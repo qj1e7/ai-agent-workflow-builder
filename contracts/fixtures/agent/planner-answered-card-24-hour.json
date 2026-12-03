@@ -29,7 +29,8 @@
         "note": "Read from your words \"raise one Jira ticket in MOCK\"."
       }
     ],
-    "also": null
+    "also": null,
+    "ask_before_writes": true
   },
   "parts": [
     {
