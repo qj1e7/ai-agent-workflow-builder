@@ -348,6 +348,10 @@
       {
         "rule": "second_yes",
         "words": "No path asks for approval twice."
+      },
+      {
+        "rule": "reads_before_the_step",
+        "words": "Each step after an approval takes its data from the items the Approvers saw."
       }
     ],
     "approves": [

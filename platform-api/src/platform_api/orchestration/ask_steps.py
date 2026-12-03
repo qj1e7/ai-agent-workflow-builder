@@ -14,7 +14,12 @@ from typing import Any, Final
 
 from pydantic import JsonValue
 
-from platform_api.orchestration.workflow_check import YES, Flow, asked_before_writes, read_flow
+from platform_api.orchestration.workflow_check import (
+    after_yes,
+    asked_before_writes,
+    asks,
+    read_flow,
+)
 
 APPROVERS: Final = "approvers"
 """The block's setting for how many Approvers decide, one after the other."""
@@ -56,11 +61,11 @@ def guarded_by_asks(document: Mapping[str, Any]) -> tuple[Guarded, ...]:
         Guarded(
             block.name,
             approvers_of(block.parameters),
-            tuple(name for name in order if name in (after := _after_yes(flow, block.name))),
+            tuple(name for name in order if name in (after := after_yes(flow, block.name))),
             frozenset(after) & changes,
         )
         for block in flow.blocks.values()
-        if _asks(flow, block.name)
+        if asks(flow, block.name)
     )
 
 
@@ -68,23 +73,3 @@ def fewest_approvers(guarded: Sequence[Guarded], block: str) -> int | None:
     """The fewest Approvers any step that guards the block asks, or None when none guards it."""
     counts = [g.approvers for g in guarded if block in g.blocks]
     return min(counts) if counts else None
-
-
-def _asks(flow: Flow, name: str) -> bool:
-    block = flow.blocks[name]
-    return block.spec is not None and block.spec.kind == "ask" and not block.disabled
-
-
-def _after_yes(flow: Flow, ask: str) -> set[str]:
-    """Every block reached from the step's Yes exit before another enabled step, a block n8n runs
-    from inside one of them included, as an agent's tool."""
-    reached: set[str] = set()
-    stack = [edge.target for edge in flow.after(ask) if edge.exit == YES]
-    while stack:
-        name = stack.pop()
-        if name in reached or _asks(flow, name):
-            continue
-        reached.add(name)
-        stack.extend(edge.target for edge in flow.after(name))
-        stack.extend(inside for by, inside in flow.run_by if by == name)
-    return reached
