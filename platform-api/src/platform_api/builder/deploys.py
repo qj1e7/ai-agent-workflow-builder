@@ -135,7 +135,9 @@ class Described:
 class Deploy:
     deploy_id: str
     use_case_id: str
-    drafted_id: str | None
+    subject_id: str | None
+    """The id its deploy approval is filed under: a drafted workflow's, a Planner layout's
+    workflow id, a change's or a fix's. None for a record from before Deploy to live."""
     revision: int | None
     digest: str | None
     state: DeployState
@@ -158,6 +160,9 @@ class Deploy:
     """Why it ended as it did, in words to show: the decline's reason, or why the test or the
     move didn't pass."""
     gave_up: bool
+    held_for_a_press: bool
+    """Its next step waits for someone to press Deploy to live, as a fix an Approver approved
+    before Deploy to live waits (builder 0039)."""
 
 
 @dataclass(frozen=True)
@@ -168,6 +173,17 @@ class Moved:
     settings: Mapping[str, Any]
     document: Mapping[str, Any]
     """The version as n8n holds it, whose run digest the record keeps."""
+    test_run_id: str | None = None
+    """Its test run, when the move started it too, as a change's or a fix's move beside the
+    version in use does."""
+
+
+@dataclass(frozen=True)
+class Live:
+    """The version the turn on put in use, as n8n holds it."""
+
+    version: int
+    n8n_version_id: str
 
 
 @dataclass(frozen=True)
@@ -183,9 +199,9 @@ class Passed:
 
 
 class Target(Protocol):
-    """What one kind of version does at its own steps: a drafted workflow's in DG4, a Planner
-    layout's, a change's and a fix's in later units. Each call is for one deploy, so asking
-    twice changes nothing."""
+    """What one kind of version does at its own steps: a drafted workflow's (DG4), a Planner
+    layout's (DG5), and a change's or a fix's beside the version in use (DG6). Each call is for
+    one deploy, so asking twice changes nothing."""
 
     def owns(self, deploy: Deploy) -> bool: ...
 
@@ -197,13 +213,19 @@ class Target(Protocol):
         """The version the deploy names, as it will go into n8n."""
         ...
 
-    async def move(self, deploy: Deploy) -> Moved | Stop | TryAgain:
-        """The version in the platform's n8n, off: created, read back and its digest compared,
-        or one an earlier try left there adopted."""
+    async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
+        """The version in the platform's n8n, not yet live: created, read back and its digest
+        compared, or one an earlier try left there adopted. `by` pressed Deploy to live."""
         ...
 
 
-class Trials(Protocol):
+class TurnsOn(Protocol):
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        """Publishes the version the deploy moved, and nothing else."""
+        ...
+
+
+class Trials(TurnsOn, Protocol):
     """The use case builder's test run and turn on, which the deploy runs in the name of the
     person who pressed."""
 
@@ -211,12 +233,6 @@ class Trials(Protocol):
 
     async def outcome(self, run_id: str) -> Passed | Stop | None:
         """None while the test run still runs."""
-        ...
-
-    async def turn_on(
-        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
-    ) -> Stop | TryAgain | None:
-        """Publishes the version the deploy moved, and nothing else."""
         ...
 
 
@@ -233,7 +249,7 @@ class Pressing:
     """A version a target checked and may deploy now."""
 
     use_case_id: str
-    drafted_id: str | None
+    subject_id: str | None
     revision: int | None
     digest: str
     ask: DeployAsk
@@ -276,12 +292,13 @@ class Deploys:
         self._held = held
         self._retry = retry
         self._cards = CardLibrary(db)
-        self._targets: list[Target] = []
+        self._targets: list[tuple[Target, TurnsOn]] = []
         self._wake = asyncio.Event()
 
-    def serve(self, target: Target) -> None:
-        """A target, bound once both are built."""
-        self._targets.append(target)
+    def serve(self, target: Target, turns_on: TurnsOn | None = None) -> None:
+        """A target, bound once both are built, with its own turn on where the builder's isn't
+        the one, as for a version that replaces the one in use."""
+        self._targets.append((target, turns_on or self._trials))
 
     def nudge(self) -> None:
         self._wake.set()
@@ -298,14 +315,14 @@ class Deploys:
             off = await self._off()
             going = await _going(uow.conn, pressing.use_case_id)
             if going is not None and ends_at_a_press(going, off):
-                if going.state == "waiting" and going.drafted_id is not None:
-                    await self._approvals.withdraw_waiting(going.drafted_id)
+                if going.state == "waiting" and going.subject_id is not None:
+                    await self._approvals.withdraw_waiting(going.subject_id)
                 await self._reach(going, Reached("withdrawn", {}, person.user_id))
                 going = None
             if going is None:
                 described = await self._describe(pressing.document)
                 await _insert(uow, deploy_id, pressing, person, off, described)
-            elif going.gave_up:
+            elif going.gave_up or going.held_for_a_press:
                 await _again(uow.conn, going, person.user_id, uow.now)
         self.nudge()
         if going is not None:
@@ -348,6 +365,12 @@ class Deploys:
         """The newest deploy of the workflow, a record from before Deploy to live included."""
         return await self._one(
             "use_case_id = %s ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1", use_case_id
+        )
+
+    async def of_subject(self, subject_id: str) -> Deploy | None:
+        """The newest deploy filed under a drafted workflow, a change or a fix."""
+        return await self._one(
+            "subject_id = %s ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1", subject_id
         )
 
     async def going(self, use_case_id: str) -> Deploy | None:
@@ -439,14 +462,14 @@ class Deploys:
             return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
         match deploy.state:
             case "approved" | "approval_off":
-                return await self._move(deploy)
+                return await self._move(deploy, presser)
             case "moved":
                 return await self._test(deploy, presser)
             case _:
                 return await self._turn_on(deploy, presser)
 
-    async def _move(self, deploy: Deploy) -> Step:
-        match await self._target(deploy).move(deploy):
+    async def _move(self, deploy: Deploy, presser: Principal) -> Step:
+        match await self._target(deploy).move(deploy, presser):
             case Moved() as moved:
                 return Reached(
                     "moved",
@@ -456,6 +479,7 @@ class Deploys:
                         "n8n_version_id": moved.n8n_version_id,
                         "settings": json(dict(moved.settings)),
                         "run_digest": run_digest(moved.document),
+                        **({} if moved.test_run_id is None else {"test_run_id": moved.test_run_id}),
                     },
                 )
             case Stop(words):
@@ -482,12 +506,10 @@ class Deploys:
                 return Reached("test_failed", {"words": words})
 
     async def _turn_on(self, deploy: Deploy, presser: Principal) -> Step:
-        assert deploy.version is not None and deploy.n8n_version_id is not None
-        match await self._trials.turn_on(
-            deploy.use_case_id, presser, deploy.version, deploy.n8n_version_id
-        ):
-            case None:
-                return Reached("on", {}, deploy.pressed_by)
+        match await self._turns_on(deploy).turn_on(deploy, presser):
+            case Live(version, n8n_version_id):
+                fields = {"version": version, "n8n_version_id": n8n_version_id}
+                return Reached("on", fields, deploy.pressed_by)
             case Stop(words):
                 return Reached("failed", {"words": words})
             case TryAgain() as again:
@@ -598,7 +620,7 @@ class Deploys:
         await self._set(deploy, fields)
 
     async def _document(self, deploy: Deploy) -> Mapping[str, Any] | None:
-        if deploy.drafted_id is not None and deploy.state != "on":
+        if deploy.subject_id is not None and deploy.state != "on":
             return await self._target(deploy).document(deploy)
         async with self._db.connection("builder") as conn:
             row = await (
@@ -645,7 +667,10 @@ class Deploys:
         return Principal(deploy.pressed_by, roles, names[deploy.pressed_by])
 
     def _target(self, deploy: Deploy) -> Target:
-        return next(target for target in self._targets if target.owns(deploy))
+        return next(target for target, _ in self._targets if target.owns(deploy))
+
+    def _turns_on(self, deploy: Deploy) -> TurnsOn:
+        return next(turns_on for target, turns_on in self._targets if target.owns(deploy))
 
     async def _attempt(self, deploy_id: str) -> int:
         async with self._db.connection("builder") as conn:
@@ -741,14 +766,14 @@ async def _insert(
     described: Described,
 ) -> None:
     await uow.conn.execute(
-        "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision,"
         " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
         " approval_off_at, systems, writes, next_at)"
         " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             deploy_id,
             pressing.use_case_id,
-            pressing.drafted_id,
+            pressing.subject_id,
             pressing.revision,
             pressing.digest,
             "pressed" if off is None else "approval_off",
@@ -768,8 +793,11 @@ async def _insert(
 
 
 async def _again(conn: Connection, deploy: Deploy, by: UserId, now: datetime) -> None:
-    """A press on a deploy that gave up tries its step again, and the log names who pressed."""
-    fields = {"gave_up_at": None, "attempt": 0, "error": None, "next_at": now}
+    """A press on a deploy that gave up tries its step again, and the log names who pressed. A
+    press on one held for a press makes it theirs: its steps run in their name."""
+    fields: dict[str, object] = {"gave_up_at": None, "attempt": 0, "error": None, "next_at": now}
+    if deploy.held_for_a_press:
+        fields |= {"pressed_by": by, "pressed_at": now}
     await conn.execute(
         _update(fields, "deploy_id = %(deploy_id)s"), {**fields, "deploy_id": deploy.deploy_id}
     )
@@ -805,7 +833,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
     return Deploy(
         deploy_id=row["deploy_id"],
         use_case_id=row["use_case_id"],
-        drafted_id=row["drafted_id"],
+        subject_id=row["subject_id"],
         revision=row["revision"],
         digest=row["digest"],
         state=row["state"],
@@ -825,4 +853,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         test_run_id=row["test_run_id"],
         words=row["words"],
         gave_up=row["gave_up_at"] is not None,
+        held_for_a_press=row["state"] in WORKED
+        and row["next_at"] is None
+        and row["gave_up_at"] is None,
     )

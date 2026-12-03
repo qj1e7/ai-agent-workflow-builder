@@ -75,12 +75,13 @@ NOT_THE_PLATFORMS: Final = frozenset(
 )
 """The n8n client, and the gateway's side, which reaches only the sandbox n8n (ADR 0054)."""
 
-type Why = Literal["exempt", "deploy", "yes", "runs", "helper"]
-"""exempt: changes nothing an Approver must see (point 4). deploy: the move step of Deploy to
-live (ADR 0061), which runs only under a deploy record, after an Approver's yes or with approval
-off at the press. yes: runs only after an Approver's yes. runs: starts a run of a version n8n holds
-and changes no workflow; each write in the run still waits for its own yes. helper: classified by
-its callers."""
+type Why = Literal["exempt", "deploy", "runs", "helper"]
+"""exempt: changes nothing an Approver must see (point 4). deploy: a step of Deploy to live (ADR
+0061), which runs only under a deploy record, after an Approver's yes or with approval off at the
+press: the move, and for a change or a fix the move beside the version in use with its test run
+and the turn on that puts it in use, whose record then reaches on (DG6). runs: starts a run of a
+version n8n holds and changes no workflow; each write in the run still waits for its own yes.
+helper: classified by its callers."""
 
 PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("bootstrap.py", "_upsert", "place.client.save_workflow"): "exempt",
@@ -101,8 +102,8 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): "exempt",
     ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): "exempt",
     ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): "exempt",
-    ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): "yes",
-    ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): "yes",
+    ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): "deploy",
+    ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): "deploy",
     ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): "exempt",
     ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.save_draft"): "exempt",
     ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.go_live"): "exempt",
@@ -184,33 +185,44 @@ def test_every_write_to_the_platform_s_n8n_is_classified():
     assert PATHS.keys() - found == set(), "a classified write is gone: take it out of the table"
 
 
-def test_only_an_approver_s_yes_changes_a_live_workflow_through_the_builder():
-    """The fix's and the change's way in are the only ones that need a yes. Each runs after one:
-    the builder's try_beside and put_tried_live only through BuilderTries, which only Fix it for
-    me and the change record use, after their approval. Every use of those names counts, whatever
-    it is called on, called or not."""
-    assert {key for key, why in PATHS.items() if why == "yes"} == {
-        ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"),
-        ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"),
-    }
+def test_a_change_or_a_fix_reaches_the_builder_only_through_its_deploy_s_steps():
+    """A change's and a fix's way into the platform's n8n is their deploy (DG6): the builder's
+    try_beside is the move, which writes the new version beside the live one and starts its test
+    run, and put_tried_live is the turn on. Each is reached only through BuilderTries, which only
+    BesideDeploys calls, from its move and its turn on, and only Deploys._step takes those steps,
+    after an Approver's yes or with approval off at the press. Every use of those names counts,
+    whatever it is called on, called or not."""
     assert _uses({"try_beside", "put_tried_live", "put_live"}) == {
         ("wiring.py", "BuilderTries.try_beside", "self._builder.try_beside"),
         ("wiring.py", "BuilderTries.put_live", "self._builder.put_tried_live"),
-        ("builder/fixes.py", "Fixes.turn_back_on", "self._tries.try_beside"),
-        ("builder/fixes.py", "Fixes._work_on", "self._tries.put_live"),
-        ("builder/changes.py", "Changes.approved", "self._tries.try_beside"),
-        ("builder/changes.py", "Changes._put_live", "self._tries.put_live"),
+        ("builder/beside_deploys.py", "BesideDeploys.move", "self._tries.try_beside"),
+        ("builder/beside_deploys.py", "BesideDeploys.turn_on", "self._tries.put_live"),
+    }
+    assert {
+        (module, _called_name(node))
+        for module, node in _nodes(ast.Call)
+        if _called_name(node) in {"BuilderTries", "BesideDeploys"}
+    } == {("wiring.py", "BuilderTries"), ("wiring.py", "BesideDeploys")}
+    assert {use for use in _uses({"turn_on"}) if use[0].startswith("builder/")} == {
+        ("builder/deploys.py", "Deploys._turn_on", "self._turns_on(deploy).turn_on"),
+    }
+    assert {use for use in _uses({"_move", "_turn_on"}) if use[0] == "builder/deploys.py"} == {
+        ("builder/deploys.py", "Deploys._step", "self._move"),
+        ("builder/deploys.py", "Deploys._step", "self._turn_on"),
     }
 
 
-def test_only_deploy_to_live_moves_a_drafted_workflow_or_a_planner_layout_into_n8n():
-    """A drafted workflow's move and a Planner layout's are the deploy's move step, which the
-    deploy takes only once the press was approved or approval was off (builder/deploys.py,
+def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
+    """A drafted workflow's move and a Planner layout's are the deploy's move step, and a
+    change's or a fix's are its move beside the version in use and its turn on (DG6). The deploy
+    takes them only once the press was approved or approval was off (builder/deploys.py,
     Deploys._step). Setting a Planner layout up writes nothing in the platform's n8n (DG5)."""
     assert {key for key, why in PATHS.items() if why == "deploy"} == {
         ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
         ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
         ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"),
+        ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"),
+        ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"),
     }
     assert not [key for key in PATHS if key[1].startswith("Builder.create_agent_use_case")]
     assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {

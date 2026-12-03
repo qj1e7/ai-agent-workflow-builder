@@ -14,7 +14,7 @@ from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
-from platform_api.builder.deploys import Deploys, Passed, Stop
+from platform_api.builder.deploys import Deploy, Deploys, Live, Passed, Stop
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
@@ -112,10 +112,8 @@ class FakedTestRuns:
     async def outcome(self, run_id: str) -> Passed | None:
         return Passed() if self.passes else None
 
-    async def turn_on(
-        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
-    ) -> Stop | TryAgain | None:
-        return await self.on.turn_on(use_case_id, by, version, n8n_version_id)
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        return await self.on.turn_on(deploy, by)
 
 
 class LabLike(Protocol):
@@ -202,6 +200,7 @@ def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
     deploys = Deploys(db, approvals, switch, people, runs, builder, HELD)
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
+    builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     lab.app.state.drafted = drafted
     lab.app.state.approval_switch = switch

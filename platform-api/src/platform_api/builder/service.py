@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from platform_api.builder.beside_deploys import Trying, WentLive
 from platform_api.builder.card_store import CardLibrary, NoSuchCard, PinnedAgent, StarterCard
 from platform_api.builder.cards import (
     LIBRARY_LIMIT,
@@ -18,7 +19,7 @@ from platform_api.builder.cards import (
     tool_list,
 )
 from platform_api.builder.drafts import Drafts, TooManyDrafts
-from platform_api.builder.fixes import STALE, Trying, WentLive
+from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
@@ -127,6 +128,7 @@ from platform_api.builder.versions import (
     publish,
     run_digest,
     schedule_of,
+    standing_source,
     undo,
     version_view,
     versions_of,
@@ -226,8 +228,9 @@ def _schedule_view(
 
 
 def _set_up_approved(row: Mapping[str, Any]) -> bool:
-    """Version 1 came from a set-up approval or a Planner layout from our own blocks, never from
-    n8n's editor as a workflow made in n8n was (ADR 0058, point 4)."""
+    """Version 1 went live through Deploy to live, approved or with approval off, or through a
+    set-up approval before it, never from n8n's editor as a workflow made in n8n was (ADR 0058,
+    point 4, and ADR 0061)."""
     return row["made_in_n8n_by"] is None
 
 
@@ -427,10 +430,10 @@ type PutBackRefused = (
 NOT_CONNECTED = "This platform is not connected to n8n."
 NOT_CHANGED_OUTSIDE = "It wasn't changed outside the platform, so there is nothing to put back."
 NO_APPROVED_RECORD = (
-    "The platform has no copy of the approved version it can write, so it can't put it back."
+    "The platform has no copy of the deployed version it can write, so it can't put it back."
 )
-NOT_PUT_BACK = "n8n didn't take the approved version, so it stays off. Try again."
-NOT_AS_APPROVED = "n8n didn't keep the approved version as written, so it stays off. Try again."
+NOT_PUT_BACK = "n8n didn't take the deployed version, so it stays off. Try again."
+NOT_AS_APPROVED = "n8n didn't keep the deployed version as written, so it stays off. Try again."
 
 type Republished = (
     UseCaseView
@@ -640,6 +643,7 @@ class Builder:
         )
         """The Jira projects the team's writes may land in, which the Planner reads in any case."""
         self._requests = requests
+        self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
         self.sweep = (
             None
             if n8n is None
@@ -697,7 +701,26 @@ class Builder:
             return None
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
-        return (await self._views([row], schedules, viewer))[0]
+        view = (await self._views([row], schedules, viewer))[0]
+        if view.state != "changed_outside":
+            return view
+        off = await self._deployed_with_approval_off(use_case_id, view.version)
+        return view.model_copy(update={"deployed_with_approval_off": off})
+
+    async def _deployed_with_approval_off(self, use_case_id: str, version: int) -> bool:
+        """Whether the deploy record of the version Put back writes says approval was off."""
+        async with self._db.connection("builder") as conn:
+            source = standing_source(await versions_of(conn, use_case_id), version)
+            if source is None:
+                return False
+            row = await (
+                await conn.execute(
+                    "SELECT approval FROM builder.deploys"
+                    " WHERE use_case_id = %s AND version = %s AND state = 'on'",
+                    (use_case_id, source),
+                )
+            ).fetchone()
+        return row is not None and row["approval"] == "off"
 
     async def _views(
         self,
@@ -836,6 +859,8 @@ class Builder:
         match await self._move(use_case_id, move, principal.user_id):
             case Deleted() as deleted:
                 await self._removed(use_case_id)
+                for hook in self._when_deleted:
+                    await hook(use_case_id, principal.user_id)
                 return UseCaseDeleted(
                     use_case_id=use_case_id,
                     deleted_at=deleted.at,
@@ -845,6 +870,11 @@ class Builder:
                 return refused
             case _:
                 return None
+
+    def when_deleted(self, hook: Callable[[str, UserId], Awaitable[None]]) -> None:
+        """Called after each delete, with who deleted it, as Deploy to live withdraws a Planner
+        layout's waiting request."""
+        self._when_deleted.append(hook)
 
     async def restore_use_case(
         self, use_case_id: str, principal: Principal
@@ -1148,14 +1178,15 @@ class Builder:
         self, use_case_id: str, principal: Principal, via: Via = "page"
     ) -> UseCaseView | PutBackRefused | None:
         """Put back the approved version (ADR 0058, as amended 3 Dec 2026), point 4's roll back
-        to a version an Approver approved before. On a workflow the drift check turned off
-        because it was changed outside the platform, n8n runs the version in use again, the one
-        an Approver approved, as the platform kept it, written over whatever n8n holds now, since
-        nobody may change it there, and read back by its run digest. The mark clears, and the
-        workflow is as it was before it was changed outside: on, or paused if an Operator had
-        paused it. It makes no new version and needs no sandbox n8n. A version in use that no
-        Approver approved, such as one kept from n8n's editor before the drift check, is never
-        put back. Asked again once done, it answers the same."""
+        to the version that went live. On a workflow the drift check turned off because it was
+        changed outside the platform, n8n runs the version in use again, the one deployed to
+        live, whether an Approver approved it or approval was off (ADR 0061), as the platform
+        kept it, written over whatever n8n holds now, since nobody may change it there, and read
+        back by its run digest. The mark clears, and the workflow is as it was before it was
+        changed outside: on, or paused if an Operator had paused it. It makes no new version and
+        needs no sandbox n8n. A version in use that never went live through the platform, such
+        as one kept from n8n's editor before the drift check, is never put back. Asked again once
+        done, it answers the same."""
         if self._n8n is None:
             return N8nNotReady(NOT_CONNECTED)
         async with self._db.transaction("builder") as uow:
@@ -1901,10 +1932,15 @@ class Builder:
                     return await self._runs.start_run(spec, principal, idempotency_key)
 
     async def try_beside(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
+        self,
+        use_case_id: str,
+        document: dict[str, Any],
+        by: Principal,
+        stopped_version: int,
+        key: str | None = None,
     ) -> Trying | str:
-        """A new version an Approver said yes to, a fix's (ADR 0055, section 7) or a change's
-        (ADR 0058, decision 5), tried with the one real test run: written over n8n's draft under
+        """A new version deployed to live, a fix's (ADR 0055, section 7) or a change's (ADR 0058,
+        decision 5), tried with the one real test run: written over n8n's draft under
         the version compare, beside the version in use, which stays live, then run by hand once
         as a test run that stops at the yes and writes nothing (ADR 0044), whether the workflow
         is on or paused. The draft n8n holds for it is kept as tried, with the document and digest
@@ -1981,7 +2017,7 @@ class Builder:
             beside=True,
             n8n=replace(spec.n8n, draft_version=tried),
         )
-        started = await self._runs.start_run(trial, by, f"fix-test:{tried}")
+        started = await self._runs.start_run(trial, by, key or f"fix-test:{tried}")
         return Trying(started.run_id, tried)
 
     async def put_tried_live(
@@ -2054,7 +2090,7 @@ class Builder:
         log.info(
             "put the %s version of %s in use, by %s, paused: %s", made, use_case_id, by, not live
         )
-        return WentLive(paused=not live, version=version)
+        return WentLive(paused=not live, version=version, n8n_version_id=put.version_id)
 
     async def _checked_draft(self, use_case_id: str, target: N8nTarget) -> NoTestRun | str:
         """The version id of the draft a test run would run, once n8n would run nothing in it

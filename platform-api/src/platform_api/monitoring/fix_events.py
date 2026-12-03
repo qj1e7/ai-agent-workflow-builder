@@ -346,7 +346,7 @@ class FixTriedData(WireModel):
     approval_id: ApprovalIdText
     approved_by: UserId
     approved_by_name: ShownName
-    pressed_by: UserId = Field(description="Who pressed Turn back on.")
+    pressed_by: UserId = Field(description="Who pressed Deploy to live.")
     result: FixTriedResult
     test_run_id: RunIdText | None = None
 

@@ -1,5 +1,5 @@
-"""Fix it for me (ADR 0055, PR 6): the start of a fix, the fixed version it stores, its set-up
-approval and Turn back on.
+"""Fix it for me (ADR 0055, PR 6): the start of a fix, the fixed version it stores, and Deploy to
+live for it (ADR 0061, DEPLOY-GATE-PLAN DG6).
 
 The start. An Operator asks for a fix on a stopped run of a drafted workflow, set up from the
 revision an Approver approved and still the version in use. platform-api writes the fix's start in
@@ -14,16 +14,16 @@ simulation platform-api ran itself that every scenario passed. A stored version 
 only once the fix's proposal names it, so a store that came back late, after the coordinator
 gave up on it, never waits for a yes. The next start for the workflow drops it.
 
-The approval. A proposal the log took opens a deploy approval for the stored version, keyed by
-the fix's id, as ADR 0055 amends ADR 0051: whatever its flags, it needs an Approver's yes. The
-person who asked, the person who answered its question, and every author of the stopped version
-are its parties, and none of them may give it. The approval page shows code's evidence: the
+Deploy to live. A proposal the log took makes the fix ready, and an Operator presses Deploy to
+live, filed under the fix's id. With the approval switch on, one Approver who isn't a party
+decides: the person who asked, the person who answered its question, every author of the stopped
+version and the person who pressed are its parties. The approval page shows code's evidence: the
 change, the cause, each scenario's grade and code's checks. The AI's rewording of the report is
-help for the reader, never the check. A new version of the workflow drops a fix that waits.
-
-Turn back on. Only after the yes. The fixed version goes into n8n as the workflow's draft, beside
-the version in use, and the one real test run tries it: it stops at the yes and writes nothing
-(ADR 0044). Only once it passed does the fixed version go live. A no leaves the fix off.
+help for the reader, never the check. With the switch off, it goes at once. Then the fixed
+version goes into n8n as the workflow's draft, beside the version in use, the one real test run
+tries it, which writes nothing (ADR 0044), and only once it passed does it go live
+(`BesideDeploys`). A no leaves the fix off. A new version of the workflow drops a fix that isn't
+past its approval, and withdraws its request.
 
 A hand-back. A fix never changes a setting. When the fix was handed back and the blocks where the
 run stopped hold a place only a person fills, such as a repository or a Jira project, the fix
@@ -35,12 +35,14 @@ import hashlib
 import json as plain_json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
 
 from pydantic import Field, ValidationError
 
+from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
+from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
     SettingNow,
@@ -102,11 +104,9 @@ from platform_api.orchestration import (
     Approved,
     ApprovedSetUp,
     CauseFound,
-    Closed,
     Declined,
     DeployApprovals,
     DeployAsk,
-    Ended,
     ExplainReworded,
     FixAccepted,
     FixAsked,
@@ -150,10 +150,14 @@ NEWER: Final = (
     "The workflow has a newer version since this run, so there's nothing to fix in this run."
 )
 BUSY: Final = "A fix for this workflow is already under way."
-DRAFTING: Final = "Drafting a fix. Nothing changes until an Approver approves it."
+DRAFTING: Final = "Drafting a fix. Nothing changes until it is deployed to live."
+READY: Final = (
+    "The fix is ready. Deploy it to live to try it with a test run, which writes nothing."
+)
 WAITING: Final = "Waiting for approval. Nothing changes until an Approver approves it."
 APPROVED: Final = (
-    "An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing."
+    "An Approver approved it. Deploy it to live to try the fix with a test run, which writes "
+    "nothing."
 )
 TESTING: Final = "Trying the fix with a test run, which writes nothing."
 ON: Final = "The fix passed its test run, so the workflow is back on with it."
@@ -162,14 +166,12 @@ ON_PAUSED: Final = (
     "someone resumes it."
 )
 READ_LIST: Final = (
-    "Once it is turned back on, {places} joins the team's list of repositories any workflow may "
+    "Once it is deployed to live, {places} joins the team's list of repositories any workflow may "
     "read."
 )
 REPLAY_THE_STOP: Final = "replay_the_stop"
 """The coordinator's own replay of the stop (agent_runtime.fixing.replay.REPLAY)."""
 READ_BLOCK: Final = TYPE_OF["read"]
-TRY_LEASE: Final = timedelta(minutes=5)
-"""A press of Turn back on whose test run hasn't started by then was cut off, and is freed."""
 TEST_FAILED: Final = (
     "The test run didn't pass, so the fix wasn't turned on. The workflow stays as it was."
 )
@@ -179,7 +181,8 @@ DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays
 EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
 STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a fix again."
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
-YES_FIRST: Final = "An Approver must approve it first."
+YES_FIRST: Final = "The fix isn't ready to deploy yet."
+ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 FLAGGED: Final = (
     "It has a flag under today's rules, so it can't be approved now. Ask for a fix again."
 )
@@ -212,6 +215,7 @@ DROPPED_WORDS: Final[Mapping[str, str]] = {
 
 type FixState = Literal[
     "drafting",
+    "ready",
     "waiting",
     "approved",
     "testing",
@@ -222,9 +226,14 @@ type FixState = Literal[
     "dropped",
 ]
 type TriedResult = Literal["turned_on", "kept_paused", "test_failed", "not_put_live"]
-BUSY_STATES: Final[frozenset[FixState]] = frozenset({"drafting", "waiting", "approved", "testing"})
+DEPLOYS: Final[frozenset[FixState]] = frozenset({"ready", "waiting", "approved", "testing"})
+"""The states whose view says why Deploy to live can't be pressed, when it can't."""
+BUSY_STATES: Final[frozenset[FixState]] = frozenset(
+    {"drafting", "ready", "waiting", "approved", "testing"}
+)
 STATE_WORDS: Final[Mapping[FixState, str]] = {
     "drafting": DRAFTING,
+    "ready": READY,
     "waiting": WAITING,
     "approved": APPROVED,
     "testing": TESTING,
@@ -268,7 +277,14 @@ class FixView(WireModel):
     question: FixQuestionView | None = Field(
         description="The setting a handed-back fix asks for, which a fix never changes itself."
     )
-    can_turn_back_on: bool = Field(description="An Approver approved it, and it isn't tried yet.")
+    can_deploy: bool = Field(description="Whether you can press Deploy to live now.")
+    why_not_deploy: str | None = Field(
+        description="Why Deploy to live can't be pressed now, in words to show. Null while the "
+        "fix is drafting, or once it is over."
+    )
+    approval_off: bool = Field(
+        description="The approval switch is off, so Deploy to live puts it live with no Approver."
+    )
 
 
 class FixAnswerIn(WireIn):
@@ -284,24 +300,6 @@ class NotStored(Exception):
         super().__init__(words)
         self.words = words
         self.status = status
-
-
-@dataclass(frozen=True)
-class Trying:
-    """The test run of a new version beside the one in use, a fix's or a change's, and n8n's
-    draft that holds it."""
-
-    run_id: str
-    draft: str
-
-
-@dataclass(frozen=True)
-class WentLive:
-    """The new version went in as the workflow's version in use. A workflow an Operator paused
-    stays paused, so it runs once someone resumes it."""
-
-    paused: bool
-    version: int
 
 
 @dataclass(frozen=True)
@@ -336,29 +334,6 @@ class FixRuntime(Protocol):
     async def start_fix(
         self, request: FixStartRequest
     ) -> FixAccepted | AgentUnavailable | AgentRejected: ...
-
-
-class Tries(Protocol):
-    """The builder's test run of a new version, a fix's or a change's, and turning the workflow
-    back on with it. Each acts only while `stopped_version` is still the version in use, checked
-    under the workflow's lock in the same transaction, and answers STALE otherwise."""
-
-    async def try_beside(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> Trying | str: ...
-
-    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None: ...
-
-    async def put_live(
-        self,
-        use_case_id: str,
-        trying: Trying,
-        document: dict[str, Any],
-        by: UserId,
-        authors: frozenset[UserId],
-        stopped_version: int,
-        made: Literal["fixed", "changed"] = "fixed",
-    ) -> WentLive | str: ...
 
 
 # One fix, as it is kept
@@ -413,10 +388,30 @@ class FixRow:
     test_failed_at: datetime | None
     turn_on_problem: str | None
     stays_paused: bool
+    deploy: Deploy | None = None
+    """Its newest deploy, which holds where it stands from Deploy to live on."""
+
+
+ON_ITS_WAY: Final[Mapping[str, FixState]] = {
+    "pressed": "waiting",
+    "waiting": "waiting",
+    "approved": "testing",
+    "approval_off": "testing",
+    "moved": "testing",
+    "tested": "testing",
+    "on": "on",
+    "test_failed": "test_failed",
+    "failed": "test_failed",
+    "declined": "declined",
+    "withdrawn": "dropped",
+    "expired": "dropped",
+}
+"""A fix's state while its deploy says where it stands, until the fix keeps the outcome."""
 
 
 def fix_state(row: FixRow, now: datetime) -> FixState:
-    """One state for each fix, from what was kept: the same words everywhere."""
+    """One state for each fix, from what was kept and its deploy: the same words everywhere. A
+    fix approved before Deploy to live waits as approved for someone to press it."""
     if row.dropped_why == "declined":
         return "declined"
     if row.dropped_at is not None:
@@ -425,18 +420,20 @@ def fix_state(row: FixRow, now: datetime) -> FixState:
         return "on"
     if row.test_failed_at is not None:
         return "test_failed"
-    if row.testing_at is not None:
-        return "testing"
-    if row.approved_at is not None:
+    if row.deploy is not None and row.deploy.held_for_a_press:
         return "approved"
+    if row.deploy is not None:
+        return ON_ITS_WAY[row.deploy.state]
     if row.proposed_at is not None:
-        return "waiting"
+        return "ready"
     if row.handed_back_at is not None or now >= row.ends_by:
         return "handed_back"
     return "drafting"
 
 
 def said(row: FixRow, state: FixState) -> str:
+    if state == "testing" and row.deploy is not None and row.deploy.gave_up:
+        return NOT_TRIED
     if state == "dropped":
         return DROPPED_WORDS.get(row.dropped_why or "", STALE)
     if state == "test_failed" and row.turn_on_problem:
@@ -603,7 +600,7 @@ class Fixes:
         approvals: DeployApprovals,
         runtime: FixRuntime,
         models: FixModels,
-        tries: Tries,
+        deploys: Deploys,
         settings: FixSettings,
         wordings: Wordings | None = None,
     ) -> None:
@@ -614,7 +611,7 @@ class Fixes:
         self._approvals = approvals
         self._runtime = runtime
         self._models = models
-        self._tries = tries
+        self._deploys = deploys
         self.settings = settings
         self._wordings = wordings
         self._wake = asyncio.Event()
@@ -869,9 +866,6 @@ class Fixes:
             return refused
         if isinstance(data, FixProposedData):
             await self._mark(data.fix_id, "proposed_at = coalesce(proposed_at, %(now)s)")
-            row = await self._row(data.fix_id)
-            assert row is not None
-            await self._send(row)
         elif isinstance(data, FixHandedBackData):
             await self._mark(data.fix_id, "handed_back_at = coalesce(handed_back_at, %(now)s)")
         return None
@@ -961,59 +955,62 @@ class Fixes:
         row = await self._settled(fix_id)
         return NotFound() if row is None else await self._view_of(row)
 
-    async def turn_back_on(self, fix_id: str, by: Principal) -> FixView | Refused | NotFound:
-        """Only after an Approver's yes to the stored version: the one real test run tries it,
-        and the worker turns the workflow back on only once it passed. Asking again answers the
-        fix as it stands."""
+    async def deploy(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
+        """Deploy to live, once the fix is ready, or approved before Deploy to live, which needs
+        no new approval. Its parties are the fix's and the person who pressed. Pressing again
+        while it is on its way is refused with where it stands, unless approval was turned off
+        since, when it goes at once, or a step gave up, when it is tried again (`Deploys.press`)."""
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()
-        state = fix_state(row, self._db.clock())
-        if state in ("testing", "on"):
-            return await self._view_of(row)
-        if state != "approved":
-            return Refused(YES_FIRST if state in ("drafting", "waiting") else said(row, state))
-        assert row.document is not None
-        approval = await self._approvals.get(ApprovalId(row.approval_id or ""))
-        if (
-            approval is None
-            or not isinstance(approval.status, Approved)
-            or approval.request.digest != row.digest
-        ):
-            return Refused(YES_FIRST)
+        if (why := await self._why_not_deploy(row)) is not None:
+            return Refused(why)
+        assert row.document is not None and row.digest is not None and row.version is not None
         async with self._db.transaction("builder") as uow:
-            claimed = await (
-                await uow.conn.execute(
-                    "UPDATE builder.fixes SET testing_at = %s, testing_by = %s"
-                    " WHERE fix_id = %s AND testing_at IS NULL RETURNING fix_id",
-                    (uow.now, by.user_id, fix_id),
-                )
-            ).fetchone()
-        if claimed is None:
-            return await self._viewed(fix_id)
-        try:
-            trying = await self._tries.try_beside(
-                row.use_case_id, row.document, by, row.stopped_version
+            await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
+            await self._deploys.press(
+                Pressing(
+                    use_case_id=row.use_case_id,
+                    subject_id=fix_id,
+                    revision=row.version,
+                    digest=row.digest,
+                    ask=await self._ask(row, person.user_id),
+                    document=row.document,
+                ),
+                person,
             )
-        except Exception:
-            # A press the builder broke on frees the fix, so it never stays "testing" with no
-            # test run, and holds no other fix back.
-            await self._mark(fix_id, "testing_at = NULL, testing_by = NULL")
-            raise
-        if isinstance(trying, str):
-            await self._mark(fix_id, "testing_at = NULL, testing_by = NULL")
-            if trying == STALE:
-                await self._approvals.replace_waiting(fix_id)
-                await self._drop(fix_id, "stale")
-            return Refused(trying)
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.fixes SET test_run_id = %s, test_draft = %s WHERE fix_id = %s",
-                (trying.run_id, trying.draft, fix_id),
-            )
-        log.info("%s turns fix %s back on, with test run %s", by.user_id, fix_id, trying.run_id)
-        self._wake.set()
+        log.info("%s pressed Deploy to live on fix %s", person.user_id, fix_id)
         return await self._viewed(fix_id)
+
+    async def _why_not_deploy(self, row: FixRow) -> str | None:
+        state = fix_state(row, self._db.clock())
+        deploy = row.deploy
+        going = await self._deploys.going(row.use_case_id)
+        if going is not None and going.subject_id != row.fix_id:
+            return ANOTHER_GOING
+        match state:
+            case "ready" | "approved":
+                return None
+            case "waiting" if await self._deploys.approval_off() is not None:
+                return None
+            case "testing" if deploy is not None and deploy.gave_up:
+                return None
+            case "drafting" | "handed_back":
+                return YES_FIRST
+            case _:
+                return said(row, state)
+
+    async def _ask(self, row: FixRow, by: UserId) -> DeployAsk:
+        assert row.version is not None and row.digest is not None
+        return DeployAsk(
+            drafted_id=row.fix_id,
+            revision=row.version,
+            digest=Digest(row.digest),
+            name=FIX_NAME.format(name=row.name),
+            in_short=IN_SHORT,
+            parties=await self._parties(row) | {by},
+            sent_by=by,
+        )
 
     async def answer(
         self, fix_id: str, person: Principal, answer: FixAnswerIn
@@ -1069,9 +1066,6 @@ class Fixes:
                     fix_id,
                 ),
             )
-        stored = await self._row(fix_id)
-        assert stored is not None
-        await self._send(stored)
         log.info("%s answered %s for fix %s", person.user_id, asked.id, fix_id)
         return await self._viewed(fix_id)
 
@@ -1111,29 +1105,67 @@ class Fixes:
         return NOT_READY if laid is None else await self._held(row, laid)
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished:
-        """The yes came. Nothing is set up: Turn back on tries the fix with its test run. The
-        run's log gets the yes with the Approver."""
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.fixes SET approved_at = coalesce(approved_at, %s)"
-                " WHERE fix_id = %s AND digest = %s AND approval_id = %s AND dropped_at IS NULL",
-                (uow.now, approved.drafted_id, approved.digest, approved.approval_id),
-            )
+        """The yes came: its deploy takes it on from the approval, and the run's log gets the yes
+        with the Approver."""
+        await self._deploys.decided(approved.approval_id)
         row = await self._row(approved.drafted_id)
-        if row is not None and row.approved_at is not None:
-            await self._note_decision(row)
+        if row is not None:
+            await self._note_decision(row, approved.approval_id)
         return SetUpFinished()
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
-        """Never reached: a fix's yes sets nothing up, so its job always finishes."""
+        """A deploy keeps its own tries, so nothing gives up here."""
 
-    async def _note_decision(self, row: FixRow) -> None:
-        """The Approver's yes or no on the run's log, once (ADR 0055, section 8)."""
-        state = (
-            None
-            if row.approval_id is None
-            else await self._approvals.get(ApprovalId(row.approval_id))
+    # Deploys' subject, through BesideDeploys
+
+    async def beside(self, deploy: Deploy) -> Beside | None:
+        assert deploy.subject_id is not None
+        row = await self._row(deploy.subject_id)
+        if row is None or row.document is None or row.digest is None:
+            return None
+        if row.dropped_at is not None or row.turned_on_at is not None:
+            return None
+        if row.test_failed_at is not None:
+            return None
+        return Beside(
+            use_case_id=row.use_case_id,
+            document=row.document,
+            digest=row.digest,
+            stopped_version=row.stopped_version,
+            authors=await self._parties(row) | {deploy.pressed_by},
+            made="fixed",
         )
+
+    async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
+        """The deploy approval for the fixed version the press named, while the fix holds it."""
+        assert deploy.subject_id is not None
+        row = await self._row(deploy.subject_id)
+        if row is None or row.digest != deploy.digest or row.dropped_at is not None:
+            return Stop(NEWER_CAME_FIRST)
+        return await self._ask(row, deploy.pressed_by)
+
+    async def went_live(self, subject_id: str, went: WentLive) -> None:
+        await self._on(subject_id, went.paused)
+
+    async def _on(self, fix_id: str, paused: bool) -> None:
+        async with self._db.transaction("builder") as uow:
+            done = await uow.conn.execute(
+                "UPDATE builder.fixes SET turned_on_at = %s, stays_paused = %s"
+                " WHERE fix_id = %s AND turned_on_at IS NULL",
+                (uow.now, paused, fix_id),
+            )
+        if done.rowcount == 1:
+            row = await self._with_deploy(await self._reread_id(fix_id))
+            await self._note_tried(row, "kept_paused" if paused else "turned_on")
+            log.info("fix %s: its test run passed, and it is the version in use", fix_id)
+
+    async def _note_decision(self, row: FixRow, approval_id: str | None = None) -> None:
+        """The Approver's yes or no on the run's log, once (ADR 0055, section 8). Its deploy
+        holds the request from Deploy to live on."""
+        approval_id = approval_id or (
+            row.approval_id if row.deploy is None else row.deploy.approval_id
+        )
+        state = None if approval_id is None else await self._approvals.get(ApprovalId(approval_id))
         if state is None or not state.decisions:
             return
         if not isinstance(state.status, Approved | Declined):
@@ -1156,12 +1188,11 @@ class Fixes:
             log.warning("fix %s: the log took no decision (%s)", row.fix_id, refused.why)
 
     async def _note_tried(self, row: FixRow, result: TriedResult) -> None:
-        """How the test run went, with the approval and its Approver, on the run's log, once."""
-        state = (
-            None
-            if row.approval_id is None
-            else await self._approvals.get(ApprovalId(row.approval_id))
-        )
+        """How the test run went, with the approval and its Approver, on the run's log, once.
+        A deploy with approval off has no Approver to name, so its own log keeps it."""
+        deploy = row.deploy
+        approval_id = row.approval_id if deploy is None else deploy.approval_id
+        state = None if approval_id is None else await self._approvals.get(ApprovalId(approval_id))
         if state is None or not state.decisions:
             return
         approver = state.decisions[-1].by
@@ -1171,9 +1202,9 @@ class Fixes:
             approval_id=state.request.id,
             approved_by=approver,
             approved_by_name=_name_shown(names.get(approver), approver),
-            pressed_by=row.testing_by or row.asked_by,
+            pressed_by=row.asked_by if deploy is None else deploy.pressed_by,
             result=result,
-            test_run_id=row.test_run_id,
+            test_run_id=row.test_run_id if deploy is None else deploy.test_run_id,
         )
         refused = await self._log.note_fix_outcome(row.run_id, data)
         if refused is not None:
@@ -1183,15 +1214,15 @@ class Fixes:
 
     async def reconcile(self, use_case_id: str) -> None:
         """Settles every fix of the workflow that hasn't ended: drops a stored version nobody
-        proposed once its fix ended, opens an approval a proposal never got, and drops a fix
-        that was declined, expired or went stale."""
+        proposed once its fix ended, keeps its deploy's end as the fix's own, and drops a fix
+        not past its approval that went stale."""
         async with self._db.connection("builder") as conn:
             rows = await _rows_of(conn, use_case_id)
         for row in rows:
             await self._settle(row)
 
     async def work_once(self) -> None:
-        """Settles each fix still open, and turns a fix back on once its test run passed."""
+        """Settles each fix still open, from its deploy."""
         async with self._db.connection("builder") as conn:
             ids = [
                 str(r["fix_id"])
@@ -1222,48 +1253,7 @@ class Fixes:
                 waiting.cancel()
 
     async def _work_on(self, fix_id: str) -> None:
-        row = await self._settled(fix_id)
-        if row is None or row.test_run_id is None or row.turned_on_at is not None:
-            return
-        if row.test_failed_at is not None or row.dropped_at is not None:
-            return
-        outcome = await self._tries.tried_outcome(row.test_run_id)
-        if outcome is None:
-            return
-        if outcome == "failed":
-            await self._mark(fix_id, "test_failed_at = %(now)s")
-            await self._note_tried(row, "test_failed")
-            log.info("fix %s: its test run didn't pass, so it stays off", fix_id)
-            return
-        assert row.document is not None and row.test_draft is not None
-        put = await self._tries.put_live(
-            row.use_case_id,
-            Trying(row.test_run_id, row.test_draft),
-            row.document,
-            row.testing_by or row.asked_by,
-            await self._parties(row),
-            row.stopped_version,
-        )
-        if put == STALE:
-            await self._drop(fix_id, "stale")
-            await self._note_tried(row, "not_put_live")
-            return
-        if isinstance(put, str):
-            async with self._db.transaction("builder") as uow:
-                await uow.conn.execute(
-                    "UPDATE builder.fixes SET test_failed_at = %s, turn_on_problem = %s"
-                    " WHERE fix_id = %s",
-                    (uow.now, put, fix_id),
-                )
-            await self._note_tried(row, "not_put_live")
-            return
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.fixes SET turned_on_at = %s, stays_paused = %s WHERE fix_id = %s",
-                (uow.now, put.paused, fix_id),
-            )
-        await self._note_tried(row, "kept_paused" if put.paused else "turned_on")
-        log.info("fix %s: its test run passed, and it is the version in use", fix_id)
+        await self._settled(fix_id)
 
     # Inside
 
@@ -1292,8 +1282,13 @@ class Fixes:
         return None if row is None else await self._settle(row)
 
     async def _settle(self, row: FixRow) -> FixRow:
-        """The fix as it stands now, with what its approval and the workflow say."""
+        """The fix as it stands now. Its deploy's end becomes the fix's own: declined, expired,
+        withdrawn, a test run that didn't pass, or on. One not yet deployed, or still waiting for
+        an Approver, is dropped once a new version of the workflow came first, and its request is
+        withdrawn. A deploy past the approval is left to its steps, which check the version in
+        use under the workflow's lock."""
         now = self._db.clock()
+        row = await self._with_deploy(row)
         if row.dropped_at is not None or row.turned_on_at is not None:
             return row
         if row.test_failed_at is not None:
@@ -1302,38 +1297,66 @@ class Fixes:
             if fix_state(row, now) == "handed_back":
                 await self._drop(row.fix_id, "never_proposed")
             return await self._reread(row)
-        if row.proposed_at is not None and row.approval_id is None:
-            await self._send(row)
-            row = await self._reread(row)
-        if row.approval_id is None:
-            return row
-        if (
-            row.testing_at is not None
-            and row.test_run_id is None
-            and now - row.testing_at > (TRY_LEASE)
-        ):
-            # A press cut off before its test run began, as by a restart: free it.
-            await self._mark(row.fix_id, "testing_at = NULL, testing_by = NULL")
-            row = await self._reread(row)
-        approval = await self._approvals.get(ApprovalId(row.approval_id or ""))
-        status = None if approval is None else approval.status
-        if isinstance(status, Declined):
-            await self._drop(row.fix_id, "declined")
-            await self._note_decision(row)
-        elif isinstance(status, Closed):
-            await self._drop(row.fix_id, "expired" if status.ended is Ended.EXPIRED else "stale")
-        elif row.testing_at is None and await self._stale(row):
-            await self._approvals.replace_waiting(row.fix_id)
-            await self._drop(row.fix_id, "stale")
-        elif isinstance(status, Approved) and row.approved_at is None:
-            await self._mark(row.fix_id, "approved_at = %(now)s")
-            await self._note_decision(row)
+        deploy = row.deploy
+        match None if deploy is None else deploy.state:
+            case "declined":
+                await self._drop(row.fix_id, "declined")
+                await self._note_decision(row)
+            case "expired":
+                await self._drop(row.fix_id, "expired")
+            case "withdrawn":
+                await self._drop(row.fix_id, "stale")
+            case "failed" if deploy is not None and deploy.words == NEWER_CAME_FIRST:
+                await self._drop(row.fix_id, "stale")
+                await self._note_tried(row, "not_put_live")
+            case "test_failed" | "failed":
+                assert deploy is not None
+                problem = None if deploy.state == "test_failed" else deploy.words
+                await self._failed(row.fix_id, problem)
+                failed = "test_failed" if deploy.state == "test_failed" else "not_put_live"
+                await self._note_tried(row, failed)
+            case "on":
+                paused = await self._paused(row.use_case_id)
+                await self._on(row.fix_id, paused)
+            case None | "pressed" | "waiting" if row.proposed_at is not None and await self._stale(
+                row
+            ):
+                await self._approvals.withdraw_waiting(row.fix_id)
+                await self._drop(row.fix_id, "stale")
+                await self._deploys.follow(row.use_case_id)
+            case _:
+                return row
         return await self._reread(row)
 
     async def _reread(self, row: FixRow) -> FixRow:
-        again = await self._row(row.fix_id)
+        return await self._with_deploy(await self._reread_id(row.fix_id))
+
+    async def _reread_id(self, fix_id: str) -> FixRow:
+        again = await self._row(fix_id)
         assert again is not None
         return again
+
+    async def _with_deploy(self, row: FixRow) -> FixRow:
+        return replace(row, deploy=await self._deploys.of_subject(row.fix_id))
+
+    async def _failed(self, fix_id: str, problem: str | None) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET test_failed_at = %s, turn_on_problem = %s"
+                " WHERE fix_id = %s AND test_failed_at IS NULL",
+                (uow.now, problem, fix_id),
+            )
+        log.info("fix %s: it didn't go live", fix_id)
+
+    async def _paused(self, use_case_id: str) -> bool:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT paused_at FROM builder.use_cases WHERE use_case_id = %s",
+                    (use_case_id,),
+                )
+            ).fetchone()
+        return row is not None and row["paused_at"] is not None
 
     async def _stale(self, row: FixRow) -> bool:
         """A new version of the workflow came since the fix was asked for, or it's gone."""
@@ -1350,27 +1373,6 @@ class Fixes:
             or workflow["deleted_at"] is not None
             or workflow["current_version"] != row.stopped_version
         )
-
-    async def _send(self, row: FixRow) -> None:
-        """The stored version's deploy approval. Sending it again while it waits answers the
-        same request, so a proposal the log took twice opens one."""
-        assert row.version is not None and row.digest is not None
-        request = await self._approvals.send(
-            DeployAsk(
-                drafted_id=row.fix_id,
-                revision=row.version,
-                digest=Digest(row.digest),
-                name=FIX_NAME.format(name=row.name),
-                in_short=IN_SHORT,
-                parties=await self._parties(row),
-                sent_by=row.answered_by or row.asked_by,
-            )
-        )
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.fixes SET approval_id = %s WHERE fix_id = %s",
-                (request.id, row.fix_id),
-            )
 
     async def _parties(self, row: FixRow) -> frozenset[UserId]:
         """The person who asked, the person who answered, and every author and the publisher
@@ -1512,6 +1514,7 @@ class Fixes:
 
     async def _view_of(self, row: FixRow) -> FixView:
         state = fix_state(row, self._db.clock())
+        why_not = await self._why_not_deploy(row)
         question = None
         if state == "handed_back":
             set_up = await self._drafted.set_up_plan(row.use_case_id)
@@ -1536,9 +1539,13 @@ class Fixes:
             asked_by=row.asked_by,
             asked_by_name=row.asked_by_name,
             ends_by=row.ends_by,
-            approval_id=row.approval_id,
+            approval_id=row.approval_id
+            if row.deploy is None or row.deploy.approval_id is None
+            else row.deploy.approval_id,
             question=question,
-            can_turn_back_on=state == "approved",
+            can_deploy=why_not is None,
+            why_not_deploy=why_not if state in DEPLOYS else None,
+            approval_off=await self._deploys.approval_off() is not None,
         )
 
 

@@ -20,7 +20,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder
-from platform_api.builder.deploys import DeployState
+from platform_api.builder.deploys import DeployState, Passed
 from platform_api.builder.team_requests import TeamRequests
 from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
@@ -164,14 +164,11 @@ async def fix_approved_by_bob(fix_lab: FixLab) -> str:
     return "bob"
 
 
-async def fix_turned_back_on_by_carol(fix_lab: FixLab) -> str:
+async def fix_deployed_by_carol(fix_lab: FixLab) -> str:
     await fix_lab.set_up_and_stop()
-    view = await approved(fix_lab)
-    pressed = await fix_lab.turn_back_on(view["fix_id"], user="carol")
-    assert pressed.status_code == 202, pressed.text
-    fix_lab.tries.outcome = "passed"
-    await fix_lab.fixes.work_once()
-    await fix_lab.fixes.work_once()
+    await approved(fix_lab, user="carol")
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
     return "carol"
 
 
@@ -255,7 +252,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "support_reported": ByPerson("team", reported_by_alice, actor),
     "fix_started": ByPerson("fix_lab", fix_asked_for_by_alice, data("asked_by")),
     "fix_decided": ByPerson("fix_lab", fix_approved_by_bob, actor),
-    "fix_tried": ByPerson("fix_lab", fix_turned_back_on_by_carol, data("pressed_by")),
+    "fix_tried": ByPerson("fix_lab", fix_deployed_by_carol, data("pressed_by")),
     "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
     "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),

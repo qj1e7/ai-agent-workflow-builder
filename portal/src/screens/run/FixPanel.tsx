@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useAnswerFix, useFix, useStartedFix, useStartFix, useTurnBackOn } from '../../api/fixQueries'
+import { useAnswerFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
+import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { FixCrew } from './FixCrew'
@@ -10,7 +11,6 @@ import type { FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
 const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until an Approver approves.'
-const OPERATOR_TURNS_ON = 'An Operator turns it back on.'
 const NO_ROUND = 'No round finished.'
 
 /** Fix it for me, on a stopped run. The platform says at once if it can't start, and its words show here. */
@@ -44,23 +44,25 @@ function Ask({ runId, ask }: { runId: string; ask: Ask }) {
   return ask.is === 'button' ? <AskButton runId={runId} /> : <p className={styles['hint']}>{ask.words}</p>
 }
 
-/** Only after an Approver's yes. The platform runs the one real test run, and the card then shows how it went. */
-function TurnBackOn({ fixId }: { fixId: string }) {
-  const turn = useTurnBackOn(fixId)
+/** Deploy to live, while the platform says this person can press it. Otherwise its reason stands in the button's place. */
+function DeployToLive({ view }: { view: FixView }) {
+  const deploy = useDeployFix(view.fix_id)
   const latch = useLatch()
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
+  if (!view.can_deploy) return view.why_not_deploy ? <p className={styles['hint']}>{view.why_not_deploy}</p> : null
   return (
     <>
       <div className={styles['buttons']}>
         <Button
           variant="primary"
-          loading={turn.isPending}
-          onClick={() => pressOnce(latch, (outcome) => turn.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
+          loading={deploy.isPending}
+          onClick={() => pressOnce(latch, (outcome) => deploy.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })}
         >
-          Turn back on
+          {DEPLOY_TO_LIVE}
         </Button>
       </div>
+      {view.approval_off ? <p className={styles['hint']}>{APPROVAL_OFF_WORDS}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -180,7 +182,10 @@ function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView
 
 function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage; fix: FixState; view: FixView | undefined; operator: boolean; approverId: string | null; now: number }) {
   switch (stage) {
-    case 'ready': {
+    case 'ready':
+    case 'approved':
+      return view === undefined ? null : <DeployToLive view={view} />
+    case 'waiting': {
       if (!view?.approval_id) return null
       const to = `/deploy-approvals/${encodeURIComponent(view.approval_id)}`
       return (
@@ -195,9 +200,6 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
         </div>
       )
     }
-    case 'approved':
-      if (view === undefined || !view.can_turn_back_on) return null
-      return operator ? <TurnBackOn fixId={view.fix_id} /> : <p className={styles['hint']}>{OPERATOR_TURNS_ON}</p>
     case 'test_failed':
       // The sketch shows no button after a failed test run. Fix it again isn't built, so the card says what they can do.
       if (view === undefined) return null
@@ -235,7 +237,7 @@ function useFixing({ runId, fix, operator, next, offer, now, approverId = null }
   // A press the platform answered, before the run's own events carry the fix: nothing more to ask.
   const waiting = fix === null && started !== undefined && started.state !== 'handed_back'
   const ask = waiting ? null : askFix({ operator, next, offer, stage })
-  const leads = waiting ? false : fixLeads({ ask, stage, view, operator, approverId })
+  const leads = waiting ? false : fixLeads({ ask, stage, view, approverId })
   return { view, started: waiting ? started : undefined, stage, ask, leads }
 }
 

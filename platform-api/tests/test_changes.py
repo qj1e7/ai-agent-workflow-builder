@@ -1,34 +1,41 @@
 """A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5 and point 5), end to
-end in platform-api on a fake n8n, with the gateway's draft routes faked. A person changes a copy
-of the version in use in the sandbox n8n, Done reads it back and checks it, and only an Approver's
-yes puts it live, after the one real test run passed. The live version keeps running until then,
-and Pause never waits for any of it. Where there is no sandbox n8n, nothing is offered."""
+end in platform-api on a fake n8n, with the gateway's draft routes and the test run's outcome
+faked. A person changes a copy of the version in use in the sandbox n8n, Done reads it back and
+checks it, and only Deploy to live puts it live (ADR 0061): with approval on, after one Approver
+who isn't a party says yes, and with it off, at once. Either way the one real test run must pass
+first. The live version keeps running until then, and Pause never waits for any of it. Where
+there is no sandbox n8n, nothing is offered."""
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any
 
 import pytest
 
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import changes as changes_module
+from platform_api.builder.beside_deploys import NOT_AS_PRESSED, BesideDeploys
 from platform_api.builder.changes import (
+    ANOTHER_GOING,
     APPROVAL_LINE,
+    APPROVAL_OFF,
     APPROVED,
     COPY_GONE,
     DONE_FIRST,
     FLAGGED,
     LIVE,
-    NOT_AS_APPROVED,
     NOTHING_CHANGED,
     STALE,
     TEST_FAILED,
+    WAITS_NOW,
     Changes,
     candidate_of,
     only_the_opener,
 )
+from platform_api.builder.deploys import POLL, Deploys, Passed, Stop
+from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
@@ -48,18 +55,19 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
+from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals, DeployAsk, SetUpRequest
 from platform_api.orchestration.n8n import N8nError, N8nWorkflow
 from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
-from platform_api.wiring import BuilderTries
-from tests.support import TEAM_ZONE
+from platform_api.wiring import BuilderTrials, BuilderTries
+from tests.support import BOB, TEAM_ZONE
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
-from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
-from tests.test_fix_turn_back_on import fields_set_first, record_the_run
+from tests.test_drafted_workflows import HELD, Channels, Drafter, Editors, Facts, N8n, Sandbox
+from tests.test_fix_deploy import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
 from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
 
@@ -68,13 +76,14 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab", "v"]
 
 
-class Tries(BuilderTries):
-    """The builder's real test run and put live, with how the test run ended set by the test."""
+class Trials(BuilderTrials):
+    """The builder's own test run and turn on, with how the deploy's test run ended set by the
+    test: None while it runs."""
 
-    outcome: Literal["passed", "failed"] | None = None
+    answer: Passed | Stop | None = None
 
-    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
-        return self.outcome
+    async def outcome(self, run_id: str) -> Passed | Stop | None:
+        return self.answer
 
 
 @dataclass
@@ -94,15 +103,21 @@ class ChangeLab:
     changes: Changes
     approvals: DeployApprovals
     sandbox: Sandbox
-    tries: Tries
+    trials: Trials
     channel: Channel
     simulations: Simulations
+    deploys: Deploys
+    switch: ApprovalSwitch
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> Any:
         return await self.v.call(user, method, path, body)
 
     async def live(self) -> tuple[str, str]:
-        return await made(self.v.own, on=True)
+        """A workflow on in the platform's n8n, which the lab deploys with approval off, and
+        approval back on."""
+        made_on = await made(self.v.own, on=True)
+        await self.switch.turn_on(BOB)
+        return made_on
 
     async def open(self, use_case_id: str, user: str = "alice") -> dict[str, Any]:
         r = await self.call(user, "POST", f"/api/v1/use-cases/{use_case_id}/changes")
@@ -119,17 +134,35 @@ class ChangeLab:
         assert r.status_code == 200, r.text
         return r.json()
 
-    async def send(self, change: Mapping[str, Any], user: str = "alice") -> dict[str, Any]:
-        r = await self.call(user, "POST", f"/api/v1/changes/{change['change_id']}/send")
+    async def deploy(self, change: Mapping[str, Any], user: str = "alice") -> dict[str, Any]:
+        r = await self.press(change, user)
         assert r.status_code == 200, r.text
         return r.json()
 
+    async def press(self, change: Mapping[str, Any], user: str = "alice") -> Any:
+        return await self.call(user, "POST", f"/api/v1/changes/{change['change_id']}/deploy")
+
     async def sent(self, how: Callable[[dict[str, Any]], None] = at_seven_thirty) -> Any:
+        """A change Alice made and deployed to live, waiting for an Approver."""
         use_case_id, workflow_id = await self.live()
         change = await self.open(use_case_id)
         self.edit(change, how)
         await self.done(change)
-        return use_case_id, workflow_id, await self.send(change)
+        return use_case_id, workflow_id, await self.deploy(change)
+
+    async def work(self) -> None:
+        """The approvals' jobs, the deploys' steps and the changes' worker, until nothing is
+        due, with the clock on by the time a deploy waits to look at its test run again."""
+        for _ in range(6):
+            await self.approvals.work_once()
+            await self.deploys.work_once()
+            await self.changes.work_once()
+            self.v.own.lab.h.advance(POLL)
+
+    async def deploy_of(self, change_id: str) -> Any:
+        deploy = await self.deploys.of_subject(change_id)
+        assert deploy is not None
+        return deploy
 
     async def page(self, approval_id: str, user: str) -> dict[str, Any]:
         r = await self.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
@@ -176,7 +209,10 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
         sandbox=sandbox,
     )
     approvals.serve(drafted)
-    tries = Tries(lab.builder, lab.h.orchestrator)
+    switch = ApprovalSwitch(db, people)
+    trials = Trials(lab.builder, lab.h.orchestrator)
+    deploys = Deploys(db, approvals, switch, people, trials, lab.builder, HELD)
+    drafted.serve_deploys(deploys)
     simulations = Simulations(db, driver)
     changes = Changes(
         db,
@@ -185,13 +221,17 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
         sandbox,
         simulations,
         lab.builder,
-        tries,
+        deploys,
         TEAM_TIME_ZONE.key,
     )
     drafted.serve_side(changes)
+    BesideDeploys(db, changes, BuilderTries(lab.builder), deploys)
     lab.app.state.drafted = drafted
     lab.app.state.changes = changes
-    return ChangeLab(v, changes, approvals, sandbox or Sandbox(), tries, channel, simulations)
+    lab.app.state.approval_switch = switch
+    return ChangeLab(
+        v, changes, approvals, sandbox or Sandbox(), trials, channel, simulations, deploys, switch
+    )
 
 
 @pytest.fixture
@@ -208,6 +248,9 @@ async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_sp
     change = await c.open(use_case_id)
 
     assert (change["state"], change["base_version"]) == ("open", 1)
+    assert change["said"] == (
+        "Open in your sandbox copy. The live version keeps running until you deploy the copy."
+    )
     copy_id = change["editor_url"].rsplit("/", 1)[-1]
     assert c.sandbox.held[copy_id] == sandbox_form(first["document"]), "the live version, no keys"
     assert c.sandbox.spaces[copy_id] == "alice@example.test"
@@ -247,7 +290,11 @@ async def test_done_reads_the_copy_back_checks_it_and_says_what_changed(c: Chang
 
     assert (done["state"], done["grade"], done["editor_url"]) == ("checked", "safe", None)
     assert done["changes"] == ["Now runs every day at 7:30."]
-    assert (done["can_send"], done["why_not_send"]) == (True, None)
+    assert (done["can_deploy"], done["why_not_deploy"], done["approval_off"]) == (
+        True,
+        None,
+        False,
+    )
     reopened = await c.open(use_case_id)
     assert (reopened["state"], reopened["changes"]) == ("open", []), "Alice changes it more"
 
@@ -265,8 +312,11 @@ async def test_done_takes_the_copy_out_of_the_person_s_space_so_no_later_edit_go
 
     assert c.sandbox.returns == [(base, copy_id)], "only the change's own copy goes back"
     assert c.sandbox.spaces.get(copy_id) is None, "Alice can no longer change what she sends"
-    sent = await c.send(change)
+    sent = await c.deploy(change)
     assert sent["state"] == "sent" and c.sandbox.spaces.get(copy_id) is None
+    reopened = await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+    assert (reopened.status_code, reopened.json()["detail"]) == (409, WAITS_NOW)
+    assert c.sandbox.spaces.get(copy_id) is None, "a change on its way stays out of her space"
 
 
 async def test_edit_in_the_sandbox_after_done_puts_the_copy_back_as_done_left_it(c: ChangeLab):
@@ -307,18 +357,22 @@ async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(c
     assert stuck.status_code == 503 and (await c.change(change["change_id"]))["state"] == "open"
 
 
-async def test_its_scenarios_run_before_it_can_be_sent(v: Versions):
+async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
     driver = Gated()
     c = lab_of(v, Sandbox(), driver)
     use_case_id, _ = await c.live()
     change = await c.open(use_case_id)
-    early = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    early = await c.press(change)
     assert (early.status_code, early.json()["detail"]) == (409, DONE_FIRST)
     c.edit(change, at_seven_thirty)
 
     done = await c.done(change)
-    assert (done["state"], done["why_not_send"]) == ("read_back", SIMULATING)
-    refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    assert (done["state"], done["can_deploy"], done["why_not_deploy"]) == (
+        "read_back",
+        False,
+        SIMULATING,
+    )
+    refused = await c.press(change)
     assert (refused.status_code, refused.json()["detail"]) == (409, SIMULATING)
 
     driver.let_go.set()
@@ -326,18 +380,19 @@ async def test_its_scenarios_run_before_it_can_be_sent(v: Versions):
     assert (await c.change(change["change_id"]))["state"] == "checked"
 
 
-async def test_a_change_with_a_flag_can_t_be_sent(c: ChangeLab):
+async def test_a_change_with_a_flag_can_t_be_deployed(c: ChangeLab):
     use_case_id, _ = await c.live()
     change = await c.open(use_case_id)
     c.edit(change, without_yes)
     done = await c.done(change)
     assert done["grade"] != "safe" and done["findings"]
     assert "Deleted “Ask an Approver”." in done["changes"]
-    refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
+    refused = await c.press(change)
     assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
+    assert await c.deploys.of_subject(change["change_id"]) is None
 
 
-async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_changed(
+async def test_its_maker_and_presser_can_t_approve_and_the_page_leads_with_what_changed(
     c: ChangeLab,
 ):
     _, _, sent = await c.sent()
@@ -351,7 +406,7 @@ async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_c
     assert page["change"]["made_by"] == "Alice"
     assert page["report"]["approval"] == APPROVAL_LINE
     own = await c.page(approval_id, "alice")
-    assert own["you_can_decide"] is False, "Alice made it and sent it"
+    assert own["you_can_decide"] is False, "Alice made it and pressed Deploy to live"
     refused = await c.decide(approval_id, "alice")
     assert refused.status_code == 403
     await c.approvals.work_once()
@@ -406,22 +461,18 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
 
-    await c.approvals.work_once()
+    await c.work()
     tried = await c.change(sent["change_id"])
     assert tried["state"] == "tried"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "still the old one live"
-    test_run = await c.v.own.row(
-        "SELECT test_run_id FROM builder.changes WHERE change_id = %s", sent["change_id"]
-    )
-    assert test_run is not None
-    run = await c.v.own.lab.h.orchestrator.get_run(RunId(test_run["test_run_id"]))
+    deploy = await c.deploy_of(sent["change_id"])
+    assert deploy.state == "moved", "its test run hasn't ended"
+    run = await c.v.own.lab.h.orchestrator.get_run(RunId(deploy.test_run_id))
     assert run is not None and (run.record.spec.test, run.record.spec.beside) == (True, True)
     assert (await c.v.view(use_case_id))["version"] == 1
-    await c.changes.work_once()
-    assert (await c.change(sent["change_id"]))["state"] == "tried", "its test run hasn't ended"
 
-    c.tries.outcome = "passed"
-    await c.changes.work_once()
+    c.trials.answer = Passed()
+    await c.work()
 
     after = await c.change(sent["change_id"])
     assert (after["state"], after["live_version"]) == ("live", 2)
@@ -437,6 +488,13 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     assert made_row == {"made": "changed"}
     assert c.sandbox.removed and c.copy_of(sent["change_id"]) is None, "its copy went"
     assert {"alice"} <= await c.v.parties(use_case_id, 2, workflow_id)
+    deploy = await c.deploy_of(sent["change_id"])
+    assert (deploy.state, deploy.version, deploy.n8n_version_id) == (
+        "on",
+        2,
+        second["n8n_version_id"],
+    )
+    assert await c.deploys.record_of(workflow_id, second["n8n_version_id"]) == deploy
 
 
 async def test_a_version_a_change_put_live_says_what_it_changed_as_its_approval_did(
@@ -448,9 +506,8 @@ async def test_a_version_a_change_put_live_says_what_it_changed_as_its_approval_
     use_case_id, _, sent = await c.sent()
     page = await c.page(sent["approval_id"], "bob")
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
-    await c.approvals.work_once()
-    c.tries.outcome = "passed"
-    await c.changes.work_once()
+    c.trials.answer = Passed()
+    await c.work()
 
     versions = (await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
 
@@ -464,24 +521,24 @@ async def test_the_test_run_of_an_approved_change_passes_the_version_check(c: Ch
     "This version failed the check.", so the change never went live."""
     use_case_id, workflow_id, sent = await c.sent(lambda copy: copy.update(fields_set_first(copy)))
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
-    await c.approvals.work_once()
-    tried = await c.v.own.row(
-        "SELECT test_run_id, test_draft, document FROM builder.changes WHERE change_id = %s",
-        sent["change_id"],
+    await c.work()
+    deploy = await c.deploy_of(sent["change_id"])
+    candidate = await c.v.own.row(
+        "SELECT document FROM builder.changes WHERE change_id = %s", sent["change_id"]
     )
-    assert tried is not None and tried["test_draft"] is not None
-    assert RECORD in {node["name"] for node in tried["document"]["nodes"]}
+    assert candidate is not None and deploy.n8n_version_id is not None
+    assert RECORD in {node["name"] for node in candidate["document"]["nodes"]}
 
-    answer = await record_the_run(c.v, workflow_id, tried["test_run_id"], tried["test_draft"])
+    answer = await record_the_run(c.v, workflow_id, deploy.test_run_id, deploy.n8n_version_id)
 
     assert answer == Recorded(goes_on=True)
     assert (await c.v.view(use_case_id))["version"] == 1, "the live version still runs"
     kept = await c.v.own.row(
         "SELECT document, digest FROM builder.tried_versions WHERE n8n_version_id = %s",
-        tried["test_draft"],
+        deploy.n8n_version_id,
     )
     approved = (await c.page(sent["approval_id"], "bob"))["digest"]
-    assert kept == {"document": tried["document"], "digest": approved}, "exactly the approved one"
+    assert kept == {"document": candidate["document"], "digest": approved}, "exactly the approved"
 
 
 async def test_the_yes_is_tried_again_after_n8n_did_not_answer_once_it_kept_the_draft(
@@ -489,7 +546,7 @@ async def test_the_yes_is_tried_again_after_n8n_did_not_answer_once_it_kept_the_
 ):
     """The safety review's M1: n8n keeps a draft's version id when the same document is written
     over it, so the set-up job's second try met the first try's record and failed on it, and
-    the approved change was never tried."""
+    the approved change was never tried. The deploy's move tries again on its own delays."""
     _, workflow_id, sent = await c.sent()
     await c.decide(sent["approval_id"], "bob")
     n8n = c.v.builder._n8n  # pyright: ignore[reportPrivateUsage]
@@ -500,31 +557,33 @@ async def test_the_yes_is_tried_again_after_n8n_did_not_answer_once_it_kept_the_
         raise N8nError(f"n8n did not answer for {workflow_id}")
 
     monkeypatch.setattr(n8n, "look", unanswered)
-    await c.approvals.work_once()
+    await c.deploys.work_once()
     draft = c.v.n8n.workflows[workflow_id]["versionId"]
-    assert (await c.change(sent["change_id"]))["state"] != "tried"
+    assert (await c.deploy_of(sent["change_id"])).state == "approved", "it tries again"
 
     monkeypatch.setattr(n8n, "look", look)
-    await c.approvals.work_once(c.v.own.lab.h.db.clock() + timedelta(minutes=10))
+    await c.deploys.work_once(c.v.own.lab.h.db.clock() + timedelta(minutes=10))
 
-    tried = await c.v.own.row(
-        "SELECT test_draft FROM builder.changes WHERE change_id = %s", sent["change_id"]
-    )
     assert (await c.change(sent["change_id"]))["state"] == "tried"
-    assert tried == {"test_draft": draft}, "n8n kept the draft's id"
+    deploy = await c.deploy_of(sent["change_id"])
+    assert deploy.n8n_version_id == draft, "n8n kept the draft's id"
 
 
 async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c: ChangeLab):
     use_case_id, workflow_id, sent = await c.sent()
     live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
     await c.decide(sent["approval_id"], "bob")
-    await c.approvals.work_once()
+    await c.work()
 
-    c.tries.outcome = "failed"
-    await c.changes.work_once()
+    c.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await c.work()
 
     after = await c.change(sent["change_id"])
-    assert after["state"] == "test_failed"
+    assert (after["state"], after["can_deploy"], after["why_not_deploy"]) == (
+        "test_failed",
+        False,
+        None,
+    )
     assert after["said"] == f"{TEST_FAILED} Version 1 keeps running."
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
@@ -535,12 +594,13 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
 @pytest.mark.parametrize(
     ("outcome", "settled", "words"),
     [
-        ("failed", "test_failed", f"{TEST_FAILED.format(base=1)} Version 1 keeps running."),
-        ("passed", "live", LIVE.format(live=2)),
+        (Stop(DEPLOY_TEST_FAILED), "test_failed", f"{TEST_FAILED} Version 1 keeps running."),
+        (Passed(), "live", LIVE.format(live=2)),
     ],
+    ids=["failed", "passed"],
 )
 async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_its_workflow_does(
-    c: ChangeLab, outcome: Literal["passed", "failed"], settled: str, words: str
+    c: ChangeLab, outcome: Passed | Stop, settled: str, words: str
 ):
     """The walkthrough's E-11: Bob's page said "Setting it up in n8n." after the test run failed,
     and kept saying it."""
@@ -555,12 +615,12 @@ async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_i
     await c.decide(approval_id, "bob")
     assert (await stands())[0] == {"state": "approved", "words": APPROVED}
 
-    await c.approvals.work_once()
+    await c.work()
     page, said = await stands()
     assert page == {"state": "testing", "words": said}
 
-    c.tries.outcome = outcome
-    await c.changes.work_once()
+    c.trials.answer = outcome
+    await c.work()
     assert await stands() == ({"state": settled, "words": words}, words)
 
 
@@ -569,16 +629,17 @@ async def test_its_words_say_the_live_version_keeps_running_only_while_the_workf
 ):
     use_case_id, _, sent = await c.sent()
     assert (
-        sent["said"] == "Waiting for approval. Version 1 keeps running until an Approver says yes."
+        sent["said"]
+        == "Waiting for an Approver. Version 1 keeps running until an Approver says yes."
     )
 
     assert (await c.v.own.lab.move("alice", "pause", use_case_id)).status_code == 200
     shown = await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/change")
-    assert shown.json()["change"]["said"] == "Waiting for approval. The workflow stays paused."
+    assert shown.json()["change"]["said"] == "Waiting for an Approver. The workflow stays paused."
     await c.decide(sent["approval_id"], "bob")
-    await c.approvals.work_once()
-    c.tries.outcome = "failed"
-    await c.changes.work_once()
+    await c.work()
+    c.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await c.work()
     failed = "The test run didn't pass, so the change didn't go live."
     assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
 
@@ -591,10 +652,11 @@ async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeL
     live = c.v.n8n.workflows[workflow_id]["activeVersionId"]
     assert (await c.decide(sent["approval_id"], "bob", "decline")).status_code == 201
 
-    await c.changes.work_once()
+    await c.work()
 
     after = await c.change(sent["change_id"])
     assert (after["state"], after["reason"]) == ("declined", "Not needed")
+    assert (await c.deploy_of(sent["change_id"])).state == "declined"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
     assert c.sandbox.removed and c.copy_of(sent["change_id"]) is None, "its copy went"
@@ -613,11 +675,10 @@ async def test_pause_never_waits_for_a_change_and_keeps_it(c: ChangeLab):
 
     done = await c.done(change)
     assert done["state"] == "checked", "the pause left the change as it was"
-    sent = await c.send(done)
+    sent = await c.deploy(done)
     await c.decide(sent["approval_id"], "bob")
-    await c.approvals.work_once()
-    c.tries.outcome = "passed"
-    await c.changes.work_once()
+    c.trials.answer = Passed()
+    await c.work()
 
     after = await c.change(change["change_id"])
     assert after["state"] == "live" and after["said"].startswith("Version 2 is saved.")
@@ -642,6 +703,8 @@ async def test_a_sent_change_can_be_discarded_until_someone_decides(c: ChangeLab
     assert discarded.status_code == 200 and discarded.json()["state"] == "abandoned"
     state = await c.approvals.get(ApprovalId(sent["approval_id"]))
     assert state is not None and state.request.ended is not None
+    assert (await c.deploy_of(sent["change_id"])).state == "withdrawn"
+    assert await c.deploys.going(use_case_id) is None, "the workflow is free for a new one"
 
     _, _, other = await c.sent()
     await c.decide(other["approval_id"], "bob", "decline")
@@ -813,11 +876,13 @@ async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: Ch
             (sent["change_id"],),
         )
 
-    await c.approvals.work_once()
+    await c.work()
 
     after = await c.change(sent["change_id"])
     assert after["state"] == "test_failed"
-    assert after["said"] == f"{NOT_AS_APPROVED} Version 1 keeps running."
+    assert after["said"] == f"{NOT_AS_PRESSED} Version 1 keeps running."
+    assert (await c.deploy_of(sent["change_id"])).state == "failed"
+    assert c.v.n8n.workflows[workflow_id]["versionId"] == live, "nothing was written beside it"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
 
@@ -828,9 +893,8 @@ async def live_through(
     """Version 2 put live by a change through the sandbox, once Bob said yes and its test passed."""
     use_case_id, workflow_id, sent = await c.sent(how)
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
-    await c.approvals.work_once()
-    c.tries.outcome = "passed"
-    await c.changes.work_once()
+    c.trials.answer = Passed()
+    await c.work()
     assert (await c.change(sent["change_id"]))["state"] == "live"
     return use_case_id, workflow_id, sent
 
@@ -852,13 +916,13 @@ async def test_a_workflow_changed_outside_goes_back_on_only_through_a_change_fro
     c.edit(change, at_seven_thirty)
     done = await c.done(change)
     assert done["changes"] == ["Now runs every day at 7:30."], "from the approved version"
-    sent = await c.send(done)
-    assert sent["said"] == "Waiting for approval. The workflow stays paused.", "it was turned off"
+    sent = await c.deploy(done)
+    assert sent["said"] == "Waiting for an Approver. The workflow stays paused.", "turned off"
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
-    await c.approvals.work_once()
+    await c.work()
     assert (await c.v.view(use_case_id))["state"] == "changed_outside", "off until it passes"
-    c.tries.outcome = "passed"
-    await c.changes.work_once()
+    c.trials.answer = Passed()
+    await c.work()
 
     view = await c.v.view(use_case_id)
     assert (view["state"], view["changed_outside"], view["version"]) == ("on", [], 2)
@@ -872,7 +936,7 @@ async def test_the_platform_s_own_draft_beside_the_live_version_is_never_flagged
     with the draft's settings. Those are the platform's, so only someone else's save is a change."""
     use_case_id, workflow_id, sent = await c.sent()
     await c.decide(sent["approval_id"], "bob")
-    await c.approvals.work_once()
+    await c.work()
     assert (await c.change(sent["change_id"]))["state"] == "tried"
     held = c.v.n8n.workflows[workflow_id]
     assert held["versionId"] != held["activeVersionId"], "the change's draft beside the live one"
@@ -957,9 +1021,9 @@ async def waits_for_a_lock_or_ends(c: ChangeLab, task: asyncio.Task[Any]) -> Non
 async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_another_candidate(
     c: ChangeLab, monkeypatch: pytest.MonkeyPatch
 ):
-    """Alice opens her checked change again and presses Done while her send is asking for the
-    approval. The request names the candidate the change holds as it is marked sent, so a yes is
-    never taken on a candidate nobody saw."""
+    """Alice opens her checked change again and presses Done while her Deploy to live is asking
+    for the approval. The request names the candidate the change holds as it is pressed, so a yes
+    is never taken on a candidate nobody saw."""
     use_case_id, _ = await c.live()
     change = await c.open(use_case_id)
     c.edit(change, at_seven_thirty)
@@ -981,7 +1045,7 @@ async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_a
         return await send(ask)
 
     monkeypatch.setattr(c.approvals, "send", asked_while_racing)
-    sent = await c.send(change)
+    sent = await c.deploy(change)
     assert await asyncio.wait_for(raced[0], 10) == 409, "Open waited, then found it sent"
 
     request = await c.approvals.get(ApprovalId(sent["approval_id"]))
@@ -994,11 +1058,13 @@ async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_a
     assert (after["state"], after["changes"]) == ("sent", ["Now runs every day at 7:30."])
 
 
-async def test_a_change_whose_request_names_another_candidate_ends_and_frees_the_workflow(
+async def test_a_change_whose_request_names_another_candidate_is_never_approved_or_tried(
     c: ChangeLab,
 ):
-    """A change sent before Send took its lock could hold another candidate than its request
-    names. No yes to that request can be taken on it, so it ends, and a new change can start."""
+    """A change holds the candidate it was pressed with: Deploy to live takes the change's lock
+    and names that candidate, and Open and Done refuse once it is sent. If the two ever differ,
+    as for a request sent before Send took its lock, no yes is taken on it, its deploy never
+    moves it, and a discard frees the workflow."""
     use_case_id, _, sent = await c.sent()
     async with c.v.own.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
@@ -1008,10 +1074,100 @@ async def test_a_change_whose_request_names_another_candidate_ends_and_frees_the
     page = await c.page(sent["approval_id"], "bob")
     assert (page["you_can_decide"], page["why_not"]) == (False, STALE)
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 403
+    await c.work()
+    assert (await c.deploy_of(sent["change_id"])).state == "waiting", "never approved"
 
-    await c.changes.work_once()
+    discarded = await c.call("alice", "POST", f"/api/v1/changes/{sent['change_id']}/discard")
 
-    after = await c.change(sent["change_id"])
-    assert (after["state"], after["said"]) == ("abandoned", STALE)
+    assert discarded.json()["state"] == "abandoned"
     again = await c.open(use_case_id)
     assert again["change_id"] != sent["change_id"], "a new change can start"
+
+
+async def test_with_approval_off_one_press_puts_the_change_live_in_the_presser_s_name(
+    c: ChangeLab,
+):
+    use_case_id, workflow_id = await c.live()
+    await c.switch.turn_off(BOB, confirmed=True)
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    done = await c.done(change)
+    assert (done["approval_off"], done["can_deploy"]) == (True, True)
+
+    pressed = await c.deploy(done, user="carol")
+
+    assert (pressed["state"], pressed["said"], pressed["approval_id"]) == (
+        "approved",
+        APPROVAL_OFF,
+        None,
+    )
+    assert await c.approvals.latest(change["change_id"]) is None, "no Approver is asked"
+    c.trials.answer = Passed()
+    await c.work()
+    after = await c.change(change["change_id"])
+    assert (after["state"], after["live_version"]) == ("live", 2)
+    second = await version_row(c.v.own, use_case_id, 2)
+    assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == second["n8n_version_id"]
+    deploy = await c.deploy_of(change["change_id"])
+    assert (deploy.state, deploy.approval, deploy.approval_off_by, deploy.approved_by) == (
+        "on",
+        "off",
+        "bob",
+        None,
+    )
+    assert await c.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "carol"),
+        ("approval_off", "carol"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "carol"),
+    ]
+    assert {"alice", "carol"} <= await c.v.parties(use_case_id, 2, workflow_id)
+
+
+async def test_the_person_who_made_it_and_the_person_who_pressed_can_t_approve_it(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    made_by_alice = await c.open(use_case_id)
+    c.edit(made_by_alice, at_seven_thirty)
+    await c.done(made_by_alice)
+    sent = await c.deploy(made_by_alice, user="carol")
+    state = await c.approvals.latest(made_by_alice["change_id"])
+    assert state is not None and state.request.parties == {"alice", "carol"}
+    maker = await c.decide(sent["approval_id"], "alice")
+    assert (maker.status_code, maker.json()["detail"].startswith("You can't approve it.")) == (
+        403,
+        True,
+    )
+    assert (await c.decide(sent["approval_id"], "bob", "decline")).status_code == 201
+
+    made_by_carol = await c.open(use_case_id, user="carol")
+    c.edit(made_by_carol, at_nine_on_monday)
+    await c.done(made_by_carol, user="carol")
+    pressed = await c.deploy(made_by_carol, user="alice")
+    presser = await c.decide(pressed["approval_id"], "alice")
+    assert presser.status_code == 403, "Alice pressed Deploy to live, so she is a party"
+    assert (await c.page(pressed["approval_id"], "alice"))["you_can_decide"] is False
+    assert (await c.decide(pressed["approval_id"], "bob")).status_code == 201
+    assert (await c.deploy_of(made_by_carol["change_id"])).approved_by == "bob"
+
+
+async def test_a_press_while_another_version_of_it_is_being_deployed_is_refused(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    async with c.v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, subject_id, revision, digest,"
+            " state, pressed_by, pressed_at, approval, approved_by)"
+            " VALUES ('dep_elsewhere', %s, 'fix_elsewhere', 2, 'd', 'approved', 'carol', %s,"
+            " 'asked', 'bob')",
+            (use_case_id, uow.now),
+        )
+
+    shown = await c.change(change["change_id"])
+    refused = await c.press(change)
+
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, ANOTHER_GOING)
+    assert (refused.status_code, refused.json()["detail"]) == (409, ANOTHER_GOING)
+    assert await c.deploys.of_subject(change["change_id"]) is None

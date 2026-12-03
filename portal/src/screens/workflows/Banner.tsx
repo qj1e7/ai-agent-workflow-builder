@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconCheck, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
 import { ADD_THE_YES_BACK, SAVE_AGAIN, UNDO } from './n8nChange'
-import { PUT_BACK, type Banner } from './workflow'
+import { putBackButton, type Banner } from './workflow'
 import styles from './Workflows.module.css'
 
 const BANNER_ICON: Record<Banner['tone'], Icon | null> = { ok: IconCheck, wait: IconLock, bad: IconAlert, off: IconPause, new: null }
@@ -97,7 +97,7 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
       return (
         <div className={styles['bannerButtons']}>
           <Button variant={variant} loading={puttingBack} onClick={onPutBack}>
-            {PUT_BACK}
+            {putBackButton(action.of)}
           </Button>
           {sandboxCopy}
         </div>

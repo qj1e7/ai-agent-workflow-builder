@@ -29,9 +29,7 @@ const RETIRED = [
 const LABELS = ['Ask for approval']
 
 const STILL_HERE: Record<string, string[]> = {
-  'screens/run/FixPanel.tsx': ['Turn back on'],
   'screens/workflows/n8nChange.ts': ['Every write waits', 'Only our blocks'],
-  'screens/workflows/sandboxChange.ts': ['Send for approval'],
 }
 
 function retiredIn(words: string): string[] {

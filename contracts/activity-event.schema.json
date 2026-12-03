@@ -1738,7 +1738,7 @@
           "$ref": "#/$defs/FixId"
         },
         "pressed_by": {
-          "description": "Who pressed Turn back on.",
+          "description": "Who pressed Deploy to live.",
           "title": "Pressed By",
           "type": "string"
         },

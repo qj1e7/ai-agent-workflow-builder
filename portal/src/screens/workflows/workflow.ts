@@ -562,8 +562,8 @@ export type BannerAction =
   | { readonly kind: 'undo'; readonly to: number; readonly inUse: number }
   /** Save the same schedule again: the platform lays the workflow out on the team time zone, which every earlier version misses. */
   | { readonly kind: 'resave'; readonly day: Day; readonly at: string }
-  /** Put back the approved version, for a workflow changed outside the platform (ADR 0058). Where a sandbox is, the sandbox copy comes second. */
-  | { readonly kind: 'putback' }
+  /** Put back the version in use, for a workflow changed outside the platform (ADR 0058). Where a sandbox is, the sandbox copy comes second. `of` says how that version went live. */
+  | { readonly kind: 'putback'; readonly of: PutBackOf }
 
 export interface Banner {
   readonly tone: BannerTone
@@ -573,7 +573,7 @@ export interface Banner {
 
 interface BannerFacts {
   readonly useCase: Pick<UseCaseView, 'use_case_id' | 'template' | 'state' | 'next_run_at' | 'schedule' | 'last_run'> &
-    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside'>>
+    Partial<Pick<UseCaseView, 'grade' | 'findings' | 'blocks' | 'deleted_in_n8n_at' | 'version' | 'move_refused' | 'made_in_n8n_by' | 'start_refused' | 'changed_outside' | 'deployed_with_approval_off'>>
   readonly viewer: Viewer
   readonly now: Date
   readonly nameOf: NameOf
@@ -582,21 +582,49 @@ interface BannerFacts {
 }
 
 export const CHANGED_OUTSIDE = 'It was changed outside the platform, so it was turned off.'
-export const PUT_BACK = 'Put back the approved version'
-export const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
-export const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
-export const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
+/** How the version Put back writes went live: an Approver approved it, or it was deployed while approval was off (ADR 0061, answer 7). */
+export type PutBackOf = 'approved' | 'deployed'
+
+interface PutBackWords {
+  readonly button: string
+  readonly orSandbox: string
+  readonly toUndo: string
+  readonly operator: string
+  /** After Put back, up to the words that say whether it runs. */
+  readonly back: (version: number) => string
+}
+
+const PUT_BACK_WORDS: Readonly<Record<PutBackOf, PutBackWords>> = {
+  approved: {
+    button: 'Put back the approved version',
+    orSandbox: 'Put back the approved version, or change it through the sandbox.',
+    toUndo: 'Put back the approved version to undo the change.',
+    operator: 'An Operator can put back the approved version.',
+    back: (version) => `Version ${String(version)} is back as approved.`,
+  },
+  deployed: {
+    button: 'Put back the deployed version',
+    orSandbox: 'Put back the deployed version, or change it through the sandbox.',
+    toUndo: 'Put back the deployed version to undo the change.',
+    operator: 'An Operator can put back the deployed version.',
+    back: (version) => `Version ${String(version)} is back as deployed.`,
+  },
+}
+
+export const putBackOf = (useCase: { readonly deployed_with_approval_off?: boolean | undefined }): PutBackOf => (useCase.deployed_with_approval_off === true ? 'deployed' : 'approved')
+export const putBackButton = (of: PutBackOf): string => PUT_BACK_WORDS[of].button
 
 /** The drift mark's banner, as the sketch says it: what happened, what n8n runs now that differs, and the next step for this person. */
-export function changedOutsideBanner(changes: readonly string[], sandbox: boolean, operator: boolean): string {
+export function changedOutsideBanner(changes: readonly string[], sandbox: boolean, operator: boolean, of: PutBackOf = 'approved'): string {
   const what = changes.length > 0 ? ` In n8n: ${changes.join(' ')}` : ''
-  const next = !operator ? AN_OPERATOR_PUTS_IT_BACK : sandbox ? PUT_BACK_OR_SANDBOX : PUT_BACK_TO_UNDO
+  const words = PUT_BACK_WORDS[of]
+  const next = !operator ? words.operator : sandbox ? words.orSandbox : words.toUndo
   return `${CHANGED_OUTSIDE}${what} ${next}`
 }
 
-/** The message after Put back: the version, as an Approver approved it, and whether it runs. A pause an Operator made stays. */
-export const putBackWords = (view: Pick<UseCaseView, 'version' | 'state'>): string =>
-  `Version ${String(view.version)} is back as approved. ${view.state === 'paused' ? 'It stays paused.' : 'It’s on again.'}`
+/** The message after Put back: the version, as it was approved or deployed, and whether it runs. A pause an Operator made stays. `of` is how it went live before the press, since the answer no longer says. */
+export const putBackWords = (view: Pick<UseCaseView, 'version' | 'state'>, of: PutBackOf = 'approved'): string =>
+  `${PUT_BACK_WORDS[of].back(view.version)} ${view.state === 'paused' ? 'It stays paused.' : 'It’s on again.'}`
 
 const atWords = (when: string) => when.replace(/^Today, /, 'today at ').replace(/^(.+), (\d+:\d+)$/, '$1 at $2')
 
@@ -636,7 +664,7 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
   if (useCase.grade === 'writes_refused') return { tone: 'bad', text: refusedBanner(useCase.blocks), action: viewer.operator ? { kind: 'yes' } : null }
   if (useCase.grade === 'needs_a_fix') return needsFixOf(useCase, viewer, version)
   if (useCase.state === 'changed_outside') {
-    return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox, viewer.operator), action: viewer.operator ? { kind: 'putback' } : null }
+    return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox, viewer.operator, putBackOf(useCase)), action: viewer.operator ? { kind: 'putback', of: putBackOf(useCase) } : null }
   }
   if (useCase.state === 'paused') {
     return viewer.operator

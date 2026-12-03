@@ -16,7 +16,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Deploys, Passed, Stop, SystemPlace
+from platform_api.builder.deploys import Deploy, Deploys, Live, Passed, Stop, SystemPlace
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import (
     CHANGED,
@@ -389,12 +389,12 @@ class Trials:
     async def outcome(self, run_id: str) -> Passed | Stop | None:
         return self.answer
 
-    async def turn_on(
-        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
-    ) -> Stop | TryAgain | None:
-        if self.turned is None:
-            self.on.append((use_case_id, by.user_id, version, n8n_version_id))
-        return self.turned
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        if self.turned is not None:
+            return self.turned
+        self.on.append((deploy.use_case_id, by.user_id, deploy.version, deploy.n8n_version_id))
+        return Live(deploy.version, deploy.n8n_version_id)
 
 
 class Rules:

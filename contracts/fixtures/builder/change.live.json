@@ -72,7 +72,8 @@
   "live_version": 2,
   "reason": null,
   "can_done": false,
-  "can_send": false,
-  "why_not_send": null,
+  "can_deploy": false,
+  "why_not_deploy": null,
+  "approval_off": false,
   "can_discard": false
 }

@@ -2,9 +2,9 @@ import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX } from '../drafted/drafted'
 
 export const MAKE_A_SANDBOX_COPY = 'Make a sandbox copy to change'
-export const KEEPS_RUNNING = 'The live version keeps running until an Approver says yes.'
+export const KEEPS_RUNNING = 'The live version keeps running until you deploy the copy.'
 export const SEE_WHAT_CHANGED = 'See what changed'
-export const SEND_FOR_APPROVAL = 'Send for approval'
+export { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 export const DISCARD = 'Discard'
 export const BUILD_IN_SANDBOX = 'Build it in the sandbox'
 export const BUILT_THERE = 'Starts an empty workflow in the sandbox n8n. Nothing runs for real until an Approver says yes.'
@@ -47,10 +47,10 @@ export function changeWords(offer: WorkflowChangeOut): ChangeWords | null {
 }
 
 /** The button the copy's state leads with, or null. A page that draws one more main button draws it as a plain one. */
-export function leadingPress(change: ChangeView | null): 'done' | 'send' | null {
+export function leadingPress(change: ChangeView | null): 'done' | 'deploy' | null {
   if (!showsChange(change)) return null
   if (change.can_done) return 'done'
-  return change.can_send ? 'send' : null
+  return change.can_deploy ? 'deploy' : null
 }
 
 /** The button that opens the copy: Make a sandbox copy to change, or Edit in the sandbox for the person's own copy that is still open. */

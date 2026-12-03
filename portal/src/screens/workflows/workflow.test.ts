@@ -21,11 +21,8 @@ import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule,
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
-  AN_OPERATOR_PUTS_IT_BACK,
   bannerOf,
   CHANGED_OUTSIDE,
-  PUT_BACK_OR_SANDBOX,
-  PUT_BACK_TO_UNDO,
   putBackWords,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
@@ -102,6 +99,10 @@ const NOW = new Date('2026-11-04T15:00:00+08:00')
 
 const LAST: LastRun = { run_id: 'run_07', state: 'rejected', at: '2026-10-26T01:41:00Z', test: false, declined_by: 'bob', decline_reason: null, approved_by: [], proposed: 3, written: 0, tickets: true, you_can_decide: false, you_can_open: false, retryable: false, reason: null, outcome: null, stop: null }
 const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ last_run: { ...LAST, ...change } })
+
+const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
+const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
+const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
 
 describe('the status words', () => {
   it('say whether a workflow is on or paused', () => {
@@ -1027,15 +1028,28 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
     expect(banner).toEqual({
       tone: 'bad',
       text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`,
-      action: { kind: 'putback' },
+      action: { kind: 'putback', of: 'approved' },
     })
+  })
+
+  it('says the deployed version, in each of its words, for a version deployed while approval was off', () => {
+    const off = { ...DRIFTED, deployed_with_approval_off: true }
+    const outside = `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”.`
+    expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: true })).toEqual({
+      tone: 'bad',
+      text: `${outside} Put back the deployed version, or change it through the sandbox.`,
+      action: { kind: 'putback', of: 'deployed' },
+    })
+    expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: false }).text.endsWith('Put back the deployed version to undo the change.')).toBe(true)
+    expect(bannerOf({ useCase: off, viewer: APPROVER, ...facts, sandbox: true }).text.endsWith('An Operator can put back the deployed version.')).toBe(true)
+    expect(bannerOf({ useCase: { ...DRIFTED, deployed_with_approval_off: false }, viewer: OPERATOR, ...facts, sandbox: true }).action).toEqual({ kind: 'putback', of: 'approved' })
   })
 
   it('offers Put back where there is no sandbox, and never claims one', () => {
     const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: false })
     expect(banner.text.endsWith(PUT_BACK_TO_UNDO)).toBe(true)
     expect(banner.text).not.toContain('sandbox')
-    expect(banner.action).toEqual({ kind: 'putback' })
+    expect(banner.action).toEqual({ kind: 'putback', of: 'approved' })
   })
 
   it('tells an Approver who can put it back, with no button they couldn’t press', () => {
@@ -1049,6 +1063,8 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
   it('says after Put back which version runs, and that a pause an Operator made stays', () => {
     expect(putBackWords({ version: 4, state: 'on' })).toBe('Version 4 is back as approved. It’s on again.')
     expect(putBackWords({ version: 4, state: 'paused' })).toBe('Version 4 is back as approved. It stays paused.')
+    expect(putBackWords({ version: 4, state: 'on' }, 'deployed')).toBe('Version 4 is back as deployed. It’s on again.')
+    expect(putBackWords({ version: 4, state: 'paused' }, 'deployed')).toBe('Version 4 is back as deployed. It stays paused.')
   })
 })
 

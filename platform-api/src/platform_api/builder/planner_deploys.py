@@ -6,7 +6,7 @@ it gets there. This target moves the version into the platform's n8n under the d
 as the drafted workflow's target does for a drafted one, and Deploys then tests it and turns it
 on in the name of the person who pressed.
 
-Its deploy approval, and its deploy's `drafted_id`, are filed under the workflow's own id, where
+Its deploy approval, and its deploy's `subject_id`, are filed under the workflow's own id, where
 a drafted workflow's are filed under its drafted id. So the approval page and Home read it as one
 more side of deploy approvals, beside a fix's and a change's."""
 
@@ -30,7 +30,13 @@ from platform_api.builder.deploys import (
     Stop,
 )
 from platform_api.builder.drafted_views import DeployView
-from platform_api.builder.drafted_workflows import NotFound, Refused, SideApproval, deploy_view
+from platform_api.builder.drafted_workflows import (
+    BEFORE_THE_MOVE,
+    NotFound,
+    Refused,
+    SideApproval,
+    deploy_view,
+)
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import Draft, lifecycle_of
@@ -142,6 +148,19 @@ class PlannerDeploys:
         self.side = PlannerApprovals(db, rules, deploys)
         deploys.serve(self)
 
+    async def deleted(self, use_case_id: str, by: UserId) -> None:
+        """A deleted layout's deploy that waits for an Approver ends withdrawn, as a drafted
+        workflow's discard does, so nobody is left a request they can't decide. One that gave up
+        before its move is withdrawn too. A restore leaves it a Draft to press again."""
+        going = await self._deploys.going(use_case_id)
+        if going is None or going.subject_id != use_case_id:
+            return
+        if going.state == "waiting":
+            await self._approvals.withdraw_waiting(use_case_id)
+            await self._deploys.follow(use_case_id)
+        elif going.gave_up and going.state in BEFORE_THE_MOVE:
+            await self._deploys.withdraw(going, by)
+
     async def view(self, use_case_id: str) -> PlannerDeployView | None:
         """None for a workflow that is not a Planner layout, or is deleted."""
         async with self._db.connection("builder") as conn:
@@ -168,7 +187,7 @@ class PlannerDeploys:
             await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
-                    drafted_id=use_case_id,
+                    subject_id=use_case_id,
                     revision=layout.version,
                     digest=layout.digest,
                     ask=await self._ask(layout, person.user_id),
@@ -224,7 +243,7 @@ class PlannerDeploys:
     # Deploys' target
 
     def owns(self, deploy: Deploy) -> bool:
-        return deploy.drafted_id is not None and deploy.drafted_id.startswith(OURS)
+        return deploy.subject_id is not None and deploy.subject_id.startswith(OURS)
 
     async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
         """The deploy approval for the version the press named, while it is still the one kept."""
@@ -241,7 +260,7 @@ class PlannerDeploys:
             layout = await _layout(conn, deploy.use_case_id)
         return None if layout is None else layout.document
 
-    async def move(self, deploy: Deploy) -> Moved | Stop | TryAgain:
+    async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """The pressed version as a Draft in the platform's n8n: created through n8n's API, read
         back, and kept only when its run digest equals the pressed one. A workflow n8n already
         holds for it with that digest is taken as it is: one laid out there before ADR 0061, one

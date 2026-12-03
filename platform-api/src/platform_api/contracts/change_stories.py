@@ -11,6 +11,7 @@ from typing import Any, cast
 
 from platform_api.builder.changes import (
     APPROVAL_LINE,
+    APPROVAL_OFF,
     CHECK_WORDS,
     CHECKED,
     DECLINED,
@@ -97,7 +98,7 @@ def change_fixtures() -> dict[str, WireModel]:
         use_case_id=USE_CASE_ID,
         name=NAME,
         state="open",
-        said=and_meanwhile(OPEN, On(), 1, until_yes=True),
+        said=and_meanwhile(OPEN, On(), 1, open_=True),
         base_version=1,
         opened_by=CAROL,
         opened_by_name="Carol",
@@ -111,8 +112,9 @@ def change_fixtures() -> dict[str, WireModel]:
         live_version=None,
         reason=None,
         can_done=True,
-        can_send=False,
-        why_not_send=DONE_FIRST,
+        can_deploy=False,
+        why_not_deploy=DONE_FIRST,
+        approval_off=False,
         can_discard=True,
     )
     read_back = opened.model_copy(
@@ -125,7 +127,7 @@ def change_fixtures() -> dict[str, WireModel]:
             "approvers": 1,
             "simulation": simulation("running"),
             "can_done": False,
-            "why_not_send": SIMULATING,
+            "why_not_deploy": SIMULATING,
         }
     )
     checked = read_back.model_copy(
@@ -133,8 +135,8 @@ def change_fixtures() -> dict[str, WireModel]:
             "state": "checked",
             "said": CHECKED,
             "simulation": SIMULATED,
-            "can_send": True,
-            "why_not_send": None,
+            "can_deploy": True,
+            "why_not_deploy": None,
         }
     )
     waiting = checked.model_copy(
@@ -142,11 +144,21 @@ def change_fixtures() -> dict[str, WireModel]:
             "state": "sent",
             "said": and_meanwhile(SENT, On(), 1, until_yes=True),
             "approval_id": APPROVAL_ID,
-            "can_send": False,
-            "why_not_send": and_meanwhile(SENT, On(), 1, until_yes=True),
+            "can_deploy": False,
+            "why_not_deploy": and_meanwhile(SENT, On(), 1, until_yes=True),
         }
     )
-    over = {"can_discard": False, "why_not_send": None}
+    approval_off = checked.model_copy(update={"approval_off": True})
+    deploying_off = checked.model_copy(
+        update={
+            "state": "approved",
+            "said": APPROVAL_OFF,
+            "approval_off": True,
+            "can_deploy": False,
+            "why_not_deploy": APPROVAL_OFF,
+        }
+    )
+    over = {"can_discard": False, "why_not_deploy": None}
     page = DeployApprovalView(
         approval_id=APPROVAL_ID,
         drafted_id=CHANGE_ID,
@@ -200,6 +212,8 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
         "builder/change.waiting.json": waiting,
+        "builder/change.approval-off.json": approval_off,
+        "builder/change.deploying-approval-off.json": deploying_off,
         "builder/deploy-approval.change.bob.json": page,
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}

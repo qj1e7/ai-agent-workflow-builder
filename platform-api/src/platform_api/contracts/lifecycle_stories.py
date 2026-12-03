@@ -344,6 +344,9 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
         "builder/use-case.paused.json": PAUSED,
         "builder/use-case.changed-outside.json": CHANGED_OUTSIDE,
+        "builder/use-case.changed-outside.approval-off.json": CHANGED_OUTSIDE.model_copy(
+            update={"deployed_with_approval_off": True}
+        ),
         "builder/use-case.put-back.json": PUT_BACK,
         "builder/use-case.held.json": HELD,
         "builder/use-case.declined.json": DECLINED,

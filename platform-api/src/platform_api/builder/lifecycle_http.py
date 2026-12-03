@@ -62,8 +62,8 @@ NO_UNDO_BODY = UndoIn()
 NO_REPUBLISH_BODY = RepublishIn()
 IN_USE_CHANGED = "Another version is in use by now, so nothing changed."
 NOT_APPROVED = (
-    "No Approver approved this version, so it can't be put in use again. Make a sandbox copy "
-    "to change the workflow, and send the change for approval."
+    "This version never went live through the platform, so it can't be put in use again. Make "
+    "a sandbox copy to change the workflow, and deploy the change to live."
 )
 DELETED_IN_N8N = "This workflow was deleted in n8n, so it can't change there."
 CHANGED_IN_N8N = "Changed again since, in n8n. Nothing was saved."
@@ -149,12 +149,12 @@ async def resume_use_case(
     "/use-cases/{use_case_id}/put-back",
     description="Put back the approved version (ADR 0058, as amended 3 Dec 2026), on a workflow "
     "the drift check turned off because it was changed outside the platform. n8n runs the version "
-    "in use again, the one an Approver approved, written over what n8n holds and read back by its "
-    "run digest. The workflow is on again, or stays paused if an Operator had paused it. It makes "
-    "no new version and needs no sandbox n8n. Asked again once done, it answers the same. 409 "
-    "when the workflow wasn't changed outside, when no Approver approved the version in use, "
-    "when the platform has no copy of the approved version it can write, or when that version "
-    "doesn't pass the safety check now.",
+    "in use again, the one deployed to live, approved or with approval off (ADR 0061), written "
+    "over what n8n holds and read back by its run digest. The workflow is on again, or stays "
+    "paused if an Operator had paused it. It makes no new version and needs no sandbox n8n. "
+    "Asked again once done, it answers the same. 409 when the workflow wasn't changed outside, "
+    "when the version in use never went live through the platform, when the platform has no "
+    "copy of it it can write, or when that version doesn't pass the safety check now.",
     responses={
         **OPERATORS_ONLY,
         404: NOT_FOUND,
