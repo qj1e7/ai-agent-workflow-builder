@@ -11,21 +11,30 @@ from typing import Any, cast
 
 import pytest
 
+from platform_api.builder.asked_steps import ask_steps
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.dispatch import WakeDecision, passed_on, wake_mac
+from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
+    ASKED_ITEMS_LIMIT,
     NO_YES,
+    NOT_THE_RUNNING_BLOCK,
+    STEP_NOT_IN_RECORD,
     TEST_RUN_STOPS,
     AskCall,
     AskStep,
     Deployed,
     GuardedStep,
+    NodeCall,
     NothingToChange,
     RecordCall,
     Recorded,
+    Refused,
+    TryLater,
     Waiting,
     WriteAnswer,
+    too_much_to_show,
 )
 from platform_api.orchestration.runs import (
     AwaitingApproval,
@@ -41,6 +50,7 @@ from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.support import ALICE, BOB, NOW, SPEC
+from tests.test_access_review import access_review
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_wait import ERIN, NODE_KEY, PROPOSE, TWO_WORKING_DAYS_LATER, resume_url
 from tests.test_n8n_write import Writes, w
@@ -97,12 +107,11 @@ async def test_a_step_that_guards_a_change_of_n8n_s_own_asks_with_nothing_propos
     assert await w.h.kinds(run.run_id) == ["run_created", "execution_linked", "approval_requested"]
 
 
-@pytest.mark.parametrize("step", [AskStep(1, (TELL,)), None], ids=["only ours", "no record"])
 async def test_a_step_with_nothing_proposed_and_no_change_of_n8n_s_after_it_asks_nobody(
-    w: Writes, step: AskStep | None
+    w: Writes,
 ):
     """The release check with no new release asks nobody, as before DG-ASK."""
-    deployed_with(w, step)
+    deployed_with(w, AskStep(1, (TELL,)))
     assert await ask(w) == NothingToChange()
     run = await w.run()
     assert run.state == Succeeded(run.run_id, Outcome.NOTHING_TO_WRITE, ())
@@ -280,3 +289,121 @@ async def test_safety_the_wake_keys_off_our_request_id_not_n8n_s_execution_id(w:
     [(_, body)] = w.waits.posts
     assert body["request_id"] == await w.approval_id() != body["execution_id"]
     assert not node_accepts({**body, "request_id": "101"}, "101")
+
+
+def running(w: Writes, execution: str, block: str) -> None:
+    """n8n's own record of the execution says `block` runs now."""
+    w.n8n.executions[execution] = replace(w.n8n.executions[execution], running=block)
+
+
+async def test_safety_a_block_that_claims_another_step_s_name_is_refused(w: Writes):
+    """The security review of DG-ASK: the call's name picks the step, so n8n's own record of the
+    running block must confirm it before the deploy record is read."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    running(w, "101", "Ask the team lead")
+    answer = await w.calls.call(
+        NodeCall(N8nExecutionId("101"), ASK, AskCall(resume_url("101"), LEAVERS))
+    )
+    assert answer == NOT_THE_RUNNING_BLOCK
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    assert isinstance((await w.run()).state, Working)
+
+
+@pytest.mark.parametrize("block", ["Ask the team lead", "Ask 2 Approvers 2"])
+async def test_safety_a_step_the_record_doesn_t_name_stops_the_run_and_asks_nobody(
+    w: Writes, block: str
+):
+    """Never one Approver, never Nothing to change: a step the deploy record doesn't name has no
+    count the platform trusts."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    answer = await w.call("101", AskCall(resume_url("101"), LEAVERS), block)
+    assert answer == STEP_NOT_IN_RECORD
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == STEP_NOT_IN_RECORD.detail
+
+
+async def test_safety_a_record_whose_steps_aren_t_worked_out_yet_asks_nobody_yet(w: Writes):
+    """A record from before DG-ASK, until the deploys' worker works its steps out."""
+    deployed = Deployed("dep_v1", ALICE.user_id, {}, asks=None)
+    w.workflows.versions["v1"] = replace(SAFE_BY_ALICE, deployed=deployed)
+    assert isinstance(await ask(w), TryLater)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    assert isinstance((await w.run()).state, Working)
+
+
+WIDE = {f"field_{n}": f"value {n}" for n in range(12)} | {"note": "x" * 500}
+
+
+async def test_safety_the_page_shows_every_field_in_full_and_yes_passes_on_only_that(w: Writes):
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    await w.call("101", AskCall(resume_url("101"), (WIDE, LEAVERS[0])), ASK)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None
+    shown = [{f.name: f.value for f in item} for item in detail.asked.shown]
+    assert shown == [WIDE, LEAVERS[0]]
+    await w.decide(BOB)
+    await w.tick()
+    [(_, body)] = w.waits.posts
+    assert json.loads(body["items"]) == shown, "nothing passes on that the page didn't show"
+
+
+async def test_a_value_shaped_like_a_key_is_marked_hidden_on_the_page_and_the_card(w: Writes):
+    key = "ghp_" + "a" * 36
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    await w.call("101", AskCall(resume_url("101"), ({"user": "alee", "pat": key},)), ASK)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None
+    [[user, pat]] = detail.asked.shown
+    assert (user.value, user.hidden, pat.value, pat.hidden) == ("alee", False, HIDDEN, True)
+    await w.tick()
+    [message] = await w.h.teams.messages()
+    card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
+    assert key not in card, card
+    assert HIDDEN in card and "See all on the approval page" in card
+
+
+async def test_safety_an_ask_too_large_to_show_in_full_stops_the_run_in_plain_words(w: Writes):
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    many = tuple({"username": f"user{n}"} for n in range(ASKED_ITEMS_LIMIT + 1))
+    answer = await w.call("101", AskCall(resume_url("101"), many), ASK)
+    words = too_much_to_show(many)
+    assert answer == Refused(413, words)
+    assert words.startswith(
+        f"This run brings {ASKED_ITEMS_LIMIT + 1} items to the step, and an Approver can be "
+        f"shown at most {ASKED_ITEMS_LIMIT}"
+    )
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == words
+
+
+async def test_the_access_review_example_asks_two_approvers_before_its_removal(w: Writes):
+    """The step as the deploy record of tests/golden/n8n/access_review.json names it."""
+    step = ask_steps(access_review())["Ask 2 Approvers"]
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE,
+        deployed=Deployed("dep_v1", ALICE.user_id, {}, asks={"Ask 2 Approvers": step}),
+    )
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    answer = await w.call("101", AskCall(resume_url("101"), LEAVERS), "Ask 2 Approvers")
+    assert isinstance(answer, Waiting)
+    detail = await w.orchestrator.get_approval(answer.request_id, BOB)
+    assert detail is not None and len(detail.request.policy.steps) == 2
+    assert [g.block for g in detail.asked.guards] == ["Remove from group", "Tell the team"]
+    await w.decide(BOB, step=0)
+    await w.decide(ERIN, step=1)
+    await w.tick()
+    [(_, body)] = w.waits.posts
+    assert (body["decision"], json.loads(body["items"])) == ("yes", list(LEAVERS))

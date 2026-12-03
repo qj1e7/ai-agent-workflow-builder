@@ -13,6 +13,7 @@ from typing import Any, LiteralString, cast
 import psycopg
 import pytest
 
+from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.deploys import (
     LEASE,
     NO_LONGER_AN_OPERATOR,
@@ -56,6 +57,7 @@ from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
+from tests.test_access_review import access_review
 from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab, without_an_ask
 from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
@@ -777,6 +779,37 @@ async def test_a_backfilled_record_counts_and_the_worker_works_out_what_it_uses(
     assert back is not None and back.approval == "before_adr_0061"
     assert back.described is not None and back.described.writes == ()
     assert back.run_digest is not None
+
+
+async def test_the_worker_works_out_a_record_s_steps_and_leaves_its_systems_as_pressed(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG-ASK. A record from before names no Ask an Approver step, so its runs ask nobody until
+    the worker reads the steps from the version. The systems stay as the press recorded them:
+    working them out again would take today's addresses as the ones the Approver saw."""
+    pressed = SystemPlace("Jira", "https://old.example.test", "old-bot")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_steps", draft=False)
+        conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s WHERE use_case_id = 'uc_steps'",
+            (json(access_review()),),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, version, n8n_workflow_id, n8n_version_id, settings, run_digest, systems,"
+            " writes) VALUES ('dep_steps', 'uc_steps', 'on', 'carol', %s, 'before_adr_0061', 1,"
+            " 'wf_uc_steps', 'v1', '{}', 'dg', %s, '[]')",
+            (NOW, json([{"system": "Jira", "address": pressed.address, "account": "old-bot"}])),
+        )
+    assert lab.deploys is not None
+    before = await lab.deploys.record_of("wf_uc_steps", "v1")
+    assert before is not None and before.asks is None
+
+    await lab.deploys.work_once()
+
+    after = await lab.deploys.record_of("wf_uc_steps", "v1")
+    assert after is not None and after.asks == ask_steps(access_review())
+    assert after.described is not None and after.described.systems == (pressed,)
 
 
 def test_a_system_recorded_with_no_address_is_never_in_place():

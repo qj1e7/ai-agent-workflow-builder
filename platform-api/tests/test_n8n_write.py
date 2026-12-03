@@ -802,8 +802,8 @@ def two_records(postgres: PostgresUrls, older_asks: bool) -> None:
             conn.execute(
                 "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by,"
                 " pressed_at, approval, version, n8n_workflow_id, n8n_version_id, settings,"
-                " run_digest, systems, writes) VALUES (%s, 'uc_two', 'on', %s, %s,"
-                " 'before_adr_0061', %s, %s, 'v1', %s, %s, '[]', %s)",
+                " run_digest, systems, writes, asks) VALUES (%s, 'uc_two', 'on', %s, %s,"
+                " 'before_adr_0061', %s, %s, 'v1', %s, %s, '[]', %s, %s)",
                 (
                     f"dep_{by}",
                     by,
@@ -813,6 +813,7 @@ def two_records(postgres: PostgresUrls, older_asks: bool) -> None:
                     json(settings),
                     f"digest{number}",
                     json(writes),
+                    json({"Ask for a yes": {"approvers": 1, "guards": []}}),
                 ),
             )
 
