@@ -12,7 +12,6 @@ from platform_api.auth import ConfigError
 from platform_api.db import Database
 from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.confluence_rest import (
-    CONFLUENCE_PAGE,
     ConfluencePages,
     ConfluenceRefused,
     ConfluenceRest,
@@ -22,6 +21,7 @@ from platform_api.orchestration.confluence_rest import (
 )
 from platform_api.orchestration.model_settings import SettingsState
 from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
     GITHUB_RELEASES,
     NodeCatalog,
     NodeOption,

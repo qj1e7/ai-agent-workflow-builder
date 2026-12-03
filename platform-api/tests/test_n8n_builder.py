@@ -37,6 +37,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.agents import ReleaseRead
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
+from platform_api.orchestration.n8n_calls import SourceReads
 from platform_api.settings import N8nOwner
 from platform_api.shared import TEAM_TIME_ZONE, UserId
 from tests import test_builder_lifecycle
@@ -96,9 +97,13 @@ class N8nLab:
             found = await (await conn.execute(sql, args)).fetchone()
         return None if found is None else dict(found)
 
-    def facts(self, releases: Releases | None = None) -> BuilderWorkflowFacts:
+    def facts(
+        self, releases: Releases | None = None, reads: Mapping[str, SourceReads] | None = None
+    ) -> BuilderWorkflowFacts:
         reader = releases or Releases(ReleasesRead(releases=[]))
-        return BuilderWorkflowFacts(self.lab.h.db, self.lab.builder, reader, WRITES)
+        return BuilderWorkflowFacts(
+            self.lab.h.db, self.lab.builder, reader, WRITES, reads=reads or {}
+        )
 
 
 WRITES = [

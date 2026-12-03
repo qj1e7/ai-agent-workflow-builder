@@ -355,7 +355,7 @@ class JiraRestAdapter:
             raise self._failure(response, "read the ticket")
         return self._issue(response.json())
 
-    async def _jql(self, jql: str, limit: int) -> SearchResult:
+    async def jql(self, jql: str, limit: int) -> SearchResult:
         """The first page of a search. Jira may send fewer tickets than the limit and still have
         more, so `cut_off` is Jira's own word for that: Cloud's isLast, Data Center's total."""
         params: dict[str, str | int] = {"jql": jql, "maxResults": limit, "fields": FIELDS}
@@ -396,7 +396,7 @@ class JiraRestAdapter:
             clauses.append(f"created >= {_moment(query.created_since, zone, -_A_DAY)}")
         if query.updated_before is not None:
             clauses.append(f"updated < {_moment(query.updated_before, zone, _A_DAY)}")
-        page = await self._jql(" AND ".join(clauses) + " ORDER BY created DESC", query.limit + 1)
+        page = await self.jql(" AND ".join(clauses) + " ORDER BY created DESC", query.limit + 1)
         found = page.issues if zone else [i for i in page.issues if _inside(i, query)]
         cut_off = page.cut_off or len(page.issues) > query.limit
         return SearchResult(found[: query.limit], cut_off=cut_off)
@@ -405,7 +405,7 @@ class JiraRestAdapter:
         """The first ticket in the project with this label. The caller decides whether it is
         ours, from its creator and when it was made."""
         jql = f"project = {_quoted(project)} AND labels = {_quoted(label)} ORDER BY created ASC"
-        found = (await self._jql(jql, 1)).issues
+        found = (await self.jql(jql, 1)).issues
         return found[0] if found else None
 
     async def done_tickets(self, keys: Collection[str]) -> Mapping[str, datetime]:
@@ -419,7 +419,7 @@ class JiraRestAdapter:
             while left and cut_off:
                 jql = f"key in ({_listed(left)}) AND statusCategory = Done"
                 try:
-                    page = await self._jql(jql, len(left))
+                    page = await self.jql(jql, len(left))
                 except JiraRefused:
                     page = SearchResult(
                         [i for key in left if (i := await self.get_issue(key)) is not None]

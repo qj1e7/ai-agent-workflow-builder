@@ -302,6 +302,82 @@ def test_a_made_in_n8n_workflow_flags_each_of_n8n_s_blocks_and_who_clears_it() -
     assert report.fixed == (), "code laid out none of it"
 
 
+SETTINGS_ONLY = (
+    "Only the platform's settings allow {}, and nobody can change them in the app. Ask the team "
+    "that runs the platform. No approval clears it."
+)
+
+
+@pytest.mark.parametrize(
+    ("source", "place", "takes"),
+    [
+        (
+            "github_releases",
+            "someone/else",
+            "Watch the repository on the Software page, and it is allowed. No approval clears it.",
+        ),
+        ("jira_tickets", "OPS", SETTINGS_ONLY.format("a Jira project")),
+        ("confluence_page", "999", SETTINGS_ONLY.format("a Confluence page")),
+        (
+            "somewhere_else",
+            "x",
+            "Nobody can clear it in the app. The platform itself would have to change.",
+        ),
+    ],
+)
+def test_a_read_of_a_place_the_team_hasn_t_allowed_says_where_its_kind_is_allowed(
+    source: str, place: str, takes: str
+) -> None:
+    """Nobody can allow a Jira project or a Confluence page in Settings or the agent library
+    (walkthrough of 3 Dec 2026, finding 4)."""
+    document = fastapi()
+    node(document, "Read release")["parameters"].update(source=source, place=place)
+    [flag] = [f for f in report_of(document).flags if f.rule == "read_place_not_allowed"]
+    assert flag.takes == takes
+
+
+def test_an_agent_card_or_a_write_s_project_says_where_it_is_fixed() -> None:
+    document = fastapi()
+    compare = node(document, "Compare")["parameters"]
+    compare["inputs"]["input"] = [
+        {"name": "GitHub repository", "value": "fastapi/fastapi"},
+        {"name": "Jira project", "value": "PROD"},
+    ]
+    takes = {f.rule: f.takes for f in report_of(document).flags}
+    assert takes == {"write_place_not_allowed": SETTINGS_ONLY.format("a Jira project")}
+
+    compare["agent"] = "crd_nobody_saved"
+    takes = {f.rule: f.takes for f in report_of(document).flags}
+    assert takes == {
+        "unknown_agent": "An Operator fixes it in the agent library. No approval clears it."
+    }
+
+
+@pytest.mark.parametrize(
+    ("action", "takes"),
+    [
+        ("jira.create_ticket", SETTINGS_ONLY.format("a Jira project")),
+        (
+            "jira.delete_project",
+            "Nobody can clear it in the app. The platform itself would have to change.",
+        ),
+    ],
+)
+def test_a_change_the_team_hasn_t_allowed_says_who_can_allow_it(action: str, takes: str) -> None:
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "Propose",
+            "type": "CUSTOM.wabProposeChange",
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {"action": action, "place": "PROD", "title": "t", "body": "b"},
+        }
+    )
+    [flag] = [f for f in report_of(document).flags if f.rule == "change_not_allowed"]
+    assert flag.takes == takes
+
+
 def test_once_set_up_approvals_exist_an_approver_may_accept_what_the_table_says() -> None:
     report = report_of(made_in_n8n(), "n8n", OVERRIDES)
     clears = {f.rule: f.clears for f in report.flags}

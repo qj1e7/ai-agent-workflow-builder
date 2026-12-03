@@ -37,7 +37,14 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
-from platform_api.orchestration.n8n_calls import WRITE_TARGETS, Grade, WriteEntry
+from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
+    GITHUB_RELEASES,
+    JIRA_TICKETS,
+    WRITE_TARGETS,
+    Grade,
+    WriteEntry,
+)
 from platform_api.orchestration.n8n_schedule import interval_problem, schedule_intervals
 from platform_api.orchestration.node_classes import (
     CLASS_FILE,
@@ -159,6 +166,9 @@ class Finding:
     """n8n would run the block as it is, since it never calls the platform: one of n8n's own
     blocks that is off for what it does, posts to a place an expression picks, or uses a key
     the platform did not make. A version with such a finding is not set up or turned on."""
+    clears: Clears | None = None
+    """Who clears this one, when its block decides that rather than its rule: a place is
+    allowed where places of its kind are."""
 
 
 @dataclass(frozen=True)
@@ -958,18 +968,22 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
     for block in flow.of_kind("read"):
         source = str(block.parameters.get("source"))
         if block.parameters.get("place") not in known.places.get(source, frozenset()):
-            yield _fix(
+            yield Finding(
                 "read_place_not_allowed",
+                "needs_a_fix",
                 block.name,
                 f'"{block.name}" reads a place the platform does not allow.',
+                clears=READ_PLACES_ALLOWED.get(source, CantRun()),
             )
     for block in flow.of_kind("propose"):
         places = known.writes.get(str(block.parameters.get("action")))
         if places is None or block.parameters.get("place") not in places:
-            yield _fix(
+            yield Finding(
                 "change_not_allowed",
+                "needs_a_fix",
                 block.name,
                 f'"{block.name}" proposes a change the platform does not allow.',
+                clears=CantRun() if places is None else None,
             )
 
 
@@ -1112,8 +1126,10 @@ class NeedsAnAnswer:
 
 @dataclass(frozen=True)
 class NeedsASetting:
-    """An Operator changes it in Settings or the agent library. Our API refuses it at run time
-    whatever an approval says."""
+    """Someone allows it outside the workflow, where `where` says. Our API refuses it at run
+    time whatever an approval says."""
+
+    where: str
 
 
 @dataclass(frozen=True)
@@ -1133,6 +1149,24 @@ class ApproverMayAccept:
 
 
 type Clears = FixedForYou | NeedsAnAnswer | NeedsASetting | CantRun | ApproverMayAccept
+
+
+def _only_in_settings(kind: str) -> NeedsASetting:
+    return NeedsASetting(
+        f"Only the platform's settings allow {kind}, and nobody can change them in the app. "
+        "Ask the team that runs the platform."
+    )
+
+
+IN_THE_AGENT_LIBRARY = NeedsASetting("An Operator fixes it in the agent library.")
+JIRA_PROJECTS = _only_in_settings("a Jira project")
+READ_PLACES_ALLOWED: Mapping[str, Clears] = {
+    GITHUB_RELEASES: NeedsASetting("Watch the repository on the Software page, and it is allowed."),
+    JIRA_TICKETS: JIRA_PROJECTS,
+    CONFLUENCE_PAGE: _only_in_settings("a Confluence page"),
+}
+"""Where each Read source's places are allowed. The Jira projects are also where a write may
+land (`wiring.jira_projects`)."""
 
 
 @dataclass(frozen=True)
@@ -1304,31 +1338,34 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Names an agent card nobody saved",
         "Our platform refuses to run an agent it doesn't know, whatever an approval says.",
         "Every agent is a saved card.",
-        NeedsASetting(),
+        IN_THE_AGENT_LIBRARY,
     ),
     "unknown_agent_input": FlagRow(
         "Gives its agent an input the card doesn't have",
         "Our platform refuses an input the card doesn't have, whatever an approval says.",
         "Every agent gets only its own inputs.",
-        NeedsASetting(),
+        IN_THE_AGENT_LIBRARY,
     ),
     "write_place_not_allowed": FlagRow(
         "Writes to a place the team hasn't allowed",
         "Our platform refuses a write to a place that isn't on the team's list.",
         "Writes only to places the team allows.",
-        NeedsASetting(),
+        JIRA_PROJECTS,
     ),
     "read_place_not_allowed": FlagRow(
         "Reads a place the team hasn't allowed",
         "Our platform refuses to read a place that isn't on the team's list.",
         "Reads only places the team allows.",
-        NeedsASetting(),
+        NeedsASetting(
+            "A repository is allowed on the Software page. A Jira project or a Confluence page "
+            "is allowed only in the platform's settings, so ask the team that runs the platform."
+        ),
     ),
     "change_not_allowed": FlagRow(
         "Proposes a change the team hasn't allowed",
         "Our platform refuses a change, or a place for it, that isn't on the team's list.",
         "Proposes only changes the team allows.",
-        NeedsASetting(),
+        JIRA_PROJECTS,
     ),
     "no_yes_before_write": FlagRow(
         "Writes with no approval before it",

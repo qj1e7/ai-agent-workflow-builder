@@ -49,6 +49,7 @@ from platform_api.orchestration.n8n_calls import (
     ReadCall,
     ReadFailed,
     ReadItems,
+    ReadRefused,
     RecordCall,
     Recorded,
     Refused,
@@ -159,6 +160,7 @@ class FakeSources:
     items: list[dict[str, Any]] = field(default_factory=lambda: [RELEASE])
     down: bool = False
     gone: bool = False
+    refusing: str | None = None
     reads: list[tuple[str, str, str | None]] = field(
         default_factory=list[tuple[str, str, str | None]]
     )
@@ -168,10 +170,12 @@ class FakeSources:
 
     async def read(
         self, source: str, place: str, query: str | None
-    ) -> ReadItems | ReadFailed | NotFoundAtSource:
+    ) -> ReadItems | ReadFailed | ReadRefused | NotFoundAtSource:
         self.reads.append((source, place, query))
         if self.gone:
             return NotFoundAtSource("GitHub", place)
+        if self.refusing is not None:
+            return ReadRefused(self.refusing)
         return ReadFailed("GitHub did not answer") if self.down else self.items
 
 
@@ -595,6 +599,17 @@ async def test_a_place_the_source_does_not_have_is_refused_in_words_and_read_onc
     t.started("101")
     t.sources.gone = True
     refused = Refused(404, f"GitHub can't find {REPO}.")
+    assert await t.call("101") == refused
+    assert await t.call("101") == refused
+    assert len(t.sources.reads) == 1
+
+
+async def test_a_read_the_source_refuses_is_refused_in_its_words_and_read_once(t: Calls):
+    """A query Jira refuses (400) is refused the same way on every try, so n8n's next try gets
+    the first answer and Jira is not asked again."""
+    t.started("101")
+    t.sources.refusing = "Jira refused to search (400). Jira said: Field 'x' does not exist."
+    refused = Refused(422, t.sources.refusing)
     assert await t.call("101") == refused
     assert await t.call("101") == refused
     assert len(t.sources.reads) == 1
