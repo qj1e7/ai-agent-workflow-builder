@@ -87,6 +87,37 @@ isn't the one a waiting run resumes by. n8n registers every one of them in a wor
 by its type, wherever the block sits and whatever links into it (the Fable review of DG10, B1)."""
 
 
+LISTENS: frozenset[str] = frozenset(
+    {
+        "@n8n/n8n-nodes-langchain.chatTrigger",
+        "@n8n/n8n-nodes-langchain.manualChatTrigger",
+        "@n8n/n8n-nodes-langchain.mcpTrigger",
+        "CUSTOM.wabStartFromPortal",
+        "n8n-nodes-base.chargebeeTrigger",
+        "n8n-nodes-base.cron",
+        "n8n-nodes-base.e2eTestPollingTrigger",
+        "n8n-nodes-base.errorTrigger",
+        "n8n-nodes-base.executeWorkflowTrigger",
+        "n8n-nodes-base.formTrigger",
+        "n8n-nodes-base.interval",
+        "n8n-nodes-base.manualTrigger",
+        "n8n-nodes-base.n8nTrigger",
+        "n8n-nodes-base.rssFeedReadTrigger",
+        "n8n-nodes-base.scheduleTrigger",
+        "n8n-nodes-base.simulateTrigger",
+        "n8n-nodes-base.sseTrigger",
+        "n8n-nodes-base.webhook",
+        "n8n-nodes-base.workflowTrigger",
+    }
+)
+"""The triggers that change nothing outside n8n as a workflow goes on: they keep time, wait for a
+call to n8n or for n8n's own events, or read a public feed. In n8n 2.42.6 each has no webhook it
+registers in another system and no key but one that checks a call to n8n. Any other trigger may
+register or change something in its system, as a Jira Trigger adds a webhook in Jira and a
+RabbitMQ Trigger takes messages off a queue, so a deploy record names it as one of n8n's changes
+(the Fable review of DG10, minor 3)."""
+
+
 def starts_runs(node_type: str) -> bool:
     """Whether n8n may start a run at a block of this type. A type the image doesn't serve counts
     too, so a reader of a workflow fails closed."""

@@ -11,7 +11,7 @@ import pytest
 from platform_api.n8n_catalogue import PINS, catalogue, dump, main, pin_problems
 from platform_api.n8n_code_check import Scan, scan
 from platform_api.n8n_defaults_check import CONFIGS
-from platform_api.orchestration.n8n_blocks import CALLS, TYPES_FILE
+from platform_api.orchestration.n8n_blocks import CALLS, LISTENS, TYPES_FILE
 from tests.test_n8n_code_check import a_package
 from tests.test_n8n_defaults_check import PINS as TWO_PINS
 from tests.test_n8n_defaults_check import sources as sources_of_defaults
@@ -507,6 +507,7 @@ def test_the_safety_checker_s_types_are_the_catalogue_s(capsys: pytest.CaptureFi
     held = json.loads(TYPES_FILE.read_text())
     assert {"n8n-nodes-base.webhook", "@n8n/n8n-nodes-langchain.mcpTrigger"} <= set(held["starts"])
     assert "n8n-nodes-base.wait" not in held["starts"]
+    assert set(held["starts"]) >= LISTENS, "each trigger that changes nothing is one n8n starts at"
 
 
 def defaults(root: Path) -> None:

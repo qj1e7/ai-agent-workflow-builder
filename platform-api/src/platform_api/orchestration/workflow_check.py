@@ -1428,14 +1428,22 @@ def _ours_writes(flow: Flow) -> frozenset[str]:
 
 def _n8ns_changes(flow: Flow) -> frozenset[str]:
     """n8n's own blocks that could change something, deny by default: every block but ours, a
-    trigger or data block, or a read the class file names at a public address (`_quiet`), and
-    one a run starts from, which runs nothing a run read. An agent's tool is one too."""
+    trigger or data block, or a read the class file names at a public address (`_quiet`). A
+    trigger counts unless it changes nothing outside n8n (`n8n_blocks.LISTENS`), since one such
+    as a Jira Trigger registers a webhook in its system as the workflow goes on. Any other block
+    a run starts from runs nothing a run read. An agent's tool is one too."""
     started = set(_starts(flow))
     return frozenset(
         block.name
         for block in flow.blocks.values()
-        if not _ours(block.type) and not _quiet(block) and block.name not in started
+        if not _ours(block.type)
+        and not _quiet(block)
+        and (block.name not in started or _registers(block.type))
     )
+
+
+def _registers(node_type: str) -> bool:
+    return n8n_blocks.starts_runs(node_type) and node_type not in n8n_blocks.LISTENS
 
 
 def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
