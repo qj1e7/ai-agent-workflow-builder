@@ -124,8 +124,11 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
 
 
 def _ran_as(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
-    """Whether the execution runs with the settings deployed. Only the write and retry checks,
-    after the first call compared them, skip it, and only by saying so."""
+    """Whether the execution runs with the settings deployed. A record that keeps none says
+    nothing about them, so it never matches. Only the write and retry checks, after the first
+    call compared them, skip the comparison, and only by saying so."""
+    if deployed is None:
+        return False
     match check:
         case AlreadyCompared():
             return True
