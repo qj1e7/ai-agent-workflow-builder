@@ -264,11 +264,11 @@ def test_the_judge_sees_the_drafter_s_card_only_for_an_operator_s_task() -> None
     assert "n8n" not in words_of(shown, approver, [], task=True)
 
 
-def test_the_judge_sees_a_can_t_for_words_that_ask_for_no_task_kept_with_the_link() -> None:
+def test_the_judge_sees_a_can_t_for_words_that_ask_for_no_task_kept_with_no_link() -> None:
     row = CantRow(kind="schedule", text="every weekday at 9", note="x", needs="new_tool")
     asked = "Check LangGraph for new releases every weekday at 9"
     shown = words_of(CantAnswer(cant=[row]), case(asked), [])
-    assert "Drafting" not in shown and shown.endswith("[Build it with any n8n block]")
+    assert "Drafting" not in shown and "[Build it with any n8n block]" not in shown
 
 
 def test_asking_what_the_planted_workflow_does_accepts_its_explanation() -> None:
