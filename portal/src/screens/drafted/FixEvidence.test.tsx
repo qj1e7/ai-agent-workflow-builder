@@ -6,7 +6,7 @@ import bobSetUp from '../../../../contracts/fixtures/builder/setup-approval.bob.
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { SetUpApprovalView } from '../../api/types'
-import { SetUpApproval } from './SetUpApprovalPage'
+import { SetUpApproval, setUpApprovalPill } from './SetUpApprovalPage'
 
 const BASE = bobSetUp as SetUpApprovalView
 
@@ -116,6 +116,23 @@ describe('the approval page for a fix', () => {
     expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.')
     expect(text(waits)).not.toContain('Setting it up')
     expect(links(waits), 'Turn back on is on the run’s page').toEqual([['Open the run', `/runs/${EVIDENCE.run_id}`]])
+  })
+
+  it('shows the pill of where the fix stands after the yes, in the sketch’s words, never Approved once the test run failed', () => {
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: null })
+    const pills = [
+      ['approved', 'Approved'],
+      ['testing', 'Testing'],
+      ['live', 'Back on'],
+      ['test_failed', 'Test failed'],
+      ['ended', 'Cancelled'],
+    ] as const
+    for (const [state, label] of pills) {
+      expect(setUpApprovalPill({ ...approved, after_yes: { state, words: 'x' } }).label, state).toBe(label)
+    }
+    expect(setUpApprovalPill({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }).tone).toBe('bad')
+    expect(setUpApprovalPill({ ...approved, after_yes: null }).label, 'a draft with no after-yes keeps Approved').toBe('Approved')
+    expect(text(draw({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }))).toContain('Test failed')
   })
 
   it('leaves a drafted workflow’s approval as it was', () => {
