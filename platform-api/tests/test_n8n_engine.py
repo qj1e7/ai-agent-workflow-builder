@@ -306,6 +306,7 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             waker=N8nWaker(N8N, NODE_KEY, box, waker_client),
             starts=starts,
         )
+        orchestrator.serve_retries(calls)
         engine = Engine(h, reads, workflows, calls, waits, orchestrator, FakeLanding())
         engine.flaky, engine.trigger, engine.records = flaky, trigger, records
         engine.api = api

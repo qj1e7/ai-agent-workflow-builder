@@ -56,6 +56,8 @@ from platform_api.orchestration.n8n_calls import (
     NOT_OUR_ERROR_WORKFLOW,
     NOT_OURS,
     NOTHING_READ,
+    RETRY_DELETED,
+    RETRY_UNREAD,
     SELF_TEST_FAILS,
     START_TOO_LATE,
     START_USED,
@@ -77,6 +79,8 @@ from platform_api.orchestration.n8n_calls import (
     ExecutionFacts,
     FailedExecution,
     Finished,
+    FromTheStop,
+    FromTheTrigger,
     IssuedStart,
     N8nFailures,
     N8nReads,
@@ -96,6 +100,7 @@ from platform_api.orchestration.n8n_calls import (
     RecordCall,
     Recorded,
     Refused,
+    RetryFrom,
     SourceReads,
     StopRun,
     StopStart,
@@ -114,6 +119,7 @@ from platform_api.orchestration.n8n_calls import (
     refuses_writes,
     rejoin,
     release_compared,
+    retry_refusal,
     run_stopped,
     unknown,
     write_answer,
@@ -151,6 +157,7 @@ from platform_api.orchestration.service import (
     ActiveModel,
     ActivityLogPort,
     CallbackMinter,
+    NotRetryable,
     approval_link,
     enqueue_announcement,
     request_for,
@@ -187,7 +194,7 @@ from platform_api.orchestration.watch import (
     watchlist_inputs,
 )
 from platform_api.orchestration.watch_store import WatchStore
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, SELF_TEST
+from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, SELF_TEST, calls_platform
 from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Carried,
@@ -427,6 +434,36 @@ class NodeCalls:
             await self._commit(uow, record, moved)
             await self._store.cancel_outbox(uow, run_id)
         return FailedRun(run_id)
+
+    async def retry_from(
+        self, workflow_id: str, execution: N8nExecutionId | None, test: bool
+    ) -> RetryFrom | NotRetryable:
+        """Where a failed run of this workflow may carry on from, by the checks its first call
+        makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
+        ours that calls the platform, whose call checks the version again. From any other stop,
+        or one n8n has no failure for, the run starts again from its trigger."""
+        if await self._workflows.deleted(workflow_id):
+            return NotRetryable(RETRY_DELETED)
+        own = await self._workflows.workflow(workflow_id)
+        version = None
+        if execution is not None:
+            async with self._db.transaction("orchestration") as uow:
+                version_id = await self._book.version_of(uow, execution)
+            if version_id is not None:
+                version = await self._workflows.version(workflow_id, version_id)
+        if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
+            return NotRetryable(refused)
+        if execution is None or self._failures is None:
+            return FromTheTrigger()
+        match await self._failures.failure(execution):
+            case TryLater():
+                return NotRetryable(RETRY_UNREAD)
+            case FailedExecution(block=block) if block is not None and calls_platform(
+                str(block.get("type"))
+            ):
+                return FromTheStop()
+            case _:
+                return FromTheTrigger()
 
     async def sweep(self) -> list[RunId]:
         """Settles each open run whose execution n8n says ended, for an end no call or report

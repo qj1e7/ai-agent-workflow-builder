@@ -676,6 +676,11 @@ before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."
 
 
+def calls_platform(node_type: str) -> bool:
+    spec = NODE_TYPES.get(node_type)
+    return spec is not None and spec.kind in CALLS
+
+
 def _ours_first(flow: Flow) -> Iterable[Finding]:
     """On every way from a trigger, one of our blocks that calls the platform comes before the
     first of n8n's own blocks for a system. That call links the run, so it is recorded and shown,
