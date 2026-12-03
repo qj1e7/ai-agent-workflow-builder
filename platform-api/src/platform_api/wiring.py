@@ -470,7 +470,15 @@ async def system_keys_of(
             if (place := before.get(spec.said)) is not None
         }
     )
-    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
+    return SystemKeys(
+        db,
+        keys,
+        api,
+        platform_addresses(settings),
+        people,
+        workflows.n8n_version,
+        frozenset(deploy_systems(settings, {})),
+    )
 
 
 @dataclass(frozen=True)

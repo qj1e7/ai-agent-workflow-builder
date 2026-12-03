@@ -504,7 +504,7 @@ async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: 
 
 
 OUR_BLOCKS_USE = frozenset({"Jira", "Confluence", "GitHub", "Teams", "email"})
-"""The names the platform's settings hold a place for, for our own blocks (wiring.deploy_systems)."""
+"""The names the platform's settings hold a place for our own blocks (wiring.deploy_systems)."""
 
 
 def as_wired(sk: Lab) -> SystemKeys:
@@ -531,7 +531,7 @@ def as_wired(sk: Lab) -> SystemKeys:
 @pytest.mark.parametrize(
     ("system", "fields", "where"),
     [
-        ("jira", {"domain": "b.example.test", "email": "c@b.example", "apiToken": "jt-1234"}, "JIRA"),
+        ("jira", {"domain": "b.example.test", "email": "c@b", "apiToken": "jt-1234"}, "JIRA_"),
         ("github", {"user": "c", "accessToken": "ghp-1234"}, "N8N_KEY_GITHUB_TOKEN"),
     ],
 )
@@ -558,7 +558,8 @@ async def test_a_leftover_operator_jira_key_never_hides_the_settings_jira(sk: La
     """A Jira key an Operator added before this fix must not stand in for the Jira our blocks
     write to, and a JIRA_BASE_URL changed at a restart must still change where Jira is held, so
     the workflows that use it pause."""
-    added = await sk.put("jira", {"domain": "jira.example.test", "email": "c@b", "apiToken": "jt-12"})
+    jira = {"domain": "jira.example.test", "email": "c@b", "apiToken": "jt-12"}
+    added = await sk.put("jira", jira)
     assert added.status_code == 200, added.text
     systems = as_wired(sk)
 

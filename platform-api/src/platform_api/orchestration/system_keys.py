@@ -64,6 +64,19 @@ ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
 NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
 N8N_DOWN: Final = "The platform can't read what n8n asks for now. Try again in a minute."
 CANT_KEEP: Final = "Systems can't be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {
+    "jira": (
+        "Jira is set in the platform's settings, JIRA_BASE_URL and N8N_KEY_JIRA_TOKEN, because the "
+        "platform's own blocks write to that Jira, so it can't be added or changed here yet."
+    ),
+    "github": (
+        "GitHub is set in the platform's settings, N8N_KEY_GITHUB_TOKEN, because the platform's "
+        "own Read block reads GitHub with it, so it can't be added or changed here yet."
+    ),
+}
+"""Systems our own blocks use from the platform's settings, not from a key here, until DG13
+moves them onto System keys. A key here would make the deploy record and the approval card name
+a place those blocks never use (the Fable review of DG9, M1)."""
 
 
 class CredentialTypes(Protocol):
@@ -148,6 +161,7 @@ class SystemKeys:
         addresses: PlatformAddresses,
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
+        settings_hold: frozenset[str] = frozenset(),
     ) -> None:
         self._db = db
         self._keys = keys
@@ -155,6 +169,13 @@ class SystemKeys:
         self._addresses = addresses
         self._people = people
         self._pin = pin
+        self._in_settings = {
+            system: words
+            for system, words in SET_IN_SETTINGS.items()
+            if CATALOGUE[system].said in settings_hold
+        }
+        """Each system our own blocks use from the platform's settings now, with why it can't be
+        added here. `settings_hold` is every name the settings hold a place for."""
         self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
         """n8n's descriptions, and the n8n version they were read from."""
 
@@ -165,7 +186,7 @@ class SystemKeys:
             Offered(
                 system,
                 system.id in added,
-                system.setup.why if isinstance(system.setup, NeedsSetup) else None,
+                self._held_elsewhere(system),
                 isinstance(system.setup, Form) and system.setup.tested,
             )
             for system in CATALOGUE.values()
@@ -173,23 +194,28 @@ class SystemKeys:
         return SystemsNow(tuple(rows), offered)
 
     async def places(self) -> dict[str, tuple[str | None, str | None]]:
-        """Each added system's address and account, by the name the workflow report gives it."""
+        """Each added system's address and account, by the name the workflow report gives it. An
+        Operator's key for a system our own blocks use from the settings is left out, so the
+        settings' place stands (M1)."""
         async with self._db.connection("orchestration") as conn:
             rows = await (
-                await conn.execute("SELECT system, address, account FROM orchestration.system_keys")
+                await conn.execute(
+                    "SELECT system, address, account, source FROM orchestration.system_keys"
+                )
             ).fetchall()
         return {
             CATALOGUE[row["system"]].said: (row["address"], row["account"])
             for row in rows
             if row["system"] in CATALOGUE
+            and not (row["source"] == "operator" and row["system"] in self._in_settings)
         }
 
     async def form(self, system_id: str) -> SystemForm | Refused | CantRead | None:
         system = CATALOGUE.get(cast(SystemId, system_id))
         if system is None:
             return None
-        if isinstance(system.setup, NeedsSetup):
-            return Refused(system.setup.why)
+        if (why := self._held_elsewhere(system)) is not None:
+            return Refused(why)
         types = await self._described()
         if types is None:
             return CantRead()
@@ -264,6 +290,12 @@ class SystemKeys:
         if isinstance(tested, TryLater):
             return tested
         return await self._row(system_id)
+
+    def _held_elsewhere(self, system: System) -> str | None:
+        """Why the system can't be added here, or None when it can."""
+        if isinstance(system.setup, NeedsSetup):
+            return system.setup.why
+        return self._in_settings.get(system.id)
 
     async def _described(self) -> Mapping[str, Mapping[str, Any]] | None:
         """n8n's descriptions, read again only when the n8n version changes."""
