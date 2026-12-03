@@ -1951,3 +1951,96 @@ def test_code_never_puts_an_approval_step_back_by_itself() -> None:
     package = Path(platform_api.__file__).parent
     calls = [p for p in package.rglob("*.py") if "add_yes(" in p.read_text()]
     assert calls == []
+
+
+def address_rules(block_type: str, version: float, parameters: dict[str, Any]) -> list[Any]:
+    document = with_block(release_check(), block_type, "Call it", "Compare", version, parameters)
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    return [(f.rule, f.stops, f.runs_anyway) for f in graded.findings if "address" in f.rule]
+
+
+STOPPED = [("platform_address", True, True)]
+NOTED = [("address_by_expression", False, False)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        '={{ "http://platform-api:8000/internal/v1/runs" }}',
+        "={{ 'http://platform-' + 'api:8000/' }}",
+        '=http://{{ "n8n" }}:5678/rest/workflows',
+        "={{ `http://169.254.169.254/` }}",
+        '={{ "http://" + 2130706433 + "/" }}',
+        '={{ atob("aHR0cDovL3BsYXRmb3JtLWFwaTo4MDAw") }}',
+        '={{ $json.path + "http://postgres:5432/" }}',
+        "={{ $json.ok ? 'http://n8n:5678/' : $json.url }}",
+    ],
+    ids=[
+        "a-constant",
+        "joined-literals",
+        "a-literal-in-the-host",
+        "a-template-literal",
+        "a-number-joined-in",
+        "worked-out-from-no-run-data",
+        "a-platform-host-beside-run-data",
+        "a-platform-host-in-a-choice",
+    ],
+)
+def test_safety_an_expression_that_names_the_platform_s_address_stops(url: str) -> None:
+    """The security review of DG10 (MEDIUM, a parser differential): an expression is not always
+    the run's data. One that only joins literals is worked out and judged as written, one that
+    reads no run data but can't be worked out fails closed, and one that names a host of the
+    platform's anywhere stops whatever else it reads."""
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["={{ $json.link }}", "=https://api.example.com/items/{{ $json.id }}", "={{ $json.base }}/a"],
+)
+def test_an_address_the_run_s_data_picks_is_a_risk_note(url: str) -> None:
+    """The team lead's call: n8n's SSRF protection judges it when it runs."""
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        ("n8n-nodes-base.httpRequestTool", 4.2, {"url": "http://platform-api:8000/"}),
+        ("n8n-nodes-base.rssFeedReadTool", 1.2, {"url": "http://n8n:5678/feed"}),
+        ("n8n-nodes-base.graphql", 1.1, {"endpoint": "http://blocks-api:8001/graphql"}),
+        ("n8n-nodes-base.someNewBlock", 1, {"url": "http://platform-api:8000/"}),
+        ("n8n-nodes-base.someNewBlock", 1, {"options": {"baseUrl": "http://169.254.169.254/"}}),
+        ("n8n-nodes-base.httpRequest", 4.2, {"url": FEED, "options": {"proxy": "http://n8n:5678"}}),
+        ("n8n-nodes-base.code", 2, {"jsCode": "return fetch('http://platform-api:8000/x')"}),
+    ],
+    ids=[
+        "http-request-tool",
+        "rss-read-tool",
+        "graphql",
+        "an-unclassed-block-s-url",
+        "an-unclassed-block-s-base-url",
+        "http-request-s-proxy",
+        "code-that-names-the-host",
+    ],
+)
+def test_safety_any_block_n8n_loads_that_names_the_platform_s_address_stops(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """The security review of DG10 (MEDIUM, allow-list scope): deny by default. Where the class
+    file names no address, every parameter that holds one is judged, and every string is read for
+    one of the platform's hosts where a host stands."""
+    assert address_rules(block_type, version, parameters) == STOPPED
+
+
+def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:
+    assert NODE_CLASSES.addresses("n8n-nodes-base.httpRequestTool") == ("url",)
+    assert NODE_CLASSES.addresses("n8n-nodes-base.rssFeedReadTool") == ("url",)
+    assert NODE_CLASSES.addresses("n8n-nodes-base.graphql") == ("endpoint",)
+
+
+def test_words_that_only_mention_a_platform_service_in_a_message_still_run() -> None:
+    """A host stands after //, @ or a quote, or as a whole value: "the portal" in a sentence is
+    not an address."""
+    parameters = {"url": FEED, "options": {"queryParameters": "Open the portal from Teams"}}
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, parameters) == []
