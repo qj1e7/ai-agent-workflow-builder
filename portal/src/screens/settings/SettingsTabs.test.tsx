@@ -530,6 +530,12 @@ describe('n8n access on People and permissions', () => {
     expect(html).not.toContain('Set your n8n password')
   })
 
+  it('speaks to you on your own row while your account waits for its password', () => {
+    const html = render({ me: CAROL, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nInvited as MyN8nOut })
+    expect(text(rowOf(html, 'Carol'))).toContain('n8n: waiting for you to set a password')
+    expect(text(rowOf(html, 'Carol'))).not.toContain('them')
+  })
+
   it('never shows the link on another person’s row', () => {
     const html = render({ me: ALICE, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nInvited as MyN8nOut })
     expect(html).not.toContain('Set your n8n password')

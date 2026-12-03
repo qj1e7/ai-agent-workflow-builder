@@ -3,7 +3,9 @@ gateway when the person looks at their n8n access, keyed by email, the password 
 and shown at the sandbox editor's own address, ended once access goes. Where there is no sandbox,
 nothing is asked and the words say so. Nothing here reaches the platform's own n8n."""
 
+import asyncio
 import secrets
+import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -16,6 +18,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database, utcnow
 from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration import sandbox_staff
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox_staff import (
     DIDNT_ANSWER,
@@ -62,11 +65,14 @@ class Gateway:
     ended: list[str] = field(default_factory=list[str])
     down: bool = False
     refuses: bool = False
+    hangs: bool = False
 
     async def sandbox_account(
         self, email: str
     ) -> AccountOut | NoSandboxAccount | SandboxDidntAnswer:
         self.asked.append(email)
+        if self.hangs:
+            await asyncio.sleep(30)
         if self.down:
             return SandboxDidntAnswer()
         if self.refuses:
@@ -177,6 +183,58 @@ async def test_asking_again_is_harmless_and_the_gateway_is_asked_once_a_minute(l
     await lab.staff.mine(CAROL)
     assert lab.gateway.asked == ["carol@example.test"] * 2
     assert len(lab.gateway.users) == 1, "one account for the email, however often asked"
+
+
+async def test_a_password_just_set_shows_on_the_next_load(lab: Lab):
+    """Walkthrough 3, A-03: Carol set her password, and a reload within the minute still showed
+    the used link and "waiting for them to set a password". Only the sandbox knows when a
+    password is set, so an account waiting for one is asked again on every load."""
+    await lab.give(CAROL)
+    assert (await lab.staff.mine(CAROL)).account == "invited"
+    lab.gateway.accept("carol@example.test")
+
+    mine = await lab.staff.mine(CAROL)
+
+    assert (mine.account, mine.set_password_url, mine.can_open) == ("ready", None, True)
+    assert (await lab.staff.accounts(UserId("alice")))[CAROL] == "ready"
+
+
+async def test_another_person_s_row_never_claims_ready_from_an_answer_older_than_the_sandbox(
+    lab: Lab,
+):
+    """Walkthrough 3, A-01: the sandbox n8n was made again, its database empty, and Alice still
+    saw Carol as ready. Another person's row is asked again once its answer is a minute old."""
+    await lab.give(CAROL)
+    lab.gateway.accept("carol@example.test")
+    assert (await lab.staff.mine(CAROL)).account == "ready"
+    assert (await lab.staff.accounts(UserId("alice")))[CAROL] == "ready"
+    assert lab.gateway.asked == ["carol@example.test"], "a ready answer holds for a minute"
+
+    lab.gateway.users.clear()
+    lab.gateway.ready.clear()
+    lab.clock.ahead = timedelta(minutes=2)
+
+    assert (await lab.staff.accounts(UserId("alice")))[CAROL] == "invited"
+    assert lab.gateway.asked == ["carol@example.test"] * 2
+
+
+async def test_a_row_the_sandbox_does_not_answer_for_in_time_claims_no_account(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    await lab.give(CAROL)
+    lab.gateway.accept("carol@example.test")
+    await lab.staff.mine(CAROL)
+    lab.clock.ahead = timedelta(minutes=2)
+    lab.gateway.down = True
+    assert (await lab.staff.accounts(UserId("alice"))).get(CAROL, "none") == "none"
+
+    lab.gateway.down = False
+    lab.gateway.hangs = True
+    monkeypatch.setattr(sandbox_staff, "OTHERS_WAIT", timedelta(milliseconds=50))
+    started = time.monotonic()
+    listed = await lab.staff.accounts(UserId("alice"))
+    assert time.monotonic() - started < 5, "the list waits for the gateway only a short time"
+    assert listed.get(CAROL, "none") == "none"
 
 
 async def test_once_the_password_is_set_the_editor_opens_and_the_link_is_dropped(lab: Lab):
