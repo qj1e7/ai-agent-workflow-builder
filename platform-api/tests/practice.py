@@ -8,15 +8,9 @@ import httpx
 from fastapi import FastAPI
 
 from platform_api.db import Database
-from platform_api.orchestration.jira import (
-    PRACTICE_SITE,
-    FixedJira,
-    JiraFlavor,
-    JiraPort,
-    JiraWriteConnector,
-)
+from platform_api.orchestration.jira import PRACTICE_SITE, JiraFlavor, JiraWriteConnector
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
-from platform_api.orchestration.write_actions import Site, WriteAction, WriteKey
+from platform_api.orchestration.write_actions import WriteAction, WriteKey
 from platform_api.practice_jira import PRACTICE_EMAIL, PracticeJira, PracticeTicket, practice_token
 from platform_api.practice_jira import router as practice_router
 
@@ -29,7 +23,7 @@ async def no_wait(seconds: float) -> None:
 
 
 class PracticeKit:
-    """A WriteConnector and a JiraSource, like the ones wiring builds, plus the store."""
+    """A WriteConnector and a TicketStatusPort, like the ones wiring builds, plus the store."""
 
     name = "jira"
     operations = JiraWriteConnector.operations
@@ -46,7 +40,7 @@ class PracticeKit:
         self.jira = JiraRestAdapter(
             BASE, flavor, auth, self.client, browse_url="/jira/{key}", sleep=no_wait
         )
-        self.connector = JiraWriteConnector(FixedJira(self.jira, PRACTICE_SITE), db)
+        self.connector = JiraWriteConnector(self.jira, db, PRACTICE_SITE)
 
     async def execute(self, action: WriteAction, key: WriteKey) -> str:
         return await self.connector.execute(action, key)
@@ -56,12 +50,6 @@ class PracticeKit:
 
     async def done_tickets(self, keys: Collection[str]) -> Mapping[str, datetime]:
         return await self.jira.done_tickets(keys)
-
-    async def at(self) -> tuple[JiraPort, Site]:
-        return self.jira, PRACTICE_SITE
-
-    def browse_url(self, key: str) -> str:
-        return self.jira.browse_url(key)
 
     async def tickets(self) -> list[PracticeTicket]:
         return await self.store.tickets()

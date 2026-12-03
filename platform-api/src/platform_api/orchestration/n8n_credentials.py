@@ -477,7 +477,8 @@ class PlatformKeys:
 
     async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
         key = self._keys[system]
-        address, account = key.asks, key.account
+        address = key.asks
+        account = key.data.get("email") or key.data.get("user") or None
         await uow.conn.execute(
             "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
             " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"

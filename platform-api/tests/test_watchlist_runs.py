@@ -1,7 +1,6 @@
 from collections.abc import AsyncIterator, Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
-from typing import cast
 
 import pytest
 
@@ -19,7 +18,7 @@ from platform_api.orchestration.agents import (
 )
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import identity_of
-from platform_api.orchestration.jira import PRACTICE_SITE, FixedJira, JiraPort, JiraWriteConnector
+from platform_api.orchestration.jira import PRACTICE_SITE, JiraWriteConnector
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -133,7 +132,7 @@ async def h(postgres: PostgresUrls) -> AsyncIterator[Harness]:
 
 
 def facts_of(h: Harness) -> WatchFacts:
-    return WatchFacts(h.db, h.jira)
+    return WatchFacts(h.db, h.jira, h.jira.site.identity)
 
 
 async def standings(h: Harness) -> WatchlistStanding:
@@ -331,7 +330,7 @@ def restart_on_jira_b(h: Harness, b: JiraB) -> WatchFacts:
         mint,
         public_base_url=PUBLIC_BASE_URL,
     )
-    return WatchFacts(h.db, FixedJira(cast(JiraPort, b), B_SITE))
+    return WatchFacts(h.db, b, B_SITE.identity)
 
 
 async def a_written_ticket(h: Harness) -> None:
@@ -478,7 +477,7 @@ async def test_the_open_check_and_the_done_check_read_the_same_tickets_on_each_j
 ):
     await tickets_in_three_places(h)
     jira = SiteJira()
-    facts = WatchFacts(h.db, FixedJira(cast(JiraPort, jira), site))
+    facts = WatchFacts(h.db, jira, site.identity)
     shown = (await facts.standings(USE_CASE, GIVEN)).software
     assert {sid: s.facts.open_ticket for sid, s in shown.items() if s.facts.open_ticket} == {
         own: OpenTicket("MOCK-1", version)
@@ -499,7 +498,7 @@ async def test_the_ticket_our_version_came_from_is_named_only_on_its_own_jira(h:
     await h.jira.mark_done("MOCK-1")
     here = (await standings(h)).software[LANGGRAPH].facts.our_version
     assert here == FromTicketDone("1.2.16", NOW, "MOCK-1")
-    on_b = WatchFacts(h.db, FixedJira(cast(JiraPort, JiraB()), B_SITE))
+    on_b = WatchFacts(h.db, JiraB(), B_SITE.identity)
     there = (await on_b.standings(USE_CASE, GIVEN)).software[LANGGRAPH].facts.our_version
     assert there == FromTicketDone("1.2.16", NOW, None), "Jira B's MOCK-1 is another ticket"
 

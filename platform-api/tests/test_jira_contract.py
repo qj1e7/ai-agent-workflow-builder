@@ -16,7 +16,7 @@ import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -28,7 +28,6 @@ from platform_api.orchestration.jira import (
     CLAIM_LEASE,
     CONNECTOR_DEADLINE,
     PRACTICE_SITE,
-    FixedJira,
     IssueSearch,
     JiraFlavor,
     JiraIssue,
@@ -337,23 +336,16 @@ ACTION = WriteAction(
 WRITE = WriteKey(RunId("run_01ABC"), ProposalId("prp_01DEF"), 0)
 
 
-def stamped(action: WriteAction, target: Target) -> WriteAction:
-    """The action as an approval stamps it, with the site its Jira writes to (ADR 0041)."""
-    return replace(action, target={**action.target, "site": target.site.identity})
-
-
 async def test_a_retry_after_a_made_ticket_uses_our_record_and_never_searches(
     target: Target, db: Database
 ):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
-    first = await connector.execute(stamped(ACTION, target), WRITE)
+    connector = JiraWriteConnector(target.jira, db, target.site)
+    first = await connector.execute(ACTION, WRITE)
     practice.calls.clear()
-    assert await connector.execute(stamped(ACTION, target), WRITE) == first
+    assert await connector.execute(ACTION, WRITE) == first
     assert list(practice.calls) == []
-    other = await connector.execute(
-        stamped(ACTION, target), WriteKey(WRITE.run_id, WRITE.proposal_id, 1)
-    )
+    other = await connector.execute(ACTION, WriteKey(WRITE.run_id, WRITE.proposal_id, 1))
     tickets = await practice.tickets()
     assert [t.key for t in tickets] == [first, other]
     assert tickets[0].labels == (write_label(WRITE),)
@@ -364,13 +356,13 @@ async def test_a_crash_after_jiras_201_finds_our_own_ticket_and_makes_no_second(
     target: Target, db: Database
 ):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     # As if the platform stopped after Jira made the ticket and before it noted the key.
     await crashed(connector, WRITE)
     made = await target.jira.create_issue(
         NewIssue("MOCK", "Upgrade", "Soon.", (write_label(WRITE),))
     )
-    assert await connector.execute(stamped(ACTION, target), WRITE) == made
+    assert await connector.execute(ACTION, WRITE) == made
     assert [t.key for t in await practice.tickets()] == [made]
 
 
@@ -380,7 +372,7 @@ async def test_a_subject_write_another_run_crashed_in_finds_that_runs_ticket(
     """A subject's key is the same in every run, so the run that carries on after a crash in
     another finds the ticket by the subject's label and makes no second."""
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     subject = subject_key("uc_1", "langgraph 1.2.16")
     crashed_in = WriteKey(RunId("run_1"), ProposalId("prp_1"), 0, subject)
     await crashed(connector, crashed_in)
@@ -389,7 +381,7 @@ async def test_a_subject_write_another_run_crashed_in_finds_that_runs_ticket(
     )
     later_run = WriteKey(RunId("run_2"), ProposalId("prp_2"), 3, subject)
     assert write_label(later_run) == write_label(crashed_in)
-    assert await connector.execute(stamped(ACTION, target), later_run) == made
+    assert await connector.execute(ACTION, later_run) == made
     assert [t.key for t in await practice.tickets()] == [made]
 
 
@@ -400,28 +392,28 @@ async def test_a_ticket_someone_else_planted_with_our_label_is_never_taken_as_ou
     planted = await practice.create(
         "MOCK", "Looks like ours", "", [write_label(WRITE)], "Task", creator="mallory"
     )
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     # With no record of our own, the platform does not search: it makes its own ticket.
-    ours = await connector.execute(stamped(ACTION, target), WRITE)
+    ours = await connector.execute(ACTION, WRITE)
     assert ours != planted.key
     # After a crash, a label match that another account made needs a person.
     other = WriteKey(WRITE.run_id, WRITE.proposal_id, 2)
     await practice.create("MOCK", "Planted", "", [write_label(other)], "Task", creator="mallory")
     await crashed(connector, other)
     with pytest.raises(WriteRefused, match="did not make it"):
-        await connector.execute(stamped(ACTION, target), other)
+        await connector.execute(ACTION, other)
 
 
 async def test_a_create_jira_refused_or_was_too_busy_for_is_tried_fresh_next_time(
     target: Target, db: Database
 ):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     practice.fail_next(429, times=3, retry_after=1)
     with pytest.raises(JiraUnavailable):
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
     practice.calls.clear()
-    made = await connector.execute(stamped(ACTION, target), WRITE)
+    made = await connector.execute(ACTION, WRITE)
     assert not [call for call in practice.calls if "search" in call]
     assert [t.key for t in await practice.tickets()] == [made]
 
@@ -430,12 +422,10 @@ async def test_the_connector_turns_a_refusal_into_a_write_that_is_not_retried(
     target: Target, db: Database
 ):
     target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     action = WriteAction("jira", "create_ticket", {"project": "MOCK"}, {"title": "", "body": ""})
     with pytest.raises(WriteRefused):
-        await connector.execute(
-            stamped(action, target), WriteKey(RunId("run_1"), ProposalId("prp_1"), 0)
-        )
+        await connector.execute(action, WriteKey(RunId("run_1"), ProposalId("prp_1"), 0))
 
 
 async def crashed(connector: JiraWriteConnector, key: WriteKey) -> None:
@@ -450,11 +440,11 @@ async def ours(target: Target, title: str, labels: list[str]) -> str:
 
 async def test_a_found_ticket_with_no_creator_is_refused(target: Target, db: Database):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     await practice.create("MOCK", "Upgrade", "", [write_label(WRITE)], "Task", creator=None)
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="did not make it") as refused:
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
     assert "this run's label" in str(refused.value)
     assert "new run" not in str(refused.value)
 
@@ -463,14 +453,14 @@ async def test_a_found_ticket_already_recorded_for_another_write_is_refused(
     target: Target, db: Database
 ):
     target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     other = WriteKey(WRITE.run_id, WRITE.proposal_id, 5)
-    theirs = await connector.execute(stamped(ACTION, target), other)
+    theirs = await connector.execute(ACTION, other)
     # A person gave that ticket this write's label and took the other one off.
     await target.needs_practice().set_labels(theirs, [write_label(WRITE)])
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="another write"):
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
 
 
 @pytest.mark.parametrize(
@@ -487,29 +477,29 @@ async def test_a_found_ticket_with_another_writes_label_is_refused(
     target: Target, db: Database, other: WriteKey
 ):
     target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     await ours(target, "Upgrade", [write_label(other), write_label(WRITE)])
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="another write"):
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
 
 
 async def test_a_found_ticket_with_another_title_is_refused(target: Target, db: Database):
     target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     await ours(target, "Rotate the keys", [write_label(WRITE)])
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="title"):
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
 
 
 async def test_two_tries_of_one_write_at_once_make_one_ticket(target: Target, db: Database):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     results = await asyncio.wait_for(
         asyncio.gather(
-            connector.execute(stamped(ACTION, target), WRITE),
-            connector.execute(stamped(ACTION, target), WRITE),
+            connector.execute(ACTION, WRITE),
+            connector.execute(ACTION, WRITE),
             return_exceptions=True,
         ),
         TIME_LIMIT,
@@ -545,15 +535,15 @@ def test_a_try_ends_before_its_claim_and_the_claim_before_the_gateway_calls_it_l
 
 async def test_a_jira_that_never_answers_fails_the_try_in_time_and_frees_the_write(db: Database):
     connector = JiraWriteConnector(
-        FixedJira(HangingJira(), PRACTICE_SITE),  # type: ignore[arg-type]
+        HangingJira(),  # type: ignore[arg-type]
         db,
+        PRACTICE_SITE,
         deadline=timedelta(seconds=0.2),
     )
     started = asyncio.get_running_loop().time()
     with pytest.raises(JiraUnavailable) as failed:
         # Its own limit, so a deadline that stops working fails here in seconds.
-        at_practice = replace(ACTION, target={**ACTION.target, "site": PRACTICE_SITE.identity})
-        await asyncio.wait_for(connector.execute(at_practice, WRITE), TIME_LIMIT)
+        await asyncio.wait_for(connector.execute(ACTION, WRITE), TIME_LIMIT)
     assert failed.value.retryable is True
     assert asyncio.get_running_loop().time() - started < 2
     record = await connector.records.get(WRITE.text)
@@ -562,12 +552,12 @@ async def test_a_jira_that_never_answers_fails_the_try_in_time_and_frees_the_wri
 
 async def test_a_found_ticket_made_before_the_write_began_is_refused(target: Target, db: Database):
     practice = target.needs_practice()
-    connector = JiraWriteConnector(FixedJira(target.jira, target.site), db)
+    connector = JiraWriteConnector(target.jira, db, target.site)
     earlier = practice.now() - timedelta(minutes=10)
     await practice.create("MOCK", "Upgrade", "", [write_label(WRITE)], "Task", created_at=earlier)
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="before this write began"):
-        await connector.execute(stamped(ACTION, target), WRITE)
+        await connector.execute(ACTION, WRITE)
 
 
 async def test_the_practice_jira_notes_only_signed_in_calls_and_only_the_latest(target: Target):

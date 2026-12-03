@@ -9,7 +9,6 @@ import pytest
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.jira import (
     PRACTICE_SITE,
-    FixedJira,
     JiraPort,
     JiraUnavailable,
     JiraWriteConnector,
@@ -68,12 +67,7 @@ async def lost_write(h: Harness) -> RunId:
     await h.orchestrator.decide(approval_id, BOB, 0, Verdict.APPROVE, detail.request.digest)
     await h.orchestrator.tick()
     lossy = gateway_for(
-        h,
-        [
-            JiraWriteConnector(
-                FixedJira(cast(JiraPort, LossyPort(h.jira.jira)), PRACTICE_SITE), h.db
-            )
-        ],
+        h, [JiraWriteConnector(cast(JiraPort, LossyPort(h.jira.jira)), h.db, PRACTICE_SITE)]
     )
     reply = await lossy.on_step(run_id, StepName.WRITE_ACTION, N8nExecutionId("42"))
     assert reply.outcome == "failed"

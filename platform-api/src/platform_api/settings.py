@@ -2,7 +2,7 @@ import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Final, Literal
+from typing import Literal
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -100,10 +100,9 @@ PRACTICE_JIRA_PROJECT = "MOCK"
 
 
 type KeySystem = Literal["jira", "github", "slack"]
-"""The systems whose key Key Vault can give through the platform's settings: Jira's from JIRA_
-(or the practice Jira's), and the N8N_KEY_ secrets. Each becomes that system's System key at
-start, unless an Operator added the system on Settings, Systems (DG9, DG13,
-orchestration/n8n_credentials.py)."""
+"""The systems whose key Key Vault can give through the platform's settings, the N8N_KEY_ secrets.
+Each becomes that system's System key at start, unless an Operator added the system on Settings,
+Systems (DG9, orchestration/n8n_credentials.py)."""
 
 
 @dataclass(frozen=True)
@@ -115,10 +114,8 @@ class N8nKey:
     data: Mapping[str, str] = field(repr=False)
     """What n8n keeps for it, the secret included."""
     asks: str
-    """Where platform-api calls the system with the key itself, such as Jira's REST API or
-    Slack's channel list. It is the address Settings, Systems and every deploy record name."""
-    account: str | None = None
-    """The account it signs in as, as Settings, Systems and every deploy record name it."""
+    """Where platform-api calls the system with the key itself, such as Slack's channel list.
+    Deploy records keep it as the address of a system whose key holds none."""
 
 
 @dataclass(frozen=True)
@@ -219,10 +216,8 @@ class Settings:
     """N8N_OWNER_EMAIL and N8N_OWNER_PASSWORD. Without them the platform lays no workflow out
     in n8n, and new use cases run on the shared n8n workflow."""
     n8n_keys: Mapping[KeySystem, N8nKey] = field(default_factory=dict[KeySystem, N8nKey])
-    """GitHub's and Slack's keys from the N8N_KEY_ settings. A system with none set and none
-    added on Settings, Systems has no key, so its n8n blocks never pass the check."""
-    retired_jira_key: tuple[str, ...] = ()
-    """Which of RETIRED_JIRA_KEY are still set, which nothing reads since DG13."""
+    """The keys the platform makes in n8n for n8n's own blocks, from the N8N_KEY_ settings. A
+    system with none set has no key, so its blocks never pass the check."""
     langfuse: LangfuseSettings | None = None
     """LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY. Without them no score is
     written."""
@@ -520,15 +515,25 @@ def _secret(env: Mapping[str, str], name: str) -> str | None:
     return value or None
 
 
-RETIRED_JIRA_KEY: Final = ("N8N_KEY_JIRA_TOKEN", "N8N_KEY_JIRA_URL", "N8N_KEY_JIRA_EMAIL")
-"""n8n's own Jira key before DG13. Our blocks and n8n's Jira block now share one Jira key, the one
-JIRA_ names, so approved writes go where they always went and the deploy record names it."""
-
-
-def n8n_keys_from_env(env: Mapping[str, str]) -> dict[KeySystem, N8nKey]:
+def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySystem, N8nKey]:
     """Each N8N_KEY_ secret comes from Key Vault on Azure, and from deploy/.env or the e2e
-    overlay elsewhere. Jira's key is the JIRA_ settings' (wiring.jira_key)."""
+    overlay elsewhere. The Jira key reads the platform's Jira unless N8N_KEY_JIRA_URL names
+    another, as the same flavor."""
     keys: dict[KeySystem, N8nKey] = {}
+    if (token := _secret(env, "N8N_KEY_JIRA_TOKEN")) is not None:
+        raw = env.get("N8N_KEY_JIRA_URL", "").strip() or jira.base_url
+        if raw is None:
+            raise ConfigError("N8N_KEY_JIRA_TOKEN is set, so set N8N_KEY_JIRA_URL too.")
+        url = _stack_or_https("N8N_KEY_JIRA_URL", raw)
+        if jira.flavor == "cloud":
+            email = env.get("N8N_KEY_JIRA_EMAIL", "").strip()
+            if not email:
+                raise ConfigError("A Cloud Jira key signs in with N8N_KEY_JIRA_EMAIL too.")
+            data = {"domain": url, "email": email, "apiToken": token}
+            keys["jira"] = N8nKey("jiraSoftwareCloudApi", data, url)
+        else:
+            data = {"domain": url, "personalAccessToken": token}
+            keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
     if (token := _secret(env, "N8N_KEY_GITHUB_TOKEN")) is not None:
         url = _stack_or_https("N8N_KEY_GITHUB_URL", env.get("N8N_KEY_GITHUB_URL", "") or GITHUB_API)
         keys["github"] = N8nKey("githubApi", {"server": url, "accessToken": token}, url)
@@ -604,8 +609,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
         n8n_owner=n8n_owner,
-        n8n_keys=n8n_keys_from_env(env),
-        retired_jira_key=tuple(name for name in RETIRED_JIRA_KEY if env.get(name, "").strip()),
+        n8n_keys=n8n_keys_from_env(env, jira),
         langfuse=langfuse_from_env(env),
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
         simulation=simulation_with_its_editor(env),
@@ -722,19 +726,6 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
         )
     url = _stack_or_https("SIMULATION_URL", raw_url)
     return SimulationSettings(url, secret, sandbox_secret, uses_model, sandbox_editor_url(env))
-
-
-def retired_jira_key_warning(settings: Settings) -> str | None:
-    """Said once at start while n8n's old Jira key is still set. Nothing reads it, so it is a
-    warning and not a refusal, and the platform starts as before."""
-    if not settings.retired_jira_key:
-        return None
-    jira = "the practice Jira" if settings.jira.practice else "JIRA_BASE_URL with JIRA_API_TOKEN"
-    return (
-        f"{', '.join(settings.retired_jira_key)} is set, but nothing reads it any more: n8n's Jira "
-        f"block and the platform's own blocks share one Jira key, {jira}, or the one an Operator "
-        "adds on Settings, Systems. Remove it from the settings."
-    )
 
 
 def sandbox_editor_off_warning(settings: Settings) -> str | None:

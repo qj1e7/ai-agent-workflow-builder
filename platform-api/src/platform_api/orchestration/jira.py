@@ -11,7 +11,7 @@ import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Final, Literal, Protocol
+from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from platform_api.db import Database
@@ -136,39 +136,6 @@ class JiraPort(Protocol):
     def browse_url(self, key: str) -> str: ...
 
 
-class JiraSource(Protocol):
-    """The Jira a write goes to, which may change while the platform runs (DG13)."""
-
-    @property
-    def site(self) -> Site:
-        """The site of the Jira as last read."""
-        ...
-
-    async def at(self) -> tuple[JiraPort, Site]:
-        """The Jira now and its site, from one read, which a whole write keeps."""
-        ...
-
-    def browse_url(self, key: str) -> str: ...
-
-
-@dataclass(frozen=True)
-class FixedJira:
-    """One Jira that never changes, as a test's."""
-
-    port: JiraPort
-    site: Site
-
-    async def at(self) -> tuple[JiraPort, Site]:
-        return self.port, self.site
-
-    def browse_url(self, key: str) -> str:
-        return self.port.browse_url(key)
-
-
-SITE_CHANGED: Final = (
-    "Jira's address changed after this change was approved, so it was not made. Deploy the "
-    "workflow to live again, then start a new run."
-)
 SUMMARY_LIMIT = 255
 
 
@@ -303,16 +270,13 @@ class JiraWriteConnector:
     operations = frozenset({"create_ticket"})
 
     def __init__(
-        self, jira: JiraSource, db: Database, deadline: timedelta = CONNECTOR_DEADLINE
+        self, jira: JiraPort, db: Database, site: Site, deadline: timedelta = CONNECTOR_DEADLINE
     ) -> None:
         self._jira = jira
         self._deadline = deadline
+        self.site = site
+        """The site the JiraPort writes to. Wiring builds both from one Jira address."""
         self.records = JiraWriteRecords(db)
-
-    @property
-    def site(self) -> Site:
-        """The site a proposal is stamped with now (ADR 0041)."""
-        return self._jira.site
 
     def link(self, reference: str) -> str:
         return self._jira.browse_url(reference)
@@ -327,9 +291,6 @@ class JiraWriteConnector:
         record = await self.records.get(key.text)
         if record is not None and record.ticket_key is not None:
             return record.ticket_key
-        jira, site = await self._jira.at()
-        if action.target.get("site") != site.identity:
-            raise WriteRefused(SITE_CHANGED)
         claim = await self.records.claim(key.text)
         if claim is None:
             again = await self.records.get(key.text)
@@ -338,25 +299,25 @@ class JiraWriteConnector:
             raise JiraUnavailable("Another try of this write is in progress.")
         try:
             async with asyncio.timeout(self._deadline.total_seconds()):
-                return await self._write(jira, action, key, claim)
+                return await self._write(action, key, claim)
         except TimeoutError as late:
             seconds = round(self._deadline.total_seconds())
             raise JiraUnavailable(f"Jira did not finish within {seconds} seconds.") from late
         finally:
             await self.records.release(key.text)
 
-    async def _write(self, jira: JiraPort, action: WriteAction, key: WriteKey, claim: Claim) -> str:
+    async def _write(self, action: WriteAction, key: WriteKey, claim: Claim) -> str:
         project = str(action.target.get("project", ""))
         label = write_label(key)
         title = str(action.fields.get("title", ""))
         if not claim.fresh:
-            found = await jira.find_by_label(project, label)
+            found = await self._jira.find_by_label(project, label)
             if found is not None:
-                await self._accept(jira, found, key, label, title, claim.started_at)
+                await self._accept(found, key, label, title, claim.started_at)
                 await self.records.made(key.text, found.key)
                 return found.key
         try:
-            ticket = await jira.create_issue(
+            ticket = await self._jira.create_issue(
                 NewIssue(project, title, str(action.fields.get("body", "")), (label,))
             )
         except JiraError as error:
@@ -368,13 +329,7 @@ class JiraWriteConnector:
         return ticket
 
     async def _accept(
-        self,
-        jira: JiraPort,
-        found: JiraIssue,
-        key: WriteKey,
-        label: str,
-        title: str,
-        started_at: datetime,
+        self, found: JiraIssue, key: WriteKey, label: str, title: str, started_at: datetime
     ) -> None:
         """Refuses, for a person to check, a ticket found by this run's label that the
         platform can't prove it made for this write: made by another account, or by no
@@ -387,7 +342,7 @@ class JiraWriteConnector:
                 "needs to check that ticket."
             )
 
-        if found.creator is None or found.creator != await jira.whoami():
+        if found.creator is None or found.creator != await self._jira.whoami():
             raise refuse("the platform did not make it")
         if found.created_at < started_at - RECOVERY_SKEW:
             raise refuse("it was made before this write began")

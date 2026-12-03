@@ -17,7 +17,7 @@ from platform_api.orchestration.teams import TeamsStub
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, Digest, RunId
-from platform_api.wiring import approval_channel, connections_for, settings_jira_now
+from platform_api.wiring import approval_channel, connections_for, jira_for
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, SPEC
 from tests.test_connections import FakeModels, FakeRuntime
@@ -68,7 +68,7 @@ class Switches:
         if teams_channel is not None:
             env["TEAMS_CHANNEL"] = teams_channel
         settings = settings_from_env(env)
-        jira = settings_jira_now(settings, self.client).port
+        jira, _ = jira_for(settings, self.h.db, self.client)
         practice = TeamsStub(self.h.db, settings.teams_channel)
         channel, _ = approval_channel(settings, practice, self.client)
         _, channel = connections_for(

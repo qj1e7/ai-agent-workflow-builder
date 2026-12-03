@@ -15,7 +15,7 @@ import pytest
 
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.dispatch import Identity, identity_of
-from platform_api.orchestration.jira import PRACTICE_SITE, FixedJira, JiraWriteConnector, jira_site
+from platform_api.orchestration.jira import PRACTICE_SITE, JiraWriteConnector, jira_site
 from platform_api.orchestration.runs import Failed, FailureReason, Succeeded
 from platform_api.orchestration.service import NotRetryable, Orchestrator, Retried
 from platform_api.orchestration.write_actions import (
@@ -26,7 +26,7 @@ from platform_api.orchestration.write_actions import (
 )
 from platform_api.settings import settings_from_env
 from platform_api.shared import JIRA_SITE_CHANGED, WRITE_STOP_ADVICE, ApprovalId, RunId
-from platform_api.wiring import settings_jira_now
+from platform_api.wiring import jira_for
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, LOCAL_ENV
 from tests.test_orchestrator import (
@@ -75,8 +75,8 @@ class Switches:
         settings = settings_from_env(env)
         connector: WriteConnector = self.h.jira
         if base_url is not None:
-            now = settings_jira_now(settings, self.client)
-            connector = JiraWriteConnector(FixedJira(now.port, now.site), self.h.db)
+            adapter, _ = jira_for(settings, self.h.db, self.client)
+            connector = JiraWriteConnector(adapter, self.h.db, jira_site(settings.jira.base_url))
         self.h.orchestrator = Orchestrator(
             self.h.db,
             self.h.log,

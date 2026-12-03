@@ -17,6 +17,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import (
+    APPROVED_JIRA,
     Deploy,
     Deploys,
     HeldNow,
@@ -374,6 +375,7 @@ class Facts:
 
 HELD = {
     "Jira": SystemPlace("Jira", "https://jira.example.test", "bot@example.test"),
+    APPROVED_JIRA: SystemPlace(APPROVED_JIRA, "https://jira.example.test", "bot@example.test"),
     "GitHub": SystemPlace("GitHub", "https://api.github.com", None),
 }
 """Each system's address and account as the platform holds them, for the deploy record."""

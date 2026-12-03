@@ -129,6 +129,14 @@ NO_LONGER_AN_OPERATOR: Final = (
 )
 
 
+APPROVED_JIRA: Final = "Jira, for approved changes"
+"""Where our Make the approved changes block writes Jira, as the JIRA_ writer account that only
+the write connector holds (DG13). Jira itself names Jira's System key: where n8n's Jira block and
+our reads go. A record names each it uses, so it shows which identity each path uses."""
+OUR_WRITES: Final[Mapping[str, str]] = {"Jira": APPROVED_JIRA}
+"""The system our approved changes go to, by the system the workflow report names."""
+
+
 @dataclass(frozen=True)
 class SystemPlace:
     """A system a version uses, with the address and account the platform holds for it."""
@@ -718,11 +726,18 @@ class Deploys:
     async def _describe(self, document: Mapping[str, Any]) -> Described:
         cards = {c.card_id: c for c in await self._cards.list()}
         report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
-        systems = dict.fromkeys(t.system for t in report.touches if t.system is not None)
+        writes = _asked_writes(document)
+        ours = {w.block for w in writes if w.ours}
+        systems = dict.fromkeys(
+            OUR_WRITES.get(t.system, t.system)
+            if t.action == "writes" and t.block.text in ours
+            else t.system
+            for t in report.touches
+            if t.system is not None
+        )
         held = await self._systems.held()
         return Described(
-            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
-            _asked_writes(document),
+            tuple(held.get(name, SystemPlace(name, None, None)) for name in systems), writes
         )
 
     async def approval_off(self) -> ApprovalOffFlip | None:

@@ -15,7 +15,7 @@ import pytest
 
 from platform_api.bootstrap import ask_for_restore
 from platform_api.builder import Builder
-from platform_api.builder.deploys import Deploys, HeldNow, counted_for
+from platform_api.builder.deploys import APPROVED_JIRA, Deploys, HeldNow, counted_for
 from platform_api.builder.layout import CREATE_TICKET, schedule_rule
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.moves import (
@@ -184,7 +184,7 @@ def moving(lab: Lab, owner_url: str, simulations: UseCaseSimulations | None = No
         ModelConnected(),
         n8n=store,
         writes=WRITES,
-        open_runs=WatchFacts(lab.h.db, lab.h.jira),
+        open_runs=WatchFacts(lab.h.db, lab.h.jira, lab.h.jira.site.identity),
         requests=cancels,
         simulations=simulations,
         systems=HeldNow(HELD),
@@ -267,7 +267,12 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     assert ran == replace(
         MOVED,
         deployed=Deployed(
-            record.deploy_id, ALICE.user_id, {}, None, ("GitHub", "Jira"), record.pressed_at
+            record.deploy_id,
+            ALICE.user_id,
+            {},
+            None,
+            ("GitHub", "Jira", APPROVED_JIRA),
+            record.pressed_at,
         ),
     ), "a move has no press, so its record's own time is when it took each system's place"
     async with m.lab.h.db.connection("orchestration") as conn:
