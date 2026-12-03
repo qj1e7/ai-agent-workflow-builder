@@ -673,6 +673,37 @@ PROPOSE_A = replace(PROPOSE, title="A", subject="a")
 PROPOSE_B = replace(PROPOSE, title="B", subject="b")
 
 
+async def test_a_test_run_counts_only_what_its_write_would_make_with_no_request(w: Writes):
+    """DG7 safety review, minor 9. A test run's version is on its way to live, so no record
+    makes it deployed yet, and its deploy says what the write would make. Propose B feeds no
+    write that goes with no request, so live its change waits for an Approver, and the test
+    leaves it out of what it would make."""
+    unasked = {MAKE: frozenset({"Propose a change"})}
+    trial = Deployed("dep_v1", ALICE.user_id, unasked)
+    w.workflows.versions["v1"] = replace(SAFE_BY_ALICE, deployed=None, trial=trial)
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, BOB.user_id, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE, "Propose a change")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", MAKE)
+
+    answer = await w.write()
+
+    assert answer == WouldMake(1)
+    events = await w.h.log.read_after(run_id, 0)
+    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: B." in (
+        proposed.summary
+    )
+
+
 def two_writes(w: Writes) -> None:
     """The lead's security review of DG7: Propose A, then Ask, then Write 1, which the record
     asks an Approver for, and Propose B, then Write 2, which it doesn't. Write 2 may make only
