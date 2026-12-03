@@ -12,7 +12,7 @@ recorded one goes on. The drift check also turns off a workflow whose live versi
 the recorded one."""
 
 import importlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any, Literal, LiteralString, cast
 
@@ -20,7 +20,7 @@ import httpx
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import HeldNow, SystemPlace
+from platform_api.builder.deploys import POLL, HeldNow, SystemPlace
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.migrations import downgrade, upgrade
@@ -326,3 +326,64 @@ async def test_a_release_check_recorded_before_dg7_runs_again_once_described_aga
     record = await v.own.planner.deploys.record_of(workflow_id, stored)
     assert record is not None and record.described is not None
     assert HELD["GitHub"] in record.described.systems
+
+
+async def waiting_for_bob(v: Versions) -> str:
+    created = await v.own.create()
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    pressed = await v.own.planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    await v.own.planner.work()
+    return use_case_id
+
+
+async def approved_by_bob(v: Versions, use_case_id: str) -> None:
+    deploy = await v.own.planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.approval_id is not None
+    assert (await v.own.planner.approve(deploy.approval_id)).status_code == 201
+
+
+async def moved_while_its_test_runs(v: Versions) -> str:
+    return await v.own.moved()
+
+
+async def its_test_passes(v: Versions, use_case_id: str) -> None:
+    v.own.planner.runs.passes = True
+    await v.own.planner.deploys.work_once(v.own.lab.h.db.clock() + POLL)
+
+
+ON_ITS_WAY = [
+    pytest.param(waiting_for_bob, approved_by_bob, "waiting", id="waiting for an Approver"),
+    pytest.param(moved_while_its_test_runs, its_test_passes, "moved", id="moved, its test running"),
+]
+
+
+@pytest.mark.parametrize(("pressed", "goes_on", "state"), ON_ITS_WAY)
+async def test_a_deploy_on_its_way_before_dg7_runs_once_on(
+    v: Versions,
+    postgres: PostgresUrls,
+    pressed: Callable[[Versions], Awaitable[str]],
+    goes_on: Callable[[Versions, str], Awaitable[None]],
+    state: str,
+):
+    """A deploy pressed before DG7 and still on its way was described as DG4 to DG6 described
+    them, with no address for GitHub, and keeps that when it turns on. builder 0041 clears it on
+    deploys on their way too, so the worker describes it again and the version runs once on."""
+    use_case_id = await pressed(v)
+    on_its_way = await v.own.planner.deploys.latest(use_case_id)
+    assert on_its_way is not None and on_its_way.state == state
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(AS_BEFORE_DG7, (use_case_id,))
+
+    downgrade("builder", postgres.owner, "0040")
+    upgrade("builder", postgres.owner)
+    await goes_on(v, use_case_id)
+    await v.own.planner.work()
+
+    deploy = await v.own.planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "on"
+    assert deploy.n8n_workflow_id is not None and deploy.n8n_version_id is not None
+    answer, _ = await first_call(v, deploy.n8n_workflow_id, "trigger", deploy.n8n_version_id)
+    assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
+    assert deploy.described is not None and HELD["GitHub"] in deploy.described.systems
