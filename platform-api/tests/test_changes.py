@@ -30,7 +30,7 @@ from platform_api.builder.changes import (
 )
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.layout import READ_RELEASE, schedule_rule, when_label
+from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
@@ -52,12 +52,14 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
+from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
+from tests.test_fix_turn_back_on import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
 from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
 from tests.test_setup_approvals import Channel
@@ -334,6 +336,25 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     assert made_row == {"made": "changed"}
     assert c.sandbox.removed and c.copy_of(sent["change_id"]) is None, "its copy went"
     assert {"alice"} <= await c.v.parties(use_case_id, 2, workflow_id)
+
+
+async def test_the_test_run_of_an_approved_change_passes_the_version_check(c: ChangeLab):
+    """The walkthrough's blocker: the yes came, and its test run stopped at its first block with
+    "This version failed the check.", so the change never went live."""
+    use_case_id, workflow_id, sent = await c.sent(lambda copy: copy.update(fields_set_first(copy)))
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.approvals.work_once()
+    tried = await c.v.own.row(
+        "SELECT test_run_id, test_draft, document FROM builder.changes WHERE change_id = %s",
+        sent["change_id"],
+    )
+    assert tried is not None and tried["test_draft"] is not None
+    assert RECORD in {node["name"] for node in tried["document"]["nodes"]}
+
+    answer = await record_the_run(c.v, workflow_id, tried["test_run_id"], tried["test_draft"])
+
+    assert answer == Recorded(goes_on=True)
+    assert (await c.v.view(use_case_id))["version"] == 1, "the live version still runs"
 
 
 async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c: ChangeLab):
