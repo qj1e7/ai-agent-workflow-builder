@@ -237,3 +237,64 @@ def test_p5_a_test_run_writes_nothing_and_posts_nothing(api: Api, mock_model: No
     assert len(teams_messages(api)) == cards, "the Teams stub got nothing"
     assert len(sent_to_slack()) == slack, "mock Slack got nothing"
     tidy(api, use_case_id)
+
+
+def with_an_unpinned_post(workflow_id: str) -> str:
+    """Someone adds n8n's HTTP Request after Read release in n8n's editor, posting to mock Slack,
+    and saves the draft with no pinned output for it. Nothing is published."""
+    held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
+    [read] = [node for node in held["nodes"] if node["type"] == "CUSTOM.wabRead"]
+    post: Json = {
+        "id": "e2e-p5-post",
+        "name": "Post the release",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.2,
+        "position": [0, 400],
+        "parameters": {
+            "method": "POST",
+            "url": f"{MOCK_SLACK}/api/chat.postMessage",
+            "sendBody": True,
+            "bodyParameters": {"parameters": [{"name": "text", "value": "e2e P5"}]},
+        },
+    }
+    connections: dict[str, Any] = dict(held["connections"])
+    links = connections.setdefault(read["name"], {"main": [[]]})
+    links["main"][0] = [*links["main"][0], {"node": post["name"], "type": "main", "index": 0}]
+    body = {
+        "nodes": [*held["nodes"], post],
+        "connections": connections,
+        "versionId": held["versionId"],
+    }
+    N8N_OWNER.call("PATCH", f"/workflows/{workflow_id}", body)
+    return str(post["name"])
+
+
+def test_p5_a_block_added_in_n8n_with_no_pin_never_runs_in_a_test_run(api: Api, mock_model: None):
+    """A test run is a run by hand, the only run in which n8n uses pinned output in place of a
+    block. One of n8n's blocks with none would run for real, so the test run never starts, and
+    the refusal names it: the start's pin check (DG-PIN), or until DG10 the check of the draft
+    before it."""
+    made = set_up(api, "e2e invariants P5 pins", on=True)
+    tickets, slack = len(api.tickets()), len(sent_to_slack())
+    added = with_an_unpinned_post(made["n8n_workflow_id"])
+
+    answer = api.post(
+        "carol",
+        f"/api/v1/use-cases/{made['use_case_id']}/runs",
+        {"test": True},
+        expect=(201, 409),
+        headers={"Idempotency-Key": f"e2e-p5-pins-{made['use_case_id']}"},
+    )
+    if answer.status_code == 409:
+        said = str(answer.json()["detail"])
+    else:
+        run_id = answer.json()["run_id"]
+        finished = api.wait_for_state("carol", run_id, {"succeeded", "failed"})
+        assert (finished["state"], finished["retryable"]) == ("failed", False), finished
+        said = str(finished["message"])
+
+    assert f'"{added}"' in said, said
+    time.sleep(min(3, WAIT_SECONDS))
+    assert len(sent_to_slack()) == slack, "mock Slack got nothing"
+    assert len(api.tickets()) == tickets, "practice Jira is unchanged"
+    tidy(api, made["use_case_id"])
