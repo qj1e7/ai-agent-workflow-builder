@@ -29,14 +29,14 @@ import hashlib
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 
-from platform_api.db import Database
+from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.system_catalogue import CATALOGUE, host_in, platform_fields
@@ -205,6 +205,10 @@ class PlatformKeys:
         self._plant_failed: str | None = None
         """Why the last try to plant the daily key failed, until one succeeds."""
         self._sendable: dict[str, frozenset[str]] = {}
+        self._places: Mapping[str, tuple[str | None, str | None]] = {}
+        self._in_settings: frozenset[str] = frozenset()
+        """Systems our own blocks use from the platform's settings (system_catalogue
+        .held_in_settings), whose key no Operator may hold."""
 
     async def close(self) -> None:
         return None
@@ -235,6 +239,7 @@ class PlatformKeys:
                     "no bootstrap has recorded the platform's n8n project, so no key is swept"
                 )
                 return []
+            await self._hand_back()
             listed = await self._api.credentials()
             removed = await self._remove_foreign(listed, home)
             gone = {r.id for r in removed}
@@ -390,22 +395,74 @@ class PlatformKeys:
         data = self._data_of(row)
         return () if data is None else secrets_in(data)
 
-    async def adopt(self, places: Mapping[str, tuple[str | None, str | None]]) -> None:
+    async def adopt(
+        self,
+        places: Mapping[str, tuple[str | None, str | None]],
+        in_settings: Collection[str] = (),
+    ) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
         key, with its fixed id from before, unless an Operator has added that system: theirs is
-        the one in use. `places` is each system's address and account as deploy records held
-        them before System keys, so nothing live pauses at the upgrade (Appendix E)."""
+        the one in use until the sweep hands a system in `in_settings` back. `places` is each
+        system's address and account as deploy records held them before System keys, so nothing
+        live pauses at the upgrade (Appendix E)."""
+        self._places = dict(places)
+        self._in_settings = frozenset(in_settings)
         async with self._db.transaction("orchestration") as uow:
-            for system, key in self._keys.items():
-                address, account = places.get(system, (None, None))
-                await uow.conn.execute(
-                    "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
-                    " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
-                    " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
-                    " address = EXCLUDED.address, account = EXCLUDED.account"
-                    " WHERE system_keys.source = 'settings'",
-                    (SETTINGS_IDS[system], system, key.kind, uow.now, address, account, uow.now),
+            for system in self._keys:
+                await self._seed(uow, system)
+
+    async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
+        address, account = self._places.get(system, (None, None))
+        await uow.conn.execute(
+            "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
+            " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
+            " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
+            " address = EXCLUDED.address, account = EXCLUDED.account"
+            " WHERE system_keys.source = 'settings'",
+            (
+                SETTINGS_IDS[system],
+                system,
+                self._keys[system].kind,
+                uow.now,
+                address,
+                account,
+                uow.now,
+            ),
+        )
+
+    async def _hand_back(self) -> None:
+        """An Operator's key for a system our own blocks use from the platform's settings, added
+        before Systems refused it, goes, and the settings' key takes its place under the fixed id
+        (the lead's review of M1). n8n's copy goes first, so until it has, the record still names
+        the place n8n holds, and after, the settings' place, whose key the sweep then makes."""
+        assert self._api is not None
+        if not self._in_settings:
+            return
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT id, system, address, coalesce(updated_by, added_by) AS who"
+                    " FROM orchestration.system_keys"
+                    " WHERE source = 'operator' AND system = ANY(%s)",
+                    (sorted(self._in_settings),),
                 )
+            ).fetchall()
+        for row in rows:
+            await self._api.delete_credential(row["id"])
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
+                )
+                if row["system"] in self._keys:
+                    await self._seed(uow, cast(KeySystem, row["system"]))
+            log.warning(
+                "took off the %s key %s put on Systems, at %s: the platform's own blocks use %s"
+                " from its settings, so the settings' key is the one in use",
+                row["system"],
+                row["who"],
+                row["address"],
+                row["system"],
+            )
 
     async def _remove_foreign(self, listed: Sequence[N8nCredential], home: str) -> list[KeyRemoved]:
         assert self._api is not None
