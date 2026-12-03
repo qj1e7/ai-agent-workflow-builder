@@ -210,10 +210,15 @@ describe('the Connections tab', () => {
     expect(text(forBob)).toContain(ONLY_OPERATORS_WORDS)
   })
 
-  it('puts the name over the time it was checked, and the Tell flow in the same grid as the other cards', () => {
+  it('puts the name over the time it was checked', () => {
     expect(cardOf(html, 'jira')).toMatch(/<h3>Jira<\/h3><p[^>]*>Checked today, 9:00\.?<\/p>/)
-    expect(html).toMatch(/<div class="_connections_\w+">(?:(?!<\/section>)[\s\S])*data-connection="tell"/)
-    expect(html.match(/class="_connections_\w+"/g)).toHaveLength(1)
+  })
+
+  it('counts every card it shows: the Tell flow sits under them, out of the cards a check reaches (walkthrough 3)', () => {
+    const cards = html.match(/<article class="_connection_\w+"/g) ?? []
+    expect(text(html)).toContain(`of ${String(cards.length)} working.`)
+    expect(html.match(/<i data-tone=/g)).toHaveLength(cards.length)
+    expect(text(cardOf(html, 'tell'))).toContain('Tell flow')
   })
 
   it('shows the Tell flow as a connection fact, read only, and never its address or a claim that it posts yet', () => {
