@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import listed from '../../../../contracts/fixtures/builder/drafted.list.json'
-import type { AfterYesView, DraftedItemView, DraftedSetUpView, DraftedWorkflowView } from '../../api/types'
+import type { AfterYesView, DraftedItemView, DraftedSetUpView, DraftedWorkflowView, SetUpApprovalView } from '../../api/types'
 import { EMPTY_DESK, desksReducer } from '../home/chatState'
 import { draftedIn, EMPTY, threadReducer } from '../home/threadState'
 import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, declinedWords, draftedPath, draftedPill, draftedRowWords, draftedTitle, ONE_TIME_CHECK, setUpLine, settledWords, stationsOf, TURN_ON_NOW, WAITING_FOR_CHECK } from './drafted'
@@ -83,6 +83,12 @@ describe('drafted workflow words', () => {
     expect(setUpMoving(approved({ state: 'live', words: '' }))).toBe(false)
     expect(setUpMoving(approved(null, { state: 'setting_up', use_case_id: null, words: null }))).toBe(true)
     expect(setUpMoving(approved(null)), 'null is not setting up').toBe(false)
+  })
+
+  it('reads a waiting approval page again, so a withdrawal or another decision shows without a press (walkthrough 3, D2-07)', () => {
+    const page = (status: SetUpApprovalView['approval']['status']) => ({ approval: { status }, set_up: null, after_yes: null })
+    expect(setUpMoving(page('waiting'))).toBe(true)
+    for (const ended of ['withdrawn', 'declined', 'expired', 'replaced'] as const) expect(setUpMoving(page(ended)), ended).toBe(false)
   })
 
   it('keeps reading while the sandbox builds its copy, so Building turns to Built without a reload', () => {
