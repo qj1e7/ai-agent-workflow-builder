@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PRODUCT } from '../../shell/product'
 import rejectedView from '@contracts/fixtures/views/rejected.final.json'
-import type { ApprovalStepView, RunViewOf } from '../../api/types'
+import type { ApprovalStepView, RunOutcome, RunViewOf } from '../../api/types'
 import type { LiveRun } from './liveRun'
 import card from '@contracts/fixtures/runs/card.json'
 import failure from '@contracts/fixtures/runs/failure.json'
@@ -59,7 +59,7 @@ describe('a Tell in the run\'s chat', () => {
 })
 
 describe('the end of a run that wrote nothing, in the run\'s chat', () => {
-  const finished = (outcome: string): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null })
+  const finished = (outcome: RunOutcome): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null })
 
   it('says nothing was written, which a Tell line before it never contradicts', () => {
     expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Nothing was written.')

@@ -144,6 +144,8 @@ export function speakerName(speaker: Speaker): string {
 }
 
 const app = { kind: 'app' } as const
+/** Outcomes of a run that wrote nothing. Its end says only that, so it never contradicts a Tell line before it. */
+const WROTE_NOTHING: ReadonlySet<RunOutcome> = new Set(['nothing_to_write', 'test_passed'])
 const platform = { kind: 'platform' } as const
 const gate = { kind: 'gate' } as const
 
@@ -219,7 +221,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'retried':
       return { speaker: app, text: item.by ? `${nameOf(item.by)} retried the run.` : 'The run was retried.', tone: 'plain' }
     case 'finished':
-      if (item.outcome === 'nothing_to_write') return { speaker: app, text: 'Done. There was nothing to write.', tone: 'ok' }
+      if (WROTE_NOTHING.has(item.outcome)) return { speaker: app, text: 'Done. Nothing was written.', tone: 'ok' }
       return {
         speaker: app,
         text: item.operation === 'create_ticket' ? `Done. ${count(item.count, 'ticket')} created.` : `Done. ${count(item.count, 'change')} written.`,
@@ -701,7 +703,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'acting':
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return run.outcome === 'test_passed' ? TEST_PASSED : 'Test run passed. There was nothing new to write.'
+      if (testPassed(run)) return run.outcome === 'test_passed' ? TEST_PASSED : 'Test run passed. Nothing was written.'
       if (run.count === 0) return 'Nothing new to write'
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)
