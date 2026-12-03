@@ -136,6 +136,7 @@ from platform_api.builder.versions import (
     Version,
     add_version,
     approved,
+    authors_from,
     authors_json,
     authors_of,
     publish,
@@ -211,7 +212,7 @@ _USE_CASE_ROW = (
     " WHERE use_case_id = %s"
 )
 _IN_N8N = (
-    "SELECT name, document, n8n_version_id FROM builder.use_case_versions"
+    "SELECT name, document, n8n_version_id, also FROM builder.use_case_versions"
     " WHERE use_case_id = %s AND version = %s"
 )
 """Read once the use case's row is locked. Locking it joined to its version would drop the row
@@ -1089,7 +1090,8 @@ class Builder:
                 if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore):
                     return in_n8n
             if draft and in_n8n is not None:
-                await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n)
+                authors = authors_from(row["also"])
+                await _store_in_n8n(uow, use_case_id, row["current_version"], in_n8n, authors)
             if not draft:
                 recorded = versions[0].change
                 if recorded is None:
@@ -2211,8 +2213,9 @@ async def _store_in_n8n(
     authors: Sequence[Publication] = (),
 ) -> None:
     """The version n8n holds now with a new schedule: the same workflow, so every author of the
-    version it was made from stays one of its authors (ADR 0026), and whoever puts it live joins
-    them (`_mark_published`). A Draft has none yet. The sweep grades it, findings included."""
+    version it was made from stays one of its authors (ADR 0026), a Draft's too, as a drafted
+    workflow's parties are, and whoever puts it live joins them (`_mark_published`). The sweep
+    grades it, findings included."""
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
         " grade = %s, published_by = NULL, published_in = NULL, also = %s,"
