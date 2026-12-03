@@ -1,0 +1,200 @@
+import { ApiError } from '../../api/client'
+import type { ConnectionItem, FieldOut, KeyState, OfferedOut, SystemFormOut, SystemId, SystemOut } from '../../api/types'
+import { runWhen } from '../workflows/times'
+import type { SystemIcon } from './marks'
+
+export type Health = 'ok' | 'warn' | 'off'
+
+/** "Today, 9:00" reads "today, 9:00" in the middle of a sentence. */
+const when = (iso: string, now: Date) => runWhen(iso, now).replace(/^Today/, 'today')
+
+/** The sketch writes a time as "today 10:02", with no comma. */
+const sketchWhen = (iso: string, now: Date) => when(iso, now).replace(', ', ' ')
+
+const dot = (words: string) => (/[.!?]$/.test(words) ? words : `${words}.`)
+
+export interface ConnectionWords {
+  readonly label: string
+  readonly health: Health
+  readonly text: string
+  /** A key that runs out soon still works: the card says so and keeps this as a note. */
+  readonly note: string | null
+  /** When the result shown was found, in words. Null when nothing has been tried with the address and key in use now. */
+  readonly checked: string | null
+}
+
+const SAYS: Record<Exclude<ConnectionItem['state'], 'working' | 'not_checked'>, { label: string; health: Health }> = {
+  needs_attention: { label: 'Needs attention', health: 'warn' },
+  not_answering: { label: 'Not working right now', health: 'warn' },
+  not_set_up: { label: 'Not set up', health: 'off' },
+}
+
+/** Words for a connection Home lists as needing someone. The text is the platform's own plain words, not a guess. */
+export function connectionWords(connection: ConnectionItem, now: Date): ConnectionWords {
+  const checked = connection.checked_at ? `Checked ${when(connection.checked_at, now)}` : null
+  const fix = connection.fix ? ` ${dot(connection.fix)}` : ''
+  const problem = dot(connection.problem ?? `${connection.name} needs attention.`)
+  if (connection.state === 'working') {
+    return { label: 'Working', health: 'ok', text: `${connection.name} is working.`, note: connection.expires_at ? `${problem}${fix}` : null, checked }
+  }
+  if (connection.state === 'not_checked') {
+    return { label: 'Not checked', health: 'off', text: dot(connection.problem ?? `${connection.name} has not been checked yet.`), note: null, checked }
+  }
+  const last = connection.state === 'not_answering' && connection.last_ok_at ? ` Last seen working ${when(connection.last_ok_at, now)}.` : ''
+  return { ...SAYS[connection.state], text: `${problem}${last}${fix}`, note: null, checked }
+}
+
+/** One word for each state, here and everywhere a system's state is said. */
+export const STATE_WORD: Readonly<Record<KeyState, string>> = { working: 'Working', not_working: 'Not working', not_tested: 'Not tested' }
+
+export const STATE_HEALTH: Readonly<Record<KeyState, Health>> = { working: 'ok', not_working: 'warn', not_tested: 'off' }
+
+const ICON: Readonly<Record<SystemId, SystemIcon>> = {
+  jira: 'write',
+  gitlab: 'code',
+  teams: 'msg',
+  slack: 'msg',
+  servicenow: 'write',
+  zendesk: 'msg',
+  confluence: 'book',
+  sheets: 'book',
+  notion: 'book',
+  airtable: 'book',
+  pagerduty: 'write',
+  hubspot: 'write',
+  outlook: 'msg',
+  linear: 'write',
+  asana: 'write',
+  trello: 'write',
+  salesforce: 'write',
+  datadog: 'code',
+  sentry: 'code',
+  postgres: 'code',
+  github: 'code',
+}
+
+export const iconOf = (system: SystemId): SystemIcon => ICON[system]
+
+export const SYSTEMS_PATH = '/settings?tab=systems'
+export const ADD_SYSTEM_PATH = `${SYSTEMS_PATH}&add=1`
+
+export const OPERATORS_WORDS = 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.'
+export const READ_ONLY_WORDS = 'Everyone can see if a system works. Operators add, update and fix them.'
+export const CHECK_READS_WORDS = 'A check only reads, so it never changes anything.'
+export const VAULT_WORDS = 'It goes straight to the platform’s vault. Nobody sees it again, not even you.'
+export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes until the test passes.'
+export const PICK_WORDS = 'Pick the one you want workflows to use. n8n tells us what it needs.'
+export const NOT_TESTABLE_WORDS = 'Not available for this system'
+export const NOTHING_YET = 'Nothing yet'
+
+/** "Added by Alice, today 10:02." or, for a system the platform's own settings gave, when that was true. Then who updated it. */
+export function addedLine(system: SystemOut, now: Date): string {
+  const added = system.from_settings || !system.added_by_name ? 'Added when the platform was set up.' : `Added by ${system.added_by_name}, ${sketchWhen(system.added_at, now)}.`
+  const updated = system.updated_by_name && system.updated_at ? ` Updated by ${system.updated_by_name}, ${sketchWhen(system.updated_at, now)}.` : ''
+  const checked = system.tested_at ? ` Checked ${sketchWhen(system.tested_at, now)}.` : ''
+  return `${added}${updated}${checked}`
+}
+
+/** Where a system's key points, then who it signs in as. */
+export function whereLine(system: SystemOut): string | null {
+  const parts = [system.address, system.account].filter((part): part is string => part !== null && part !== '')
+  return parts.length > 0 ? parts.join(' · ') : null
+}
+
+export function healthWords(added: readonly Pick<SystemOut, 'state'>[]): string {
+  if (added.length === 0) return 'No systems added yet.'
+  return `${added.filter((system) => system.state === 'working').length} of ${added.length} working.`
+}
+
+/** A system that wants someone is one that does not work. One that has no test is not a problem to fix. */
+export const systemsNeedYou = (added: readonly Pick<SystemOut, 'state'>[] | undefined): boolean => (added ?? []).some((system) => system.state === 'not_working')
+
+export interface PickerRow {
+  readonly system: SystemId
+  readonly name: string
+  readonly icon: SystemIcon
+  /** Why this one can't be picked: it is added, or n8n needs something first. Null when it can be picked. */
+  readonly reason: string | null
+}
+
+/** The systems whose names hold what was typed, the ones to pick first and the added ones last. */
+export function pickerRows(offered: readonly OfferedOut[], query: string): readonly PickerRow[] {
+  const q = query.trim().toLowerCase()
+  return offered
+    .filter((entry) => entry.name.toLowerCase().includes(q))
+    .map((entry): PickerRow => ({ system: entry.system, name: entry.name, icon: iconOf(entry.system), reason: entry.added ? 'Added' : entry.needs_setup }))
+    .sort((a, b) => Number(a.reason === 'Added') - Number(b.reason === 'Added'))
+}
+
+export const nothingCalled = (query: string): string => `Nothing called “${query.trim()}” in n8n’s list.`
+
+export type FieldValue = string | boolean
+export type FieldValues = Readonly<Record<string, FieldValue>>
+
+/** What a field holds before anyone types. A secret is never prefilled, and a number or a choice starts from n8n's default. */
+export function initialValues(fields: readonly FieldOut[]): FieldValues {
+  return Object.fromEntries(
+    fields.map((field): [string, FieldValue] => {
+      if (field.kind === 'switch') return [field.name, field.default === true]
+      if (field.kind === 'secret' || field.default === null) return [field.name, '']
+      return [field.name, String(field.default)]
+    }),
+  )
+}
+
+/** A field shows while each field it names holds one of its values. */
+export function shownFields(fields: readonly FieldOut[], values: FieldValues): readonly FieldOut[] {
+  return fields.filter((field) => field.shown_when.every((rule) => rule.values.some((value) => String(value) === String(values[rule.field] ?? ''))))
+}
+
+const isEmpty = (field: FieldOut, values: FieldValues) => field.kind !== 'switch' && String(values[field.name] ?? '').trim() === ''
+
+export function firstMissing(fields: readonly FieldOut[], values: FieldValues): FieldOut | undefined {
+  return shownFields(fields, values).find((field) => field.required && isEmpty(field, values))
+}
+
+export const fillInWords = (field: FieldOut): string => `Fill in ${field.label} first`
+
+export function needsWords(name: string, count: number): string {
+  if (count === 0) return `${name} needs nothing filled in.`
+  return `n8n says ${name} needs ${count === 1 ? 'one thing' : `${String(count)} things`}.`
+}
+
+/** What is sent: the fields shown, a number as a number, a switch as a yes or no, and an empty optional field left out. */
+export function payloadOf(fields: readonly FieldOut[], values: FieldValues): Record<string, string | number | boolean> {
+  const sent: Record<string, string | number | boolean> = {}
+  for (const field of shownFields(fields, values)) {
+    const value = values[field.name]
+    if (field.kind === 'switch') sent[field.name] = value === true
+    else if (typeof value === 'string' && value.trim() !== '') sent[field.name] = field.kind === 'number' ? Number(value) : value
+  }
+  return sent
+}
+
+export const askingWords = (name: string): string => `Asking ${name}…`
+export const answeredWords = (name: string): string => `${name} answered. It is Working.`
+
+/** What a save said, in the platform's own plain words. A refusal and a try-again both carry their reason. */
+export function saveFailWords(error: unknown, fallback: (error: unknown) => string): string {
+  return error instanceof ApiError && [403, 409, 422, 503].includes(error.status) ? error.message : fallback(error)
+}
+
+export type Standing = 'new' | 'working' | 'not_working' | 'not_tested'
+
+export const standingOf = (system: SystemOut | undefined): Standing => (system ? system.state : 'new')
+
+/** The line after Done. It never says Working for a system n8n could not test. */
+export function doneWords(name: string, before: Standing, test: 'passed' | 'not_available'): string {
+  const state = test === 'passed' ? 'It is Working.' : 'It is Not tested.'
+  if (before === 'new') return `${name} is added. ${state}`
+  if (test === 'passed' && before === 'not_working') return `${name} is working again.`
+  return test === 'passed' ? `${name} is updated.` : `${name} is updated. ${state}`
+}
+
+export function checkedWords(found: SystemOut): string {
+  if (found.state === 'working') return `Checked just now. ${found.name} answered.`
+  if (found.state === 'not_tested') return `${found.name} has no test in n8n, so it stays Not tested.`
+  return `Checked just now. ${found.state_words ?? `${found.name} is not working.`}`
+}
+
+export const formFieldCount = (form: SystemFormOut, values: FieldValues): number => shownFields(form.fields, values).length

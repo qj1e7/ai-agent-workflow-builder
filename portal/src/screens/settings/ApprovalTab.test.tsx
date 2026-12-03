@@ -9,7 +9,7 @@ import offIn from '../../../../contracts/fixtures/settings/approval.off.in.json'
 import onIn from '../../../../contracts/fixtures/settings/approval.on.in.json'
 import historyApproval from '../../../../contracts/fixtures/settings/history.approval.json'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
-import connections from '../../../../contracts/fixtures/settings/connections.json'
+import systems from '../../../../contracts/fixtures/settings/systems.alice.json'
 import { ApiProvider } from '../../api/context'
 import { ApiError, type ApiClient } from '../../api/client'
 import { createDevSession } from '../../api/session'
@@ -35,7 +35,7 @@ function render({ me = BOB, tab = 'approval', state = 'ready', view }: { me?: Me
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', user], me)
   queryClient.setQueryData(['capabilities', user], registry(state))
-  queryClient.setQueryData(['connections', user], connections)
+  queryClient.setQueryData(['systems', user], systems)
   queryClient.setQueryData(['approval-switch', user], view ?? (me.id === 'bob' ? ON_BOB : (onCarol as ApprovalSwitchView)))
   queryClient.setQueryData(['settings-history', user], historyApproval.changes)
   return renderToStaticMarkup(
@@ -52,17 +52,17 @@ function render({ me = BOB, tab = 'approval', state = 'ready', view }: { me?: Me
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').replace(/ ([,.])/g, '$1').trim()
 
 describe('the Approval tab while the capability is planned', () => {
-  it('is not in the tab list, and its address opens Connections', () => {
+  it('is not in the tab list, and its address opens Systems', () => {
     const html = render({ state: 'planned' })
     expect(html).not.toContain('>Approval<')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
     expect(html).not.toContain('Approve each deploy to live')
   })
 
   it('is offered and accepted only once the registry says ready', () => {
     expect(settingsTabsFor(true, false).map((tab) => tab.id)).not.toContain('approval')
-    expect(settingsTabsFor(true, true).map((tab) => tab.id).slice(0, 2)).toEqual(['connections', 'approval'])
-    expect(tabFrom('approval', true, false)).toBe('connections')
+    expect(settingsTabsFor(true, true).map((tab) => tab.id).slice(0, 2)).toEqual(['systems', 'approval'])
+    expect(tabFrom('approval', true, false)).toBe('systems')
     expect(tabFrom('approval', false, true)).toBe('approval')
     expect(approvalSwitchReady(registry('planned').capabilities)).toBe(false)
     expect(approvalSwitchReady(registry('ready').capabilities)).toBe(true)
@@ -71,9 +71,9 @@ describe('the Approval tab while the capability is planned', () => {
 })
 
 describe('the Approval tab once it is ready', () => {
-  it('sits between Connections and People and permissions and opens from its address', () => {
+  it('sits between Systems and People and permissions and opens from its address', () => {
     const html = render()
-    expect(html).toMatch(/Connections.*<button type="button" aria-pressed="true">Approval.*People and permissions/s)
+    expect(html).toMatch(/Systems.*<button type="button" aria-pressed="true">Approval.*People and permissions/s)
     expect(html).toMatch(/<h2[^>]*>\s*Approval\s*<\/h2>/)
   })
 

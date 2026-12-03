@@ -118,9 +118,9 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     const rows = /<ul[^>]*aria-label="Needs you"[^>]*>([\s\S]*?)<\/ul><\/li><\/ul>/.exec(html)?.[1] ?? ''
     expect(linksIn(rows).slice(0, 4)).toEqual([
       ['Software watchlist stopped Wed 4 Nov at 10:14', '/runs/run_01JB9'],
-      ['Jira isn’t answering', '/settings?tab=connections'],
+      ['Jira isn’t answering', '/settings?tab=systems'],
       ['Bob replied to your report', '/workflows?request=trq_01JD5RP'],
-      ['GitHub key expires Wed 18 Nov', '/settings?tab=connections'],
+      ['GitHub key expires Wed 18 Nov', '/settings?tab=systems'],
     ])
     expect(rows).toContain('<b>Software watchlist</b> stopped Wed 4 Nov at 10:14')
     expect(buttonsIn(rows)).toEqual([])

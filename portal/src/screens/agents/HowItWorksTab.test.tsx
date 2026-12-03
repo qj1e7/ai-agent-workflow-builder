@@ -99,7 +99,7 @@ describe('the What it can do tab', () => {
     expect(words).toContain('Try again in a minute.')
     expect(words).toContain('Needs setup')
     expect(words).toContain('Draft an n8n workflow from your words, for an Approver to check No AI model is connected.')
-    expect(html).toContain('href="/settings?tab=connections"')
+    expect(html).toContain('href="/settings?tab=systems"')
     expect(html).toContain('href="/settings?tab=model"')
   })
 
@@ -137,11 +137,11 @@ describe('the Agents tab list', () => {
     expect(mainOf(render())).not.toMatch(/Suggest a change|Save as version|What should change/)
   })
 
-  it('is not offered to an Approver who is not an Operator, who gets Connections instead', () => {
+  it('is not offered to an Approver who is not an Operator, who gets Systems instead', () => {
     const forBob = render({ me: BOB })
     expect(tileNames(forBob)).toEqual([])
     expect(mainOf(forBob)).not.toContain('Platform agents')
-    expect(mainOf(forBob)).toContain('Connections')
+    expect(mainOf(forBob)).toContain('Systems')
   })
 })
 

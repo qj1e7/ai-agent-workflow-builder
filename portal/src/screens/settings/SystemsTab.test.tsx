@@ -1,0 +1,132 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+import { describe, expect, it } from 'vitest'
+import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
+import systemsBob from '../../../../contracts/fixtures/settings/systems.bob.json'
+import { ApiProvider } from '../../api/context'
+import { createDevSession } from '../../api/session'
+import type { Me, SystemOut, SystemsView } from '../../api/types'
+import { SystemsTab } from './SystemsTab'
+
+const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'], on_list: true }
+const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
+const ALICE_SYSTEMS = systemsAlice as SystemsView
+const BOB_SYSTEMS = systemsBob as SystemsView
+const withSystem = (id: string, change: Partial<SystemOut>): SystemsView => ({ ...ALICE_SYSTEMS, added: ALICE_SYSTEMS.added.map((s) => (s.system === id ? { ...s, ...change } : s)) })
+
+function render({ me = ALICE, systems = ALICE_SYSTEMS, address = '/settings?tab=systems' }: { me?: Me; systems?: SystemsView; address?: string } = {}): string {
+  const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
+  const user = session.cacheScope()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+  queryClient.setQueryData(['me', user], me)
+  queryClient.setQueryData(['systems', user], systems)
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+        <MemoryRouter initialEntries={[address]}>
+          <SystemsTab now={new Date('2026-12-03T03:00:00Z')} />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const text = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replaceAll('&#x27;', "'")
+    .replaceAll('&amp;', '&')
+    .replace(/\s+/g, ' ')
+    .replace(/ ([,.])/g, '$1')
+    .trim()
+const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
+
+const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-system="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
+describe('the Systems tab', () => {
+  const html = render({ systems: ALICE_SYSTEMS })
+
+  it('opens first and shows each added system, and not the ones that are only offered', () => {
+    expect(['jira', 'slack', 'zendesk', 'pagerduty'].map((id) => cardOf(html, id) !== '')).toEqual([true, true, true, true])
+    expect(cardOf(html, 'gitlab')).toBe('')
+  })
+
+  it('says one word for each state, from the same words on the card as in the count', () => {
+    expect(text(cardOf(html, 'jira'))).toContain('Working')
+    expect(text(cardOf(html, 'pagerduty'))).toContain('Not tested')
+    expect(text(cardOf(render({ systems: withSystem('zendesk', { state: 'not_working', state_words: 'Zendesk didn’t accept it.' }) }), 'zendesk'))).toContain('Not working')
+    expect(text(html)).toContain('3 of 4 working.')
+  })
+
+  it('says where each key points and who it signs in as', () => {
+    expect(text(cardOf(html, 'jira'))).toContain('https://codesparks.atlassian.net · workflows@codesparks.example')
+    expect(text(cardOf(html, 'slack'))).toContain('https://slack.com/api')
+  })
+
+  it('says who added a system and when, who updated it, and that the platform’s own were there from the start', () => {
+    expect(text(cardOf(html, 'zendesk'))).toContain('Added by Alice, today 10:02.')
+    expect(text(cardOf(html, 'jira'))).toContain('Added when the platform was set up. Updated by Carol, today 10:07.')
+    expect(text(cardOf(html, 'slack'))).not.toContain('Updated by')
+  })
+
+  it('lists what workflows can read and change, and says Nothing yet where there is nothing', () => {
+    const jira = text(cardOf(html, 'jira'))
+    expect(jira).toContain('Reads Reads Jira issues')
+    expect(jira).toContain('Changes Nothing yet')
+    expect(text(cardOf(html, 'slack'))).toContain('Reads Nothing yet Changes Posts a message in Slack')
+  })
+
+  it('gives a system that does not work an amber callout with n8n’s words and a Fix button, never a plain card', () => {
+    const broken = render({ systems: withSystem('zendesk', { state: 'not_working', state_words: 'Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings' }) })
+    const card = cardOf(broken, 'zendesk')
+    expect(text(card)).toContain('Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings')
+    expect(card).toMatch(/data-tone="bad"/)
+    expect(buttonsIn(card)).toEqual(['Check now for Zendesk', 'Fix Zendesk'])
+    expect(text(html)).not.toContain('Fix Zendesk')
+  })
+
+  it('never says Working for a system n8n could not test', () => {
+    const pagerduty = cardOf(html, 'pagerduty')
+    expect(text(pagerduty)).not.toMatch(/Working|answered/)
+    expect(pagerduty).toMatch(/data-tone="off"/)
+  })
+
+  it('offers an Operator Add a system, Check now and Update on each card, and says who can change what', () => {
+    expect(buttonsIn(html)).toContain('Add a system')
+    expect(buttonsIn(html).filter((b) => b.startsWith('Check now'))).toEqual(['Check now for Jira', 'Check now for Slack', 'Check now for Zendesk', 'Check now for PagerDuty'])
+    expect(buttonsIn(html).filter((b) => b.startsWith('Update'))).toEqual(['Update Jira', 'Update Slack', 'Update Zendesk', 'Update PagerDuty'])
+    expect(text(html)).toContain('Any Operator can add, update or fix a system. Nobody sees a key after it is saved.')
+  })
+
+  it('is read only for an Approver who is not an Operator: Check now only, and the words that say why', () => {
+    const forBob = render({ me: BOB, systems: BOB_SYSTEMS })
+    expect(buttonsIn(forBob).filter((b) => !b.startsWith('Check now'))).toEqual([])
+    expect(buttonsIn(forBob).filter((b) => b.startsWith('Check now')).length).toBeGreaterThan(0)
+    expect(text(forBob)).toContain('Everyone can see if a system works. Operators add, update and fix them.')
+    expect(forBob).not.toMatch(/disabled=""|aria-disabled="true"/)
+    expect(forBob).not.toContain('<input')
+  })
+
+  it('counts from the same states the pills show, with one dot for each system', () => {
+    expect([...html.matchAll(/<i data-tone="([^"]*)"/g)].map((m) => m[1])).toEqual(['ok', 'ok', 'ok', 'off'])
+    expect(text(html)).toContain('A check only reads, so it never changes anything.')
+  })
+
+  it('opens the picker when the address says add=1 and the viewer is an Operator, and not for anyone else', () => {
+    const picker = render({ systems: ALICE_SYSTEMS, address: '/settings?tab=systems&add=1' })
+    expect(text(picker)).toContain('Pick the one you want workflows to use. n8n tells us what it needs.')
+    expect(buttonsIn(picker)).not.toContain('Add a system')
+    expect(text(render({ me: BOB, systems: BOB_SYSTEMS, address: '/settings?tab=systems&add=1' }))).not.toContain('Pick the one you want')
+  })
+
+  it('lists every offered system in the picker: pickable ones as buttons, added ones as Added, ones n8n needs something for with the reason', () => {
+    const picker = render({ systems: ALICE_SYSTEMS, address: '/settings?tab=systems&add=1' })
+    const list = /<ul[^>]*aria-label="Systems n8n can connect to"[\s\S]*?<\/ul>/.exec(picker)?.[0] ?? ''
+    expect(buttonsIn(list)).toContain('GitLab')
+    expect(buttonsIn(list)).not.toContain('Jira')
+    expect(text(list)).toContain('Jira Added')
+    expect(text(list)).toContain("Microsoft Teams Signing in to Microsoft needs an app the platform doesn't have yet.")
+    expect(buttonsIn(list)).not.toContain('Microsoft Teams')
+    expect(list).not.toMatch(/disabled=""|aria-disabled="true"/)
+  })
+})

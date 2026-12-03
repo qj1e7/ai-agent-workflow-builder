@@ -12,7 +12,7 @@ import refusalN8n from '../../../../contracts/fixtures/people/refusal.n8n_operat
 import personApprover from '../../../../contracts/fixtures/people/person.approver.json'
 import capabilities from '../../../../contracts/fixtures/planner/capabilities.json'
 import history from '../../../../contracts/fixtures/settings/history.json'
-import connections from '../../../../contracts/fixtures/settings/connections.json'
+import systemsAlice from '../../../../contracts/fixtures/settings/systems.alice.json'
 import modelActive from '../../../../contracts/fixtures/settings/model.active.json'
 import modelEmpty from '../../../../contracts/fixtures/settings/model.empty.json'
 import pendingAlice from '../../../../contracts/fixtures/settings/model.pending.alice.json'
@@ -22,10 +22,9 @@ import { ApiProvider } from '../../api/context'
 import { ApiError, type ApiClient } from '../../api/client'
 import { sendN8nAccess } from '../../api/settingsQueries'
 import { createDevSession } from '../../api/session'
-import type { ConfirmationOut, ConnectionOut, ConnectionsView, Me, ModelOut, MyN8nOut, PersonOut } from '../../api/types'
+import type { ConfirmationOut, Me, ModelOut, MyN8nOut, PersonOut, SystemOut, SystemsView } from '../../api/types'
 import { MODEL_READ_ONLY_WORDS, NO_MODEL_WORDS, notNowWords } from './ModelTab'
 import { PEOPLE_LEAD } from './PeopleTab'
-import { checkResultWords, GITHUB_KEY_NOTE } from './connections'
 import { n8nAccessWords, ONLY_OPERATORS_WORDS, SETTINGS_OFF_WORDS, settingsErrorWords } from './settings'
 import { SettingsTabs } from './SettingsTabs'
 
@@ -33,12 +32,10 @@ const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'], on_list: true }
 
-const ALL = connections as ConnectionsView
-const withConnection = (id: string, change: Partial<ConnectionOut>): ConnectionsView => ({ ...ALL, connections: ALL.connections.map((c) => (c.id === id ? { ...c, ...change } : c)) })
-const CALM: ConnectionsView = {
-  ...ALL,
-  connections: ALL.connections.map((c) => ({ ...c, state: c.id === 'model' ? c.state : 'working', problem: c.id === 'model' ? c.problem : null, fix: c.id === 'model' ? c.fix : null, expires_at: null })),
-}
+const ALICE_SYSTEMS = systemsAlice as SystemsView
+const withSystem = (id: string, change: Partial<SystemOut>): SystemsView => ({ ...ALICE_SYSTEMS, added: ALICE_SYSTEMS.added.map((s) => (s.system === id ? { ...s, ...change } : s)) })
+/** Every added system works, so nothing marks the tab. */
+const CALM: SystemsView = { ...ALICE_SYSTEMS, added: ALICE_SYSTEMS.added.map((s) => ({ ...s, state: 'working', state_words: null })) }
 
 const PEOPLE = list.people as PersonOut[]
 const DAVE_ID = 'per_01JD4VE'
@@ -50,15 +47,16 @@ const approverOnly = (confirmations: { confirmations: unknown[] }) =>
 
 interface Setup {
   readonly me?: Me
-  readonly tab?: 'connections' | 'model' | 'people' | 'how'
-  readonly connections?: ConnectionsView | Error
+  readonly tab?: 'systems' | 'model' | 'people' | 'how'
+  readonly systems?: SystemsView
+  readonly address?: string
   readonly model?: unknown
   readonly people?: PersonOut[]
   readonly confirmations?: ConfirmationOut[]
   readonly myN8n?: MyN8nOut
 }
 
-function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPLE, confirmations = [], connections: shown = CALM, myN8n }: Setup = {}): string {
+function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPLE, confirmations = [], systems: shown = CALM, address, myN8n }: Setup = {}): string {
   const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
   const user = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -67,14 +65,14 @@ function render({ me = ALICE, tab = 'model', model = modelActive, people = PEOPL
   queryClient.setQueryData(['people', user], people)
   queryClient.setQueryData(['confirmations', user], confirmations)
   queryClient.setQueryData(['settings-history', user], history.changes)
-  queryClient.setQueryData(['connections', user], shown)
+  queryClient.setQueryData(['systems', user], shown)
   queryClient.setQueryData(['capabilities', user], capabilities)
   if (myN8n) queryClient.setQueryData(['my-n8n', user], myN8n)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
-        <MemoryRouter initialEntries={[tab === 'connections' ? '/settings' : `/settings?tab=${tab}`]}>
-          <SettingsTabs now={new Date('2026-11-09T03:00:00Z')} />
+        <MemoryRouter initialEntries={[address ?? (tab === 'systems' ? '/settings' : `/settings?tab=${tab}`)]}>
+          <SettingsTabs now={new Date(tab === 'systems' ? '2026-12-03T03:00:00Z' : '2026-11-09T03:00:00Z')} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -95,22 +93,22 @@ const checkboxes = (html: string) => [...html.matchAll(/<input[^>]*type="checkbo
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
 
 describe('the Settings tabs', () => {
-  it('offer Connections, People and permissions, the AI model and How it works to an Operator, in that order, with the one shown marked pressed', () => {
-    const html = render({ tab: 'connections' })
+  it('offer Systems, People and permissions, the AI model and How it works to an Operator, in that order, with the one shown marked pressed', () => {
+    const html = render({ tab: 'systems' })
     expect(html).toMatch(/role="group" aria-label="Settings sections"/)
     expect(html).toMatch(
-      /<button type="button" aria-pressed="true">Connections.*<button type="button" aria-pressed="false">People and permissions.*<button type="button" aria-pressed="false">AI model.*<button type="button" aria-pressed="false">How it works/s,
+      /<button type="button" aria-pressed="true">Systems.*<button type="button" aria-pressed="false">People and permissions.*<button type="button" aria-pressed="false">AI model.*<button type="button" aria-pressed="false">How it works/s,
     )
     expect(render({ tab: 'people' })).toMatch(/<button type="button" aria-pressed="true">People and permissions/)
     expect(render({ tab: 'model' })).toMatch(/<button type="button" aria-pressed="true">AI model/)
     expect(render({ tab: 'how' })).toMatch(/<button type="button" aria-pressed="true">How it works/)
   })
 
-  it('leave How it works out for an Approver who is not an Operator, and open Connections if the address asks for it', () => {
+  it('leave How it works out for an Approver who is not an Operator, and open Systems if the address asks for it', () => {
     const html = render({ me: BOB, tab: 'how' })
-    expect(buttonsIn(html).slice(0, 3)).toEqual(['Connections', 'Approval', 'People and permissions'])
+    expect(buttonsIn(html).slice(0, 3)).toEqual(['Systems', 'Approval', 'People and permissions'])
     expect(html).not.toContain('How it works')
-    expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
   })
 
   it('put the Agent library’s tabs inside How it works', () => {
@@ -149,119 +147,18 @@ describe('the Settings tabs', () => {
   })
 })
 
-const cardOf = (html: string, id: string) => new RegExp(`<article[^>]*data-connection="${id}"[\\s\\S]*?</article>`).exec(html)?.[0] ?? ''
-
-describe('the Connections tab', () => {
-  const html = render({ tab: 'connections', connections: ALL })
-
-  it('opens first and shows Jira, GitHub and Teams, but not the AI model, which has its own tab', () => {
-    expect(['jira', 'github', 'teams'].map((id) => cardOf(html, id) !== '')).toEqual([true, true, true])
-    expect(cardOf(html, 'model')).toBe('')
+describe('the Systems tab mark', () => {
+  it('marks the tab when a system does not work, and not when all work or one only has no test', () => {
+    const broken = withSystem('zendesk', { state: 'not_working', state_words: 'x' })
+    expect(render({ tab: 'people', systems: broken })).toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people', systems: ALICE_SYSTEMS })).not.toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
+    expect(render({ tab: 'people' })).not.toMatch(/Systems[^<]*<span class="[^"]*dot[^"]*"/)
   })
 
-  it('says a working connection works, when it was checked, what uses it and the key’s last two characters', () => {
-    const jira = text(cardOf(render({ tab: 'connections', connections: withConnection('jira', { key_ends_in: '9c' }) }), 'jira'))
-    expect(jira).toContain('Working')
-    expect(jira).not.toContain('Jira is working.')
-    expect(jira).toContain('Checked today, 9:00')
-    expect(jira).toContain('Practice copy')
-    expect(jira).toContain('What uses it Read Jira tickets Find tickets by when they were last updated, their type or who owns them Create a Jira ticket after approval')
-    expect(cardOf(render({ tab: 'connections', connections: withConnection('jira', { key_ends_in: '9c' }) }), 'jira').match(/<li>/g)).toHaveLength(3)
-    expect(jira).toContain('Key Ends in 9c')
-    expect(jira).not.toContain('Post messages')
-  })
-
-  it('says a key that runs out soon, with the one fix the platform gave, and that the result may be old for GitHub', () => {
-    const github = text(cardOf(html, 'github'))
-    expect(github).toContain('Working')
-    expect(github).not.toContain('Key running out')
-    expect(github).toContain('The key runs out soon. Ask whoever set up GitHub for a new key before this one runs out.')
-    expect(github).toContain(GITHUB_KEY_NOTE)
-    expect(text(cardOf(html, 'jira'))).not.toContain(GITHUB_KEY_NOTE)
-  })
-
-  it('gives a card that needs someone the amber pill, so it is never plain', () => {
-    expect(cardOf(html, 'teams')).toMatch(/data-tone="wait"/)
-    expect(cardOf(html, 'jira')).toMatch(/data-tone="ok"/)
-  })
-
-  it('says a connection that does not answer, when it last worked, and the one fix', () => {
-    const teams = text(cardOf(html, 'teams'))
-    expect(teams).toContain('Not working right now')
-    expect(teams).toContain('Teams did not take the last message. Last seen working')
-    expect(teams).toContain('Ask whoever set up the Teams address to check that it still works.')
-  })
-
-  it('never says a connection that was not checked works, and leaves out a time it has not got', () => {
-    const teams = text(cardOf(render({ tab: 'connections', connections: withConnection('teams', { state: 'not_checked', checked_at: null, problem: 'Not checked yet. Teams is tried when the first approval request is sent.', fix: null }) }), 'teams'))
-    expect(teams).toContain('Not checked yet. Teams is tried when the first approval request is sent.')
-    expect(teams).not.toMatch(/is working|Checked /)
-  })
-
-  it('offers Check now to an Operator on each of the three, and nothing to replace a key', () => {
-    expect(buttonsIn(html).filter((b) => b.startsWith('Check now'))).toEqual(['Check now for Jira', 'Check now for GitHub', 'Check now for Teams'])
-    expect(text(html)).not.toMatch(/Replace the key/)
-  })
-
-  it('is read-only for an Approver who is not an Operator, and says only Operators change settings', () => {
-    const forBob = render({ me: BOB, tab: 'connections', connections: { ...ALL, you_can_check: false } })
-    expect(buttonsIn(forBob).filter((b) => b.startsWith('Check now'))).toEqual([])
-    expect(forBob).not.toMatch(/disabled=""|aria-disabled="true"/)
-    expect(text(forBob)).toContain(ONLY_OPERATORS_WORDS)
-  })
-
-  it('puts the name over the time it was checked', () => {
-    expect(cardOf(html, 'jira')).toMatch(/<h3>Jira<\/h3><p[^>]*>Checked today, 9:00\.?<\/p>/)
-  })
-
-  it('counts every card it shows: the Tell flow sits under them, out of the cards a check reaches (walkthrough 3)', () => {
-    const cards = html.match(/<article class="_connection_\w+"/g) ?? []
-    expect(text(html)).toContain(`of ${String(cards.length)} working.`)
-    expect(html.match(/<i data-tone=/g)).toHaveLength(cards.length)
-    expect(text(cardOf(html, 'tell'))).toContain('Tell flow')
-  })
-
-  it('shows the Tell flow as a connection fact, read only, and never its address or a claim that it posts yet', () => {
-    const set = text(cardOf(html, 'tell'))
-    expect(set).toContain('Tell flow Set Workflows can post and email with it once Tell blocks arrive.')
-    expect(set).toContain('Posts in CODESparks Ops')
-    expect(set).toContain('Emails ops-lead@codesparks.example, support@codesparks.example')
-    expect(set).toContain('Who changes these Whoever set up the platform, in its settings. The chat can’t change them.')
-    const unset = text(cardOf(render({ tab: 'connections', connections: { ...ALL, tell: { flow_set: false, channel: 'CODESparks Ops', email_to: [] } } }), 'tell'))
-    expect(unset).toContain('Tell flow Not set Not set up yet. Workflows can post and email with it once it is set and Tell blocks arrive.')
-    expect(unset).toContain('Emails Nobody yet')
-    expect(buttonsIn(cardOf(html, 'tell'))).toEqual([])
-    expect(html).not.toMatch(/sig=|logic\.azure/)
-  })
-
-  it('marks the tab when a connection needs someone, and not when all is well', () => {
-    expect(render({ tab: 'people', connections: ALL })).toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
-    expect(render({ tab: 'people' })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
-  })
-
-  it('shows Confluence not set up on its card, and marks no tab for it', () => {
-    const unset = { ...CALM, connections: CALM.connections.map((c) => (c.id === 'confluence' ? (ALL.connections.find((a) => a.id === 'confluence') as ConnectionOut) : c)) }
-    expect(render({ tab: 'people', connections: unset })).not.toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
-    const card = text(render({ tab: 'connections', connections: unset }))
-    expect(card).toContain('Confluence')
-    expect(card).toContain('Not set up')
-    expect(card).toContain('Confluence is not connected. Ask whoever set up the platform to connect Confluence.')
-    expect(buttonsIn(render({ tab: 'connections', connections: unset }))).not.toContain('Check now for Confluence')
-  })
-})
-
-describe('what a Check now found', () => {
-  const found = (change: Partial<ConnectionOut>): ConnectionOut => ({ ...(ALL.connections[0] as ConnectionOut), ...change })
-  it('says it answered only when the state is working', () => {
-    expect(checkResultWords(found({ state: 'working' }))).toBe('Checked just now. Jira answered.')
-  })
-  it('says nothing was tried when the platform tried nothing, and never claims a test', () => {
-    const words = checkResultWords(found({ id: 'teams', name: 'Teams', state: 'not_checked', problem: 'Not checked yet. Teams is tried when the first approval request is sent.' }))
-    expect(words).toBe('Not checked yet. Teams is tried when the first approval request is sent.')
-    expect(words).not.toMatch(/Checked just now|answered|works/)
-  })
-  it('says what is still wrong when the connection does not work', () => {
-    expect(checkResultWords(found({ state: 'not_answering', problem: 'Jira is not answering.' }))).toBe('Checked just now. Jira is not answering.')
+  it('is what an old Connections address opens', () => {
+    const html = render({ tab: 'systems', systems: ALICE_SYSTEMS, address: '/settings?tab=connections' })
+    expect(html).toMatch(/<button type="button" aria-pressed="true">Systems/)
+    expect(text(html)).toContain('3 of 4 working.')
   })
 })
 
@@ -425,7 +322,7 @@ describe('the People and permissions tab', () => {
     expect(text(rowOf(html, 'Carol'))).toMatch(/Operator$/)
     expect(text(rowOf(html, 'Dave'))).toMatch(/Operator and Approver$/)
     expect(html).not.toContain('<form')
-    expect(buttonsIn(html).filter((name) => !['Connections', 'Approval', 'AI model', 'People and permissions'].includes(name))).toEqual([])
+    expect(buttonsIn(html).filter((name) => !['Systems', 'Approval', 'AI model', 'People and permissions'].includes(name))).toEqual([])
   })
 
   it('explains the rules, two Approvers and one Operator among them', () => {
@@ -446,15 +343,6 @@ describe('the People and permissions tab', () => {
     for (const html of [render(), render({ tab: 'people' }), render({ me: BOB, tab: 'people' })]) {
       expect(text(html)).not.toMatch(/room lead|release checker|use case/i)
     }
-  })
-})
-
-describe('the Teams card', () => {
-  it('says Teams sends approval requests to Approvers, and nothing about messages', () => {
-    const teams = text(cardOf(render({ tab: 'connections' }), 'teams'))
-    expect(teams).toContain('What it does Sends approval requests to Approvers')
-    expect(teams).not.toMatch(/post|message/i)
-    expect(text(cardOf(render({ tab: 'connections' }), 'jira'))).not.toContain('What it does')
   })
 })
 
@@ -549,31 +437,8 @@ describe('n8n access on People and permissions', () => {
 })
 
 describe('the Settings tabs, in the taste pass', () => {
-  it('lead with one finding on Connections, counted from the cards, and carry no intro lines', () => {
-    const some = text(render({ tab: 'connections', connections: ALL }))
-    expect(some).toContain('2 of 4 working. A check only reads, so it never changes anything.')
-    expect(text(render({ tab: 'connections' }))).toContain('4 of 4 working.')
-    expect(some).not.toContain('The systems the platform signs in to')
-    expect(text(render({ tab: 'model' }))).not.toContain('The model the agents use to plan')
-  })
-
-  it('count the working connections from the same words as the card pills, and give not set up the grey tone on the dot', () => {
-    const html = render({ tab: 'connections', connections: ALL })
-    const cards = ['jira', 'github', 'teams', 'confluence'].map((id) => text(cardOf(html, id)))
-    const pills = cards.filter((card) => / Working /.test(` ${card} `) && !card.includes('Not working')).length
-    expect(text(html)).toContain(`${pills} of 4 working.`)
-    const dots = [...html.matchAll(/<i data-tone="([^"]*)"/g)].map((m) => m[1])
-    expect(dots).toEqual(['ok', 'ok', 'wait', 'off'])
-  })
-
-  it('still mark the Connections tab when an expiring key is the only issue', () => {
-    const calm = { ...CALM, connections: CALM.connections.map((c) => (c.id === 'github' ? { ...c, expires_at: '2026-11-18T09:00:00Z' } : c)) }
-    expect(render({ tab: 'people', connections: calm })).toMatch(/Connections[^<]*<span class="[^"]*dot[^"]*"/)
-    expect(text(render({ tab: 'connections', connections: calm }))).toContain('4 of 4 working.')
-  })
-
   it('keep each tab name as a hidden heading, not a visible repeat', () => {
-    for (const [tab, name] of [['connections', 'Connections'], ['people', 'People and permissions'], ['model', 'AI model']] as const) {
+    for (const [tab, name] of [['systems', 'Systems'], ['people', 'People and permissions'], ['model', 'AI model']] as const) {
       const html = render({ tab })
       expect(html).toMatch(new RegExp(`<h2[^>]*class="[^"]*visually-hidden[^"]*"[^>]*>${name}</h2>`))
     }

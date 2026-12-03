@@ -341,17 +341,18 @@ describe('the AI model', () => {
 })
 
 describe('the tabs', () => {
-  it('open on Connections unless the address names another tab', () => {
-    expect(tabFrom(null, true)).toBe('connections')
+  it('open on Systems unless the address names another tab, and send an old Connections link there', () => {
+    expect(tabFrom(null, true)).toBe('systems')
+    expect(tabFrom('connections', true)).toBe('systems')
     expect(tabFrom('people', true)).toBe('people')
     expect(tabFrom('model', true)).toBe('model')
-    expect(tabFrom('nonsense', true)).toBe('connections')
+    expect(tabFrom('nonsense', true)).toBe('systems')
   })
 
   it('offer How it works to an Operator and to nobody else', () => {
     expect(tabFrom('how', true)).toBe('how')
-    expect(tabFrom('how', false)).toBe('connections')
-    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Connections', 'People and permissions', 'AI model', 'How it works'])
-    expect(settingsTabsFor(false).map((tab) => tab.label)).toEqual(['Connections', 'People and permissions', 'AI model'])
+    expect(tabFrom('how', false)).toBe('systems')
+    expect(settingsTabsFor(true).map((tab) => tab.label)).toEqual(['Systems', 'People and permissions', 'AI model', 'How it works'])
+    expect(settingsTabsFor(false).map((tab) => tab.label)).toEqual(['Systems', 'People and permissions', 'AI model'])
   })
 })
