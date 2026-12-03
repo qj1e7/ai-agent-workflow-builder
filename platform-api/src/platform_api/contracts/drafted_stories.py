@@ -8,6 +8,7 @@ use."""
 
 from datetime import UTC, datetime, timedelta
 
+from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
@@ -18,9 +19,11 @@ from platform_api.builder.drafted_settings import (
     settings_of,
 )
 from platform_api.builder.drafted_views import (
+    CheckView,
     DeploySystemView,
     DeployView,
     DeployWriteView,
+    DraftAnswerIn,
     DraftedItemView,
     DraftedListView,
     DraftedSandboxView,
@@ -83,7 +86,8 @@ KNOWN = KnownOptions(
     {},
 )
 OPTIONS = DrafterFacts(
-    jira_projects=["MOCK"],
+    jira_projects=["MOCK", "SUP"],
+    jira_writes=["MOCK"],
     repositories=["langchain-ai/langgraph"],
     channels=["#support", "#eng-housekeeping"],
 )
@@ -255,19 +259,38 @@ def _view(
     run_time: str | None,
     answered: bool = True,
     typed_in_n8n: tuple[str, ...] = (),
+    defaulted: bool = False,
+    linked: bool = False,
     **changes: object,
 ) -> DraftedWorkflowView:
     """Carol's drafted release check, its copy built in the sandbox n8n. Her words named the run
     time, or only its day, or she typed a setting in the sandbox n8n, and she chose who says yes
-    on each run, or hasn't yet."""
+    on each run, or hasn't yet. Or the team's defaults filled the Jira project and who approves
+    (DG14), or she pasted a link to the repository."""
     plan, document = drafted_release_check(run_time)
+    if defaulted:
+        plan = plan.model_copy(
+            update={
+                "settings": [
+                    s.model_copy(update={"mark": "guessed"}) if s.id == "jira_project" else s
+                    for s in plan.settings
+                ]
+            }
+        )
     sources = {
         s.id: Source(str(s.value), "n8n" if s.id in typed_in_n8n else "words", CAROL)
         for s in plan.settings
         if s.mark == "filled"
     }
-    if answered:
+    if defaulted:
+        sources["jira_project"] = Source("MOCK", "default", None)
+        sources[APPROVERS] = Source(ANY_APPROVER, "default", None)
+    elif answered:
         sources[APPROVERS] = Source(ANY_APPROVER, "chose", CAROL)
+    if linked:
+        sources["repository"] = Source(
+            "langchain-ai/langgraph", "link", CAROL, "langchain-ai/langgraph"
+        )
     settings = settings_of(plan, sources)
     report = workflow_report(
         Drafted(document, {}, report_settings(settings, CAROL, NAMES)),
@@ -466,6 +489,49 @@ def drafted_fixtures() -> dict[str, WireModel]:
             use_case_id=USE_CASE_ID, version=1, simulation=SIMULATED
         ),
         "builder/drafted.question.json": _view("monday", answered=False),
+        "builder/drafted.defaults.json": _view("monday 09:00", answered=False, defaulted=True),
+        "builder/drafted.link.json": _view("monday 09:00", linked=True),
+        "builder/drafted.checks.json": _view(
+            "monday 09:00",
+            linked=True,
+            can_deploy=False,
+            why_not_deploy=fix_first(1),
+            checks=[
+                CheckView(
+                    state="passed",
+                    words="GitHub repository langchain-ai/langgraph found",
+                    system="GitHub",
+                    system_id=None,
+                    setting="repository",
+                ),
+                CheckView(
+                    state="not_added",
+                    words="Slack isn't added yet, so the workflow can't reach it.",
+                    system="Slack",
+                    system_id="slack",
+                    setting=None,
+                ),
+            ],
+        ),
+        "builder/drafted.check-not-found.json": _view(
+            "monday 09:00",
+            can_deploy=False,
+            why_not_deploy=fix_first(1),
+            checks=[
+                CheckView(
+                    state="not_found",
+                    words="GitHub repository langchain-ai/langgraph not found.",
+                    system="GitHub",
+                    system_id=None,
+                    setting="repository",
+                )
+            ],
+        ),
+        "builder/drafted.answer.link.json": DraftAnswerIn(
+            revision=2,
+            setting="repository",
+            link="https://github.com/langchain-ai/langgraph",
+        ),
         "builder/drafted.in-n8n.json": ready.model_copy(
             update={
                 "in_n8n": DraftedInN8nView(

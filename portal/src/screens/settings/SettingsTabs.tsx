@@ -9,6 +9,7 @@ import { ModelTab } from './ModelTab'
 import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
+import { TeamDefaultsTab } from './TeamDefaultsTab'
 import { modelNeedsYou, needsYou, settingsTabsFor, tabFrom, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
@@ -19,6 +20,7 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   const systems = useSystems().data
   return {
     systems: systemsNeedYou(systems?.added),
+    defaults: false,
     approval: false,
     model: modelNeedsYou(model, me),
     people: needsYou(confirmations, 'approver'),
@@ -48,7 +50,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
-      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
+      {tab === 'systems' ? <SystemsTab now={now} /> : tab === 'defaults' ? <TeamDefaultsTab /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )
 }

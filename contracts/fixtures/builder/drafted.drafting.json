@@ -22,6 +22,7 @@
   "can_deploy": false,
   "can_discard": false,
   "why_not_deploy": "It's still drafting.",
+  "checks": [],
   "replaced_waiting": false,
   "approval": null,
   "deploy": null,

@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 from platform_api.auth import DevUsers, Me
 from platform_api.builder import TEMPLATES
 from platform_api.builder.changes import ChangeView, WorkflowChangeOut
-from platform_api.builder.drafted_views import DraftedListView
+from platform_api.builder.drafted_views import DraftAnswerIn, DraftedListView
 from platform_api.builder.drafted_workflows import DeployApprovalView, DraftedWorkflowView
 from platform_api.builder.home import HomeOut
 from platform_api.builder.http import SuggestOut, TemplateList, UseCaseView
@@ -43,6 +43,7 @@ from platform_api.builder.planner import (
 )
 from platform_api.builder.planner_deploys import PlannerDeployView
 from platform_api.builder.simulation_views import UseCaseSimulationView
+from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import DeniedReason, WireVerdict, activity_events_adapter
 from platform_api.monitoring.http import TroubleshootingOut
@@ -355,6 +356,10 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
     "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
     "settings/me.approval_off.json": TypeAdapter(Me),
+    "settings/team-defaults.alice.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-defaults.bob.json": TypeAdapter(TeamDefaultsOut),
+    "settings/team-default.in.json": TypeAdapter(TeamDefaultIn),
+    "settings/team-default.ask.in.json": TypeAdapter(TeamDefaultIn),
     "settings/systems.alice.json": TypeAdapter(SystemsView),
     "settings/systems.bob.json": TypeAdapter(SystemsView),
     "settings/system.form.zendesk.json": TypeAdapter(SystemFormOut),
@@ -433,8 +438,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "test-failed",
             "declined",
             "discarded",
+            "defaults",
+            "link",
+            "checks",
+            "check-not-found",
         )
     },
+    "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
     "builder/deploy-approval.bob.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
-import type { AddPersonIn, ApprovalSwitchIn, ConfirmationDecisionIn } from './types'
+import type { AddPersonIn, ApprovalSwitchIn, ConfirmationDecisionIn, ChangeableDefault } from './types'
 
 const settingsKeys = {
   people: (user: string) => ['people', user] as const,
@@ -11,6 +11,7 @@ const settingsKeys = {
   n8nLogin: (user: string) => ['n8n-login', user] as const,
   history: (user: string) => ['settings-history', user] as const,
   approval: (user: string) => ['approval-switch', user] as const,
+  teamDefaults: (user: string) => ['team-defaults', user] as const,
 }
 
 export function usePeopleList(options?: { readonly staleTime?: number }) {
@@ -195,5 +196,30 @@ export function useSetApproval() {
     mutationFn: (body: ApprovalSwitchIn) => sendApproval(client, body),
     onSuccess: () =>
       Promise.all(['approval-switch', 'settings-history', 'me'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  })
+}
+
+export function useTeamDefaults() {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: settingsKeys.teamDefaults(user),
+    queryFn: async () => unwrap(await client.GET('/api/v1/settings/team-defaults')),
+    staleTime: 0,
+  })
+}
+
+export async function sendTeamDefault(client: ApiClient, key: ChangeableDefault, value: string | null) {
+  return unwrap(await client.PUT('/api/v1/settings/team-defaults/{key}', { params: { path: { key } }, body: { value } }))
+}
+
+/** A new default is what the Planner fills in on the next draft, so the answer is the list now. */
+export function useSetTeamDefault() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation({
+    mutationFn: ({ key, value }: { key: ChangeableDefault; value: string | null }) => sendTeamDefault(client, key, value),
+    onSuccess: (view) => queryClient.setQueryData(settingsKeys.teamDefaults(user), view),
   })
 }

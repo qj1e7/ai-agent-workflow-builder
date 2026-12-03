@@ -149,14 +149,20 @@ describe('the drafted workflow card', () => {
 
   describe('the Approval step rows', () => {
     const base = ready as DraftedWorkflowView
-    const kept = [{ write: 'Make the ticket', kept: true, words: 'It waits for an Approver on each run, before each ticket is made.' }]
-    const removed = [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }]
+    const kept = [{ write: 'Make the ticket', kept: true, words: 'It waits for an Approver on each run, before each ticket is made.', from_words: false }]
+    const removed = [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }]
     const stepButtons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? '')).filter((label) => /^(?:Remove the step|Put it back)/.test(label))
 
     it('draws one row for each write with Remove the step where the step stands', () => {
       const html = card({ ...base, approval_steps: kept })
       expect(text(html)).toContain('Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made.')
       expect(stepButtons(html)).toEqual(['Remove the step before “Make the ticket”'])
+    })
+
+    it('says From your words on a step the person’s own words asked for, and on no other', () => {
+      const said = card({ ...base, approval_steps: kept.map((step) => ({ ...step, from_words: true })) })
+      expect(text(said)).toContain('before each ticket is made. From your words')
+      expect(text(card({ ...base, approval_steps: kept }))).not.toContain('From your words')
     })
 
     it('draws a removed step with Put it back, the words it was removed in and the risk note, marked in words as well as colour', () => {

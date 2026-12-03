@@ -8,7 +8,9 @@ run to a write through our blocks, and the write key each of n8n's own blocks th
 
 Five kinds are never guessed: the run time, the Jira project, a channel or an address a notice
 posts to, the Approvers and a write key. A place the class file names as where a notice posts,
-written out in the plan, becomes a setting too, so nothing there stands as a guess.
+written out in the plan, becomes a setting too, so nothing there stands as a guess. A team default
+is the one exception: it fills a Jira project or the Approvers as a guess the card shows, never a
+run time (DG14).
 
 Pure."""
 
@@ -37,7 +39,7 @@ from platform_api.orchestration import (
 from platform_api.shared import UserId
 
 type Kind = SettingKind | Literal["approvers", "key"]
-type How = Literal["words", "chose", "typed", "n8n"]
+type How = Literal["words", "chose", "typed", "n8n", "default", "link"]
 type Mark = SettingMark
 
 APPROVERS: Final = "approvers"
@@ -105,6 +107,8 @@ PICK_THE_DAY: Final = "Pick how often it runs first."
 _TIME: Final = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?\s*$", re.IGNORECASE)
 _RUN_TIME: Final = re.compile(r"^([a-z_]+) (\d{2}):(\d{2})$")
 _REPOSITORY: Final = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$")
+PAGE_ID: Final = re.compile(r"\d{1,20}")
+"""A Confluence page outside the team's list is read by its id (DG13)."""
 _EMAIL: Final = re.compile(r"^[^@\s,;<>\"']{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 
 
@@ -115,6 +119,8 @@ class Source:
     value: str
     how: How
     by: UserId | None
+    name: str | None = None
+    """The system's own name for a value a pasted link gave, as a Confluence page's title."""
 
 
 type Sources = Mapping[str, Source]
@@ -133,6 +139,8 @@ class SettingNow:
     """How a filled value was given."""
     block: str | None = None
     """For the Approvers and a key: the block it is for, shown in quotes."""
+    writes: bool = False
+    """It fills where Propose a change writes, which takes only the team's own Jira projects."""
 
 
 @dataclass(frozen=True)
@@ -172,7 +180,11 @@ def key_id(block: str) -> str:
 def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
     """Every setting of the revision: the plan's, then a write key for each of n8n's own blocks
     that writes, then who says yes on each run to the writes through our blocks."""
-    settings = [_from_plan(s, sources.get(s.id)) for s in plan.settings]
+    proposes = {b.name for b in plan.blocks if b.type == TYPE_OF["propose"]}
+    settings = [
+        _from_plan(s, sources.get(s.id), any(f.block in proposes for f in s.fills))
+        for s in plan.settings
+    ]
     for block in plan.blocks:
         if _writes_with_a_key(block.type, block.version, block.parameters):
             settings.append(
@@ -184,13 +196,15 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
     if writes:
         given = sources.get(APPROVERS)
         filled = given is not None and given.value == ANY_APPROVER
+        defaulted = given is not None and given.how == "default"
+        mark: Mark = "needed" if not filled else "guessed" if defaulted else "filled"
         settings.append(
             SettingNow(
                 APPROVERS,
                 "approvers",
                 "Who approves on each run",
                 ANY_APPROVER if filled else None,
-                "filled" if filled else "needed",
+                mark,
                 given if filled else None,
                 writes[0] if len(writes) == 1 else None,
             )
@@ -201,7 +215,7 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
 RUN_TIME_LABEL: Final = "Run time"
 
 
-def _from_plan(setting: PlanSetting, given: Source | None) -> SettingNow:
+def _from_plan(setting: PlanSetting, given: Source | None, writes: bool) -> SettingNow:
     value, mark = setting.value, setting.mark
     if setting.kind == "run_time":
         # Code names it: the drafter's own label has been a block's name, "Every Monday at 9am".
@@ -211,10 +225,16 @@ def _from_plan(setting: PlanSetting, given: Source | None) -> SettingNow:
         if reading is None:
             day = value if value in DAYS_SAID else None
             value, mark = day, "needed"
+    if mark == "guessed" and given is not None and given.how == "default" and given.value == value:
+        return SettingNow(
+            setting.id, setting.kind, setting.label, value, mark, given, writes=writes
+        )
     if mark != "filled" or value is None:
-        return SettingNow(setting.id, setting.kind, setting.label, value, mark, None)
+        return SettingNow(setting.id, setting.kind, setting.label, value, mark, None, writes=writes)
     source = given if given is not None and given.value == value else Source(value, "words", None)
-    return SettingNow(setting.id, setting.kind, setting.label, value, "filled", source)
+    return SettingNow(
+        setting.id, setting.kind, setting.label, value, "filled", source, writes=writes
+    )
 
 
 def run_time_of(value: str | None) -> tuple[Day, str] | None:
@@ -263,7 +283,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             times = tuple(Choice(t, _clock(t)) for t in TIME_CHOICES)
             return Asking("When", f"{DAYS_SAID[day]}, at what time?", times, TYPE_A_TIME, None)
         case "jira_project":
-            return _pick("Jira", "Which Jira project should it use?", facts.jira_projects, False)
+            known = facts.jira_writes if setting.writes else facts.jira_projects
+            return _pick("Jira", "Which Jira project should it use?", known, False, facts.names)
         case "channel":
             if not facts.channels:
                 return Asking(
@@ -281,9 +302,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
                 "GitHub", "Which GitHub repository should it read?", facts.repositories, True
             )
         case "confluence_page":
-            return _pick(
-                "Confluence", "Which Confluence page should it read?", facts.confluence_pages, False
-            )
+            words = "Which Confluence page should it read?"
+            return _pick("Confluence", words, facts.confluence_pages, False, facts.names, False)
         case "address":
             return Asking("To", "Which email address should it send to?", (), TYPE_ONE, None)
         case "text":
@@ -298,10 +318,19 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
             )
 
 
-def _pick(key: str, words: str, known: Sequence[str], typed_too: bool) -> Asking:
-    """Up to four of the team's own, and a box to type in when there are more, or when any
-    value of the right shape may do."""
-    choices = tuple(Choice(v, v) for v in known[:4])
+def _pick(
+    key: str,
+    words: str,
+    known: Sequence[str],
+    typed_too: bool,
+    names: Mapping[str, str] | None = None,
+    with_value: bool = True,
+) -> Asking:
+    """Up to four of what the system's key reaches, each with the system's own name for it, as
+    "OPS, Operations", and a box to type in when there are more, or when any value of the right
+    shape may do."""
+    named = names or {}
+    choices = tuple(Choice(v, _named(v, named.get(v), with_value)) for v in known[:4])
     typed = TYPE_ONE if typed_too or len(known) > len(choices) else None
     if not choices and typed is None:
         return Asking(key, words, (), None, NONE_TO_PICK)
@@ -309,6 +338,14 @@ def _pick(key: str, words: str, known: Sequence[str], typed_too: bool) -> Asking
 
 
 NONE_TO_PICK: Final = "The team has none to pick from yet, so it waits."
+
+
+def _named(value: str, name: str | None, with_value: bool) -> str:
+    """A Jira project reads "OPS, Operations". A page's id means nothing to a person, so it
+    reads as its title alone."""
+    if not name or name == value:
+        return value
+    return f"{value}, {name}" if with_value else name
 
 
 def _clock(at: str) -> str:
@@ -331,7 +368,17 @@ def read_answer(
     if typed is None or question.typed is None:
         return Unread(NOT_A_CHOICE)
     read = typed_time(typed) if setting.kind == "run_time" else passes(setting.kind, typed, facts)
+    if read is not None and setting.kind == "jira_project" and _ours_only(setting, facts, read):
+        return Unread(NOT_OURS)
     return Unread(UNREAD[setting.kind]) if read is None else _given(setting, read)
+
+
+NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects. Pick one of them."
+
+
+def _ours_only(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:
+    """A project Propose a change can't write to, for a setting that fills its place."""
+    return setting.writes and project not in facts.jira_writes
 
 
 def _given(setting: SettingNow, value: str) -> Answered:
@@ -355,7 +402,8 @@ def passes(kind: Kind, typed: str, facts: DrafterFacts) -> str | None:
         case "channel":
             return _one_of(facts.channels, typed if typed.startswith("#") else f"#{typed}")
         case "confluence_page":
-            return _one_of(facts.confluence_pages, typed)
+            listed = _one_of(facts.confluence_pages, typed)
+            return listed or (typed if PAGE_ID.fullmatch(typed) else None)
         case "repository":
             return typed if _REPOSITORY.fullmatch(typed) else None
         case "address":

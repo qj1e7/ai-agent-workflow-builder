@@ -1,0 +1,246 @@
+"""Checks before deploy (DG14): one line for each place a draft names and each system n8n's own
+blocks use, read through the team's keys. Deploy to live waits until every line passes."""
+
+from collections.abc import AsyncIterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.checks_before_deploy import (
+    PlaceToCheck,
+    SystemNow,
+    checks_for,
+    place_check,
+    system_check,
+)
+from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
+from platform_api.builder.team_defaults import TeamDefaults
+from platform_api.db import Database
+from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.people_store import People
+from platform_api.shared import TEAM_TIME_ZONE
+from tests.conftest import PostgresUrls
+from tests.support import LOCAL_ENV
+from tests.test_drafted_workflows import (
+    Channel,
+    Channels,
+    Drafter,
+    Editors,
+    Facts,
+    Lab,
+    N8n,
+    Sandbox,
+    deploys_for,
+)
+
+pytestmark = pytest.mark.anyio
+
+REPO = "langchain-ai/langgraph"
+
+
+@dataclass
+class FakePlaces:
+    """What the team's keys reach, as a test sets it: each place by kind, each system's state,
+    and the hosts a link must name."""
+
+    places: dict[tuple[str, str], Found] = field(
+        default_factory=lambda: {("repository", REPO): Named(REPO, REPO)}
+    )
+    systems: dict[str, SystemNow] = field(
+        default_factory=lambda: {
+            "GitHub": SystemNow("working", "github"),
+            "Jira": SystemNow("working", "jira"),
+            "Slack": SystemNow("not_added", "slack"),
+        }
+    )
+    projects: Sequence[Named] | Unreached | NotAdded = field(
+        default_factory=lambda: [
+            Named("MOCK", "Practice board"),
+            Named("SUP", "Support"),
+            Named("OPS", "Operations"),
+        ]
+    )
+    hosts: dict[str, str] = field(
+        default_factory=lambda: {
+            "jira_project": "codesparks.atlassian.net",
+            "confluence_page": "codesparks.atlassian.net",
+            "repository": "github.com",
+        }
+    )
+    asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+
+    async def host(self, kind: LinkKind) -> str | None:
+        return self.hosts.get(kind)
+
+    async def find(self, kind: PlaceKind, value: str) -> Found:
+        self.asked.append((kind, value))
+        if (kind, value) in self.places:
+            return self.places[(kind, value)]
+        if kind == "jira_project" and isinstance(self.projects, Sequence):
+            return next((p for p in self.projects if p.value == value), None)
+        return None
+
+    async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
+        return self.projects
+
+    async def now(self) -> Mapping[str, SystemNow]:
+        return self.systems
+
+
+@dataclass
+class PlacesLab:
+    lab: Lab
+    places: FakePlaces
+    defaults: TeamDefaults
+
+
+@pytest.fixture
+async def places_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[PlacesLab]:
+    """The drafted workflows' lab of tests/test_drafted_workflows.py, with what the team's keys
+    reach and the team's defaults."""
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    channel, drafter, n8n = Channel(), Drafter(), N8n()
+    sandbox, editors, facts = Sandbox(), Editors(), Facts()
+    places = FakePlaces()
+    defaults = TeamDefaults(db, places, ["MOCK"], TEAM_TIME_ZONE.key)
+    await defaults.seed("MOCK")
+    approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+    drafted = DraftedWorkflows(
+        db,
+        drafter,
+        approvals,
+        facts,
+        n8n,
+        "https://portal.example",
+        TEAM_TIME_ZONE.key,
+        Channels(),
+        editors,
+        sandbox=sandbox,
+        places=places,
+        defaults=defaults,
+    )
+    approvals.serve(drafted)
+    deploys, trials, switch = deploys_for(db, approvals, drafted, people)
+    app = create_app(LOCAL_ENV)
+    app.state.people = people
+    app.state.drafted = drafted
+    app.state.approval_switch = switch
+    app.state.team_defaults = defaults
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        lab = Lab(
+            db,
+            drafted,
+            approvals,
+            drafter,
+            n8n,
+            channel,
+            client,
+            sandbox,
+            editors,
+            facts,
+            deploys=deploys,
+            trials=trials,
+            switch=switch,
+        )
+        yield PlacesLab(lab, places, defaults)
+    await drafted.settle()
+
+
+CHANNEL = PlaceToCheck("channel_1", "channel", "#eng-housekeeping")
+
+
+def test_a_place_found_passes_and_one_missing_says_so():
+    found = place_check(PlaceToCheck("repository", "repository", REPO), Named(REPO, REPO), None)
+    assert (found.state, found.words) == ("passed", f"GitHub repository {REPO} found")
+
+    page = PlaceToCheck("page", "confluence_page", "4821")
+    found = place_check(page, Named("4821", "Release notes"), SystemNow("working", None))
+    assert found.words == "Confluence page Release notes found"
+
+    missing = place_check(PlaceToCheck("jira_project", "jira_project", "NOPE"), None, None)
+    assert (missing.state, missing.words) == ("not_found", "Jira project NOPE not found.")
+    assert missing.setting == "jira_project"
+
+
+def test_a_system_not_added_names_the_form_that_adds_it():
+    line = place_check(CHANNEL, NotAdded(), SystemNow("not_added", "slack"))
+
+    assert line.state == "not_added"
+    assert line.words == "Slack isn't added yet, so I can't check #eng-housekeeping."
+    assert line.system_id == "slack"
+
+
+def test_a_system_that_didn_t_answer_is_never_given_a_cause():
+    working = place_check(CHANNEL, Unreached("timeout"), SystemNow("working", "slack"))
+    broken = place_check(CHANNEL, Unreached("401"), SystemNow("not_working", "slack"))
+
+    assert (working.state, working.words) == (
+        "no_answer",
+        "Slack didn't answer, so I can't check #eng-housekeeping.",
+    )
+    assert working.system_id is None
+    assert (broken.state, broken.system_id) == ("not_working", "slack")
+    assert broken.words == "Slack isn't working, so I can't check #eng-housekeeping."
+
+
+def test_a_system_n8n_s_own_block_uses_is_checked_by_its_state():
+    assert system_check("GitLab", SystemNow("working", "gitlab")).passed
+    added = system_check("GitLab", SystemNow("not_added", "gitlab"))
+    assert (added.words, added.system_id) == (
+        "GitLab isn't added yet, so the workflow can't reach it.",
+        "gitlab",
+    )
+    assert not system_check("GitLab", SystemNow("not_working", "gitlab")).passed
+
+
+async def test_each_place_and_each_other_system_gets_one_line():
+    places = FakePlaces()
+    places.systems["GitLab"] = SystemNow("not_added", "gitlab")
+    found = await checks_for(
+        places,
+        places,
+        [PlaceToCheck("repository", "repository", REPO), CHANNEL],
+        ["GitHub", "GitLab", "GitLab", "Microsoft Teams"],
+    )
+
+    assert [(c.system, c.state) for c in found] == [
+        ("GitHub", "passed"),
+        ("Slack", "not_found"),
+        ("GitLab", "not_added"),
+    ]
+
+
+async def ready(lab: Lab) -> dict[str, Any]:
+    return await lab.mine((await lab.start())["drafted_id"])
+
+
+async def test_deploy_to_live_waits_until_every_check_passes(places_lab: PlacesLab):
+    lab, places = places_lab.lab, places_lab.places
+    places.places[("repository", REPO)] = None
+    view = await ready(lab)
+
+    assert [(c["state"], c["words"], c["setting"]) for c in view["checks"]] == [
+        ("not_found", f"GitHub repository {REPO} not found.", "repository")
+    ]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    places.places[("repository", REPO)] = Named(REPO, REPO)
+    view = await lab.read(view["drafted_id"])
+    assert [c["state"] for c in view["checks"]] == ["passed"]
+    assert (view["can_deploy"], view["why_not_deploy"]) == (True, None)
+
+
+async def test_where_a_change_lands_is_left_to_the_checker(places_lab: PlacesLab):
+    view = await ready(places_lab.lab)
+
+    assert ("jira_project", "MOCK") not in places_lab.places.asked
+    assert [c["system"] for c in view["checks"]] == ["GitHub"]

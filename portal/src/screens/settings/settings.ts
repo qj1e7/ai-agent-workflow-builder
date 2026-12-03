@@ -16,7 +16,7 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-export type SettingsTab = 'systems' | 'approval' | 'people' | 'model' | 'how'
+export type SettingsTab = 'systems' | 'defaults' | 'approval' | 'people' | 'model' | 'how'
 
 interface SettingsTabEntry {
   readonly id: SettingsTab
@@ -27,6 +27,7 @@ interface SettingsTabEntry {
 
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
   { id: 'systems', label: 'Systems' },
+  { id: 'defaults', label: 'Team defaults' },
   { id: 'approval', label: 'Approval', needsApprovalSwitch: true },
   { id: 'people', label: 'People and permissions' },
   { id: 'model', label: 'AI model' },
@@ -40,7 +41,7 @@ export function settingsTabsFor(operator: boolean, approvalSwitchReady = false):
 
 /** Old links say connections. Systems is the tab that replaced it, so they open it. */
 export function tabFrom(param: string | null, operator: boolean, approvalSwitchReady = false): SettingsTab {
-  if (param === 'people' || param === 'model') return param
+  if (param === 'people' || param === 'model' || param === 'defaults') return param
   if (param === 'approval' && approvalSwitchReady) return 'approval'
   return param === 'how' && operator ? 'how' : 'systems'
 }

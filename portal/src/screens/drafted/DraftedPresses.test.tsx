@@ -179,7 +179,7 @@ describe('a press on the drafted card whose answer draws its button away', () =>
   })
 
   it('Put it back asks for the step to stand again, and says so when the platform refuses', async () => {
-    world.view = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }] }
+    world.view = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
     press(buttonIn(draw(), 'Put it back before “Make the ticket”'))
     expect(world.changes.map((change) => change.words)).toEqual(['Put the approval step back before “Make the ticket”.'])
     await refuse(new Error('A newer revision is already drafting.'))

@@ -73,6 +73,9 @@ const ICON: Readonly<Record<SystemId, SystemIcon>> = {
   github: 'code',
 }
 
+/** Whether an id the platform named is one of the systems the form can add or fix. */
+export const isSystemId = (id: string): id is SystemId => Object.hasOwn(ICON, id)
+
 export const iconOf = (system: SystemId): SystemIcon => ICON[system]
 
 export const SYSTEMS_PATH = '/settings?tab=systems'

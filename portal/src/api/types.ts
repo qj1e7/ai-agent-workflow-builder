@@ -222,6 +222,13 @@ export type DraftedState = Schemas['DraftedState']
 export type DraftSettingView = Schemas['DraftSettingView']
 export type DraftChoiceView = Schemas['DraftChoiceView']
 export type DraftAnswerIn = Schemas['DraftAnswerIn']
+export type CheckView = Schemas['CheckView']
+export type TeamDefaultOut = Schemas['TeamDefaultOut']
+export type TeamDefaultsOut = Schemas['TeamDefaultsOut']
+export type TeamDefaultKey = TeamDefaultOut['key']
+/** The defaults the platform lets an Operator change. */
+export type ChangeableDefault = 'jira_project' | 'approvers'
+export const isChangeableDefault = (key: TeamDefaultKey): key is ChangeableDefault => key === 'jira_project' || key === 'approvers'
 export type DraftedInN8nView = Schemas['DraftedInN8nView']
 export type DeployApprovalItem = Schemas['DeployApprovalItem']
 export type DraftedApprovalView = Schemas['DraftedApprovalView']

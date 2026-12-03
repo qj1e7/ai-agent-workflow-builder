@@ -33,6 +33,7 @@ from platform_api.builder.drafted_workflows import (
     N8N_NOT_READY,
     PAUSED,
     DraftedWorkflows,
+    asks_for_approval,
 )
 from platform_api.builder.workflow_report import Team
 from platform_api.db import Database
@@ -483,8 +484,11 @@ class Lab:
         choice: str | None = None,
         typed: str | None = None,
         status: int = 200,
+        link: str | None = None,
     ) -> dict[str, Any]:
         body = {"revision": view["revision"], "setting": setting, "choice": choice, "typed": typed}
+        if link is not None:
+            body["link"] = link
         r = await self.call(
             user, "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/answers", body
         )
@@ -980,3 +984,29 @@ async def test_a_decline_needs_a_reason_from_the_short_list(lab: Lab):
     assert after["state"] == "declined"
     assert (after["approval"]["decided_by"], after["approval"]["reason"]) == ("Bob", "Not needed")
     assert lab.n8n.saved == []
+
+
+@pytest.mark.parametrize(
+    ("words", "asked"),
+    [
+        ("Raise a ticket for each new release, and ask an Approver before each one", True),
+        ("Remove leavers from GitLab. Two approvers must approve each removal.", True),
+        ("Ask Bob first, then create the ticket", True),
+        ("Create a Jira ticket for each new release, no approval needed", False),
+        (WORDS, False),
+    ],
+)
+def test_only_words_that_ask_for_approval_mark_the_step_as_the_person_s_own(
+    words: str, asked: bool
+):
+    assert asks_for_approval(words) is asked
+
+
+async def test_the_approval_step_is_from_your_words_when_the_words_asked_for_one(lab: Lab):
+    plain = await lab.mine((await lab.start())["drafted_id"])
+    asked = await lab.mine(
+        (await lab.start(words=f"{WORDS}, and ask an Approver before each ticket"))["drafted_id"]
+    )
+
+    assert [s["from_words"] for s in plain["approval_steps"]] == [False]
+    assert [s["from_words"] for s in asked["approval_steps"]] == [True]

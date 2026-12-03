@@ -437,7 +437,8 @@
     {
       "write": "Make the ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each change is made."
+      "words": "It waits for an Approver on each run, before each change is made.",
+      "from_words": false
     }
   ],
   "settings": [
@@ -474,7 +475,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": false
     },
     {
       "id": "repository",
@@ -497,7 +501,10 @@
         }
       ],
       "typed": "Type one",
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "jira_project",
@@ -520,7 +527,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "approvers",
@@ -543,7 +553,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "chose",
+      "name": null,
+      "linkable": false
     }
   ],
   "question": null,
@@ -553,6 +566,7 @@
   "can_deploy": false,
   "can_discard": true,
   "why_not_deploy": "Waiting for an Approver. You can't approve your own draft.",
+  "checks": [],
   "replaced_waiting": false,
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",

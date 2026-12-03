@@ -437,7 +437,8 @@
     {
       "write": "Make the ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each change is made."
+      "words": "It waits for an Approver on each run, before each change is made.",
+      "from_words": false
     }
   ],
   "settings": [
@@ -474,7 +475,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": false
     },
     {
       "id": "repository",
@@ -497,7 +501,10 @@
         }
       ],
       "typed": "Type one",
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "jira_project",
@@ -520,7 +527,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "approvers",
@@ -543,7 +553,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "chose",
+      "name": null,
+      "linkable": false
     }
   ],
   "question": null,
@@ -559,6 +572,7 @@
   "can_deploy": false,
   "can_discard": false,
   "why_not_deploy": "It's open in the sandbox. Press Done in the sandbox first.",
+  "checks": [],
   "replaced_waiting": false,
   "approval": null,
   "deploy": null,

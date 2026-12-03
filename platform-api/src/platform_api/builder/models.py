@@ -160,6 +160,11 @@ class ApprovalStepView(WireModel):
         "Operator may remove it. Code never adds it back."
     )
     words: str
+    from_words: bool = Field(
+        default=False,
+        description="The person's words asked for an approval, so the card marks the step From "
+        "your words.",
+    )
 
 
 class UseCaseCreated(WireModel):

@@ -423,7 +423,8 @@
     {
       "write": "Make the ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each change is made."
+      "words": "It waits for an Approver on each run, before each change is made.",
+      "from_words": false
     }
   ],
   "settings": [
@@ -460,7 +461,10 @@
         }
       ],
       "typed": "Type a time",
-      "waits": null
+      "waits": null,
+      "how": null,
+      "name": null,
+      "linkable": false
     },
     {
       "id": "repository",
@@ -483,7 +487,10 @@
         }
       ],
       "typed": "Type one",
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "jira_project",
@@ -506,7 +513,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": "words",
+      "name": null,
+      "linkable": true
     },
     {
       "id": "approvers",
@@ -529,7 +539,10 @@
         }
       ],
       "typed": null,
-      "waits": null
+      "waits": null,
+      "how": null,
+      "name": null,
+      "linkable": false
     }
   ],
   "question": "run_time",
@@ -539,6 +552,7 @@
   "can_deploy": false,
   "can_discard": true,
   "why_not_deploy": "Answer this question, then 1 more",
+  "checks": [],
   "replaced_waiting": false,
   "approval": null,
   "deploy": null,

@@ -19,7 +19,8 @@
     {
       "write": "Create ticket",
       "kept": true,
-      "words": "It waits for an Approver on each run, before each ticket is made."
+      "words": "It waits for an Approver on each run, before each ticket is made.",
+      "from_words": false
     }
   ]
 }

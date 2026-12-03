@@ -1,7 +1,8 @@
 """P3. Every action is logged with who did it. ACTIONS has one row for each kind of thing the
-platform logs: each event kind of a run's activity log, each area of the settings history and
-each state of a deploy's log (builder.deploy_steps). A person's action names that person in its log
-row, and the platform's own steps say why no person is named. A new kind fails the first test
+platform logs: each event kind of a run's activity log, each area of the settings history, each
+state of a deploy's log (builder.deploy_steps) and each team default
+(builder.team_default_changes). A person's action names that person in its log row, and the
+platform's own steps say why no person is named. A new kind fails the first test
 until it has a row, so the unit that adds an action adds its row and the way to drive it.
 
 A schedule's run names the person who turned the workflow on, the run's publisher, as its
@@ -21,6 +22,7 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder
 from platform_api.builder.deploys import DeployState, Passed
+from platform_api.builder.team_defaults import DefaultKey, TeamDefaults
 from platform_api.builder.team_requests import TeamRequests
 from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
@@ -215,6 +217,21 @@ async def system_added_by_carol(lab: Lab) -> str:
     return "carol"
 
 
+async def jira_default_set_by_alice(lab: Lab) -> str:
+    """DG14: any Operator changes a team default, with no approval."""
+    body = {"value": "MOCK"}
+    changed = await lab.call("alice", "PUT", "/api/v1/settings/team-defaults/jira_project", body)
+    assert changed.status_code == 200, changed.text
+    return "alice"
+
+
+async def approvers_default_set_by_carol(lab: Lab) -> str:
+    body = {"value": "Any Approver on the team"}
+    changed = await lab.call("carol", "PUT", "/api/v1/settings/team-defaults/approvers", body)
+    assert changed.status_code == 200, changed.text
+    return "carol"
+
+
 async def schedule_saved_by_carol(v: Versions) -> str:
     """DG7: a new time on a deployed workflow is a new version, carried in Carol's name."""
     use_case_id, _ = await made(v.own, on=True)
@@ -286,6 +303,8 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
     "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),
     "settings.systems": ByPerson("settings", system_added_by_carol, changed_by),
+    "defaults.jira_project": ByPerson("settings", jira_default_set_by_alice, changed_by),
+    "defaults.approvers": ByPerson("settings", approvers_default_set_by_carol, changed_by),
     "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
     "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.approved": ByPerson("lab", deploy_approved_by_bob, by),
@@ -337,7 +356,8 @@ def kinds_logged() -> set[str]:
     events = {event.model_fields["kind"].default for event in typing.get_args(union)}
     areas = {f"settings.{area}" for area in typing.get_args(Area.__value__)}
     deploys = {f"deploy.{state}" for state in typing.get_args(DeployState.__value__)}
-    return events | areas | deploys
+    defaults = {f"defaults.{key}" for key in typing.get_args(DefaultKey.__value__)}
+    return events | areas | deploys | defaults
 
 
 def test_every_kind_of_action_has_a_row():
@@ -359,6 +379,9 @@ async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
     if kind.startswith("deploy."):
         query: LiteralString = "SELECT by FROM builder.deploy_steps WHERE state = %s"
         context, key = "builder", kind.removeprefix("deploy.")
+    elif kind.startswith("defaults."):
+        query = "SELECT changed_by FROM builder.team_default_changes WHERE key = %s"
+        context, key = "builder", kind.removeprefix("defaults.")
     elif kind.startswith("settings."):
         query = "SELECT changed_by FROM orchestration.settings_changes WHERE area = %s"
         context, key = "orchestration", kind.removeprefix("settings.")
@@ -442,6 +465,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app.state.model_settings = model_settings_for(db, people)
     app.state.approval_switch = ApprovalSwitch(db, people)
     app.state.system_keys, _, _ = system_keys_lab(db, people)
+    app.state.team_defaults = TeamDefaults(db, None, ["MOCK"], "Asia/Singapore")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Lab(db, client)
