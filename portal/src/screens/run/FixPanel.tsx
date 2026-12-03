@@ -198,6 +198,17 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
     case 'approved':
       if (view === undefined || !view.can_turn_back_on) return null
       return operator ? <TurnBackOn fixId={view.fix_id} /> : <p className={styles['hint']}>{OPERATOR_TURNS_ON}</p>
+    case 'test_failed':
+      // The sketch shows no button after a failed test run. Fix it again isn't built, so the card says what they can do.
+      if (view === undefined) return null
+      return (
+        <>
+          <p>{NEXT_STEP}</p>
+          <div className={styles['buttons']}>
+            <ButtonLink to={`/workflows/${encodeURIComponent(view.use_case_id)}`}>Open the workflow</ButtonLink>
+          </div>
+        </>
+      )
     case 'handed_back':
       return <HandedBack fix={fix} view={view} now={now} operator={operator} />
     default:
