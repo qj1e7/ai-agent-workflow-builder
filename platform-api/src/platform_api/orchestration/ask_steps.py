@@ -48,8 +48,11 @@ class Guarded:
 
 def approvers_of(parameters: Mapping[str, JsonValue]) -> int:
     """The step's Approver count. The block's own setting holds 1 or 2, and anything else, such as
-    an expression, asks the most Approvers, since more Approvers never let a step through."""
+    an expression or true, asks the most Approvers, since more Approvers never let a step
+    through."""
     match parameters.get(APPROVERS, 1):
+        case bool():
+            return MOST_APPROVERS
         case 1 | "1":
             return 1
         case 2 | "2":
