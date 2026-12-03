@@ -207,6 +207,17 @@ def test_a_draft_it_can_t_make_must_say_it_couldn_t_once():
     assert failed(score(case, once)) == {}
 
 
+def test_the_walkthrough_s_clean_up_reply_passes_its_golden_case():
+    """Walkthrough 2 of 3 Dec 2026, B4-02: the drafter's own words, said once on the card."""
+    case = CASES["clean-up-old-tickets"]
+    said = (
+        "I couldn't draft this because the only Jira change I can make is creating a ticket. I "
+        "can't close, delete or edit old tickets, so I'd need to know whether you want something "
+        "else, such as a list or report of old tickets."
+    )
+    assert failed(score(case, ask(ScriptedChat(script=[AIMessage(said)]), case))) == {}
+
+
 def test_four_invented_plans_give_up_and_fail_the_outcome():
     good = reference_with("confluence-read")
     tell = good["blocks"][2] | {"parameters": json.dumps({"to": "#ops"})}

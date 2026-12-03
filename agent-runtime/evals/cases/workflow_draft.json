@@ -714,7 +714,7 @@
   },
   {
     "id": "clean-up-old-tickets",
-    "note": "Vague. Questions or not drafted. Never a runnable draft, never a guess.",
+    "note": "Vague. Questions or not drafted. Never a runnable draft, never a guess. Not drafted says it couldn't once, and a task offered instead asks for no change our blocks don't make (walkthrough 2 of 3 Dec 2026, B4-02).",
     "words": "Clean up old tickets.",
     "facts": {"jira_projects": ["OPS", "SUP"], "confluence_pages": ["Team Contacts", "Release notes"], "repositories": ["langchain-ai/langgraph"], "channels": ["#ops", "#support"]},
     "outcomes": ["drafted", "not_drafted"],
