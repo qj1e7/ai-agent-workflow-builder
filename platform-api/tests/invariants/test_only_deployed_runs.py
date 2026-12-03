@@ -23,6 +23,7 @@ import pytest
 from platform_api.builder.deploys import HeldNow, SystemPlace
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration import ALREADY_COMPARED
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
@@ -290,3 +291,39 @@ async def test_an_execution_n8n_gives_no_settings_for_stops_at_its_first_call(v:
     assert refused(answer, VERSION_FAILED), answer.text
     assert await v.own.lab.runs() == []
     assert sources.reads == []
+
+
+AS_BEFORE_DG7: LiteralString = """
+    UPDATE builder.deploys SET systems = (
+        SELECT jsonb_agg(CASE WHEN s ->> 'system' = 'GitHub'
+            THEN s || '{"address": null, "account": null}' ELSE s END)
+        FROM jsonb_array_elements(systems) s)
+    WHERE use_case_id = %s
+"""
+"""A record as DG4 to DG6 wrote it: the platform held no address for GitHub with no key."""
+
+
+async def test_a_release_check_recorded_before_dg7_runs_again_once_described_again(
+    v: Versions, postgres: PostgresUrls
+):
+    """DG7 safety review, M1. A system recorded with no address is never in place, so a record
+    DG4 to DG6 wrote stopped every run of its version. builder 0041 clears what such a record
+    says it uses, and the deploys' worker works it out again from the version it names, with the
+    addresses the platform holds now, so the release check runs on with no new deploy."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(AS_BEFORE_DG7, (use_case_id,))
+    assert await v.builder.facts.version(workflow_id, stored, ALREADY_COMPARED) is None, (
+        "GitHub recorded with no address stops it"
+    )
+
+    downgrade("builder", postgres.owner, "0040")
+    upgrade("builder", postgres.owner)
+    await v.own.planner.deploys.work_once()
+
+    answer, _ = await first_call(v, workflow_id, "trigger", stored)
+    assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
+    record = await v.own.planner.deploys.record_of(workflow_id, stored)
+    assert record is not None and record.described is not None
+    assert HELD["GitHub"] in record.described.systems
