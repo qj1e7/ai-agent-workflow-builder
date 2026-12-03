@@ -56,17 +56,20 @@ import styles from './Drafted.module.css'
 
 const TICK_MS = 1000
 
-/** Time going, from when the drafter started. It says nothing else, since only the platform knows what the drafter is doing. */
-function Elapsed({ since }: { since: string | null }) {
-  const [start] = useState(() => (since === null ? Date.now() : Date.parse(since)))
-  const [words, setWords] = useState(() => workingWords(start, Date.now(), false))
+/**
+ * Time going, from `since` in milliseconds since the epoch, or from when the card first showed when nothing earlier is known. It says
+ * nothing else, since only the platform knows what the drafter is doing.
+ */
+function Elapsed({ since }: { since: number | null }) {
+  const [shown] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const timer = setInterval(() => setWords(workingWords(start, Date.now(), false)), TICK_MS)
+    const timer = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(timer)
-  }, [start])
+  }, [])
   return (
     <p className={styles['note']} role="status">
-      {words}
+      {workingWords(since ?? shown, now, false)}
     </p>
   )
 }
@@ -436,9 +439,10 @@ function NotDrafted({ view, revision }: { view: DraftedWorkflowView; revision: n
 
 /**
  * The drafted workflow's card, from the platform's own account of it (ADR 0051). Each card knows its revision: once a newer one
- * exists, an older card settles into one line, so only the newest asks anything.
+ * exists, an older card settles into one line, so only the newest asks anything. `pressed` is when the person sent the words the
+ * Planner started it from, so its working time counts the Planner's own time too.
  */
-export function DraftedCard({ draftedId, revision }: { draftedId: string; revision: number }) {
+export function DraftedCard({ draftedId, revision, pressed = null }: { draftedId: string; revision: number; pressed?: number | null }) {
   const query = useDrafted(draftedId)
   const view = query.data
   if (view === undefined) {
@@ -449,7 +453,7 @@ export function DraftedCard({ draftedId, revision }: { draftedId: string; revisi
             I couldn’t read the draft. <Button onClick={() => void query.refetch()}>Try again</Button>
           </p>
         ) : (
-          <Elapsed since={null} />
+          <Elapsed since={pressed} />
         )}
       </Card>
     )
@@ -471,7 +475,7 @@ export function DraftedCard({ draftedId, revision }: { draftedId: string; revisi
   if (view.state === 'drafting' || revision > view.revision) {
     return (
       <Card title={draftedTitle(view)} pill={<Head view={{ state: 'drafting' }} revision={revision} />}>
-        <Elapsed since={view.state === 'drafting' ? view.started_at : null} />
+        <Elapsed since={pressed ?? (view.state === 'drafting' ? Date.parse(view.started_at) : null)} />
       </Card>
     )
   }

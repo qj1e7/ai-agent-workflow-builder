@@ -79,7 +79,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
       {reply.answer === 'decided' ? <DecidedAnswer only={reply.only} now={now} say={say} /> : null}
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
-      <Answer reply={reply} typed={message.typed} page={page} focus={focus} />
+      <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} />
       {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )
