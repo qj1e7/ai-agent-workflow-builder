@@ -133,7 +133,7 @@ export function AddToWatchlist({ name, then = null }: { name: string; then?: { r
   return (
     <>
       <p>
-        <b>{only.repo}</b> on {SOURCE_NAMES[kind]}. {only.what} {only.why}
+        <b>{only.repo}</b> on {SOURCE_NAMES[kind]}. {only.what}. {only.why}
       </p>
       {pkg ? (
         <Field id={versionId} label="Version we run" optional help={HOME_PACKAGE_VERSION_HELP} error={versionError}>
