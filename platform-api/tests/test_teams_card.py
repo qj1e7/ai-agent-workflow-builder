@@ -311,6 +311,18 @@ def test_a_declined_card_gives_the_declined_record_under_who_decided():
     )
 
 
+def test_a_withdrawn_set_up_says_so_and_that_nothing_was_set_up():
+    withdrawn = replace(DECLINED, verdict="withdrawn", by=(), nothing="Nothing was set up.")
+    body = wire(with_outcome(approval_card(NOTICE), withdrawn))["body"]
+
+    assert [[run["text"] for run in block["inlines"]] for block in body[:2]] == [
+        ["Withdrawn before an answer"],
+        ["Nothing was set up."],
+    ]
+    lone = texts(wire(outcome_card(withdrawn)), "TextRun", "text")
+    assert "".join(lone) == "Software watchlist: withdrawn before an answer. Nothing was set up."
+
+
 def test_an_approval_after_a_decline_leaves_no_line_of_the_decline():
     card = with_outcome(with_outcome(approval_card(NOTICE), GIVEN_A_REASON), APPROVED)
     runs = texts(wire(card), "TextRun", "text")

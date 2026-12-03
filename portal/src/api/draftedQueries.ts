@@ -165,6 +165,18 @@ export function useStopInN8n(draftedId: string) {
   })
 }
 
+/** Discards a drafted workflow for good: an approval still waiting is withdrawn, its sandbox copy goes, and it leaves every list. */
+export function useDiscardDrafted(draftedId: string) {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/discard', { params: { path: { drafted_id: draftedId } } })),
+    onSuccess: keep,
+    onSettled: reread,
+  })
+}
+
 /** Tries the newest revision on practice systems again, once its last try wasn't run or didn't finish (ADR 0054). */
 export function useSimulateAgain(draftedId: string) {
   const client = useApiClient()

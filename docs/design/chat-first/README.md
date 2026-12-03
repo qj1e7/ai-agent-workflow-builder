@@ -220,3 +220,11 @@ Two sketch switches above the window, "Sandbox" and "Changed outside", show the 
 - **Changed outside the platform.** The workflow reads Paused, with a banner that says what changed. Its main action is "Put back the approved version", which makes n8n run the version an Approver approved again, with no new version. The workflow is then on again, or stays paused if an Operator had paused it. Where there is a sandbox, "Make a sandbox copy to change" is the second action. An Approver sees no button, only "An Operator can put back the approved version." Resume is not shown.
 
 New words for the drift banner, for the team lead to confirm: "Put back the approved version", "Put back the approved version, or change it through the sandbox.", "Put back the approved version to undo the change.", "An Operator can put back the approved version.", and the message after it, "Version 4 is back as approved. It’s on again." or "… It stays paused."
+
+## Discard a drafted workflow, 3 Dec 2026
+
+A drafted workflow that isn't set up has Discard, last among its card's buttons, for the Operator who drafted it (principle 9). It asks first, in the same way as Stop editing: "Discard this draft? You can’t get it back.", or, while it waits for approval, "Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.", with "Keep the draft" and "Yes, discard it". Discarding withdraws an approval that still waits, removes the sandbox copy, and takes the draft off Workflows and Home. The record stays, with who discarded it and when. The card then reads "Discarded. Nothing was set up."
+
+The approval page reads "Withdrawn" with "Withdrawn, because the draft was discarded. Nothing was set up.", and has no Approve. The Teams card reads "Withdrawn before an answer". Discard isn't offered while the draft is drafting, open in the sandbox (Stop editing comes first), approved or set up.
+
+New words for the team lead to confirm: "Discard", "Discard this draft? You can’t get it back.", "Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.", "Yes, discard it", "Discarded. Nothing was set up.", "Withdrawn", "Withdrawn, because the draft was discarded. Nothing was set up." and "Withdrawn before an answer". "Keep the draft" is the words of a saved card's Discard.

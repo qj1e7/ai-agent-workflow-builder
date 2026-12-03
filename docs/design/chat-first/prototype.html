@@ -3369,6 +3369,7 @@ function dPill(d) {
   if (['sent', 'half'].includes(d.status)) return canDecide(d) ? ['Needs your approval', 'wait'] : ['Waiting for approval', 'wait'];
   if (d.status === 'approved') return ['Approved', 'ok'];
   if (d.status === 'declined') return ['Declined', 'idle'];
+  if (d.status === 'discarded') return [nw('Discarded'), 'idle'];
   return ['Draft', 'idle'];
 }
 const dwListed = () => Object.keys(W.dw).filter((k) => ['sent', 'half', 'approved'].includes(W.dw[k].status));
@@ -3489,18 +3490,27 @@ function dFoot(d) {
   const wait = n - asked ? `Answer ${n - asked} ${n - asked === 1 ? 'question' : 'questions'} first` : 'Waiting for an Operator to add a key';
   return [d.cancelled ? 'This revision cancelled the waiting approval.' : '', `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">Send for approval</button>`}`];
 }
+/* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
+const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
+function dFootAll(d) {
+  const k = d.key;
+  if (d.discardAsk) return [nw(d.status === 'sent' ? 'Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this draft? You can’t get it back.'), `<button class="btn ghost sm" type="button" data-ddiscardno="${k}">${nw('Keep the draft')}</button><button class="btn danger sm" type="button" data-ddiscardyes="${k}">${nw('Yes, discard it')}</button>`];
+  const [left, act] = dFoot(d);
+  return [left, dCanDiscard(d) ? `${act}<button class="btn ghost sm" type="button" data-ddiscard="${k}">${nw('Discard')}</button>` : act];
+}
 /* The flags of a draft, under See them. There is no report page to open: each flag says what, where and why. */
 const dFlagList = (d) => `<details class="dflags"><summary>See them</summary><ul class="caps">${dFlags(d).map((f) => `<li><b>${f.what}</b><span class="s">In ${qn(dT(d).blocks.find((b) => b.id === f.block).short)}. ${f.why}</span></li>`).join('')}</ul></details>`;
 function dCardInner(d) {
   const T = dT(d);
   const [pt, ps] = dPill(d);
+  if (d.status === 'discarded') return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="pill" data-s="${ps}">${pt}</span></span></div><p class="small muted">${nw('Discarded. Nothing was set up.')}</p>`;
   const editing = d.status === 'draft';
   const q = editing ? dQ(d) : null;
   const opS = editing && d.opAsked ? dNeeded(d).find((s) => s.op) : null;
   const fl = dFlags(d).length;
   const rows = editing ? [q ? dQRow(d, q) : '', opS ? dOpRow(d, opS) : '', ...dSets(d).filter((s) => dVal(d, s).mark === 'guessed').map((s) => dGuessRow(d, s)),
     fl ? `<li class="pt wide" data-s="flag"><span class="ic" aria-hidden="true">!</span><span class="v"><span>${fl} ${fl === 1 ? 'flag' : 'flags'} for an Approver to accept.</span>${dFlagList(d)}</span></li>` : ''].join('') : '';
-  const [left, act] = dFoot(d);
+  const [left, act] = dFootAll(d);
   const ok = left.startsWith('ok:');
   const sb = editing || d.status === 'inn8n' ? sbxLine() : '';
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
@@ -3641,6 +3651,7 @@ function setupFoot(d) {
   }
   if (d.status === 'approved') return `<span class="c-left okline done-line">${ICON.check}${dAcceptLine(d)}. Set up as a draft.<span class="stamp" aria-hidden="true">Approved</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'declined') return `<span class="c-left">Declined by Bob: ${lower(d.declWhy)}. Nothing was set up.</span>`;
+  if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing was set up.')}</span>`;
   return '';
 }
 function setupView(k, full) {
@@ -3673,7 +3684,7 @@ function patchSetup(el) {
     const left = $('.c-left', el);
     left.className = d.status === 'approved' ? 'c-left okline' : 'c-left';
     const n = dFlags(d).length;
-    left.innerHTML = d.status === 'approved' ? `${ICON.check}${dAcceptLine(d)}` : d.status === 'declined' ? 'Declined. Nothing was set up.' : isFirst(d) ? 'You approved it. A second Approver decides next.' : `${n} ${n === 1 ? 'flag' : 'flags'} to accept${two ? ' · 2 Approvers' : ''}`;
+    left.innerHTML = d.status === 'approved' ? `${ICON.check}${dAcceptLine(d)}` : d.status === 'declined' ? 'Declined. Nothing was set up.' : d.status === 'discarded' ? nw('Withdrawn. Nothing was set up.') : isFirst(d) ? 'You approved it. A second Approver decides next.' : `${n} ${n === 1 ? 'flag' : 'flags'} to accept${two ? ' · 2 Approvers' : ''}`;
     $('.c-act', el).innerHTML = `<button class="btn ${canDecide(d) ? '' : 'ghost '}sm" type="button" data-open="setup:${d.key}">${canDecide(d) ? 'Review and decide' : 'Open'}</button>`;
     return;
   }
@@ -3776,7 +3787,7 @@ function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML 
 function refreshDrafts() {
   $$('[data-live="dcard"]').forEach(patchDCard);
   $$('[data-live="setup"], [data-live="scard"]').forEach(patchSetup);
-  $$('[data-live="d-pill"]').forEach((p) => { const d = W.dw[p.dataset.k]; if (!d) return; const [t, s] = dPill(d); p.textContent = t; p.dataset.s = s; });
+  $$('[data-live="d-pill"]').forEach((p) => { const d = W.dw[p.dataset.k]; if (!d) return; const [t, s] = d.status === 'discarded' ? [nw('Withdrawn'), 'idle'] : dPill(d); p.innerHTML = t; p.dataset.s = s; });
 }
 function seeded(t, status, over = {}) {
   const d = dNew(t, t);
@@ -4062,6 +4073,9 @@ app.addEventListener('click', (e) => {
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
   if (pick('[data-dsend]')) { dSend(pick('[data-dsend]').dataset.dsend); return; }
   if (pick('[data-dask]')) { W.dwFocus = pick('[data-dask]').dataset.dask; cin.placeholder = 'Say what to change, like “post at 9 instead”'; cin.focus(); return; }
+  if (pick('[data-ddiscard]')) { W.dw[pick('[data-ddiscard]').dataset.ddiscard].discardAsk = true; refresh(); vis(`[data-ddiscardno]`)?.focus(); return; }
+  if (pick('[data-ddiscardno]')) { W.dw[pick('[data-ddiscardno]').dataset.ddiscardno].discardAsk = false; refresh(); return; }
+  if (pick('[data-ddiscardyes]')) { const d = W.dw[pick('[data-ddiscardyes]').dataset.ddiscardyes]; Object.assign(d, { discardAsk: false, status: 'discarded' }); refresh(); return; }
   if (pick('[data-dn8n]')) { W.dw[pick('[data-dn8n]').dataset.dn8n].status = 'inn8n'; refresh(); toast('Opened the sandbox editor. It has only practice keys.'); return; }
   if (pick('[data-sbxagain]')) { SBX = 'building'; refresh(); quiet(wait(1500).then(() => { if (SBX === 'building') { SBX = 'built'; refresh(); } })); return; }
   if (pick('[data-chgok]')) { chgDecide(true); return; }

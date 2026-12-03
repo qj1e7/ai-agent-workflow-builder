@@ -166,7 +166,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       newChat: () => {
         const unfinished = thread.messages.some((message) => {
           const kept = cards.current.get(`${user}:${String(message.id)}`)?.kept()
-          return kept?.phase.kind === 'open' && kept.keeps
+          return kept?.phase.kind === 'open' && kept.keeping === 'keeps'
         })
         for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
         scrolls.current.delete(user)

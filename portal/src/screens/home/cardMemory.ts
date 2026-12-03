@@ -4,13 +4,19 @@ import type { Phase as EditPhase, Picks } from './edit'
 import type { Phase } from './SetupCard'
 import type { ChangeFeedback } from '../software/removal'
 
+/**
+ * Whether a set-up card keeps itself as a draft once it leaves the chat. The card they asked for does, and one offered instead once
+ * they changed something on it. A card whose request Build it with any n8n block handed to the drafter never does, since the drafted
+ * workflow carries the request.
+ */
+export type Keeping = 'keeps' | 'unpicked' | 'handed_over'
+
 /** Where a set-up card is when its page is left: what is on it, the draft it keeps, and whether it is still open. */
 export interface CardKept {
   readonly form: Form
   readonly draft: string | null
   readonly phase: Phase
-  /** Whether it keeps itself as a draft once it leaves the chat. A card offered instead does only once they changed something on it. */
-  readonly keeps: boolean
+  readonly keeping: Keeping
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */

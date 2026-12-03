@@ -55,7 +55,7 @@ function chatOf(signedInAs: string): Chat {
 }
 
 describe('a card’s memory in the chat', () => {
-  const KEPT = { form: { ...EMPTY_FORM, name: 'Weekly check' }, draft: 'drf-1', phase: { kind: 'open' }, keeps: true } as const
+  const KEPT = { form: { ...EMPTY_FORM, name: 'Weekly check' }, draft: 'drf-1', phase: { kind: 'open' }, keeping: 'keeps' } as const
 
   it('hands a card drawn again what it kept, from the same memory every time it is drawn', () => {
     const chat = chatOf('alice')

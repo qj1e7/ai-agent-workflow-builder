@@ -37,12 +37,14 @@ class ApprovalPolicy:
 
 class Ended(Enum):
     """How a request ended that nobody decided. Nobody answered by its expiry (ADR 0024), its
-    workflow was deleted while it waited (ENGINE-PLAN D7), or an update ended the shared run
-    workflow it waited in (E11). Nothing is written either way."""
+    workflow was deleted while it waited (ENGINE-PLAN D7), an update ended the shared run
+    workflow it waited in (E11), or its drafted workflow was discarded while its set-up approval
+    waited. Nothing is written either way."""
 
     EXPIRED = "expired"
     CANCELLED = "cancelled"
     CLOSED = "closed"
+    WITHDRAWN = "withdrawn"
 
 
 @dataclass(frozen=True)

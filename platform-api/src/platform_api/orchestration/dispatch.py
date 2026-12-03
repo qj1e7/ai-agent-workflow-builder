@@ -204,11 +204,13 @@ class MessageRef:
     identity: Identity
 
 
-type OutcomeVerdict = Literal["approved", "declined", "cancelled", "closed", "replaced", "expired"]
+type OutcomeVerdict = Literal[
+    "approved", "declined", "cancelled", "closed", "replaced", "expired", "withdrawn"
+]
 """cancelled: the workflow was deleted before an answer (ENGINE-PLAN D7). closed: an update
 ended the shared run workflow the run waited in (E11). replaced: a new revision of a drafted
 workflow replaced the one sent for its set-up approval. expired: nobody answered a set-up
-approval in time (ADR 0024)."""
+approval in time (ADR 0024). withdrawn: the drafted workflow was discarded before an answer."""
 
 
 @dataclass(frozen=True)

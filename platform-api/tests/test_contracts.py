@@ -384,6 +384,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "not-drafted",
             "waiting",
             "set-up",
+            "discarded",
         )
     },
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
@@ -396,6 +397,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         for state in ("open", "read-back", "checked", "waiting", "live", "declined")
     },
     "builder/setup-approval.carol.json": TypeAdapter(SetUpApprovalView),
+    "builder/setup-approval.withdrawn.json": TypeAdapter(SetUpApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
         for path in GOLDEN.glob("*.json")

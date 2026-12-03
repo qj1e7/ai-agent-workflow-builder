@@ -19,9 +19,9 @@ refused, every older revision's copy goes, removed by the id the builder kept, u
 revision shares it.
 
 Once a drafted workflow is set up, the platform's n8n holds the approved version, and every copy
-of it goes (decision 4). A copy that won't go is tried again by the sweep and never holds the
-set-up back. Where there is no sandbox n8n, as on Azure today, nothing is asked and the state is
-unavailable (decision 6).
+of it goes (decision 4). Once its drafter discards it, every copy goes too. A copy that won't go
+is tried again by the sweep and never holds the set-up back. Where there is no sandbox n8n, as on
+Azure today, nothing is asked and the state is unavailable (decision 6).
 
 n8n's words in a refusal could hold what a block was given, so anything shaped like a key is
 hidden before they are kept, and they never go to a log."""
@@ -346,8 +346,8 @@ class SandboxCopies:
             self._ask(drafted_id, number, kept)
 
     def remove(self, drafted_id: str) -> None:
-        """Removes every copy of a drafted workflow that was set up (decision 4), in the
-        background. One that won't go is kept as it is, for the sweep."""
+        """Removes every copy of a drafted workflow that was set up (decision 4) or discarded,
+        in the background. One that won't go is kept as it is, for the sweep."""
         if not self.available or drafted_id in self._removing:
             return
         task = asyncio.create_task(self._remove(drafted_id))
@@ -355,8 +355,8 @@ class SandboxCopies:
         task.add_done_callback(lambda _: self._removing.pop(drafted_id, None))
 
     async def sweep(self) -> None:
-        """Removes every copy left of a drafted workflow that was set up, and moves back each
-        copy a person edited that Done kept and that didn't go back."""
+        """Removes every copy left of a drafted workflow that was set up or discarded, and moves
+        back each copy a person edited that Done kept and that didn't go back."""
         if not self.available:
             return
         async with self._db.connection("builder") as conn:
@@ -364,7 +364,8 @@ class SandboxCopies:
                 await conn.execute(
                     "SELECT DISTINCT r.drafted_id FROM builder.drafted_revisions r"
                     " JOIN builder.drafted_workflows d USING (drafted_id)"
-                    " WHERE d.set_up_at IS NOT NULL AND r.sandbox = ANY(%s)",
+                    " WHERE (d.set_up_at IS NOT NULL OR d.discarded_at IS NOT NULL)"
+                    " AND r.sandbox = ANY(%s)",
                     (list(LEFT),),
                 )
             ).fetchall()

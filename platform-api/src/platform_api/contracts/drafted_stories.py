@@ -18,6 +18,7 @@ from platform_api.builder.drafted_settings import (
 )
 from platform_api.builder.drafted_views import DraftedItemView, DraftedListView, DraftedSandboxView
 from platform_api.builder.drafted_workflows import (
+    DISCARDED,
     IN_N8N_NOW,
     READ_BACK,
     STILL_DRAFTING,
@@ -288,6 +289,7 @@ def _view(
         in_n8n=None,
         can_edit_in_n8n=True,
         can_send=needed == 0 and not report.flags,
+        can_discard=True,
         why_not_send=answer_first(needed) if needed else None,
         replaced_waiting=False,
         approval=None,
@@ -333,6 +335,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         update={
             "state": "approved",
             "can_send": False,
+            "can_discard": False,
             "can_edit_in_n8n": False,
             "why_not_send": "Approved.",
             "approval": _approval("approved"),
@@ -359,6 +362,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "name": None,
                 "state": "drafting",
+                "can_discard": False,
                 "blocks": [],
                 "report": None,
                 "needed": 0,
@@ -387,6 +391,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 ),
                 "can_edit_in_n8n": False,
                 "can_send": False,
+                "can_discard": False,
                 "why_not_send": IN_N8N_NOW,
             }
         ),
@@ -430,6 +435,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 ),
                 "can_edit_in_n8n": False,
                 "can_send": False,
+                "can_discard": False,
                 "why_not_send": IN_N8N_NOW,
             }
         ),
@@ -437,6 +443,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "name": None,
                 "state": "not_drafted",
+                "can_discard": False,
                 "said": "I couldn't draft that.",
                 "blocks": [],
                 "report": None,
@@ -452,6 +459,14 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/drafted.waiting.json": waiting,
+        "builder/drafted.discarded.json": waiting.model_copy(
+            update={
+                "state": "discarded",
+                "can_discard": False,
+                "why_not_send": DISCARDED,
+                "approval": _approval("withdrawn"),
+            }
+        ),
         "builder/drafted.list.json": DraftedListView(
             drafted=[
                 DraftedItemView(
@@ -483,6 +498,13 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     "You can't approve it. You asked for it, changed it, answered its questions "
                     "or sent it."
                 ),
+            }
+        ),
+        "builder/setup-approval.withdrawn.json": page.model_copy(
+            update={
+                "approval": _approval("withdrawn"),
+                "you_can_decide": False,
+                "why_not": "It's not waiting for approval any more.",
             }
         ),
     }

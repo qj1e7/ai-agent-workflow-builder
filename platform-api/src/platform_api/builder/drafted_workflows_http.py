@@ -284,6 +284,28 @@ async def stop_drafted_in_n8n(
 
 
 @router.post(
+    "/drafted-workflows/{drafted_id}/discard",
+    description="Discard: the drafted workflow leaves Workflows and Home for good, and its "
+    "copies in the sandbox n8n are removed. A set-up approval still waiting is withdrawn, so no "
+    "Approver can approve it, and its Teams card says so. The record stays, with who discarded "
+    "it and when. Only the Operator who drafted it can. 409, with words to show, while it is "
+    "drafting, open in the sandbox, approved or set up. Discarding it again changes nothing.",
+    responses={
+        **OPERATORS_ONLY,
+        403: error_response("Only the Operator who drafted it can discard it"),
+        404: error_response(NO_SUCH_DRAFT),
+    },
+)
+async def discard_drafted(
+    drafted_id: str, principal: Drafter, drafted: CurrentDrafted
+) -> DraftedWorkflowView:
+    answer = await drafted.discard(drafted_id, principal)
+    _refused(answer)
+    assert isinstance(answer, DraftedWorkflowView)
+    return answer
+
+
+@router.post(
     "/drafted-workflows/{drafted_id}/simulation",
     description="Tries the newest revision on practice systems again (ADR 0054, PR 7), once its "
     "last try wasn't run or didn't finish. It answers at once with the simulation running. A "

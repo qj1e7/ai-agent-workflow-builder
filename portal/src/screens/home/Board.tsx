@@ -6,6 +6,9 @@ import { StepLine, type StepDraw } from '../../ui/StepLine'
 import { FROM_LIST } from '../../ui/fromList'
 import { StatusPills } from '../workflows/Status'
 import { lastRunParts, NO_RUNS, workflowPath } from '../workflows/workflow'
+import { draftedPath, draftedRowWords, DRAFTED_PILL } from '../drafted/drafted'
+import { Pill } from '../../ui/Pill'
+import type { DraftedItemView } from '../../api/types'
 import type { Board as BoardOf, Tile } from './boardTiles'
 import styles from './Board.module.css'
 
@@ -50,6 +53,29 @@ function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
   )
 }
 
+/** A drafted workflow sent for approval, as the sketch draws it: its name, Draft, and where it stands in its row's words on Workflows. It opens its card in the chat. */
+function DraftedTile({ item, now }: { item: DraftedItemView; now: Date }) {
+  const ids = useId()
+  const { name, sub } = draftedRowWords(item, now)
+  return (
+    <li className={styles['cell']} data-drafted-id={item.drafted_id}>
+      <Link to={draftedPath(item.drafted_id)} className={styles['tile']} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-meta`}>
+        <span className={styles['top']}>
+          <b id={`${ids}-name`} className={styles['name']}>
+            {name}
+          </b>
+          <Pill tone={DRAFTED_PILL.tone}>{DRAFTED_PILL.label}</Pill>
+        </span>
+        <span className={styles['steps']} />
+        <span id={`${ids}-meta`} className={styles['meta']}>
+          <b>Last run</b>
+          <span>{sub}</span>
+        </span>
+      </Link>
+    </li>
+  )
+}
+
 interface BoardProps {
   readonly board: BoardOf
   /** Each tile's last run as steps, for the tiles whose run could be read. */
@@ -69,11 +95,14 @@ export function Board({ board, steps, now, heading, nameOf }: BoardProps) {
         <h2 id={headingId}>
           {heading} <span className={styles['count']}>{board.total}</span>
         </h2>
-        {board.total > board.tiles.length ? <Link to="/workflows">See all on Workflows</Link> : null}
+        {board.total > board.tiles.length + board.drafted.length ? <Link to="/workflows">See all on Workflows</Link> : null}
       </div>
       <ul className={styles['tiles']} data-board>
         {board.tiles.map((tile) => (
           <WorkflowTile key={tile.useCase.use_case_id} tile={tile} steps={steps.get(tile.useCase.use_case_id)} now={now} nameOf={nameOf} />
+        ))}
+        {board.drafted.map((item) => (
+          <DraftedTile key={item.drafted_id} item={item} now={now} />
         ))}
       </ul>
     </section>

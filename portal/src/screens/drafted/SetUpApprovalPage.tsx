@@ -45,11 +45,17 @@ export function setUpApprovalPill(view: Pick<SetUpApprovalView, 'approval' | 'yo
       return approvalPill({ is: 'expired' }, false)
     case 'replaced':
       return approvalPill({ is: 'cancelled' }, false)
+    case 'withdrawn':
+      return WITHDRAWN
   }
 }
 
-const GONE: Readonly<Record<'expired' | 'replaced', string>> = {
+const WITHDRAWN: PillWords = { label: 'Withdrawn', tone: 'quiet' }
+
+type Gone = 'expired' | 'replaced' | 'withdrawn'
+const GONE: Readonly<Record<Gone, string>> = {
   expired: 'No one answered in time. Nothing was set up.',
+  withdrawn: 'Withdrawn, because the draft was discarded. Nothing was set up.',
   replaced: 'A newer revision replaced this one. Nothing was set up.',
 }
 
@@ -92,7 +98,7 @@ function AfterYes({ view, after }: { view: SetUpApprovalView; after: AfterYesVie
 function Outcome({ view }: { view: SetUpApprovalView }) {
   const { status } = view.approval
   if (status === 'declined') return <p className={styles['said']}>{declinedWords(view.approval)}</p>
-  if (status === 'expired' || status === 'replaced') return <p className={styles['said']}>{GONE[status]}</p>
+  if (status === 'expired' || status === 'replaced' || status === 'withdrawn') return <p className={styles['said']}>{GONE[status]}</p>
   return (
     <>
       <p className={styles['ok']}>{approvedWords(view.approval)}</p>

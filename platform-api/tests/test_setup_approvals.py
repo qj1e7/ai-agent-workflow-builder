@@ -8,7 +8,15 @@ import psycopg
 import pytest
 
 from platform_api.db import Database
-from platform_api.orchestration.approvals import Approved, Closed, Declined, Open, Refusal, Verdict
+from platform_api.orchestration.approvals import (
+    Approved,
+    Closed,
+    Declined,
+    Ended,
+    Open,
+    Refusal,
+    Verdict,
+)
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalOutcome,
@@ -230,6 +238,26 @@ async def test_a_new_revision_replaces_a_request_that_still_waits(lab: Lab):
     assert decided == DecisionRefused(Refusal.NOT_OPEN)
     assert [o.verdict for o in lab.channel.updated] == ["replaced"]
     assert lab.setups.asked == []
+
+
+async def test_a_discarded_draft_withdraws_its_request_and_leaves_a_decided_one_alone(lab: Lab):
+    waiting = await lab.approvals.send(ASK)
+    await lab.approvals.work_once()
+
+    await lab.approvals.withdraw_waiting("dw_1")
+    decided = await lab.approvals.decide(waiting.id, BOB, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.work_once()
+
+    assert decided == DecisionRefused(Refusal.NOT_OPEN)
+    state = await lab.approvals.get(waiting.id)
+    assert state is not None and state.status == Closed(Ended.WITHDRAWN)
+    assert [o.verdict for o in lab.channel.updated] == ["withdrawn"]
+    assert lab.setups.asked == []
+    other = await lab.approvals.send(SetUpAsk(**{**ASK.__dict__, "drafted_id": "dw_2"}))
+    await lab.approvals.decide(other.id, BOB, Verdict.APPROVE, DIGEST, None)
+    await lab.approvals.withdraw_waiting("dw_2")
+    after = await lab.approvals.get(other.id)
+    assert after is not None and after.status == Approved((BOB.user_id,))
 
 
 async def test_sending_another_revision_replaces_the_one_that_waits(lab: Lab):

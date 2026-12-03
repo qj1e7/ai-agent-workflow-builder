@@ -1,13 +1,15 @@
 import type { ReactNode } from 'react'
 import { isOperator } from '../../api/me'
 import { useMe, useUseCases } from '../../api/queries'
-import type { HomeOut } from '../../api/types'
+import { useDraftedList } from '../../api/draftedQueries'
+import type { DraftedItemView, HomeOut } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { FROM_LIST } from '../../ui/fromList'
 import { Link } from '../../ui/Link'
 import { OpenLink } from '../../ui/OpenItem'
 import { StateMark } from '../../ui/StateMark'
 import { statusPill } from '../workflows/Status'
+import { draftedPath, DRAFTED_PILL } from '../drafted/drafted'
 import { REFRESH_MS, workflowPath } from '../workflows/workflow'
 import { boardOf, type Board } from './boardTiles'
 import { needsTotal } from './home'
@@ -39,10 +41,13 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
         <p className={styles['needs']}>Needs you {count}</p>
       )}
       {problem}
-      {board.tiles.length > 0 ? (
+      {board.tiles.length + board.drafted.length > 0 ? (
         <ul className={styles['rows']} aria-label={label}>
           {board.tiles.map(({ useCase }) => (
             <WorkflowRow key={useCase.use_case_id} useCase={useCase} />
+          ))}
+          {board.drafted.map((item) => (
+            <DraftedRow key={item.drafted_id} item={item} />
           ))}
         </ul>
       ) : null}
@@ -65,11 +70,24 @@ function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }
   )
 }
 
+/** A drafted workflow sent for approval, as the sketch's slim list draws it: the Draft mark and its name. It opens its card in the chat. */
+function DraftedRow({ item }: { item: DraftedItemView }) {
+  return (
+    <li>
+      <Link to={draftedPath(item.drafted_id)} className={styles['row']}>
+        <StateMark tone={DRAFTED_PILL.tone} label={DRAFTED_PILL.label} />
+        <b className={styles['name']}>{item.name ?? 'The n8n workflow'}</b>
+      </Link>
+    </li>
+  )
+}
+
 /** The slim list for Home's chat: the person's workflows, read as the board reads them. It reads no run. */
 export function ChatSlimList({ home, now }: { home: HomeOut; now: Date }) {
   const operator = isOperator(useMe().data)
   const useCases = useUseCases({ poll: REFRESH_MS })
-  const board = boardOf(useCases.data ?? [], now)
+  const drafted = useDraftedList({ enabled: operator, poll: REFRESH_MS }).data
+  const board = boardOf(useCases.data ?? [], now, operator ? drafted : [])
   const problem =
     useCases.isError && !useCases.data ? (
       <div role="alert" className={styles['problem']}>
