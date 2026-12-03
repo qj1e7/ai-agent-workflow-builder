@@ -10,7 +10,7 @@ ADR 0058 says nobody changes a live workflow in the platform's n8n by hand, and 
 
 The same test holds three more rules, added on 3 Dec 2026 after a review:
 
-- Every use of `try_beside`, `put_tried_live` and `put_live` is pinned, called or not, whatever it is called on. Only `BuilderTries` in `wiring.py` reaches the builder's, and only Fix it for me (`Fixes.turn_back_on`, `Fixes._work_on`) and the change record (`Changes.approved`, `Changes._put_live`) reach `BuilderTries`, each after its approval.
+- Every use of `try_beside`, `put_tried_live` and `put_live` is pinned, called or not, whatever it is called on. Only `BuilderTries` in `wiring.py` reaches the builder's, only `BesideDeploys.move` and `BesideDeploys.turn_on` reach `BuilderTries`, and only `Deploys._step` takes those steps, once the press was approved or approval was off (DG6).
 - The n8n clients (`N8nApi`, `N8nClient`, `N8nWorkflows`) are built only in `wiring.py`, `bootstrap.py` and the simulation gateway.
 - Every raw HTTP client built anywhere else is listed with what it reaches, and none reaches n8n. `N8nStarts`, `N8nWebhooks` and `N8nWaker` now take their client from `wiring.py`, or from the simulation gateway for its own waker, instead of building one.
 
@@ -35,8 +35,8 @@ The scan leaves out:
 | `builder/service.py` | `Builder._bring_back` | `self._n8n.save_draft` | Exempt | Restore of a deleted workflow: the version in use, as the platform kept it. |
 | `builder/service.py` | `Builder._follow_in_n8n` | `self._n8n.go_live` | Exempt | Turn on and Resume of the version in use (point 4). Pause and Turn off take it off. |
 | `builder/service.py` | `Builder._write_approved` | `self._n8n.put_back` | Exempt | Put back the approved version on a workflow the drift check turned off: the version in use, the one an Approver approved, as the platform kept it, written over what n8n holds and read back by its run digest. It is point 4's roll back to a version an Approver approved before, and works where there is no sandbox n8n. |
-| `builder/service.py` | `Builder.try_beside` | `self._n8n.put_back` | Needs a yes, has it | A fix's or a change's new version as n8n's draft beside the live one, for the test run. Called only through `BuilderTries`, from Fix it for me and the change record after their approval. |
-| `builder/service.py` | `Builder.put_tried_live` | `self._n8n.put_back` | Needs a yes, has it | The same version made live once its test run passed. |
+| `builder/service.py` | `Builder.try_beside` | `self._n8n.put_back` | Deploy | A fix's or a change's new version as n8n's draft beside the live one, with its test run: the move and test steps of its Deploy to live (DG6). Tried, not deployed. |
+| `builder/service.py` | `Builder.put_tried_live` | `self._n8n.put_back` | Deploy | The same version made live once its test run passed: the turn on of its Deploy to live, whose record reaches `on` (DG6). |
 | `builder/moves.py` | `Moves.move` | `self._n8n.save_draft`, `self._n8n.go_live` | Exempt | A move off the shared run workflow onto a Planner layout from our own blocks (point 4). |
 | `builder/moves.py` | `Moves.restore` | `self._n8n.save_draft`, `self._n8n.go_live` | Exempt | Restore to n8n: the version in use, as the platform kept it. |
 | `builder/watchlist.py` | `Watchlist._schedule_in_n8n` | `write_in_n8n` | Exempt | The Software watchlist laid out again from our own blocks when its schedule or software changes (point 4). |

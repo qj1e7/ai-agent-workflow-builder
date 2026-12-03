@@ -1,5 +1,6 @@
 """P4. An Approver never approves their own deploy while the approval switch is on. A deploy is
-decided at POST /deploy-approvals/{id}/decisions, which also decides changes and fixes until DG6.
+decided at POST /deploy-approvals/{id}/decisions, a drafted workflow's, a Planner layout's, a
+change's and a fix's alike.
 Its parties are everyone who described the draft, answered its questions, changed it or pressed
 Deploy to live, and each is refused there and told why on the approval page. Someone who isn't an
 Approver is refused too, and an Approver who isn't a party decides. With the switch off, no

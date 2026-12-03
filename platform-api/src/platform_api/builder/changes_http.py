@@ -114,8 +114,9 @@ async def done_with_a_change(
     "With the approval switch on, one Approver who isn't a party approves it: the person who made "
     "it and the person who pressed are parties. With it off, it goes at once. Either way the "
     "change goes in beside the live version, its test run tries it, which writes nothing, and it "
-    "goes live once that passed. The live version keeps running until then. Pressing again "
-    "answers the same, goes at once once approval is off, or tries a step that gave up again.",
+    "goes live once that passed. The live version keeps running until then. Pressing again while "
+    "it is on its way is refused with where it stands, unless approval was turned off since, "
+    "when it goes at once, or a step gave up, when it is tried again.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
 )
 async def deploy_a_change(

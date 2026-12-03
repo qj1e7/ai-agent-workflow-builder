@@ -958,8 +958,8 @@ class Fixes:
     async def deploy(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
         """Deploy to live, once the fix is ready, or approved before Deploy to live, which needs
         no new approval. Its parties are the fix's and the person who pressed. Pressing again
-        answers the fix as it stands, goes at once once approval is off, or tries a step that gave
-        up again (`Deploys.press`)."""
+        while it is on its way is refused with where it stands, unless approval was turned off
+        since, when it goes at once, or a step gave up, when it is tried again (`Deploys.press`)."""
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()

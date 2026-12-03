@@ -762,8 +762,9 @@ class Changes:
         """Deploy to live, once its scenarios ran and it passes the safety check. Its parties are
         the person who changed the copy and the person who pressed. It holds the change's lock,
         as Open and Done do, so the deploy names the candidate the change holds as it is pressed.
-        Pressing again while it is on its way answers it, or goes at once when approval was
-        turned off since, or tries a step that gave up again (`Deploys.press`)."""
+        Pressing again while it is on its way is refused with where it stands, unless approval
+        was turned off since, when it goes at once, or a step gave up, when it is tried again
+        (`Deploys.press`)."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()

@@ -86,8 +86,9 @@ async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFix
     "question or wrote the stopped version, and the person who pressed. A fix approved before "
     "Deploy to live needs no new approval. With the switch off, it goes at once. Either way the "
     "fix goes in beside the version in use, its test run tries it, which writes nothing, and the "
-    "workflow goes back on with it only once that passed. Pressing again answers the fix as it "
-    "stands. A fix an Approver said no to stays off.",
+    "workflow goes back on with it only once that passed. Pressing again while it is on its way "
+    "is refused with where it stands, unless approval was turned off since or a step gave up. "
+    "A fix an Approver said no to stays off.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),

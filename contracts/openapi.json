@@ -9288,7 +9288,7 @@
             "$ref": "#/components/schemas/FixId"
           },
           "pressed_by": {
-            "description": "Who pressed Turn back on.",
+            "description": "Who pressed Deploy to live.",
             "title": "Pressed By",
             "type": "string"
           },
@@ -21185,7 +21185,7 @@
     },
     "/api/v1/changes/{change_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. With the approval switch on, one Approver who isn't a party approves it: the person who made it and the person who pressed are parties. With it off, it goes at once. Either way the change goes in beside the live version, its test run tries it, which writes nothing, and it goes live once that passed. The live version keeps running until then. Pressing again answers the same, goes at once once approval is off, or tries a step that gave up again.",
+        "description": "Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. With the approval switch on, one Approver who isn't a party approves it: the person who made it and the person who pressed are parties. With it off, it goes at once. Either way the change goes in beside the live version, its test run tries it, which writes nothing, and it goes live once that passed. The live version keeps running until then. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since, when it goes at once, or a step gave up, when it is tried again.",
         "operationId": "deploy_a_change_api_v1_changes__change_id__deploy_post",
         "parameters": [
           {
@@ -23701,7 +23701,7 @@
     },
     "/api/v1/fixes/{fix_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, one Approver who isn't a party approves it first: whoever asked for the fix, answered its question or wrote the stopped version, and the person who pressed. A fix approved before Deploy to live needs no new approval. With the switch off, it goes at once. Either way the fix goes in beside the version in use, its test run tries it, which writes nothing, and the workflow goes back on with it only once that passed. Pressing again answers the fix as it stands. A fix an Approver said no to stays off.",
+        "description": "Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, one Approver who isn't a party approves it first: whoever asked for the fix, answered its question or wrote the stopped version, and the person who pressed. A fix approved before Deploy to live needs no new approval. With the switch off, it goes at once. Either way the fix goes in beside the version in use, its test run tries it, which writes nothing, and the workflow goes back on with it only once that passed. Pressing again while it is on its way is refused with where it stands, unless approval was turned off since or a step gave up. A fix an Approver said no to stays off.",
         "operationId": "deploy_a_fix_api_v1_fixes__fix_id__deploy_post",
         "parameters": [
           {

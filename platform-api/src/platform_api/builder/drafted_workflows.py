@@ -1487,10 +1487,9 @@ class DraftedWorkflows:
                 return NotFound()
 
     async def set_up(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
-        """The builder's half of a decided approval. A drafted workflow's deploy goes on from its
-        approval (ADR 0061). A fix's yes sets nothing up: Turn back on tries it with the test run
-        first (ADR 0055, section 7). A change's yes tries it beside the live version (ADR 0058,
-        decision 5)."""
+        """The builder's half of a decided approval: the deploy goes on from it (ADR 0061), a
+        drafted workflow's here, and a side's, a Planner layout's, a fix's or a change's, through
+        that side."""
         if (side := self._side(approved.drafted_id)) is not None:
             return await side.approved(approved)
         if self._deploys is not None:
