@@ -7,7 +7,7 @@ import sandboxOpen from '../../../../contracts/fixtures/builder/drafted.sandbox-
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import { ApiProvider } from '../../api/context'
-import { draftedKey, useAnswerDrafted, useDoneInN8n, useEditInN8n, useStartDrafting } from '../../api/draftedQueries'
+import { draftedKey, useAnswerDrafted, useDoneInN8n, useEditInN8n, useStartDrafting, useStopInN8n } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
 import type { DraftedWorkflowView, DraftSettingView } from '../../api/types'
 import { ChatProvider } from '../home/ChatProvider'
@@ -134,13 +134,13 @@ describe('Edit in the sandbox', () => {
     expect(buttons(card({ ...READY, can_edit_in_n8n: false }))).not.toContain('Edit in the sandbox')
   })
 
-  it('shows the person who opened it a link to the sandbox editor and Done in the sandbox, in place of Send and Ask for a change', () => {
+  it('shows the person who opened it a link to the sandbox editor, Done in the sandbox and, last, Stop editing, in place of Send and Ask for a change', () => {
     const html = card(IN_N8N)
     expect(text(html)).toContain('Revision 2 In n8n')
     expect(text(html)).toContain('Open in the sandbox editor, with practice keys only.')
     expect(html).toContain('href="http://sandbox.localhost:5690/workflow/wfSandboxCopy01"')
     expect(html).toContain('target="_blank"')
-    expect(buttons(html)).toEqual(['Edit in the sandbox (opens in a new tab)', 'Done in the sandbox'])
+    expect(buttons(html)).toEqual(['Edit in the sandbox (opens in a new tab)', 'Done in the sandbox', 'Stop editing'])
     expect(text(html)).not.toContain('Answer')
   })
 
@@ -245,7 +245,12 @@ describe('the answers it sends', () => {
     }
     await run(() => useEditInN8n('dw_01JDRAFTRELEASE'), (probe) => probe.mutateAsync(2), platform)
     await run(() => useDoneInN8n('dw_01JDRAFTRELEASE'), (probe) => probe.mutateAsync(undefined as never), platform)
-    expect(paths).toEqual(['POST /api/v1/drafted-workflows/dw_01JDRAFTRELEASE/n8n', 'POST /api/v1/drafted-workflows/dw_01JDRAFTRELEASE/n8n/done'])
+    await run(() => useStopInN8n('dw_01JDRAFTRELEASE'), (probe) => probe.mutateAsync(undefined as never), platform)
+    expect(paths).toEqual([
+      'POST /api/v1/drafted-workflows/dw_01JDRAFTRELEASE/n8n',
+      'POST /api/v1/drafted-workflows/dw_01JDRAFTRELEASE/n8n/done',
+      'POST /api/v1/drafted-workflows/dw_01JDRAFTRELEASE/n8n/stop',
+    ])
   })
 
   it('refuses with the platform’s words, which stay under the box', async () => {
