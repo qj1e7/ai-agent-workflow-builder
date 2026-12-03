@@ -738,6 +738,29 @@ async def test_the_options_list_only_what_the_portal_allows(t: Calls):
     assert await t.calls.options("places", {"action": "http.request"}) == []
 
 
+async def test_the_editor_lists_hold_the_answer_to_each_query_the_editor_can_ask():
+    """The sandbox editor shows these by name, through the simulation gateway (DG12). Each list is
+    the catalog's own answer, so the sandbox lists what the platform's editor lists, but the
+    watchlist's own place and checker, which only the watchlist's workflow offers."""
+    catalog = NodeCatalog(FakeWorkflows(), FakeSources(), [JIRA])
+    lists = await catalog.editor_lists()
+    for each in lists:
+        assert list(each.options) == await catalog.options(each.kind, each.of), each
+    asked = {(each.kind, tuple(sorted(each.of.items()))) for each in lists}
+    assert asked >= {
+        ("places", (("source", "github_releases"),)),
+        ("places", (("source", "jira_tickets"),)),
+        ("places", (("source", "confluence_page"),)),
+        ("places", (("action", "jira.create_ticket"),)),
+        ("agents", ()),
+        ("agent_inputs", (("agent", CARD.id),)),
+        ("write_actions", ()),
+    }
+    listed = {option for each in lists for option in each.options}
+    assert NodeOption(REPO, "LangGraph") in listed
+    assert not {WATCHLIST_PLACE, WATCHLIST_CHECKER} & listed
+
+
 PROPOSED_TICKET = TaskOutput(
     summary="LangGraph 1.2.16 is out.",
     new_tags=[],

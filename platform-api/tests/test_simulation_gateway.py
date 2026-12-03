@@ -34,7 +34,9 @@ from platform_api.orchestration.n8n import ExecutionRecord, N8nApi
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_WRITES_NOTHING,
     AskCall,
+    EditorList,
     NodeCall,
+    NodeOption,
     NotFoundAtSource,
     ProposeCall,
     ReadFailed,
@@ -54,6 +56,7 @@ from platform_api.orchestration.simulated_calls import (
 )
 from platform_api.orchestration.simulation_driver import (
     NoSandboxAccount,
+    SandboxDidntAnswer,
     SandboxRefused,
     SimulationClient,
 )
@@ -642,9 +645,72 @@ def test_a_failure_report_fails_no_run(gw: Gateway) -> None:
     assert gw.record(nonce)["calls"][-1]["kind"] == "failure"
 
 
-def test_the_editor_lists_are_empty(gw: Gateway) -> None:
-    answer = gw.client.get("/internal/v1/n8n/options?kind=agents", headers=KEY)
-    assert answer.json() == {"options": []}
+LISTS = "/simulation/v1/editor-lists"
+TEAM_LISTS = {
+    "lists": [
+        {
+            "kind": "places",
+            "of": {"source": "jira_tickets"},
+            "options": [{"id": "SUP", "name": "SUP"}, {"id": "OPS", "name": "OPS"}],
+        },
+        {
+            "kind": "places",
+            "of": {"action": "jira.create_ticket"},
+            "options": [{"id": "SUP", "name": "SUP"}],
+        },
+        {"kind": "agents", "of": {}, "options": [{"id": "crd_compare", "name": "Compare"}]},
+    ]
+}
+
+
+def options(gw: Gateway, query: str) -> Any:
+    answer = gw.client.get(f"/internal/v1/n8n/options?{query}", headers=KEY)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["options"]
+
+
+def test_the_editor_lists_nothing_until_platform_api_sends_its_lists(gw: Gateway) -> None:
+    assert options(gw, "kind=agents") == []
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+def test_our_blocks_list_the_teams_places_by_name_as_platform_api_sent_them(gw: Gateway) -> None:
+    """platform-api reads the names, and sends them over the link, so the gateway lists them in
+    the sandbox editor and reaches no real system itself (DG12)."""
+    assert signed_call(gw, "PUT", LISTS, TEAM_LISTS).status_code == 204
+    places = options(gw, "kind=places&source=jira_tickets&workflow=wfAnyone")
+    assert places == [{"id": "SUP", "name": "SUP"}, {"id": "OPS", "name": "OPS"}]
+    assert options(gw, "kind=places&action=jira.create_ticket") == [{"id": "SUP", "name": "SUP"}]
+    assert options(gw, "kind=agents") == [{"id": "crd_compare", "name": "Compare"}]
+    assert options(gw, "kind=places&source=github_releases") == []
+    assert options(gw, "kind=write_actions") == []
+
+    fewer = {"lists": [{"kind": "agents", "of": {}, "options": []}]}
+    assert signed_call(gw, "PUT", LISTS, fewer).status_code == 204
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+def test_lists_not_signed_with_the_sandbox_routes_secret_change_nothing(gw: Gateway) -> None:
+    for secret in (START_SECRET, NODE_KEY, OTHER_SECRET):
+        assert signed_call(gw, "PUT", LISTS, TEAM_LISTS, secret).status_code == 401
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+@pytest.mark.parametrize(
+    "lists",
+    [
+        {"lists": [{"kind": "secrets", "of": {}, "options": []}]},
+        {"lists": [{"kind": "agents", "of": {"workflow": "wf1"}, "options": []}]},
+        {"lists": [{"kind": "agents", "of": {}, "options": [{"id": "x" * 201, "name": "x"}]}]},
+        {"lists": [{"kind": "agents", "of": {}, "options": [{"id": "x"}]}]},
+    ],
+)
+def test_lists_that_are_not_the_editors_are_refused_and_change_nothing(
+    gw: Gateway, lists: dict[str, Any]
+) -> None:
+    assert signed_call(gw, "PUT", LISTS, TEAM_LISTS).status_code == 204
+    assert signed_call(gw, "PUT", LISTS, lists).status_code == 422
+    assert options(gw, "kind=agents") == [{"id": "crd_compare", "name": "Compare"}]
 
 
 @pytest.mark.anyio
@@ -1214,6 +1280,32 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
 
 
 @pytest.mark.anyio
+async def test_platform_apis_client_sends_the_editor_lists_as_the_gateway_checks() -> None:
+    gateway = Gateway()
+    transport = httpx.ASGITransport(app=gateway.app)
+    client = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    sent = [EditorList("places", {"source": "jira_tickets"}, (NodeOption("SUP", "Support"),))]
+    assert await client.send_editor_lists(sent) is None
+    assert await gateway.calls.options("places", {"source": "jira_tickets"}) == [
+        NodeOption("SUP", "Support")
+    ]
+    other = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        OTHER_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    assert await other.send_editor_lists([]) == SandboxDidntAnswer()
+    await client.close()
+    await other.close()
+
+
+@pytest.mark.anyio
 async def test_a_copy_given_back_on_done_goes_to_its_person_again_as_it_is_after_a_restart() -> (
     None
 ):
@@ -1348,7 +1440,7 @@ def test_every_route_but_health_refuses_a_call_any_block_in_the_sandbox_could_ma
         target = re.sub(r"\{(\w+)\}", lambda m: filled[m.group(1)], path)
         answer = gw.client.request(method, f"{target}?kind=places", content=body, headers=JSON)
         assert answer.status_code == 401, (method, path, answer.status_code)
-    assert len(routes) == 23, routes
+    assert len(routes) == 24, routes
     for page in ("/openapi.json", "/docs", "/redoc"):
         assert gw.client.get(page).status_code == 404, page
     assert (gw.sandbox.calls, gw.simulation_n8n.done) == (sandbox_before, simulation_before)
@@ -1376,6 +1468,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/drafts/{owner}/{digest}/move",
         "/simulation/v1/accounts",
         "/simulation/v1/accounts/end",
+        "/simulation/v1/editor-lists",
         *real,
     }
 

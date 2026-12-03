@@ -30,7 +30,7 @@ The simulation's driver uses five more routes, each signed with the simulation's
   n8n's run by hand.
 - `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader.
 
-The builder uses nine more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
+The builder uses ten more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
 signed with the sandbox routes' own secret, SANDBOX_ROUTES_SECRET, rather than the start secret.
 Each draft route names the copy's owner, an opaque key such as `drafted:<drafted_id>`, and the
 revision's digest, and acts only on that owner's copy, as two owners' revisions can share a digest:
@@ -51,6 +51,9 @@ revision's digest, and acts only on that owner's copy, as two owners' revisions 
   back to the gateway's own space.
 - `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
   there, and `POST /simulation/v1/accounts/end` ends it.
+- `PUT /simulation/v1/editor-lists` takes what n8n's editor lists for our blocks, the team's
+  places, agents and writes by name, as platform-api reads them, in place of the lists it held
+  (DG12). So the sandbox editor lists them, and the gateway reaches no real system for them.
 
 The simulation n8n's own environment holds the start secret and the node key, since Start from
 the Portal checks a start with one and our blocks send the other. A workflow under simulation can't
@@ -66,7 +69,7 @@ People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build
 whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret
 the sandbox n8n and its task runner never hold: SANDBOX_ROUTES_SECRET, which only platform-api
 and the gateway hold. A request signed with the start secret, or one that sends the node key, is
-refused there. Without that secret those nine routes refuse every request.
+refused there. Without that secret those ten routes refuse every request.
 
 A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with its routes' secret, over
 the method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed
@@ -98,6 +101,7 @@ from platform_api.orchestration import n8n_calls_http
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.mock_setup import MockSetups, Mode, SetupRefused, mock_keys
 from platform_api.orchestration.n8n import SIMULATION_API_SCOPES, N8nApi, N8nError
+from platform_api.orchestration.n8n_calls import EditorList, ListedBy, NodeOption, OptionKind
 from platform_api.orchestration.people import MAX_EMAIL_CHARS
 from platform_api.orchestration.recorded_samples import (
     ALLOW_LISTS,
@@ -552,6 +556,26 @@ class HeldCopyOut(WireModel):
 class DraftRefusedOut(WireModel):
     detail: str
     findings: list[str] = Field(description="n8n's words, for the drafter.")
+
+
+OPTION_CHARS = 200
+"""As long as an option the editor asks by may be (n8n_calls_http.options)."""
+Listed = Annotated[str, Field(min_length=1, max_length=OPTION_CHARS)]
+
+
+class OptionIn(WireIn):
+    id: Listed
+    name: Listed
+
+
+class EditorListIn(WireIn):
+    kind: OptionKind
+    of: dict[ListedBy, Listed] = Field(default_factory=dict[ListedBy, Listed])
+    options: list[OptionIn] = Field(max_length=1000)
+
+
+class EditorListsIn(WireIn):
+    lists: list[EditorListIn] = Field(max_length=1000)
 
 
 class PersonIn(WireIn):
@@ -1093,6 +1117,29 @@ async def end_account(
         return _sandbox_down("ended an account")
     if ended:
         drafts.returned(given.email)
+    return Response(status_code=204)
+
+
+@control.put(
+    "/editor-lists",
+    status_code=204,
+    description="Takes what n8n's editor lists for our blocks, as platform-api reads it, in place "
+    "of the lists the gateway held. The sandbox editor lists them by name.",
+    responses={**SANDBOX_REFUSED},
+)
+async def keep_editor_lists(body: SandboxSignedBody, calls: CurrentCalls) -> Response:
+    try:
+        given = EditorListsIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    calls.keep_lists(
+        [
+            EditorList(
+                each.kind, {**each.of}, tuple(NodeOption(o.id, o.name) for o in each.options)
+            )
+            for each in given.lists
+        ]
+    )
     return Response(status_code=204)
 
 
