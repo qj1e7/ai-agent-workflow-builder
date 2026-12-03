@@ -189,6 +189,17 @@ def test_it_adds_what_every_layout_adds():
     assert "retryOnFail" not in by_name["Ask for a yes"]
 
 
+def test_the_note_names_the_writes_that_wait_for_approval_and_none_where_it_changes_nothing():
+    """Walkthrough 2, D-03: the sandbox note on a draft that reads GitHub and tells the team in
+    Teams said every change to Jira waits for approval, though it changes nothing in Jira."""
+    told = nodes(laid(hacker_news()))[ABOUT]["parameters"]["content"]
+    ticket = nodes(laid(release_check()))[ABOUT]["parameters"]["content"]
+
+    assert "Jira" not in told
+    assert told.endswith("Safe to change here: when it runs, and the words in a block.")
+    assert ticket.endswith("Every change to Jira waits for approval in Teams before it is made.")
+
+
 def test_a_setting_still_needed_keeps_its_placeholder_and_the_check_says_so():
     document = checked(release_check(run_time=None))
 

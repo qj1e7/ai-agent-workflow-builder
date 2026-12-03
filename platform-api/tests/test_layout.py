@@ -13,6 +13,7 @@ import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.layout import (
+    ABOUT,
     ADDS_START,
     CREATE_TICKET,
     NEWER,
@@ -165,6 +166,8 @@ def test_agent_cards_that_only_read_have_no_yes_and_no_write() -> None:
     kinds = {node["type"] for node in checked.document["nodes"]}
     assert "CUSTOM.wabAskForYes" not in kinds
     assert "CUSTOM.wabMakeApprovedChanges" not in kinds
+    [note] = [n for n in checked.document["nodes"] if n["name"] == ABOUT]
+    assert "Jira" not in note["parameters"]["content"], "it changes nothing in Jira"
     assert "n8n-nodes-base.scheduleTrigger" not in kinds, "it runs only by hand"
     assert checked.lines == (("check", FIT),)
 
@@ -238,6 +241,8 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     checked = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
     assert isinstance(checked, Checked), checked
     matches_golden("release_notice", checked.document)
+    [note] = [n for n in checked.document["nodes"] if n["name"] == ABOUT]
+    assert "Jira" not in note["parameters"]["content"], "it changes nothing in Jira"
     [slack] = [n for n in checked.document["nodes"] if n["name"] == "Tell Slack"]
     assert slack["type"] == "n8n-nodes-base.slack"
     assert slack["credentials"] == {
