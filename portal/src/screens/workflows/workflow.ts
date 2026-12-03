@@ -315,7 +315,8 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
 
 /**
  * The workflow in one sentence, built from its schedule, the repository its Version checker reads and its write step, as the sketch says it.
- * It is built only from what the platform stored. A workflow that isn't a release check, or lacks its repository, keeps the Operator's own words.
+ * It is built only from what the platform stored. The Software watchlist has its own sentence. Any other workflow that isn't a release check, or
+ * lacks its repository, keeps the Operator's own words.
  */
 export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'>): string {
   if (isWatchlist(useCase)) return watchlistSentence(useCase)
