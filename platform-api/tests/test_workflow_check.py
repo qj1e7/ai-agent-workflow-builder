@@ -1917,6 +1917,82 @@ def test_a_webhook_s_way_in_counts_too_and_its_trigger_does_not() -> None:
     assert {f.block for f in found if f.rule == "runs_before_ours"} == {"Shape it"}
 
 
+WEBHOOK = "n8n-nodes-base.webhook"
+
+
+def a_webhook_after_record_the_run() -> Doc:
+    """Start, Record the run and the rest, then a Webhook a link leads into, then HTTP Request."""
+    document = with_block(release_check(), WEBHOOK, "Hook", "Compare", 2, {"path": "in"})
+    return with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Hook", 4.2, {"url": FEED})
+
+
+def a_webhook_that_links_into_itself() -> Doc:
+    document = with_trigger(release_check(), WEBHOOK, "Hook")
+    with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Hook", 4.2, {"url": FEED})
+    return link(document, "Hook", "Hook")
+
+
+def an_mcp_server_linked_into_with_a_tool() -> Doc:
+    """An MCP client runs the tool directly, whatever leads into the MCP Server Trigger."""
+    document = with_block(
+        release_check(), "@n8n/n8n-nodes-langchain.mcpTrigger", "Serve tools", "Compare", 2
+    )
+    document["nodes"].append(
+        {
+            "id": "tool",
+            "name": "Call it",
+            "type": "n8n-nodes-base.httpRequestTool",
+            "typeVersion": 4.2,
+            "parameters": {"url": FEED},
+        }
+    )
+    document["connections"]["Call it"] = {
+        "ai_tool": [[{"node": "Serve tools", "type": "ai_tool", "index": 0}]]
+    }
+    return document
+
+
+def a_cron_after_the_yes() -> Doc:
+    """Cron fires on its own timer, so n8n's Jira update after it runs with no Ask and no
+    Record the run, whatever leads into Cron."""
+    document = with_trigger(release_check(), "n8n-nodes-base.cron", "Every hour")
+    link(document, "Ask an Approver", "Every hour", ASK_EXITS.index("Yes"))
+    return with_block(
+        document, "n8n-nodes-base.jira", "Update issue", "Every hour", 1, {"operation": "update"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("shape", "early"),
+    [
+        pytest.param(a_webhook_after_record_the_run, "Post it", id="after Record the run"),
+        pytest.param(a_webhook_that_links_into_itself, "Post it", id="a link into itself"),
+        pytest.param(an_mcp_server_linked_into_with_a_tool, "Call it", id="an MCP server's tool"),
+        pytest.param(a_cron_after_the_yes, "Update issue", id="Cron after the Ask's yes"),
+    ],
+)
+def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_it(
+    shape: Callable[[], Doc], early: str
+) -> None:
+    """The Fable review of DG10, B1. n8n registers every trigger of a workflow that is on by its
+    type, and a run it starts begins at that block, so what comes after it runs before any of
+    our steps."""
+    document = shape()
+    found = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert ("runs_before_ours", early, True) in [
+        (f.rule, f.block, f.runs_anyway) for f in found.stops
+    ]
+    assert ("runs_before_ours", early) in [
+        (f.rule, f.block) for f in platform_stops(document, KEYS_MADE, PLATFORM)
+    ]
+
+
+def test_safety_a_write_after_a_trigger_past_the_yes_is_not_asked() -> None:
+    """The deploy record must not say an Approver is asked for n8n's write after Cron: Cron
+    starts runs of its own, and those never pass the Ask."""
+    assert WriteAsked("Update issue", False, False) in asked_before_writes(a_cron_after_the_yes())
+
+
 def test_the_deploy_record_names_n8n_s_own_writes_beside_ours() -> None:
     """The DG4 safety review, minor 12: Deploy to live's page and the record name every write. n8n's
     own are deny by default: anything that isn't ours, a trigger, a data block or a named read."""
