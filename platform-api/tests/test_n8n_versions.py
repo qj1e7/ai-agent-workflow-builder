@@ -21,7 +21,7 @@ from platform_api.builder.fixes import Trying, WentLive
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
 from platform_api.builder.service import NO_START, TURNED_OFF
-from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
+from platform_api.builder.sweep import ASKED_GAP, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
     Held,
@@ -442,7 +442,7 @@ def errors_carry_on(workflow: dict[str, Any]) -> None:
         (yes_turned_off, ["Turned off “Ask for approval”."]),
         (at_seven_thirty, ["Now runs every day at 7:30."]),
         (adding("n8n-nodes-base.httpRequest"), ["Added “Added in n8n”."]),
-        (errors_carry_on, [UNNAMED]),
+        (errors_carry_on, ["Changed On Error on “Create ticket”."]),
     ],
 )
 async def test_the_mark_says_what_changed_from_the_approved_version(

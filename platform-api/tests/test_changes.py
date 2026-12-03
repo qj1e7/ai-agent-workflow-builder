@@ -30,7 +30,7 @@ from platform_api.builder.changes import (
 )
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
-from platform_api.builder.layout import READ_RELEASE, schedule_rule, when_label
+from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
@@ -49,6 +49,7 @@ from platform_api.orchestration import (
     NotSimulated,
     Schedule,
     copy_owner,
+    grade,
     sandbox_form,
     workflow_digest,
 )
@@ -57,6 +58,7 @@ from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk,
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
+from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
 from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
@@ -536,6 +538,55 @@ def test_a_candidate_with_n8n_s_own_block_first_gets_record_the_run_before_it():
         [{"node": "Top stories", "type": "main", "index": 0}]
     ]
     assert candidate_of(live, live, {}, "uc1")["nodes"] == live["nodes"], "ours already first"
+
+
+GOES_ON = [
+    ({"alwaysOutputData": True}, "alwaysOutputData", "Always Output Data"),
+    ({"onError": "continueRegularOutput"}, "onError", "On Error"),
+    ({"continueOnFail": True}, "continueOnFail", "Continue On Fail"),
+]
+"""What lets a block of ours go on when the platform says no, as n8n's editor sets each."""
+
+
+@pytest.mark.parametrize(("options", "field", "label"), GOES_ON)
+async def test_safety_done_refuses_one_of_ours_set_to_go_on_and_the_copy_stays_open(
+    c: ChangeLab, options: dict[str, Any], field: str, label: str
+):
+    """A refusal from the platform, such as for a paused workflow or a version that failed the
+    check, must stop the blocks after ours. The draft's read-back refuses the same."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+
+    def go_on(copy: dict[str, Any]) -> None:
+        next(n for n in copy["nodes"] if n["name"] == READ_RELEASE).update(options)
+
+    c.edit(change, go_on)
+    refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
+
+    assert refused.status_code == 409, "read back and graded"
+    assert refused.json()["detail"] == (
+        f"“{READ_RELEASE}” has {field} set in n8n, which the platform can't read back yet. "
+        "Undo it in the sandbox, then press Done in the sandbox again."
+    )
+    assert (await c.open(use_case_id))["state"] == "open"
+
+
+@pytest.mark.parametrize(("options", "field", "label"), GOES_ON)
+def test_safety_record_the_run_set_to_go_on_is_flagged_and_named_as_a_change(
+    options: dict[str, Any], field: str, label: str
+):
+    """The safety review's probe: the setting on Record the run in the copy of a live version
+    whose first block is n8n's own. It must never read as safe or as no change."""
+    live = checked(hacker_news())
+    copy = sandbox_form(live)
+    next(n for n in copy["nodes"] if n["name"] == RECORD).update(options)
+
+    candidate = candidate_of(copy, live, {}, "uc1")
+
+    graded = grade(candidate, ERROR_WORKFLOW, ZONE)
+    assert graded.grade == "needs_a_fix"
+    assert [(f.rule, f.block) for f in graded.findings] == [("ours_set_to_go_on", RECORD)]
+    assert changes_between(live, candidate) == [f"Changed {label} on “{RECORD}”."]
 
 
 async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: ChangeLab):
