@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ApprovalActionView, ApprovalView } from '../../api/types'
 import { recordWords, turnWords } from './approvalWords'
+import { AskDetails } from './ApprovalAsk'
 import { Change, DecideActions, Record } from './ApprovalGate'
 import { canDecideNow, standingOf, type Decision } from './decision'
 import { decidesLine, previewOf, wantsLine, type Tense } from './happened'
@@ -74,6 +75,7 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
       {approval.actions.map((action, index) => (
         <Ticket key={index} action={action} />
       ))}
+      {approval.actions.length === 0 ? <AskDetails approval={approval} /> : null}
       <div className={styles['who']}>
         {turn ? <p>{turn}</p> : null}
         {record !== null ? (

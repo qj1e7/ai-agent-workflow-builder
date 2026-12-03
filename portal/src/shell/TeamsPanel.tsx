@@ -82,6 +82,8 @@ export function MessageBody({ message, onOpen }: { message: TeamsStubMessage; on
   )
 }
 
+export const SEE_EVERY_ITEM = 'See every item on the approval page before you decide.'
+
 /**
  * Approve and Decline in the practice copy, for an Approver the platform says may decide this request, and nothing for anyone else:
  * the card's own button opens the approval page. It posts the same decision as the run page, with the same digest, so the platform
@@ -93,6 +95,8 @@ export function TeamsDecide({ approval, decision }: { approval: ApprovalView | u
   if (decision.recorded !== null) return <p role="status">{decision.recorded === 'approve' ? 'You approved this.' : 'You declined this.'}</p>
   // After a conflict the next read hides the buttons, and the person still needs to know why.
   if (!canDecideNow(approval, decision)) return decision.error ? <p role="alert">{decision.error}</p> : null
+  // The card shows only a few items, cut short, and the Approver must see every item in full before deciding.
+  if (approval.read.length > 0) return <p>{SEE_EVERY_ITEM}</p>
   return (
     <>
       <div className={styles['buttons']}>

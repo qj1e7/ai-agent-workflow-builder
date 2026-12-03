@@ -89,6 +89,7 @@ function RequestCard({ request, main, nameOf }: { request: RequestRef & { readon
         </OpenButton>
       }
     >
+      {shown.actions.length === 0 && shown.guards.length > 0 ? <p>Next: {shown.guards.map((guard) => guard.block).join(', ')}</p> : null}
       {summary ? <p>{others > 0 ? `${summary}, and ${count(others, 'more change')}` : summary}</p> : null}
       {turn ? <p className="muted">{turn}</p> : null}
     </Card>
