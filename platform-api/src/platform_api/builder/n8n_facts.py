@@ -79,14 +79,17 @@ _PLACES = """
     CROSS JOIN LATERAL jsonb_array_elements(f.document -> 'nodes') AS n
     WHERE u.deleted_at IS NULL
       AND (f.turned_on_at IS NOT NULL
-           OR (f.testing_at IS NOT NULL AND f.test_failed_at IS NULL AND f.dropped_at IS NULL))
+           OR (f.test_failed_at IS NULL AND f.dropped_at IS NULL AND EXISTS (
+               SELECT 1 FROM builder.deploys d WHERE d.subject_id = f.fix_id
+                 AND (d.state IN ('moved', 'tested')
+                      OR d.state IN ('approved', 'approval_off') AND d.next_at IS NOT NULL))))
       AND n ->> 'type' = %(read)s AND n -> 'parameters' ->> 'source' = %(source)s
       AND n -> 'parameters' ->> 'place' IS NOT NULL
 """
-"""A fix an Approver said yes to adds what its version reads once Turn back on began its test
-run, and keeps it once it is the version in use (ADR 0055, PR 6), so its test run and its runs
-may read a repository a person renamed. A test run that failed, a fix dropped, or one nobody
-turned back on adds nothing."""
+"""A fix adds what its version reads once its deploy is past the approval and due to move, which
+starts its test run, and keeps it once it is the version in use (ADR 0055, PR 6), so its test run
+and its runs may read a repository a person renamed. A test run that failed, a fix dropped, or one
+approved before Deploy to live that nobody pressed yet (held, with no next step) adds nothing."""
 
 
 NOTHING_ON_THE_LIST = "Nothing on the list to check."
