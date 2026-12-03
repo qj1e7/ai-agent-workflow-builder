@@ -85,6 +85,16 @@ describe('the Systems tab', () => {
     expect(text(html)).not.toContain('Fix Zendesk')
   })
 
+  it('says where a system the platform’s settings hold is set, in place of Update or Fix, which would only be refused', () => {
+    const where = 'Jira is set in the platform’s settings, JIRA_BASE_URL and N8N_KEY_JIRA_TOKEN.'
+    for (const state of ['working', 'not_working'] as const) {
+      const card = cardOf(render({ systems: withSystem('jira', { state, set_in_settings: where }) }), 'jira')
+      expect(text(card), state).toContain(where)
+      expect(buttonsIn(card), state).toEqual(['Check now for Jira'])
+    }
+    expect(buttonsIn(cardOf(html, 'jira'))).toEqual(['Check now for Jira', 'Update Jira'])
+  })
+
   it('never says Working for a system n8n could not test', () => {
     const pagerduty = cardOf(html, 'pagerduty')
     expect(text(pagerduty)).not.toMatch(/Working|answered/)
