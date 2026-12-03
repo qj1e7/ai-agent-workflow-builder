@@ -47,7 +47,9 @@ class FakePlanner:
     chose: ChooseResult | NoModel | RuntimeDown = field(
         default_factory=lambda: Chosen(choice=Choice(decision="cannot_do", reason="No."))
     )
-    drafted: DraftResult | NoModel | RuntimeDown | None = None
+    drafted: DraftResult | NoModel | RuntimeDown | None = field(
+        default_factory=lambda: draft(can_do=False, why_not="No.")
+    )
     asked: list[Sequence[LibraryCard]] = field(default_factory=lambda: [])
     drafts: int = 0
 
@@ -360,11 +362,20 @@ async def test_a_choice_that_no_saved_agent_can_do_it_drafts_a_new_agent():
     assert [b.tool for b in result.draft.blocks] == ["jira.search", "jira.create_ticket"]
 
 
-async def test_the_planner_can_refuse_without_a_draft():
-    planner = FakePlanner(chose=chosen("cannot_do", reason="Too risky to automate."))
+async def test_a_choice_that_it_can_t_be_done_is_said_by_the_draft_with_what_it_lacks():
+    planner = FakePlanner(
+        chose=chosen("cannot_do", reason="Too risky to automate."),
+        drafted=draft(
+            can_do=False,
+            why_not="Removing access is too risky to automate.",
+            missing_tools=[MissingTool(need="GitLab", why="To change a group.")],
+        ),
+    )
     result = await plan(planner, LIBRARY, "x")
-    assert isinstance(result, CannotDo) and result.reason == "Too risky to automate."
-    assert planner.drafts == 0
+    assert isinstance(result, CannotDo)
+    assert result.reason == "Removing access is too risky to automate."
+    assert [m.need for m in result.missing_tools] == ["GitLab"]
+    assert planner.drafts == 1
 
 
 @pytest.mark.parametrize("reason", sorted(PROBLEM_WORDS))
@@ -400,6 +411,7 @@ async def test_the_models_long_text_is_cut_and_its_questions_trimmed():
     long = "word " * 400
     planner = FakePlanner(
         chose=chosen("cannot_do", reason=long, questions=["Q"] * 8 + [long]),
+        drafted=draft(can_do=False, why_not=None),
     )
     result = await plan(planner, LIBRARY, "x")
     assert isinstance(result, CannotDo) and len(result.reason) <= 500

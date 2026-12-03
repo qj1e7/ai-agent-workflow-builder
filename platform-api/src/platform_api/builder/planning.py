@@ -186,7 +186,9 @@ async def plan(
     planner: CardPlanner, library: Sequence[CardView], task: str, projects: Collection[str] = ()
 ) -> PlanOut | NoModelConnected | RuntimeNotAnswering:
     """The Planner's plan for a task, from the library of saved agents. The projects are those
-    the team's Jira allows, so a key the task writes in small letters is read too."""
+    the team's Jira allows, so a key the task writes in small letters is read too. Choosing only
+    says which saved agents fit. When none does, even when the choice says it can't be done, a
+    new agent is drafted, and only the draft, which names the tools it lacks, says can't."""
     by_id = {card.card_id: card for card in library}
     chosen = await planner.choose(task, [library_card(card) for card in library])
     match chosen:
@@ -201,8 +203,6 @@ async def plan(
     reason = _short(choice.reason, REASON_LIMIT)
     questions = _questions(choice.questions)
     match choice.decision:
-        case "cannot_do":
-            return CannotDo(reason=reason, missing_tools=[])
         case "use_one" | "use_several":
             agents = planned_agents(choice, by_id, task, projects)
             if agents:
@@ -212,7 +212,7 @@ async def plan(
                     reason=reason,
                     questions=questions,
                 )
-        case "new_agent":
+        case "new_agent" | "cannot_do":
             pass
     return await _draft(planner, task, reason, questions, projects)
 
