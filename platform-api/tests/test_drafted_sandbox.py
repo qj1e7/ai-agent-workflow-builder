@@ -895,6 +895,32 @@ async def test_a_refused_done_leaves_stop_editing_which_gives_the_draft_its_ways
     assert again.status_code == 200, "stopping a draft nobody has open changes nothing"
 
 
+async def test_stop_editing_frees_the_draft_only_once_the_copy_left_the_person_s_space(lab: Lab):
+    """The safety review's m5: Stop editing freed the draft, then changed the copy back in the
+    background. While the sandbox didn't answer, the edited copy stayed in Alice's space and the
+    draft could be sent. Now the copy leaves her space first, as Done takes it."""
+    view = await lab.answer(await lab.start())
+    drafted_id = view["drafted_id"]
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    lab.sandbox.keeps_in_spaces = True
+    stop = f"/api/v1/drafted-workflows/{drafted_id}/n8n/stop"
+
+    stuck = await lab.call("alice", "POST", stop)
+
+    assert stuck.status_code == 503, "Stop freed the draft while Alice could still change her copy"
+    assert stuck.json()["detail"] == NOT_READ
+    after = await lab.read(drafted_id)
+    assert (after["in_n8n"] is not None, after["can_send"]) == (True, False)
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+
+    lab.sandbox.keeps_in_spaces = False
+    stopped = await lab.call("alice", "POST", stop)
+
+    assert stopped.status_code == 200, stopped.text
+    assert lab.sandbox.spaces == {}, "out of her space before the draft is free"
+    assert stopped.json()["in_n8n"] is None
+
+
 async def test_a_sandbox_that_doesn_t_answer_on_done_changes_nothing(lab: Lab):
     view = await lab.answer(await lab.start())
     await lab.open(view)

@@ -181,8 +181,8 @@ class BuilderWorkflowFacts:
         cannot match has Publisher(None). Every version that holds the same n8n version holds
         the same workflow, so all their publishers and earlier authors are its authors too, and
         a run of it is their work (ADR 0026). A version an Approver said yes to, which the
-        builder put beside the version in use for its test run, is safe and has no publisher.
-        Any other n8n version is none of ours."""
+        builder put beside the version in use for its test run, is safe and tried, with no
+        publisher. Any other n8n version is none of ours."""
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
@@ -203,7 +203,7 @@ class BuilderWorkflowFacts:
                         (n8n_workflow_id, version_id),
                     )
                 ).fetchone()
-                return None if tried is None else RanVersion("safe", None)
+                return None if tried is None else RanVersion("safe", None, tried=True)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),

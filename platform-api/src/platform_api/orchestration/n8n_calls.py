@@ -165,6 +165,9 @@ class RanVersion:
     """Every other author of the workflow it runs: whoever published that same n8n version
     before, and the authors of a workflow a roll back, an Undo or the yes put back published
     again. A run of it is their work too (ADR 0026)."""
+    tried: bool = False
+    """A draft an Approver said yes to, which the builder put beside the version in use for its
+    one test run. It counts in the version check for a test run only (`counted_for`)."""
 
     @property
     def parties(self) -> tuple[UserId, ...]:
@@ -581,6 +584,12 @@ def check_start(
     return start
 
 
+def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
+    """The version as the version check counts it for a start. A tried draft is none of ours
+    for any start but a test run, as it was before its yes."""
+    return None if version is not None and version.tried and not test else version
+
+
 def version_problem(version: RanVersion | None) -> Refused | None:
     """A version the sweep has not graded yet counts as failed. A version published by someone we
     can't match stops every run of it, however it started (D5). Writes refused is not a stop:
@@ -641,6 +650,7 @@ def decide_link(
     never taken as a trigger's run. Run now and our Start from the Portal arrive as webhook, so
     a webhook with no start item is refused: only the Schedule Trigger, trigger, makes a run
     credited to the publisher."""
+    version = counted_for(version, start is not None and start.kind == "test")
     problem = version_problem(version)
     joined = () if version is None else version.parties
     if facts.retry_of is not None and retried_run is not None:
@@ -710,7 +720,7 @@ def retry_refusal(
             return RETRY_NOT_ON
         case _:
             pass
-    match version_problem(version) if ran else None:
+    match version_problem(counted_for(version, test)) if ran else None:
         case None:
             return None
         case problem if problem == UNKNOWN_PUBLISHER:

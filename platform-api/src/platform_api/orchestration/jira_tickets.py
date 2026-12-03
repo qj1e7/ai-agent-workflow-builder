@@ -7,6 +7,7 @@ A block's query is JQL without the project. It runs as `project = "P" AND (<wher
 <order>`, so it can narrow the project's tickets and sort them, and never reach past them.
 """
 
+import logging
 import re
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -30,7 +31,12 @@ UNCLOSED: Final = ReadRefused("The Jira query has a quote that isn't closed, so 
 LOOSE_ESCAPE: Final = ReadRefused(
     "The Jira query has a backslash outside quotes, so it was not run."
 )
+QUERY_REFUSED: Final = "Jira refused the query{status}. Check the fields and values in it."
+"""Our words for a query Jira refuses. Jira's own can name projects, fields or users the
+platform's account sees, so only the platform team's log holds them."""
 _ORDER_BY: Final = re.compile(r"(?<![\w.])order\s+by\b", re.IGNORECASE)
+
+log = logging.getLogger(__name__)
 
 
 class JqlSearch(Protocol):
@@ -94,8 +100,8 @@ class JiraTickets:
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
         """At most READ_LIMIT of the project's tickets, in the query's order. A query Jira
-        refuses is refused, since asking again changes nothing. A Jira that is down is a try
-        again. Only tickets of the project pass on, whatever Jira sends."""
+        refuses is refused in our words, since asking again changes nothing. A Jira that is down
+        is a try again. Only tickets of the project pass on, whatever Jira sends."""
         if source != JIRA_TICKETS or place not in self._projects:
             return NOT_ALLOWED
         jql = scoped(place, query or "")
@@ -104,7 +110,9 @@ class JiraTickets:
         try:
             page = await self._jira.jql(jql, READ_LIMIT)
         except JiraRefused as refused:
-            return ReadRefused(str(refused))
+            log.warning("Jira refused a Read block's query in %s: %s", place, refused)
+            status = "" if refused.status is None else f" ({refused.status})"
+            return ReadRefused(QUERY_REFUSED.format(status=status))
         except JiraUnavailable as unavailable:
             return ReadFailed(str(unavailable))
         items = [self._item(issue) for issue in page.issues if issue.project == place]

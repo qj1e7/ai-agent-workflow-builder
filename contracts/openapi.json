@@ -22190,7 +22190,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/n8n/stop": {
       "post": {
-        "description": "Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy is changed back to the revision and leaves your space there, and the drafted workflow can be changed, opened again or turned on. Only the person who opened it can. Stopping one nobody has open changes nothing.",
+        "description": "Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy is changed back to the revision and leaves your space there, and the drafted workflow can be changed, opened again or turned on. Only the person who opened it can. Stopping one nobody has open changes nothing. 503 when the sandbox n8n didn't take the copy back, and it stays open.",
         "operationId": "stop_drafted_in_n8n_api_v1_drafted_workflows__drafted_id__n8n_stop_post",
         "parameters": [
           {
@@ -22262,7 +22262,7 @@
                 }
               }
             },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+            "description": "The sandbox n8n didn't take the copy back"
           }
         },
         "security": [

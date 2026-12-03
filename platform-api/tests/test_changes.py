@@ -7,6 +7,7 @@ and Pause never waits for any of it. Where there is no sandbox n8n, nothing is o
 import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any, Literal
 
 import pytest
@@ -55,6 +56,7 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
+from platform_api.orchestration.n8n import N8nError, N8nWorkflow
 from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
@@ -426,6 +428,36 @@ async def test_the_test_run_of_an_approved_change_passes_the_version_check(c: Ch
     )
     approved = (await c.page(sent["approval_id"], "bob"))["digest"]
     assert kept == {"document": tried["document"], "digest": approved}, "exactly the approved one"
+
+
+async def test_the_yes_is_tried_again_after_n8n_did_not_answer_once_it_kept_the_draft(
+    c: ChangeLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The safety review's M1: n8n keeps a draft's version id when the same document is written
+    over it, so the set-up job's second try met the first try's record and failed on it, and
+    the approved change was never tried."""
+    _, workflow_id, sent = await c.sent()
+    await c.decide(sent["approval_id"], "bob")
+    n8n = c.v.builder._n8n  # pyright: ignore[reportPrivateUsage]
+    assert n8n is not None
+    look = n8n.look
+
+    async def unanswered(workflow_id: str) -> N8nWorkflow | None:
+        raise N8nError(f"n8n did not answer for {workflow_id}")
+
+    monkeypatch.setattr(n8n, "look", unanswered)
+    await c.approvals.work_once()
+    draft = c.v.n8n.workflows[workflow_id]["versionId"]
+    assert (await c.change(sent["change_id"]))["state"] != "tried"
+
+    monkeypatch.setattr(n8n, "look", look)
+    await c.approvals.work_once(c.v.own.lab.h.db.clock() + timedelta(minutes=10))
+
+    tried = await c.v.own.row(
+        "SELECT test_draft FROM builder.changes WHERE change_id = %s", sent["change_id"]
+    )
+    assert (await c.change(sent["change_id"]))["state"] == "tried"
+    assert tried == {"test_draft": draft}, "n8n kept the draft's id"
 
 
 async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c: ChangeLab):

@@ -82,6 +82,7 @@ from platform_api.orchestration.dispatch import (
     without_addresses,
 )
 from platform_api.orchestration.n8n_calls import (
+    RETRY_UNREAD,
     FromTheStop,
     FromTheTrigger,
     RetryFrom,
@@ -1545,17 +1546,35 @@ class Orchestrator:
 
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and
-        no request ever does. What the retry does, the run hears from its blocks' calls."""
+        no request ever does. What the retry does, the run hears from its blocks' calls. The
+        press's checks are made again first, so a pause, a delete or a failed grade in the short
+        delay stops it. n8n not saying where the run stopped is tried again later."""
         if self._starts is None:
             raise DispatchFailure("this platform cannot retry n8n workflows of their own")
         execution = N8nExecutionId(row.payload["execution_id"])
-        refused = await self._starts.retry(execution, row.payload["workflow_id"])
+        workflow_id = row.payload["workflow_id"]
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, row.run_id)
+        test = record is not None and (record.spec.test or record.spec.stops_at_gate)
+        checked = (
+            NotRetryable(NOT_CHECKED)
+            if self._retries is None
+            else await self._retries.retry_from(workflow_id, execution, test)
+        )
+        match checked:
+            case NotRetryable(detail=detail) if detail == RETRY_UNREAD:
+                raise DispatchFailure(detail)
+            case NotRetryable(detail=detail):
+                refused: str | None = detail
+            case FromTheStop() | FromTheTrigger():
+                answer = await self._starts.retry(execution, workflow_id)
+                refused = None if answer is None else answer.detail
         async with self._db.transaction("orchestration") as uow:
             if refused is None:
                 await self._store.outbox_sent(uow, row.id)
                 return
-            await self._store.outbox_give_up(uow, row.id, refused.detail)
-        log.warning("n8n would not retry execution %s: %s", execution, refused.detail)
+            await self._store.outbox_give_up(uow, row.id, refused)
+        log.warning("the retry of n8n execution %s was not made: %s", execution, refused)
 
     def approval_url(self, approval_id: ApprovalId) -> str:
         """The approval page as an absolute address, for a card read outside the Portal."""
