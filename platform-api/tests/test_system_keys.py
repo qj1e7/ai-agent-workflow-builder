@@ -337,6 +337,7 @@ async def test_a_postgres_key_holds_the_address_the_platform_checked(sk: Lab):
         "database": "support",
         "user": "wf",
         "password": "pw-1234",
+        "port": 5432,
     }
 
     added = await sk.put("postgres", fields)

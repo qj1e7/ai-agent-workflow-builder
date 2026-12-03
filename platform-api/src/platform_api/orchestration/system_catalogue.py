@@ -460,6 +460,8 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             if host is None or host != raw.lower().rstrip("."):
                 return Refused(f"{_label(drawn, host_field)} is a host name or address alone.")
             port = values.get(port_field) or defaults.get(port_field) or 5432
+            if isinstance(port, float) and port.is_integer():
+                port = int(port)
             database = values.get(database_field) or defaults.get(database_field) or ""
             return Place(f"postgres://{host}:{port}/{database}", host, who)
 

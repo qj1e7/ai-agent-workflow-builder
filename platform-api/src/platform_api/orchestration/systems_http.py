@@ -101,7 +101,7 @@ class SystemFormOut(WireModel):
 
 
 class SystemIn(WireIn):
-    fields: dict[str, str | float | bool] = Field(
+    fields: dict[str, str | int | float | bool] = Field(
         description="Each field's value by its name. Sent once: a secret is never sent back."
     )
 
