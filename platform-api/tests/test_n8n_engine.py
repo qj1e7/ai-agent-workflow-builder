@@ -637,6 +637,44 @@ async def test_safety_a_retry_is_refused_before_n8n_is_asked_when_its_first_call
     assert isinstance(await e.state(run_id), Failed)
 
 
+@pytest.mark.parametrize(
+    ("since", "said"),
+    [
+        (paused, "This workflow is not on, so the run can't be retried."),
+        (deleted, "This workflow was deleted, so the run can't be retried."),
+        (needs_a_fix, "This version failed the check, so the run can't be retried."),
+    ],
+)
+async def test_safety_a_retry_is_checked_again_when_n8n_is_asked_after_the_delay(
+    e: Engine, since: Callable[[Engine], None], said: str
+):
+    """The safety review's m2: a pause or a delete in the seconds between the press and the
+    retry stops it, as it stops a run's first call."""
+    run_id, _ = await e.failed_run()
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    since(e)
+
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [], "n8n was never asked"
+    [row] = await e.outbox(RETRY)
+    assert (row["status"], row["last_error"]) == ("given_up", said)
+    assert isinstance(await e.state(run_id), Failed)
+
+
+async def test_a_retry_n8n_can_t_say_where_stopped_at_the_delay_is_asked_again_later(e: Engine):
+    run_id, execution = await e.failed_run()
+    await e.orchestrator.retry(run_id, ALICE)
+    e.failures.unread.add(execution)
+    await e.tick(timedelta(seconds=3))
+    [row] = await e.outbox(RETRY)
+    assert row["status"] == "pending" and e.records.retries == []
+
+    e.failures.unread.clear()
+    await e.tick(timedelta(seconds=5))
+    assert e.records.retries == [execution]
+
+
 async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_later(e: Engine):
     run_id, execution = await e.failed_run()
     e.failures.unread.add(execution)
