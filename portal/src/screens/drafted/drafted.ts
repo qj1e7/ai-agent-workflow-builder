@@ -56,6 +56,9 @@ export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>):
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
 
+/** A drafted workflow not set up yet on Home's board and slim list: a Draft, as its row on Workflows reads. */
+export const DRAFTED_PILL = { label: 'Draft', tone: 'off' } as const
+
 /** Where a drafted workflow's card opens again: Home, which puts it in the chat. */
 export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURIComponent(draftedId)}`
 

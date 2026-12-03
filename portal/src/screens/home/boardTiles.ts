@@ -1,4 +1,4 @@
-import type { UseCaseView } from '../../api/types'
+import type { DraftedItemView, UseCaseView } from '../../api/types'
 import type { StepDraw } from '../../ui/StepLine'
 import { emptyModel, foldWire, stationsOf } from '../run/runModel'
 import { planOf } from '../run/useRunStory'
@@ -21,15 +21,21 @@ export interface Tile {
 
 export interface Board {
   readonly tiles: readonly Tile[]
+  /** The person's drafted workflows sent for approval and not set up yet, drawn after the workflows in the tiles they leave. */
+  readonly drafted: readonly DraftedItemView[]
   readonly total: number
 }
 
-/** The person's workflows, the ones that need them first, then as the platform lists them. */
-export function boardOf(useCases: readonly UseCaseView[], now: Date): Board {
+/** A drafted workflow is on the board once it is sent for approval, as the sketch draws it, until it is set up as a workflow. */
+const SENT: ReadonlySet<DraftedItemView['state']> = new Set(['waiting', 'approved'])
+
+/** The person's workflows, the ones that need them first, then as the platform lists them, then their drafted workflows sent for approval. */
+export function boardOf(useCases: readonly UseCaseView[], now: Date, drafted: readonly DraftedItemView[] = []): Board {
   const needs = (useCase: UseCaseView) => (statusOf(useCase).four === 'needs' ? 0 : 1)
   const sorted = useCases.map((useCase, index) => ({ useCase, index })).sort((a, b) => needs(a.useCase) - needs(b.useCase) || a.index - b.index)
   const tiles = sorted.slice(0, BOARD_SHOWN).map(({ useCase }): Tile => ({ useCase, next: useCase.state === 'on' ? nextRunWords(useCase, now) : null, lastRunId: useCase.last_run?.run_id ?? null }))
-  return { tiles, total: useCases.length }
+  const sent = drafted.filter((item) => SENT.has(item.state))
+  return { tiles, drafted: sent.slice(0, BOARD_SHOWN - tiles.length), total: useCases.length + sent.length }
 }
 
 /** The workflow that runs soonest, for the line that says nothing needs the person. Null when none has a time. */
