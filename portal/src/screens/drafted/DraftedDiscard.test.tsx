@@ -64,6 +64,14 @@ describe('Discard on a drafted workflow’s card', () => {
     expect(text(html)).toContain('Discarded. Nothing was set up.')
     expect(buttons(html)).toEqual([])
   })
+
+  it('names the revision it was discarded at, not the one its card started from (walkthrough 3, D2-06)', () => {
+    const view = discarded as DraftedWorkflowView
+    expect([view.card_revision, view.revision], 'an answer made revision 2 on revision 1’s card').toEqual([1, 2])
+    const words = text(card(view))
+    expect(words).toContain('Revision 2')
+    expect(words).not.toContain('Revision 1')
+  })
 })
 
 describe('the approval page of a discarded draft', () => {
