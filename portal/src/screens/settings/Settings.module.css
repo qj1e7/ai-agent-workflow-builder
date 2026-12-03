@@ -324,6 +324,14 @@
   min-width: 0;
 }
 
+.slotNote {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
 .rolesText {
   font-weight: var(--fw-semi);
   text-align: right;

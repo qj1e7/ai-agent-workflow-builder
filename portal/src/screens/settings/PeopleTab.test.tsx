@@ -247,13 +247,13 @@ describe('Not now', () => {
       changeInFlight: false,
       problem: null,
       notice: null,
-      confirmingRemoval: false,
+      asking: null,
       onOperator: vi.fn(),
       onApprover: vi.fn(),
       onN8nAccess: vi.fn(),
       onDecide: vi.fn(),
-      onAskRemoval: vi.fn(),
-      onKeepApprover: vi.fn(),
+      onAsk: vi.fn(),
+      onKeep: vi.fn(),
     }
     const drawn = elementsOf(PersonRow(props), [])
     expect(variantOf(drawn, 'Not now for Dave')).toBe('secondary')

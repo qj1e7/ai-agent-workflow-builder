@@ -15,12 +15,14 @@ import {
   canChangeSettings,
   canChangeN8nAccess,
   decidedApproverWords,
+  N8N_NOT_FOR_APPROVERS,
   n8nAccessWords,
   ONLY_OPERATORS_WORDS,
   operatorChangeWords,
   peopleRefusalOf,
   pendingApproverFor,
   personStatusWords,
+  removalQuestion,
   ROLE_RULES,
   rolesWords,
   saidAfterListChange,
@@ -28,6 +30,7 @@ import {
   undoneWords,
   type PeopleNotice,
   type PeopleSaid,
+  type Removal,
 } from './settings'
 import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import styles from './Settings.module.css'
@@ -42,6 +45,14 @@ const operatorBoxId = (personId: string) => `person-${personId}-operator`
 const approverBoxId = (personId: string) => `person-${personId}-approver`
 const n8nBoxId = (personId: string) => `person-${personId}-n8n`
 const rowErrorId = (personId: string) => `person-${personId}-error`
+
+interface Asking {
+  readonly personId: string
+  readonly removal: Removal
+}
+
+const boxOfRemoval = ({ personId, removal }: Asking) => (removal === 'approver' ? approverBoxId(personId) : n8nBoxId(personId))
+const stillHeld = (person: PersonOut, removal: Removal) => (removal === 'approver' ? person.approver : person.n8n_access)
 
 const NOTHING_SAID: PeopleSaid = { notice: null, problem: null, left: null }
 
@@ -103,11 +114,11 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   const [said, setSaid] = useState<PeopleSaid>(NOTHING_SAID)
   const [listed, setListed] = useState(people)
   const [busy, setBusy] = useState<Busy | null>(null)
-  const [approverRemoval, setApproverRemoval] = useState<string | null>(null)
+  const [asking, setAsking] = useState<Asking | null>(null)
   if (listed !== people) {
     setListed(people)
     setSaid(saidAfterListChange(listed, people, said))
-    if (approverRemoval !== null && !people.some((person) => person.id === approverRemoval && person.approver)) setApproverRemoval(null)
+    if (asking !== null && !people.some((person) => person.id === asking.personId && stillHeld(person, asking.removal))) setAsking(null)
   }
   const { notice, problem, left } = said
   const tell = (next: PeopleNotice) => setSaid((now) => ({ notice: next, problem: null, left: now.left }))
@@ -125,11 +136,11 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
     if (left) focusIfFocusFell(LEFT_ID)
   }, [left])
   // A read can close the question while focus is in it, so focus goes back to the box it came from.
-  const asked = useRef<string | null>(null)
+  const asked = useRef<Asking | null>(null)
   useEffect(() => {
-    if (asked.current !== null && approverRemoval === null) focusIfFocusFell(approverBoxId(asked.current))
-    asked.current = approverRemoval
-  }, [approverRemoval])
+    if (asked.current !== null && asking === null) focusIfFocusFell(boxOfRemoval(asked.current))
+    asked.current = asking
+  }, [asking])
 
   function change(person: PersonOut, act: Busy['act'], to: boolean | undefined, send: (done: Settled) => void, after: () => void) {
     latch.run((settled) => {
@@ -156,9 +167,11 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   }
 
   function onN8nAccess(person: PersonOut, to: boolean) {
-    change(person, 'n8n', to, (done) => setN8nAccess.mutate({ personId: person.id, n8nAccess: to }, done), () =>
-      tell({ personId: person.id, words: n8nAccessWords(person.display, to), undo: null }),
-    )
+    const send = (done: Settled) => {
+      if (!to) closeQuestion({ personId: person.id, removal: 'n8n' })
+      setN8nAccess.mutate({ personId: person.id, n8nAccess: to }, done)
+    }
+    change(person, 'n8n', to, send, () => tell({ personId: person.id, words: n8nAccessWords(person.display, to), undo: null }))
   }
 
   function onUndo(person: PersonOut, undo: NonNullable<PeopleNotice['undo']>) {
@@ -168,9 +181,9 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
     })
   }
 
-  function closeApproverRemoval(person: PersonOut) {
-    setApproverRemoval(null)
-    focus(approverBoxId(person.id))
+  function closeQuestion(closed: Asking) {
+    setAsking(null)
+    focus(boxOfRemoval(closed))
   }
 
   function onApprover(person: PersonOut, to: boolean) {
@@ -179,7 +192,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
         askApprover.mutate(person.id, done)
         return
       }
-      closeApproverRemoval(person)
+      closeQuestion({ personId: person.id, removal: 'approver' })
       removeApprover.mutate(person.id, done)
     }
     change(person, 'approver', to, send, () => {
@@ -253,11 +266,11 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
             changeInFlight={busy !== null}
             problem={problem?.personId === person.id ? problem.words : null}
             notice={notice?.personId === person.id ? noticeFor(person) : null}
-            confirmingRemoval={approverRemoval === person.id}
+            asking={asking?.personId === person.id ? asking.removal : null}
             onOperator={(to) => onOperator(person, to)}
             onApprover={(to) => onApprover(person, to)}
-            onAskRemoval={() => setApproverRemoval(person.id)}
-            onKeepApprover={() => closeApproverRemoval(person)}
+            onAsk={(removal) => setAsking({ personId: person.id, removal })}
+            onKeep={(removal) => closeQuestion({ personId: person.id, removal })}
             onN8nAccess={(to) => onN8nAccess(person, to)}
             onDecide={(confirmation, verdict) => onDecide(person, confirmation, verdict)}
           />
@@ -284,16 +297,16 @@ export interface RowProps {
   changeInFlight: boolean
   problem: string | null
   notice: ReactNode
-  confirmingRemoval: boolean
+  asking: Removal | null
   onOperator: (to: boolean) => void
   onApprover: (to: boolean) => void
   onN8nAccess: (to: boolean) => void
   onDecide: (confirmation: ConfirmationOut, verdict: 'confirm' | 'not_now') => void
-  onAskRemoval: () => void
-  onKeepApprover: () => void
+  onAsk: (removal: Removal) => void
+  onKeep: (removal: Removal) => void
 }
 
-export function PersonRow({ person, me, operator, confirmation, askedByName, busy, changeInFlight, problem, notice, confirmingRemoval, onOperator, onApprover, onN8nAccess, onDecide, onAskRemoval, onKeepApprover }: RowProps) {
+export function PersonRow({ person, me, operator, confirmation, askedByName, busy, changeInFlight, problem, notice, asking, onOperator, onApprover, onN8nAccess, onDecide, onAsk, onKeep }: RowProps) {
   const tone = personTone(person.display)
   const status = personStatusWords(person)
   const pending = person.pending_approver !== null
@@ -336,7 +349,7 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
               checked={approverTicked}
               disabled={pending}
               aria-describedby={describedBy}
-              onChange={(event) => (event.target.checked ? onApprover(true) : onAskRemoval())}
+              onChange={(event) => (event.target.checked ? onApprover(true) : onAsk('approver'))}
             />
             Approver<span className="visually-hidden"> for {person.display}</span>
           </label>
@@ -347,28 +360,26 @@ export function PersonRow({ person, me, operator, confirmation, askedByName, bus
                 id={n8nBoxId(person.id)}
                 checked={n8nTicked}
                 aria-describedby={describedBy}
-                onChange={(event) => onN8nAccess(event.target.checked)}
+                onChange={(event) => (event.target.checked ? onN8nAccess(true) : onAsk('n8n'))}
               />
               n8n access<span className="visually-hidden"> for {person.display}</span>
             </label>
           ) : (
-            <span className={styles['roleSlot']} aria-hidden="true" />
+            <span className={`${styles['roleSlot']} ${styles['slotNote']}`}>{N8N_NOT_FOR_APPROVERS}</span>
           )}
         </div>
       ) : (
         <p className={styles['rolesText']}>{rolesWords(person)}</p>
       )}
       {me?.id === person.id && person.n8n_access ? <MyN8nLine /> : null}
-      {confirmingRemoval ? (
+      {asking ? (
         <div className={styles['rowNote']}>
           <ConfirmLine
-            groupName={`Remove ${person.display} as an Approver`}
-            question={`Remove ${person.display} as an Approver? Another Approver has to confirm before they can approve again.`}
+            {...removalQuestion(person, asking)}
             keep="Keep it"
-            yes="Yes, remove Approver"
             busy={changeInFlight}
-            onKeep={onKeepApprover}
-            onYes={() => onApprover(false)}
+            onKeep={() => onKeep(asking)}
+            onYes={() => (asking === 'approver' ? onApprover(false) : onN8nAccess(false))}
           />
         </div>
       ) : null}

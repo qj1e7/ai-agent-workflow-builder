@@ -129,6 +129,25 @@ export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'n8
   return person.n8n_access ? `${roles}, n8n access` : roles
 }
 
+/** Where the n8n box would be, for someone who can't be given it: an Approver, or someone waiting to become one. */
+export const N8N_NOT_FOR_APPROVERS = 'Approvers can’t have n8n access.'
+
+export type Removal = 'approver' | 'n8n'
+
+/** The question before a role or n8n access ends. Ending n8n access ends the person's sandbox account, if they have one. */
+export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account'>, removal: Removal): { groupName: string; question: string; yes: string } {
+  const name = person.display
+  if (removal === 'approver') {
+    return {
+      groupName: `Remove ${name} as an Approver`,
+      question: `Remove ${name} as an Approver? Another Approver has to confirm before they can approve again.`,
+      yes: 'Yes, remove Approver',
+    }
+  }
+  const account = person.n8n_account === 'none' ? '' : ' Their account in the sandbox n8n ends too.'
+  return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
+}
+
 /** Ending it is always allowed. Only an Operator who is no Approver, and not waiting to become one, can be given it. */
 export function canChangeN8nAccess(person: Pick<PersonOut, 'operator' | 'approver' | 'pending_approver' | 'n8n_access'>): boolean {
   if (person.n8n_access) return true
