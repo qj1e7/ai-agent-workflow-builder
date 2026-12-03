@@ -11,13 +11,9 @@ from agent_runtime.contract import (
     AgentRef,
     AgentStepFinishedData,
     AgentStepStartedData,
-    ReadReleasesResult,
-    ReleaseRead,
-    ReleasesNotFound,
-    ReleasesNotRead,
-    ReleasesRead,
     RoomAddressee,
     TaskError,
+    TaskRequest,
 )
 from agent_runtime.events import Draft
 
@@ -97,6 +93,12 @@ class MovableSource(ReleaseSource, Protocol):
     def current_name(self, repo: str) -> str: ...
 
 
+type ReleasesFor = Callable[[TaskRequest, str | None], MovableSource]
+"""Where one reader of a task reads GitHub: a card, by its id, or the watchlist, by None. It reads
+through the platform, with GitHub's System key, only what that card or the watchlist names
+(platform_github)."""
+
+
 @dataclass(frozen=True)
 class RetryPolicy:
     tries: int = 3
@@ -159,33 +161,6 @@ def read_releases(
                 )
             sleep(retry.wait_seconds)
     raise AssertionError("the retry loop always returns")
-
-
-RELEASES_READ_LIMIT = 30
-
-
-def releases_of(source: ReleaseSource, repo: str, tag_pattern: str) -> ReadReleasesResult:
-    """One read of a repository's stable releases that the tag rule counts, newest first, for the
-    platform's Read block. n8n tries a failed block again by itself, so this tries once. A
-    repository GitHub doesn't have is not found, which the platform names in the run's stop."""
-    try:
-        releases = source.fetch(repo)
-    except SourceRejected as refused:
-        if refused.limited:
-            return ReleasesNotRead(message=f"{LIMITED}.", retryable=True)
-        if refused.status == HTTPStatus.NOT_FOUND:
-            return ReleasesNotFound()
-        message = f"{SOURCE_NAME} answered {phrase(refused.status)}."
-        return ReleasesNotRead(message=message, retryable=False)
-    except SourceUnavailable as unavailable:
-        return ReleasesNotRead(message=f"{gave_up_message(unavailable)}.", retryable=True)
-    counted = set(candidates(releases, tag_pattern))
-    read = [
-        ReleaseRead(tag=r.tag, name=r.name, published_at=r.published_at)
-        for r in releases
-        if r.tag in counted
-    ]
-    return ReleasesRead(releases=read[:RELEASES_READ_LIMIT])
 
 
 def candidates(releases: list[Release], tag_pattern: str) -> list[str]:

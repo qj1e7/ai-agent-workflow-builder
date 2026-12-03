@@ -45,7 +45,7 @@ from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
 from agent_runtime.reply_verifier import Verdict
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, ScriptedChat
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, github_from
 from tests.test_answers import follow_up
 from tests.test_api import KEY as API_KEY
 from tests.test_api import SETTINGS as API_SETTINGS
@@ -476,7 +476,9 @@ def test_a_done_claim_hidden_with_invisible_characters_never_shows():
 def api_runtime() -> Runtime:
     clock = FakeClock()
     return Runtime(
-        checker=VersionChecker(FakeSource([]), TemplateSummarizer(), sleep=clock.sleep),
+        checker=VersionChecker(
+            github_from(FakeSource([])), TemplateSummarizer(), sleep=clock.sleep
+        ),
         planner=FixedPlanner(),
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(lambda _: httpx.Response(204))),

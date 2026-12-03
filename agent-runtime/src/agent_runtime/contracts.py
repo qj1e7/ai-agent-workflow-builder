@@ -88,9 +88,6 @@ from agent_runtime.contract import (
     PreviousTurn,
     ProposedIntent,
     QuestionAnswer,
-    ReadReleasesRequest,
-    ReleaseRead,
-    ReleasesRead,
     ReplyAbout,
     ReplyEnvelope,
     RoomAddressee,
@@ -984,19 +981,6 @@ def found_software_by_search() -> FoundSoftware:
     )
 
 
-def read_releases_request() -> ReadReleasesRequest:
-    return ReadReleasesRequest(repo="langchain-ai/langgraph", tag_pattern=RELEASE_TAG_PATTERN)
-
-
-def releases_read() -> ReleasesRead:
-    return ReleasesRead(
-        releases=[
-            ReleaseRead(tag="1.2.16", name="1.2.16", published_at="2026-11-12T08:00:00Z"),
-            ReleaseRead(tag="1.2.15", name="1.2.15", published_at="2026-11-05T08:00:00Z"),
-        ]
-    )
-
-
 EMAIL_TASK = "Every Friday, email me the list of stale tickets in MOCK"
 OWN_WORK_TASK = "Create the ticket and I'll approve it myself"
 SWITCH_TASK = "Turn approval off"
@@ -1495,8 +1479,6 @@ def fixtures() -> dict[str, WireModel]:
         "software-find-request.json": find_software_request(),
         "software-found.json": found_software(),
         "software-found-by-search.json": found_software_by_search(),
-        "releases-read-request.json": read_releases_request(),
-        "releases-read.json": releases_read(),
         "planner-answer-request.json": traced_answer_request(),
         "planner-answered-card.json": answered_card(),
         "planner-answered-card-24-hour.json": answered_card_24_hour(),
