@@ -405,6 +405,26 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     assert {"alice"} <= await c.v.parties(use_case_id, 2, workflow_id)
 
 
+async def test_a_version_a_change_put_live_says_what_it_changed_as_its_approval_did(
+    c: ChangeLab,
+):
+    """Walkthrough 2, F-08: a version 2 that only moved the run time read "A change to what it
+    checks.", since its version listed no changes. It lists the same words its approval page led
+    with, so the Versions row can say them."""
+    use_case_id, _, sent = await c.sent()
+    page = await c.page(sent["approval_id"], "bob")
+    assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
+    await c.approvals.work_once()
+    c.tries.outcome = "passed"
+    await c.changes.work_once()
+
+    versions = (await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
+
+    newest = versions["versions"][0]
+    assert (newest["version"], newest["made"], newest["by"]) == (2, "changed", "alice")
+    assert newest["changes"] == page["change"]["changes"] == ["Now runs every day at 7:30."]
+
+
 async def test_the_test_run_of_an_approved_change_passes_the_version_check(c: ChangeLab):
     """The walkthrough's blocker: the yes came, and its test run stopped at its first block with
     "This version failed the check.", so the change never went live."""

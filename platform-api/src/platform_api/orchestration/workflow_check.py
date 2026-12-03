@@ -1168,7 +1168,7 @@ class FixedForYou:
     """Code puts it right whenever it lays a workflow out."""
 
     added: str
-    """What code made sure of, as the report's "Fixed for you" lists it."""
+    """What code made sure of, as the report's "Added by the platform" lists it."""
 
 
 @dataclass(frozen=True)

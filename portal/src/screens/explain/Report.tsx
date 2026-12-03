@@ -122,11 +122,11 @@ function Cleared({ title, items }: { title: string; items: readonly ExplainClear
   )
 }
 
-/** What code made sure of when it laid the workflow out, then every other rule no block breaks, in the safety checker's words. */
+/** What code made sure of when it laid the workflow out, then every other rule no block breaks, in the safety checker's words. An Approver reads it, so the first list says who added it. */
 export function Checks({ report }: { report: Pick<WorkflowExplained, 'fixed' | 'passed'> }) {
   return (
     <>
-      <Cleared title="Fixed for you" items={report.fixed} />
+      <Cleared title="Added by the platform" items={report.fixed} />
       <Cleared title="Passed" items={report.passed} />
     </>
   )

@@ -750,8 +750,9 @@ class VersionView(WireModel):
         "settings at once (both only on versions kept before the drift check, which never keeps "
         "a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, "
         "which put Ask for approval back before each write; moved_to_n8n, the version that "
-        "moved it from the shared n8n workflow to its own; or fixed, a fix an Approver approved "
-        "that passed its test run (ADR 0055). Null otherwise.",
+        "moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved "
+        "that passed its test run (ADR 0055); or changed, a change made in the sandbox n8n that "
+        "an Approver approved and that passed its test run (ADR 0058). Null otherwise.",
     )
     grade: Grade | None = Field(
         default=None,
@@ -760,9 +761,9 @@ class VersionView(WireModel):
     )
     changes: list[str] = Field(
         default_factory=list[str],
-        description="For a version published in n8n, or whose settings changed there, what "
-        "changed from the version before, in plain words, as the Changed in n8n card lists "
-        "them. Empty otherwise.",
+        description="For a version published in n8n, or whose settings changed there, or one a "
+        "fix or a change put live, what changed from the version before, in plain words, as the "
+        "Changed in n8n card and a change's approval list them. Empty otherwise.",
     )
     rolled_back_to: int | None = Field(
         default=None, description="The version a roll back put back in use. Null otherwise."

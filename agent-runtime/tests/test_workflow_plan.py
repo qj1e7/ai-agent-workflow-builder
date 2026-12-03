@@ -721,6 +721,52 @@ def test_a_bare_hour_in_the_morning_is_that_hour_and_every_morning_is_every_day(
     assert run_time_in(words) == read
 
 
+@pytest.mark.parametrize(
+    ("words", "named"),
+    [
+        (WORDS, "Every Monday"),
+        ("Every day at 8:00, check langchain-ai/langgraph and open a ticket in MOCK.", "Every day"),
+        ("At 9:00, open a ticket for LangGraph in MOCK.", "On a schedule"),
+    ],
+)
+def test_a_schedule_the_model_named_for_its_time_is_named_by_code_for_its_day(
+    catalogue: Catalogue, words: str, named: str
+):
+    """Walkthrough 2, E-09 and F-08: the drafter named the schedule "Every Monday 9am", and the
+    name stayed in n8n and on every step line after the run time moved to 10:00, then 11:00. The
+    time is a setting, so as the sketch's "Every Monday", a schedule's name never holds one. Its
+    wires, its setting and every expression that reads it follow the new name."""
+    timed = block("Every Monday 9am", "n8n-nodes-base.scheduleTrigger", 1.4, rule="<<run_time>>")
+    slack = json.loads(SLACK["parameters"])
+    slack["text"] = (
+        "={{ 'Ticket for ' + $json.tag + ' at ' + $('Every Monday 9am').item.json.Hour }}"
+    )
+    told = {**SLACK, "parameters": json.dumps(slack)}
+    wires = [wire("Every Monday 9am", "Read releases"), *RELEASE_WIRES[1:]]
+
+    drafted = passed(
+        catalogue, plan([timed, READ, PROPOSE, ASK, MAKE, told], wires, RELEASE_SETTINGS), words
+    )
+
+    assert [b.name for b in drafted.blocks][0] == named
+    assert drafted.wires[0].from_block == named
+    [run_time] = [s for s in drafted.settings if s.kind == "run_time"]
+    assert run_time.fills == [SettingPlace(block=named, parameter="rule")]
+    assert "Every Monday 9am" not in json.dumps(drafted.model_dump())
+    assert f"$('{named}')" in drafted.blocks[-1].parameters["text"]
+
+
+def test_a_schedule_s_name_with_no_time_is_the_model_s_own(catalogue: Catalogue):
+    plain = block("Every morning", "n8n-nodes-base.scheduleTrigger", 1.4, rule="<<run_time>>")
+    wires = [wire("Every morning", "Read releases"), *RELEASE_WIRES[1:]]
+
+    drafted = passed(
+        catalogue, plan([plain, READ, PROPOSE, ASK, MAKE, SLACK], wires, RELEASE_SETTINGS)
+    )
+
+    assert drafted.blocks[0].name == "Every morning"
+
+
 def test_every_morning_with_no_time_keeps_every_day_so_only_the_time_is_asked(
     catalogue: Catalogue,
 ):

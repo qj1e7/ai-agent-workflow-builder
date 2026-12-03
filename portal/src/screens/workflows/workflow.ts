@@ -306,13 +306,13 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
 /**
  * The workflow in one sentence, built from its schedule, the repository its Version checker reads and its write step, as the sketch says it.
  * It is built only from what the platform stored. The Software watchlist has its own sentence. Any other workflow that isn't a release check, or
- * lacks its repository, keeps the Operator's own words.
+ * lacks its repository, keeps the Operator's own words, labelled as what was first asked: they may name a time or a place it has changed since.
  */
 export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'>): string {
   if (isWatchlist(useCase)) return watchlistSentence(useCase)
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
-  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.instruction
+  if (!checker || typeof repo !== 'string' || repo.trim() === '') return firstAsked(useCase.instruction)
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
   const project = checker.values['Jira project']
@@ -320,6 +320,8 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
   const then = !writes ? 'tell me here' : `create ${upgradeTicketWords(project)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
 }
+
+const firstAsked = (words: string): string => `First asked: “${words}”`
 
 /** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
 function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>): string {

@@ -539,8 +539,8 @@ def _takes(clears: Clears) -> str:
 def _cleared(
     findings: Sequence[Finding], flow: Flow, laid_by_code: bool
 ) -> tuple[tuple[Cleared, ...], tuple[Cleared, ...]]:
-    """Each rule no block breaks: under Fixed for you when code laid the workflow out and made
-    sure of it here, else under Passed."""
+    """Each rule no block breaks: under Added by the platform when code laid the workflow out
+    and made sure of it here, else under Passed."""
     broken = {f.rule for f in findings}
     fixed: list[Cleared] = []
     passed: list[Cleared] = []

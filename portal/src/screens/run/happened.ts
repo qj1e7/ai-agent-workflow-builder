@@ -107,9 +107,10 @@ export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: r
 }
 
 /** Who ran it, after the workflow's name on the top line: "run by Carol", or "run on its schedule". */
-export function runByWords(trigger: 'person' | 'schedule', startedBy: string | null, nameOf: NameOf): string {
-  if (trigger === 'schedule') return 'run on its schedule'
-  return startedBy ? `run by ${nameOf(startedBy)}` : 'run'
+export function runByWords(trigger: 'person' | 'schedule', startedBy: string | null, nameOf: NameOf, test = false): string {
+  const run = test ? 'test run' : 'run'
+  if (trigger === 'schedule') return `${run} on its schedule`
+  return startedBy ? `${run} by ${nameOf(startedBy)}` : run
 }
 
 /**

@@ -921,6 +921,63 @@ async def test_stop_editing_frees_the_draft_only_once_the_copy_left_the_person_s
     assert stopped.json()["in_n8n"] is None
 
 
+async def lost_in_the_sandbox(gatewayed: Gatewayed) -> tuple[dict[str, Any], str]:
+    """Alice has the draft open in the sandbox n8n, then the sandbox n8n starts again with nothing,
+    as after a reset, and so does the gateway (walkthrough 2, dw_01M8WP6EJW...)."""
+    lab = gatewayed.lab
+    view = await lab.answer(await lab.start())
+    opened = await lab.open(view)
+    gatewayed.gateway.sandbox.workflows.clear()
+    gatewayed.restart()
+    lab.clock.ahead += timedelta(minutes=2)
+    return view, opened["sandbox"]["workflow_id"]
+
+
+async def test_stop_editing_works_once_the_sandbox_lost_the_copy(gatewayed: Gatewayed):
+    lab = gatewayed.lab
+    view, lost = await lost_in_the_sandbox(gatewayed)
+    drafted_id = view["drafted_id"]
+
+    stopped = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/stop")
+    await lab.drafted.settle()
+
+    assert stopped.status_code == 200, stopped.text
+    after = await lab.read(drafted_id)
+    assert after["in_n8n"] is None
+    assert after["sandbox"]["state"] == "built" and after["sandbox"]["workflow_id"] != lost
+
+
+async def test_a_draft_whose_copy_the_sandbox_lost_is_no_longer_said_to_be_open_there(
+    gatewayed: Gatewayed,
+):
+    """Nothing asked about a copy someone has open, so after a reset the draft said In n8n for
+    good, with an editor link to a workflow n8n no longer has, and Done and Stop editing as its
+    only ways out. A read now asks, at most once a minute, and a copy the sandbox no longer
+    holds ends the editing as Stop editing does: the draft gets a new copy, to open again."""
+    lab = gatewayed.lab
+    view, lost = await lost_in_the_sandbox(gatewayed)
+    drafted_id = view["drafted_id"]
+
+    await lab.read(drafted_id)
+    await lab.drafted.settle()
+
+    after = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
+    assert after["in_n8n"] is None
+    assert after["sandbox"]["state"] == "built" and after["sandbox"]["workflow_id"] != lost
+    assert after["can_edit_in_n8n"] is True
+
+
+async def test_an_open_copy_the_sandbox_can_t_show_now_stays_open(lab: Lab):
+    view = await lab.answer(await lab.start())
+    await lab.open(view)
+    lab.sandbox.down = True
+    lab.clock.ahead += timedelta(minutes=2)
+
+    await lab.read(view["drafted_id"])
+
+    assert (await lab.read(view["drafted_id"]))["in_n8n"] is not None, "it may still be there"
+
+
 async def test_a_sandbox_that_doesn_t_answer_on_done_changes_nothing(lab: Lab):
     view = await lab.answer(await lab.start())
     await lab.open(view)

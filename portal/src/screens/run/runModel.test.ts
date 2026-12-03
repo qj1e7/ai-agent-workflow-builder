@@ -289,6 +289,31 @@ describe('a Tell block', () => {
   })
 })
 
+describe('a Tell block that sent nothing', () => {
+  /** Walkthrough 2, E-10: a test run's Tell said it would have posted and sent nothing, and the line drew it Done. */
+  const READ_AND_TELL: PlanBlock[] = [
+    { key: 'read', name: 'Read langgraph releases', kind: 'step', icon: 'read' },
+    { key: 'tell', name: 'Post releases in Teams', kind: 'step', icon: 'write' },
+  ]
+  const ran = (status: string, line: string) =>
+    foldAll(emptyModel, [
+      event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }),
+      event(2, 'told', { block: 'Post releases in Teams', status, line }),
+      event(3, 'run_succeeded', { outcome: 'nothing_to_write' }),
+    ])
+
+  it('is never drawn Done, and says it sent nothing', () => {
+    const stations = line(ran('would_have_sent', 'Would have posted to CODESparks Ops. Nothing was sent in a test run.'), READ_AND_TELL)
+    expect(shape(stations)).toEqual(['trigger:done:idle', 'read:done:idle', 'tell:skip:idle'])
+    expect(stations.at(-1)?.under).toEqual({ kind: 'note', text: 'Nothing sent' })
+    expect(shape(line(ran('nothing_to_report', 'Nothing to report, so nothing was sent.'), READ_AND_TELL)).at(-1)).toBe('tell:skip:idle')
+  })
+
+  it('is drawn Done once it sent', () => {
+    expect(shape(line(ran('sent', 'Posted to CODESparks Ops.'), READ_AND_TELL)).at(-1)).toBe('tell:done:idle')
+  })
+})
+
 describe('what the agents found', () => {
   it('is read from the step that closed their work, and stays after the run is decided', () => {
     expect(replay(success).found).toBe('LangGraph has a new release: 1.2.16.')

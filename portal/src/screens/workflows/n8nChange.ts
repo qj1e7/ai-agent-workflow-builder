@@ -27,7 +27,7 @@ export const needsFix = (useCase: Pick<UseCaseView, 'grade'> & Partial<Pick<UseC
 export const backToVersionToast = (version: number, saved: number): string => `Back to version ${version}, saved as version ${saved}.`
 export const yesBackToast = (saved: number): string => `Version ${saved} has the approval step back.`
 
-/** What a version made in n8n or by a roll back says it was, or null for a version the schedule changes made. */
+/** What a version made in n8n, by a roll back, or by a fix or a change an Approver approved says it was, or null for a version the schedule changes made. */
 export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolled_back_to'>): string | null {
   switch (version.made) {
     case 'published_in_n8n':
@@ -40,6 +40,10 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
       return 'Put “Ask for approval” back'
     case 'moved_to_n8n':
       return 'Moved to its own n8n workflow'
+    case 'changed':
+      return ['Changed through the sandbox.', ...(version.changes ?? [])].join(' ')
+    case 'fixed':
+      return ['Fixed after a stopped run.', ...(version.changes ?? [])].join(' ')
     default:
       return null
   }

@@ -42,11 +42,12 @@ describe('the parts of a workflow’s report the set-up approval and the drafted
     expect(said.endsWith('It has no error workflow. Fix it in n8n.')).toBe(true)
   })
 
-  it('lists what code fixed, then what passed, and leaves out a list with nothing in it', () => {
+  it('lists what the platform added, then what passed, and leaves out a list with nothing in it', () => {
     const said = text(<Checks report={REPORT} />)
-    expect(said.indexOf('Fixed for you')).toBeLessThan(said.indexOf('Passed'))
+    expect(said, 'an Approver reads it, so it never says it was fixed for them').not.toContain('Fixed for you')
+    expect(said.indexOf('Added by the platform')).toBeLessThan(said.indexOf('Passed'))
     expect(said).toContain('Set the team’s time zone.')
     expect(said).toContain('Every block loads in our n8n.')
-    expect(text(<Checks report={{ fixed: [], passed: REPORT.passed }} />)).not.toContain('Fixed for you')
+    expect(text(<Checks report={{ fixed: [], passed: REPORT.passed }} />)).not.toContain('Added by the platform')
   })
 })

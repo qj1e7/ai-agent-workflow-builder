@@ -118,12 +118,12 @@ describe('the approval page for a fix', () => {
     expect(links(waits), 'Turn back on is on the run’s page').toEqual([['Open the run', `/runs/${EVIDENCE.run_id}`]])
   })
 
-  it('shows the pill of where the fix stands after the yes, in the sketch’s words, never Approved once the test run failed', () => {
+  it('shows the pill of where the fix stands after the yes, never Approved once the test run failed, and never Back on, which the workflow may have left', () => {
     const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: null })
     const pills = [
       ['approved', 'Approved'],
       ['testing', 'Testing'],
-      ['live', 'Back on'],
+      ['live', 'Approved'],
       ['test_failed', 'Test failed'],
       ['ended', 'Cancelled'],
     ] as const

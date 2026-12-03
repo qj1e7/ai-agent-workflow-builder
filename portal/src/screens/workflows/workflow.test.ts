@@ -989,10 +989,16 @@ describe('the sentence on the workflow page', () => {
     expect(sentenceOf({ ...WATCHLIST, schedule: null })).toBe('Check each software on the list for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
   })
 
-  it('falls back to what the Operator wrote when the workflow is not a release check', () => {
+  it('falls back to what the Operator wrote when the workflow is not a release check, labelled as what they first asked', () => {
     const other = { ...AGENTS, agents: [{ card_id: 'crd_other', card_version: 1, name: 'Other', values: {} }] }
-    expect(sentenceOf(other)).toBe(AGENTS.instruction)
-    expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(AGENTS.instruction)
+    const asked = `First asked: “${AGENTS.instruction}”`
+    expect(sentenceOf(other)).toBe(asked)
+    expect(sentenceOf({ ...AGENTS, agents: [{ ...AGENTS.agents[0]!, values: {} }] })).toBe(asked)
+  })
+
+  it('never says a time the workflow no longer runs at as if it were now (walkthrough 2, E-09)', () => {
+    const drafted = { ...AGENTS, agents: [], instruction: 'Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams' }
+    expect(sentenceOf(drafted)).toBe('First asked: “Every Monday at 9am, read the latest releases of langchain-ai/langgraph and post them in Teams”')
   })
 })
 

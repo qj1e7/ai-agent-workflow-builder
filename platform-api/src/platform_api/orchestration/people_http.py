@@ -282,8 +282,10 @@ def _refusal(outcome: Refused | NotFound) -> JSONResponse:
             return JSONResponse(status_code=409, content=body.model_dump(mode="json"))
 
 
-async def _accounts(staff: SandboxStaff | None) -> dict[UserId, AccountState]:
-    return {} if staff is None else await staff.accounts()
+async def _accounts(
+    staff: SandboxStaff | None, viewer: UserId | None = None
+) -> dict[UserId, AccountState]:
+    return {} if staff is None else await staff.accounts(viewer)
 
 
 async def _answer(
@@ -330,7 +332,7 @@ async def list_people(
     principal: CurrentPrincipal, people: CurrentPeople, staff: CurrentStaff
 ) -> PeopleOut:
     rows = await people.list_people()
-    accounts = await _accounts(staff)
+    accounts = await _accounts(staff, principal.user_id)
     return PeopleOut(people=[person_out(row, accounts.get(row.person.id, "none")) for row in rows])
 
 

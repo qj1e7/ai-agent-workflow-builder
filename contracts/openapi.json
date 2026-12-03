@@ -18219,7 +18219,7 @@
             "description": "The change of when it runs. Null for version 1, for a version the Software watchlist published when its software changed, and for a version made otherwise."
           },
           "changes": {
-            "description": "For a version published in n8n, or whose settings changed there, what changed from the version before, in plain words, as the Changed in n8n card lists them. Empty otherwise.",
+            "description": "For a version published in n8n, or whose settings changed there, or one a fix or a change put live, what changed from the version before, in plain words, as the Changed in n8n card and a change's approval list them. Empty otherwise.",
             "items": {
               "type": "string"
             },
@@ -18246,7 +18246,7 @@
                 "type": "null"
               }
             ],
-            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask for approval back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; or fixed, a fix an Approver approved that passed its test run (ADR 0055). Null otherwise."
+            "description": "How a version that is not a change of when it runs came about: published_in_n8n by a person in n8n's editor; settings_changed_in_n8n, the same version in n8n with its settings saved there and nothing published, which n8n runs with the new settings at once (both only on versions kept before the drift check, which never keeps a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, which put Ask for approval back before each write; moved_to_n8n, the version that moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved that passed its test run (ADR 0055); or changed, a change made in the sandbox n8n that an Approver approved and that passed its test run (ADR 0058). Null otherwise."
           },
           "publisher_unknown": {
             "default": false,
