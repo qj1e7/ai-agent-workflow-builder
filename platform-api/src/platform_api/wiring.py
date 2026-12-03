@@ -778,6 +778,7 @@ async def build(settings: Settings) -> Services:
         db,
         deploy_approvals,
         approval_switch,
+        people,
         BuilderTrials(builder, orchestrator),
         builder,
         deploy_systems(settings, n8n_keys(settings)),

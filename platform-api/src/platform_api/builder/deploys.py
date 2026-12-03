@@ -37,6 +37,7 @@ from platform_api.orchestration import (
     DeployAsk,
     Ended,
     RetryPolicy,
+    RolesNow,
     SwitchState,
     TryAgain,
     asked_before_writes,
@@ -78,7 +79,7 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
     "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
     "approved": frozenset({"moved", "failed", "withdrawn"}),
     "approval_off": frozenset({"moved", "failed", "withdrawn"}),
-    "moved": frozenset({"tested", "test_failed"}),
+    "moved": frozenset({"tested", "test_failed", "failed"}),
     "tested": frozenset({"on", "failed"}),
 }
 """Every step a deploy may take. Nothing leaves an ended state."""
@@ -97,6 +98,10 @@ TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
 GONE: Final = "The workflow was deleted since."
+NO_LONGER_AN_OPERATOR: Final = (
+    "The person who pressed Deploy to live is no longer an Operator, so it stays off. An Operator "
+    "can press Deploy to live again."
+)
 
 
 @dataclass(frozen=True)
@@ -247,6 +252,7 @@ class Deploys:
         db: Database,
         approvals: DeployApprovals,
         switch: Switch,
+        people: RolesNow,
         trials: Trials,
         rules: Rules,
         held: Mapping[str, SystemPlace],
@@ -255,6 +261,7 @@ class Deploys:
         self._db = db
         self._approvals = approvals
         self._switch = switch
+        self._people = people
         self._trials = trials
         self._rules = rules
         self._held = held
@@ -432,13 +439,16 @@ class Deploys:
             await self._after(deploy, step, now)
 
     async def _step(self, deploy: Deploy) -> Step:
+        presser = await self._presser(deploy)
+        if presser is None:
+            return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
         match deploy.state:
             case "approved" | "approval_off":
                 return await self._move(deploy)
             case "moved":
-                return await self._test(deploy)
+                return await self._test(deploy, presser)
             case _:
-                return await self._turn_on(deploy)
+                return await self._turn_on(deploy, presser)
 
     async def _move(self, deploy: Deploy) -> Step:
         match await self._target(deploy).move(deploy):
@@ -458,8 +468,7 @@ class Deploys:
             case TryAgain() as again:
                 return again
 
-    async def _test(self, deploy: Deploy) -> Step:
-        presser = await self._presser(deploy)
+    async def _test(self, deploy: Deploy, presser: Principal) -> Step:
         if deploy.test_run_id is None:
             key = f"deploy-test:{deploy.deploy_id}"
             match await self._trials.start(deploy.use_case_id, presser, key):
@@ -477,8 +486,7 @@ class Deploys:
             case Stop(words):
                 return Reached("test_failed", {"words": words})
 
-    async def _turn_on(self, deploy: Deploy) -> Step:
-        presser = await self._presser(deploy)
+    async def _turn_on(self, deploy: Deploy, presser: Principal) -> Step:
         match await self._trials.turn_on(deploy.use_case_id, presser):
             case None:
                 return Reached("on", {}, deploy.pressed_by)
@@ -546,6 +554,9 @@ class Deploys:
     async def _resend(self, deploy: Deploy) -> None:
         """A press whose request a restart cut off, or one the migration made again for a request
         it ended, which always asks an Approver, as its sender asked for one."""
+        if await self._presser(deploy) is None:
+            await self._reach(deploy, Reached("failed", {"words": NO_LONGER_AN_OPERATOR}))
+            return
         match await self._target(deploy).ask(deploy):
             case Stop(words):
                 await self._reach(deploy, Reached("failed", {"words": words}))
@@ -622,9 +633,18 @@ class Deploys:
             else None
         )
 
-    async def _presser(self, deploy: Deploy) -> Principal:
+    async def _presser(self, deploy: Deploy) -> Principal | None:
+        """The person who pressed, with the roles they hold now, read as each step runs: a step
+        never runs for someone who is no longer an Operator or no longer on the People list."""
+        async with self._db.transaction("orchestration") as uow:
+            roles = await self._people.roles_now(uow, deploy.pressed_by)
+        if roles is None or Role.OPERATOR not in roles:
+            log.warning(
+                "deploy %s: %s is no longer an Operator", deploy.deploy_id, deploy.pressed_by
+            )
+            return None
         names = await self._approvals.names([deploy.pressed_by])
-        return Principal(deploy.pressed_by, frozenset({Role.OPERATOR}), names[deploy.pressed_by])
+        return Principal(deploy.pressed_by, roles, names[deploy.pressed_by])
 
     def _target(self, deploy: Deploy) -> Target:
         return next(target for target in self._targets if target.owns(deploy))

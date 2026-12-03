@@ -4,12 +4,20 @@ it goes at once. Each step resumes after a restart, a failed test leaves it off 
 and each deploy record keeps what a run is checked against."""
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, LiteralString
 
 import psycopg
 import pytest
 
-from platform_api.builder.deploys import LEASE, TEST_FAILED, AskedWrite, Deploys, Passed, Stop
+from platform_api.builder.deploys import (
+    LEASE,
+    NO_LONGER_AN_OPERATOR,
+    TEST_FAILED,
+    AskedWrite,
+    Deploys,
+    Passed,
+    Stop,
+)
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade, upgrade_all
 from platform_api.orchestration import ApprovalPolicy, Ended, TryAgain
@@ -309,7 +317,10 @@ async def test_a_turn_on_n8n_didn_t_finish_is_tried_again(lab: Lab):
 
 
 def restarted(lab: Lab, db: Database) -> Deploys:
-    fresh = Deploys(db, lab.approvals, ApprovalSwitch(db, People(db)), lab.trials, Rules(), HELD)
+    people = People(db)
+    fresh = Deploys(
+        db, lab.approvals, ApprovalSwitch(db, people), people, lab.trials, Rules(), HELD
+    )
     lab.drafted.serve_deploys(fresh)
     lab.deploys = fresh
     return fresh
@@ -485,3 +496,42 @@ async def test_a_set_up_request_waiting_before_the_migration_is_sent_again_as_a_
     )
     assert new.request.policy == ApprovalPolicy(ONE_STEP)
     assert "replaced" in [o.verdict for o in lab.channel.updated], "its Teams card says so"
+
+
+ROUNDS = {"the move": 0, "the test": 1, "the turn on": 2}
+"""How many of the worker's rounds take a press with approval off to just before each step."""
+TAKEN_AWAY: dict[str, LiteralString] = {
+    "no longer an Operator": (
+        "UPDATE orchestration.people SET is_operator = false WHERE id = 'alice'"
+    ),
+    "off the People list": "UPDATE orchestration.people SET removed_at = now() WHERE id = 'alice'",
+}
+
+
+@pytest.mark.parametrize("step", list(ROUNDS))
+@pytest.mark.parametrize("taken", list(TAKEN_AWAY))
+async def test_a_presser_who_is_no_longer_an_operator_ends_the_deploy_and_nothing_goes_live(
+    lab: Lab, postgres: PostgresUrls, step: str, taken: str
+):
+    """Each step runs as the person who pressed, with the roles they hold now, never the ones
+    they held at the press (security review of DG4)."""
+    await turned_off(lab)
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    assert lab.deploys is not None
+    for _ in range(ROUNDS[step]):
+        await lab.deploys.work_once()
+    saved = len(lab.n8n.saved)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(TAKEN_AWAY[taken])
+
+    await lab.work()
+
+    deploy = await record(lab, view["drafted_id"])
+    assert (deploy.state, deploy.words) == ("failed", NO_LONGER_AN_OPERATOR)
+    assert lab.trials.on == [], "never turned on"
+    assert len(lab.n8n.saved) == saved, "nothing more moves into n8n"
+    if step != "the turn on":
+        assert lab.trials.runs == {}, "no test run starts for it"
+    assert lab.deploys is not None
+    assert await lab.deploys.record_of("wf1", "v1") is None

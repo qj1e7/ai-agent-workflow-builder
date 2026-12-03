@@ -404,7 +404,7 @@ def deploys_for(
     db: Database, approvals: DeployApprovals, drafted: DraftedWorkflows, people: People
 ) -> tuple[Deploys, Trials, ApprovalSwitch]:
     trials, switch = Trials(), ApprovalSwitch(db, people)
-    deploys = Deploys(db, approvals, switch, trials, Rules(), HELD)
+    deploys = Deploys(db, approvals, switch, people, trials, Rules(), HELD)
     drafted.serve_deploys(deploys)
     return deploys, trials, switch
 

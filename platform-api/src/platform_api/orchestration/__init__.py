@@ -264,7 +264,7 @@ from platform_api.orchestration.schedule_store import (
     ScheduleHold,
     held_words,
 )
-from platform_api.orchestration.service import RunDetail
+from platform_api.orchestration.service import RolesNow, RunDetail
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
@@ -378,6 +378,7 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.write_actions import Binding
 
 __all__ = [
+    "RolesNow",
     "RETRY_POLICY",
     "RetryPolicy",
     "ApprovalOff",
