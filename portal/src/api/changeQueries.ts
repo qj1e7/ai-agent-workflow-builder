@@ -43,9 +43,9 @@ export function useOpenChange(useCaseId: string) {
   })
 }
 
-type Press = 'done' | 'send' | 'discard'
+type Press = 'done' | 'deploy' | 'discard'
 
-/** Done, Send for approval and Discard on one change. */
+/** Done, Deploy to live and Discard on one change. */
 export function useChangePress(useCaseId: string, changeId: string) {
   const client = useApiClient()
   const keep = useKeepChange(useCaseId)
@@ -55,8 +55,8 @@ export function useChangePress(useCaseId: string, changeId: string) {
       switch (press) {
         case 'done':
           return unwrap(await client.POST('/api/v1/changes/{change_id}/done', params))
-        case 'send':
-          return unwrap(await client.POST('/api/v1/changes/{change_id}/send', params))
+        case 'deploy':
+          return unwrap(await client.POST('/api/v1/changes/{change_id}/deploy', params))
         case 'discard':
           return unwrap(await client.POST('/api/v1/changes/{change_id}/discard', params))
       }

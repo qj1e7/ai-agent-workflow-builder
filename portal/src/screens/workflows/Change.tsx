@@ -5,7 +5,7 @@ import { pressOnce, useLatch } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
-import { changeLink, changeWords, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SEND_FOR_APPROVAL, SURE_DISCARD } from './sandboxChange'
+import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
@@ -65,7 +65,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running }: OpenProps
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>
       </WithN8nLogin>
-      {running ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
+      {running && !offer.change?.said.includes(KEEPS_RUNNING) ? <p className={styles['small']}>{KEEPS_RUNNING}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -78,7 +78,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running }: OpenProps
 const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 
 /**
- * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Send for approval and
+ * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
  */
 export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
@@ -96,18 +96,18 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
       <div className={styles['bannerButtons']}>
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
       </div>
-      {!change.can_send && change.why_not_send && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_send}</p> : null}
+      {!change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_deploy}</p> : null}
     </div>
   )
 }
 
-function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string; readonly change: ChangeView; readonly lead: 'done' | 'send' | null }) {
+function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string; readonly change: ChangeView; readonly lead: 'done' | 'deploy' | null }) {
   const press = useChangePress(useCaseId, change.change_id)
   const latch = useLatch()
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
   const [asking, setAsking] = useState(false)
-  const go = (what: 'done' | 'send' | 'discard') => {
+  const go = (what: 'done' | 'deploy' | 'discard') => {
     setProblem(null)
     pressOnce<ChangeView>(latch, (outcome) => press.mutate(what, outcome), { onError: (error) => setProblem(words(error)) })
   }
@@ -119,10 +119,13 @@ function ChangeButtons({ useCaseId, change, lead }: { readonly useCaseId: string
           {DONE_IN_SANDBOX}
         </Button>
       ) : null}
-      {change.can_send ? (
-        <Button variant={lead === 'send' ? 'primary' : 'secondary'} loading={pending('send')} onClick={() => go('send')}>
-          {SEND_FOR_APPROVAL}
-        </Button>
+      {change.can_deploy ? (
+        <>
+          <Button variant={lead === 'deploy' ? 'primary' : 'secondary'} loading={pending('deploy')} onClick={() => go('deploy')}>
+            {DEPLOY_TO_LIVE}
+          </Button>
+          {change.approval_off ? <span className={styles['small']}>{APPROVAL_OFF_WORDS}</span> : null}
+        </>
       ) : null}
       {change.state === 'sent' && change.approval_id ? <ButtonLink to={changeLink(change.approval_id)}>{SEE_WHAT_CHANGED}</ButtonLink> : null}
       {change.can_discard && !asking ? (
