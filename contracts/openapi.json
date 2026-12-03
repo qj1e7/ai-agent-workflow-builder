@@ -7760,6 +7760,16 @@
         "title": "FailedView",
         "type": "object"
       },
+      "Failure": {
+        "enum": [
+          "not_found",
+          "rate_limited",
+          "refused",
+          "unavailable",
+          "no_key"
+        ],
+        "type": "string"
+      },
       "FailureIn": {
         "description": "Which execution failed. The block also sends what the Error Trigger said about it, and\nour API drops all of that here: it checks that the block's own execution is one of our error\nworkflow, and reads the failed block and its words from n8n's own record.",
         "properties": {
@@ -9878,6 +9888,156 @@
           "software"
         ],
         "title": "FreeReply",
+        "type": "object"
+      },
+      "GitHubNotRead": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "GitHub's HTTP status, or null when none came.",
+            "title": "Code"
+          },
+          "failure": {
+            "$ref": "#/components/schemas/Failure"
+          },
+          "status": {
+            "const": "not_read",
+            "default": "not_read",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "failure",
+          "code"
+        ],
+        "title": "GitHubNotRead",
+        "type": "object"
+      },
+      "GitHubRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "title": "Draft",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The start of the release's notes, as GitHub has them.",
+            "title": "Notes"
+          },
+          "prerelease": {
+            "title": "Prerelease",
+            "type": "boolean"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "tag": {
+            "title": "Tag",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tag",
+          "name",
+          "published_at",
+          "prerelease",
+          "draft",
+          "notes"
+        ],
+        "title": "GitHubRelease",
+        "type": "object"
+      },
+      "GitHubReleases": {
+        "additionalProperties": false,
+        "properties": {
+          "moved": {
+            "description": "GitHub sent the read on to another address, as it does for a renamed repository.",
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "releases": {
+            "description": "The newest releases, newest first, as GitHub lists them.",
+            "items": {
+              "$ref": "#/components/schemas/GitHubRelease"
+            },
+            "maxItems": 30,
+            "title": "Releases",
+            "type": "array"
+          },
+          "status": {
+            "const": "read",
+            "default": "read",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "releases",
+          "moved"
+        ],
+        "title": "GitHubReleases",
+        "type": "object"
+      },
+      "GitHubRepository": {
+        "additionalProperties": false,
+        "properties": {
+          "full_name": {
+            "description": "The name GitHub answers for now, as owner/name.",
+            "title": "Full Name",
+            "type": "string"
+          },
+          "moved": {
+            "title": "Moved",
+            "type": "boolean"
+          },
+          "status": {
+            "const": "found",
+            "default": "found",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "moved"
+        ],
+        "title": "GitHubRepository",
         "type": "object"
       },
       "Grade": {
@@ -14299,6 +14459,23 @@
         "title": "RejectedView",
         "type": "object"
       },
+      "ReleasesAnswer": {
+        "discriminator": {
+          "mapping": {
+            "not_read": "#/components/schemas/GitHubNotRead",
+            "read": "#/components/schemas/GitHubReleases"
+          },
+          "propertyName": "status"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GitHubReleases"
+          },
+          {
+            "$ref": "#/components/schemas/GitHubNotRead"
+          }
+        ]
+      },
       "RemovalMatch": {
         "additionalProperties": false,
         "properties": {
@@ -14553,6 +14730,23 @@
       "RepoName": {
         "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$",
         "type": "string"
+      },
+      "RepositoryAnswer": {
+        "discriminator": {
+          "mapping": {
+            "found": "#/components/schemas/GitHubRepository",
+            "not_read": "#/components/schemas/GitHubNotRead"
+          },
+          "propertyName": "status"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/GitHubRepository"
+          },
+          {
+            "$ref": "#/components/schemas/GitHubNotRead"
+          }
+        ]
       },
       "RepublishIn": {
         "additionalProperties": false,
@@ -33724,6 +33918,260 @@
           }
         },
         "summary": "Fix Simulation",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}": {
+      "get": {
+        "description": "The name GitHub answers for now, which a renamed repository's old name leads to.",
+        "operationId": "read_repository_internal_v1_runs__run_id__github_repos__owner___name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the card that reads, or none for the watchlist.",
+            "in": "query",
+            "name": "card",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The id of the card that reads, or none for the watchlist.",
+              "title": "Card"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Callback-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Callback-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepositoryAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The callback token is not valid for this run and task"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The reading card or the watchlist names no such repository"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Repository",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}/releases": {
+      "get": {
+        "description": "The repository's newest 30 releases, newest first, as GitHub lists them. GitHub's own\nrefusal or outage is the answer too, with its status, so the agent words it.",
+        "operationId": "read_releases_internal_v1_runs__run_id__github_repos__owner___name__releases_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "title": "Owner",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The id of the card that reads, or none for the watchlist.",
+            "in": "query",
+            "name": "card",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The id of the card that reads, or none for the watchlist.",
+              "title": "Card"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Callback-Token",
+            "required": true,
+            "schema": {
+              "title": "X-Callback-Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleasesAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The callback token is not valid for this run and task"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The reading card or the watchlist names no such repository"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Releases",
         "tags": [
           "internal"
         ]
