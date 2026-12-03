@@ -1696,6 +1696,16 @@ def test_the_route_says_when_the_reading_found_a_task_and_leaves_it_out_otherwis
     )
 
 
+def test_a_question_about_sending_emails_gets_the_registry_s_words_for_email():
+    """Not "the only change I can make is one new Jira ticket": the plural names email too."""
+    answer = answer_of(read(asks_about="abilities"), "Can you send emails?")
+
+    assert isinstance(answer, CantAnswer)
+    assert [(r.note, r.system, r.instead) for r in answer.cant] == [
+        ("I can't send email yet.", "email", "Run results show here, in the chat.")
+    ]
+
+
 def test_a_watch_that_asks_for_more_than_the_watchlist_does_goes_to_the_drafter():
     """ADR 0057: the rules can't post in Teams, so the whole request is the drafter's, with no
     can't card and no release check that guesses a Jira ticket in its place."""

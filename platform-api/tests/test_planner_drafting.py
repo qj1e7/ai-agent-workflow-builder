@@ -307,10 +307,10 @@ async def test_an_approver_s_task_starts_nothing_and_offers_nothing(chat: Chat):
     assert chat.drafter.asked == []
 
 
-async def test_a_question_whose_answer_is_a_can_t_starts_nothing_and_keeps_the_link(chat: Chat):
+async def test_a_question_whose_answer_is_a_can_t_starts_nothing_and_offers_no_draft(chat: Chat):
     """ "Can you send emails?" is read as a question about what the Planner can do, though its
-    answer is the same can't a task gets, so it stays the Planner's (ADR 0057). The quiet link
-    still offers the drafter."""
+    answer is the same can't a task gets, so it stays the Planner's (ADR 0057). The words ask
+    for nothing to be built, so no link offers to build them."""
     words = "Can you send emails?"
     chat.answers.result = Answered(
         answer=CantAnswer(cant=[EMAIL_ROW]),
@@ -319,35 +319,37 @@ async def test_a_question_whose_answer_is_a_can_t_starts_nothing_and_keeps_the_l
 
     reply = await chat.say("carol", words)
 
-    assert reply["answer"] == "cant" and reply["draft_words"] == words
+    assert reply["answer"] == "cant" and reply["draft_words"] is None
     assert chat.drafter.asked == []
 
 
-async def test_words_about_software_keep_the_watchlist_and_offer_the_drafter(chat: Chat):
-    """A watch with a time of its own reads as words about software, which belong on the Software
-    watchlist, so the card stays and Build it with any n8n block sends the words unchanged when it
-    is pressed."""
-    words = "Check LangGraph for new releases every weekday at 9"
-    chat.answers.result = Answered(
-        answer=CantAnswer(
-            cant=[
-                CantRow(
-                    kind="schedule",
-                    text="every weekday at 9",
-                    note="The Software watchlist checks all your software together, on one "
-                    "schedule. I can't give one software its own time yet.",
-                    needs="new_tool",
-                )
-            ],
-            alternative=WatchlistAnswer(word="releases", software="LangGraph"),
+async def test_a_watch_that_asks_for_more_than_the_watchlist_does_goes_to_the_drafter(chat: Chat):
+    """The rules can't post in Teams, so the whole request is the drafter's (ADR 0057), not a can't
+    card with a release check in its place."""
+    words = (
+        "Every Monday at 9am, read the latest releases of the langchain-ai/langgraph GitHub repo "
+        "and post them in our Teams channel"
+    )
+    teams = CantRow(
+        kind="where",
+        text="Teams",
+        note="I can't post in Teams channels yet.",
+        needs="new_system",
+        system="Teams",
+    )
+    chat.answers.result = tasked(
+        CantAnswer(
+            cant=[teams], alternative=WatchlistAnswer(word="releases", software="LangGraph")
         ),
-        parts=[RequestPart(text="every weekday at 9", mark="cant", reason="own_time")],
+        words,
     )
 
     reply = await chat.say("carol", words)
+    await chat.drafted.settle()
 
-    assert reply["answer"] == "cant" and reply["draft_words"] == words
-    assert chat.drafter.asked == [], "nothing is drafted until the link is pressed"
+    assert reply["answer"] == "draft_started"
+    [(asked, _, _)] = chat.drafter.asked
+    assert asked == words
 
 
 async def test_a_card_from_our_blocks_lays_out_the_whole_task_and_offers_any_n8n_block(chat: Chat):
