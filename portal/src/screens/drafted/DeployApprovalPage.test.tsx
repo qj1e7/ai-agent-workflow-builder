@@ -9,7 +9,7 @@ import { ApiProvider } from '../../api/context'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
 import type { DeployApprovalView, UseCaseView } from '../../api/types'
-import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
+import { DeployApproval, deployApprovalPill, NO_ADDRESS } from './DeployApprovalPage'
 
 /**
  * Walkthrough 2, E-13 and G-04: after the yes, Bob's set-up approval said "Set up as a draft." once the workflow was on, and his
@@ -94,6 +94,11 @@ describe('the deploy approval page an Approver reads', () => {
     expect(shown.indexOf('What looks risky')).toBeGreaterThan(shown.indexOf('What it reads and changes'))
   })
 
+  it('says a system has no address set, never an empty one', () => {
+    const unset: DeployApprovalView = { ...view, systems: [{ system: 'Slack', address: null, account: 'bot' }] }
+    expect(text(draw(unset, null))).toContain(`Slack ${NO_ADDRESS}, as bot`)
+  })
+
   it('says when some paths skip the Ask an Approver step', () => {
     const skipping: DeployApprovalView = { ...view, writes: [{ block: 'Make the ticket', asked: false, words: 'Some paths skip the Ask an Approver step' }] }
     expect(text(draw(skipping, null))).toContain('Make the ticket Some paths skip the Ask an Approver step')
@@ -119,6 +124,12 @@ describe('a change’s approval after the yes', () => {
     expect(words).not.toContain('Back on')
     expect(words).toContain('Approved by Bob. Version 2 is live.')
     expect(words).toContain('Now Paused')
+  })
+
+  it('says what a change reads and changes in the report’s words, as before it deploys the same way', () => {
+    const words = text(draw(bobChange as DeployApprovalView, null))
+    expect(words).toContain('What it reads and changes')
+    expect(words).not.toContain('Waits for an Approver')
   })
 
   it('wears the approval’s own pill once its version is live, never a state the workflow may have left', () => {

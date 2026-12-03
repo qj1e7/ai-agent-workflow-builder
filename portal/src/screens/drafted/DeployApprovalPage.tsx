@@ -7,7 +7,7 @@ import { pressOnce, useLatch } from '../../api/latch'
 import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
-import { Checks, Flag, Settings, Words } from '../explain/Report'
+import { Checks, Flag, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
@@ -203,16 +203,15 @@ function Decide({ view }: { view: DeployApprovalView }) {
   )
 }
 
-/** Each system the workflow reaches, with its address and the account it uses, and each write with whether it waits for an Approver. */
+/** Under the report's own words, each system the deploy record names with its address and account, and each write with whether it waits for an Approver on each run. */
 function ReadsAndChanges({ view }: { view: DeployApprovalView }) {
-  if (view.systems.length === 0 && view.writes.length === 0) return <p>It reads and changes nothing in another system.</p>
   return (
     <>
       {view.systems.length > 0 ? (
         <ul className={styles['rows']} aria-label="Systems">
           {view.systems.map((system) => (
             <li key={system.system}>
-              <b>{system.system}</b> <span>{system.account === null ? system.address : `${system.address}, as ${system.account}`}</span>
+              <b>{system.system}</b> <span>{placeOf(system)}</span>
             </li>
           ))}
         </ul>
@@ -228,6 +227,13 @@ function ReadsAndChanges({ view }: { view: DeployApprovalView }) {
       ) : null}
     </>
   )
+}
+
+export const NO_ADDRESS = 'No address set'
+
+const placeOf = (system: DeployApprovalView['systems'][number]): string => {
+  const address = system.address ?? NO_ADDRESS
+  return system.account === null ? address : `${address}, as ${system.account}`
 }
 
 const kindOf = (view: DeployApprovalView): string =>
@@ -259,7 +265,8 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
       {view.fix ? <FixEvidence fix={view.fix} /> : null}
       <section className={styles['more']} aria-label="What it reads and changes">
         <h2 className={styles['kind']}>What it reads and changes</h2>
-        <ReadsAndChanges view={view} />
+        <Touches touches={report.touches} />
+        {view.change || view.fix ? null : <ReadsAndChanges view={view} />}
       </section>
       <section className={styles['more']} aria-label="What looks risky">
         <h2 className={styles['kind']}>What looks risky</h2>
