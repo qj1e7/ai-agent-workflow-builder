@@ -129,6 +129,16 @@
       "target": "Read release"
     },
     {
+      "source": "Ask for a yes",
+      "exit": 1,
+      "target": "Create ticket"
+    },
+    {
+      "source": "Ask for a yes",
+      "exit": 3,
+      "target": "Nothing to change"
+    },
+    {
       "source": "Read release",
       "exit": 0,
       "target": "Compare"
@@ -146,16 +156,6 @@
     {
       "source": "Newer?",
       "exit": 1,
-      "target": "Nothing to change"
-    },
-    {
-      "source": "Ask for a yes",
-      "exit": 1,
-      "target": "Create ticket"
-    },
-    {
-      "source": "Ask for a yes",
-      "exit": 3,
       "target": "Nothing to change"
     }
   ]

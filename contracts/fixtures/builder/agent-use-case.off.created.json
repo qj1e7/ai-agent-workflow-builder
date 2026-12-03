@@ -1,7 +1,6 @@
 {
   "use_case_id": "uc_01JD0",
   "version": 1,
-  "n8n_workflow_id": "wfRelease01",
   "grade": "safe",
   "build_log": [
     {
@@ -25,14 +24,9 @@
       "text": "I added an approval step. Before each ticket is made, an Approver must approve it in Teams."
     },
     {
-      "at": "2026-11-02T01:00:00.040000Z",
-      "kind": "check",
-      "text": "Every write waits for approval."
-    },
-    {
-      "at": "2026-11-02T01:00:00.820000Z",
+      "at": "2026-11-02T01:00:00.060000Z",
       "kind": "status",
-      "text": "Saved as a draft in n8n."
+      "text": "Ready to deploy to live."
     }
   ],
   "blocks": [
@@ -129,6 +123,13 @@
       "badge": "n8n",
       "tag": null,
       "next": []
+    }
+  ],
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made."
     }
   ]
 }

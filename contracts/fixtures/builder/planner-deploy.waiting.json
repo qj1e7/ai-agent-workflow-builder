@@ -1,0 +1,25 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": "Waiting for an Approver. You can't approve your own draft.",
+  "approval_off": false,
+  "deploy": {
+    "deploy_id": "dep_01JPLANNERRELEASE",
+    "state": "waiting",
+    "approval": "asked",
+    "pressed_by": "Alice",
+    "approved_by": null,
+    "approval_off_by": null,
+    "use_case_id": null,
+    "words": null,
+    "stuck": false
+  },
+  "approval_link": "/deploy-approvals/apr_01JPLANNERRELEASE",
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made."
+    }
+  ]
+}

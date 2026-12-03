@@ -2050,7 +2050,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalStepView"
+              "$ref": "#/components/schemas/platform_api__wire__ApprovalStepView"
             },
             "title": "Steps",
             "type": "array"
@@ -2122,7 +2122,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalStepView"
+              "$ref": "#/components/schemas/platform_api__wire__ApprovalStepView"
             },
             "title": "Steps",
             "type": "array"
@@ -2147,90 +2147,6 @@
           "closed"
         ],
         "type": "string"
-      },
-      "ApprovalStepView": {
-        "additionalProperties": false,
-        "properties": {
-          "decided_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "decided_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided By"
-          },
-          "index": {
-            "title": "Index",
-            "type": "integer"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "post": {
-            "$ref": "#/components/schemas/TeamsPost",
-            "default": "waiting",
-            "description": "Where the request's post to Teams stands: waiting to be posted, sent, or failed after every try. Only a sent request names who it went to."
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why the Approver declined this step, when they gave a reason. Null for any other step.",
-            "title": "Reason"
-          },
-          "sent_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the request was posted to Teams. Null unless it was.",
-            "title": "Sent At"
-          },
-          "sent_to": {
-            "description": "Who may decide this step once the request is in Teams: the Approvers on the People list, minus the run's parties and whoever decided an earlier step. Empty unless the post is sent.",
-            "items": {
-              "$ref": "#/components/schemas/ApproverRef"
-            },
-            "title": "Sent To",
-            "type": "array"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ApprovalStepStatus"
-          }
-        },
-        "required": [
-          "index",
-          "label",
-          "status"
-        ],
-        "title": "ApprovalStepView",
-        "type": "object"
       },
       "ApprovalSwitchChange": {
         "additionalProperties": false,
@@ -2377,7 +2293,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/ApprovalStepView"
+              "$ref": "#/components/schemas/platform_api__wire__ApprovalStepView"
             },
             "title": "Steps",
             "type": "array"
@@ -4766,12 +4682,6 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
-          },
-          "on": {
-            "default": true,
-            "description": "False sets it up as a draft (ADR 0044): it never runs on its schedule, a test run of it stops before the approval step and writes nothing, and turning it on publishes version 1.",
-            "title": "On",
-            "type": "boolean"
           },
           "schedule": {
             "anyOf": [
@@ -12564,6 +12474,79 @@
         "title": "PlannedAgent",
         "type": "object"
       },
+      "PlannerDeployView": {
+        "additionalProperties": false,
+        "description": "A Planner layout's way to live (ADR 0061): whether Deploy to live may be pressed now, its\nnewest deploy, and the approval steps the set-up card shows.",
+        "properties": {
+          "approval_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deploy approval's page while its deploy waits for an Approver.",
+            "title": "Approval Link"
+          },
+          "approval_off": {
+            "description": "The approval switch is off, so a press goes live with no Approver.",
+            "title": "Approval Off",
+            "type": "boolean"
+          },
+          "approval_steps": {
+            "items": {
+              "$ref": "#/components/schemas/platform_api__builder__models__ApprovalStepView"
+            },
+            "title": "Approval Steps",
+            "type": "array"
+          },
+          "can_deploy": {
+            "description": "Deploy to live may be pressed now.",
+            "title": "Can Deploy",
+            "type": "boolean"
+          },
+          "deploy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its newest deploy, or null before the first."
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "why_not_deploy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be pressed now, in words to show in its place. Null once it went live, when the deploy says how.",
+            "title": "Why Not Deploy"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "can_deploy",
+          "why_not_deploy",
+          "approval_off",
+          "deploy",
+          "approval_link",
+          "approval_steps"
+        ],
+        "title": "PlannerDeployView",
+        "type": "object"
+      },
       "PlannerReply": {
         "discriminator": {
           "mapping": {
@@ -17627,9 +17610,18 @@
       },
       "UseCaseCreated": {
         "additionalProperties": false,
+        "description": "A Planner layout, kept as a Draft. The platform's n8n holds nothing of it until Deploy to\nlive moves it there (ADR 0061).",
         "properties": {
+          "approval_steps": {
+            "description": "One for each write, in the layout's order. Empty when it writes nothing.",
+            "items": {
+              "$ref": "#/components/schemas/platform_api__builder__models__ApprovalStepView"
+            },
+            "title": "Approval Steps",
+            "type": "array"
+          },
           "blocks": {
-            "description": "The draft's blocks in the order a run meets them. Empty with no draft in n8n.",
+            "description": "The layout's blocks in the order a run meets them. Empty where the platform lays nothing out in n8n.",
             "items": {
               "$ref": "#/components/schemas/N8nBlockView"
             },
@@ -17637,7 +17629,7 @@
             "type": "array"
           },
           "build_log": {
-            "description": "What happened while it was laid out in n8n, in order, in the set-up card's words. Empty with no draft in n8n.",
+            "description": "What happened while it was laid out, in order, in the set-up card's words. Empty where the platform lays nothing out in n8n.",
             "items": {
               "$ref": "#/components/schemas/BuildLineView"
             },
@@ -17658,20 +17650,8 @@
                 "type": "null"
               }
             ],
-            "description": "The safety checker's grade of the draft. Only a safe draft is saved, so it is safe whenever there is a draft.",
+            "description": "The safety checker's grade of the layout. Only a safe layout is kept, so it is safe whenever there is one.",
             "title": "Grade"
-          },
-          "n8n_workflow_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow of its own that holds it in n8n, saved as a draft. Null when this platform does not lay workflows out in n8n.",
-            "title": "N8N Workflow Id"
           },
           "use_case_id": {
             "title": "Use Case Id",
@@ -19812,6 +19792,117 @@
           "results"
         ],
         "title": "WriteOut",
+        "type": "object"
+      },
+      "platform_api__builder__models__ApprovalStepView": {
+        "additionalProperties": false,
+        "description": "The Ask an Approver step the Planner laid out before one write, as the set-up card's\nApproval step row shows it (ADR 0061, section 2).",
+        "properties": {
+          "kept": {
+            "description": "It stands before the write on every path. The Planner lays it out and the Operator may remove it. Code never adds it back.",
+            "title": "Kept",
+            "type": "boolean"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          },
+          "write": {
+            "description": "The write block it stands before.",
+            "title": "Write",
+            "type": "string"
+          }
+        },
+        "required": [
+          "write",
+          "kept",
+          "words"
+        ],
+        "title": "ApprovalStepView",
+        "type": "object"
+      },
+      "platform_api__wire__ApprovalStepView": {
+        "additionalProperties": false,
+        "properties": {
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "post": {
+            "$ref": "#/components/schemas/TeamsPost",
+            "default": "waiting",
+            "description": "Where the request's post to Teams stands: waiting to be posted, sent, or failed after every try. Only a sent request names who it went to."
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the Approver declined this step, when they gave a reason. Null for any other step.",
+            "title": "Reason"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the request was posted to Teams. Null unless it was.",
+            "title": "Sent At"
+          },
+          "sent_to": {
+            "description": "Who may decide this step once the request is in Teams: the Approvers on the People list, minus the run's parties and whoever decided an earlier step. Empty unless the post is sent.",
+            "items": {
+              "$ref": "#/components/schemas/ApproverRef"
+            },
+            "title": "Sent To",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStepStatus"
+          }
+        },
+        "required": [
+          "index",
+          "label",
+          "status"
+        ],
+        "title": "ApprovalStepView",
         "type": "object"
       }
     },
@@ -27974,6 +28065,196 @@
         ]
       }
     },
+    "/api/v1/use-cases/{use_case_id}/deploy": {
+      "get": {
+        "description": "A workflow the Planner laid out, on its way to live (ADR 0061): whether Deploy to live may be pressed now, its newest deploy, and the Ask an Approver step before each write. 404 for a workflow the Planner didn't lay out, or one that is deleted.",
+        "operationId": "get_planner_deploy_api_v1_use_cases__use_case_id__deploy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerDeployView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow set up by the Planner"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get Planner Deploy",
+        "tags": [
+          "builder"
+        ]
+      },
+      "post": {
+        "description": "Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With the approval switch on, an Approver who didn't set it up or press it approves first. With it off, it goes at once, and a press while an Approver's yes is awaited withdraws that request. Then the platform moves the version into its n8n, runs the real test run, which writes nothing, and turns it on in the presser's name if the test passes. Pressing again while a deploy is on its way answers the same. 409 when it can't be pressed now, with the words to show.",
+        "operationId": "deploy_planner_layout_api_v1_use_cases__use_case_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlannerDeployView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow set up by the Planner"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Waiting for an Approver. You can't approve your own draft. Or: It's being deployed to live now. Or: This platform isn't connected to n8n, so nothing can go live."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Deploy Planner Layout",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/use-cases/{use_case_id}/n8n": {
       "get": {
         "description": "The workflow as n8n holds the version in use: its blocks and edges, and who published it. For people with n8n access.",
@@ -28914,7 +29195,7 @@
     },
     "/api/v1/use-cases/{use_case_id}/turn-on": {
       "post": {
-        "description": "Turns a draft on, publishing its version 1 (ADR 0044). Its next run is the next slot of its schedule, and a slot that fell while it was a draft never starts. Turning on a workflow that was turned on before, even one paused since, changes nothing. Not a write to Jira or Teams, so it needs no approval. A workflow n8n carries is published in n8n, and the answer says on only once n8n has every trigger live (ENGINE-PLAN 2.5). The caller is its publisher, whose scheduled runs are their work and who can never approve them.",
+        "description": "Turning on a workflow that was turned on before, even one paused since, changes nothing: Resume turns a paused one back on. A draft that n8n would carry goes on only through Deploy to live (ADR 0061), so it is refused with 409. A draft on the shared run workflow, where the platform has no n8n, is turned on here, publishing its version 1 (ADR 0044). Not a write to Jira or Teams, so it needs no approval. The caller is its publisher, whose scheduled runs are their work and who can never approve them.",
         "operationId": "turn_on_use_case_api_v1_use_cases__use_case_id__turn_on_post",
         "parameters": [
           {
@@ -28976,7 +29257,7 @@
                 }
               }
             },
-            "description": "This version did not pass the safety check, so it cannot be turned on."
+            "description": "It hasn't gone live yet. Deploy it to live from its set-up card. Or: This version did not pass the safety check, so it cannot be turned on."
           },
           "422": {
             "content": {
