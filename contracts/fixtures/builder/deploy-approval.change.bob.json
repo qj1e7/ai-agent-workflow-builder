@@ -6,7 +6,7 @@
   "digest": "3010042a2cf17c598896001b47b5e9580996550f78a6f016112274133ad35314",
   "approval": {
     "approval_id": "apr_01JCHANGERELEASE",
-    "link": "/setup-approvals/apr_01JCHANGERELEASE",
+    "link": "/deploy-approvals/apr_01JCHANGERELEASE",
     "status": "waiting",
     "sent_by": "Carol",
     "sent_at": "2026-11-19T01:23:00Z",
@@ -359,11 +359,13 @@
   "you_can_decide": true,
   "why_not": null,
   "decline_reasons": [
-    "Too risky without approval",
+    "Too risky as it is",
     "Wrong project or channel",
     "Not needed"
   ],
-  "set_up": null,
+  "deploy": null,
+  "systems": [],
+  "writes": [],
   "after_yes": null,
   "fix": null,
   "change": {
@@ -374,7 +376,6 @@
     "changes": [
       "Now runs every Monday at 17:00."
     ],
-    "approvers": 1,
     "checks": [
       {
         "check": "every_scenario_passed",

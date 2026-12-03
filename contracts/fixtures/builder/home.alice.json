@@ -40,7 +40,7 @@
   "questions_for_me": [],
   "questions_for_me_total": 0,
   "needs_next": null,
-  "setup_approvals": [],
+  "deploy_approvals": [],
   "drafts": [
     {
       "draft_id": "drf-7f3a2c",

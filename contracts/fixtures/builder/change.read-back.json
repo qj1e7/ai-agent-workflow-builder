@@ -14,7 +14,6 @@
   ],
   "grade": "safe",
   "findings": [],
-  "approvers": 1,
   "simulation": {
     "state": "running",
     "started_at": "2026-11-17T01:03:00Z",

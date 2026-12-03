@@ -539,13 +539,13 @@
   "notes": [],
   "in_n8n": null,
   "can_edit_in_n8n": false,
-  "can_send": false,
+  "can_deploy": false,
   "can_discard": false,
-  "why_not_send": "It was discarded.",
+  "why_not_deploy": "It was discarded.",
   "replaced_waiting": false,
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
-    "link": "/setup-approvals/apr_01JDRAFTRELEASE",
+    "link": "/deploy-approvals/apr_01JDRAFTRELEASE",
     "status": "withdrawn",
     "sent_by": "Carol",
     "sent_at": "2026-11-17T01:03:00Z",
@@ -555,7 +555,18 @@
     "reason": null,
     "posted": "sent"
   },
-  "set_up": null,
+  "deploy": {
+    "deploy_id": "dep_01JDRAFTRELEASE",
+    "state": "waiting",
+    "approval": "asked",
+    "pressed_by": "Carol",
+    "approved_by": null,
+    "approval_off_by": null,
+    "use_case_id": null,
+    "words": null,
+    "stuck": false
+  },
+  "approval_off": false,
   "simulation": {
     "state": "unavailable",
     "started_at": null,
