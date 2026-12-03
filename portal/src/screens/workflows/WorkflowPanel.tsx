@@ -15,7 +15,7 @@ import { useWorkflowChange } from '../../api/changeQueries'
 import { StatusBanner } from './Banner'
 import { sandboxOf } from './sandboxChange'
 import { StatusPills } from './Status'
-import { bannerOf, changeProblem, changeWords, controlsOf, lastRunWords, leftOutWords, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
+import { bannerOf, changeProblem, changeWords, controlsOf, keysRenewed, lastRunWords, leftOutWords, NO_RUNS, nextRunWords, pressChange, REFRESH_MS, rereadWhenOutOfDate, runsOnlyByHand, sentenceOf, viewerOf, type Banner, type LastRun } from './workflow'
 import styles from './Workflows.module.css'
 import { DraftActions } from './DraftActions'
 
@@ -93,6 +93,12 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
             <dd>{nextRunWords(useCase, now)}</dd>
           </div>
         )}
+        {keysRenewed(useCase, now).map((key) => (
+          <div key={key.system}>
+            <dt>{key.system}</dt>
+            <dd>{key.words}</dd>
+          </div>
+        ))}
       </dl>
       <div className={styles['panelBtns']}>
         <PauseOrResume useCase={useCase} me={me} now={now} />

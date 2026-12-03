@@ -95,6 +95,9 @@ export function addedLine(system: SystemOut, now: Date): string {
   return `${added}${updated}${checked}`
 }
 
+/** "Key renewed by Carol, today 10:02." A renewal pauses nothing (ADR 0061), so the deploy card and each workflow that uses the system say it. */
+export const renewedWords = (by: string, at: string, now: Date): string => `Key renewed by ${by}, ${sketchWhen(at, now)}.`
+
 /** Where a system's key points, then who it signs in as. */
 export function whereLine(system: SystemOut): string | null {
   const parts = [system.address, system.account].filter((part): part is string => part !== null && part !== '')
