@@ -107,7 +107,7 @@ JIRA = WriteEntry(
     "project",
     (NodeOption("MOCK", "MOCK"),),
 )
-DEPLOYED = Deployed("dep_v1", ALICE, frozenset())
+DEPLOYED = Deployed("dep_v1", ALICE, {})
 """The record that makes a version deployed: Alice pressed Deploy to live, and an Approver is asked
 before every write, as for every version until DG10."""
 SAFE_BY_ALICE = RanVersion("safe", Publisher(ALICE), deployed=DEPLOYED)

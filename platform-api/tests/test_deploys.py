@@ -32,10 +32,18 @@ from platform_api.builder.deploys import (
     still_in_place,
 )
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedule
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade, upgrade_all
-from platform_api.orchestration import ApprovalPolicy, Ended, Schedule, TryAgain, add_yes
+from platform_api.orchestration import (
+    ALREADY_COMPARED,
+    ApprovalPolicy,
+    Ended,
+    Schedule,
+    TryAgain,
+    add_yes,
+)
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
 from platform_api.orchestration.people_store import People
@@ -128,7 +136,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
 
     assert deploy.described is not None
     assert HELD["Jira"] in deploy.described.systems
-    assert deploy.described.writes == (AskedWrite("Make the ticket", True),)
+    assert deploy.described.writes == (AskedWrite("Make the ticket", True, ("Propose a ticket",)),)
     page = await lab.call(
         "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
     )
@@ -822,7 +830,15 @@ def _deployed(conn: psycopg.Connection[Any], use_case_id: str, document: dict[st
             f"wf_{use_case_id}",
             json(document["settings"]),
             digest,
-            json([{"system": "Jira", "address": HELD["Jira"].address, "account": "bot@x"}]),
+            json(
+                [
+                    {
+                        "system": "Jira",
+                        "address": HELD["Jira"].address,
+                        "account": HELD["Jira"].account,
+                    }
+                ]
+            ),
         ),
     )
     return deploy_id
@@ -941,3 +957,27 @@ def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_ow
     told = deploy_systems(settings_from_env(env), {})
     assert {told[said].address for said in TELL_SYSTEMS} == {"prod-01.example.logic.azure.com"}
     assert "secret" not in repr(told), "only the host, never the flow's signature"
+
+
+async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(
+    lab: Lab, postgres: PostgresUrls
+):
+    """The lead's security review of DG7: Compare feeds the asked Create ticket and Write 2, and
+    Propose B feeds only Write 2. A run of the version may make only Propose B's proposal at
+    Write 2 with no request."""
+    laid = lay_out(RELEASE_CHECK)
+    writes = [
+        {"block": "Create ticket", "asked": True, "from": ["Compare"]},
+        {"block": "Write 2", "asked": False, "from": ["Compare", "Propose B"]},
+    ]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_w", laid)
+        conn.execute(
+            "UPDATE builder.deploys SET writes = %s WHERE use_case_id = 'uc_w'", (json(writes),)
+        )
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+
+    ran = await facts.version("wf_uc_w", "v1", ALREADY_COMPARED)
+
+    assert ran is not None and ran.deployed is not None
+    assert ran.deployed.unasked == {"Write 2": frozenset({"Propose B"})}

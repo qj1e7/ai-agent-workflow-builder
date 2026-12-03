@@ -1093,10 +1093,12 @@ class EndTest:
 @dataclass(frozen=True)
 class ActAsDeployed:
     """A write the deploy record doesn't ask an Approver for: the run makes its proposal now and
-    makes it under the deploy, in the name of whoever deployed the version."""
+    makes it under the deploy, in the name of whoever deployed the version, from what `makes`,
+    the blocks the record lets it make, proposed, and nothing else."""
 
     working: Working
     by: UserId
+    makes: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -1113,6 +1115,15 @@ class WritingAs:
         """The record says some path reaches this block with no Ask an Approver step. A block
         the record doesn't name counts as asked."""
         return self.deployed is not None and self.block in self.deployed.unasked
+
+    @property
+    def makes(self) -> frozenset[str]:
+        """The blocks whose proposals this write may make with no request."""
+        return (
+            frozenset()
+            if self.deployed is None
+            else self.deployed.unasked.get(self.block, frozenset())
+        )
 
 
 type WriteAdmission = Carry | StopRun | Answered | EndTest | ActAsDeployed | Refused
@@ -1157,7 +1168,7 @@ def admit_write(
         case Working() as working if writing.test:
             return EndTest(working)
         case Working() as working if writing.unasked and writing.deployed is not None:
-            return ActAsDeployed(working, writing.deployed.by)
+            return ActAsDeployed(working, writing.deployed.by, writing.makes)
         case Working() as working:
             failure = Failure(FailureReason.SAFETY_DENIED, NO_YES.detail, retryable=False)
             return StopRun(NO_YES, working.fail(failure))

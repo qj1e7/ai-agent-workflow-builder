@@ -55,6 +55,7 @@ from platform_api.orchestration.n8n_calls import (
     NOT_FAILED,
     NOT_OUR_ERROR_WORKFLOW,
     NOT_OURS,
+    NOT_THE_RUNNING_BLOCK,
     NOTHING_READ,
     RETRY_DELETED,
     RETRY_UNREAD,
@@ -1263,6 +1264,10 @@ class NodeCalls:
         deployed = None if version is None else version.deployed
         writing = WritingAs(call.node_name, test, deployed)
         held = await self._the_request(uow, record.state)
+        if writing.unasked and not test and held is None:
+            refused = await self._not_the_running_block(call)
+            if refused is not None:
+                return refused
         match admit_write(record.state, call.execution_id, held, uow.now, writing):
             case Refused() as refused:
                 return await self._refuse(uow, call, run_id, refused)
@@ -1275,8 +1280,8 @@ class NodeCalls:
                 return answer
             case EndTest(working):
                 return await self._end_test(uow, call, record, working)
-            case ActAsDeployed(working, by):
-                acting_now = await self._act_as_deployed(uow, call, record, working, by)
+            case ActAsDeployed(working, by, makes):
+                acting_now = await self._act_as_deployed(uow, call, record, working, by, makes)
                 if not isinstance(acting_now, tuple):
                     return acting_now
                 record, acting = acting_now
@@ -1322,13 +1327,47 @@ class NodeCalls:
         await self._commit(uow, record, working.would_make(shown, left_out, unread))
         return answer
 
+    async def _not_the_running_block(self, call: NodeCall) -> CallResult | None:
+        """A write with no Ask is let through by its block's name, which the call's body carries,
+        so the name must be the block n8n's own record of the execution says it runs now. Not
+        kept, so the real block's own call still gets its answer."""
+        facts = await self._n8n.execution(call.execution_id)
+        if facts is None:
+            return NO_EXECUTION
+        if facts.running != call.node_name:
+            log.warning(
+                "refused write call %r of n8n execution %s: n8n runs %r",
+                call.node_name,
+                call.execution_id,
+                facts.running,
+            )
+            return NOT_THE_RUNNING_BLOCK
+        return None
+
     async def _act_as_deployed(
-        self, uow: UnitOfWork, call: NodeCall, record: RunRecord, working: Working, by: UserId
+        self,
+        uow: UnitOfWork,
+        call: NodeCall,
+        record: RunRecord,
+        working: Working,
+        by: UserId,
+        makes: frozenset[str],
     ) -> tuple[RunRecord, Acting] | CallResult:
-        """The run's proposal, made at the write: what its blocks proposed, less each change
-        whose subject a run of the workflow made already, so a rerun makes nothing twice. With
-        nothing left to make the run succeeds with nothing to change."""
-        actions, left_out = await self._still_to_make(uow, record)
+        """The run's proposal, made at the write: what the blocks `makes` names proposed, less
+        each change whose subject a run of the workflow made already, so a rerun makes nothing
+        twice. A change any other block proposed waits for an Approver's yes and is never made
+        here. With nothing left to make the run succeeds with nothing to change."""
+        proposed = await self._book.proposed_by(uow, record.run_id)
+        own = [action for block, action in proposed if block in makes]
+        held_back = tuple(
+            f"Left out, it needs an Approver's yes: {describe(action).line}."
+            for block, action in proposed
+            if block not in makes
+        )
+        use_case = record.spec.use_case_id
+        subjects = {subject_key(use_case, a.subject) for a in own if a.subject is not None}
+        actions, left_out = still_to_make(use_case, own, await made_subjects(uow, subjects))
+        left_out = (*left_out, *held_back)
         if not actions:
             nothing = WriteAnswer(0, 0, ())
             await self._book.keep(uow, call, record.run_id, nothing)

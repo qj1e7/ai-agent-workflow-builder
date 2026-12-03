@@ -265,7 +265,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
         ALICE.user_id,
     ), "DG7: the move's record, in the name of whoever its scheduled runs ran for"
     ran = await m.builder.facts.version(moved.workflow_id, version_id, ALREADY_COMPARED)
-    assert ran == replace(MOVED, deployed=Deployed(record.deploy_id, ALICE.user_id, frozenset()))
+    assert ran == replace(MOVED, deployed=Deployed(record.deploy_id, ALICE.user_id, {}))
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))
     assert saved is not None and saved.owner == ALICE.user_id

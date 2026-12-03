@@ -467,6 +467,24 @@ class CallBook:
             [action for row in rows for action in row["actions"]]
         )
 
+    async def proposed_by(
+        self, uow: UnitOfWork, run_id: RunId
+    ) -> tuple[tuple[str, WriteAction], ...]:
+        """The run's proposal as `proposed` reads it, each change with the block that proposed
+        it, so a write with no Ask makes only what its own blocks proposed (DG7)."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT node_name, actions FROM orchestration.node_calls WHERE run_id = %s "
+                "AND outcome = 'answered' ORDER BY answered_at, execution_id, node_name",
+                (run_id,),
+            )
+        ).fetchall()
+        return tuple(
+            (row["node_name"], action)
+            for row in rows
+            for action in actions_adapter.validate_python(row["actions"])
+        )
+
     async def found(self, uow: UnitOfWork, run_id: RunId) -> str:
         """What the run's last agent found, for the Approvers."""
         row = await (

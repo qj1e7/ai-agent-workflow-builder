@@ -8,7 +8,12 @@ request is made and the deploy record says approval was off, and who turned it o
 for approval refuses its own parties the same way.
 
 DG8 adds the Teams card's Approve and deploy, which must refuse every party too and gets its row
-in DECIDES."""
+in DECIDES.
+
+From DG7 a write the deploy record doesn't ask an Approver for makes its changes with no request,
+so nobody's approval stands behind them. It makes only what its own blocks proposed, never a
+change from a block that feeds a write an Approver is asked for, and only from the block n8n's
+own record says it runs, so no approval can be skipped through it (the lead's security review)."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -22,15 +27,27 @@ from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import WHY_NOT
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.http import REFUSAL_MESSAGES
+from platform_api.orchestration.n8n_calls import NOT_THE_RUNNING_BLOCK
 from platform_api.orchestration.people_store import People
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, LOCAL_ENV
 from tests.test_drafted_workflows import WORDS, Lab, lab
+from tests.test_n8n_write import (
+    ASKED_WRITE,
+    PROPOSE_A,
+    PROPOSE_B,
+    READ,
+    UNASKED_WRITE,
+    Writes,
+    running,
+    two_writes,
+    w,
+)
 from tests.test_orchestrator import Harness, open_harness, work_leg_to_approval
 
 pytestmark = pytest.mark.anyio
 
-__all__ = ["lab"]
+__all__ = ["lab", "w"]
 
 DECIDES = {
     "/api/v1/deploy-approvals/{approval_id}/decisions": "a deploy to live, a change or a fix: "
@@ -198,3 +215,18 @@ async def test_a_party_to_a_run_never_approves_it(runs: tuple[Harness, httpx.Asy
     decided = await decide("bob", page["digest"])
 
     assert (decided.status_code, decided.json()["decision"]["by"]) == (201, "bob")
+
+
+async def test_a_change_an_approver_is_asked_for_is_never_made_by_a_write_with_no_ask(w: Writes):
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE_A, "Propose A")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", ASKED_WRITE)
+
+    assert await w.write(node=UNASKED_WRITE) == NOT_THE_RUNNING_BLOCK, "a name n8n isn't running"
+    running(w, "101", UNASKED_WRITE)
+    await w.write(node=UNASKED_WRITE)
+
+    assert [t.title for t in await w.h.jira.tickets()] == ["B"], "A waits for an Approver"
