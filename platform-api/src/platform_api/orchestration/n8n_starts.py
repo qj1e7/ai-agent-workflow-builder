@@ -71,7 +71,8 @@ class RunStarts(Protocol):
 
 def would_run_for_real(blocks: list[str]) -> str:
     """Why a test run did not start: these blocks have no pinned output, so n8n would run them
-    for real. Deploy to live pins each, so only an edit in n8n leaves one so."""
+    for real. The platform pins each in every version it lays out or reads back, before it is
+    approved, so only an edit in n8n, or a version from before DG-PIN, leaves one with none."""
     names = ", ".join(f'"{name}"' for name in blocks)
     return (
         f"{names} would run for real in a test run, so the test run did not start. Pin the "
