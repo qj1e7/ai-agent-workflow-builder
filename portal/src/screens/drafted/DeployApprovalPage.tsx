@@ -13,7 +13,7 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
 import { APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, NEEDS_YOUR_APPROVAL, type PillWords } from './drafted'
-import { approvalOfAChange, ChangeEvidence } from './ChangeEvidence'
+import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import styles from './Drafted.module.css'
 
@@ -237,7 +237,7 @@ const placeOf = (system: DeployApprovalView['systems'][number]): string => {
 }
 
 const kindOf = (view: DeployApprovalView): string =>
-  view.change ? approvalOfAChange(view.change.made_by) : view.fix ? `Approval of a fix, from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
+  view.change ? deployOfAChange(view.change.made_by) : view.fix ? `Deploy to live, a fix from ${view.fix.asked_by}’s request` : deployFrom(view.approval.sent_by)
 
 /**
  * What an Approver decides on for a draft, all in view: In short, what it reads and changes, what looks risky, then Decline or

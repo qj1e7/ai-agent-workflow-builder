@@ -20,7 +20,9 @@ const view = (over: Partial<FixView> = {}): FixView => ({
   ends_by: new Date(ENDS).toISOString(),
   approval_id: 'apr_01A',
   question: null,
-  can_turn_back_on: false,
+  can_deploy: false,
+  why_not_deploy: null,
+  approval_off: false,
   ...over,
 })
 
@@ -38,13 +40,14 @@ describe('where a fix stands', () => {
   it('takes the platform’s state once it answers, for the same fix only', () => {
     expect(fixStageOf(fix({ ended: 'proposed' }), view({ state: 'approved' }), BEFORE)).toBe('approved')
     expect(fixStageOf(fix({ ended: 'proposed' }), view({ state: 'testing' }), BEFORE)).toBe('testing')
+    expect(fixStageOf(fix({ ended: 'proposed' }), view({ state: 'ready' }), BEFORE)).toBe('ready')
     expect(fixStageOf(fix({ ended: 'proposed' }), view({ fix_id: 'fix_01OTHER', state: 'on' }), BEFORE)).toBe('ready')
   })
 
   it('reads as ended, never as spinning, once the twenty minutes are up', () => {
     expect(fixStageOf(fix(), undefined, ENDS)).toBe('handed_back')
     expect(fixStageOf(fix(), view({ state: 'drafting' }), ENDS)).toBe('handed_back')
-    expect(fixStageOf(fix({ ended: 'proposed' }), view({ state: 'waiting' }), ENDS)).toBe('ready')
+    expect(fixStageOf(fix({ ended: 'proposed' }), view({ state: 'waiting' }), ENDS)).toBe('waiting')
   })
 })
 
@@ -108,26 +111,27 @@ describe('who is offered the button', () => {
   })
 
   it('offers nothing while a fix is under way or done, and again only after a no or a dropped fix', () => {
-    for (const stage of ['drafting', 'ready', 'approved', 'testing', 'on', 'handed_back', 'test_failed'] as const) expect(askFix({ ...base, stage })).toBeNull()
+    for (const stage of ['drafting', 'ready', 'waiting', 'approved', 'testing', 'on', 'handed_back', 'test_failed'] as const) expect(askFix({ ...base, stage })).toBeNull()
     for (const stage of ['declined', 'dropped'] as const) expect(askFix({ ...base, stage })).toEqual({ is: 'button' })
   })
 })
 
 describe('the one primary button on a stop', () => {
-  const view = (over = {}) => ({ can_turn_back_on: false, asked_by: 'alice', ...over })
+  const view = (over = {}) => ({ can_deploy: false, asked_by: 'alice', ...over })
   it('is Fix it for me while it is offered', () => {
-    expect(fixLeads({ ask: { is: 'button' }, stage: null, view: undefined, operator: true, approverId: null })).toBe(true)
-    expect(fixLeads({ ask: { is: 'note', words: 'x' }, stage: null, view: undefined, operator: true, approverId: null })).toBe(false)
+    expect(fixLeads({ ask: { is: 'button' }, stage: null, view: undefined, approverId: null })).toBe(true)
+    expect(fixLeads({ ask: { is: 'note', words: 'x' }, stage: null, view: undefined, approverId: null })).toBe(false)
   })
 
-  it('is Turn back on for an Operator once an Approver said yes', () => {
-    expect(fixLeads({ ask: null, stage: 'approved', view: view({ can_turn_back_on: true }), operator: true, approverId: null })).toBe(true)
-    expect(fixLeads({ ask: null, stage: 'approved', view: view({ can_turn_back_on: false }), operator: true, approverId: null })).toBe(false)
-    expect(fixLeads({ ask: null, stage: 'approved', view: view({ can_turn_back_on: true }), operator: false, approverId: null })).toBe(false)
+  it('is Deploy to live while the platform lets this person press it, for a ready fix and one approved before', () => {
+    for (const stage of ['ready', 'approved'] as const) {
+      expect(fixLeads({ ask: null, stage, view: view({ can_deploy: true }), approverId: null })).toBe(true)
+      expect(fixLeads({ ask: null, stage, view: view({ can_deploy: false }), approverId: null })).toBe(false)
+    }
   })
 
-  it('is Review the fix for an Approver who didn’t ask for it', () => {
-    expect(fixLeads({ ask: null, stage: 'ready', view: view(), operator: false, approverId: 'bob' })).toBe(true)
-    expect(fixLeads({ ask: null, stage: 'ready', view: view(), operator: false, approverId: 'alice' })).toBe(false)
+  it('is Review the fix for an Approver who didn’t ask for it, while it waits for approval', () => {
+    expect(fixLeads({ ask: null, stage: 'waiting', view: view(), approverId: 'bob' })).toBe(true)
+    expect(fixLeads({ ask: null, stage: 'waiting', view: view(), approverId: 'alice' })).toBe(false)
   })
 })

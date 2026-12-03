@@ -149,7 +149,7 @@ describe('the In n8n tab with a sandbox n8n', () => {
     const html = render({ change: canChange })
     expect(buttons(html)).toEqual([COPY])
     expect(primaries(html)).toBe(1)
-    expect(text(main(html))).toContain('The live version keeps running until an Approver says yes.')
+    expect(text(main(html))).toContain('The live version keeps running until you deploy the copy.')
   })
 
   it('says the live version keeps running only while the workflow is on', () => {

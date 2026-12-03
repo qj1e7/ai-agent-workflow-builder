@@ -51,12 +51,12 @@ export function useStartFix(runId: string) {
   })
 }
 
-/** Only after an Approver's yes: the one real test run, which writes nothing, and then on if it passed. */
-export function useTurnBackOn(fixId: string) {
+/** Deploy to live: asks an Approver, or with approval off runs the one real test run, which writes nothing, and turns it on if it passed. A fix an Approver approved earlier goes straight to the test run. */
+export function useDeployFix(fixId: string) {
   const client = useApiClient()
   const { keep, reread } = useKeepFix()
   return useMutation({
-    mutationFn: async () => unwrap(await client.POST('/api/v1/fixes/{fix_id}/turn-back-on', { params: { path: { fix_id: fixId } } })),
+    mutationFn: async () => unwrap(await client.POST('/api/v1/fixes/{fix_id}/deploy', { params: { path: { fix_id: fixId } } })),
     onSuccess: keep,
     onSettled: reread,
   })

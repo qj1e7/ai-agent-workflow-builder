@@ -108,7 +108,7 @@ describe('the Settings tabs', () => {
 
   it('leave How it works out for an Approver who is not an Operator, and open Connections if the address asks for it', () => {
     const html = render({ me: BOB, tab: 'how' })
-    expect(buttonsIn(html).slice(0, 3)).toEqual(['Connections', 'People and permissions', 'AI model'])
+    expect(buttonsIn(html).slice(0, 3)).toEqual(['Connections', 'Approval', 'People and permissions'])
     expect(html).not.toContain('How it works')
     expect(html).toMatch(/<button type="button" aria-pressed="true">Connections/)
   })
@@ -425,7 +425,7 @@ describe('the People and permissions tab', () => {
     expect(text(rowOf(html, 'Carol'))).toMatch(/Operator$/)
     expect(text(rowOf(html, 'Dave'))).toMatch(/Operator and Approver$/)
     expect(html).not.toContain('<form')
-    expect(buttonsIn(html).filter((name) => !['Connections', 'AI model', 'People and permissions'].includes(name))).toEqual([])
+    expect(buttonsIn(html).filter((name) => !['Connections', 'Approval', 'AI model', 'People and permissions'].includes(name))).toEqual([])
   })
 
   it('explains the rules, two Approvers and one Operator among them', () => {

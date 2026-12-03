@@ -57,6 +57,7 @@ import {
   PLACES_IN_PAGE_ORDER,
   pressChange,
   pressRunNow,
+  putBackOf,
   putBackWords,
   REFRESH_MS,
   rereadWhenOutOfDate,
@@ -245,7 +246,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     pressChange(changes, (outcome) => move.mutate({ move: 'put-back', useCaseId: id }, outcome), {
       onSuccess: (view: UseCaseView) => {
         setProblem(null)
-        setSaid((before) => ({ id: (before?.id ?? 0) + 1, text: putBackWords(view) }))
+        setSaid((before) => ({ id: (before?.id ?? 0) + 1, text: putBackWords(view, putBackOf(useCase)) }))
       },
       onError: (error) => {
         rereadIfOutOfDate('switch')(error)
