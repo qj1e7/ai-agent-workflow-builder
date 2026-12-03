@@ -251,8 +251,8 @@ class CardRunner:
     def jira_for(self, request: TaskRequest) -> JiraReader | None:
         return self._jira_for(request)
 
-    def confluence_for(self, request: TaskRequest) -> ConfluenceReader | None:
-        return self._confluence_for(request)
+    def confluence_for(self, request: TaskRequest, card: str) -> ConfluenceReader | None:
+        return self._confluence_for(request, card)
 
 
 class CardTask:
@@ -272,7 +272,6 @@ class CardTask:
         self._today = today
         self._budget = budget
         self._jira = runner.jira_for(request)
-        self._confluence = runner.confluence_for(request)
         self.proposed: list[ProposedIntent] = []
 
     def run_agent(
@@ -318,9 +317,9 @@ class CardTask:
     def jira(self) -> JiraReader | None:
         return self._jira
 
-    @property
-    def confluence(self) -> ConfluenceReader | None:
-        return self._confluence
+    def confluence_of(self, card: str) -> ConfluenceReader | None:
+        """The card's Confluence, by its id: the code names the card, never the model."""
+        return self._runner.confluence_for(self._request, card)
 
 
 class _AgentRun:
@@ -626,7 +625,7 @@ class _AgentRun:
     ) -> str | TaskError:
         page = args.page
         write(self._started(tool, f"reads the Confluence page {page}."))
-        read = _from_confluence(self._task.confluence, page)
+        read = _from_confluence(self._task.confluence_of(self._agent.card.id), page)
         if isinstance(read, TaskError):
             return self._read_failed(
                 tool,

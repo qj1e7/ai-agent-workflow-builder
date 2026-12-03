@@ -66,7 +66,7 @@ describe('the system form, step 1', () => {
     const html = draw(PG)
     expect(html).toMatch(/<input[^>]*type="number"[^>]*value="5432"/)
     expect(html).toMatch(/<option value="disable" selected="">Disable|<option selected="" value="disable">/)
-    expect(html).toMatch(/<input[^>]*value="localhost"/)
+    expect(html).not.toContain('localhost')
     expect(text(html)).toContain('n8n says Postgres needs 6 things.')
   })
 

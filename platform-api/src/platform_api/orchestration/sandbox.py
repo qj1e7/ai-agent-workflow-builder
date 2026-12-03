@@ -3,8 +3,10 @@
 never reaches the sandbox n8n itself.
 
 A draft's copy is built for editing, not for a run. It keeps every block n8n loads, since a block
-the class file turns off is only stored there, and names no key (`sandbox_form`). It gets no
-pinned output, as a version's pins may be what a real run read. Nothing here activates or runs it.
+the class file turns off is only stored there, names no key and hides a key typed into a block as
+a simulation's copy does (`sandbox_form`, P2). A value shaped like a key refuses the copy
+(`keys_in`), and Done puts back what the copy hid (`put_back`). It gets no pinned output, as a
+version's pins may be what a real run read. Nothing here activates or runs it.
 n8n accepting the copy, and the copy read back matching the revision in sandbox form, are its
 first checks.
 
@@ -30,12 +32,18 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import Any, Final, NewType, cast
 
-from platform_api.orchestration.mock_setup import KEPT_SETTINGS
+from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
+from platform_api.orchestration.mock_setup import (
+    KEPT_ON_A_BLOCK,
+    KEPT_SETTINGS,
+    kept_of,
+    keys_left,
+)
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
     N8nApi,
@@ -60,22 +68,86 @@ another of n8n's routes, such as a slash, a question mark or a percent sign."""
 
 
 def sandbox_form(document: Mapping[str, Any]) -> dict[str, Any]:
-    """A workflow as a draft's copy in the sandbox n8n keeps it: its name, every block with its key
-    references dropped, its links, and of its settings only those a simulation copy keeps. The
-    platform's other settings and the pinned output stay with the revision. Done puts the
-    platform's keys back with attach_keys before it makes a new revision's digest (ADR 0058,
-    point 2). The document is left as it is."""
+    """A workflow as a draft's copy in the sandbox n8n keeps it: its name, every block as a
+    simulation's copy keeps it (`kept_of`: what n8n runs it by, no key reference, and every key the
+    scrubber finds hidden), its links, and of its settings only those a simulation copy keeps
+    (P2). The platform's other settings and the pinned output stay with the revision. Done puts
+    back what it took out with `put_back`, and the platform's keys with attach_keys, before it
+    makes a new revision's digest (ADR 0058, point 2). The document is left as it is."""
+    return _form(document, kept_of)
+
+
+def _form(
+    document: Mapping[str, Any], block: Callable[[Mapping[str, Any]], dict[str, Any]]
+) -> dict[str, Any]:
     settings = cast(Mapping[str, Any], document.get("settings") or {})
     nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    name = document.get("name")
     return {
-        "name": document.get("name"),
-        "nodes": [
-            {key: deepcopy(value) for key, value in node.items() if key != "credentials"}
-            for node in nodes
-        ],
+        "name": KEY_SHAPE.sub(HIDDEN, name) if isinstance(name, str) else name,
+        "nodes": [block(node) for node in nodes],
         "connections": deepcopy(cast(Mapping[str, Any], document.get("connections") or {})),
         "settings": {key: settings[key] for key in KEPT_SETTINGS if key in settings},
     }
+
+
+def keys_in(document: Mapping[str, Any]) -> tuple[str, ...]:
+    """Why the workflow's copy may not go to the sandbox n8n, in DG12's words, or nothing. A value
+    shaped like a key is refused rather than hidden, since Done would keep the hidden mark in its
+    place: the person puts it on Settings, Systems. What the scrubber hides by a key's name is
+    read again whole, as for a simulation's copy, so a key it left refuses the copy too."""
+    as_written = {**_form(document, _sent), "name": document.get("name")}
+    left = keys_left(as_written, names=False) or keys_left(sandbox_form(document))
+    return tuple(dict.fromkeys(block.why for block in left))
+
+
+def _sent(node: Mapping[str, Any]) -> dict[str, Any]:
+    return {field: node[field] for field in KEPT_ON_A_BLOCK if field in node}
+
+
+def put_back(copy: Mapping[str, Any], version: Mapping[str, Any]) -> dict[str, Any]:
+    """The copy as a person left it in the sandbox n8n, with what its sandbox form took out of
+    `version` put back: each value it hid, where the copy still holds it as the form showed it,
+    and each field of a block the form never sent, such as a note. A block is the version's when
+    it has the same id, or name when it has none, and type. No key reference is put back:
+    attach_keys puts the platform's keys on. Neither document is changed."""
+    was = {
+        _block_of(node): node for node in cast(list[Mapping[str, Any]], version.get("nodes") or [])
+    }
+    nodes: list[Any] = []
+    for node in cast(list[Mapping[str, Any]], copy.get("nodes") or []):
+        base = was.get(_block_of(node))
+        if base is None:
+            nodes.append(deepcopy(dict(node)))
+            continue
+        before = {f: v for f, v in base.items() if f != "credentials"}
+        back = cast(dict[str, Any], deepcopy(_put_back(node, kept_of(before), before)))
+        nodes.append({**{f: deepcopy(v) for f, v in before.items() if f not in back}, **back})
+    return {**deepcopy(dict(copy)), "nodes": nodes}
+
+
+def _block_of(node: Mapping[str, Any]) -> tuple[str, str]:
+    found = node.get("id") or node.get("name")
+    return str(found), str(node.get("type"))
+
+
+def _put_back(now: object, shown: object, was: object) -> object:
+    """`now` with `was` wherever it still holds what the form `shown` made of it."""
+    if now == shown:
+        return deepcopy(was)
+    match now, shown, was:
+        case Mapping(), Mapping(), Mapping():
+            a = cast(Mapping[str, object], now)
+            b = cast(Mapping[str, object], shown)
+            c = cast(Mapping[str, object], was)
+            return {k: _put_back(v, b[k], c[k]) if k in b and k in c else v for k, v in a.items()}
+        case list(), list(), list():
+            a, b, c = cast(list[object], now), cast(list[object], shown), cast(list[object], was)
+            if len(a) == len(b) == len(c):
+                return [_put_back(v, b[i], c[i]) for i, v in enumerate(a)]
+            return [c[b.index(v)] if v in b else v for v in a]
+        case _:
+            return now
 
 
 def sandbox_digest(document: Mapping[str, Any]) -> str:
@@ -284,6 +356,8 @@ class DraftCopies:
                 log.info("the sandbox n8n no longer holds the copy of %s", digest[:12])
             elif kept is not None and (adopted := await self._adopt(owner, digest, version, kept)):
                 return CopyMade(adopted, made=False)
+            if refused := keys_in(version):
+                return DraftRefused(refused)
             sent = sandbox_form(version)
             try:
                 made = await self._n8n.create(sent)
@@ -330,6 +404,8 @@ class DraftCopies:
         held = await self._n8n.workflow(workflow_id)
         if held is None:
             return None
+        if refused := keys_in(version):
+            return DraftRefused(refused)
         sent = sandbox_form(version)
         if sandbox_digest(held.document) != sandbox_digest(sent):
             try:

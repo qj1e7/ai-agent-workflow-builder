@@ -76,7 +76,8 @@ locals {
           N8N_VERSION_NOTIFICATIONS_ENABLED = "false"
           N8N_PERSONALIZATION_ENABLED       = "false"
           N8N_HIRING_BANNER_ENABLED         = "false"
-          N8N_DISABLED_MODULES              = "mcp-registry"
+          # The AI builder and agents add routes that save a key, which nobody may do here (P2).
+          N8N_DISABLED_MODULES              = "mcp-registry,instance-ai,agents"
           N8N_RUNNERS_BROKER_LISTEN_ADDRESS = "0.0.0.0"
           EXECUTIONS_DATA_SAVE_ON_SUCCESS   = "all"
           WAB_REQUEST_TIMEOUT_SECONDS       = local.n8n_request_timeout_seconds
@@ -117,6 +118,9 @@ locals {
           WAB_NODE_KEY       = "node-key"
           WAB_START_SECRET   = "start-secret"
           N8N_OWNER_PASSWORD = "n8n-owner-password"
+          # Steers mock GitHub for a scenario. Only the gateway holds it, since any block in the
+          # simulation n8n reaches the mock too.
+          MOCK_GITHUB_ADMIN_TOKEN = "mock-github-admin-token"
         }
       }
 
@@ -131,7 +135,7 @@ locals {
         ingress        = { external = false, target_port = 8200 }
         internal_ports = []
         env            = {}
-        secrets        = {}
+        secrets        = { MOCK_ADMIN_TOKEN = "mock-github-admin-token" }
       }
     } : name => app if var.enable_simulation
   }
@@ -211,6 +215,7 @@ resource "random_password" "simulation" {
     "step-key",
     "node-key",
     "start-secret",
+    "mock-github-admin-token",
   ]) : toset([])
 
   length      = 48

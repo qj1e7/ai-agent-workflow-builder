@@ -146,6 +146,7 @@ type RuleId = Literal[
     "change_not_allowed",
     "no_yes_before_write",
     "second_yes",
+    "proposed_after_the_step",
     "reads_before_the_step",
 ]
 """Each rule the checker grades a workflow by (ADR 0051). FLAG_RULES has a row for each."""
@@ -416,6 +417,7 @@ def grade(
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
+        *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
     ]
     return Graded(tuple(findings))
@@ -1516,6 +1518,35 @@ def after_yes(flow: Flow, ask: str) -> frozenset[str]:
     return frozenset(reached)
 
 
+def _proposed_after_the_step(flow: Flow) -> Iterable[Finding]:
+    """A Propose a change after a step's Yes exit that reaches one of our writes before another
+    step adds its change after the Approvers decided. They never see it, and the gateway refuses
+    the write, so it fails closed: a risk note (DG-ASK, open point 4)."""
+    writes = _ours_writes(flow)
+    for ask in (name for name in flow.blocks if asks(flow, name)):
+        after = after_yes(flow, ask)
+        for name in (n for n in flow.blocks if n in after and _kind(flow, n) == "propose"):
+            if writes & _reached_before_a_step(flow, name):
+                yield _found(
+                    "proposed_after_the_step",
+                    name,
+                    f"“{name}” proposes its change after “{ask}”, so the Approvers never see it "
+                    "and the change is refused. Put it before the step.",
+                )
+
+
+def _reached_before_a_step(flow: Flow, start: str) -> frozenset[str]:
+    reached: set[str] = set()
+    stack = [edge.target for edge in flow.after(start)]
+    while stack:
+        name = stack.pop()
+        if name in reached or asks(flow, name):
+            continue
+        reached.add(name)
+        stack.extend(edge.target for edge in flow.after(name))
+    return frozenset(reached)
+
+
 _STRING = r"""(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`)"""
 READS_A_BLOCK: Final = re.compile(
     r"(?<![\w$])[$_](?:\(|node\b|items\b)|\$evaluateExpression\b|\$getWorkflowStaticData\b"
@@ -1918,6 +1949,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Asks for approval twice on one path",
         "A path needs one approval before its write, and this one asks twice.",
         "No path asks for approval twice.",
+        Note(),
+    ),
+    "proposed_after_the_step": FlagRow(
+        "Proposes a change after the approval step",
+        "The Approvers see only what was proposed before Ask an Approver. A change proposed after "
+        "it is refused, so the run stops there.",
+        "Each change is proposed before the approval step.",
         Note(),
     ),
     "reads_before_the_step": FlagRow(

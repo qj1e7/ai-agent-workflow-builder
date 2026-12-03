@@ -259,7 +259,7 @@ TOOL_PLACES: Mapping[ToolId, tuple[str, InputKind | None]] = {
     "github.read_releases": ("GitHub", "github_repo"),
     "jira.search": ("Jira", "jira_project"),
     "jira.read_ticket": ("Jira", "jira_project"),
-    "confluence.read_page": ("Confluence", None),
+    "confluence.read_page": ("Confluence", "confluence_page"),
     "jira.create_ticket": ("Jira", "jira_project"),
     # ADR 0025. No card can use these, but a report names a place for every tool. The
     # packages come from the Software watchlist, so no card input names them.

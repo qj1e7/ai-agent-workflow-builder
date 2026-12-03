@@ -178,6 +178,9 @@ class GatewaySettings:
     sandbox_secret: str | None = field(default=None, repr=False)
     """SANDBOX_ROUTES_SECRET: signs the routes for drafts' copies and Operators' accounts. The
     sandbox n8n never holds it. Unset, those routes refuse every request."""
+    mock_github_admin_token: str | None = field(default=None, repr=False)
+    """MOCK_GITHUB_ADMIN_TOKEN: steers mock GitHub for a scenario. The sandbox n8n's blocks reach
+    mock GitHub too, so it is the gateway's alone and differs from what the sandbox n8n holds."""
 
 
 def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
@@ -198,6 +201,12 @@ def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
             "SANDBOX_ROUTES_SECRET must differ from the start secret and the node key, which the "
             "sandbox n8n holds."
         )
+    admin_token = env.get("MOCK_GITHUB_ADMIN_TOKEN", "").strip() or None
+    if admin_token is not None and admin_token in (start_secret, env.get("WAB_NODE_KEY")):
+        raise ConfigError(
+            "MOCK_GITHUB_ADMIN_TOKEN must differ from the start secret and the node key, which "
+            "the sandbox n8n holds."
+        )
     return GatewaySettings(
         node_key=required("WAB_NODE_KEY"),
         start_secret=start_secret,
@@ -207,6 +216,7 @@ def gateway_settings_from_env(env: Mapping[str, str]) -> GatewaySettings:
         mock_jira_url=env.get("MOCK_JIRA_URL", "").strip().rstrip("/") or None,
         mock_slack_token=env.get("MOCK_SLACK_TOKEN", "").strip() or None,
         sandbox_secret=sandbox_secret,
+        mock_github_admin_token=admin_token,
     )
 
 
@@ -1202,7 +1212,11 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
         Unsealed(),
         httpx.AsyncClient(timeout=10.0, follow_redirects=False),
     )
-    github = None if settings.mock_github_url is None else MockGitHub(settings.mock_github_url)
+    github = (
+        None
+        if settings.mock_github_url is None
+        else MockGitHub(settings.mock_github_url, admin_token=settings.mock_github_admin_token)
+    )
     calls = SimulatedCalls(n8n, waker, github)
     # The copies go to the simulation n8n alone, through its own owner's API key.
     keys = mock_keys(settings.mock_github_url, settings.mock_jira_url, settings.mock_slack_token)

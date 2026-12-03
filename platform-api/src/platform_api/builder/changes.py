@@ -45,7 +45,7 @@ from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Bes
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
-from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space
+from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
 from platform_api.builder.drafted_views import (
     AfterYes,
     AfterYesView,
@@ -111,6 +111,7 @@ from platform_api.orchestration import (
     copy_owner,
     grade,
     pin_for_tests,
+    put_back,
     sandbox_digest,
     sandbox_form,
     workflow_digest,
@@ -390,18 +391,23 @@ def candidate_of(
 ) -> dict[str, Any]:
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each
-    block it still has, Record the run after each trigger, and the platform's keys put back (ADR
-    0058, point 2). Each block a test run would run for real is pinned before an approval binds
-    the candidate's digest, so the deploy's test run writes the pins with it (DG-PIN)."""
-    kept = sandbox_form(copy)
-    names = {str(node.get("name")) for node in kept["nodes"]}
+    block it still has, Record the run after each trigger, and what the sandbox form took out and
+    the platform's keys put back (ADR 0058, point 2). Each block a test run would run for real is
+    pinned before an approval binds the candidate's digest, so the deploy's test run writes the
+    pins with it (DG-PIN)."""
+    kept = put_back(copy, live)
+    nodes = [
+        {key: value for key, value in node.items() if key != "credentials"}
+        for node in cast(list[Mapping[str, Any]], kept.get("nodes") or [])
+    ]
+    names = {str(node.get("name")) for node in nodes}
     pins = cast(Mapping[str, Any], live.get("pinData") or {})
     settings = cast(Mapping[str, Any], live.get("settings") or {})
     document: dict[str, Any] = {
-        "name": kept["name"],
-        "nodes": kept["nodes"],
-        "connections": kept["connections"],
-        "settings": {**deepcopy(dict(settings)), **kept["settings"]},
+        "name": kept.get("name"),
+        "nodes": nodes,
+        "connections": kept.get("connections") or {},
+        "settings": {**deepcopy(dict(settings)), **sandbox_form(copy)["settings"]},
     }
     if kept_pins := {name: deepcopy(pin) for name, pin in pins.items() if name in names}:
         document["pinData"] = kept_pins
@@ -662,7 +668,7 @@ class Changes:
                 base_digest = workflow_digest(live.document)
                 made = await self._copies.make(change_id, base_digest, live.document)
                 if isinstance(made, SandboxRefused):
-                    return Refused(COPY_REFUSED)
+                    return Refused(f"{COPY_REFUSED} {findings_of(made)[0]}")
                 if isinstance(made, SandboxDidntAnswer):
                     return Unavailable(SandboxDown().words)
                 match await self._copies.move(change_id, base_digest, editing.email):
@@ -1003,8 +1009,8 @@ class Changes:
         match await self._copies.back_in_space(row.change_id, row.base_digest, held, email):
             case str() as copy_id:
                 pass
-            case SandboxRefused():
-                return Refused(COPY_REFUSED)
+            case SandboxRefused() as refused:
+                return Refused(f"{COPY_REFUSED} {findings_of(refused)[0]}")
             case NoSandboxAccount():
                 return Refused(SANDBOX_NOT_MADE)
             case SandboxDidntAnswer() | None:

@@ -42,7 +42,7 @@ from typing import Any, Final, Literal, LiteralString, Protocol, cast
 from pydantic import Field, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
-from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
+from platform_api.builder.deploys import NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
     SettingNow,
@@ -62,6 +62,7 @@ from platform_api.builder.drafted_views import (
     FixScenarioView,
 )
 from platform_api.builder.drafted_workflows import (
+    BEFORE_THE_MOVE,
     DraftedWorkflows,
     FixLaid,
     NotFound,
@@ -182,6 +183,11 @@ DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays
 EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
 STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a fix again."
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
+DISCARDED: Final = "This fix was discarded, so it stays off. The workflow stays as it was."
+DISCARD_WHILE_DRAFTING: Final = (
+    "The fix is still being drafted. You can discard it once it's ready, or it ends by itself."
+)
+DISCARD_DECIDED: Final = "An Approver already decided on this fix, so it can't be discarded now."
 YES_FIRST: Final = "The fix isn't ready to deploy yet."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 FLAGGED: Final = (
@@ -213,6 +219,7 @@ DROPPED_WORDS: Final[Mapping[str, str]] = {
     "expired": EXPIRED,
     "stale": STALE,
     "never_proposed": NEVER_PROPOSED,
+    "discarded": DISCARDED,
 }
 
 type FixState = Literal[
@@ -230,6 +237,9 @@ type FixState = Literal[
 type TriedResult = Literal["turned_on", "kept_paused", "test_failed", "not_put_live"]
 DEPLOYS: Final[frozenset[FixState]] = frozenset({"ready", "waiting", "approved", "testing"})
 """The states whose view says why Deploy to live can't be pressed, when it can't."""
+DISCARDS: Final[frozenset[FixState]] = frozenset({"ready", "waiting", "handed_back"})
+"""The states a fix may be discarded in: nobody has decided on it, and nothing is moving."""
+OVER: Final[frozenset[FixState]] = frozenset({"on", "test_failed", "declined", "dropped"})
 BUSY_STATES: Final[frozenset[FixState]] = frozenset(
     {"drafting", "ready", "waiting", "approved", "testing"}
 )
@@ -286,6 +296,10 @@ class FixView(WireModel):
     )
     approval_off: bool = Field(
         description="The approval switch is off, so Deploy to live puts it live with no Approver."
+    )
+    can_discard: bool = Field(
+        description="Whether an Operator can discard it now: nobody has decided on it, and it "
+        "isn't being drafted or deployed."
     )
 
 
@@ -984,6 +998,50 @@ class Fixes:
         log.info("%s pressed Deploy to live on fix %s", person.user_id, fix_id)
         return await self._viewed(fix_id)
 
+    async def discard(self, fix_id: str, person: Principal) -> FixView | Refused | NotFound:
+        """Discard (principle 9): drops a fix nobody has decided on, as a change's discard does.
+        A request still waiting is withdrawn first, under the gate's own lock, so an Approver's
+        decision either came first, and it isn't discarded, or is refused. Its deploy, waiting or
+        stuck before the move, is withdrawn in the person's name, and the fix keeps who discarded
+        it. Discarding one that is over answers it as it is."""
+        row = await self._settled(fix_id)
+        if row is None:
+            return NotFound()
+        if fix_state(row, self._db.clock()) in OVER:
+            return await self._view_of(row)
+        if (why := await self._why_not_discard(row)) is not None:
+            return Refused(why)
+        await self._approvals.withdraw_waiting(fix_id)
+        if (why := await self._why_not_discard(await self._reread(row))) is not None:
+            return Refused(why)
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET dropped_at = %s, dropped_why = 'discarded',"
+                " dropped_by = %s WHERE fix_id = %s AND dropped_at IS NULL",
+                (uow.now, person.user_id, fix_id),
+            )
+        if row.deploy is not None and "withdrawn" in NEXT.get(row.deploy.state, frozenset()):
+            await self._deploys.withdraw(row.deploy, person.user_id)
+        self._wake.set()
+        log.info("%s discarded fix %s", person.user_id, fix_id)
+        return await self._viewed(fix_id)
+
+    async def _why_not_discard(self, row: FixRow) -> str | None:
+        """Why the fix can't be discarded now, or None. One being drafted ends by itself, and one
+        an Approver decided on, or that is moving, is past its discard."""
+        state = fix_state(row, self._db.clock())
+        deploy = row.deploy
+        stuck = deploy is not None and deploy.gave_up and deploy.state in BEFORE_THE_MOVE
+        if state == "drafting":
+            return DISCARD_WHILE_DRAFTING
+        if state not in DISCARDS and not stuck:
+            return DISCARD_DECIDED if state in ("approved", "testing") else said(row, state)
+        if deploy is not None and deploy.approval_id is not None and not stuck:
+            waiting = await self._approvals.get(ApprovalId(deploy.approval_id))
+            if waiting is not None and waiting.decisions:
+                return DISCARD_DECIDED
+        return None
+
     async def _why_not_deploy(self, row: FixRow) -> str | None:
         state = fix_state(row, self._db.clock())
         deploy = row.deploy
@@ -1550,6 +1608,7 @@ class Fixes:
             can_deploy=why_not is None,
             why_not_deploy=why_not if state in DEPLOYS else None,
             approval_off=await self._deploys.approval_off() is not None,
+            can_discard=await self._why_not_discard(row) is None,
         )
 
 

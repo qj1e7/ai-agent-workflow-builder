@@ -6,13 +6,16 @@ n8n restarts, since its database is in memory."""
 
 import json
 import logging
+import secrets
+from copy import deepcopy
 from dataclasses import replace
 from typing import Any
 
 import httpx
 import pytest
 
-from platform_api.orchestration.mock_setup import MockSetup, plan_copy
+from platform_api.orchestration.key_shapes import HIDDEN
+from platform_api.orchestration.mock_setup import KEY_IN, KEY_IN_THE_WORKFLOW, MockSetup, plan_copy
 from platform_api.orchestration.n8n import N8nApi
 from platform_api.orchestration.sandbox import (
     NOT_KEPT,
@@ -25,6 +28,7 @@ from platform_api.orchestration.sandbox import (
     SandboxAccount,
     SandboxAccounts,
     copy_owner,
+    put_back,
     sandbox_digest,
     sandbox_form,
 )
@@ -119,6 +123,88 @@ def test_the_sandbox_digest_counts_what_the_copy_keeps_and_nothing_else() -> Non
     changed = drafted()
     changed["nodes"][3]["parameters"] = {"conditions": "changed"}
     assert sandbox_digest(changed) != sandbox_digest(drafted())
+
+
+TYPED = "typed-by-hand-" + secrets.token_hex(8)
+GITHUB_SHAPED = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+
+
+def typed_in() -> dict[str, Any]:
+    """A revision whose HTTP Request sends a key that has no key's shape, under names for one,
+    and whose Code block carries a note."""
+    given = deepcopy(drafted())
+    calls = given["nodes"][-2]
+    calls["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {
+            "parameters": [
+                {"name": "Authorization", "value": f"Basic {TYPED}"},
+                {"name": "Accept", "value": "application/json"},
+            ]
+        },
+        "sendQuery": True,
+        "queryParameters": {"parameters": [{"name": "api_key", "value": TYPED}]},
+    }
+    given["nodes"][-1] |= {"notes": f"Ask Alice for {TYPED}", "notesInFlow": True}
+    return given
+
+
+def test_the_sandbox_form_hides_a_key_typed_into_one_of_n8ns_blocks() -> None:
+    """The copy for Edit in n8n keeps only what n8n runs a block by, as a simulation's copy does,
+    and hides a value under a name for a key."""
+    form = sandbox_form(typed_in())
+    assert TYPED not in json.dumps(form)
+    calls = form["nodes"][-2]["parameters"]
+    headers = {h["name"]: h["value"] for h in calls["headerParameters"]["parameters"]}
+    assert headers == {"Authorization": HIDDEN, "Accept": "application/json"}
+    assert calls["queryParameters"]["parameters"] == [{"name": "api_key", "value": HIDDEN}]
+    assert "notes" not in form["nodes"][-1]
+    assert form["nodes"][0] == {k: v for k, v in drafted()["nodes"][0].items()}, "ours as written"
+
+
+async def test_a_copy_with_a_value_shaped_like_a_key_is_refused_with_where_it_is() -> None:
+    sb = Sandbox()
+    given = deepcopy(drafted())
+    given["nodes"][-1]["parameters"]["jsCode"] = f'const k = "{GITHUB_SHAPED}";'
+
+    refused = await sb.drafts.make(MINE, DIGEST, given)
+
+    assert refused == DraftRefused((KEY_IN.format(block="Run code"),))
+    assert sb.asked("POST /api/v1/workflows") == 0, "nothing reached the sandbox n8n"
+
+
+async def test_a_copy_taken_over_for_a_revision_shaped_like_a_key_is_refused_and_unchanged() -> (
+    None
+):
+    sb = Sandbox()
+    copy = await sb.made()
+    given = drafted()
+    given["name"] = f"Release check {GITHUB_SHAPED}"
+
+    refused = await sb.drafts.make(MINE, NEXT, given, copy.workflow_id, adopt=True)
+
+    assert refused == DraftRefused((KEY_IN_THE_WORKFLOW,))
+    assert GITHUB_SHAPED not in json.dumps(sb.n8n.workflows[copy.workflow_id])
+
+
+async def test_a_key_hidden_in_the_copy_is_put_back_where_the_person_left_it() -> None:
+    sb = Sandbox()
+    given = typed_in()
+    copy = await sb.made(given=given)
+    held = sb.n8n.workflows[copy.workflow_id]
+    assert TYPED not in json.dumps(held)
+    held["nodes"][-2]["parameters"]["url"] = "http://mock-github:8200/repos/redis/redis/releases"
+    held["nodes"][-2]["parameters"]["queryParameters"]["parameters"][0]["value"] = "typed-again"
+
+    back = put_back(held, given)
+
+    calls = back["nodes"][-2]["parameters"]
+    assert calls["url"].endswith("/redis/redis/releases"), "what the person changed stays"
+    assert calls["headerParameters"] == given["nodes"][-2]["parameters"]["headerParameters"]
+    assert calls["queryParameters"]["parameters"] == [{"name": "api_key", "value": "typed-again"}]
+    assert back["nodes"][-1]["notes"] == f"Ask Alice for {TYPED}", "a note it never sent"
+    assert all("credentials" not in n for n in back["nodes"]), "attach_keys puts keys back"
+    assert sandbox_digest(back) == sandbox_digest(held)
 
 
 # Making a draft's copy

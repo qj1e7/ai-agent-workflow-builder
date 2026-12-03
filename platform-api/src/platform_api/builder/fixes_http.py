@@ -101,6 +101,24 @@ async def deploy_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) ->
 
 
 @router.post(
+    "/fixes/{fix_id}/discard",
+    description="Discard: drops a fix nobody has decided on yet, as a change's discard does. A "
+    "deploy approval still waiting is withdrawn, so no Approver can approve it, and the fix and "
+    "its deploy keep who discarded it. 409, with words to show, while it is being drafted, once "
+    "an Approver decided on it, or while it is being deployed. Discarding one that is over "
+    "answers it as it is. The workflow stays as it was.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_FIX),
+        409: error_response("Why the fix can't be discarded now"),
+        503: error_response(NOT_HERE),
+    },
+)
+async def discard_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
+    return _answered(await _here(fixes).discard(fix_id, principal))
+
+
+@router.post(
     "/fixes/{fix_id}/answers",
     description="The answer to the question a handed-back fix asks: the one setting a fix never "
     "changes itself. Code puts it in the stopped version, with no model, and the version it makes "

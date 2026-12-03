@@ -16,13 +16,15 @@ import pytest
 
 import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
-from platform_api.orchestration.mock_setup import MockSetup, MockSetups, plan_copy
-from platform_api.orchestration.sandbox import sandbox_form
+from platform_api.orchestration.mock_setup import KEY_IN, MockSetup, MockSetups, plan_copy
+from platform_api.orchestration.sandbox import CopyMade, DraftRefused, sandbox_form
 from platform_api.orchestration.sandbox_editor import Refused, read_request
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
 from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, keys, version
+from tests.test_sandbox import DIGEST, MINE, Sandbox, typed_in
+from tests.test_sandbox import TYPED as SANDBOX_TYPED
 
 pytestmark = pytest.mark.anyio
 
@@ -167,6 +169,51 @@ def test_a_key_typed_into_a_block_never_reaches_a_copy_for_practice_systems():
     planned = plan_copy(version(typed), keys(), {})
     assert isinstance(planned, MockSetup), planned
     assert TYPED not in json.dumps(planned.document)
+
+
+async def test_a_key_typed_into_a_block_never_reaches_the_copy_for_editing_in_n8n():
+    """Edit in n8n and Build it in the sandbox copy a revision as a simulation does: a value under
+    a name for a key is hidden, and one shaped like a key refuses the copy."""
+    sb = Sandbox()
+    made = await sb.drafts.make(MINE, DIGEST, typed_in())
+    assert isinstance(made, CopyMade), made
+    assert SANDBOX_TYPED not in json.dumps(sb.n8n.workflows)
+
+    shaped = typed_in()
+    shaped["nodes"][-1]["parameters"]["jsCode"] = f'const k = "{TOKEN}";'
+    refused = await Sandbox().drafts.make(MINE, DIGEST, shaped)
+    assert refused == DraftRefused((KEY_IN.format(block="Run code"),))
+
+
+async def test_a_key_hidden_from_the_sandbox_editor_stays_in_the_revision_after_done(lab: Lab):
+    view = await lab.mine((await lab.start())["drafted_id"])
+    drafted_id = view["drafted_id"]
+    await opened(lab, view)
+    nodes = copy_of(lab, view)["nodes"]
+    in_a_header(nodes)
+    nodes[-1]["parameters"]["headerParameters"]["parameters"][0]["value"] = f"Basic {TYPED}"
+    first = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
+    assert first.status_code == 200, first.text
+
+    read_back = await lab.mine(drafted_id)
+    await opened(lab, read_back)
+    assert TYPED not in json.dumps(copy_of(lab, read_back)), "the editor never shows it"
+    for node in copy_of(lab, read_back)["nodes"]:
+        if node["name"] == "Every Monday":
+            node["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
+    again = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
+
+    assert again.status_code == 200, again.text
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.drafted_revisions WHERE drafted_id = %s"
+                " ORDER BY revision DESC LIMIT 1",
+                (drafted_id,),
+            )
+        ).fetchone()
+    assert row is not None
+    assert f"Basic {TYPED}" in json.dumps(row["document"]), "Done put the hidden value back"
 
 
 @pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])

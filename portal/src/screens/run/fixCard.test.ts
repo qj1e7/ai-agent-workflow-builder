@@ -23,6 +23,7 @@ const view = (over: Partial<FixView> = {}): FixView => ({
   can_deploy: false,
   why_not_deploy: null,
   approval_off: false,
+  can_discard: false,
   ...over,
 })
 

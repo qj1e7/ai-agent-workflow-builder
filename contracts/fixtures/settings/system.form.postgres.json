@@ -8,8 +8,8 @@
       "name": "host",
       "label": "Host",
       "kind": "text",
-      "required": false,
-      "default": "localhost",
+      "required": true,
+      "default": null,
       "placeholder": null,
       "choices": [],
       "shown_when": []

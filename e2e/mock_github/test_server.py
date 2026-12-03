@@ -14,9 +14,12 @@ REDIS = "redis/redis"
 REDIS_URL = f"/repos/{REDIS}/releases"
 
 
+ADMIN_TOKEN = "made-up-admin-token-for-the-gateway"
+
+
 @contextmanager
-def running() -> Generator[str]:
-    httpd: ThreadingHTTPServer = server.build_server("127.0.0.1", 0, server.State())
+def running(state: server.State | None = None) -> Generator[str]:
+    httpd: ThreadingHTTPServer = server.build_server("127.0.0.1", 0, state or server.State())
     thread = threading.Thread(
         target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
     )
@@ -61,6 +64,23 @@ def post_with_length(base: str, path: str, length: str) -> int:
 
 
 class MockGithubTest(unittest.TestCase):
+    def test_with_an_admin_token_only_its_holder_steers_the_mock(self) -> None:
+        """In a simulation, the sandbox n8n's blocks reach mock GitHub too. Only the gateway holds
+        the token, so no block can change what a scenario reads."""
+        with running(server.State(admin_token=ADMIN_TOKEN)) as base:
+            for token in (None, "wrong", f"{ADMIN_TOKEN}x"):
+                for path, body in (
+                    ("/_admin/mode", None),
+                    ("/_admin/mode", {"mode": "unavailable"}),
+                    ("/_admin/releases", {"releases": []}),
+                ):
+                    status, _, _ = call_with(base, path, body, token)
+                    self.assertEqual(status, 401, (path, token))
+            self.assertEqual(call(base, RELEASES_URL)[0], 200, "unchanged and still open")
+            said = call_with(base, "/_admin/mode", {"mode": "unavailable"}, ADMIN_TOKEN)
+            self.assertEqual(said[0], 200)
+            self.assertEqual(call(base, RELEASES_URL)[0], 503)
+
     def test_an_admin_body_longer_than_it_takes_is_refused_unread(self) -> None:
         with running() as base:
             for path in ("/_admin/mode", "/_admin/releases"):

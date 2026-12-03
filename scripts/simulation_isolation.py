@@ -115,6 +115,9 @@ GUARDS = frozenset(
 # deploy/compose.yaml's x-n8n-ssrf (ADR 0059). The simulation n8n must hold the platform n8n's
 # values. Its N8N_SSRF_ALLOWED_HOSTNAMES is its own, and may name only the simulation's hosts.
 SSRF = frozenset({"N8N_SSRF_PROTECTION_ENABLED", "N8N_SSRF_BLOCKED_IP_RANGES"})
+MODULES_OFF = ("mcp-registry", "instance-ai", "agents")
+"""n8n's modules the sandbox n8n turns off: the MCP registry fetches a list from api.n8n.io, and
+the AI builder and agents add routes that save a key, which the editor's forwarder doesn't list."""
 
 
 @dataclass(frozen=True)
@@ -202,11 +205,12 @@ SERVICES = {
                 "N8N_OWNER_PASSWORD",
                 "MOCK_GITHUB_URL",
                 "MOCK_SLACK_TOKEN",
+                "MOCK_GITHUB_ADMIN_TOKEN",
             }
         ),
         frozenset({"sim", "link"}),
     ),
-    "mock-github": Service(frozenset(), frozenset({"sim"})),
+    "mock-github": Service(frozenset({"MOCK_ADMIN_TOKEN"}), frozenset({"sim"})),
     "mock-slack": Service(frozenset({"MOCK_SLACK_TOKEN"}), frozenset({"sim"})),
 }
 """Every service the simulation runs, the settings it may hold, and the networks it sits on."""
@@ -269,6 +273,8 @@ SHARED = "SIMULATION_START_SECRET"
 """A value a linked platform shares with the simulation, from deploy/.env: the start secret
 platform-api signs the gateway's scenario routes with."""
 SANDBOX_SECRET = "SANDBOX_ROUTES_SECRET"
+MOCK_ADMIN = "MOCK_ADMIN_TOKEN"
+GATEWAY_ADMIN = "MOCK_GITHUB_ADMIN_TOKEN"
 """The other value it shares, from deploy/.env: the secret platform-api signs the gateway's routes
 for drafts' copies and Operators' accounts with (ADR 0058). The gateway holds it by this name."""
 SHARED_AS = {
@@ -536,6 +542,9 @@ def platform_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> li
     )
     if differ:
         findings.append(f"n8n's {', '.join(differ)} differ from the platform n8n's")
+    off = {m.strip() for m in str(sim_n8n.get("N8N_DISABLED_MODULES") or "").split(",")}
+    if left_on := [m for m in MODULES_OFF if m not in off]:
+        findings.append(f"n8n's N8N_DISABLED_MODULES leaves on {', '.join(left_on)}")
     unchecked = sorted(g for g in GUARDS if bootstrap.get(g) != sim_n8n.get(g))
     if unchecked:
         findings.append(
@@ -559,7 +568,7 @@ def compose_findings(sim: Mapping[str, Any], platform: Mapping[str, Any]) -> lis
     gateway = services.get(GATEWAY)
     if gateway is not None and gateway.get("command") != GATEWAY_COMMAND:
         findings.append(f"the gateway runs {gateway.get('command')}, not the simulation gateway")
-    findings += sandbox_secret_findings(services)
+    findings += sandbox_secret_findings(services) + admin_token_findings(services)
     return findings + network_findings(sim) + platform_findings(sim, platform)
 
 
@@ -739,6 +748,25 @@ def sandbox_secret_findings(services: Mapping[str, Mapping[str, Any]]) -> list[s
                     "gateway may hold"
                 )
     return findings
+
+
+def admin_token_findings(services: Mapping[str, Mapping[str, Any]]) -> list[str]:
+    """Mock GitHub's admin routes take a token, and the gateway holds the same one, so it alone
+    steers what a scenario reads. The sandbox n8n's blocks reach mock GitHub too, so no other
+    service holds its value under any name."""
+    held = str(((services.get("mock-github") or {}).get("environment") or {}).get(MOCK_ADMIN) or "")
+    gateway = (services.get(GATEWAY) or {}).get("environment") or {}
+    if not held:
+        return [f"mock-github holds no {MOCK_ADMIN}, so mock GitHub's admin token guards nothing"]
+    if gateway.get(GATEWAY_ADMIN) != held:
+        return [f"the gateway's {GATEWAY_ADMIN} isn't mock GitHub's admin token"]
+    return [
+        f"{name}'s {setting} holds mock GitHub's admin token, which only the gateway may hold"
+        for name, service in sorted(services.items())
+        for setting, value in sorted(((service or {}).get("environment") or {}).items())
+        if (name, setting) not in (("mock-github", MOCK_ADMIN), (GATEWAY, GATEWAY_ADMIN))
+        and held in str(value or "")
+    ]
 
 
 def held_sandbox_secret_findings(containers: list[Mapping[str, Any]]) -> list[str]:

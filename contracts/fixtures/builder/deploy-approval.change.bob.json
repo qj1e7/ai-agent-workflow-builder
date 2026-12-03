@@ -287,6 +287,10 @@
         "words": "No path asks for approval twice."
       },
       {
+        "rule": "proposed_after_the_step",
+        "words": "Each change is proposed before the approval step."
+      },
+      {
         "rule": "reads_before_the_step",
         "words": "Each step after an approval takes its data from the items the Approvers saw."
       }

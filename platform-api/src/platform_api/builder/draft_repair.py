@@ -38,6 +38,7 @@ NEW_AGENT_NAME: Final = "New agent"
 NAMELESS: Final = {
     "github_repo": "GitHub repository",
     "jira_project": "Jira project",
+    "confluence_page": "Confluence page",
     "text": "Detail",
 }
 KIND_OF: Final = {
@@ -50,6 +51,10 @@ KIND_OF: Final = {
     "githubrepository": "github_repo",
     "repo": "github_repo",
     "repository": "github_repo",
+    "confluencepage": "confluence_page",
+    "confluencepageid": "confluence_page",
+    "page": "confluence_page",
+    "pageid": "confluence_page",
 }
 """The kinds a model writes for one the platform has, by the whole name less case and
 punctuation. A kind such as jira_user or report_format is none of them, so it is text."""

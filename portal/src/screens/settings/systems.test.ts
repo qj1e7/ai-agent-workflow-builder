@@ -83,7 +83,7 @@ describe('the picker', () => {
 describe('the form n8n describes', () => {
   it('starts every field empty but a default, and never prefills a secret', () => {
     expect(initialValues(ZEN.fields)).toEqual({ subdomain: '', email: '', apiToken: '' })
-    expect(initialValues(PG.fields)).toEqual({ host: 'localhost', database: 'postgres', user: 'postgres', password: '', ssl: 'disable', port: '5432' })
+    expect(initialValues(PG.fields)).toEqual({ host: '', database: 'postgres', user: 'postgres', password: '', ssl: 'disable', port: '5432' })
   })
 
   it('counts the fields shown, in words', () => {
@@ -95,7 +95,8 @@ describe('the form n8n describes', () => {
     expect(fillInWords(firstMissing(ZEN.fields, initialValues(ZEN.fields)) as FieldOut)).toBe('Fill in Subdomain first')
     expect(firstMissing(ZEN.fields, { subdomain: 'c', email: ' ', apiToken: 'k' })?.label).toBe('Email')
     expect(firstMissing(ZEN.fields, { subdomain: 'c', email: 'e', apiToken: 'k' })).toBeUndefined()
-    expect(firstMissing(PG.fields, initialValues(PG.fields))?.label).toBe('Password')
+    expect(firstMissing(PG.fields, initialValues(PG.fields))?.label).toBe('Host')
+    expect(firstMissing(PG.fields, { ...initialValues(PG.fields), host: 'db.devnet.example' })?.label).toBe('Password')
   })
 
   it('hides a field until each field it depends on holds one of its values', () => {

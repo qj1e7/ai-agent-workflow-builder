@@ -372,6 +372,9 @@ async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_defa
         "port",
     }
     assert postgres["ssl"]["kind"] == "choice" and postgres["ssl"]["shown_when"] == []
+    assert (postgres["host"]["required"], postgres["host"]["default"]) == (True, None), (
+        "n8n's localhost is the platform's own machine, never the team's database"
+    )
     assert (github["server"]["required"], github["server"]["default"]) == (
         False,
         "https://api.github.com",
@@ -406,6 +409,13 @@ async def test_a_subdomain_holds_one_label_so_the_key_can_t_be_sent_elsewhere(sk
     refused = await sk.put("zendesk", {**ZENDESK, "subdomain": "x@evil.example/"})
 
     assert refused.status_code == 422, refused.text
+    assert sk.creates() == []
+
+
+async def test_a_postgres_key_with_no_host_is_refused_rather_than_point_at_localhost(sk: Lab):
+    refused = await sk.put("postgres", {"database": "support", "user": "wf", "password": "pw-1"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, "Fill in Host first.")
     assert sk.creates() == []
 
 

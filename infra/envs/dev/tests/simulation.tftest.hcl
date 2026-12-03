@@ -207,10 +207,15 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
   }
 
   assert {
+    condition     = toset(split(",", local.simulation_apps["sim-n8n"].env.N8N_DISABLED_MODULES)) == toset(["mcp-registry", "instance-ai", "agents"])
+    error_message = "The sandbox n8n turns off the MCP registry, the AI builder and agents, whose routes can save a key there."
+  }
+
+  assert {
     condition = (
       toset(concat(keys(local.simulation_apps["sim-postgres"].env), keys(local.simulation_apps["sim-postgres"].secrets))) == toset(["POSTGRES_PASSWORD"]) &&
       length(local.simulation_apps["sim-mock-github"].env) == 0 &&
-      length(local.simulation_apps["sim-mock-github"].secrets) == 0 &&
+      keys(local.simulation_apps["sim-mock-github"].secrets) == ["MOCK_ADMIN_TOKEN"] &&
       toset(concat(keys(local.simulation_jobs["sim-db-init"].env), keys(local.simulation_jobs["sim-db-init"].secrets))) == toset([
         "PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGSSLMODE", "DB_INIT_SQL", "PGPASSWORD", "N8N_DB_PASSWORD",
         "WAB_OWNER_PASSWORD", "WAB_BUILDER_PASSWORD", "WAB_ORCHESTRATION_PASSWORD", "WAB_MONITORING_PASSWORD",
@@ -230,12 +235,15 @@ run "simulation_on_holds_no_real_key_and_reaches_only_its_own_subnet" {
     condition = (
       toset(concat(keys(local.simulation_apps["sim-gateway"].env), keys(local.simulation_apps["sim-gateway"].secrets))) == toset([
         "N8N_BASE_URL", "N8N_OWNER_EMAIL", "MOCK_GITHUB_URL", "WAB_NODE_KEY", "WAB_START_SECRET", "N8N_OWNER_PASSWORD",
+        "MOCK_GITHUB_ADMIN_TOKEN",
       ]) &&
+      local.simulation_apps["sim-gateway"].secrets.MOCK_GITHUB_ADMIN_TOKEN == local.simulation_apps["sim-mock-github"].secrets.MOCK_ADMIN_TOKEN &&
+      !contains(values(local.simulation_apps["sim-n8n"].secrets), local.simulation_apps["sim-mock-github"].secrets.MOCK_ADMIN_TOKEN) &&
       local.simulation_apps["sim-gateway"].secrets.WAB_NODE_KEY == local.simulation_apps["sim-n8n"].secrets.WAB_NODE_KEY &&
       local.simulation_apps["sim-gateway"].secrets.WAB_START_SECRET == local.simulation_apps["sim-n8n"].secrets.WAB_START_SECRET &&
       local.simulation_apps["sim-gateway"].secrets.N8N_OWNER_PASSWORD == local.simulation_jobs["sim-bootstrap"].secrets.N8N_OWNER_PASSWORD
     )
-    error_message = "The simulation gateway may hold only the simulation n8n's address and owner, mock GitHub's address, and the simulation's own node key and start secret."
+    error_message = "The simulation gateway may hold only the simulation n8n's address and owner, mock GitHub's address and admin token, which the simulation n8n never holds, and the simulation's own node key and start secret."
   }
 
   assert {
