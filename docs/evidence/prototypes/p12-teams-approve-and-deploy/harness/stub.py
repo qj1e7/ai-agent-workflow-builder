@@ -494,7 +494,7 @@ PAGE: Final = """<!doctype html>
          font-family: "Segoe UI", system-ui, -apple-system, sans-serif; }
   .where { font-size: 12px; color: #616161; margin: 0 0 6px; }
   .card { background: #fff; border: 1px solid #e0e0e0; border-radius: 4px;
-          padding: 12px 16px; max-width: 480px; }
+          padding: 0; max-width: 480px; }
   .ac-pushButton { font: 600 14px "Segoe UI", system-ui, sans-serif; padding: 5px 12px;
                    border: 1px solid #d1d1d1; border-radius: 4px; background: #fff;
                    color: #242424; cursor: pointer; }
