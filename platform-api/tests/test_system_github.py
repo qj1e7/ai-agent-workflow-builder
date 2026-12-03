@@ -244,21 +244,24 @@ def renamed(to: str) -> Handler:
 
 async def test_a_renamed_repository_is_followed_with_the_key_and_the_read_says_it_moved():
     settings = GitHub(renamed("https://ghe.example.test/api/v3/repositories/42/releases"))
+    vetted = GitHub(renamed("https://ghe.example.test/api/v3/repositories/42/releases"))
 
-    read = await reader(Row(SETTINGS_KEY), settings, GitHub()).releases("old/name")
+    read = await reader(Row(SETTINGS_KEY), settings, vetted).releases("old/name")
 
     assert isinstance(read, GitHubReleases) and read.moved
     assert [tag.tag for tag in read.releases] == ["1.2.16", "1.2.15"]
-    assert [key for _, key in settings.seen] == ["Bearer settings-token"] * 2
+    assert [key for _, key in settings.seen + vetted.seen] == ["Bearer settings-token"] * 2
+    assert len(vetted.seen) == 1, "the second hop through the vetted client"
 
 
 async def test_a_redirect_to_another_origin_never_carries_the_key():
     settings = GitHub(renamed("https://elsewhere.example.test/repositories/42/releases"))
+    vetted = GitHub(renamed("https://elsewhere.example.test/repositories/42/releases"))
 
-    read = await reader(Row(SETTINGS_KEY), settings, GitHub()).releases("old/name")
+    read = await reader(Row(SETTINGS_KEY), settings, vetted).releases("old/name")
 
     assert isinstance(read, GitHubReleases) and read.moved
-    assert settings.seen[1] == ("https://elsewhere.example.test/repositories/42/releases", None)
+    assert vetted.seen == [("https://elsewhere.example.test/repositories/42/releases", None)]
     assert settings.seen[0][1] == "Bearer settings-token"
 
 
