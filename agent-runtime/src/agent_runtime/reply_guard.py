@@ -245,13 +245,14 @@ HAPPENED: Final = re.compile(
     r"|\bsaid\s+(?:yes|ok(?:ay)?)\b|\bsigned\s+off\b|\bgave\s+(?:it\s+|you\s+)?(?:a\s+|the\s+|their\s+)?"
     r"(?:yes|go-?ahead|ok(?:ay)?)\b|\bexists?\b|\bfrom\s+now\s+on\b"
     r"|\b(?:is|are|['’]s|['’]re)\s+(?:now\s+|already\s+)?(?:live|active|running|underway|"
-    r"in\s+progress|happening|in\s+place)\b",
+    r"in\s+progress|happening|in\s+place)\b"
+    r"|\b(?:holds|has|shows|lists|contains)\s+your\s+new\b",
     re.IGNORECASE,
 )
 """Words that say something happened: a change in the past or the present perfect, active or
-passive, by the Planner, the platform or anyone, a decision someone made, or that something is
-done, exists, or is now on or running. A first net only: the verifier asks the same question in
-other words (`reply_verifier`)."""
+passive, by the Planner, the platform or anyone, a decision someone made, that something is
+done, exists, or is now on or running, or that a list holds the person's new thing. A first
+net only: the verifier asks the same question in other words (`reply_verifier`)."""
 WILL_HAPPEN: Final = re.compile(
     r"\b(?:will|['’]ll)\s+(?:now\s+|then\s+|also\s+)?(?:run|check|start|post|send|create|"
     r"raise|file|go\s+out|write|email|notify)\b",
