@@ -247,7 +247,9 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
   it('names the blocks no case could try', () => {
     const view = simulated as DraftedWorkflowView
     const sim = { ...view.simulation!, not_tried: [{ block: 'Post the notice', why: 'No mock runs for it, so its output is pinned.' }] }
-    expect(text(card({ ...view, simulation: sim }))).toContain('Not tried in any case: “Post the notice”. No mock runs for it, so its output is pinned.')
+    const words = text(card({ ...view, simulation: sim }))
+    expect(words).toContain('Tried 5 cases on practice systems: 4 passed, but no case tried “Post the notice”.')
+    expect(words).toContain('Not tried in any case: “Post the notice”. No mock runs for it, so its output is pinned.')
   })
 
   it('says so while it runs, with each case’s time limit, and claims no result', () => {
