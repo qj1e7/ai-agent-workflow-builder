@@ -76,6 +76,22 @@ _Avoid_: Made in n8n
 An Approver's approval to set up one revision of a drafted workflow, bound to its digest. Any Approver who is not a party decides it: not the person who described it, changed it, answered its questions or sent it. It comes to Teams with a link to its own page, and is in Needs you for each Approver who may decide it (ADR 0051). The app calls it the one-time check: one line on the drafted workflow's card, which Turn on asks for (ADR 0053). A fix needs one too, whatever its flags, and the person who asked for the fix is a party to it (ADR 0055).
 _Avoid_: Approval (that is a run's approval of a write)
 
+**Deploy to live**:
+Moving one version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, then a test run that writes nothing, and turning it on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. Proposed in ADR 0061.
+_Avoid_: Publish, go live, moving a version, set up
+
+**Deploy approval**:
+An Approver's approval of one Deploy to live, bound to that exact version. One Approver who is not a party decides it, after reading what the workflow reads, what it changes and its risk notes. It would replace the set-up approval. Proposed in ADR 0061.
+_Avoid_: Set-up approval, one-time check, sign-off
+
+**Approval switch**:
+The team's one setting that decides whether Deploy to live waits for a deploy approval. It is on by default. Only an Approver may turn it off, after a confirm, every change to it is logged with who made it, and while it is off every screen says so. It never turns off an approval step a workflow asks for on each run. Proposed in ADR 0061.
+_Avoid_: Approval toggle, bypass
+
+**Risk note**:
+The safety checker's plain note on something in a workflow that looks risky, such as a post of words a run read or a request to any address. It never blocks building, deploying or running. The Approver reads the notes before a deploy approval. Proposed in ADR 0061.
+_Avoid_: Flag, accepted flag, warning
+
 **Workflow report**:
 The plain-words account that code builds of one version of any workflow: when it runs, each step, what it reads, writes and posts, every safety checker rule as flagged, added by the platform or passed, who approves each write, and its settings. A model never writes it. Strings from the workflow, such as a block's name, show in quotes, apart from code's own words (ADR 0051).
 _Avoid_: Summary, explanation
