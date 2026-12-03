@@ -930,7 +930,8 @@ class Builder:
                 | DraftRefused()
                 | ChangedInN8n()
                 | ChangedSince()
-                | HeldBefore() as refused
+                | HeldBefore()
+                | NotCarried() as refused
             ):
                 return refused
             case _:
