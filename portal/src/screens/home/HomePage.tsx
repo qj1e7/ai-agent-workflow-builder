@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import { useSearchParams } from 'react-router'
 import { Link } from '../../ui/Link'
 import { useCacheScope } from '../../api/context'
+import { useDrafted } from '../../api/draftedQueries'
 import { useHome, type Pager } from '../../api/homeQueries'
 import { isOperator } from '../../api/me'
 import { useCapabilities, useDrafts } from '../../api/plannerQueries'
@@ -28,6 +29,7 @@ import { ChatView, NEWEST } from './ChatView'
 import { foldSender, type Transition } from './fold'
 import { useChat } from './ChatProvider'
 import { PlannerBox } from './PlannerBox'
+import { draftedIn } from './threadState'
 import homeStyles from './Home.module.css'
 import styles from './Planner.module.css'
 
@@ -128,6 +130,10 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
   const changeId = operator ? params.get('change') : null
   const changing = useUseCase(changeId ?? '', changeId !== null)
   const changed = useRef<string | null>(null)
+  // A drafted workflow's row on Workflows, and its Sticky Note in n8n, land here with its id, and its newest card joins the chat.
+  const draftedId = operator ? params.get('drafted') : null
+  const reopening = useDrafted(draftedId ?? '')
+  const reopenedDrafted = useRef<string | null>(null)
   /** The draft id the newest card wrote in the address, as opposed to one Resume brought here. */
   const written = useRef<string | null>(null)
   const offline = model.data !== undefined && model.data.active === null
@@ -181,6 +187,26 @@ function PlannerHome({ greeting, home, now, operator }: { greeting: string; home
       boxRef.current?.focus()
     }, 0)
   }, [wanted, newestDraft, drafts.data, drafts.isStale, drafts.isFetchedAfterMount, thread.last, setParams, resume, type, setProblem])
+
+  const { arriveRevision } = chat
+  const newestDrafted = newest ? draftedIn(newest) : null
+  useEffect(() => {
+    if (draftedId === null) {
+      reopenedDrafted.current = null
+      return
+    }
+    if (reopenedDrafted.current === draftedId) return
+    if (reopening.isError) {
+      reopenedDrafted.current = draftedId
+      setParams({}, { replace: true })
+      setProblem(DRAFT_GONE)
+      return
+    }
+    if (!reopening.data) return
+    reopenedDrafted.current = draftedId
+    setParams({}, { replace: true })
+    if (newestDrafted !== draftedId) arriveRevision(draftedId, reopening.data.card_revision)
+  }, [draftedId, reopening.data, reopening.isError, newestDrafted, setParams, setProblem, arriveRevision])
 
   const { arriveEdit } = chat
   useEffect(() => {

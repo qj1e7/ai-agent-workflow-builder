@@ -70,6 +70,12 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
   }
 }
 
+/** The drafted workflow whose card a message is, or null for any other message. */
+export function draftedIn(message: Message): string | null {
+  if (message.kind === 'drafted') return message.draftedId
+  return message.kind === 'reply' && message.reply.answer === 'draft_started' ? message.reply.drafted_id : null
+}
+
 /** A message the Planner answered, however it was made. */
 export const isAnswer = (message: Message): boolean => message.kind === 'reply' || message.kind === 'behind' || message.kind === 'drafted'
 

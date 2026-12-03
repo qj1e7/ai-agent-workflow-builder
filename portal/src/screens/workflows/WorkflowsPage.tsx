@@ -5,10 +5,11 @@ import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import { useHome } from '../../api/homeQueries'
+import { useDraftedList } from '../../api/draftedQueries'
 import { useDrafts } from '../../api/plannerQueries'
 import { useDisplayName } from '../../api/people'
 import { useMe, useUseCases } from '../../api/queries'
-import type { DraftView, Me, UseCaseView } from '../../api/types'
+import type { DraftedItemView, Me, UseCaseView } from '../../api/types'
 import { useMoveWorkflow, useRereadWorkflow } from '../../api/workflowQueries'
 import { scheduleShort } from '../run/words'
 import { OperatorsNote } from '../../shell/OperatorsNote'
@@ -19,6 +20,7 @@ import { FROM_LIST } from '../../ui/fromList'
 import { IconSearch, IconX } from '../../ui/icons'
 import { OpenLink } from '../../ui/OpenItem'
 import { Toast, UNDO_ID, type ToastMessage } from '../../ui/Toast'
+import { draftedPath, draftedRowWords } from '../drafted/drafted'
 import { draftPath, savedLeft } from '../home/card'
 import { draftWords } from '../home/home'
 import { NeedRows } from '../home/NeedsSection'
@@ -198,13 +200,24 @@ function NeedsYou({ now }: { now: Date }) {
   )
 }
 
-/** A saved draft, under All workflows like any workflow, with the pill Draft. It opens in the chat, where its card has Discard. */
-function DraftRow({ draft, index, arrive, now }: { draft: DraftView; index: number; arrive: boolean; now: Date }) {
-  const words = draftWords(draftItem(draft), now, savedLeft(draft))
+interface DraftRowProps {
+  readonly to: string
+  readonly words: { readonly name: string; readonly sub: string }
+  readonly index: number
+  readonly arrive: boolean
+  /** The data attribute that names it, a saved card's or a drafted workflow's. */
+  readonly mark: { readonly 'data-draft': string } | { readonly 'data-drafted': string }
+}
+
+/**
+ * A draft under All workflows like any workflow, with the pill Draft: a saved card, or a drafted workflow not set up yet. Its one link
+ * opens its card in the chat, where a saved card has Discard.
+ */
+function DraftRow({ to, words, index, arrive, mark }: DraftRowProps) {
   const ids = useId()
   return (
-    <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} data-draft={draft.draft_id}>
-      <Link to={draftPath(draft.draft_id)} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
+    <li className={arrive ? `${styles['row']} ${styles['arrive']}` : styles['row']} style={{ '--i': index } as CSSProperties} {...mark}>
+      <Link to={to} className={`${styles['rowLink']} ${styles['tableLink']}`} aria-labelledby={`${ids}-name`} aria-describedby={`${ids}-pill ${ids}-sub`}>
         <span id={`${ids}-pill`} className={`${styles['pills']} ${styles['cState']}`}>
           <Pill tone="off">Draft</Pill>
         </span>
@@ -219,11 +232,8 @@ function DraftRow({ draft, index, arrive, now }: { draft: DraftView; index: numb
   )
 }
 
-/** The drafts a search or a filter keeps: only All shows them, since a draft has not run and can't be paused. */
-const draftsShown = (drafts: readonly DraftView[], filter: Filter, query: string): readonly DraftView[] => {
-  const words = query.trim().toLowerCase()
-  return filter === 'all' ? drafts.filter((draft) => (draftItem(draft).name ?? 'New workflow').toLowerCase().includes(words)) : []
-}
+/** Whether a search or a filter keeps a draft, by its name: only All shows drafts, since a draft has not run and can't be paused. */
+const draftShown = (name: string, filter: Filter, query: string): boolean => filter === 'all' && name.toLowerCase().includes(query.trim().toLowerCase())
 
 interface LoadedProps {
   readonly handedOver: Deleted | null
@@ -253,13 +263,18 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
 
   const saved = useDrafts(viewer.operator).data
   const drafts = viewer.operator ? (saved ?? []) : []
+  const unsent = useDraftedList({ enabled: viewer.operator, poll: REFRESH_MS }).data
+  const drafted: readonly DraftedItemView[] = viewer.operator ? (unsent ?? []) : []
 
   useEffect(() => {
     if (handedOver) document.getElementById(UNDO_ID)?.focus()
   }, [handedOver])
 
   const rows = rowsOf(useCases, viewer, filter, query)
-  const draftRows = draftsShown(drafts, filter, query)
+  const draftedRows = drafted.map((item) => ({ item, words: draftedRowWords(item, now) })).filter(({ words }) => draftShown(words.name, filter, query))
+  const draftRows = drafts.map((draft) => ({ draft, words: draftWords(draftItem(draft), now, savedLeft(draft)) })).filter(({ words }) => draftShown(words.name, filter, query))
+  const listed = useCases.length + drafted.length + drafts.length
+  const shown = rows.length + draftedRows.length + draftRows.length
   const searchable = useCases.length > SEARCH_AFTER
 
   function undo(row: Deleted) {
@@ -296,8 +311,8 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
       <section className={styles['block']} aria-labelledby="all-workflows-h">
         <h2 id="all-workflows-h">All workflows</h2>
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
-        {useCases.length === 0 && drafts.length === 0 ? <Empty operator={viewer.operator} /> : null}
-        {useCases.length + drafts.length > 0 && rows.length + draftRows.length === 0 && searching ? (
+        {listed === 0 ? <Empty operator={viewer.operator} /> : null}
+        {listed > 0 && shown === 0 && searching ? (
           <div className={styles['quiet']}>
             <b>No workflows match</b>
             Try other words, or see them all.
@@ -314,15 +329,18 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
             </div>
           </div>
         ) : null}
-        {rows.length + draftRows.length > 0 ? (
+        {shown > 0 ? (
           <div className={styles['table']}>
             <TableHead />
             <ul className={listClass(rows)} aria-label="Workflows">
               {rows.map((row, index) => (
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
-              {draftRows.map((draft, index) => (
-                <DraftRow key={draft.draft_id} draft={draft} index={rows.length + index} arrive={!back} now={now} />
+              {draftedRows.map(({ item, words }, index) => (
+                <DraftRow key={item.drafted_id} to={draftedPath(item.drafted_id)} words={words} index={rows.length + index} arrive={!back} mark={{ 'data-drafted': item.drafted_id }} />
+              ))}
+              {draftRows.map(({ draft, words }, index) => (
+                <DraftRow key={draft.draft_id} to={draftPath(draft.draft_id)} words={words} index={rows.length + draftedRows.length + index} arrive={!back} mark={{ 'data-draft': draft.draft_id }} />
               ))}
             </ul>
           </div>
