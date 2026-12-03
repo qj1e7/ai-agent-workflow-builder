@@ -92,6 +92,8 @@ export interface CardStart {
   /** The saved draft this card was reopened from, so Never mind can ask and Undo can put it back. */
   readonly resumed?: DraftView
   readonly similar: SimilarWorkflow | null
+  /** Offered under What I can do instead, so nobody chose it yet: it is saved as a draft only once they change something on it. */
+  readonly offered?: boolean
 }
 
 const SAVE_PAUSE_MS = 800
@@ -410,6 +412,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [owner] = useState(session.cacheScope)
   const [kept] = useState(memory.kept)
   const [form, setForm] = useState(kept?.form ?? start.form)
+  const [keeps, setKeeps] = useState(kept?.keeps ?? start.offered !== true)
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
   const draft = useRef(kept ? kept.draft : start.draftId)
   const [draftOrder] = useState(draftWrites)
@@ -491,17 +494,17 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       setForm((before) => (before.typed[REPO_CHOICE] === undefined ? chooseRepo(before, onlyMatch, true) : before))
     }
   }, [onlyMatch, form])
-  const latest = useRef({ form, plan: null as Planned | null, phase, live })
+  const latest = useRef({ form, plan: null as Planned | null, phase, live, keeps })
   useEffect(() => {
-    latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live }
+    latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live, keeps }
   })
 
   const persist = (onDone?: (saved: string) => void) => {
     const now = latest.current
-    if (now.phase.kind !== 'open' || settingUp.current || session.cacheScope() !== owner) return
+    if (now.phase.kind !== 'open' || settingUp.current || !now.keeps || session.cacheScope() !== owner) return
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeps: true })
     draftOrder
       .saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } }))
       .then(
@@ -511,7 +514,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase })
+    memory.keep({ form, draft: draft.current, phase, keeps })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -566,6 +569,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const edit = (next: (before: Form) => Form) => {
     dirty.current = true
+    setKeeps(true)
     setForm(next)
   }
 
@@ -604,6 +608,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const changePart = (index: number, text: string) => {
     const next = changeRow(form, index, text)
     dirty.current = true
+    setKeeps(true)
     setForm(next)
     back.current = `${id}-chip-${index}`
     setEditing(null)
@@ -635,7 +640,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           void queryClient.invalidateQueries({ queryKey: ['home'] })
           void queryClient.invalidateQueries({ queryKey: ['agent-cards'] })
           const newAgents = plan.agents.filter((agent) => agent.card.kind === 'drafted' && !(reused?.has(agent.index) ?? false)).map((agent) => agent.name)
-          memory.keep({ form, draft: null, phase: { kind: 'built', useCaseId, draftKept, newAgents } })
+          memory.keep({ form, draft: null, phase: { kind: 'built', useCaseId, draftKept, newAgents }, keeps })
           press.keep(key, { kind: 'built', useCaseId, draftKept, newAgents })
           if (params.get('draft') !== null) setParams({}, { replace: true })
         })
@@ -733,7 +738,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
-  if (!live) return <p className="muted">Saved as a draft. Open it from Workflows to carry on.</p>
+  if (!live) return <p className="muted">{keeps ? 'Saved as a draft. Open it from Workflows to carry on.' : 'You didn’t pick this, so it wasn’t saved.'}</p>
 
   const creating = phase.kind === 'creating'
   const asked = (words: string, body: ReactNode, qid = 'q') => (

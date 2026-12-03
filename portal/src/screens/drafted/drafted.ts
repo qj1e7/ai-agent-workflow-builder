@@ -1,4 +1,5 @@
-import type { DraftedApprovalView, DraftedSetUpView, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import type { DraftedApprovalView, DraftedItemView, DraftedSetUpView, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import { runWhen } from '../workflows/times'
 import type { Station } from '../run/runModel'
 import type { StepIcon } from '../../ui/StepLine'
 import type { StageTone } from '../run/words'
@@ -52,6 +53,22 @@ export const TURN_ON_NOW = 'Press Turn on. I do a test run, which writes nothing
 export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string => view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : 'The n8n workflow')
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
+
+/** Where a drafted workflow's card opens again: Home, which puts it in the chat. */
+export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURIComponent(draftedId)}`
+
+/** A drafted workflow's row on Workflows: its name, and where it stands in the card's own words. */
+export function draftedRowWords(item: DraftedItemView, now: Date): { readonly name: string; readonly sub: string } {
+  const saved = `Last saved ${runWhen(item.saved_at, now)}.`
+  const sub = {
+    drafting: 'Drafting.',
+    draft: item.in_n8n ? `In n8n. ${saved}` : saved,
+    waiting: `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`,
+    approved: setUpLine(null).words,
+    declined: `Declined. ${saved}`,
+  }[item.state]
+  return { name: draftedTitle(item), sub }
+}
 
 /** An older revision's card settles into this one line, so only the newest card asks anything. */
 export const settledWords = (revision: number, newest: number): string => `${revisionWords(revision)}. ${revisionWords(newest)} is below.`

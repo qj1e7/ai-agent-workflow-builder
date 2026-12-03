@@ -16,7 +16,7 @@ from platform_api.builder.drafted_settings import (
     next_question,
     settings_of,
 )
-from platform_api.builder.drafted_views import DraftedSandboxView
+from platform_api.builder.drafted_views import DraftedItemView, DraftedListView, DraftedSandboxView
 from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     READ_BACK,
@@ -452,6 +452,28 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/drafted.waiting.json": waiting,
+        "builder/drafted.list.json": DraftedListView(
+            drafted=[
+                DraftedItemView(
+                    drafted_id="dw_01JDRAFTDIGEST",
+                    use_case_id="uc_01JDRAFTDIGEST",
+                    name="Morning Hacker News digest",
+                    state="draft",
+                    in_n8n=False,
+                    saved_at=SENT + timedelta(minutes=20),
+                    sent_at=None,
+                ),
+                DraftedItemView(
+                    drafted_id=DRAFTED_ID,
+                    use_case_id=USE_CASE_ID,
+                    name="Release check",
+                    state="waiting",
+                    in_n8n=False,
+                    saved_at=STARTED,
+                    sent_at=SENT,
+                ),
+            ]
+        ),
         "builder/drafted.set-up.json": set_up,
         "builder/setup-approval.bob.json": page,
         "builder/setup-approval.carol.json": page.model_copy(

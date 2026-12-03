@@ -1,0 +1,22 @@
+{
+  "drafted": [
+    {
+      "drafted_id": "dw_01JDRAFTDIGEST",
+      "use_case_id": "uc_01JDRAFTDIGEST",
+      "name": "Morning Hacker News digest",
+      "state": "draft",
+      "in_n8n": false,
+      "saved_at": "2026-11-17T01:23:00Z",
+      "sent_at": null
+    },
+    {
+      "drafted_id": "dw_01JDRAFTRELEASE",
+      "use_case_id": "uc_01JDRAFTRELEASE",
+      "name": "Release check",
+      "state": "waiting",
+      "in_n8n": false,
+      "saved_at": "2026-11-17T01:00:00Z",
+      "sent_at": "2026-11-17T01:03:00Z"
+    }
+  ]
+}

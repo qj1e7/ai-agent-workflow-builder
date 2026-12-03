@@ -51,8 +51,8 @@ function partsOf(reply: SetupCardReply | PartReply): readonly PartView[] {
 const withCrosses = <T extends PlannerReply>(inner: T, outer: PlannerReply, keep: (part: PartView) => boolean): T => ({ ...inner, parts: outer.parts.filter(keep) })
 
 /** A set-up card from the Planner’s rows and parts. The person’s own words go with it, so a saved draft keeps them. */
-function startOf(reply: SetupCardReply | PartReply, typed: string): CardStart {
-  return { form: cardFrom(reply.name, reply.rows, typed, partsOf(reply)), plan: null, draftId: null, similar: reply.similar }
+function startOf(reply: SetupCardReply | PartReply, typed: string, offered = false): CardStart {
+  return { form: cardFrom(reply.name, reply.rows, typed, partsOf(reply)), plan: null, draftId: null, similar: reply.similar, offered }
 }
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
@@ -83,7 +83,7 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
   // A time of its own is said on the watched software's card, or above software not watched yet, so never on this card too.
   const named = reply.cant.filter((row) => row.needs !== null && !isOwnTime(reply, row))
   const rows = cantLines(named.filter((row) => !oneLine(row)))
-  const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed)} /> : null
+  const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed, true)} /> : null
   const watch = alternative?.answer === 'watchlist' ? <WatchlistAnswer reply={withCrosses(alternative, reply, asksOnCard)} typed={typed} ownTime={ownTimeOnCard(reply)} /> : null
   // With no can’t of its own, the card would be empty: the clauses it didn’t follow are drawn above it.
   if (named.length === 0) return card ?? watch

@@ -29,7 +29,7 @@ import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { WorkflowChangeOut, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
+import type { WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
@@ -72,9 +72,11 @@ interface Setup {
   readonly change?: WorkflowChangeOut | null
   /** The workflow in the platform's own n8n, as GET /api/v1/use-cases/{id}/n8n answers it. */
   readonly n8n?: UseCaseN8nView
+  /** What GET /api/v1/drafted-workflows?use_case_id= answered for the address: the drafted workflow not set up yet that becomes it. */
+  readonly drafted?: DraftedItemView[]
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -87,6 +89,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   if (watchlist) queryClient.setQueryData(['watchlist', scope], watchlist)
   if (change) queryClient.setQueryData(keys.useCaseChange(scope, useCaseId), change)
   if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)
+  if (drafted) queryClient.setQueryData(['drafted', scope, 'list', useCaseId], drafted)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -613,13 +616,21 @@ describe('the Software watchlist', () => {
 
 describe('a workflow that is not there', () => {
   it('says so and offers the list', () => {
-    const html = render({ useCase: new ApiError(404, { detail: 'No such workflow' }) })
+    const html = render({ useCase: new ApiError(404, { detail: 'No such workflow' }), drafted: [] })
     expect(text(/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html)?.[1] ?? '')).toBe('Workflow not found')
     expect(mainOf(html)).toMatch(/<a[^>]*href="\/workflows"[^>]*>Go to Workflows<\/a>/)
   })
 
   it('offers Try again when the platform had a problem', () => {
     expect(text(mainOf(render({ useCase: new ApiError(503, null) })))).toContain('Try again')
+  })
+
+  it('goes to the draft, not Workflow not found, at the address a drafted workflow’s Sticky Note in n8n links to before it is set up', () => {
+    const gone = new ApiError(404, { detail: 'No such workflow' })
+    const unsent: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: 'Weekly LangGraph releases to Teams', state: 'draft', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
+    expect(text(mainOf(render({ useCase: gone, id: 'uc_dw01', drafted: [unsent] })))).not.toContain('Workflow not found')
+    expect(text(mainOf(render({ useCase: gone, id: 'uc_dw01' }))), 'while the platform says whether a draft becomes it').not.toContain('Workflow not found')
+    expect(text(mainOf(render({ useCase: gone, id: 'uc_dw01', drafted: [] })))).toContain('Workflow not found')
   })
 })
 

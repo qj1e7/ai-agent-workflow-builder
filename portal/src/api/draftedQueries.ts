@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { AfterYesView, DraftAnswerIn, DraftedWorkflowView, SetUpApprovalView, SetUpDecisionIn } from './types'
+import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, SetUpApprovalView, SetUpDecisionIn } from './types'
 
 export const DRAFTED_POLL_MS = 2000
 
 export const draftedKey = (user: string, draftedId: string) => ['drafted', user, draftedId] as const
+/** Under the drafted workflows' own key, so whatever changes one reads the list again too. */
+const draftedListKey = (user: string, useCaseId: string | null) => ['drafted', user, 'list', useCaseId] as const
 export const setUpApprovalKey = (user: string, approvalId: string) => ['setup-approval', user, approvalId] as const
 
 /** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or n8n is taking it. */
@@ -27,6 +29,21 @@ export function useDrafted(draftedId: string) {
     queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows/{drafted_id}', { params: { path: { drafted_id: draftedId } } })),
     refetchInterval: (query) => (stillMoving(query.state.data) ? DRAFTED_POLL_MS : false),
     enabled: draftedId !== '',
+  })
+}
+
+/**
+ * The drafted workflows not set up yet: the ones the person described, or with a use case id, the one that becomes that workflow,
+ * as its Sticky Note in n8n links to it. Read again every `poll` milliseconds when given.
+ */
+export function useDraftedList({ enabled, useCaseId = null, poll }: { enabled: boolean; useCaseId?: string | null; poll?: number }) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery<readonly DraftedItemView[]>({
+    queryKey: draftedListKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows', { params: { query: useCaseId === null ? {} : { use_case_id: useCaseId } } })).drafted,
+    refetchInterval: poll ?? false,
+    enabled,
   })
 }
 

@@ -18,7 +18,7 @@ import setupCardFixture from '../../../../contracts/fixtures/planner/answer.setu
 import { cardFrom, draftContent } from '../home/card'
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
-import type { DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
+import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
 import type { LastRun } from './workflow'
 import { needsTotal, pinnedOf } from '../home/home'
 
@@ -44,6 +44,8 @@ interface Setup {
   readonly state?: unknown
   readonly home?: HomeOut
   readonly drafts?: DraftView[]
+  /** The drafted workflows not set up yet that the person described, as GET /api/v1/drafted-workflows lists them. */
+  readonly drafted?: DraftedItemView[]
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
@@ -59,7 +61,7 @@ const asSeenBy = (me: Me, useCase: UseCaseView): UseCaseView =>
       ? { ...useCase, needs_you: me.id === 'alice' ? 'stopped' : null, last_run: { ...useCase.last_run, you_can_open: me.id === 'alice' } } // Only Alice started the stopped run.
       : useCase
 
-function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, request, path = '/workflows', watchlistId }: Setup = {}): string {
+function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, path = '/workflows', watchlistId }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -70,6 +72,7 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   queryClient.setQueryData(['watchlist', scope], { software: [], ...(watchlistId ? { use_case_id: watchlistId } : {}) })
   if (home) queryClient.setQueryData(['home', scope], home)
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
+  if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
@@ -493,6 +496,26 @@ describe('the rest of the page under Needs you', () => {
     const html = mainOf(render({ home: HOME, drafts: [saved] }))
     expect(text(html)).toContain('Needs when it runs and the Planner to choose the agents. Last saved')
     expect(text(html)).not.toContain('Step ')
+  })
+
+  it('lists a drafted workflow not set up yet as a Draft row whose one link opens its card in the chat, saying where it stands', () => {
+    const unsent: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: 'Weekly LangGraph releases to Teams', state: 'draft', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
+    const sent: DraftedItemView = { ...unsent, drafted_id: 'dw_02', use_case_id: 'uc_dw02', name: 'Morning Hacker News digest', state: 'waiting', sent_at: '2026-11-04T06:30:00Z' }
+    const html = mainOf(render({ home: HOME, drafted: [unsent, sent] }))
+    const row = (id: string) => new RegExp(`<li[^>]*data-drafted="${id}"[\\s\\S]*?</li>`).exec(html)?.[0] ?? ''
+    expect(text(row('dw_01'))).toBe('Draft Weekly LangGraph releases to Teams Last saved Today, 14:24.')
+    expect(row('dw_01')).toMatch(/<a[^>]*href="\/\?drafted=dw_01"/)
+    expect(row('dw_01')).not.toContain('<button')
+    expect(text(row('dw_02'))).toBe('Draft Morning Hacker News digest Sent for approval Today, 14:30.')
+    expect(html.indexOf('data-drafted=')).toBeGreaterThan(html.indexOf('aria-label="Workflows"'))
+  })
+
+  it('shows a drafted workflow instead of Nothing here yet when it is the only one', () => {
+    const only: DraftedItemView = { drafted_id: 'dw_01', use_case_id: 'uc_dw01', name: null, state: 'drafting', in_n8n: false, saved_at: '2026-11-04T06:24:00Z', sent_at: null }
+    const html = mainOf(render({ home: HOME, useCases: [], drafted: [only] }))
+    expect(text(html)).not.toContain('Nothing here yet')
+    expect(html).toContain('data-drafted="dw_01"')
+    expect(render({ me: BOB, home: bobHome as HomeOut, drafted: [only] })).not.toContain('data-drafted=')
   })
 
   it('shows no draft without drafts, and none to an Approver who is not an Operator', () => {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
-import type { AfterYesView, DraftedSetUpView, DraftedWorkflowView } from '../../api/types'
+import listed from '../../../../contracts/fixtures/builder/drafted.list.json'
+import type { AfterYesView, DraftedItemView, DraftedSetUpView, DraftedWorkflowView } from '../../api/types'
 import { EMPTY_DESK, desksReducer } from '../home/chatState'
-import { EMPTY, threadReducer } from '../home/threadState'
-import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, declinedWords, draftedPill, draftedTitle, ONE_TIME_CHECK, setUpLine, settledWords, stationsOf, TURN_ON_NOW, WAITING_FOR_CHECK } from './drafted'
+import { draftedIn, EMPTY, threadReducer } from '../home/threadState'
+import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, declinedWords, draftedPath, draftedPill, draftedRowWords, draftedTitle, ONE_TIME_CHECK, setUpLine, settledWords, stationsOf, TURN_ON_NOW, WAITING_FOR_CHECK } from './drafted'
 import { setUpMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
@@ -88,6 +89,29 @@ describe('drafted workflow words', () => {
     const sandbox = (state: 'building' | 'built') => ({ state, workflow_id: null, findings: [], sent_back: false })
     expect(stillMoving({ state: 'draft', set_up: null, sandbox: sandbox('building') })).toBe(true)
     expect(stillMoving({ state: 'draft', set_up: null, sandbox: sandbox('built') })).toBe(false)
+  })
+})
+
+describe('a drafted workflow not set up yet, found again on Workflows', () => {
+  const [unsent, sent] = listed.drafted as DraftedItemView[]
+  const NOW = new Date('2026-11-17T12:00:00+08:00')
+
+  it('says where it stands in the card’s words, with when it was saved or sent', () => {
+    if (!unsent || !sent) throw new Error('the fixture lists two')
+    expect(draftedRowWords(unsent, NOW)).toEqual({ name: 'Morning Hacker News digest', sub: 'Last saved Today, 9:23.' })
+    expect(draftedRowWords(sent, NOW)).toEqual({ name: 'Release check', sub: 'Sent for approval Today, 9:03.' })
+    expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub).toBe('In n8n. Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, state: 'declined' }, NOW).sub).toBe('Declined. Last saved Today, 9:23.')
+    expect(draftedRowWords({ ...unsent, state: 'approved' }, NOW).sub).toBe('Setting it up in n8n.')
+    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW)).toEqual({ name: 'Drafting it as an n8n workflow', sub: 'Drafting.' })
+  })
+
+  it('opens its card in the chat, which knows the card by the drafted workflow it shows', () => {
+    expect(draftedPath('dw_01')).toBe('/?drafted=dw_01')
+    const started = threadReducer(EMPTY, { type: 'arrived', reply: { answer: 'draft_started', drafted_id: 'dw_01', refused: null, parts: [], trace_id: null } })
+    const revised = threadReducer(started, { type: 'draft_card', draftedId: 'dw_02', revision: 3 })
+    expect(revised.messages.map(draftedIn)).toEqual(['dw_01', 'dw_02'])
+    expect(draftedIn({ kind: 'me', id: 9, text: 'hello' })).toBeNull()
   })
 })
 

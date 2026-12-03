@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
+import { useDraftedList } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
@@ -13,6 +14,7 @@ import { PageHead } from '../../shell/PageHead'
 import { ActionMenu, type MenuItem } from '../../ui/ActionMenu'
 import { Button, ButtonLink } from '../../ui/Button'
 import { changePath } from '../home/edit'
+import { draftedPath } from '../drafted/drafted'
 import { useFocusAfterReread } from '../../ui/focus'
 import { useFromChat } from '../../ui/fromChat'
 import { openedFromList } from '../../ui/fromList'
@@ -454,7 +456,20 @@ function WorkflowLoader({ useCaseId, now }: { useCaseId: string; now: Date }) {
   const me = useMe()
   const shown = useCase.data && me.data && !useCase.isError ? controlsOf(useCase.data, viewerOf(me.data)).map(placeOf) : []
   const refocus = useFocusAfterReread(PLACES_IN_PAGE_ORDER, shown, Math.max(useCase.dataUpdatedAt, useCase.errorUpdatedAt))
-  if (useCase.isError && notFound(useCase.error)) {
+  const missing = useCase.isError && notFound(useCase.error)
+  const operator = me.data ? viewerOf(me.data).operator : false
+  // Until it is set up, a drafted workflow's id is no workflow's, yet its Sticky Note in n8n links here: its card opens in the chat.
+  const drafted = useDraftedList({ enabled: missing && operator, useCaseId })
+  if (missing) {
+    const draft = drafted.data?.[0]
+    if (draft) return <Navigate to={draftedPath(draft.drafted_id)} replace />
+    if (me.isPending || (operator && drafted.isPending)) {
+      return (
+        <p className="muted" role="status">
+          Loading the workflow
+        </p>
+      )
+    }
     return (
       <>
         <PageHead heading="Workflow not found" lead="It is not on the list. It may have been deleted." />
