@@ -143,6 +143,7 @@ describe('who ran it', () => {
     expect(runByWords('person', 'carol', named)).toBe('run by Carol')
     expect(runByWords('schedule', null, named)).toBe('run on its schedule')
     expect(runByWords('person', null, named)).toBe('run')
+    expect(runByWords('person', 'carol', named, true), 'a test run says so, as the sketch labels it').toBe('test run by Carol')
   })
 })
 
