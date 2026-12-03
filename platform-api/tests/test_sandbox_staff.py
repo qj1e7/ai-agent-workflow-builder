@@ -387,6 +387,25 @@ async def test_the_people_list_says_the_sandbox_account_its_person_sees(lab: Lab
         assert await give(client, False) == "none", "she may no longer hold it"
 
 
+async def test_on_one_load_her_row_and_her_own_line_agree_whichever_answers_first(lab: Lab):
+    """Walkthrough 2, A-05: the page asks for the People list and for her own n8n line at once.
+    The list read the account as the gateway last answered, a minute ago, while her own line
+    asked the gateway again, so one reload showed "waiting for them to set a password" beside
+    her own line saying she could open n8n."""
+    await lab.give(CAROL)
+    carol = {"X-Dev-User": "carol"}
+    async with await client_for(lab) as client:
+        assert (await client.get("/api/v1/me/n8n", headers=carol)).json()["account"] == "invited"
+        lab.gateway.accept("carol@example.test")
+        lab.clock.ahead = timedelta(minutes=2)
+
+        listed = (await client.get("/api/v1/people", headers=carol)).json()
+        mine = (await client.get("/api/v1/me/n8n", headers=carol)).json()
+
+    row = next(p["n8n_account"] for p in listed["people"] if p["id"] == "carol")
+    assert (row, mine["account"]) == ("ready", "ready")
+
+
 async def test_without_a_sandbox_the_portal_is_told_editing_is_unavailable(bare: Lab):
     await bare.give(CAROL)
     async with await client_for(bare) as client:
