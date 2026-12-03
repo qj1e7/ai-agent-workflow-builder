@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final, Literal, Protocol, cast
 
 from platform_api.builder.deploys import Deploy, Deploys, Live, Moved, Stop
+from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import DeployAsk, TryAgain, workflow_digest
@@ -190,7 +191,8 @@ class BesideDeploys:
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT v.version, v.digest, v.n8n_version_id, u.paused_at"
+                    "SELECT v.version, v.digest, v.n8n_version_id, u.paused_at, u.paused_by,"
+                    " u.deleted_at, u.deleted_by, u.draft, u.changed_outside_at, u.changed_outside"
                     " FROM builder.use_cases u JOIN builder.use_case_versions v"
                     " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
                     " WHERE u.use_case_id = %s",
@@ -205,7 +207,7 @@ class BesideDeploys:
         ):
             return None
         return WentLive(
-            paused=row["paused_at"] is not None,
+            paused=is_paused(lifecycle_of(row)),
             version=int(row["version"]),
             n8n_version_id=row["n8n_version_id"],
         )

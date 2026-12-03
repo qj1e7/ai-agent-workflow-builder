@@ -427,7 +427,7 @@ class Acting:
 
     def __post_init__(self) -> None:
         if (self.approval_id is None) == (self.deployed_by is None):
-            raise ValueError("a run acts under its request's yes, or its deploy, never both")
+            raise ValueError("a run acts under its request's approval, or its deploy, never both")
 
     def claim(self, execution: N8nExecutionId) -> Acting:
         return replace(self, claimant=execution)

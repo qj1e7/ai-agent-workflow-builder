@@ -66,6 +66,19 @@ def is_on(state: Lifecycle) -> bool:
     return isinstance(state, On)
 
 
+def is_paused(state: Lifecycle) -> bool:
+    """An Operator's pause is in force, also under a change made outside or a delete."""
+    match state:
+        case Paused():
+            return True
+        case ChangedOutside(paused=paused):
+            return paused is not None
+        case Deleted(before=before):
+            return is_paused(before)
+        case _:
+            return False
+
+
 def pause(state: Lifecycle, now: datetime, by: UserId) -> Lifecycle | AlreadyDeleted:
     """A workflow changed outside the platform is off already, so its pause is kept inside the
     mark, for when Put back or a new version puts it back: it stays paused then."""

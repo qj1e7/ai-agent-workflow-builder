@@ -71,6 +71,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
+from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import authors_from
 from platform_api.builder.workflow_report import WorkflowReport
 from platform_api.db import Connection, Database, hold_workflow, json
@@ -1353,11 +1354,13 @@ class Fixes:
         async with self._db.connection("builder") as conn:
             row = await (
                 await conn.execute(
-                    "SELECT paused_at FROM builder.use_cases WHERE use_case_id = %s",
+                    "SELECT paused_at, paused_by, deleted_at, deleted_by, draft,"
+                    " changed_outside_at, changed_outside"
+                    " FROM builder.use_cases WHERE use_case_id = %s",
                     (use_case_id,),
                 )
             ).fetchone()
-        return row is not None and row["paused_at"] is not None
+        return row is not None and is_paused(lifecycle_of(row))
 
     async def _stale(self, row: FixRow) -> bool:
         """A new version of the workflow came since the fix was asked for, or it's gone."""
