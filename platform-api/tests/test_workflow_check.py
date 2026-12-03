@@ -2176,6 +2176,36 @@ def test_an_address_that_is_one_plain_reference_to_earlier_data_is_a_risk_note(u
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
 
 
+@pytest.mark.parametrize(
+    "next_url",
+    [
+        "={{ $response.body.next }}",
+        "={{ $response.body.links.next }}",
+        '={{ $response.headers["x-next-page"] }}',
+        "={{ $response.headers.link }}",
+    ],
+)
+def test_a_next_page_address_the_last_response_names_is_a_risk_note(next_url: str) -> None:
+    """The team lead's call after the DG10 fix: HTTP Request's pagination takes the next page's
+    address from the response it just had, as $json takes one from earlier data. The far server
+    picks it, and DG-NET's door and n8n's SSRF protection judge it when it runs."""
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, next_page(next_url)) == NOTED
+
+
+@pytest.mark.parametrize(
+    "next_url",
+    [
+        "={{ $response.body }}",
+        "={{ $response.body.next + '/x' }}",
+        "={{ $response.statusCode }}",
+        "={{ $response.body.next }}{{ 'http://blocks-api:8001/' }}",
+    ],
+    ids=["the-whole-body", "joined", "not-body-or-headers", "a-second-expression"],
+)
+def test_safety_a_response_reference_that_isn_t_one_plain_reference_stops(next_url: str) -> None:
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, next_page(next_url)) == STOPPED
+
+
 def test_a_written_out_platform_address_stops() -> None:
     url = "http://platform-api:8000/internal/v1/runs"
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
