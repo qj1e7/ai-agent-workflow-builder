@@ -2342,21 +2342,23 @@ JOINED = "={{ $json.first + ' ' + $json.last }}"
     [
         ("n8n-nodes-base.harvest", 1, {"additionalFields": {"hourly_rate": JOINED}}),
         ("n8n-nodes-base.harvest", 1, {"additionalFields": {"default_hourly_rate": 3}}),
+        ("n8n-nodes-base.awsElb", 1, {"additionalFields": {"securityGroups": JOINED}}),
+        ("n8n-nodes-base.freshservice", 1, {"additionalFields": {"observers": JOINED}}),
         (
             "n8n-nodes-base.awsS3",
             2,
             {"additionalFields": {"serversideEncryptionCustomerAlgorithm": JOINED}},
         ),
-        ("n8n-nodes-base.awsElb", 1, {"additionalFields": {"securityGroups": JOINED}}),
+        ("n8n-nodes-base.awsS3", 2, {"additionalFields": {"serverSideEncryption": "aws:kms"}}),
     ],
-    ids=["hourly_rate", "default_hourly_rate", "serverside", "securityGroups"],
+    ids=["hourly", "hourly-number", "security", "observer", "serverside", "serverSide-kms"],
 )
-def test_an_address_word_inside_another_word_is_no_address(
+def test_a_benign_word_that_holds_an_address_word_is_no_address(
     block_type: str, version: float, parameters: dict[str, Any]
 ) -> None:
-    """The team lead's call after the DG10 fix: a name holds an address only when one of its
-    words, split at case changes, digits and underscores, is an address word. url inside hourly,
-    uri inside security and server inside serverside are not."""
+    """The team lead's call after the security review of the DG10 polish: the address words are
+    matched anywhere in a name, and the catalogue's words that hold one but name no address are
+    left out first: url in hourly, uri in security, server in observer and in serverside."""
     assert address_rules(block_type, version, parameters) == []
 
 
@@ -2367,30 +2369,25 @@ ATTACK = "={{ 'http://blocks' + '-api:8001/x' }}"
     "name",
     [
         "callbackurl",
-        "webhookurl",
-        "baseurl",
-        "apiurl",
-        "feedurl",
-        "nexturl",
-        "endpointurl",
-        "serverurl",
-        "hosturl",
         "hostname",
+        "websiteurl",
+        "ftpsiteurl",
+        "subdomains",
         "allowedURLs",
         "alternativeHosts",
-        "imageUrls",
         "remote_server_list",
         "proxy_grpc",
         "URL",
-        "nextURL2",
+        "securityUrl",
+        "hourlyEndpoint",
+        "observerHost",
+        "serversideProxy",
     ],
 )
-def test_safety_a_name_with_an_address_word_or_a_known_one_word_name_is_an_address(
-    name: str,
-) -> None:
-    """The team lead's call after the DG10 fix: the address words count as whole words, plurals
-    and acronyms included, and a short list of names written as one lower-case word counts too.
-    hostname was one of the nine names read before the Fable review of DG10, so it stays."""
+def test_safety_a_name_that_holds_an_address_word_anywhere_is_an_address(name: str) -> None:
+    """Deny by default (the security review of the DG10 polish): an address word counts wherever
+    it sits in a name, in any case, so a name written as one lower-case word counts, and a benign
+    word beside an address word leaves the address word in."""
     assert address_rules("n8n-nodes-base.someNewBlock", 1, {"options": {name: ATTACK}}) == STOPPED
     plain = {"options": {name: "={{ $json.next }}"}}
     assert address_rules("n8n-nodes-base.someNewBlock", 1, plain) == NOTED
@@ -2399,80 +2396,89 @@ def test_safety_a_name_with_an_address_word_or_a_known_one_word_name_is_an_addre
 @pytest.mark.parametrize(
     ("block_type", "version", "parameters"),
     [
-        ("n8n-nodes-base.hubspot", 2.2, {"additionalFields": {"streetAddress": JOINED}}),
+        ("n8n-nodes-base.hubspot", 2.2, {"additionalFields": {"streetAddress": "12 Main St"}}),
         (
             "n8n-nodes-base.hubspot",
             2.2,
             {"additionalFields": {"streetAddress": "1 Main Street, Springfield"}},
         ),
-        (
-            "n8n-nodes-base.hubspot",
-            2.2,
-            {"additionalFields": {"streetAddress": "={{ $json.street }}"}},
-        ),
+        ("n8n-nodes-base.freshdesk", 1, {"additionalFields": {"address": "Springfield"}}),
         ("n8n-nodes-base.awsSes", 1, {"fromEmailAddress": "ops@example.com"}),
-        ("n8n-nodes-base.awsSes", 1, {"fromEmailAddress": "={{ $json.name + '@example.com' }}"}),
-        ("n8n-nodes-base.jira", 1, {"emailAddress": "={{ $json.email }}"}),
+        (
+            "n8n-nodes-base.microsoftDynamicsCrm",
+            1,
+            {"additionalFields": {"emailaddress1": "ops@example.com"}},
+        ),
     ],
-    ids=[
-        "a-street-built",
-        "a-street-written",
-        "a-street-taken",
-        "an-email",
-        "an-email-built",
-        "jira",
-    ],
+    ids=["a-street", "a-street-and-town", "a-town", "an-email", "an-email-in-dynamics"],
 )
-def test_a_street_or_email_address_is_no_web_address(
+def test_a_written_street_or_email_address_passes(
     block_type: str, version: float, parameters: dict[str, Any]
 ) -> None:
-    """The team lead's call after the DG10 fix: under the word address, only a value that looks
-    like a web or network address is judged, so a CRM's street address built by an expression,
-    or an email address, neither stops nor reads as a risk note."""
+    """The team lead's call after the DG10 fix: under the word address, a written value that is
+    clearly free text, with a space or an @ in it, is a street or an email address, so it passes."""
     assert address_rules(block_type, version, parameters) == []
+
+
+def test_an_email_address_in_a_block_the_class_file_describes_passes() -> None:
+    assert address_rules("n8n-nodes-base.microsoftOutlook", 2, outlook_send("a@example.com")) == []
 
 
 @pytest.mark.parametrize(
     ("value", "found"),
     [
+        ("={{ $json.street + ', ' + $json.city }}", STOPPED),
+        ("platform-api", STOPPED),
+        ("blocks-api", STOPPED),
+        ("n8n", STOPPED),
+        (" postgres ", STOPPED),
         ("http://blocks-api:8001/x", STOPPED),
+        ("http://ops@platform-api:8000/", STOPPED),
         (ATTACK, STOPPED),
-        ("={{ 'http://' + $json.host }}", STOPPED),
         ("127.0.0.1", STOPPED),
-        ("127.1", STOPPED),
         ("[::1]:8000", STOPPED),
         ("blocks-api:8001", STOPPED),
-        ("={{ 'blocks-api.wab_default' }}", STOPPED),
-        ("=blocks-api.wab_default{{ $json.path }}", STOPPED),
-        ("={{ '169.254.169.' + '254' }}", STOPPED),
+        (2130706433, STOPPED),
+        ("={{ $json.street }}", NOTED),
         ("https://example.com/hook", []),
         ("example.com", []),
     ],
     ids=[
+        "an-expression-that-isn-t-one-plain-reference",
+        "a-single-label-platform-service",
+        "blocks-api",
+        "n8n",
+        "postgres-with-spaces-round-it",
         "a-platform-url",
+        "a-platform-url-with-an-at",
         "joined-with-a-scheme",
-        "a-scheme-and-run-data",
         "loopback",
-        "short-loopback",
         "ipv6-loopback-and-port",
         "a-service-and-port",
-        "a-dotted-host-in-a-literal",
-        "a-dotted-host-before-a-reference",
-        "a-metadata-address-in-parts",
+        "127.0.0.1-as-one-number",
+        "one-plain-reference",
         "a-public-url",
         "a-public-host",
     ],
 )
-def test_safety_under_the_word_address_a_value_that_looks_like_a_web_address_is_judged(
-    value: str, found: list[Any]
+def test_safety_under_the_word_address_every_value_but_free_text_is_judged(
+    value: str | int, found: list[Any]
 ) -> None:
-    """A scheme, an IP form, or a host with a dot or a port and no spaces is judged as any
-    address is: the platform's own stops, an expression that isn't one plain reference stops,
-    and a public address passes."""
+    """The security review of the DG10 polish: under the word address, every expression is
+    judged as any address is, and so is every written value but clear free text, a single word
+    such as platform-api included. The platform's own stops, an expression that isn't one plain
+    reference stops, and a public address passes. Outlook's send is a block the class file
+    describes, so only the address rule reads it."""
     parameters = {"contextUi": {"contextValue": {"ipAddress": value}}}
     assert address_rules("n8n-nodes-base.hubspot", 1, parameters) == found
     street = {"additionalFields": {"address": value}}
     assert address_rules("n8n-nodes-base.freshdesk", 1, street) == found
+    assert address_rules("n8n-nodes-base.microsoftOutlook", 2, outlook_send(value)) == found
+
+
+def outlook_send(address: str | int) -> dict[str, Any]:
+    emails = {"emailAddresses": {"values": [{"address": address}]}}
+    return {"resource": "message", "operation": "send", "additionalFields": emails}
 
 
 def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:
