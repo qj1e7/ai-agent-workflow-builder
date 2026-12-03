@@ -523,3 +523,33 @@ async def test_safety_a_test_run_of_a_version_only_tried_stops_at_the_step_and_a
     run = await w.run()
     assert run.state == Succeeded(run_id, Outcome.TEST_PASSED, ())
     assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+
+
+async def test_the_page_tells_a_number_from_text_that_reads_the_same(w: Writes):
+    """The Fable review of DG-ASK, minor 5: the number 5 and the text "5" both read 5, and null
+    read like the text "null"."""
+    item = {
+        "code": "5",
+        "count": 5,
+        "said": "null",
+        "gone": None,
+        "on": True,
+        "ids": ["u1"],
+        "more": {"a": 1},
+    }
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    await w.call("101", AskCall(resume_url("101"), (item,)), ASK)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None
+    [fields] = detail.asked.shown
+    assert [(f.name, f.value, f.kind) for f in fields] == [
+        ("code", "5", "text"),
+        ("count", "5", "number"),
+        ("said", "null", "text"),
+        ("gone", "null", "empty"),
+        ("on", "true", "true_or_false"),
+        ("ids", '["u1"]', "list"),
+        ("more", '{"a": 1}', "fields"),
+    ]

@@ -231,6 +231,21 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(drawn).toContain('&lt;a href=')
   })
 
+  it('tells a number, true or false, a list, fields and nothing from text that reads the same', () => {
+    const fields = [
+      { name: 'code', value: '5', kind: 'text' },
+      { name: 'count', value: '5', kind: 'number' },
+      { name: 'said', value: 'null', kind: 'text' },
+      { name: 'gone', value: 'null', kind: 'empty' },
+      { name: 'on', value: 'true', kind: 'true_or_false' },
+      { name: 'ids', value: '["u1"]', kind: 'list' },
+      { name: 'more', value: '{"a": 1}', kind: 'fields' },
+    ]
+    const typed = { ...ERIN, read: [{ fields }] } as ApprovalView
+    const drawn = text(draw(typed, { found: null, me: 'erin' }))
+    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids ["u1"] List more {"a": 1} Fields')
+  })
+
   it('says it needs two Approvers one after the other, and whose turn it is', () => {
     expect(words).toContain('Step 2 of 2. Bob approved first.')
     const first = draw({ ...ERIN, steps: ERIN.steps.map((step) => ({ ...step, status: step.index === 0 ? 'open' : 'waiting', decided_by: null })) }, { found: null, me: 'erin' })
