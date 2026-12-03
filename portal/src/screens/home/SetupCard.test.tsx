@@ -604,12 +604,12 @@ describe('the set-up card after Set up', () => {
     expect(stepRows(html)).toEqual(['Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made.'])
     expect(text(html)).not.toContain('Remove the step')
     expect(text(html)).not.toContain('Put it back')
-    const two = { ...READY, approval_steps: [...READY.approval_steps, { write: 'Post to Teams', kept: true, words: 'It waits for an Approver on each run, before each post is made.' }] }
+    const two = { ...READY, approval_steps: [...READY.approval_steps, { write: 'Post to Teams', kept: true, words: 'It waits for an Approver on each run, before each post is made.', from_words: false }] }
     expect(stepRows(building({ planner: two })), 'one row for each write').toHaveLength(2)
   })
 
   it('draws a step that is not kept as None with the risk note, and no button, since the layout is made', () => {
-    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }] }
+    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
     const html = building({ planner: removed })
     expect(stepRows(html)).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
     expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run')

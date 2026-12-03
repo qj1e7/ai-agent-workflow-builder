@@ -1048,7 +1048,7 @@ def test_a_run_time_is_always_called_run_time_not_by_the_drafter_s_words() -> No
         value="monday 09:00",
         mark="filled",
     )
-    assert _from_plan(setting, None).label == "Run time"
+    assert _from_plan(setting, None, False).label == "Run time"
 
 
 def top_five_from_the_front_page() -> Doc:

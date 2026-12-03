@@ -61,7 +61,7 @@ describe('the Approval tab while the capability is planned', () => {
 
   it('is offered and accepted only once the registry says ready', () => {
     expect(settingsTabsFor(true, false).map((tab) => tab.id)).not.toContain('approval')
-    expect(settingsTabsFor(true, true).map((tab) => tab.id).slice(0, 2)).toEqual(['systems', 'approval'])
+    expect(settingsTabsFor(true, true).map((tab) => tab.id).slice(0, 3)).toEqual(['systems', 'defaults', 'approval'])
     expect(tabFrom('approval', true, false)).toBe('systems')
     expect(tabFrom('approval', false, true)).toBe('approval')
     expect(approvalSwitchReady(registry('planned').capabilities)).toBe(false)

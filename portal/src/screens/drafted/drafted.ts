@@ -138,7 +138,26 @@ export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>):
 /** The setting the server asks now, or null. */
 export const questionOf = (view: DraftedWorkflowView): DraftSettingView | null => view.settings.find((setting) => setting.id === view.question) ?? null
 
-export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed')
+/** Guesses the Planner made itself. A team default is a guess too, but it gathers into the Defaults row. */
+export const guessesOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how !== 'default')
+
+export const defaultsOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'guessed' && setting.how === 'default')
+
+/** Places the person pasted a link to. Each is filled in from the link and can be changed. */
+export const linksOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'filled' && setting.how === 'link')
+
+/** What a place is called in words, and what a link to one looks like. Only these three can be pasted. */
+export const PLACE_WORDS: Readonly<Partial<Record<DraftSettingView['kind'], { readonly noun: string; readonly example: string }>>> = {
+  jira_project: { noun: 'Jira project', example: 'https://codesparks.atlassian.net/jira/software/projects/SUP/boards/1' },
+  confluence_page: { noun: 'Confluence page', example: 'https://codesparks.atlassian.net/wiki/spaces/SUP/pages/4821/Release+notes' },
+  repository: { noun: 'GitHub repository', example: 'https://github.com/langchain-ai/langgraph' },
+}
+
+export const PASTE_A_LINK = 'Paste a link'
+export const USE_LINK = 'Use link'
+export const DEFAULTS_KEY = 'Defaults'
+export const DEFAULTS_WORDS = 'Filled in from your team’s defaults. Change any of them.'
+export const FROM_YOUR_LINK = 'From your link.'
 
 /** Needed settings that cannot be answered now, such as a write key an Operator adds later. */
 export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view.settings.filter((setting) => setting.mark === 'needed' && setting.waits !== null)

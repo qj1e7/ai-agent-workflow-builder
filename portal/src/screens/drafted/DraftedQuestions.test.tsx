@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest'
 import sandboxOpen from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
+import defaults from '../../../../contracts/fixtures/builder/drafted.defaults.json'
+import linked from '../../../../contracts/fixtures/builder/drafted.link.json'
+import answerLink from '../../../../contracts/fixtures/builder/drafted.answer.link.json'
 import { ApiProvider } from '../../api/context'
 import { draftedKey, useAnswerDrafted, useDoneInN8n, useEditInN8n, useStartDrafting, useStopInN8n } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
@@ -18,6 +21,8 @@ import { draftedPill, inN8nWords, questionOf, typedPlaceholder } from './drafted
 const scope = createDevSession(null).cacheScope()
 const QUESTION = question as DraftedWorkflowView
 const READY = ready as DraftedWorkflowView
+const DEFAULTS = defaults as DraftedWorkflowView
+const LINKED = linked as DraftedWorkflowView
 const IN_N8N = sandboxOpen as DraftedWorkflowView
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -99,6 +104,43 @@ describe('the question a draft asks', () => {
   })
 })
 
+describe('team defaults and a pasted link', () => {
+  it('gathers every default into one Defaults row, one chip each, and keeps the other guesses apart', () => {
+    const html = card(DEFAULTS)
+    expect(text(html)).toContain('Defaults Filled in from your team’s defaults. Change any of them.')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Jira MOCK', 'Approval from Any Approver on the team']))
+    expect(html.match(/aria-label="Guess"/g)).toHaveLength(1)
+    expect(html).not.toContain('aria-label="Change Jira"')
+    const other = card(withSetting(DEFAULTS, 'run_time', { mark: 'guessed', how: null, said: 'I guessed' }))
+    expect(other.match(/aria-label="Guess"/g)).toHaveLength(2)
+    expect(text(other)).toContain('When every Monday at 9:00 I guessed. Change')
+  })
+
+  it('shows a guess in the platform’s own words, not a fixed line', () => {
+    const html = card(withSetting(READY, 'run_time', { mark: 'guessed', said: 'Read from n8n' }))
+    expect(text(html)).toContain('Read from n8n. Change')
+    expect(text(html)).not.toContain('I guessed.')
+  })
+
+  it('shows a place from a link on its own row, with its name, where it came from and Change', () => {
+    const html = card(LINKED)
+    expect(text(html)).toContain('GitHub GitHub repository: langchain-ai/langgraph From your link. Change')
+    expect(html).toContain('aria-label="Filled in"')
+    expect(html).toContain('aria-label="Change GitHub"')
+    const named = card(withSetting(LINKED, 'repository', { name: 'Release notes' }))
+    expect(text(named)).toContain('GitHub repository: Release notes')
+  })
+
+  it('offers Paste a link only on a setting that is a place', () => {
+    const asking = { ...DEFAULTS, question: 'repository', settings: DEFAULTS.settings.map((one) => (one.id === 'repository' ? { ...one, mark: 'needed' as const, value: null, how: null } : one)) }
+    const html = card(asking)
+    expect(buttons(html)).toEqual(expect.arrayContaining(['langchain-ai/langgraph', 'Type one', 'Paste a link']))
+    expect(html).toMatch(/aria-expanded="false"[^>]*>Paste a link/)
+    const time = card(QUESTION)
+    expect(buttons(time)).not.toContain('Paste a link')
+  })
+})
+
 describe('a guess, and a setting that waits', () => {
   it('shows a guess as a guess, with a Change button that names its setting', () => {
     const html = card(withSetting(READY, 'run_time', { mark: 'guessed', said: 'I guessed' }))
@@ -120,6 +162,9 @@ describe('a guess, and a setting that waits', () => {
       choices: [],
       typed: null,
       waits: 'Waits until an Operator adds a Jira write key in Settings.',
+      how: null,
+      name: null,
+      linkable: false,
     }
     const html = card({ ...READY, settings: [...READY.settings, key], question: null, needed: 1, can_deploy: false, why_not_deploy: 'Waiting for an Operator to add a key' })
     expect(text(html)).toContain('Key “The Jira write key” Waits until an Operator adds a Jira write key in Settings.')
@@ -203,6 +248,31 @@ describe('the answers it sends', () => {
     )
     return { queryClient, result }
   }
+
+  it('sends the link and nothing else, and keeps the new view', async () => {
+    const seen: Promise<unknown>[] = []
+    const { queryClient, result } = await run(
+      () => useAnswerDrafted('dw_01JDRAFTRELEASE'),
+      (probe) => probe.mutateAsync({ revision: 2, setting: 'repository', link: 'https://github.com/langchain-ai/langgraph' }),
+      (request) => {
+        seen.push(request.clone().json())
+        return json({ ...LINKED, revision: 3 })
+      },
+    )
+    expect(result.error).toBeNull()
+    await expect(seen[0]).resolves.toEqual({ revision: 2, setting: 'repository', link: 'https://github.com/langchain-ai/langgraph' })
+    expect(answerLink).toMatchObject({ setting: 'repository', link: 'https://github.com/langchain-ai/langgraph' })
+    expect(queryClient.getQueryData(draftedKey(scope, 'dw_01JDRAFTRELEASE'))).toEqual({ ...LINKED, revision: 3 })
+  })
+
+  it('refuses a link with the platform’s words', async () => {
+    const { result } = await run(
+      () => useAnswerDrafted('dw_01JDRAFTRELEASE'),
+      (probe) => probe.mutateAsync({ revision: 2, setting: 'repository', link: 'https://example.com/x' }),
+      () => json({ detail: 'I couldn’t find a GitHub repository in that link.' }, 409),
+    )
+    expect(result.error).toBeTruthy()
+  })
 
   it('sends the revision, the setting and one choice, and keeps the new view', async () => {
     const taken = { ...READY, revision: 3 }

@@ -1,0 +1,65 @@
+{
+  "rows": [
+    {
+      "key": "jira_project",
+      "label": "Jira project",
+      "value": "OPS",
+      "words": "Operations",
+      "choices": [
+        {
+          "value": "MOCK",
+          "label": "MOCK, Practice board"
+        },
+        {
+          "value": "SUP",
+          "label": "SUP, Support"
+        },
+        {
+          "value": "OPS",
+          "label": "OPS, Operations"
+        }
+      ],
+      "can_change": true,
+      "why_short": null
+    },
+    {
+      "key": "approvers",
+      "label": "Who approves",
+      "value": null,
+      "words": "The Planner asks each time.",
+      "choices": [
+        {
+          "value": "Any Approver on the team",
+          "label": "Any Approver on the team"
+        }
+      ],
+      "can_change": true,
+      "why_short": null
+    },
+    {
+      "key": "teams_channel",
+      "label": "Teams channel",
+      "value": null,
+      "words": "Tell posts to the one Teams channel its flow names, so there is nothing to pick yet.",
+      "choices": [],
+      "can_change": false,
+      "why_short": null
+    },
+    {
+      "key": "time_zone",
+      "label": "Time zone",
+      "value": "Asia/Singapore",
+      "words": "The platform's settings set it, and every workflow runs on it.",
+      "choices": [],
+      "can_change": false,
+      "why_short": null
+    }
+  ],
+  "you_can_change": true,
+  "changes": [
+    {
+      "summary": "Alice set the Jira project to OPS.",
+      "at": "2026-12-04T02:05:00Z"
+    }
+  ]
+}

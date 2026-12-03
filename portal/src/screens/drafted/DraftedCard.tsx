@@ -49,6 +49,7 @@ import {
   SURE_STOP_EDITING,
   YES_DISCARD,
 } from './drafted'
+import { ChecksBeforeDeploy } from './ChecksBeforeDeploy'
 import { DraftedSettings } from './DraftedSettings'
 import { Refinement } from './Refinement'
 import { SimulationResult } from './SimulationResult'
@@ -342,6 +343,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
         </ul>
       ) : null}
       <DraftedSettings view={view} />
+      <ChecksBeforeDeploy view={view} />
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -407,6 +409,7 @@ function ApprovalSteps({ view, onProblem }: { view: DraftedWorkflowView; onProbl
     key: String(index),
     kept: step.kept,
     words: step.words,
+    fromWords: step.from_words,
     action: may ? (
       <button
         type="button"

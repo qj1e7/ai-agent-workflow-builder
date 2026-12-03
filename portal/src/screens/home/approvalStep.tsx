@@ -6,6 +6,8 @@ export const STEP_LABEL = 'Approval step'
 export const STEP_CHIP = 'Ask an Approver'
 export const REMOVE_THE_STEP = 'Remove the step'
 export const PUT_IT_BACK = 'Put it back'
+/** Said on a step the person's own words asked for, so it never reads as the Planner's guess. */
+export const FROM_YOUR_WORDS = 'From your words'
 /** What a set-up card says of the step it lays out before each ticket. */
 export const STEP_KEPT_WORDS = 'It waits for an Approver on each run, before each ticket is made.'
 export const STEP_REMOVED_WORDS = 'None. You removed it, so nothing waits for an Approver on each run.'
@@ -18,6 +20,7 @@ export interface StepRow {
   /** The Ask an Approver step stands before the write. */
   readonly kept: boolean
   readonly words: string
+  readonly fromWords?: boolean
   /** Remove the step or Put it back, or nothing where this person can't change it (no dead button). */
   readonly action?: ReactNode
 }
@@ -41,6 +44,7 @@ export function approvalStepParts(rows: readonly StepRow[]): Part[] {
                 {STEP_CHIP}
               </span>
               <span>{row.words}</span>
+              {row.fromWords ? <span className={styles['note']}>{FROM_YOUR_WORDS}</span> : null}
               {row.action}
             </>
           ),
@@ -55,6 +59,7 @@ export function approvalStepParts(rows: readonly StepRow[]): Part[] {
         body: (
           <>
             <span>{row.words}</span>
+            {row.fromWords ? <span className={styles['note']}>{FROM_YOUR_WORDS}</span> : null}
             {row.action}
           </>
         ),

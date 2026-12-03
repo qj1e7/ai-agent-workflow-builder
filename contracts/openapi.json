@@ -3992,6 +3992,65 @@
         "title": "CheckPartIn",
         "type": "object"
       },
+      "CheckView": {
+        "additionalProperties": false,
+        "description": "One line of Checks before deploy (DG14), read against the real system, read only.",
+        "properties": {
+          "setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting whose place it checks. A place not found is fixed by picking one of that setting's choices, or pasting a link.",
+            "title": "Setting"
+          },
+          "state": {
+            "enum": [
+              "passed",
+              "not_found",
+              "not_added",
+              "not_working",
+              "no_answer"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "system": {
+            "description": "As the workflow report names it, as Slack.",
+            "title": "System",
+            "type": "string"
+          },
+          "system_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system on Settings, Systems whose form adds or fixes it, for an Operator, as slack. Null when the form can't help.",
+            "title": "System Id"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "words",
+          "system",
+          "system_id",
+          "setting"
+        ],
+        "title": "CheckView",
+        "type": "object"
+      },
       "CheckWorkflowsReply": {
         "additionalProperties": false,
         "properties": {
@@ -5164,6 +5223,47 @@
         "title": "DeclinedItem",
         "type": "object"
       },
+      "DefaultChangeOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Who changed what, as Alice set Jira project to OPS.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "at"
+        ],
+        "title": "DefaultChangeOut",
+        "type": "object"
+      },
+      "DefaultChoiceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "description": "The system's own name beside it, as OPS, Operations.",
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "DefaultChoiceOut",
+        "type": "object"
+      },
       "DeniedReason": {
         "enum": [
           "run_mismatch",
@@ -5697,6 +5797,20 @@
             "description": "One of the question's choices, as its value.",
             "title": "Choice"
           },
+          "link": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A pasted link to a Jira project, a Confluence page or a GitHub repository. It counts only when it points at the system the team's key reaches and names a place that system holds.",
+            "title": "Link"
+          },
           "revision": {
             "description": "The revision the question was asked on.",
             "minimum": 1.0,
@@ -5922,6 +6036,26 @@
             "title": "Choices",
             "type": "array"
           },
+          "how": {
+            "anyOf": [
+              {
+                "enum": [
+                  "words",
+                  "chose",
+                  "typed",
+                  "n8n",
+                  "default",
+                  "link"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its value was given. default is a team default, which the card shows in its one Defaults row. link is a pasted link. Null while needed or guessed by the drafter.",
+            "title": "How"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -5953,6 +6087,11 @@
             "title": "Label",
             "type": "array"
           },
+          "linkable": {
+            "description": "Its question takes Paste a link: a Jira project, a Confluence page or a GitHub repository.",
+            "title": "Linkable",
+            "type": "boolean"
+          },
           "mark": {
             "enum": [
               "filled",
@@ -5961,6 +6100,18 @@
             ],
             "title": "Mark",
             "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system's own name for the value, as a Confluence page's title or a Jira project's name. Null when the platform knows none.",
+            "title": "Name"
           },
           "question": {
             "description": "Its question, which a guessed one's Change asks too.",
@@ -6020,7 +6171,10 @@
           "question",
           "choices",
           "typed",
-          "waits"
+          "waits",
+          "how",
+          "name",
+          "linkable"
         ],
         "title": "DraftSettingView",
         "type": "object"
@@ -6535,6 +6689,14 @@
             "description": "The newest revision that started a card: the first, a change asked for in the chat, or a read-back from n8n. An answer makes a revision on the same card. A card for an older revision settles.",
             "title": "Card Revision",
             "type": "integer"
+          },
+          "checks": {
+            "description": "Checks before deploy, on a draft: one line for each place it names and each system n8n's own blocks use. Deploy to live waits until every line passes, and until then why_not_deploy reads Fix N checks first.",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            },
+            "title": "Checks",
+            "type": "array"
           },
           "deploy": {
             "anyOf": [
@@ -17794,6 +17956,132 @@
         "title": "SystemsView",
         "type": "object"
       },
+      "TeamDefaultIn": {
+        "additionalProperties": false,
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "One of the row's choices, or null.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "title": "TeamDefaultIn",
+        "type": "object"
+      },
+      "TeamDefaultOut": {
+        "additionalProperties": false,
+        "properties": {
+          "can_change": {
+            "title": "Can Change",
+            "type": "boolean"
+          },
+          "choices": {
+            "description": "What an Operator can set it to, besides Ask each time. Empty for a row nobody can change here.",
+            "items": {
+              "$ref": "#/components/schemas/DefaultChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "key": {
+            "enum": [
+              "jira_project",
+              "approvers",
+              "teams_channel",
+              "time_zone"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null is Ask each time.",
+            "title": "Value"
+          },
+          "why_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why some choices may be missing, as when Jira can't list its projects.",
+            "title": "Why Short"
+          },
+          "words": {
+            "description": "One line under the label.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "value",
+          "words",
+          "choices",
+          "can_change",
+          "why_short"
+        ],
+        "title": "TeamDefaultOut",
+        "type": "object"
+      },
+      "TeamDefaultsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "description": "The newest changes first.",
+            "items": {
+              "$ref": "#/components/schemas/DefaultChangeOut"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/TeamDefaultOut"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "you_can_change": {
+            "description": "An Operator may change them, with no approval.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "rows",
+          "you_can_change",
+          "changes"
+        ],
+        "title": "TeamDefaultsOut",
+        "type": "object"
+      },
       "TeamRequestList": {
         "additionalProperties": false,
         "properties": {
@@ -20828,6 +21116,12 @@
         "additionalProperties": false,
         "description": "The Ask an Approver step the Planner laid out before one write, as the set-up card's\nApproval step row shows it (ADR 0061, section 2).",
         "properties": {
+          "from_words": {
+            "default": false,
+            "description": "The person's words asked for an approval, so the card marks the step From your words.",
+            "title": "From Words",
+            "type": "boolean"
+          },
           "kept": {
             "description": "It stands before the write on every path. The Planner lays it out and the Operator may remove it. Code never adds it back.",
             "title": "Kept",
@@ -28254,6 +28548,171 @@
         "summary": "Get System Form",
         "tags": [
           "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/team-defaults": {
+      "get": {
+        "description": "The team's defaults (DG14): the Jira project and who approves, each a value or Ask each time (null), with what each can be set to, and the Teams channel and time zone, which can't be changed here yet. A new draft copies them in as guesses it shows, and nothing reads them at run time. Anyone signed in may read them.",
+        "operationId": "read_team_defaults_api_v1_settings_team_defaults_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDefaultsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Read Team Defaults",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/settings/team-defaults/{key}": {
+      "put": {
+        "description": "Set one default to one of its choices, or to Ask each time (null). Any Operator, with no approval. The change is kept with who made it. It changes no live workflow: only a draft made after it copies it in. 409 when the value isn't one of the row's choices.",
+        "operationId": "change_team_default_api_v1_settings_team_defaults__key__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "enum": [
+                "jira_project",
+                "approvers"
+              ],
+              "title": "Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamDefaultIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamDefaultsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Pick one of the choices, or Ask each time."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Change Team Default",
+        "tags": [
+          "builder"
         ]
       }
     },

@@ -57,8 +57,19 @@ One whole plan of a drafted workflow. The first comes from the person's words. E
 _Avoid_: Version (that is a set-up workflow's)
 
 **Drafted setting**:
-A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, or what they typed in n8n. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed (ADR 0051).
+A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project or the Approvers as a guess the card shows (ADR 0051, DG14).
 _Avoid_: Parameter (that is a block's, in n8n)
+
+**Team defaults**:
+The Jira project and who approves that a new draft copies in, as guesses the card shows in one Defaults row with Change. Each is a value or Ask each time, and any Operator changes them on Settings, Team defaults, with no approval. Each change is kept with who made it. Nothing reads them at run time, so a change reaches a live workflow only through a version drafted after it and deployed. A run time is never filled from them (DG14).
+_Avoid_: Settings (the page), presets
+
+**Paste a link**:
+A place question's way to answer with a link to a Jira project, a Confluence page or a GitHub repository. The link must point at the system the team's key reaches, and it becomes the place by the system's own name, marked From your link. A link that names nothing the system holds is refused in words (DG14).
+
+**Checks before deploy**:
+One line for each place a draft names and each system n8n's own blocks use, read only against the real systems through the team's keys. A system that isn't added offers its System form. Deploy to live waits until every line passes, and until then the card says Fix N checks first (DG14).
+_Avoid_: Checks before sending (the sketch's first words)
 
 **Drafted question**:
 What the draft card asks to fill one setting still needed, one at a time, in code's own words, with two to four choices from the team's own data and, where code can read it, a box to type in. Each answer makes the next revision, with no model (ADR 0051).
