@@ -1199,6 +1199,54 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
     await client.close()
 
 
+@pytest.mark.anyio
+async def test_a_copy_given_back_on_done_goes_to_its_person_again_as_it_is_after_a_restart() -> (
+    None
+):
+    """A live change's Done gives its copy back to the gateway's space, and opening the change
+    again moves it into the person's space. A gateway that restarted knows no copy, so the builder
+    has it take the copy back by its id as the builder read it, which changes nothing in it."""
+    gateway = Gateway()
+    owner = copy_owner("change", "chg_01JZ0000000000000000000001")
+
+    def client_of(app: FastAPI) -> SimulationClient:
+        transport = httpx.ASGITransport(app=app)
+        return SimulationClient(
+            "http://gateway:8600",
+            START_SECRET,
+            SANDBOX_SECRET,
+            client=httpx.AsyncClient(transport=transport),
+        )
+
+    client = client_of(gateway.app)
+    made = await client.make_draft_copy(owner, DIGEST, DRAFTED)
+    assert isinstance(made, DraftCopyOut)
+    copy_id = made.workflow_id
+    assert isinstance(await client.sandbox_account(ALICE), AccountOut)
+    assert isinstance(await client.move_draft_copy(owner, DIGEST, ALICE, copy_id), DraftCopyOut)
+    gateway.sandbox.save_draft(copy_id, lambda w: w["nodes"][0].update(notes="Alice's edit"))
+    assert await client.return_draft_copy(owner, DIGEST, copy_id) is None
+    await client.close()
+
+    _, accounts, drafts = sandbox_of(gateway.sandbox)
+    simulations = Simulations(gateway.setups, gateway.calls, gateway.simulation_n8n, None)
+    app = gateway_app(SETTINGS, gateway.calls, gateway.setups, simulations, drafts, accounts)
+    restarted = client_of(app)
+    assert await restarted.move_draft_copy(owner, DIGEST, ALICE, copy_id) is None, "knows none"
+    held = await restarted.draft_copy(owner, DIGEST, copy_id)
+    assert isinstance(held, HeldCopyOut) and held.person is None
+    writes = gateway.sandbox.calls.count(f"PUT /api/v1/workflows/{copy_id}")
+    document = held.document.model_dump(mode="json")
+    taken = await restarted.make_draft_copy(owner, DIGEST, document, copy_id, adopt=True)
+    assert isinstance(taken, DraftCopyOut) and taken.workflow_id == copy_id
+    assert gateway.sandbox.calls.count(f"PUT /api/v1/workflows/{copy_id}") == writes, "unchanged"
+    moved = await restarted.move_draft_copy(owner, DIGEST, ALICE, copy_id)
+    assert isinstance(moved, DraftCopyOut) and moved.person == ALICE
+    after = await restarted.draft_copy(owner, DIGEST, copy_id)
+    assert isinstance(after, HeldCopyOut) and after.document.nodes[0]["notes"] == "Alice's edit"
+    await restarted.close()
+
+
 # Its settings
 
 

@@ -6,9 +6,12 @@ Open. "Make a sandbox copy to change" copies the version in use into the sandbox
 keys, and moves the copy into the person's own space there. The live version keeps running. Each
 workflow has one open change at a time, and only an Operator with n8n access opens one.
 
-Done. The copy is read back. The platform's settings and pinned output come back from the live
-version, and its keys go back on with attach_keys, as layout does (point 2). The safety checker
-grades the result, the candidate, and it is tried on practice systems.
+Done. The copy first goes back to the gateway's own space, so the person can't change it once it
+is read, and nothing they save after Done is left out unseen. Then it is read back. The
+platform's settings and pinned output come back from the live version, and its keys go back on
+with attach_keys, as layout does (point 2). The safety checker grades the result, the candidate,
+and it is tried on practice systems. To change it more, the person opens their change again,
+which puts the copy back in their space as Done left it.
 
 Send. Once its scenarios ran, the candidate goes for a set-up approval keyed by the change's own
 id, never n8n's. The person who changed the copy and the sender are its parties, and none of them
@@ -325,9 +328,24 @@ class ChangeCopies:
         return await self._gateway.make_draft_copy(copy_owner("change", change_id), digest, live)
 
     async def move(
-        self, change_id: str, digest: str, email: str
+        self, change_id: str, digest: str, email: str, copy_id: str | None = None
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        return await self._gateway.move_draft_copy(copy_owner("change", change_id), digest, email)
+        owner = copy_owner("change", change_id)
+        return await self._gateway.move_draft_copy(owner, digest, email, copy_id)
+
+    async def take_back(
+        self, change_id: str, digest: str, copy: Mapping[str, Any], copy_id: str
+    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
+        """The copy the change kept, known to the gateway again by its id after the gateway
+        lost track of it. `copy` is the copy as it was just read, so nothing in it changes."""
+        owner = copy_owner("change", change_id)
+        return await self._gateway.make_draft_copy(owner, digest, copy, copy_id, adopt=True)
+
+    async def give_back(self, change_id: str, digest: str, copy_id: str) -> bool:
+        """Moves the copy out of the person's space into the gateway's own, so they can't change
+        it any more. False when the sandbox didn't answer."""
+        owner = copy_owner("change", change_id)
+        return await self._gateway.return_draft_copy(owner, digest, copy_id) is None
 
     async def read(
         self, change_id: str, digest: str, copy_id: str
@@ -498,9 +516,10 @@ class Changes:
         self, use_case_id: str, person: Principal
     ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
         """Make a sandbox copy to change: the version in use copied into the sandbox n8n and moved
-        into the person's own space there. Their own change opens again, as it is, to change it
-        more. The row goes in only once the copy is in their space, under the change's own lock,
-        never the workflow's, so a pause never waits for the sandbox."""
+        into the person's own space there. Their own change opens again to change it more, its
+        copy back in their space as Done left it. The row goes in only once the copy is in their
+        space, under the change's own lock, never the workflow's, so a pause never waits for the
+        sandbox."""
         if not self.offered:
             return Refused(NO_SANDBOX)
         assert self._editors is not None and self._copies is not None
@@ -521,6 +540,18 @@ class Changes:
                 refused = await self._not_yours(current, person)
                 if refused is not None:
                     return refused
+                held = await self._copies.read(
+                    current.change_id, current.base_digest, current.copy_id
+                )
+                if isinstance(held, SandboxDidntAnswer):
+                    return Unavailable(NOT_OPENED)
+                if held is None:
+                    await _ended(uow.conn, current.change_id, "abandoned", COPY_GONE, uow.now)
+                    self._wake.set()
+                    return Refused(COPY_GONE)
+                put = await self._into_space(uow.conn, current, held, editing.email)
+                if put is not None:
+                    return put
                 await uow.conn.execute(
                     "UPDATE builder.changes SET document = NULL, digest = NULL, grade = NULL,"
                     " findings = NULL, read_back_at = NULL WHERE change_id = %s",
@@ -565,9 +596,11 @@ class Changes:
     async def done(
         self, change_id: str, person: Principal
     ) -> ChangeView | Refused | Forbidden | NotFound | Unavailable:
-        """Reads the copy back as the change's candidate, grades it with today's rules and tries
-        it on practice systems. Only its opener presses Done. Something shaped like a key in it
-        comes back as words, and the copy stays open to put right."""
+        """Takes the copy out of the person's space, so nothing saved there after Done goes
+        unseen, then reads it back as the change's candidate, grades it with today's rules and
+        tries it on practice systems. Only its opener presses Done. Something shaped like a key
+        in it, or no change at all, comes back as words, and the copy goes back into their space
+        to put right."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
@@ -581,28 +614,33 @@ class Changes:
         if row.opened_by != person.user_id:
             names = await self._approvals.names([row.opened_by])
             return Forbidden(only_the_opener(names[row.opened_by]))
-        held = await self._copies.read(change_id, row.base_digest, row.copy_id)
-        if isinstance(held, SandboxDidntAnswer):
-            return Unavailable(NOT_READ)
-        if held is None:
-            await self._end(change_id, "abandoned", COPY_GONE)
-            return Refused(COPY_GONE)
-        copy = held.document.model_dump(mode="json")
-        if holds_a_key(copy):
-            # Never the value, nor where it is: only that the read-back was refused.
-            log.warning(
-                "refused to read change %s back from the sandbox: it holds a key", change_id
-            )
-            return Refused(KEY_IN_N8N)
         team = await self._rules.todays_rules()
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
             locked = await _row(uow.conn, change_id, lock=True)
             if locked is None or change_state(locked, False) != "open":
                 return await self._view_of(row, person)
+            if not await self._copies.give_back(change_id, row.base_digest, row.copy_id):
+                return Unavailable(NOT_READ)
+            held = await self._copies.read(change_id, row.base_digest, row.copy_id)
+            if isinstance(held, SandboxDidntAnswer):
+                return Unavailable(NOT_READ)
+            if held is None:
+                await _ended(uow.conn, change_id, "abandoned", COPY_GONE, uow.now)
+                self._wake.set()
+                return Refused(COPY_GONE)
+            copy = held.document.model_dump(mode="json")
             base = await _version_document(uow.conn, row.use_case_id, row.base_version)
+            if holds_a_key(copy):
+                # Never the value, nor where it is: only that the read-back was refused.
+                log.warning(
+                    "refused to read change %s back from the sandbox: it holds a key", change_id
+                )
+                return await self._put_back(uow.conn, locked, held, person, Refused(KEY_IN_N8N))
             if sandbox_digest(copy) == sandbox_digest(base):
-                return Refused(NOTHING_CHANGED)
+                return await self._put_back(
+                    uow.conn, locked, held, person, Refused(NOTHING_CHANGED)
+                )
             candidate = candidate_of(copy, base, team.known.keys, row.use_case_id)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
             await uow.conn.execute(
@@ -877,6 +915,59 @@ class Changes:
             return Refused(changing(names[row.opened_by], row.opened_at, self._zone))
         return None
 
+    async def _into_space(
+        self, conn: Connection, row: ChangeRow, held: HeldCopyOut, email: str
+    ) -> Refused | Unavailable | None:
+        """Moves the change's copy into the person's own space to change, unless it sits there
+        already. A gateway that lost track of the copy, as after it restarted, first takes it
+        back by its id as `held` read it. One the sandbox n8n lost since is made again from
+        that, and kept by its new id."""
+        assert self._copies is not None
+        if held.person == email.strip().lower():
+            return None
+        copy_id = row.copy_id
+        moved = await self._copies.move(row.change_id, row.base_digest, email, copy_id)
+        if moved is None:
+            copy = held.document.model_dump(mode="json")
+            match await self._copies.take_back(row.change_id, row.base_digest, copy, copy_id):
+                case DraftCopyOut(workflow_id=copy_id):
+                    pass
+                case SandboxRefused():
+                    return Refused(COPY_REFUSED)
+                case SandboxDidntAnswer():
+                    return Unavailable(NOT_OPENED)
+            moved = await self._copies.move(row.change_id, row.base_digest, email, copy_id)
+        match moved:
+            case DraftCopyOut():
+                pass
+            case NoSandboxAccount():
+                return Refused(SANDBOX_NOT_MADE)
+            case SandboxDidntAnswer() | None:
+                return Unavailable(NOT_OPENED)
+        if copy_id != row.copy_id:
+            await conn.execute(
+                "UPDATE builder.changes SET copy_id = %s WHERE change_id = %s",
+                (copy_id, row.change_id),
+            )
+        return None
+
+    async def _put_back(
+        self,
+        conn: Connection,
+        row: ChangeRow,
+        held: HeldCopyOut,
+        person: Principal,
+        refused: Refused,
+    ) -> Refused | Unavailable:
+        """Done kept nothing, so the copy goes back into the person's space to put right. Why
+        it didn't go back, when it didn't, else why Done kept nothing."""
+        if self._editors is None:
+            return refused
+        editing = await self._editors.editing(person.user_id)
+        if not isinstance(editing, CanEdit):
+            return refused
+        return await self._into_space(conn, row, held, editing.email) or refused
+
     async def _why_not_send(self, row: ChangeRow, state: ChangeState) -> str | None:
         match state:
             case "open":
@@ -951,13 +1042,7 @@ class Changes:
 
     async def _end(self, change_id: str, why: EndedWhy, reason: str | None) -> None:
         async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.changes SET ended_at = %s, ended_why = %s, reason = %s"
-                " WHERE change_id = %s AND ended_at IS NULL AND live_at IS NULL"
-                " AND test_failed_at IS NULL",
-                (uow.now, why, reason, change_id),
-            )
-        log.info("change %s: ended (%s)", change_id, why)
+            await _ended(uow.conn, change_id, why, reason, uow.now)
         self._wake.set()
 
     async def _fail(self, change_id: str, problem: str | None) -> None:
@@ -1091,6 +1176,18 @@ def approvers_for(report: WorkflowReport) -> Literal[1, 2]:
 def _all_passed(simulation: SimulationView) -> bool:
     done = simulation.state == "done"
     return done and simulation.tried > 0 and simulation.passed == simulation.tried
+
+
+async def _ended(
+    conn: Connection, change_id: str, why: EndedWhy, reason: str | None, now: datetime
+) -> None:
+    await conn.execute(
+        "UPDATE builder.changes SET ended_at = %s, ended_why = %s, reason = %s"
+        " WHERE change_id = %s AND ended_at IS NULL AND live_at IS NULL"
+        " AND test_failed_at IS NULL",
+        (now, why, reason, change_id),
+    )
+    log.info("change %s: ended (%s)", change_id, why)
 
 
 async def _version_document(conn: Connection, use_case_id: str, version: int) -> dict[str, Any]:

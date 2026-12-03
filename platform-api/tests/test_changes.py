@@ -274,15 +274,20 @@ async def test_edit_in_the_sandbox_after_done_puts_the_copy_back_as_done_left_it
     copy_id = change["editor_url"].rsplit("/", 1)[-1]
     c.edit(change, at_seven_thirty)
     await c.done(change)
-    c.sandbox.index.clear()
 
     reopened = await c.open(use_case_id)
 
-    assert reopened["editor_url"].rsplit("/", 1)[-1] == copy_id, "even after the gateway restarted"
+    assert reopened["editor_url"].rsplit("/", 1)[-1] == copy_id
     assert c.sandbox.spaces[copy_id] == "alice@example.test"
     again = await c.done(reopened)
     assert again["changes"] == ["Now runs every day at 7:30."], "her change came back with it"
-    assert c.sandbox.spaces.get(copy_id) is None
+    assert c.sandbox.spaces.get(copy_id) is None and c.sandbox.adopted == []
+
+    c.sandbox.index.clear()
+    after_restart = await c.open(use_case_id)
+    assert after_restart["editor_url"].rsplit("/", 1)[-1] == copy_id, "the gateway took it back"
+    assert c.sandbox.spaces[copy_id] == "alice@example.test"
+    assert (await c.done(after_restart))["changes"] == ["Now runs every day at 7:30."]
 
 
 async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(c: ChangeLab):
