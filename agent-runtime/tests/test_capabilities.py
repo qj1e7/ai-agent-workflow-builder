@@ -295,3 +295,20 @@ def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
     assert [
         c for c in capabilities_here(["workflows.simulate"]) if c.id != "workflows.simulate"
     ] == [c for c in CAPABILITIES if c.id != "workflows.simulate"]
+
+
+def test_the_approval_switch_is_planned_so_the_portal_hides_its_tab_and_banner():
+    """ADR 0061, DG3. platform-api keeps the switch and logs each flip, but the Portal shows the
+    Approval tab and the banner only once this entry is ready, which DG6 makes it. No short
+    words, so the chat's What I can do card stays as the sketch draws it."""
+    entry = BY_ID["approval.switch"]
+    assert (entry.state, entry.platform, entry.focus, entry.short, entry.tools) == (
+        "planned",
+        False,
+        False,
+        None,
+        [],
+    )
+    assert entry.cant == "turn approval off or on"
+    assert entry.why == "The approval switch isn't in Settings yet."
+    assert why_not("do", "Turn approval off") is not None
