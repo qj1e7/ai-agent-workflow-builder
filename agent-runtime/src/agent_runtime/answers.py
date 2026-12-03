@@ -240,8 +240,9 @@ ANSWER_SYSTEM: Final = (
     "list, read that other part into its parts as fully as you would a task of its own, and "
     "leave only the software part out. Otherwise fill in no parts.\n"
     "A request to add, watch, track or follow a piece of software, a tool or an app belongs on "
-    'the Software watchlist too, even when it names none, such as "help me add a software": set '
-    "belongs_on_watchlist to true, copy the verb into watchlist_word and leave software null. The "
+    "the Software watchlist too: set belongs_on_watchlist to true and copy the verb into "
+    'watchlist_word. Name the software it names, as Grafana in "Keep track of Grafana". Only '
+    'when it names none, such as "help me add a software", leave software null, and the '
     "platform asks which one.\n"
     "A request for known vulnerabilities, CVEs, security advisories or security patches does "
     "not belong on the Software watchlist, even if it names software or releases, because no "
