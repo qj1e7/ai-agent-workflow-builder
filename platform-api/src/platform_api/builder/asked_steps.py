@@ -25,7 +25,9 @@ from platform_api.orchestration import (
 
 ONLY_SHAPES: Final = frozenset({"branch", "merge", "end", "note", "shape", "record"})
 """Blocks that only route or reshape items, or Record the run. The Approver's list leaves them out,
-since they change nothing anywhere."""
+since they change nothing anywhere, except one that can change the items on their way to a change
+(`Guarded.reshapes`)."""
+RESHAPES_WORDS: Final = "Changes the items before the steps after it use them"
 
 
 def ask_steps(document: Mapping[str, Any]) -> dict[str, AskStep]:
@@ -36,9 +38,13 @@ def ask_steps(document: Mapping[str, Any]) -> dict[str, AskStep]:
         g.ask: AskStep(
             g.approvers,
             tuple(
-                _guarded(flow.blocks[name], name in g.changes)
+                GuardedStep(name, RESHAPES_WORDS, None, False)
+                if name in g.reshapes and name not in g.changes
+                else _guarded(flow.blocks[name], name in g.changes)
                 for name in g.blocks
-                if name in g.changes or face_kind(flow.blocks[name]) not in ONLY_SHAPES
+                if name in g.changes
+                or name in g.reshapes
+                or face_kind(flow.blocks[name]) not in ONLY_SHAPES
             ),
         )
         for g in guarded_by_asks(document)

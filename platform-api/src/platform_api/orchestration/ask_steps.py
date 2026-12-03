@@ -15,6 +15,7 @@ from typing import Any, Final
 from pydantic import JsonValue
 
 from platform_api.orchestration.workflow_check import (
+    Flow,
     after_yes,
     asked_before_writes,
     asks,
@@ -24,6 +25,9 @@ from platform_api.orchestration.workflow_check import (
 APPROVERS: Final = "approvers"
 """The block's setting for how many Approvers decide, one after the other."""
 MOST_APPROVERS: Final = 2
+RESHAPES: Final = frozenset({"shape", "merge"})
+"""n8n's data blocks, such as Edit Fields or Filter, and Merge: they can change the items that pass
+through them."""
 
 
 @dataclass(frozen=True)
@@ -36,6 +40,10 @@ class Guarded:
     blocks: tuple[str, ...]
     changes: frozenset[str]
     """Those of them that are one of n8n's own blocks that could change something."""
+    reshapes: frozenset[str] = frozenset()
+    """Those of them that can change the items on their way to one that changes something, as an
+    Edit Fields between the step and a removal, so the Approvers' items may not be what it acts
+    on (the Fable review of DG-ASK, major 2)."""
 
 
 def approvers_of(parameters: Mapping[str, JsonValue]) -> int:
@@ -56,17 +64,48 @@ def guarded_by_asks(document: Mapping[str, Any]) -> tuple[Guarded, ...]:
     them. Raises Unreadable for a document that is not an n8n workflow's shape."""
     flow = read_flow(document)
     changes = frozenset(w.block for w in asked_before_writes(document) if not w.ours)
-    order = list(flow.blocks)
     return tuple(
-        Guarded(
-            block.name,
-            approvers_of(block.parameters),
-            tuple(name for name in order if name in (after := after_yes(flow, block.name))),
-            frozenset(after) & changes,
-        )
+        _guarded(flow, block.name, approvers_of(block.parameters), changes)
         for block in flow.blocks.values()
         if asks(flow, block.name)
     )
+
+
+def _guarded(flow: Flow, ask: str, approvers: int, changes: frozenset[str]) -> Guarded:
+    after = after_yes(flow, ask)
+    changed = after & changes
+    return Guarded(
+        ask,
+        approvers,
+        tuple(name for name in flow.blocks if name in after),
+        changed,
+        frozenset(
+            name
+            for name in after
+            if _kind(flow, name) in RESHAPES and _leads_to(flow, name, after, changed)
+        ),
+    )
+
+
+def _kind(flow: Flow, name: str) -> str | None:
+    spec = flow.blocks[name].spec
+    return None if spec is None else spec.kind
+
+
+def _leads_to(flow: Flow, start: str, within: frozenset[str], targets: frozenset[str]) -> bool:
+    """Whether a run goes on from `start` to one of `targets` through `within` only."""
+    seen: set[str] = set()
+    stack = [edge.target for edge in flow.after(start)]
+    while stack:
+        name = stack.pop()
+        if name in targets:
+            return True
+        if name in seen or name not in within:
+            continue
+        seen.add(name)
+        stack.extend(edge.target for edge in flow.after(name))
+        stack.extend(inside for by, inside in flow.run_by if by == name)
+    return False
 
 
 def fewest_approvers(guarded: Sequence[Guarded], block: str) -> int | None:
