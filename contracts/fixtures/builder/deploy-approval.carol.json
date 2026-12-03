@@ -387,12 +387,16 @@
     {
       "system": "GitHub",
       "address": "https://api.github.com",
-      "account": null
+      "account": null,
+      "renewed_by": null,
+      "renewed_at": null
     },
     {
       "system": "Jira",
       "address": "https://jira.example.test",
-      "account": "bot@example.test"
+      "account": "bot@example.test",
+      "renewed_by": null,
+      "renewed_at": null
     }
   ],
   "writes": [

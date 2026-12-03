@@ -1800,6 +1800,80 @@
       ],
       "type": "string"
     },
+    "KeyRenewed": {
+      "additionalProperties": false,
+      "description": "A system the run's deployed version uses had its key renewed after that version was\ndeployed. A renewal pauses nothing (ADR 0061, section 4), so the run's log says it.",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "data": {
+          "$ref": "#/$defs/KeyRenewedData"
+        },
+        "kind": {
+          "const": "key_renewed",
+          "default": "key_renewed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "summary": {
+          "title": "Summary",
+          "type": "string"
+        },
+        "ts": {
+          "format": "date-time",
+          "title": "Ts",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "seq",
+        "ts",
+        "actor",
+        "summary",
+        "data"
+      ],
+      "title": "KeyRenewed",
+      "type": "object"
+    },
+    "KeyRenewedData": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "description": "When that renewal was saved.",
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "by": {
+          "description": "Who renewed the system's key last, by name.",
+          "title": "By",
+          "type": "string"
+        },
+        "system": {
+          "description": "As the version's deploy record names it.",
+          "title": "System",
+          "type": "string"
+        }
+      },
+      "required": [
+        "system",
+        "by",
+        "at"
+      ],
+      "title": "KeyRenewedData",
+      "type": "object"
+    },
     "Leg": {
       "enum": [
         "work",
@@ -3099,6 +3173,7 @@
       "fix_round": "#/$defs/FixRound",
       "fix_started": "#/$defs/FixStarted",
       "fix_tried": "#/$defs/FixTried",
+      "key_renewed": "#/$defs/KeyRenewed",
       "leg_dispatched": "#/$defs/LegDispatched",
       "run_created": "#/$defs/RunCreated",
       "run_expired": "#/$defs/RunExpired",
@@ -3188,6 +3263,9 @@
     },
     {
       "$ref": "#/$defs/ExecutionLinked"
+    },
+    {
+      "$ref": "#/$defs/KeyRenewed"
     },
     {
       "$ref": "#/$defs/RunSkipped"

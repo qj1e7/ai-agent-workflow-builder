@@ -18,7 +18,8 @@
       "reads": [
         "Reads Jira issues"
       ],
-      "changes": []
+      "changes": [],
+      "set_in_settings": null
     },
     {
       "system": "slack",
@@ -38,7 +39,8 @@
       "reads": [],
       "changes": [
         "Posts a message in Slack"
-      ]
+      ],
+      "set_in_settings": null
     },
     {
       "system": "zendesk",
@@ -56,7 +58,8 @@
       "updated_by_name": null,
       "updated_at": null,
       "reads": [],
-      "changes": []
+      "changes": [],
+      "set_in_settings": null
     },
     {
       "system": "pagerduty",
@@ -74,7 +77,8 @@
       "updated_by_name": null,
       "updated_at": null,
       "reads": [],
-      "changes": []
+      "changes": [],
+      "set_in_settings": null
     }
   ],
   "offered": [

@@ -55,5 +55,6 @@
     "Now runs every day at 7:30.",
     "Deleted \u201cAsk an Approver\u201d."
   ],
-  "deployed_with_approval_off": false
+  "deployed_with_approval_off": false,
+  "keys_renewed": []
 }
