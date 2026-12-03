@@ -28,7 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, unpinned_notices
+from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, pin_for_tests
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -1279,14 +1279,11 @@ class N8nApi:
         found: dict[str, Any] = _expect(response).json()
         return found
 
-    async def unpinned(self, workflow_id: str) -> list[str]:
-        """The draft's notice blocks whose output is not pinned, so a test run would post."""
-        return unpinned_notices(await self.draft(workflow_id) or {})
-
     async def run_draft(self, workflow_id: str, item: Mapping[str, Any]) -> str:
         """/rest: runs the draft by hand from Start from the Portal with this item as its output,
         and answers the execution's id at once (P7 Q3, body B). n8n runs the stored draft, with
-        the output pinned for each notice block, so a test run posts nothing."""
+        the workflow's pinned output in place of each block that has one, so a test run runs
+        none of them (`workflow_check.unpinned_for_tests`)."""
         body: dict[str, Any] = {
             "triggerToStartFrom": {
                 "name": START_NAME,
@@ -1510,7 +1507,12 @@ class N8nApi:
         before = await self.workflow(workflow_id)
         if before is None or before.version_id != expected_version_id:
             return ChangedInN8n()
-        wanted = document_of(change(before.document))
+        changed = change(before.document)
+        wanted = document_of(changed)
+        if "pinData" in changed:
+            # Pinned output lives on the workflow, not on a version, and n8n's PUT keeps the
+            # workflow's own when the body names none (workflow-entity-mapper.js, 2.42.6).
+            wanted["pinData"] = changed["pinData"]
         put = await self._public(
             "PUT", f"/workflows/{workflow_id}", wanted, params={"publishIfActive": "false"}
         )
@@ -1774,8 +1776,9 @@ class N8nWorkflows:
         """Creates the workflow, then reads it back and compares, because n8n may keep something
         other than what was sent. A draft that did not land as sent is removed again. `created`
         hears n8n's id as soon as n8n gives it, so a caller can record it before anything else
-        can fail."""
-        made = await self._api.create(document)
+        can fail. It goes in with the pins a test run needs (`pin_for_tests`), as every version the
+        platform writes to its n8n does, since a kept version comes back from n8n with none."""
+        made = await self._api.create(pin_for_tests(document))
         try:
             if created is not None:
                 await created(made.id)
@@ -1810,7 +1813,7 @@ class N8nWorkflows:
         self, workflow_id: str, expected_version_id: str, document: Mapping[str, Any], live: bool
     ) -> Written | ChangedInN8n:
         written = await self._api.write(
-            workflow_id, expected_version_id, lambda _: dict(document), publish=live
+            workflow_id, expected_version_id, lambda _: pin_for_tests(document), publish=live
         )
         if live and isinstance(written, Written):
             await self._live(workflow_id, written.version_id)

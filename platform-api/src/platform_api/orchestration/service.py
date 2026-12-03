@@ -419,6 +419,11 @@ class RetryChecks(Protocol):
 
 
 NOT_CHECKED = "The platform can't check this run just now, so it wasn't retried."
+TEST_STARTS_AGAIN = (
+    "A test run can only start again from its first step, and this one can't. Start a new test run."
+)
+"""n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
+pinned output may not stand in for them (DG-PIN)."""
 
 
 def approval_link(approval_id: ApprovalId) -> str:
@@ -1321,6 +1326,8 @@ class Orchestrator:
                 kind: StartKind = "test" if test else "retry"
                 await self._enqueue_start(uow, record.run_id, kind, moved.state.attempt, at)
                 return Retried(resumes)
+            case FromTheStop() | FromTheTrigger() if test:
+                return NotRetryable(TEST_STARTS_AGAIN)
             case FromTheStop() | FromTheTrigger():
                 pass
         if execution is None:
@@ -1569,6 +1576,8 @@ class Orchestrator:
                 raise DispatchFailure(detail)
             case NotRetryable(detail=detail):
                 refused: str | None = detail
+            case FromTheStop() | FromTheTrigger() if test:
+                refused = TEST_STARTS_AGAIN
             case FromTheStop() | FromTheTrigger():
                 answer = await self._starts.retry(execution, workflow_id)
                 refused = None if answer is None else answer.detail

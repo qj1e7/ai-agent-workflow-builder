@@ -47,10 +47,16 @@ from platform_api.orchestration.runs import (
     FailureReason,
     Outcome,
     Pending,
+    ResumeAct,
     Succeeded,
     Working,
 )
-from platform_api.orchestration.service import NotRetryable, Orchestrator, Retried
+from platform_api.orchestration.service import (
+    TEST_STARTS_AGAIN,
+    NotRetryable,
+    Orchestrator,
+    Retried,
+)
 from platform_api.orchestration.spec import CardRun, CardsTask, N8nTarget, RunSpec
 from platform_api.orchestration.store import RETRY, START, RunRecord, Store
 from platform_api.orchestration.write_actions import WriteGateway
@@ -60,6 +66,7 @@ from platform_api.shared import (
     TEAM_TIME_ZONE,
     N8nExecutionId,
     Principal,
+    ProposalId,
     RunId,
     UserId,
 )
@@ -90,6 +97,7 @@ from tests.test_n8n_wait import (
 )
 from tests.test_n8n_write import Flaky, Writes
 from tests.test_orchestrator import PUBLIC_BASE_URL, mint, open_harness
+from tests.test_workflow_check import RUN_FOR_REAL
 
 pytestmark = pytest.mark.anyio
 
@@ -346,23 +354,30 @@ async def test_run_now_goes_from_the_trigger_to_bob_s_yes_and_one_ticket(e: Engi
     assert isinstance(done, Succeeded) and done.outcome is Outcome.WRITTEN
 
 
-async def test_safety_a_test_run_never_starts_while_a_notice_block_would_post(e: Engine):
-    """n8n runs a block whose output is pinned only in a run by hand, a test run, and uses the
-    pinned output there instead (ADR 0045, as amended). A notice with none would post."""
-    slack = {
-        "name": "Tell Slack",
-        "type": "n8n-nodes-base.slack",
-        "typeVersion": 2.7,
-        "parameters": {"channelId": {"__rl": True, "value": "C1", "mode": "id"}},
+def nodes_of(blocks: Mapping[str, tuple[str, float, dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [
+        {"name": name, "type": block_type, "typeVersion": version, "parameters": parameters}
+        for name, (block_type, version, parameters) in blocks.items()
+    ]
+
+
+async def test_safety_a_pin_on_a_tool_is_no_pin_so_its_agent_s_test_run_never_starts(e: Engine):
+    """Spike DG-S1, R1: n8n keeps a pin on a block an AI Agent runs inside it, and never reads
+    it, so the tool wrote. Only a pin on the agent stops its model and its tools."""
+    e.records.workflows[WORKFLOW]["nodes"] = [
+        *nodes_of({"AI Agent": RUN_FOR_REAL["AI Agent"]}),
+        {"name": "Write tool", "type": "n8n-nodes-base.jiraTool", "typeVersion": 1},
+    ]
+    e.records.workflows[WORKFLOW]["connections"] = {
+        "Write tool": {"ai_tool": [[{"node": "AI Agent", "type": "ai_tool", "index": 0}]]}
     }
-    e.records.workflows[WORKFLOW]["nodes"] = [slack]
-    await e.start(replace(OWN, stops_at_gate=True))
+    e.records.workflows[WORKFLOW]["pinData"] = {"Write tool": [{"json": {"made": "up"}}]}
+    run_id = await e.start(replace(OWN, stops_at_gate=True))
     await e.tick()
-    assert e.records.draft_runs == [], "not started, so nothing posted"
-    e.records.workflows[WORKFLOW]["pinData"] = {
-        "Tell Slack": [{"json": {"skipped": "Slack notice skipped in the test run."}}]
-    }
-    assert await e.api.unpinned(WORKFLOW) == []
+
+    assert e.records.draft_runs == []
+    failed = await e.state(run_id)
+    assert isinstance(failed, Failed) and '"AI Agent"' in failed.failure.message
 
 
 async def test_safety_a_test_run_runs_the_draft_by_hand_asks_nobody_and_writes_nothing(
@@ -586,6 +601,66 @@ async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_ag
     await e.tick(timedelta(seconds=3))
     assert e.trigger.posts == [] and e.records.retries == []
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+async def failed_test_run(e: Engine) -> tuple[RunId, str]:
+    """A test run whose Read failed, as n8n ran the draft by hand."""
+    e.pinned.on = False
+    run_id = await e.start(replace(OWN, stops_at_gate=True))
+    await e.tick()
+    pending = await e.state(run_id)
+    assert isinstance(pending, Pending) and pending.claimant is not None
+    execution = pending.claimant
+    e.sources.down = True
+    await e.call(execution, READ, "Read release")
+    await e.failed_by_its_deadline(run_id)
+    e.sources.down = False
+    e.stopped_at(execution, READ_BLOCK)
+    return run_id, execution
+
+
+async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_trigger(e: Engine):
+    """n8n's own retry picks up at the block that stopped and runs n8n's blocks after it in a run
+    that isn't by hand, where n8n may not use their pinned output. So a test run starts again
+    from its trigger, as a run by hand of the draft, and the pin check sees every start (DG-PIN)."""
+    run_id, _ = await failed_test_run(e)
+    assert len(e.records.draft_runs) == 1
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [] and await e.outbox(RETRY) == [], "n8n's own retry is never asked"
+    assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: Engine):
+    """Only a run that stopped while making changes can't start again, which a test run never
+    reaches today. Were one to, it is refused rather than carried on by n8n's retry, which isn't a
+    run by hand."""
+    run_id, _ = await failed_test_run(e)
+    async with e.h.db.transaction("orchestration") as uow:
+        record = await Store().load_run(uow, run_id, lock=True)
+        assert record is not None and isinstance(record.state, Failed)
+        acting = replace(record.state, resume=ResumeAct(ProposalId("prop_1"), None, 1))
+        await Store().save_run(uow, record, acting)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(TEST_STARTS_AGAIN)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
+
+
+async def test_safety_a_retry_queued_for_a_test_run_is_never_sent_to_n8n(e: Engine):
+    """A retry an earlier release queued from the stop of a test run is given up, not sent."""
+    run_id, execution = await failed_test_run(e)
+    async with e.h.db.transaction("orchestration") as uow:
+        payload = {"execution_id": execution, "workflow_id": WORKFLOW}
+        await Store().enqueue(uow, run_id, RETRY, payload, uow.now)
+
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [], "n8n's own retry is never asked"
+    [row] = await e.outbox(RETRY)
+    assert (row["status"], row["last_error"]) == ("given_up", TEST_STARTS_AGAIN)
 
 
 def needs_a_fix(e: Engine) -> None:

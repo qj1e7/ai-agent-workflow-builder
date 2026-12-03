@@ -19,7 +19,7 @@ from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, Still
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import StartKind, start_signature
 from platform_api.orchestration.spec import N8nTarget
-from platform_api.orchestration.workflow_check import unpinned_notices
+from platform_api.orchestration.workflow_check import unpinned_for_tests
 from platform_api.shared import NO_START_BLOCK, N8nExecutionId, RunId
 
 
@@ -67,6 +67,17 @@ class RunStarts(Protocol):
         """None once n8n shows a retry of the execution. Raises DispatchFailure when n8n could
         not be asked, or has not shown one yet, to be tried again."""
         ...
+
+
+def would_run_for_real(blocks: list[str]) -> str:
+    """Why a test run did not start: these blocks have no pinned output, so n8n would run them
+    for real. The platform pins each in every version it lays out or reads back, before it is
+    approved, so only an edit in n8n, or a version from before DG-PIN, leaves one with none."""
+    names = ", ".join(f'"{name}"' for name in blocks)
+    return (
+        f"{names} would run for real in a test run, so the test run did not start. Pin the "
+        "output of each in n8n."
+    )
 
 
 DRAFT_CHANGED = (
@@ -129,12 +140,8 @@ class N8nStarts:
                 )
             if target.draft_version is not None and draft.get("versionId") != target.draft_version:
                 raise DispatchFailure(DRAFT_CHANGED)
-            if unpinned := unpinned_notices(draft):
-                names = ", ".join(f'"{name}"' for name in unpinned)
-                raise DispatchFailure(
-                    f"{names} would post in a test run, so the test run did not start. Pin its "
-                    "output in n8n."
-                )
+            if unpinned := unpinned_for_tests(draft):
+                raise DispatchRefused(would_run_for_real(unpinned))
             return N8nExecutionId(await self._api.run_draft(target.workflow_id, item))
         except (N8nError, httpx.HTTPError) as error:
             raise DispatchFailure(f"n8n did not run the draft: {_words(error)}") from None

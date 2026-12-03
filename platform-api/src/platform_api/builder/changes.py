@@ -109,6 +109,7 @@ from platform_api.orchestration import (
     attach_keys,
     copy_owner,
     grade,
+    pin_for_tests,
     sandbox_digest,
     sandbox_form,
     workflow_digest,
@@ -388,7 +389,8 @@ def candidate_of(
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each
     block it still has, Record the run after each trigger, and the platform's keys put back (ADR
-    0058, point 2)."""
+    0058, point 2). Each block a test run would run for real is pinned before an approval binds
+    the candidate's digest, so the deploy's test run writes the pins with it (DG-PIN)."""
     kept = sandbox_form(copy)
     names = {str(node.get("name")) for node in kept["nodes"]}
     pins = cast(Mapping[str, Any], live.get("pinData") or {})
@@ -401,7 +403,7 @@ def candidate_of(
     }
     if kept_pins := {name: deepcopy(pin) for name, pin in pins.items() if name in names}:
         document["pinData"] = kept_pins
-    return attach_keys(record_runs(document, use_case_id), keys)
+    return pin_for_tests(attach_keys(record_runs(document, use_case_id), keys))
 
 
 # The copy in the sandbox n8n

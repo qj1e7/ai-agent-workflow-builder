@@ -1,15 +1,19 @@
 """P5. A test run writes nothing and posts nothing. The write gateway refuses a test run's write,
-a Tell in a test run sends nothing, and each of n8n's own blocks that could change or send
-something runs on pinned output in a test run, which never starts while a notice block has none.
-A test run stops at its approval step, so it asks nobody either, and from DG7 one with no
-approval step ends at its first write as passed, with what it would make (spike DG-S2)."""
+a Tell in a test run sends nothing, and every block a test run would run for real runs on pinned
+output instead, as a test run is a run by hand, the only run in which n8n uses it. Since DG-PIN
+that is every block but ours, n8n's triggers and data blocks and a read the class file names, and
+a block that runs others inside it is pinned as a whole. A test run never starts while one has no
+pin, and starts again only from its trigger. A test run stops at its approval step, so it asks
+nobody either, and from DG7 one with no approval step ends at its first write as passed, with
+what it would make (spike DG-S2)."""
 
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal, get_args
 
 import pytest
 
-from platform_api.orchestration import WorkflowPlan
+from platform_api.orchestration import WorkflowPlan, pin_for_tests, unpinned_for_tests
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_STOPS,
@@ -17,16 +21,28 @@ from platform_api.orchestration.n8n_calls import (
     Deployed,
     WouldMake,
 )
+from platform_api.orchestration.node_classes import (
+    NODE_CLASSES,
+    BlockKind,
+    Classed,
+    OnType,
+    Operations,
+    Resources,
+    Runs,
+)
 from platform_api.orchestration.runs import Failed, Outcome, Pending, Succeeded
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.tell import Told
+from platform_api.orchestration.workflow_check import KEEPS_WHAT_IT_SAW, public_address
 from platform_api.shared import RunId
 from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
-from tests.test_n8n_engine import OWN, Engine, e
+from tests.test_n8n_engine import OWN, Engine, e, nodes_of
 from tests.test_n8n_tell import Tells, t
 from tests.test_n8n_write import MAKE, Writes, read_and_propose, w
+from tests.test_workflow_check import RUN_FOR_REAL, with_block
+from tests.test_workflow_check import release_check as golden
 
 pytestmark = pytest.mark.anyio
 
@@ -114,20 +130,113 @@ async def test_a_tell_in_a_test_run_sends_nothing(t: Tells):
     assert t.flow.posts == [], "nothing was posted or emailed"
 
 
-async def test_a_test_run_never_starts_while_a_notice_block_would_post(e: Engine):
-    """n8n uses a block's pinned output in place of running it only in a run by hand, which a
-    test run is. A notice with none would post."""
-    e.records.workflows[WORKFLOW]["nodes"] = [
-        {
-            "name": SLACK_POST["name"],
-            "type": SLACK_POST["type"],
-            "typeVersion": SLACK_POST["version"],
-            "parameters": SLACK_POST["parameters"],
-        }
-    ]
+@pytest.mark.parametrize("name", list(RUN_FOR_REAL))
+async def test_safety_a_test_run_never_starts_while_a_block_it_would_run_for_real_has_no_pin(
+    e: Engine, name: str
+):
+    """n8n runs a block whose output is pinned only in a run by hand, a test run, and uses the
+    pinned output there instead (ADR 0045, as amended). Any block but ours, n8n's triggers and
+    data blocks and a read the class file names would run for real without one (DG-PIN). Trying
+    again would meet the same draft, so the run stops at once with the block's name."""
+    e.records.workflows[WORKFLOW]["nodes"] = nodes_of({name: RUN_FOR_REAL[name]})
+    run_id = await e.start(replace(OWN, stops_at_gate=True))
+    await e.tick()
+
+    assert e.records.draft_runs == [], "not started, so nothing ran"
+    failed = await e.state(run_id)
+    assert isinstance(failed, Failed) and not failed.failure.retryable
+    assert failed.failure.message == (
+        f'n8n did not take the start: "{name}" would run for real in a test run, so the test '
+        "run did not start. Pin the output of each in n8n."
+    )
+
+    e.records.workflows[WORKFLOW] |= pin_for_tests(e.records.workflows[WORKFLOW])
     await e.start(replace(OWN, stops_at_gate=True))
     await e.tick()
-    assert e.records.draft_runs == [], "not started, so nothing posted"
+    assert len(e.records.draft_runs) == 1, "pinned as Deploy to live pins it, it starts"
+
+
+type InATestRun = Literal["ours", "as it is", "by what it does"]
+
+IN_A_TEST_RUN: Mapping[BlockKind, InATestRun] = {
+    **dict.fromkeys(
+        ("start", "record", "read", "agent", "propose", "ask", "write", "tell", "report"), "ours"
+    ),
+    **dict.fromkeys(
+        ("schedule", "manual", "error", "branch", "merge", "end", "note", "shape"), "as it is"
+    ),
+    "system": "by what it does",
+}
+"""What a test run does with each kind of block the class file names. It runs ours, which call
+our API, and that writes and tells nothing in a test run. It runs n8n's triggers, which a run by
+hand from Start from the Portal never starts, and the blocks that only route or reshape items,
+as it is, unless one keeps what it saw for later runs. It runs n8n's blocks for a system only for
+a read the class file names, at a public address when it calls the one written in it. Anything
+else, or any of these in a version or with a choice the class file doesn't let run, runs on
+pinned output. A new kind fails the test below until it says."""
+
+
+def test_every_kind_of_block_says_what_a_test_run_does_with_it():
+    assert set(IN_A_TEST_RUN) == set(get_args(BlockKind.__value__))
+
+
+def choices(classed: Classed) -> list[dict[str, Any]]:
+    """Parameters for each thing a version of a type may be asked to do, as the class file
+    classes it."""
+    match classed:
+        case Operations(by=by, classes=classes):
+            return [{by: what} for what in classes]
+        case Resources(operations=operations):
+            return [
+                {"resource": resource, **asked}
+                for resource, picked in operations.items()
+                for asked in ([{}] if picked == "off" else choices(picked))
+            ]
+        case _:
+            return [{}]
+
+
+def runs_as_it_is(block_type: str, version: float, parameters: dict[str, Any]) -> bool:
+    kind = NODE_CLASSES.blocks().get(block_type)
+    verdict = NODE_CLASSES.verdict(block_type, version, parameters)
+    match None if kind is None else IN_A_TEST_RUN[kind]:
+        case "ours":
+            return True
+        case "as it is":
+            doing = NODE_CLASSES.doing(block_type, version, parameters)
+            return doing is not None and (block_type, doing[0]) not in KEEPS_WHAT_IT_SAW
+        case "by what it does":
+            addresses = (
+                () if not isinstance(verdict, Runs) or verdict.use is None else verdict.use.address
+            )
+            return (
+                isinstance(verdict, Runs)
+                and verdict.on == "read"
+                and all(public_address(parameters.get(path)) for path in addresses)
+            )
+        case None:
+            return False
+
+
+@pytest.mark.parametrize("block_type", [*NODE_CLASSES.names(), "n8n-nodes-base.nobodyClassedIt"])
+def test_a_test_run_runs_a_block_for_real_only_when_it_changes_and_sends_nothing(
+    block_type: str,
+):
+    """Each version and choice of each type the class file names, and one it doesn't, after the
+    release check's Compare."""
+    entry = NODE_CLASSES.entry(block_type)
+    asked = (
+        [(float(v), p) for v, c in entry.versions.items() for p in choices(c)]
+        if isinstance(entry, OnType)
+        else [(1.0, {})]
+    )
+    wrong: list[tuple[float, dict[str, Any]]] = []
+    for version, parameters in asked:
+        document = with_block(golden(), block_type, "Added", version=version, parameters=parameters)
+        expected = [] if runs_as_it_is(block_type, version, parameters) else ["Added"]
+        if unpinned_for_tests(document) != expected or unpinned_for_tests(pin_for_tests(document)):
+            wrong.append((version, parameters))
+    assert wrong == []
 
 
 N8N_BLOCKS_THAT_CHANGE_OR_SEND = [

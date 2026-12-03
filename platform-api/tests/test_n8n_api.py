@@ -284,6 +284,53 @@ async def test_n8n_keeps_the_version_id_when_a_write_changes_no_block() -> None:
     assert isinstance(written, Written) and written.version_id == created.version_id
 
 
+async def test_a_write_puts_the_pins_its_document_holds_on_the_workflow_and_keeps_them_else() -> (
+    None
+):
+    """Pinned output lives on the workflow, not on a version: n8n 2.42.6's PUT sets the
+    workflow's pins when its body names some, and keeps them when it names none
+    (workflow-entity-mapper.js). A change's test run needs the pins of the blocks it adds."""
+    n8n = FakeN8n()
+    api = api_for(n8n)
+    created = await api.create(DOCUMENT)
+    pins = {"Hook": [{"json": {"skipped": "Hook skipped in the test run."}}]}
+
+    written = await api.write(
+        created.id, created.version_id, lambda d: {**d, "pinData": pins}, publish=False
+    )
+    assert isinstance(written, Written) and written.version_id == created.version_id
+    assert n8n.workflows[created.id]["pinData"] == pins
+
+    await api.write(created.id, created.version_id, renamed, publish=False)
+    assert n8n.workflows[created.id]["pinData"] == pins, "a body with none keeps the workflow's"
+
+
+def with_a_hook(document: dict[str, Any]) -> dict[str, Any]:
+    """A version as the platform kept it from n8n, with n8n's HTTP Request and no pins."""
+    hook = {"name": "Hook", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2}
+    return {**document, "nodes": [*document["nodes"], hook]}
+
+
+SKIPPED_HOOK = {"Hook": [{"json": {"skipped": "Hook skipped in the test run."}}]}
+
+
+async def test_each_version_the_platform_writes_to_its_n8n_carries_the_pins_a_test_needs() -> None:
+    """Interrogate, Reviewer A: a version put back, restored or moved comes from what the
+    platform kept, which n8n gives with no pins, so the platform's own writes pin it, as a layout
+    does, else its next test run would never start."""
+    n8n = FakeN8n()
+    workflows = failures_for(n8n)
+    saved = await workflows.save_draft(with_a_hook(DOCUMENT))
+    assert n8n.workflows[saved.workflow_id]["pinData"] == SKIPPED_HOOK
+
+    n8n.workflows[saved.workflow_id]["pinData"] = {}
+    written = await workflows.change(
+        saved.workflow_id, saved.version_id, with_a_hook(DOCUMENT), False
+    )
+    assert isinstance(written, Written) and written.version_id == saved.version_id
+    assert n8n.workflows[saved.workflow_id]["pinData"] == SKIPPED_HOOK
+
+
 async def test_write_refuses_when_the_draft_changed_since_the_platform_read_it() -> None:
     n8n = FakeN8n()
     api = api_for(n8n)

@@ -695,24 +695,109 @@ def face(node_type: str, version: JsonValue, parameters: Mapping[str, JsonValue]
     return Face(spec.kind, ours, tag, verdict.on == "notice")
 
 
-def skipped_in_tests(said: str) -> str:
-    """What a notice block's pinned output says, in place of a post, in a test run."""
-    return f"{said} notice skipped in the test run."
+QUIET_IN_TESTS: Final[frozenset[BlockKind]] = frozenset(
+    {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
+)
+"""The kinds of n8n's own blocks a test run may run as they are, when the class file lets them run:
+its triggers, which a run by hand from Start from the Portal never starts, and its blocks that
+only route or reshape items. A read the class file names may run too (`_quiet`)."""
+KEEPS_WHAT_IT_SAW: Final = frozenset(
+    {("n8n-nodes-base.removeDuplicates", "removeItemsSeenInPreviousExecutions")}
+)
+"""Data blocks that record what they saw in n8n's store for later runs, in a run by hand too
+(n8n 2.42.6's deduplication helpers have no check of the mode), so a test run would change what
+the next live run drops. Each needs a pin."""
 
 
-def unpinned_notices(document: Mapping[str, Any]) -> list[str]:
-    """Each of n8n's own notice blocks whose output is not pinned, which a test run, a manual run
-    by hand, would post from. n8n ignores pinned output in every run that is not by hand."""
-    pinned = cast(Mapping[str, Any], document.get("pinData") or {})
-    return [
-        str(node.get("name"))
-        for node in cast(list[dict[str, Any]], document.get("nodes") or [])
-        if not node.get("disabled")
-        and face(
-            str(node.get("type")), node.get("typeVersion"), node.get("parameters") or {}
-        ).notice
-        and not pinned.get(str(node.get("name")))
+def _skipped(block: str) -> str:
+    """What a block's pinned output says, in place of what it would do, in a test run."""
+    return f"{block} skipped in the test run."
+
+
+def unpinned_for_tests(document: Mapping[str, Any]) -> list[str]:
+    """Each block a test run, a run by hand, would run for real, as it has no pinned output. That
+    is any block but one of ours, one of n8n's triggers or data blocks, or a read the class file
+    names, so a block nobody classed is one too. n8n uses a block's pinned output in place of
+    running it only in a run by hand, so a pin changes no other run. A block that runs others
+    inside it, as an AI Agent runs its model and tools, needs a pin whatever it is, and the
+    blocks it runs need none, since n8n never reads their pins (spike DG-S1, R1)."""
+    pins = _pins(document)
+    return [name for name in _run_for_real(document) if not _pinned(pins.get(name))]
+
+
+def pin_for_tests(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The document with pinned output, saying it was skipped, for each block
+    `unpinned_for_tests` names, so a test run runs none of them. A pin already there is kept, and
+    a document that needs none comes back as it was."""
+    unpinned = unpinned_for_tests(document)
+    if not unpinned:
+        return dict(document)
+    skipped = {name: [{"json": {"skipped": _skipped(name)}}] for name in unpinned}
+    return {**document, "pinData": {**_pins(document), **skipped}}
+
+
+def _run_for_real(document: Mapping[str, Any]) -> list[str]:
+    """Each block a test run would run for real were it not pinned, in the document's order. A
+    block turned off runs nothing, as n8n reads `disabled` only when it is true. A block runs only
+    inside the one it serves when its links out are all ai_ links and no main link leads to or
+    from it. A document this can't read as a workflow has none such, so every block but ours
+    needs a pin."""
+    nodes = document.get("nodes")
+    raw = [
+        cast(Mapping[str, Any], node)
+        for node in cast(list[object], nodes if isinstance(nodes, list) else [])
+        if isinstance(node, Mapping)
     ]
+    off = {str(node.get("name")) for node in raw if node.get("disabled") is True}
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        named = ((str(node.get("name")), str(node.get("type"))) for node in raw)
+        return [name for name, node_type in named if name not in off and not _ours(node_type)]
+    steps = {edge.source for edge in flow.edges} | {edge.target for edge in flow.edges}
+    inside = {runs for _, runs in flow.run_by} - steps
+    served = {by for by, _ in flow.run_by}
+    return [
+        block.name
+        for block in flow.blocks.values()
+        if block.name not in off | inside
+        and not _ours(block.type)
+        and (block.name in served or not _quiet(block))
+    ]
+
+
+def _ours(node_type: str) -> bool:
+    return node_type.startswith(OURS) and node_type in NODE_TYPES
+
+
+def _quiet(block: Block) -> bool:
+    """One of n8n's own blocks a test run may run as it is: a trigger, a data block or a read,
+    as the class file lets it run with its version and parameters, and a read that calls an
+    address written in it only when that is a public web address, as the checker holds it."""
+    if block.spec is None:
+        return False
+    verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
+    if not isinstance(verdict, Runs):
+        return False
+    if block.spec.kind in QUIET_IN_TESTS:
+        doing = NODE_CLASSES.doing(block.type, block.version, block.parameters)
+        return doing is None or (block.type, doing[0]) not in KEEPS_WHAT_IT_SAW
+    addresses = () if verdict.use is None else verdict.use.address
+    return (
+        block.spec.kind == "system"
+        and verdict.on == "read"
+        and all(public_address(_at_path(block.parameters, path)) for path in addresses)
+    )
+
+
+def _pins(document: Mapping[str, Any]) -> dict[str, Any]:
+    pins = document.get("pinData")
+    return dict(cast(Mapping[str, Any], pins)) if isinstance(pins, Mapping) else {}
+
+
+def _pinned(pin: object) -> bool:
+    """n8n's pinned output is a list of items. An empty one is taken as none."""
+    return isinstance(pin, list) and len(cast(list[object], pin)) > 0
 
 
 def _runs_anyway(block: Block) -> bool:

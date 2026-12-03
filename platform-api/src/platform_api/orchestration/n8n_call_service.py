@@ -454,7 +454,9 @@ class NodeCalls:
         """Where a failed run of this workflow may carry on from, by the checks its first call
         makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
         ours that calls the platform, whose call checks the version again. From any other stop,
-        or one n8n has no failure for, the run starts again from its trigger."""
+        or one n8n has no failure for, the run starts again from its trigger. A test run always
+        starts again from its trigger: n8n's retry isn't a run by hand, so n8n may run a block
+        that has pinned output for real, and the start checks every block has its pin."""
         if await self._workflows.deleted(workflow_id):
             return NotRetryable(RETRY_DELETED)
         own = await self._workflows.workflow(workflow_id)
@@ -466,7 +468,7 @@ class NodeCalls:
                 version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
             return NotRetryable(refused)
-        if execution is None or self._failures is None:
+        if test or execution is None or self._failures is None:
             return FromTheTrigger()
         match await self._failures.failure(execution):
             case TryLater():
