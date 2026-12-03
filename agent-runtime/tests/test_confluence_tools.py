@@ -28,7 +28,7 @@ from agent_runtime.contract import (
 from agent_runtime.contracts import card_request, version_checker_card
 from agent_runtime.events import EventLog
 from agent_runtime.planner import FixedPlanner, run_cards
-from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, github_from, langgraph_tags
 from tests.test_card_runner import tool_answers
 
 BASE = "http://platform-api:8000"
@@ -65,7 +65,7 @@ def request_with(*tools: str | None) -> TaskRequest:
 def run(chat: ScriptedChat, confluence: FakeConfluence | None, request: TaskRequest):
     clock = FakeClock()
     runner = CardRunner(
-        FakeSource(langgraph_tags()[:8]),
+        github_from(FakeSource(langgraph_tags()[:8])),
         lambda _: None,
         sleep=clock.sleep,
         confluence_for=lambda _: confluence,

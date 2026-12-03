@@ -264,8 +264,8 @@ KIND_WORDS: Final[Mapping[SettingKind, str]] = {
 
 def setting_places(base: str, values: Mapping[str, object]) -> dict[str, SettingKind]:
     """The kind of setting each parameter path of the block must hold. Only a placeholder may
-    stand there. Our Read's and Propose a change's place is always a setting, so code can check
-    it against the places the team allows."""
+    stand there. Our Read's and Propose a change's place is always a setting, so the person gives
+    it and the drafter never guesses it."""
     places: dict[str, SettingKind] = dict(NEVER_GUESSED.get(base, {}))
     if base == f"{OURS}wabRead":
         places["place"] = READ_PLACES.get(str(values.get("source")), "text")

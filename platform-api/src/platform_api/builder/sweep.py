@@ -115,7 +115,7 @@ class OpenRequests(Protocol):
 
 
 class Graders(Protocol):
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+    async def known(self) -> KnownOptions: ...
 
 
 class PlatformsOwn(Protocol):
@@ -218,8 +218,12 @@ def moved_systems(described: Described | None, held: Mapping[str, SystemPlace]) 
 
 def systems_moved(names: Sequence[str]) -> str:
     """Why a workflow whose systems changed is off, and the way back (DG9)."""
-    if len(names) == 1:
+    if len(names) == 1 and " " not in names[0]:
         changed = f"{names[0]}'s address or account changed."
+    elif len(names) == 1:
+        # A name with a comma in it, as "Jira, for approved changes", closes with one.
+        closing = "," if "," in names[0] else ""
+        changed = f"The address or account of {names[0]}{closing} changed."
     else:
         changed = f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
     return f"{changed} Deploy to live again to turn it back on."
@@ -321,7 +325,7 @@ class VersionsSweep:
             rows = await (await conn.execute(_OWN + where, params)).fetchall()
         if not rows:
             return []
-        known = await self._graders.known({})
+        known = await self._graders.known()
         error_workflow = (
             await self._n8n.error_workflow_id() or await self._n8n.recorded_error_workflow_id()
         )

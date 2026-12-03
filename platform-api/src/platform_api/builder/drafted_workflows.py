@@ -20,7 +20,7 @@ before anything is kept or sent."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -120,11 +120,9 @@ from platform_api.orchestration import (
     CONFLUENCE_PAGE,
     DECLINE_REASONS,
     GITHUB_RELEASES,
-    JIRA_TICKETS,
     KEY_SHAPE,
     SANDBOX_NOT_MADE,
     TYPE_OF,
-    WATCHLIST_PLACE,
     Approved,
     ApprovedSetUp,
     CanEdit,
@@ -159,6 +157,7 @@ from platform_api.orchestration import (
     SetUpFinished,
     SetUpRefused,
     SetUpState,
+    SourceReads,
     StaffClosed,
     TryAgain,
     Verdict,
@@ -411,7 +410,12 @@ class Drafting(Protocol):
 
 
 class Facts(Protocol):
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+    async def known(self) -> KnownOptions: ...
+
+    @property
+    def sources(self) -> SourceReads:
+        """Where a Read block reads, whose lists the draft card's questions offer."""
+        ...
 
 
 class Channels(Protocol):
@@ -733,7 +737,7 @@ class DraftedWorkflows:
             return None
         if document is None:
             document = await self._check(kept.use_case_id, plan, error_workflow)
-        graded = grade(dict(document), error_workflow, self._zone, await self._known(plan))
+        graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
         report, access, _, _ = await self._report(document, plan, sources, None)
         return FixLaid(dict(document), graded.grade, report, access)
 
@@ -1556,7 +1560,7 @@ class DraftedWorkflows:
             error_workflow = await n8n.error_workflow_id()
             if error_workflow is None:
                 return TryAgain("n8n's error workflow is not loaded")
-            known = await self._known(newest.plan)
+            known = await self._facts.known()
             graded = grade(newest.document, error_workflow, self._zone, known)
             if graded.stops:
                 return Stop(NO_LONGER_PASSES)
@@ -1738,7 +1742,7 @@ class DraftedWorkflows:
 
     async def _laid(self, use_case_id: str, plan: WorkflowPlan, error_workflow: str) -> Laid:
         document = await self._check(use_case_id, plan, error_workflow)
-        graded = grade(document, error_workflow, self._zone, await self._known(plan))
+        graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
 
@@ -1757,7 +1761,7 @@ class DraftedWorkflows:
             ),
             {s.id: s.value for s in plan.settings if s.value is not None},
         )
-        known = await self._known(plan)
+        known = await self._facts.known()
         return attach_keys(laid, known.keys)
 
     async def _checked(
@@ -1785,7 +1789,7 @@ class DraftedWorkflows:
         """Code's report of a laid-out plan under today's rules, and whether it changes someone's
         access: a write whose yes needs two Approvers on each run."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
-        known = await self._known(plan)
+        known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
         settings = settings_of(plan, sources)
         givers = [s.source.by for s in settings if s.source is not None and s.source.by]
@@ -1803,12 +1807,6 @@ class DraftedWorkflows:
             for write in report.approves
         )
         return report, access, settings, names
-
-    async def _known(self, plan: WorkflowPlan) -> KnownOptions:
-        """The team's options, with each repository the plan reads, as a Planner's layout adds
-        the one it reads: any public repository's releases may be read."""
-        repos = [s.value for s in plan.settings if s.kind == "repository" and s.value]
-        return await self._facts.known({GITHUB_RELEASES: repos})
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()
@@ -2042,18 +2040,21 @@ class DraftedWorkflows:
             if self._channels is None
             else (await self._channels.listed())
         )
-        known = await self._facts.known({})
+        known = await self._facts.known()
+        pages = await self._facts.sources.places(CONFLUENCE_PAGE)
+        repositories = await self._facts.sources.places(GITHUB_RELEASES)
         when = (
             f"{listed.as_of.astimezone(ZoneInfo(self._zone)):%H:%M}"
             if listed.stale and listed.as_of is not None
             else None
         )
+        # One question asks for a Read's, a change's and n8n's Jira block's project, so it offers
+        # the team's projects, where a change may land, until DG14's lists read Jira's.
+        projects = {project for places in known.writes.values() for project in places}
         return DrafterFacts(
-            jira_projects=sorted(known.places.get(JIRA_TICKETS, frozenset())),
-            confluence_pages=sorted(known.places.get(CONFLUENCE_PAGE, frozenset())),
-            repositories=sorted(
-                known.places.get(GITHUB_RELEASES, frozenset()) - {WATCHLIST_PLACE.id}
-            ),
+            jira_projects=sorted(projects),
+            confluence_pages=sorted(page.id for page in pages),
+            repositories=sorted(repo.id for repo in repositories),
             channels=listed.channels,
         ), when
 

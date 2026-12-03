@@ -3,7 +3,7 @@ safety review, S1 to S3 and N2 to N4). The move into n8n is idempotent on the de
 move that can't finish never strands the drafted workflow, and the approval page and its route
 never take a yes the platform wouldn't deploy."""
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from copy import deepcopy
 from datetime import timedelta
 from typing import Any
@@ -23,7 +23,7 @@ from platform_api.orchestration import (
     SavedDraft,
 )
 from platform_api.orchestration.n8n import N8nWorkflows
-from tests.test_drafted_workflows import Lab, N8n, lab
+from tests.test_drafted_workflows import Facts, Lab, N8n, lab
 
 pytestmark = pytest.mark.anyio
 
@@ -109,12 +109,11 @@ async def test_a_yes_that_lands_before_a_new_revision_replaces_it_blocks_nothing
     assert (await lab.deploy(drafted_id, 4)).json()["state"] == "waiting"
 
 
-class NoProjects:
+class NoProjects(Facts):
     """The team's allowed Jira projects, emptied after the draft was sent."""
 
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
-        repos = frozenset({"fastapi/fastapi", *adding.get("github_releases", ())})
-        return KnownOptions(frozenset(), {"github_releases": repos}, {}, {}, {})
+    async def known(self) -> KnownOptions:
+        return KnownOptions(frozenset(), {}, {}, {})
 
 
 async def test_a_stop_under_today_s_rules_takes_approve_away_and_refuses_a_direct_yes(lab: Lab):

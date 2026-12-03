@@ -15,7 +15,7 @@ import pytest
 
 from platform_api.bootstrap import ask_for_restore
 from platform_api.builder import Builder
-from platform_api.builder.deploys import Deploys, HeldNow, counted_for
+from platform_api.builder.deploys import APPROVED_JIRA, Deploys, HeldNow, counted_for
 from platform_api.builder.layout import CREATE_TICKET, schedule_rule
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.moves import (
@@ -276,7 +276,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
             ALICE.user_id,
             {},
             None,
-            ("GitHub", "Jira"),
+            ("GitHub", "Jira", APPROVED_JIRA),
             record.pressed_at,
             {"Ask an Approver": AskStep(1, (CREATE_TICKET_STEP,))},
         ),

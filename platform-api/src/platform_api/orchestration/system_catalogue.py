@@ -16,7 +16,7 @@ default is required, since n8n's own check lets most types be saved empty.
 Pure."""
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, cast
 
@@ -112,6 +112,17 @@ class System:
     blocks: tuple[str, ...]
     """The n8n node types that use the key."""
     setup: Form | NeedsSetup
+    note: str | None = None
+    """What a person should know before giving the key, shown on its card and its form."""
+
+
+READS_FOR_ANYONE: Final = (
+    "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees "
+    "only what the team should read."
+)
+"""Our Read block reads any place a key reaches (ADR 0061, answer 5), so a key reads for every
+Operator who builds a workflow, even a place they can't see themselves (the lead's security
+review of DG13)."""
 
 
 def _signs_in(provider: str) -> NeedsSetup:
@@ -119,16 +130,27 @@ def _signs_in(provider: str) -> NeedsSetup:
 
 
 def _system(
-    id_: SystemId, name: str, blocks: Sequence[str], setup: Form | NeedsSetup, said: str = ""
+    id_: SystemId,
+    name: str,
+    blocks: Sequence[str],
+    setup: Form | NeedsSetup,
+    said: str = "",
+    note: str | None = None,
 ) -> System:
-    return System(id_, name, said or name, tuple(f"n8n-nodes-base.{b}" for b in blocks), setup)
+    return System(
+        id_, name, said or name, tuple(f"n8n-nodes-base.{b}" for b in blocks), setup, note
+    )
 
 
 CATALOGUE: Final[Mapping[SystemId, System]] = {
     s.id: s
     for s in (
         _system(
-            "jira", "Jira", ["jira"], Form("jiraSoftwareCloudApi", UrlField("domain"), "email")
+            "jira",
+            "Jira",
+            ["jira"],
+            Form("jiraSoftwareCloudApi", UrlField("domain"), "email"),
+            note=READS_FOR_ANYONE,
         ),
         _system("gitlab", "GitLab", ["gitlab"], Form("gitlabApi", UrlField("server"), None)),
         _system(
@@ -215,23 +237,16 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             ["postgres"],
             Form("postgres", Database("host", "port", "database"), "user"),
         ),
-        _system("github", "GitHub", ["github"], Form("githubApi", UrlField("server"), "user")),
+        _system(
+            "github",
+            "GitHub",
+            ["github"],
+            Form("githubApi", UrlField("server"), "user"),
+            note=READS_FOR_ANYONE,
+        ),
     )
 }
 SYSTEM_IDS: Final = tuple(CATALOGUE)
-SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {
-    "jira": (
-        "Jira is set in the platform's settings, JIRA_BASE_URL and N8N_KEY_JIRA_TOKEN, because the "
-        "platform's own blocks write to that Jira, so it can't be added or changed here yet."
-    ),
-    "github": (
-        "GitHub is set in the platform's settings, N8N_KEY_GITHUB_TOKEN, because the platform's "
-        "own Read block reads GitHub with it, so it can't be added or changed here yet."
-    ),
-}
-"""Systems our own blocks use from the platform's settings, not from a key on Systems, until DG13
-moves them onto System keys. A key there would make the deploy record and the approval card name
-a place those blocks never use (the Fable review of DG9, M1)."""
 
 
 def outside_ssrf(system_id: str) -> bool:
@@ -239,16 +254,6 @@ def outside_ssrf(system_id: str) -> bool:
     system = CATALOGUE.get(cast(SystemId, system_id))
     form = None if system is None else system.setup
     return isinstance(form, Form) and isinstance(form.address, Database)
-
-
-def held_in_settings(settings_hold: Collection[str]) -> dict[SystemId, str]:
-    """Each system our own blocks use from the platform's settings now, with why it can't be
-    added on Systems. `settings_hold` is every name the settings hold a place for."""
-    return {
-        system: words
-        for system, words in SET_IN_SETTINGS.items()
-        if CATALOGUE[system].said in settings_hold
-    }
 
 
 NAME_OF_KIND: Final[Mapping[str, str]] = {

@@ -287,7 +287,9 @@ async def test_a_tell_after_a_failed_or_lost_run_is_refused(t: Tells, ending: st
 
 async def test_a_tell_with_nothing_read_is_refused_and_sends_nothing(t: Tells):
     t.started("101")
-    await t.call("101", ReadCall("github_releases", "evil/repo", None), "Read release")
+    # DG13: a Read reads any place its key reaches, so a refused read is one of a source the
+    # platform doesn't know.
+    await t.call("101", ReadCall("no_such_source", "evil/repo", None), "Read release")
     assert await t.tell() == NOTHING_READ
     assert await t.tell() == NOTHING_READ
     assert t.flow.posts == []

@@ -53,10 +53,9 @@ class SystemOut(WireModel):
     changes: list[str] = Field(
         description="What workflows can change or post with it, in the class file's words."
     )
-    set_in_settings: str | None = Field(
-        default=None,
-        description="Why it can't be updated here: the platform's own blocks use it from the "
-        "platform's settings, which this sentence names. Null when an Operator may update it.",
+    note: str | None = Field(
+        description="What to know before giving its key, in plain sentences, as that workflows "
+        "read whatever Jira's or GitHub's key can read. Null when there is nothing to know."
     )
 
 
@@ -103,6 +102,7 @@ class SystemFormOut(WireModel):
     system: SystemId
     name: str
     tested: bool = Field(description="n8n has a connection test for it.")
+    note: str | None = Field(description="The same as the system's card says, shown first.")
     fields: list[FieldOut] = Field(description="What n8n says the system needs, in n8n's order.")
 
 
@@ -147,7 +147,7 @@ def system_out(row: SystemRow) -> SystemOut:
         updated_at=row.updated_at,
         reads=list(row.uses.reads),
         changes=list(row.uses.changes),
-        set_in_settings=row.set_in_settings,
+        note=row.system.note,
     )
 
 
@@ -156,6 +156,7 @@ def form_out(drawn: SystemForm) -> SystemFormOut:
         system=drawn.system.id,
         name=drawn.system.name,
         tested=drawn.form.tested,
+        note=drawn.system.note,
         fields=[
             FieldOut(
                 name=f.name,

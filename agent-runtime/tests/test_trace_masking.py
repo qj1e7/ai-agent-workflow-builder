@@ -34,7 +34,16 @@ from agent_runtime.monitoring.masking import MASKED, Masker
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import (
+    FakeClock,
+    FakeJira,
+    FakeSource,
+    ScriptedChat,
+    asks,
+    call,
+    github_from,
+    langgraph_tags,
+)
 from tests.test_api import KEY, SETTINGS, Posts
 
 MARKER = "PLANTMARKER-visible"
@@ -133,12 +142,14 @@ def app_with(tracing: LangfuseTracing, chat: BaseChatModel) -> TestClient:
     )
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(Posts())),
-        cards=CardRunner(FakeSource(langgraph_tags()[:8]), lambda _: jira, sleep=clock.sleep),
+        cards=CardRunner(
+            github_from(FakeSource(langgraph_tags()[:8])), lambda _: jira, sleep=clock.sleep
+        ),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )
     return TestClient(create_app(SETTINGS, runtime, tracing=tracing), headers={"X-Agent-Key": KEY})

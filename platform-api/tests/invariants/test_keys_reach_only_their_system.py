@@ -2,14 +2,23 @@
 n8n lets a generic block, such as HTTP Request, use any key of a type it names and send it to any
 host n8n reaches, unless the key's allowed domains hold it to its system's host. So a key goes to
 a block outside its own system's blocks only when the platform bound it to its host, and the
-checker counts a generic block that names an unbound key as a stop n8n would run anyway."""
+checker counts a generic block that names an unbound key as a stop n8n would run anyway. Our own
+blocks call a system with the same key, so they reach only the place its row names (DG13)."""
 
 from typing import Any
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
+from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.platform_keys import MadeKey, attach_keys
+from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.workflow_check import platform_stops
+from platform_api.wiring import SystemsHeld
+from tests.test_system_keys import GIVEN, SETTINGS_JIRA, Lab, platform_keys, sk, wired
+
+__all__ = ["sk"]
 
 UNBOUND = "wab-s-0000000001"
 BOUND = "wab-s-0000000002"
@@ -82,3 +91,36 @@ def test_a_generic_block_that_names_an_unbound_key_is_a_stop_n8n_would_run_anywa
     assert "key_for_other_block" not in {
         f.rule for f in platform_stops({"nodes": [bound], "connections": {}}, MADE)
     }
+
+
+@pytest.mark.anyio
+async def test_our_blocks_call_jira_where_the_record_and_n8n_s_key_name_it(sk: Lab):
+    """DG13: one row, Jira's System key, names the place a deploy record holds for Jira, the host
+    n8n's Jira key may reach and the address our reads call, before an Operator changes it and
+    after. The writer account, where approved changes go, is never what our reads use then."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt()
+    await keys.sweep()
+    systems = wired(sk, keys)
+    called: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        called.append(f"{request.url.scheme}://{request.url.host}")
+        return httpx.Response(200, json={"accountId": "a", "name": "bot", "timeZone": "UTC"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    told = SettingsJira("Task", "https://writer.example.test", "https://writer/browse/{key}")
+    writer = JiraRestAdapter(
+        "https://writer.example.test", "datacenter", JiraAuth.bearer("writer"), client
+    )
+    jira = SystemJira(keys, told, client, client, writer)
+
+    for renewed in (None, {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "t-1234"}):
+        if renewed is not None:
+            assert (await sk.put("jira", renewed)).status_code == 200
+        held = (await SystemsHeld(systems, {}).held())["Jira"]
+        await jira.whoami()
+        assert held.address is not None and called[-1] == held.address
+        assert "https://writer.example.test" not in called
+        n8n_key = sk.n8n.credentials["wab-jira-read"]["data"]
+        assert n8n_key["allowedDomains"] == urlsplit(held.address).hostname

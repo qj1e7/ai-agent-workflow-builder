@@ -15,6 +15,7 @@ import pytest
 
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.builder.deploys import (
+    APPROVED_JIRA,
     LEASE,
     NO_LONGER_AN_OPERATOR,
     TEST_FAILED,
@@ -197,13 +198,14 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
     deploy = await record(lab, view["drafted_id"])
 
     assert deploy.described is not None
-    assert HELD["Jira"] in deploy.described.systems
+    assert HELD[APPROVED_JIRA] in deploy.described.systems
+    assert "Jira" not in {p.system for p in deploy.described.systems}, "it reads no Jira"
     assert deploy.described.writes == (AskedWrite("Make the ticket", True, ("Propose a ticket",)),)
     page = await lab.call(
         "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
     )
     jira = {
-        "system": "Jira",
+        "system": APPROVED_JIRA,
         "address": "https://jira.example.test",
         "account": "bot@example.test",
         "renewed_by": None,
@@ -240,7 +242,7 @@ async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab
         People(lab.db),
         lab.trials,
         Rules(),
-        Renewed({"Jira": Renewal("Carol", renewed_at)}),
+        Renewed({"GitHub": Renewal("Carol", renewed_at)}),
     )
     lab.drafted.serve_deploys(deploys)
     lab.deploys = deploys
@@ -252,9 +254,13 @@ async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab
     )
 
     systems = {s["system"]: s for s in page.json()["systems"]}
-    jira = systems["Jira"]
-    assert (jira["renewed_by"], datetime.fromisoformat(jira["renewed_at"])) == ("Carol", renewed_at)
-    assert (systems["GitHub"]["renewed_by"], systems["GitHub"]["renewed_at"]) == (None, None)
+    github = systems["GitHub"]
+    assert (github["renewed_by"], datetime.fromisoformat(github["renewed_at"])) == (
+        "Carol",
+        renewed_at,
+    )
+    writes = systems[APPROVED_JIRA]
+    assert (writes["renewed_by"], writes["renewed_at"]) == (None, None)
 
 
 async def test_with_approval_off_one_press_takes_it_to_on_and_the_log_says_so(lab: Lab):
@@ -1159,6 +1165,48 @@ async def test_a_version_has_one_record_that_counts(lab: Lab, postgres: Postgres
     with pytest.raises(psycopg.errors.UniqueViolation):
         async with lab.db.transaction("builder") as uow:
             await carry(uow, carrying, source, laid)
+
+
+def test_each_record_that_named_one_jira_is_described_again_with_both_identities(
+    postgres: PostgresUrls,
+):
+    """DG13: a record named one Jira for reads and approved changes alike, and on the practice
+    Jira with no address, so every run stopped at its first call. builder 0044 clears what each
+    record that names Jira says it uses, so the deploys' worker describes it again with Jira and
+    "Jira, for approved changes". A record that names no Jira keeps what it names."""
+    laid = lay_out(RELEASE_CHECK)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0043")
+            _deployed(conn, "uc_practice", laid)
+            _deployed(conn, "uc_real", laid)
+            _deployed(conn, "uc_github", laid)
+            no_address = [{"system": "Jira", "address": None, "account": None}]
+            github = [{"system": "GitHub", "address": GITHUB_API, "account": None}]
+            for use_case_id, systems in (("uc_practice", no_address), ("uc_github", github)):
+                conn.execute(
+                    "UPDATE builder.deploys SET systems = %s WHERE use_case_id = %s",
+                    (json(systems), use_case_id),
+                )
+
+            upgrade("builder", postgres.owner)
+            upgrade("builder", postgres.owner)
+
+            rows = conn.execute(
+                "SELECT use_case_id, systems FROM builder.deploys"
+                " WHERE use_case_id IN ('uc_practice', 'uc_real', 'uc_github')"
+                " ORDER BY use_case_id"
+            ).fetchall()
+            assert rows == [("uc_github", github), ("uc_practice", None), ("uc_real", None)]
+        finally:
+            ids = ["uc_practice", "uc_real", "uc_github"]
+            conn.execute(
+                "DELETE FROM builder.deploy_steps WHERE deploy_id = ANY(%s)",
+                ([f"dep_{u}" for u in ids],),
+            )
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id = ANY(%s)", (ids,))
+            for table in ("use_case_versions", "use_cases"):
+                conn.execute(f"DELETE FROM builder.{table} WHERE use_case_id = ANY(%s)", (ids,))
 
 
 def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_own_services():

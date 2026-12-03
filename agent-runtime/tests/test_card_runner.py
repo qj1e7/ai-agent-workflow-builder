@@ -47,6 +47,7 @@ from tests.fakes import (
     ScriptedChat,
     asks,
     call,
+    github_from,
     langgraph_tags,
 )
 
@@ -69,7 +70,10 @@ class Room:
         self.jira = jira
         self.seconds = 0.0
         self.runner = CardRunner(
-            self.source, lambda _: self.jira, sleep=self.clock.sleep, now=lambda: self.seconds
+            github_from(self.source),
+            lambda _: self.jira,
+            sleep=self.clock.sleep,
+            now=lambda: self.seconds,
         )
         self.request = request or card_request("run_01JD1")
         self.delivered: list[Any] = []
@@ -911,3 +915,34 @@ def test_a_read_that_failed_says_so_with_its_source_repository_and_problem():
     assert read["repo"] == REPO
     assert "problem" in read
     assert "tags" not in read
+
+
+def test_each_agent_reads_github_as_its_own_card_which_the_code_names():
+    """The platform reads only the repositories the reading card names (DG13), so the code
+    names the card, never the model."""
+    second = version_checker_card().model_copy(update={"id": "crd_second", "name": "Second agent"})
+    first = card_request("run_01JD1").inputs.agents[0]  # type: ignore[union-attr]
+    inputs = CardsInputs(agents=[first, CardToRun(card=second, values=first.values)])
+    request = card_request("run_01JD1").model_copy(update={"inputs": inputs})
+    source = FakeSource(langgraph_tags()[:8])
+    asked: list[str | None] = []
+
+    def releases_for(task: TaskRequest, card: str | None) -> MovableSource:
+        asked.append(card)
+        return source
+
+    chat = ScriptedChat(
+        script=[
+            asks(call(READ, {"repo": REPO}, "t1")),
+            AIMessage("Read it."),
+            asks(call(READ, {"repo": REPO}, "t2")),
+            AIMessage("Read it too."),
+        ]
+    )
+    room = Room(chat, request=request)
+    room.runner = CardRunner(releases_for, lambda _: None, sleep=room.clock.sleep)
+
+    room.run()
+
+    assert asked == [first.card.id, "crd_second"]
+    assert source.calls == [REPO, REPO]

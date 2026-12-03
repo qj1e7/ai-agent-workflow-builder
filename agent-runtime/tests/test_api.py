@@ -46,7 +46,7 @@ from agent_runtime.summary import (
     model_factory,
 )
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, github_from, langgraph_tags
 
 KEY = "test-agent-key-not-a-secret"
 ORIGIN = "http://platform-api:8000"
@@ -71,7 +71,7 @@ def make_runtime(source: FakeSource | None = None, posts: Posts | None = None) -
     clock = FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(posts or Posts()))
     checker = VersionChecker(
-        source or FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+        github_from(source or FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
     )
     return Runtime(checker=checker, planner=FixedPlanner(), clock=clock, callbacks=callbacks)
 

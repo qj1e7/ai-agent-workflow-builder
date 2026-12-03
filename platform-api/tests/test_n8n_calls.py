@@ -299,16 +299,29 @@ async def test_a_webhook_execution_without_a_start_is_refused_and_credited_to_no
 
 
 @pytest.mark.parametrize(
+    "work",
+    [
+        ReadCall("github_releases", "someone/else", None),
+        ReadCall("jira_tickets", "OPS", "statusCategory = Done"),
+        ReadCall("confluence_page", "987654", None),
+    ],
+)
+async def test_a_read_of_a_place_no_list_holds_goes_to_its_source_which_its_key_decides(
+    t: Calls, work: ReadCall
+):
+    """Our Read block reads what its key can reach (ADR 0061, section 4): no list of places
+    stops it before its source is asked."""
+    t.started("101")
+    assert await t.call("101", work) == Answer((RELEASE,))
+    assert t.sources.reads == [(work.source, work.place, work.query)]
+
+
+@pytest.mark.parametrize(
     ("work", "refused"),
     [
         pytest.param(
-            ReadCall("github_releases", "evil/repo", None),
-            'Our platform does not know the place "evil/repo".',
-            id="read-place",
-        ),
-        pytest.param(
-            ReadCall("confluence_page", "123", None),
-            'Our platform does not know the place "123".',
+            ReadCall("gitlab_issues", "team/repo", None),
+            'Our platform does not know the source "gitlab_issues".',
             id="read-source",
         ),
         pytest.param(
@@ -374,10 +387,10 @@ async def test_a_repeat_of_a_block_with_other_content_is_refused_and_changes_not
 
 async def test_a_refusal_n8n_repeats_gets_the_same_answer_and_is_kept_once(t: Calls):
     t.started("101")
-    unknown_place = ReadCall("github_releases", "evil/repo", None)
-    first = await t.call("101", unknown_place)
-    assert await t.call("101", unknown_place) == first
-    assert await t.call("101", unknown_place) == first
+    unknown_source = ReadCall("gitlab_issues", "team/repo", None)
+    first = await t.call("101", unknown_source)
+    assert await t.call("101", unknown_source) == first
+    assert await t.call("101", unknown_source) == first
     [row] = await t.node_calls()
     assert (row["outcome"], row["status"], row["attempts"]) == ("refused", 422, 3)
 

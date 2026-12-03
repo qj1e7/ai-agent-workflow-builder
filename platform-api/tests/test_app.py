@@ -130,6 +130,8 @@ ROUTES = {
     ("POST", "/api/v1/changes/{change_id}/discard"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets"),
     ("GET", "/internal/v1/runs/{run_id}/jira/tickets/{key}"),
+    ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}"),
+    ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}/releases"),
     ("GET", "/internal/v1/runs/{run_id}/confluence/pages/{page}"),
     ("POST", "/internal/v1/workflow-failures"),
     ("GET", "/internal/v1/n8n/options"),

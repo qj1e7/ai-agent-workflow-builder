@@ -9,7 +9,14 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, Field, ValidationError
 
 from agent_runtime.jira import REFUSED, JiraFound, JiraRefused, JiraTicket, JiraUnavailable
-from agent_runtime.release_source import Fetched, Release, SourceRejected, SourceUnavailable
+from agent_runtime.release_source import (
+    Fetched,
+    MovableSource,
+    Release,
+    ReleasesFor,
+    SourceRejected,
+    SourceUnavailable,
+)
 
 
 class FakeClock:
@@ -26,6 +33,11 @@ class FakeClock:
         self.on_sleep()
         self.slept.append(seconds)
         self.now += timedelta(seconds=seconds)
+
+
+def github_from(source: MovableSource) -> ReleasesFor:
+    """Every reader of every task reads GitHub from this one source."""
+    return lambda request, card: source
 
 
 class FakeSource:

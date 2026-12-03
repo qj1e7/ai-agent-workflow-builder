@@ -32,7 +32,7 @@ from agent_runtime.jira import PlatformJiraFor
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import ChatFor, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, langgraph_tags
+from tests.fakes import FakeClock, FakeJira, FakeSource, ScriptedChat, github_from, langgraph_tags
 from tests.test_api import BASE_ENV, KEY, ORIGIN, SETTINGS, Posts
 from tests.test_card_runner import releases_then_search_then_create
 from tests.test_drafting import answer as draft_answer
@@ -43,8 +43,12 @@ def make_app(
 ) -> TestClient:
     clock = clock or FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(posts or Posts()))
-    checker = VersionChecker(FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep)
-    runner = CardRunner(FakeSource(langgraph_tags()[:8]), lambda _: FakeJira(), sleep=clock.sleep)
+    checker = VersionChecker(
+        github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
+    )
+    runner = CardRunner(
+        github_from(FakeSource(langgraph_tags()[:8])), lambda _: FakeJira(), sleep=clock.sleep
+    )
 
     def chat_source(access: ModelAccess | None) -> ChatFor | None:
         if chat is None or access is None:

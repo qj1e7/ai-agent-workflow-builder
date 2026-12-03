@@ -35,9 +35,6 @@ from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
 from platform_api.orchestration.key_shapes import KEY_SHAPE
 from platform_api.orchestration.n8n_calls import (
-    CONFLUENCE_PAGE,
-    GITHUB_RELEASES,
-    JIRA_TICKETS,
     WRITE_TARGETS,
     Grade,
     WriteEntry,
@@ -146,7 +143,6 @@ type RuleId = Literal[
     "unknown_agent",
     "unknown_agent_input",
     "write_place_not_allowed",
-    "read_place_not_allowed",
     "change_not_allowed",
     "no_yes_before_write",
     "second_yes",
@@ -167,8 +163,8 @@ class Finding:
     to go on, or one with a key the platform did not make or bound elsewhere. A note never is
     one."""
     clears: Clears | None = None
-    """Who clears this one, when its block decides that rather than its rule: a place is
-    allowed where places of its kind are."""
+    """Who clears this one, when its block decides that rather than its rule: a change the
+    platform can't make at all is cleared by nobody in the app."""
 
     @property
     def stops(self) -> bool:
@@ -201,8 +197,6 @@ class KnownOptions:
     """What the editor's lists hold now, so a block that names anything else needs a fix."""
 
     agents: frozenset[str]
-    places: Mapping[str, frozenset[str]]
-    """Read places by source."""
     writes: Mapping[str, frozenset[str]]
     """Propose a change places by change."""
     inputs: Mapping[str, Mapping[str, frozenset[str] | None]]
@@ -216,7 +210,6 @@ class KnownOptions:
 
 def known_options(
     agents: Mapping[str, Sequence[CardInput]],
-    places: Mapping[str, Iterable[str]],
     writes: Sequence[WriteEntry],
     keys: Mapping[str, MadeKey] | None = None,
     addresses: PlatformAddresses | None = None,
@@ -238,7 +231,6 @@ def known_options(
     }
     return KnownOptions(
         frozenset(agents),
-        {source: frozenset(listed) for source, listed in places.items()},
         {entry.id: frozenset(o.id for o in entry.places) for entry in writes},
         inputs,
         dict(keys or {}),
@@ -1352,15 +1344,6 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
                     block.name,
                     f'"{block.name}" writes to a place the platform does not allow.',
                 )
-    for block in flow.of_kind("read"):
-        source = str(block.parameters.get("source"))
-        if block.parameters.get("place") not in known.places.get(source, frozenset()):
-            yield Finding(
-                "read_place_not_allowed",
-                block.name,
-                f'"{block.name}" reads a place the platform does not allow.',
-                clears=READ_PLACES_ALLOWED.get(source, CantRun()),
-            )
     for block in flow.of_kind("propose"):
         places = known.writes.get(str(block.parameters.get("action")))
         if places is None or block.parameters.get("place") not in places:
@@ -1663,13 +1646,8 @@ def _only_in_settings(kind: str) -> NeedsASetting:
 
 IN_THE_AGENT_LIBRARY = NeedsASetting("An Operator fixes it in the agent library.")
 JIRA_PROJECTS = _only_in_settings("a Jira project")
-READ_PLACES_ALLOWED: Mapping[str, Clears] = {
-    GITHUB_RELEASES: NeedsASetting("Watch the repository on the Software page, and it is allowed."),
-    JIRA_TICKETS: JIRA_PROJECTS,
-    CONFLUENCE_PAGE: _only_in_settings("a Confluence page"),
-}
-"""Where each Read source's places are allowed. The Jira projects are also where a write may
-land (`wiring.jira_projects`)."""
+"""Where a write may land (`wiring.jira_projects`). A Read reads any place its source's key
+reaches (DG13)."""
 
 
 @dataclass(frozen=True)
@@ -1868,15 +1846,6 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Our platform refuses a write to a place that isn't on the team's list.",
         "Writes only to places the team allows.",
         JIRA_PROJECTS,
-    ),
-    "read_place_not_allowed": FlagRow(
-        "Reads a place the team hasn't allowed",
-        "Our platform refuses to read a place that isn't on the team's list.",
-        "Reads only places the team allows.",
-        NeedsASetting(
-            "A repository is allowed on the Software page. A Jira project or a Confluence page "
-            "is allowed only in the platform's settings, so ask the team that runs the platform."
-        ),
     ),
     "change_not_allowed": FlagRow(
         "Proposes a change the team hasn't allowed",

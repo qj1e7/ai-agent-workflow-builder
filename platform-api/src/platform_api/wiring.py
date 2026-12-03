@@ -14,6 +14,7 @@ from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watc
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
 from platform_api.builder.changes import Changes
 from platform_api.builder.deploys import (
+    APPROVED_JIRA,
     GONE,
     NOT_SAFE_NOW,
     NOT_THE_MOVED_VERSION,
@@ -60,7 +61,7 @@ from platform_api.monitoring import (
     TraceScores,
     callback_for,
 )
-from platform_api.orchestration import KEYS, RunStarted, TryAgain, self_test
+from platform_api.orchestration import KEYS, RunStarted, SystemGitHub, TryAgain, self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
@@ -99,6 +100,7 @@ from platform_api.orchestration.dispatch import (
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -130,7 +132,11 @@ from platform_api.orchestration.planning import (
     ProjectFinding,
     WorkflowDrafting,
 )
-from platform_api.orchestration.platform_addresses import platform_addresses
+from platform_api.orchestration.platform_addresses import (
+    PlatformAddresses,
+    VettedTransport,
+    platform_addresses,
+)
 from platform_api.orchestration.run_causes import RunCauses
 from platform_api.orchestration.runs import (
     Expired,
@@ -149,7 +155,7 @@ from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
-from platform_api.orchestration.system_catalogue import held_in_settings
+from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
 from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
@@ -190,11 +196,14 @@ class Services:
     request_channel: TeamsRequestChannel
     teams_stub: TeamsStub
     jira: JiraRestAdapter
+    """The write connector's: the JIRA_ writer account, which nothing outside platform-api holds."""
     jira_client: httpx.AsyncClient
+    jira_reads: SystemJira
     model_settings: ModelSettings
     connections: Connections
     people: People
     confluence: ConfluencePages
+    github: SystemGitHub
     sandbox_staff: SandboxStaff
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
@@ -274,8 +283,10 @@ def jira_for(
     if jira.base_url is None:
         token = practice_token(settings.callback_signing_key)
         reader = practice_reader_token(settings.callback_signing_key)
-        practice = PracticeJira(db, token, settings.public_base_url, reader)
-        base_url = f"{settings.platform_internal_url}/practice-jira"
+        practice = PracticeJira(
+            db, token, settings.public_base_url, reader, (settings.watchlist_jira_project,)
+        )
+        base_url = jira_address(settings)
         auth = JiraAuth.of(jira.flavor, token, PRACTICE_EMAIL)
     else:
         practice = None
@@ -285,6 +296,39 @@ def jira_for(
         base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
     )
     return adapter, practice
+
+
+def jira_address(settings: Settings) -> str:
+    """Where the write connector calls Jira: JIRA_BASE_URL, or the practice Jira platform-api
+    serves at its own address."""
+    return settings.jira.base_url or f"{settings.platform_internal_url}/practice-jira"
+
+
+def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
+    """A key the platform's settings give, as our blocks read with it."""
+    return KeyInUse(system, key.kind, key.data, key.asks, account_of(key), from_settings=True)
+
+
+def account_of(key: N8nKey) -> str | None:
+    return key.data.get("email") or key.data.get("user") or None
+
+
+def system_jira(
+    settings: Settings,
+    keys: KeysNow | None,
+    writer: JiraRestAdapter,
+    addresses: PlatformAddresses,
+) -> SystemJira:
+    """Where our blocks read Jira: Jira's System key, or with no n8n, the key the settings give
+    n8n. With neither, the writer, which never leaves platform-api."""
+    client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False
+    )
+    given = n8n_keys(settings).get("jira")
+    found = keys or SettingsKeys({} if given is None else {"jira": key_in_use("jira", given)})
+    told = SettingsJira(settings.jira.issue_type, jira_address(settings), settings.jira.browse_url)
+    return SystemJira(found, told, client, vetted, writer)
 
 
 def install(app: FastAPI, services: Services) -> None:
@@ -306,7 +350,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.team_requests = services.team_requests
     app.state.teams_stub = services.teams_stub
     app.state.teams_webhook = services.teams_webhook
-    app.state.jira = services.jira
+    app.state.jira = services.jira_reads
     app.state.practice_jira = services.practice_jira
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
@@ -316,6 +360,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.confluence = services.confluence
+    app.state.github = services.github
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
@@ -432,26 +477,27 @@ class BuilderTrials:
 
 def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
     """Each system's address and account as the platform's settings and these keys hold them,
-    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). With
-    System keys, it holds only what no key names (`SystemsHeld`), and what deploy records held
-    before them, for the seed."""
+    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). A key's
+    place is where platform-api reads the system with it, which its System key names too
+    (n8n_credentials.adopt). With System keys, each key's row is read over these (`SystemsHeld`).
+
+    Jira has two identities (DG13). Jira is where n8n's Jira block and our reads go, with Jira's
+    key. APPROVED_JIRA is where approved changes go, as the JIRA_ writer account, which only the
+    write connector holds. With no Jira key, our reads go as that writer too, so Jira names it."""
+    writer = SystemPlace(APPROVED_JIRA, jira_address(settings), settings.jira.email)
     held = {
-        "Jira": SystemPlace("Jira", settings.jira.base_url, settings.jira.email),
+        APPROVED_JIRA: writer,
+        "Jira": SystemPlace("Jira", writer.address, writer.account),
         "Confluence": SystemPlace(
             "Confluence", settings.confluence.base_url, settings.confluence.email
         ),
     }
-    for system, spec in KEYS.items():
-        key = keys.get(system)
-        if key is None or spec.said in held:
-            continue
-        account = key.data.get("email") or key.data.get("user") or None
-        held[spec.said] = SystemPlace(
-            spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
-        )
-    # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
-    # unless the platform's own GitHub key names another. A record naming a system with no
-    # address never runs (deploys.still_in_place), and the release check reads GitHub.
+    for system, key in keys.items():
+        said = KEYS[system].said
+        held[said] = SystemPlace(said, key.asks, account_of(key))
+    # With no GitHub key, our reads and the agents' read GitHub's public API with none
+    # (system_github), so the record names it there. A record naming a system with no address
+    # never runs (deploys.still_in_place), and the release check reads GitHub.
     held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
     # A Tell posts to Teams and emails through the team's Tell flow, whose host is where those
     # go. With none set up it sends nothing, and setting one up later is a change of address.
@@ -471,29 +517,19 @@ async def system_keys_of(
     people: People,
 ) -> SystemKeys | None:
     """Settings, Systems (DG9). Each key Key Vault gives through the settings becomes its
-    system's System key first, with the address and account deploy records hold for it now."""
+    system's System key first, at the place where platform-api reads the system with it."""
     if keys is None or api is None or workflows is None:
         return None
-    before = deploy_systems(settings, n8n_keys(settings))
-    in_settings = held_in_settings(deploy_systems(settings, {}))
-    await keys.adopt(
-        {
-            system: (place.address, place.account)
-            for system, spec in KEYS.items()
-            if (place := before.get(spec.said)) is not None
-        },
-        frozenset(in_settings),
-    )
-    return SystemKeys(
-        db, keys, api, platform_addresses(settings), people, workflows.n8n_version, in_settings
-    )
+    await keys.adopt()
+    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
 
 
 @dataclass(frozen=True)
 class SystemsHeld:
     """The Systems port read from System keys (DG9): each added system's address and account,
-    over what the platform's settings hold for the systems no key names, such as our own blocks'
-    Jira and Confluence, GitHub's public API and the Tell flow's host."""
+    over what the platform's settings hold for the systems no key names, such as Confluence,
+    GitHub's public API, the Tell flow's host and where approved Jira changes go. Our own blocks
+    read each system with the key of the same row (keys_in_use, DG13)."""
 
     keys: SystemKeys
     settings_hold: Mapping[str, SystemPlace]
@@ -562,9 +598,8 @@ def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
 
 
 def jira_projects(settings: Settings) -> tuple[str, ...]:
-    """The team's Jira projects: where a Read block may read tickets and where a Jira write may
-    land. One setting, WATCHLIST_JIRA_PROJECT, holds them for both, so a draft's one Jira question
-    offers the right projects for a read and for a write."""
+    """The team's Jira projects, where a Jira write may land: WATCHLIST_JIRA_PROJECT. A Read
+    block reads any project Jira's key can see (DG13)."""
     return (settings.watchlist_jira_project,)
 
 
@@ -575,11 +610,27 @@ def node_writes(settings: Settings) -> list[WriteEntry]:
     return [replace(write, places=places) for write in NODE_WRITES]
 
 
-def read_sources(
-    settings: Settings, jira: JqlSearch, confluence: ConfluencePages
-) -> dict[str, SourceReads]:
+GITHUB_TIMEOUT_SECONDS = 10.0
+
+
+def system_github(
+    settings: Settings, keys: PlatformKeys | None, addresses: PlatformAddresses
+) -> SystemGitHub:
+    """The GitHub our Read block and the agents read (DG13): GitHub's System key, or with no
+    n8n, the settings' key, or none. Nothing writes to GitHub, so it is the key n8n's GitHub
+    block holds too."""
+    client = httpx.AsyncClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False
+    )
+    given = settings.n8n_keys.get("github")
+    found = keys or SettingsKeys({} if given is None else {"github": key_in_use("github", given)})
+    return SystemGitHub(found, client, vetted)
+
+
+def read_sources(jira: JqlSearch, confluence: ConfluencePages) -> dict[str, SourceReads]:
     """The Read block's sources besides GitHub's releases, which the builder reads itself."""
-    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira_projects(settings), jira)}
+    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira)}
 
 
 def request_channel_for(settings: Settings) -> TeamsRequestChannel:
@@ -730,6 +781,7 @@ async def build(settings: Settings) -> Services:
     model_settings = ModelSettings(db, agents, box, people=people)
     n8n_api = n8n_api_of(settings)
     keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
+    jira_reads = system_jira(settings, keys, jira, platform_addresses(settings))
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
@@ -793,8 +845,9 @@ async def build(settings: Settings) -> Services:
     systems = (
         HeldNow(deploy_systems(settings, n8n_keys(settings)))
         if system_keys is None
-        else SystemsHeld(system_keys, deploy_systems(settings, {}))
+        else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
     )
+    github = system_github(settings, keys, platform_addresses(settings))
     builder = Builder(
         db,
         orchestrator,
@@ -804,7 +857,7 @@ async def build(settings: Settings) -> Services:
         schedules,
         orchestrator,
         n8n=n8n.drafts,
-        releases=agents,
+        github=github,
         writes=node_writes(settings),
         requests=orchestrator,
         open_runs=watch_facts,
@@ -812,7 +865,7 @@ async def build(settings: Settings) -> Services:
         keys=keys,
         simulations=use_case_simulations,
         tell_flow=settings.teams_tell_webhook_url is not None,
-        reads=read_sources(settings, jira, confluence),
+        reads=read_sources(jira_reads, confluence),
         systems=systems,
         addresses=platform_addresses(settings),
     )
@@ -1000,11 +1053,13 @@ async def build(settings: Settings) -> Services:
         teams_stub=teams,
         jira=jira,
         jira_client=jira_client,
+        jira_reads=jira_reads,
         practice_jira=practice_jira,
         model_settings=model_settings,
         connections=connections,
         people=people,
         confluence=confluence,
+        github=github,
         sandbox_staff=sandbox_staff,
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
@@ -1120,7 +1175,9 @@ class Runner:
             await self._services.copier.stop()
         await self._services.activity_log.stop()
         await self._services.jira_client.aclose()
+        await self._services.jira_reads.close()
         await self._services.confluence.close()
         if self._services.cosmos is not None:
             await self._services.cosmos.close()
+        await self._services.github.close()
         await self._services.db.close()

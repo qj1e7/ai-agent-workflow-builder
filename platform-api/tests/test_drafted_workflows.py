@@ -17,6 +17,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import (
+    APPROVED_JIRA,
     Deploy,
     Deploys,
     HeldNow,
@@ -63,6 +64,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.n8n_calls import NodeOption, SourceRead
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
@@ -350,14 +352,27 @@ class Channels:
         return ChannelList(list(self.seen), self.stale_since, self.stale_since is not None)
 
 
+@dataclass(frozen=True)
+class Listed:
+    """Each Read source's places, as the editor lists them."""
+
+    listed: Mapping[str, frozenset[str]]
+
+    async def places(self, source: str) -> Sequence[NodeOption]:
+        return [NodeOption(place, place) for place in sorted(self.listed.get(source, ()))]
+
+    async def read(self, source: str, place: str, query: str | None) -> SourceRead:
+        raise AssertionError("a draft reads nothing")
+
+
 @dataclass
 class Facts:
-    """The team's lists as the checker reads them: the places each Read source may read, and
-    the places each write may land."""
+    """The team's lists: the places each Read source lists, which the draft card's questions
+    offer, and the places each write may land, which the checker reads."""
 
     reads: dict[str, frozenset[str]] = field(
         default_factory=lambda: {
-            "jira_tickets": frozenset({"MOCK"}),
+            "github_releases": frozenset({"fastapi/fastapi"}),
             "confluence_page": frozenset({"123456"}),
         }
     )
@@ -365,15 +380,17 @@ class Facts:
         default_factory=lambda: {"jira.create_ticket": frozenset({"MOCK"})}
     )
 
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
-        repos = frozenset({"fastapi/fastapi", *adding.get("github_releases", ())})
-        return KnownOptions(
-            frozenset(), {"github_releases": repos, **self.reads}, self.writes, {}, {}
-        )
+    @property
+    def sources(self) -> Listed:
+        return Listed(self.reads)
+
+    async def known(self) -> KnownOptions:
+        return KnownOptions(frozenset(), self.writes, {}, {})
 
 
 HELD = {
     "Jira": SystemPlace("Jira", "https://jira.example.test", "bot@example.test"),
+    APPROVED_JIRA: SystemPlace(APPROVED_JIRA, "https://jira.example.test", "bot@example.test"),
     "GitHub": SystemPlace("GitHub", "https://api.github.com", None),
 }
 """Each system's address and account as the platform holds them, for the deploy record."""
@@ -407,7 +424,7 @@ class Trials:
 
 class Rules:
     async def todays_rules(self) -> Team:
-        return Team(ERROR_WORKFLOW, TEAM_TIME_ZONE.key, await Facts().known({}), tell_flow=False)
+        return Team(ERROR_WORKFLOW, TEAM_TIME_ZONE.key, await Facts().known(), tell_flow=False)
 
 
 def deploys_for(
@@ -646,14 +663,14 @@ async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab:
 
 async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     plan = release_check().model_dump()
-    plan["blocks"][1]["parameters"]["source"] = "jira_tickets"
+    plan["blocks"][2]["parameters"]["action"] = "jira.delete_project"
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start()
 
     assert (view["risky"], view["can_deploy"]) == (0, False)
-    why = "Can't run on this platform as it is: reads a place the team hasn't allowed."
+    why = "Can't run on this platform as it is: proposes a change the team hasn't allowed."
     assert view["why_not_deploy"] == why
-    assert [f["rule"] for f in view["report"]["flags"]] == ["read_place_not_allowed"]
+    assert [f["rule"] for f in view["report"]["flags"]] == ["change_not_allowed"]
     refused = await lab.deploy(view["drafted_id"], view["revision"])
     assert (refused.status_code, refused.json()["detail"]) == (409, why)
 

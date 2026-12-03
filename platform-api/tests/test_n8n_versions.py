@@ -240,7 +240,7 @@ async def on_and_changed(
 ) -> tuple[str, str]:
     """On, with version 2 published in n8n by `by` and kept before the drift check."""
     use_case_id, workflow_id = await made(v.own, on=True, **made_with)
-    known = await v.builder.facts.known({})
+    known = await v.builder.facts.known()
     person = v.accounts.people.get(by)
     db = v.own.lab.h.db
     await kept_as_published_in_n8n(db, v.n8n, known, use_case_id, workflow_id, change, by, person)
@@ -1030,7 +1030,7 @@ async def test_the_watchlists_schedule_save_compares_with_the_draft_after_a_roll
     assert isinstance(moved, MovedToN8n)
     builder = Builder(world.db, Starts(), world.on_n8n, "", n8n=Drafts(world.n8n, world.db))
     use_case_id = (await world.use_case())["use_case_id"]
-    known = await builder.facts.known({})
+    known = await builder.facts.known()
     kept = await kept_as_published_in_n8n(
         world.db,
         world.n8n,

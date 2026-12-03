@@ -1,10 +1,11 @@
-"""The one Confluence adapter. It reads a page, and only a page the platform allows (ENGINE-PLAN
-2.7, D2). It never writes.
+"""The one Confluence adapter. It reads a page Confluence's key can read (ENGINE-PLAN 2.7, D2,
+DG13). It never writes.
 
-The address and the key come from the settings, never from a request. A request names a page by
-its id or its title, and only a page on the allowed list is read, so a request can choose among
-those pages and nothing else. Confluence's REST API is the same on Atlassian Cloud and Data Center
-under the wiki's own address.
+The address and the key come from the settings, never from a request. A request names any page by
+its id, the number in its address, or a listed page (CONFLUENCE_PAGES) by its title, and the key
+decides what Confluence lets it read. Only digits go into the address of a page that isn't
+listed. Confluence's REST API is the same on Atlassian Cloud and Data Center under the wiki's own
+address.
 """
 
 import asyncio
@@ -20,7 +21,13 @@ import httpx
 
 from platform_api.jira_format import json_object
 from platform_api.orchestration.dispatch import Identity, identity_of
-from platform_api.orchestration.n8n_calls import CONFLUENCE_PAGE, NodeOption, ReadFailed, ReadItems
+from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
+    NodeOption,
+    ReadFailed,
+    ReadItems,
+    ReadRefused,
+)
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 type Sleep = Callable[[float], Awaitable[None]]
@@ -38,6 +45,12 @@ TOKEN_REFUSED: Final = (
     "Confluence refused the token ({status}). Replace the Confluence token "
     "(CONFLUENCE_API_TOKEN), then retry."
 )
+NOT_CONNECTED: Final = "Confluence is not connected. Ask whoever set up the platform to connect it."
+NAME_IT_BY_ID: Final = (
+    "Only a listed Confluence page can be named by its title. Name the page by its id, the "
+    "number in its address."
+)
+PAGE_ID: Final = re.compile(r"[0-9]{1,20}")
 
 
 class ConfluenceError(Exception):
@@ -110,7 +123,8 @@ def confluence_identity(settings: ConfluenceSettings) -> Identity:
 
 
 def _status_failure(status: int, doing: str) -> ConfluenceError:
-    if status in {401, 403}:
+    """A 403 on a page is the page, which the key may not read, not the key itself."""
+    if status == 401:
         return ConfluenceRefused(TOKEN_REFUSED.format(status=status), status)
     if 400 <= status < 500 and status != 429:
         return ConfluenceRefused(f"Confluence refused to {doing} ({status}).", status)
@@ -209,19 +223,19 @@ def _named(text: str) -> str:
 
 
 class ConfluencePages:
-    """The pages the platform may read, and the one way to read them. While Confluence is not
-    connected it lists no page and reads none.
+    """The listed pages, and the one way to read a page. While Confluence is not connected it
+    lists no page and reads none.
 
-    It is also where a Read block reads a Confluence page, so the editor's options and the check
-    at run time list the same pages (ENGINE-PLAN 2.2)."""
+    It is also where a Read block reads a Confluence page. The editor offers the listed pages,
+    and a run reads any page its block names by id (DG13)."""
 
     def __init__(
         self,
-        allowed: Sequence[ConfluencePage],
+        listed: Sequence[ConfluencePage],
         rest: ConfluenceRest | None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
-        self._allowed = tuple(allowed) if rest is not None else ()
+        self._listed = tuple(listed) if rest is not None else ()
         self._rest = rest
         self._client = client
 
@@ -229,39 +243,42 @@ class ConfluencePages:
     def connected(self) -> bool:
         return self._rest is not None
 
-    @property
-    def allowed(self) -> tuple[ConfluencePage, ...]:
-        return self._allowed
-
-    def find(self, named: str) -> ConfluencePage | None:
-        """An allowed page by its id, or else by its title, in any case and spacing."""
-        by_id = next((page for page in self._allowed if page.id == named), None)
+    def find(self, named: str) -> str | None:
+        """The id of the page named: a listed page by its id or its title, in any case and
+        spacing, or any page by its id. None for a title nobody listed."""
         wanted = _named(named)
-        return by_id or next((p for p in self._allowed if _named(p.title) == wanted), None)
+        listed = next((page for page in self._listed if page.id == named), None) or next(
+            (page for page in self._listed if _named(page.title) == wanted), None
+        )
+        if listed is not None:
+            return listed.id
+        return named if PAGE_ID.fullmatch(named) else None
 
     async def check(self) -> ConfluenceReach:
         return "not_answering" if self._rest is None else await self._rest.check()
 
-    async def read_page(self, page: ConfluencePage) -> PageRead | None:
-        if self._rest is None or page not in self._allowed:
-            raise ConfluenceRefused("That page is not one the platform may read.")
-        return await self._rest.read_page(page.id)
+    async def read_page(self, page_id: str) -> PageRead | None:
+        if self._rest is None:
+            raise ConfluenceRefused(NOT_CONNECTED)
+        return await self._rest.read_page(page_id)
 
     async def places(self, source: str) -> Sequence[NodeOption]:
         if source != CONFLUENCE_PAGE:
             return []
-        return [NodeOption(page.id, page.title) for page in self._allowed]
+        return [NodeOption(page.id, page.title) for page in self._listed]
 
-    async def read(self, source: str, place: str, query: str | None) -> ReadItems | ReadFailed:
-        page = self.find(place) if source == CONFLUENCE_PAGE else None
-        if page is None:
-            return ReadFailed("That page is not one the platform may read.")
+    async def read(
+        self, source: str, place: str, query: str | None
+    ) -> ReadItems | ReadFailed | ReadRefused:
+        page_id = self.find(place) if source == CONFLUENCE_PAGE else None
+        if page_id is None:
+            return ReadRefused(NAME_IT_BY_ID)
         try:
-            read = await self.read_page(page)
+            read = await self.read_page(page_id)
         except ConfluenceError as error:
             return ReadFailed(str(error))
         if read is None:
-            return ReadFailed(f"Confluence has no page {page.id} now.")
+            return ReadFailed(f"Confluence has no page {page_id} now.")
         return [
             {
                 "kind": "page",

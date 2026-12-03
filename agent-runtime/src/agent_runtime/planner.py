@@ -200,8 +200,8 @@ def _check(
     request: TaskRequest, checker: VersionChecker, events: EventLog
 ) -> TaskOutput | NothingChecked:
     match request.inputs:
-        case WatchlistInputs():
-            return checker.check_watchlist(request.inputs, events.add)
+        case WatchlistInputs() as inputs:
+            return checker.check_watchlist(request, inputs, events.add)
         case CardsInputs():
             raise ValueError("a card task runs through run_cards")
 

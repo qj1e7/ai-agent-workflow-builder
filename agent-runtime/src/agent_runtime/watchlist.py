@@ -32,6 +32,7 @@ from agent_runtime.release_source import (
     RetryPolicy,
     SourceRejected,
     SourceUnavailable,
+    SourceUnreadable,
     candidates,
     could_not_check,
     failed,
@@ -135,7 +136,7 @@ class Watching:
             return Address(full_name=repo)
         try:
             name = self._source.current_name(repo)
-        except SourceRejected, SourceUnavailable:
+        except SourceRejected, SourceUnavailable, SourceUnreadable:
             return Address()
         return Address(full_name=name if re.fullmatch(REPO_PATTERN, name) else None)
 

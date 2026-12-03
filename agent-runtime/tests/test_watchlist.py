@@ -34,10 +34,10 @@ from agent_runtime.contracts import (
 from agent_runtime.events import EventLog
 from agent_runtime.github import GitHubReleaseSource
 from agent_runtime.planner import FixedPlanner, run_task
-from agent_runtime.release_source import MovableSource, Release
+from agent_runtime.release_source import MovableSource, Release, SourceUnreadable
 from agent_runtime.summary import ModelSummarizer, Summarizer, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
-from tests.fakes import FakeClock, FakeSource, RepoSource, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, RepoSource, github_from, langgraph_tags
 
 LANGGRAPH = "langchain-ai/langgraph"
 REDIS = "redis/redis"
@@ -53,7 +53,7 @@ class Room:
         self.clock = FakeClock()
         self.log = EventLog(self.clock, lambda event: None)
         self.checker = VersionChecker(
-            source, summarizer or TemplateSummarizer(), sleep=self.clock.sleep
+            github_from(source), summarizer or TemplateSummarizer(), sleep=self.clock.sleep
         )
 
     def run(self, request: TaskRequest) -> TaskResult:
@@ -193,6 +193,20 @@ def test_a_refusal_other_than_not_found_is_not_flagged_not_found():
 
 def test_a_name_github_would_not_give_is_unknown_and_the_check_still_reads_the_releases():
     source = RepoSource(TAGS, renamed={"tiangolo/fastapi": FASTAPI}, name_down={"tiangolo/fastapi"})
+    old = software(FASTAPI_ID, "FastAPI", "tiangolo/fastapi", "0.114.0")
+    found = finding(finished(Room(source).run(request_for(old))), FASTAPI_ID)
+    assert (found.state, found.full_name, found.not_found) == ("behind", None, False)
+
+
+class NameRefused(RepoSource):
+    """The platform refuses the name lookup, as it does for a GitHub key it can't use (DG13)."""
+
+    def current_name(self, repo: str) -> str:
+        raise SourceUnreadable("has a key on Settings, Systems that the platform can't use now")
+
+
+def test_a_name_the_platform_would_not_look_up_is_unknown_and_the_check_still_reads_the_releases():
+    source = NameRefused(TAGS, renamed={"tiangolo/fastapi": FASTAPI})
     old = software(FASTAPI_ID, "FastAPI", "tiangolo/fastapi", "0.114.0")
     found = finding(finished(Room(source).run(request_for(old))), FASTAPI_ID)
     assert (found.state, found.full_name, found.not_found) == ("behind", None, False)
@@ -540,7 +554,9 @@ def test_the_tasks_route_runs_a_watchlist():
     clock = FakeClock()
     callbacks = HttpCallbacks(transport=httpx.MockTransport(lambda r: httpx.Response(204)))
     checker = VersionChecker(
-        RepoSource(TAGS, refused={FASTAPI: 404}), TemplateSummarizer(), sleep=clock.sleep
+        github_from(RepoSource(TAGS, refused={FASTAPI: 404})),
+        TemplateSummarizer(),
+        sleep=clock.sleep,
     )
     runtime = Runtime(checker=checker, planner=FixedPlanner(), clock=clock, callbacks=callbacks)
     settings = Settings.from_env(

@@ -60,7 +60,6 @@ SLACK_KEY = "wab-slack-send"
 JIRA_KEY = "wab-jira-read"
 KNOWN = KnownOptions(
     frozenset({VERSION_CHECKER_ID}),
-    {"github_releases": frozenset({"fastapi/fastapi", "facebook/react", "langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK", "WEB"})},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
     {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},
@@ -319,31 +318,14 @@ SETTINGS_ONLY = (
 
 
 @pytest.mark.parametrize(
-    ("source", "place", "takes"),
-    [
-        (
-            "github_releases",
-            "someone/else",
-            "Watch the repository on the Software page, and it is allowed. No approval clears it.",
-        ),
-        ("jira_tickets", "OPS", SETTINGS_ONLY.format("a Jira project")),
-        ("confluence_page", "999", SETTINGS_ONLY.format("a Confluence page")),
-        (
-            "somewhere_else",
-            "x",
-            "Nobody can clear it in the app. The platform itself would have to change.",
-        ),
-    ],
+    ("source", "place"),
+    [("github_releases", "someone/else"), ("jira_tickets", "OPS"), ("confluence_page", "999")],
 )
-def test_a_read_of_a_place_the_team_hasn_t_allowed_says_where_its_kind_is_allowed(
-    source: str, place: str, takes: str
-) -> None:
-    """Nobody can allow a Jira project or a Confluence page in Settings or the agent library
-    (walkthrough of 3 Dec 2026, finding 4)."""
+def test_a_read_of_any_place_is_no_flag_since_its_key_decides(source: str, place: str) -> None:
+    """Our Read block reads what its key can reach (ADR 0061, section 4, DG13)."""
     document = fastapi()
     node(document, "Read release")["parameters"].update(source=source, place=place)
-    [flag] = [f for f in report_of(document).flags if f.rule == "read_place_not_allowed"]
-    assert flag.takes == takes
+    assert report_of(document).flags == report_of(fastapi()).flags
 
 
 def test_an_agent_card_or_a_write_s_project_says_where_it_is_fixed() -> None:

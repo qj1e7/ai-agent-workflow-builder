@@ -275,10 +275,6 @@
         "words": "Writes only to places the team allows."
       },
       {
-        "rule": "read_place_not_allowed",
-        "words": "Reads only places the team allows."
-      },
-      {
         "rule": "change_not_allowed",
         "words": "Proposes only changes the team allows."
       },

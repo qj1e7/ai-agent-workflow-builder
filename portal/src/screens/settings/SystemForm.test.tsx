@@ -33,6 +33,14 @@ function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, onB
 const FILLED = { subdomain: 'codesparks', email: 'ops@codesparks.example', apiToken: 'k-123' }
 
 describe('the system form, step 1', () => {
+  it('says what to know about the key before anything is filled in, and nothing when there is none', () => {
+    const note = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.'
+    const withNote = text(draw({ ...ZEN, note }))
+    expect(withNote).toContain(note)
+    expect(withNote.indexOf(note)).toBeLessThan(withNote.indexOf('Fill in what'))
+    expect(text(draw(ZEN))).not.toContain('Workflows read whatever')
+  })
+
   it('says what n8n says the system needs, and draws one box for each', () => {
     const html = draw(ZEN)
     expect(text(html)).toContain('Fill in what Zendesk needs')
