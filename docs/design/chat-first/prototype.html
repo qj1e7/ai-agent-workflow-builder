@@ -3650,7 +3650,7 @@ function setupFoot(d) {
   }
   if (d.status === 'approved') return `<span class="c-left okline done-line">${ICON.check}${dAcceptLine(d)}. Set up as a draft.<span class="stamp" aria-hidden="true">Approved</span></span><span class="c-act"><button class="btn ghost" type="button" data-open="dw:${k}">Open the workflow</button></span>`;
   if (d.status === 'declined') return `<span class="c-left">Declined by Bob: ${lower(d.declWhy)}. Nothing was set up.</span>`;
-  if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because Alice discarded the draft. Nothing was set up.')}</span>`;
+  if (d.status === 'discarded') return `<span class="c-left">${nw('Withdrawn, because the draft was discarded. Nothing was set up.')}</span>`;
   return '';
 }
 function setupView(k, full) {
