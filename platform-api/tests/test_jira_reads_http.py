@@ -28,6 +28,7 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import ProposalId, RunId, TaskId, UseCaseId, UserId
 from tests.practice import PracticeKit
 from tests.support import ALICE, LOCAL_ENV, NOW, SPEC
+from tests.test_github_reads_http import Records
 
 pytestmark = pytest.mark.anyio
 
@@ -116,6 +117,7 @@ async def client(
     app = create_app({**LOCAL_ENV, "TEAM_TIME_ZONE": zone} if zone else LOCAL_ENV)
     app.state.jira = jira.jira
     app.state.db = db
+    app.state.node_calls = Records()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as c:
