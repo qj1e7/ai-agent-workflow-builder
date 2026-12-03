@@ -8,6 +8,7 @@ import hashlib
 import json
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import quote
@@ -18,7 +19,7 @@ from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import SystemPlace
+from platform_api.builder.deploys import Renewal, SystemPlace
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
@@ -196,6 +197,31 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
         ("carol", "Slack's key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
         ("alice", "PagerDuty was added at https://api.pagerduty.com."),
     ]
+
+
+async def test_the_systems_port_names_each_renewed_key_with_who_renewed_it_last_and_when(
+    sk: Lab,
+):
+    """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the deploy
+    card, the workflow and the run log say who renewed the key and when, from this."""
+    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.sweep()
+    await sk.put("zendesk", ZENDESK)
+    held = SystemsHeld(sk.systems, {})
+    assert await held.renewals() == {}, "an add is no renewal, nor is a key the settings gave"
+
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-5678"}, user="carol")
+    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="carol")
+    await sk.put("zendesk", {**ZENDESK, "apiToken": "zen-token-9012"}, user="alice")
+
+    rows = {
+        r["system"]: r
+        for r in (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+    }
+    assert await held.renewals() == {
+        "Zendesk": Renewal("Alice", datetime.fromisoformat(rows["zendesk"]["updated_at"])),
+        "Slack": Renewal("Carol", datetime.fromisoformat(rows["slack"]["updated_at"])),
+    }
 
 
 async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
