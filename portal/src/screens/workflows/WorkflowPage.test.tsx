@@ -190,6 +190,14 @@ describe('a workflow page', () => {
     expect(text(mainOf(render()))).not.toContain('Left out')
   })
 
+  it('says quietly whose key was renewed after its version was deployed, and nothing when none was', () => {
+    const renewed: UseCaseView = { ...AGENTS, keys_renewed: [{ system: 'Jira', by: 'Carol', at: '2026-11-04T02:02:00Z' }] }
+    const main = mainOf(render({ useCase: renewed }))
+    expect(text(main)).toContain('Jira Key renewed by Carol, today 10:02.')
+    expect(main, 'a renewal pauses nothing, so it is no alert').not.toMatch(/role="alert"[^>]*>[^<]*Key renewed/)
+    expect(text(mainOf(render()))).not.toContain('Key renewed')
+  })
+
   it('says when it runs, when it runs next, and who says yes', () => {
     const html = render()
     expect(whenOf(html)).toBe('Runs only when you press Run now.')

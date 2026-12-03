@@ -20,14 +20,14 @@ const scope = createDevSession(null).cacheScope()
 const WORKFLOW = 'uc_01JDRAFTRELEASE'
 const workflow = (state: UseCaseView['state']): UseCaseView => ({ ...(draftUseCase as UseCaseView), use_case_id: WORKFLOW, name: 'Release check', state, needs_you: null })
 
-function draw(view: DeployApprovalView, now: UseCaseView | null): string {
+function draw(view: DeployApprovalView, now: UseCaseView | null, at = new Date('2026-12-04T15:00:00+08:00')): string {
   const queryClient = new QueryClient()
   if (now) queryClient.setQueryData(keys.useCase(scope, now.use_case_id), now)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
-          <DeployApproval view={view} />
+          <DeployApproval view={view} now={at} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -97,6 +97,13 @@ describe('the deploy approval page an Approver reads', () => {
   it('says a system has no address set, never an empty one', () => {
     const unset: DeployApprovalView = { ...view, systems: [{ system: 'Slack', address: null, account: 'bot' }] }
     expect(text(draw(unset, null))).toContain(`Slack ${NO_ADDRESS}, as bot`)
+  })
+
+  it('says under a system who renewed its key last and when, and nothing under one nobody renewed', () => {
+    const jira = { system: 'Jira', address: 'https://jira.example.test', account: 'bot@example.test' }
+    const renewed: DeployApprovalView = { ...view, systems: [{ ...jira, renewed_by: 'Carol', renewed_at: '2026-12-04T02:02:00Z' }] }
+    expect(text(draw(renewed, null))).toContain('Jira https://jira.example.test, as bot@example.test Key renewed by Carol, today 10:02.')
+    expect(shown).not.toContain('Key renewed')
   })
 
   it('says when some paths skip the Ask an Approver step', () => {
