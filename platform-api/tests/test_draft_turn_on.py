@@ -29,6 +29,7 @@ from platform_api.builder.lifecycle import (
     turn_on,
 )
 from platform_api.builder.n8n_draft import READY
+from platform_api.builder.service import NOT_DEPLOYED_YET
 from platform_api.builder.versions import run_digest
 from platform_api.monitoring.events import RunSucceeded, StepFinished, WriteActionProposed
 from platform_api.orchestration.runs import AwaitingApproval, Leg, Outcome, StepName, Succeeded
@@ -45,7 +46,7 @@ from tests.test_builder_lifecycle import (
     versions,
 )
 from tests.test_card_runs import output, ticket
-from tests.test_n8n_builder import Drafts, Planner, planner_for, with_n8n
+from tests.test_n8n_builder import Drafts, LabLike, Planner, planner_for, with_n8n
 
 pytestmark = pytest.mark.anyio
 
@@ -100,7 +101,7 @@ async def draft(lab: Lab) -> str:
     return await set_up(lab, {"schedule": EVERY_MONDAY})
 
 
-async def use_case(lab: Lab, use_case_id: str) -> dict[str, Any]:
+async def use_case(lab: LabLike, use_case_id: str) -> dict[str, Any]:
     r = await lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
     assert r.status_code == 200, r.text
     return r.json()
@@ -373,7 +374,7 @@ async def test_set_up_keeps_the_layout_and_puts_nothing_in_the_platform_s_n8n(pl
 async def test_turn_on_refuses_a_layout_that_never_went_through_deploy_to_live(planner: Planner):
     use_case_id = await set_up_in(planner)
 
-    refused = await turn_on_as(planner.lab, "alice", use_case_id)
+    refused = await planner.move("turn-on", use_case_id, "alice")
 
     assert (refused.status_code, refused.json()) == (
         409,
@@ -463,9 +464,9 @@ async def test_pause_and_resume_of_a_deployed_layout_need_no_new_deploy(planner:
     await planner.press(use_case_id)
     await planner.work()
 
-    assert (await planner.lab.move("alice", "pause", use_case_id)).json()["state"] == "paused"
-    assert (await planner.lab.move("alice", "resume", use_case_id)).json()["state"] == "on"
-    assert (await turn_on_as(planner.lab, "alice", use_case_id)).json()["state"] == "on"
+    assert (await planner.move("pause", use_case_id)).json()["state"] == "paused"
+    assert (await planner.move("resume", use_case_id)).json()["state"] == "on"
+    assert (await planner.move("turn-on", use_case_id, "alice")).json()["state"] == "on"
     async with planner.lab.h.db.connection("builder") as conn:
         count = await (
             await conn.execute(
@@ -529,7 +530,7 @@ async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_tr
 async def test_a_layout_deleted_after_the_press_never_goes_live(planner: Planner):
     use_case_id = await set_up_in(planner)
     pressed = (await planner.press(use_case_id, user="carol")).json()
-    assert (await planner.lab.move("alice", "delete", use_case_id)).status_code == 200
+    assert (await planner.move("delete", use_case_id)).status_code == 200
 
     approval_id = pressed["approval_link"].rsplit("/", 1)[1]
     page = (await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
@@ -545,3 +546,16 @@ async def test_only_an_operator_presses_deploy_to_live(planner: Planner):
     use_case_id = await set_up_in(planner)
     assert (await planner.press(use_case_id, user="bob")).status_code == 403
     assert (await planner.press("uc_nope")).status_code == 404
+
+
+async def test_a_test_run_of_a_layout_not_yet_deployed_says_deploy_to_live_runs_it(
+    planner: Planner,
+):
+    use_case_id = await set_up_in(planner)
+
+    refused = await planner.lab.call(
+        "alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs", {"test": True}
+    )
+
+    assert (refused.status_code, refused.json().get("detail")) == (409, NOT_DEPLOYED_YET), refused.text
+    assert planner.n8n.workflows == {}

@@ -387,6 +387,9 @@ class LaidOut:
     log: tuple[BuildLineView, ...]
 
 
+NOT_DEPLOYED_YET = "It isn't in n8n yet. Deploy to live runs its test run, which writes nothing."
+
+
 @dataclass(frozen=True)
 class NotDeployed:
     """A Draft the platform carries in n8n goes on only as the last step of its Deploy to live
@@ -1435,6 +1438,18 @@ class Builder:
         chosen = [(agent.card, agent.values) for agent in pinned]
         return await self._laid_out(use_case_id, row["name"], schedule, chosen)
 
+    async def _not_moved(self, use_case_id: str) -> bool:
+        """A layout n8n would carry that Deploy to live hasn't moved into n8n yet."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT 1 FROM builder.use_cases WHERE use_case_id = %s AND engine = 'own'"
+                    " AND n8n_workflow_id IS NULL",
+                    (use_case_id,),
+                )
+            ).fetchone()
+        return row is not None
+
     async def _unchecked_in_n8n(
         self, workflow_id: str, version_id: str
     ) -> NotSafe | N8nNotReady | None:
@@ -1809,6 +1824,9 @@ class Builder:
         spec = await self._spec_of(view)
         if isinstance(spec, NothingToCheck):
             return spec
+        if spec.n8n is None and await self._not_moved(use_case_id):
+            # A Planner layout runs its test run as Deploy to live's test step (ADR 0061).
+            return NotMovedYet(NOT_DEPLOYED_YET)
         if spec.n8n is None and self.moves is not None:
             # The shared run workflow is made of blocks the class file doesn't let run (E11).
             return NotMovedYet(view.move_refused or NOT_MOVED_YET)
