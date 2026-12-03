@@ -233,7 +233,6 @@ LAID_OUT = check_draft(
             TEAM_TIME_ZONE.key,
         )
     ),
-    AGENT_USE_CASE.use_case_id,
     "wfErrorReporter01",
     TEAM_TIME_ZONE.key,
 )

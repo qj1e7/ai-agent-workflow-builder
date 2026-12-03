@@ -915,7 +915,7 @@ class Watchlist:
         plan = layout.LayoutPlan(
             use_case_id, WATCHLIST_NAME, on.software_page, schedule, (), error_workflow, self._zone
         )
-        checked = check_draft(layout.watchlist(plan), use_case_id, error_workflow, self._zone)
+        checked = check_draft(layout.watchlist(plan), error_workflow, self._zone)
         if isinstance(checked, DraftRefused):
             log.error("the safety checker refused the watchlist's layout: %s", checked)
         return checked

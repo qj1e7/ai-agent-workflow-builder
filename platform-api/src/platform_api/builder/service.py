@@ -1626,7 +1626,7 @@ class Builder:
         )
         repos = [values[REPO_INPUT] for _, values in chosen if REPO_INPUT in values]
         known = await self.facts.known({GITHUB_RELEASES: repos})
-        checked = check_draft(lay_out(plan), use_case_id, error_workflow, self._zone, known)
+        checked = check_draft(lay_out(plan), error_workflow, self._zone, known)
         if isinstance(checked, DraftRefused):
             log.error("the safety checker refused the layout of %s: %s", use_case_id, checked)
         return checked
