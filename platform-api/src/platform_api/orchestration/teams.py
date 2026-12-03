@@ -218,7 +218,7 @@ def _read(notice: ApprovalNotice) -> list[CardElement]:
     count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
     return [
         TextBlock(text="What the run read", weight="bolder"),
-        _runs(TextRun(text=f"{count}. A yes passes them on to the next steps.")),
+        _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
         *(_runs(_plain(f"• {line}")) for line in notice.read),
         _runs(TextRun(text=SEE_ALL)),
     ]

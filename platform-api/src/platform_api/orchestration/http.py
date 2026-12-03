@@ -342,7 +342,7 @@ class ApprovalView(WireModel):
         "actions, these are what the Approver approves."
     )
     read: list[ReadItemView] = Field(
-        description="What the run brought to the step, every field of every item in full. A yes "
+        description="What the run brought to the step, every field of every item in full. Approving "
         "passes on exactly these items to the next steps, so the page shows them all before the "
         "Approver decides. Empty when it brought none."
     )

@@ -2291,7 +2291,7 @@
             "type": "array"
           },
           "read": {
-            "description": "What the run brought to the step, every field of every item in full. A yes passes on exactly these items to the next steps, so the page shows them all before the Approver decides. Empty when it brought none.",
+            "description": "What the run brought to the step, every field of every item in full. Approving passes on exactly these items to the next steps, so the page shows them all before the Approver decides. Empty when it brought none.",
             "items": {
               "$ref": "#/components/schemas/ReadItemView"
             },
