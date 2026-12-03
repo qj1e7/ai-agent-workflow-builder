@@ -14,7 +14,7 @@
   },
   "answers": {
     "what_happened": "GitHub can't find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped.",
-    "what_affected": "Nothing. No ticket was written.",
+    "what_affected": "Nothing was written.",
     "safe_to_retry": "No. This kind of stop can't be retried. Check that the workflow names the right one and that it still exists on GitHub, then start a new run.",
     "retry": {
       "possible": false,

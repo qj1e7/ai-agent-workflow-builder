@@ -335,7 +335,7 @@ test('scenario B: a stopped run opens on the three answers, an Operator retries 
   for (const name of ['What happened', 'Affected', 'Safe to retry']) await expect(answer(page, name), name).toBeVisible()
   await expect(page.locator('#decision dt'), 'three answers, no fourth').toHaveText(['What happened', 'Affected', 'Safe to retry'])
   await expect(answer(page, 'Safe to retry')).toContainText('Yes. Nothing was written, so a retry is safe.')
-  await expect(answer(page, 'Affected')).toContainText('Nothing. No ticket was written.')
+  await expect(answer(page, 'Affected')).toContainText('Nothing was written.')
   await page.getByText('Details', { exact: true }).click()
   await expect(page.locator('#decision')).toContainText('The failure text:')
   expect(await runLinks(page), 'red dashes lead into the stop, and the links after it are plain').toEqual(['stop', 'todo', 'todo'])

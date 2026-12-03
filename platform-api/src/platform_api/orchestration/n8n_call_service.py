@@ -43,7 +43,6 @@ from platform_api.orchestration.n8n_call_book import (
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     BUSY,
-    CANNOT_SEAL,
     CHANGED_CALL,
     DELETED_BEFORE,
     DENIED,
@@ -209,6 +208,7 @@ from platform_api.orchestration.write_actions import (
     subject_key,
 )
 from platform_api.shared import (
+    CANNOT_SEAL,
     TEAM_TIME_ZONE,
     N8nExecutionId,
     ProposalId,
