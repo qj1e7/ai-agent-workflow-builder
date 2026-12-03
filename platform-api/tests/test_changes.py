@@ -384,7 +384,10 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
 
 @pytest.mark.parametrize(
     ("outcome", "settled", "words"),
-    [("failed", "test_failed", TEST_FAILED.format(base=1)), ("passed", "live", LIVE.format(live=2))],
+    [
+        ("failed", "test_failed", TEST_FAILED.format(base=1)),
+        ("passed", "live", LIVE.format(live=2)),
+    ],
 )
 async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_its_workflow_does(
     c: ChangeLab, outcome: Literal["passed", "failed"], settled: str, words: str

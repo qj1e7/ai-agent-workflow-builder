@@ -57,7 +57,7 @@ describe('drafted workflow words', () => {
   })
 
   it('reads an approved draft as setting up until n8n holds it', () => {
-    expect(setUpLine(null).words).toBe('Setting it up in n8n.')
+    expect(setUpLine({ state: 'setting_up', use_case_id: null, words: null }).words).toBe('Setting it up in n8n.')
     expect(setUpLine({ state: 'set_up', use_case_id: 'uc', words: null })).toMatchObject({ kind: 'set_up', words: 'Set up as a draft.' })
   })
 

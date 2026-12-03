@@ -156,6 +156,7 @@ def change_fixtures() -> dict[str, WireModel]:
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
         set_up=None,
+        after_yes=None,
         change=ChangeEvidenceView(
             change_id=CHANGE_ID,
             use_case_id=USE_CASE_ID,

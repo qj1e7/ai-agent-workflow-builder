@@ -58,6 +58,7 @@ from platform_api.builder.drafted_settings import (
     with_answer,
 )
 from platform_api.builder.drafted_views import (
+    AfterYesView,
     ChangeEvidenceView,
     DraftAnswerIn,
     DraftedApprovalView,
@@ -493,6 +494,8 @@ class SideApproval:
     report: WorkflowExplained
     held: str | None
     """Why a yes can't be taken on it today, or None."""
+    after_yes: AfterYesView
+    """Where it stands, read as after a yes. Shown only once the approval says yes."""
     fix: FixEvidenceView | None = None
     change: ChangeEvidenceView | None = None
 
@@ -1165,6 +1168,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             set_up=_set_up_view(kept, state),
+            after_yes=None,
         )
 
     async def _side_approval(
@@ -1189,6 +1193,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             set_up=None,
+            after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
             change=shown.change,
         )

@@ -352,6 +352,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
         set_up=None,
+        after_yes=None,
     )
     return {
         "builder/drafted.drafting.json": ready.model_copy(

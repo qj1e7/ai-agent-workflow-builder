@@ -52,6 +52,8 @@ from platform_api.builder.drafted_settings import (
     with_answer,
 )
 from platform_api.builder.drafted_views import (
+    AfterYes,
+    AfterYesView,
     FixChangeView,
     FixCheckView,
     FixEvidenceView,
@@ -442,6 +444,25 @@ def said(row: FixRow, state: FixState) -> str:
     if state == "on" and row.stays_paused:
         return ON_PAUSED
     return STATE_WORDS[state]
+
+
+AFTER_YES: Final[Mapping[FixState, AfterYes]] = {
+    "approved": "approved",
+    "testing": "testing",
+    "on": "live",
+    "test_failed": "test_failed",
+    "declined": "ended",
+    "dropped": "ended",
+}
+
+
+def after_yes(row: FixRow, now: datetime) -> AfterYesView:
+    """Where the fix stands after its yes, in the words its run's page says. A yes the set-up job
+    hasn't brought to the fix yet reads as approved."""
+    state = fix_state(row, now)
+    if state not in AFTER_YES:
+        state = "approved"
+    return AfterYesView(state=AFTER_YES[state], words=said(row, state))
 
 
 def plan_key(plan: WorkflowPlan) -> str:
@@ -1075,6 +1096,7 @@ class Fixes:
             use_case_id=row.use_case_id,
             report=view_of(laid.report, row.use_case_id, row.name, smoothed),
             held=await self._held(row, laid),
+            after_yes=after_yes(row, self._db.clock()),
             fix=await self._evidence(row, set_up, laid),
         )
 

@@ -3,7 +3,7 @@ import { useParams } from 'react-router'
 import { useErrorWords } from '../../api/context'
 import { useDecideSetUp, useSetUpApproval } from '../../api/draftedQueries'
 import { pressOnce, useLatch } from '../../api/latch'
-import type { SetUpApprovalView, SetUpDeclineReason, SetUpDecisionIn } from '../../api/types'
+import type { AfterYesView, DraftedSetUpView, SetUpApprovalView, SetUpDeclineReason, SetUpDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
 import { Checks, Flag, Settings, Touches, WhoApproves, Words } from '../explain/Report'
@@ -40,20 +40,50 @@ const GONE: Readonly<Record<'expired' | 'replaced', string>> = {
   replaced: 'A newer revision replaced this one. Nothing was set up.',
 }
 
-function Outcome({ view }: { view: SetUpApprovalView }) {
-  const { status } = view.approval
-  if (status === 'declined') return <p className={styles['said']}>{declinedWords(view.approval)}</p>
-  if (status === 'expired' || status === 'replaced') return <p className={styles['said']}>{GONE[status]}</p>
-  const line = setUpLine(view.set_up)
+const OPEN_THE_RUN = 'Open the run'
+const OPEN_THE_WORKFLOW = 'Open the workflow'
+
+function SetUpOutcome({ setUp }: { setUp: DraftedSetUpView }) {
+  const line = setUpLine(setUp)
   return (
     <>
-      <p className={styles['ok']}>{approvedWords(view.approval)}</p>
       <p className={line.kind === 'set_up' ? styles['ok'] : styles['said']}>{line.words}</p>
       {line.kind === 'set_up' && line.useCaseId !== null ? (
         <p>
           <ButtonLink to={`/workflows/${encodeURIComponent(line.useCaseId)}`}>Open it</ButtonLink>
         </p>
       ) : null}
+    </>
+  )
+}
+
+/** A fix's or a change's state after the yes, in the words its run's or workflow's page shows, with the way to that page, where the next step is. */
+function AfterYes({ view, after }: { view: SetUpApprovalView; after: AfterYesView }) {
+  const next = view.fix
+    ? { words: OPEN_THE_RUN, to: `/runs/${encodeURIComponent(view.fix.run_id)}` }
+    : view.change
+      ? { words: OPEN_THE_WORKFLOW, to: `/workflows/${encodeURIComponent(view.change.use_case_id)}` }
+      : null
+  return (
+    <>
+      <p className={after.state === 'live' ? styles['ok'] : styles['said']}>{after.words}</p>
+      {next ? (
+        <p>
+          <ButtonLink to={next.to}>{next.words}</ButtonLink>
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+function Outcome({ view }: { view: SetUpApprovalView }) {
+  const { status } = view.approval
+  if (status === 'declined') return <p className={styles['said']}>{declinedWords(view.approval)}</p>
+  if (status === 'expired' || status === 'replaced') return <p className={styles['said']}>{GONE[status]}</p>
+  return (
+    <>
+      <p className={styles['ok']}>{approvedWords(view.approval)}</p>
+      {view.after_yes ? <AfterYes view={view} after={view.after_yes} /> : view.set_up ? <SetUpOutcome setUp={view.set_up} /> : null}
     </>
   )
 }
