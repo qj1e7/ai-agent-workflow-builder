@@ -280,6 +280,12 @@ function RestOfRequest({ reply, typed }: { reply: WatchlistReply | SetupCardRepl
 const NO_PAGE: Page = { ask: () => undefined, edit: () => undefined, box: () => undefined }
 
 function RefusedAnswer({ reply, typed, page }: { reply: Extract<PlannerReply, { answer: 'refused' }>; typed: string; page: Page }) {
+  // Once one button is used the card keeps its words and loses both, as the watch card does after its choice.
+  const [used, setUsed] = useState(false)
+  return <RefusedCard reply={reply} typed={typed} page={page} used={used} onUse={() => setUsed(true)} />
+}
+
+export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extract<PlannerReply, { answer: 'refused' }>; typed: string; page: Page; used: boolean; onUse: () => void }) {
   // Someone who isn't an Operator sets nothing up, so the refusal offers them no set-up with a yes. Their main button is the request
   // to open, drawn under the card.
   const operator = useAsker() === 'operator'
@@ -290,16 +296,30 @@ function RefusedAnswer({ reply, typed, page }: { reply: Extract<PlannerReply, { 
     <Card
       title="How approvals work"
       actions={
-        <>
-          {rest ? (
-            <Button variant={main} onClick={() => page.ask(rest)}>
-              Set it up with approval
+        used ? undefined : (
+          <>
+            {rest ? (
+              <Button
+                variant={main}
+                onClick={() => {
+                  onUse()
+                  page.ask(rest)
+                }}
+              >
+                Set it up with approval
+              </Button>
+            ) : null}
+            <Button
+              variant={rest ? 'secondary' : main}
+              onClick={() => {
+                onUse()
+                page.edit(typed)
+              }}
+            >
+              Say it another way
             </Button>
-          ) : null}
-          <Button variant={rest ? 'secondary' : main} onClick={() => page.edit(typed)}>
-            Say it another way
-          </Button>
-        </>
+          </>
+        )
       }
     >
       <p>
