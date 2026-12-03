@@ -2,10 +2,12 @@
 
 Every minute the platform deletes every key in n8n it did not make, and makes its own again where
 they are gone or changed. Its own keys never leave its project. This module says what that means
-for the workflows: every workflow in the platform's own n8n project whose published version n8n
-would run unchecked (`unchecked`) is taken off in n8n, and marked Needs a fix when a use case
-names it. In the platform's project n8n lets a workflow use every key there is, so no such
-version stays live there, whoever published it and however it got there. Nothing is deleted.
+for the workflows: every workflow in the platform's own n8n project whose published version has a
+stop n8n would run past or before the platform's first call (`platform_stops`), such as a key the
+platform did not make or one no longer bound to its host, is taken off in n8n, and marked Needs a
+fix when a use case names it. In the platform's project n8n lets a workflow use every key there
+is, so no such version stays live there, whoever published it and however it got there. A risk
+note never takes a workflow off. Nothing is deleted.
 
 Once a day it also plants a key of its own making that it does not record as its own, which the
 next sweep must delete within a minute, as the self-test of the whole guard.
@@ -27,8 +29,9 @@ from platform_api.orchestration import (
     ListedWorkflow,
     MadeKey,
     N8nError,
+    PlatformAddresses,
     answered,
-    unchecked,
+    platform_stops,
 )
 
 log = logging.getLogger(__name__)
@@ -38,16 +41,16 @@ MARK_WAIT = "SET LOCAL lock_timeout = '5s'"
 """A mark waits on a workflow's row this long at most, so a lock cycle fails, and the next sweep
 runs, in place of hanging."""
 TAKEN_OFF = (
-    "The version published in n8n has a block the platform can't check, so the platform took it "
-    "off in n8n. Open it in n8n, fix it, and publish it again."
+    "The version published in n8n can't run on this platform now, such as with a key the "
+    "platform no longer holds, so the platform took it off in n8n. Deploy it to live again."
 )
 OFF_IN_N8N = (
     "It is on here, but n8n has it off, so it does not run. Pause it and resume it to put it "
     "back on, or open it in n8n to see why."
 )
 STILL_ON = (
-    "The version published in n8n has a block the platform can't check, and n8n did not take it "
-    "off when asked. The platform tries again each minute."
+    "The version published in n8n can't run on this platform now, and n8n did not take it off "
+    "when asked. The platform tries again each minute."
 )
 
 
@@ -78,14 +81,15 @@ class KeysSwept:
 
 
 class KeySweep:
-    def __init__(self, db: Database, keys: Keys, n8n: Spaces) -> None:
+    def __init__(self, db: Database, keys: Keys, n8n: Spaces, addresses: PlatformAddresses) -> None:
         self._db = db
         self._keys = keys
         self._n8n = n8n
+        self._addresses = addresses
         self._lock = asyncio.Lock()
 
     async def sweep(self) -> KeysSwept:
-        """Takes off first, so a mark that waits on a row never keeps anything unchecked live.
+        """Takes off first, so a mark that waits on a row never keeps a stopped version live.
         Marks wait at most MARK_WAIT, and one that waits too long is made at the next sweep."""
         async with self._lock:
             removed = await self._keys.sweep()
@@ -110,9 +114,10 @@ class KeySweep:
                 await asyncio.wait_for(stop.wait(), every.total_seconds())
 
     async def _take_off(self) -> list[str]:
-        """Each workflow in the platform's project whose published version n8n would run
-        unchecked, named by a use case or not, is taken off in n8n. A use case that names it is
-        marked Needs a fix. One whose published version n8n can't show counts too."""
+        """Each workflow in the platform's project whose published version has a stop n8n would
+        run whatever the platform says, named by a use case or not, is taken off in n8n. A use
+        case that names it is marked Needs a fix. One whose published version n8n can't show
+        counts too."""
         home = await self._n8n.platform_project()
         if home is None:
             return []
@@ -129,7 +134,7 @@ class KeySweep:
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("n8n did not show the live version of %s: %s", workflow.id, error)
                 live = None
-            if live is not None and not unchecked(live, made):
+            if live is not None and not platform_stops(live, made, self._addresses):
                 continue
             try:
                 await self._n8n.go_off(workflow.id)
@@ -137,7 +142,7 @@ class KeySweep:
                 log.error("could not take %s off in n8n: %s", workflow.id, answered(error))
                 stuck.append(workflow.id)
                 continue
-            log.warning("took %s off in n8n: it would run a block unchecked", workflow.id)
+            log.warning("took %s off in n8n: it has a stop n8n would run past", workflow.id)
             taken.append(workflow.id)
         live = [w.workflow.id for w in listed_home if w.workflow.active_version_id is not None]
         off = [w.workflow.id for w in listed_home if w.workflow.active_version_id is None]

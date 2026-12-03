@@ -1,20 +1,17 @@
-"""The safety checker's grade for an n8n workflow, and the yes it puts before a write
-(ENGINE-PLAN 2.4 and 2.5, ADR 0027).
+"""The safety checker (ADR 0061, section 5): what a version of an n8n workflow can't run with, and
+what looks risky in it.
 
-For our own blocks the grade is not the barrier. The write gateway checks our records at the
-moment of each write. The grade tells a person, before anything runs, whether a workflow will be
-refused: `writes_refused` when a write can run without a yes, `needs_a_fix` when it cannot run as
-the platform expects at all, as when a block, its version or what it was asked to do is off in
-the class file (ADR 0045), or n8n loads the block but it can't run on this platform (ADR 0051).
+Each finding is a stop or a risk note, as its rule's row in FLAG_RULES says. A stop guards the
+platform, or names what can't run as written, and limits nothing a workflow may do. Fixed for you
+is a stop that code puts right whenever it lays a version out. A note never stops building,
+deploying or running: the Approver reads it on Deploy to live's page. A version with a stop grades
+`cant_run`, and every other `can_run`. Grading `can_run` never makes a version deployed: only a
+deploy record does (DEPLOY-GATE-PLAN, "Hold one meaning of deployed version").
 
-n8n's own blocks never call our API, and n8n loads every built-in block but seven (`n8n_blocks`), so
-n8n runs them whatever the grade says. A finding about one of them `runs_anyway`: a version with
-such a finding must not run at all. For those blocks the grade is the guard, with the platform's
-keys, which can only read or post, and the credential sweep (ADR 0045, section 2): a notice posts
-only to a place written in the block, and every key a block names must be one the platform made.
-
-In the platform's own n8n project n8n lets a workflow use every key there is. So no version with
-a finding that `runs_anyway` is ever live there, and no draft with one is ever run (`unchecked`).
+n8n's own blocks never call our API, so n8n runs them whatever the platform says. Our first call
+checks the version before anything after it runs, so a stop that `runs_anyway` is one n8n would run
+past that call or before it, or with a key it shouldn't use. The key sweep, Turn on, a test run's
+start and the legacy drain keep a version with one of those off (`platform_stops`).
 
 Pure. A document is the n8n workflow JSON as the public API takes it.
 """
@@ -26,7 +23,6 @@ import re
 import unicodedata
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
-from copy import deepcopy
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
@@ -37,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
+from platform_api.orchestration.key_shapes import KEY_SHAPE
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
     GITHUB_RELEASES,
@@ -56,9 +53,14 @@ from platform_api.orchestration.node_classes import (
     Runs,
     Use,
 )
+from platform_api.orchestration.platform_addresses import PlatformAddresses
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 
 type Document = dict[str, Any]
+
+NO_ADDRESSES: Final = PlatformAddresses(frozenset())
+"""Where no settings are read: the machine's own names, loopback, link-local and the cloud's
+metadata addresses still count as the platform's."""
 
 
 @dataclass(frozen=True)
@@ -113,8 +115,6 @@ NOTHING_TO_CHANGE_BLOCK = "Nothing to change"
 change exit there too."""
 
 TELL_WHERE = frozenset({"channel", "email", "both"})
-ASK_TYPE_VERSION = 1
-ADDED_SPACING = 220
 
 
 type RuleId = Literal[
@@ -125,7 +125,7 @@ type RuleId = Literal[
     "picked_by_expression",
     "operation_off",
     "address_by_expression",
-    "address_not_public",
+    "platform_address",
     "nothing_starts",
     "no_error_workflow",
     "other_time_zone",
@@ -140,6 +140,7 @@ type RuleId = Literal[
     "not_platform_key",
     "key_not_made",
     "key_for_other_block",
+    "key_shaped",
     "runs_before_ours",
     "ours_set_to_go_on",
     "no_run_time",
@@ -160,22 +161,41 @@ type PlatformRule = Literal["platform_shape", "platform_setting", "not_platform_
 @dataclass(frozen=True)
 class Finding:
     rule: RuleId | PlatformRule
-    grade: Grade
     block: str | None
     text: str
     runs_anyway: bool = False
-    """n8n would run the block as it is, since it never calls the platform: one of n8n's own
-    blocks that is off for what it does, posts to a place an expression picks, or uses a key
-    the platform did not make. A version with such a finding is not set up or turned on."""
+    """A stop that n8n would run whatever the platform's first call says, or before it: a block it
+    holds, one at the platform's own address, one before our first step or past one of ours set
+    to go on, or one with a key the platform did not make or bound elsewhere. A note never is
+    one."""
     clears: Clears | None = None
     """Who clears this one, when its block decides that rather than its rule: a place is
     allowed where places of its kind are."""
 
+    @property
+    def stops(self) -> bool:
+        """It stops the version, as every finding but a risk note does. A rule only the
+        platform's own workflows are held to has no row, and stops."""
+        row = FLAG_RULES.get(cast(RuleId, self.rule))
+        return not isinstance(self.clears or (row and row.clears), Note)
+
 
 @dataclass(frozen=True)
 class Graded:
-    grade: Grade
     findings: tuple[Finding, ...]
+
+    @property
+    def stops(self) -> tuple[Finding, ...]:
+        return tuple(f for f in self.findings if f.stops)
+
+    @property
+    def notes(self) -> tuple[Finding, ...]:
+        """The risk notes, which Deploy to live's page lists under What looks risky."""
+        return tuple(f for f in self.findings if not f.stops)
+
+    @property
+    def grade(self) -> Grade:
+        return "cant_run" if self.stops else "can_run"
 
 
 @dataclass(frozen=True)
@@ -192,6 +212,8 @@ class KnownOptions:
     None allows any value."""
     keys: Mapping[str, MadeKey] = field(default_factory=dict[str, MadeKey])
     """The keys the platform made in n8n, by their id."""
+    addresses: PlatformAddresses = field(default_factory=lambda: NO_ADDRESSES)
+    """The platform's own addresses, which no block may call (DG-NET)."""
 
 
 def known_options(
@@ -199,6 +221,7 @@ def known_options(
     places: Mapping[str, Iterable[str]],
     writes: Sequence[WriteEntry],
     keys: Mapping[str, MadeKey] | None = None,
+    addresses: PlatformAddresses | None = None,
 ) -> KnownOptions:
     """The editor's lists as one snapshot, with the same write targets the node calls check."""
     by_connector: dict[str, set[str]] = {}
@@ -221,6 +244,7 @@ def known_options(
         {entry.id: frozenset(o.id for o in entry.places) for entry in writes},
         inputs,
         dict(keys or {}),
+        NO_ADDRESSES if addresses is None else addresses,
     )
 
 
@@ -381,51 +405,55 @@ def grade(
     time_zone: str,
     known: KnownOptions | None = None,
 ) -> Graded:
-    """The worst of the findings: `needs_a_fix` over `writes_refused` over `safe`. `time_zone`
-    is the team time zone, which every workflow runs on."""
+    """Every stop and risk note in the version. `time_zone` is the team time zone, which every
+    workflow runs on. With no `known`, no key counts as the platform's and no list is checked."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
-        return _graded([_fix("unreadable", None, str(unreadable))])
+        return Graded((_found("unreadable", None, str(unreadable), runs_anyway=True),))
+    keys: Mapping[str, MadeKey] = {} if known is None else known.keys
     findings: list[Finding] = [
-        *_off_blocks(flow),
-        *_addresses(flow),
+        *_guarding(flow, keys, NO_ADDRESSES if known is None else known.addresses),
         *_triggers(flow),
         *_settings(flow, error_workflow, time_zone),
         *_parameters(flow),
         *_places(flow),
         *_words(flow),
-        *_keys(flow, {} if known is None else known.keys),
-        *_ours_first(flow),
-        *_ours_go_on(flow),
+        *_key_shaped(flow),
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
     ]
-    return _graded(findings)
+    return Graded(tuple(findings))
 
 
-def unchecked(document: Mapping[str, Any], keys: Mapping[str, MadeKey]) -> tuple[Finding, ...]:
-    """What n8n would run in the document whatever the platform says: one of its own blocks that
-    is off, reads an address that isn't public, posts where an expression picks or calls out a
-    whole channel, names a key the platform did not make, or runs before any of ours or past one
-    of ours set to go on, or names a key on a block it may not go to. `keys` is each key the
-    platform made, by id. A document the checker can't read counts as one, since n8n may still
+def platform_stops(
+    document: Mapping[str, Any],
+    keys: Mapping[str, MadeKey],
+    addresses: PlatformAddresses = NO_ADDRESSES,
+) -> tuple[Finding, ...]:
+    """The stops in the version that n8n would run past the platform's first call or before it,
+    with the keys the platform holds now, by id: the ones `grade` finds that run anyway. A deployed
+    version has none when it is deployed, but keys change while it is live, so the key sweep takes
+    off a live version that gains one, and Turn on, a test run's start and the legacy drain check
+    again just before n8n runs it. A document the checker can't read counts, since n8n may still
     run it."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
-        return (_fix("unreadable", None, str(unreadable), runs_anyway=True),)
-    found = (
-        *_off_blocks(flow),
-        *_addresses(flow),
-        *_places(flow),
-        *_words(flow),
-        *_keys(flow, keys),
-        *_ours_first(flow),
-        *_ours_go_on(flow),
-    )
-    return tuple(finding for finding in found if finding.runs_anyway)
+        return (_found("unreadable", None, str(unreadable), runs_anyway=True),)
+    return tuple(f for f in _guarding(flow, keys, addresses) if f.runs_anyway)
+
+
+def _guarding(
+    flow: Flow, keys: Mapping[str, MadeKey], addresses: PlatformAddresses
+) -> Iterable[Finding]:
+    """The rules that hold what n8n would run whatever the platform says, among their notes."""
+    yield from _off_blocks(flow)
+    yield from _addresses(flow, addresses)
+    yield from _keys(flow, keys)
+    yield from _ours_first(flow)
+    yield from _ours_go_on(flow)
 
 
 ERROR_WORKFLOW = "run_failure_reporter"
@@ -490,7 +518,7 @@ def check_platform(
     shape = PLATFORM_SHAPES.get(name)
     if shape is None:
         return (
-            _fix(
+            _found(
                 "not_platform_workflow",
                 None,
                 f'"{name}" is not one of the platform\'s own workflows.',
@@ -499,13 +527,13 @@ def check_platform(
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
-        return (_fix("unreadable", None, str(unreadable)),)
+        return (_found("unreadable", None, str(unreadable)),)
     kept = {**shape.kept, **({"timezone": time_zone} if shape.scheduled else {})}
     findings = [*_chain(flow, shape), *_kept(flow, kept), *_off_blocks(flow)]
     findings += _schedules(flow)
     reported = error_workflow is not None and flow.settings.get("errorWorkflow") == error_workflow
     if shape.reports_failures and not reported:
-        findings.append(_fix("no_error_workflow", None, NOT_REPORTED))
+        findings.append(_found("no_error_workflow", None, NOT_REPORTED))
     return tuple(findings)
 
 
@@ -513,31 +541,19 @@ def _chain(flow: Flow, shape: PlatformShape) -> Iterable[Finding]:
     names = [block.name for kind in shape.chain for block in flow.of_kind(kind)]
     edges = {Edge(source, 0, target) for source, target in pairwise(names)}
     if len(names) != len(shape.chain) or len(flow.blocks) != len(names) or set(flow.edges) != edges:
-        yield _fix("platform_shape", None, f"It must be {shape.said}, and nothing else.")
+        yield _found("platform_shape", None, f"It must be {shape.said}, and nothing else.")
 
 
 def _kept(flow: Flow, kept: Mapping[str, JsonValue]) -> Iterable[Finding]:
     for key, value in kept.items():
         if flow.settings.get(key) != value:
-            yield _fix("platform_setting", None, f"Its setting {key} must be {value!r}.")
+            yield _found("platform_setting", None, f"Its setting {key} must be {value!r}.")
 
 
-def _graded(findings: Sequence[Finding]) -> Graded:
-    grades = {finding.grade for finding in findings}
-    worst: Grade = (
-        "needs_a_fix"
-        if "needs_a_fix" in grades
-        else "writes_refused"
-        if "writes_refused" in grades
-        else "safe"
-    )
-    return Graded(worst, tuple(findings))
-
-
-def _fix(
+def _found(
     rule: RuleId | PlatformRule, block: str | None, text: str, runs_anyway: bool = False
 ) -> Finding:
-    return Finding(rule, "needs_a_fix", block, text, runs_anyway)
+    return Finding(rule, block, text, runs_anyway)
 
 
 _UTC_NAMES = frozenset(
@@ -571,12 +587,13 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
 
 
 def _off_blocks(flow: Flow) -> Iterable[Finding]:
-    """Every block that can't run as it is: one n8n holds off here, and one the class file does
-    not let run, by its type, its version, or what it was asked to do. A type the class file
-    doesn't class is a flag when n8n loads it (ADR 0051), and can't run when n8n doesn't."""
+    """A block n8n holds off here, or never loads, stops the version. One the class file can't
+    describe by its type, its version or what it was asked to do is a risk note: n8n runs it as it
+    is, once the version is deployed (ADR 0061, section 5). The address a block calls is
+    `_addresses`'s."""
     for block in flow.blocks.values():
         if (hold := n8n_blocks.held(block.type)) is not None:
-            yield _fix(
+            yield _found(
                 "block_held",
                 block.name,
                 f'"{block.name}" uses {block.type}, which can\'t run on this platform. '
@@ -585,19 +602,16 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             )
             continue
         verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
-        if not isinstance(verdict, Off):
+        if not isinstance(verdict, Off) or verdict.because == "address":
             continue
         if verdict.because == "type" and n8n_blocks.loads(block.type):
-            yield _fix(
+            yield _found(
                 "operation_off",
                 block.name,
-                f'"{block.name}" uses {block.type}, which the platform hasn\'t classed.',
-                _runs_anyway(block),
+                f'"{block.name}" uses {block.type}, which the checker can\'t describe.',
             )
             continue
-        yield _fix(
-            OFF_RULES[verdict.because], block.name, _off_words(block, verdict), _runs_anyway(block)
-        )
+        yield _found(OFF_RULES[verdict.because], block.name, _off_words(block, verdict))
 
 
 INSIDE = frozenset({"internal", "local", "localhost"})
@@ -616,23 +630,125 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
-def _addresses(flow: Flow) -> Iterable[Finding]:
-    """ADR 0059: a read that calls the address written in it, such as RSS Read, reads only a
-    public web address. One inside a private network could read the platform's own systems, such
-    as its database, n8n or the cloud's metadata service. The checker judges the address as it is
-    written and never looks a name up, so a public name that leads inside isn't caught here."""
+ADDRESS_KEYS: Final = frozenset(
+    {"url", "uri", "endpoint", "baseurl", "host", "hostname", "server", "address", "proxy"}
+)
+"""Parameter names that hold an address a block calls, wherever they sit in its parameters, read
+whatever the class file says (the security review of DG10, deny by default)."""
+DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
+    {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
+)
+"""n8n's triggers, routing and data blocks, which call no address, when the class file
+describes them."""
+type Called = Literal["platform", "unknown", "run"]
+"""How a block's address reads: one of the platform's own, an expression the checker can't read,
+or one plain reference to earlier data, which the run's data picks."""
+WRITE_IT_OUT: Final = (
+    "Write the address out, or take it whole from earlier data, so the platform can check it."
+)
+
+
+def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
+    """Every address a block that isn't ours calls (ADR 0061, section 5). One of the platform's
+    own, or a cloud metadata one, stops the version, and so does an expression the checker can't
+    read: n8n would call either whatever the platform says. The check reads the address as
+    written and never looks a name up: n8n's SSRF protection then holds every other private
+    range for a web address, and lets through by name only the host our blocks' calls go to,
+    which answers nothing without the step key, so a redirect there gains nothing (the Fable
+    review of DG9, minor 12). Any other address works, a DevNet one on a private address
+    included. One plain reference to earlier data is a risk note: the run's data picks it, and
+    DG-NET's door and n8n's SSRF protection judge it when it runs.
+
+    Deny by default (the security review of DG10): the paths the class file names, and every
+    parameter named like an address, are read as addresses. A block the class file can't
+    describe is also read for one of the platform's hosts in any of its strings, where a host
+    stands."""
     for block in flow.blocks.values():
-        verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
-        if not isinstance(verdict, Runs) or verdict.use is None:
+        if _ours(block.type):
             continue
-        written = [_at_path(block.parameters, path) for path in verdict.use.address]
-        if not all(public_address(value) for value in written):
-            yield _fix(
-                "address_not_public",
+        described = isinstance(
+            NODE_CLASSES.verdict(block.type, block.version, block.parameters), Runs
+        )
+        if described and block.spec is not None and block.spec.kind in DOES_NO_CALL:
+            continue
+        called: set[Called | None] = {_called(v, addresses) for v in _address_values(block)}
+        if not described and any(
+            addresses.mentioned(text) for text in _all_texts([block.parameters, block.options])
+        ):
+            called.add("platform")
+        if "platform" in called or "unknown" in called:
+            yield _found(
+                "platform_address",
                 block.name,
-                f'"{block.name}" reads an address that isn\'t a public web address, so it is off.',
-                _runs_anyway(block),
+                _platform_words(block.name, called),
+                runs_anyway=_runs_anyway(block),
             )
+        elif "run" in called:
+            yield _found(
+                "address_by_expression",
+                block.name,
+                f'"{block.name}" calls an address the run\'s data picks.',
+            )
+
+
+def _platform_words(name: str, called: set[Called | None]) -> str:
+    said = (
+        f'"{name}" calls one of the platform\'s own addresses.'
+        if "platform" in called
+        else f'"{name}" calls an address the checker can\'t read.'
+    )
+    return f"{said} {WRITE_IT_OUT}" if "unknown" in called else said
+
+
+def _address_values(block: Block) -> list[JsonValue]:
+    """The values at the paths the class file names, and under every key named like an address
+    anywhere in the block's parameters."""
+    listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
+    return [*listed, *_keyed(dict(block.parameters))]
+
+
+def _keyed(value: JsonValue) -> Iterable[JsonValue]:
+    match value:
+        case dict():
+            for key, inner in value.items():
+                if key.lower() in ADDRESS_KEYS:
+                    yield inner
+                else:
+                    yield from _keyed(inner)
+        case list():
+            for inner in value:
+                yield from _keyed(inner)
+        case _:
+            return
+
+
+def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
+    """How one address value reads (the security review of DG10). Written out, it is judged as
+    written. As an expression it is the run's data only when it is one plain reference to
+    earlier data and nothing else. The checker works no JavaScript out, so any other expression,
+    a literal or a function in it included, can't be checked and fails closed. A resource locator
+    holds the value in its value."""
+    if isinstance(value, dict) and value.get("__rl") is True:
+        value = value.get("value")
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return "unknown"
+    if not value.startswith("="):
+        return "platform" if addresses.named(value) else None
+    return "run" if PLAIN_REFERENCE.fullmatch(value) else "unknown"
+
+
+_KEY = r"""(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[A-Za-z0-9_ .-]+'|"[A-Za-z0-9_ .-]+")\s*\])"""
+_NAME = r"""(?:'[^'"\\{}$`\n]+'|"[^'"\\{}$`\n]+")"""
+_SOURCE = (
+    r"""(?:\$json|\$input\.item\.json"""
+    rf"""|\$\(\s*{_NAME}\s*\)\.item\.json|\$node\[\s*{_NAME}\s*\]\.json)"""
+)
+PLAIN_REFERENCE: Final = re.compile(rf"=\{{\{{\s*{_SOURCE}{_KEY}+\s*\}}\}}")
+"""An n8n expression that is one plain reference to earlier data and nothing else: $json,
+$input.item.json, $('Block').item.json or $node["Block"].json, then one key or more, each a
+name or a quoted name with no escape. No literal, no joining, no call, no escape."""
 
 
 def public_address(value: object) -> bool:
@@ -737,6 +853,11 @@ def pin_for_tests(document: Mapping[str, Any]) -> dict[str, Any]:
     return {**document, "pinData": {**_pins(document), **skipped}}
 
 
+def skipped_in_tests(document: Mapping[str, Any]) -> list[str]:
+    """Each block a test run skips by its pin, in the document's order."""
+    return _run_for_real(document)
+
+
 def _run_for_real(document: Mapping[str, Any]) -> list[str]:
     """Each block a test run would run for real were it not pinned, in the document's order. A
     block turned off runs nothing, as n8n reads `disabled` only when it is true. A block runs only
@@ -791,6 +912,12 @@ def _quiet(block: Block) -> bool:
     )
 
 
+def pins_digest(document: Mapping[str, Any]) -> str:
+    """A digest of the document's pinned output, which n8n changes without a new version id."""
+    canonical = json.dumps(_pins(document), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _pins(document: Mapping[str, Any]) -> dict[str, Any]:
     pins = document.get("pinData")
     return dict(cast(Mapping[str, Any], pins)) if isinstance(pins, Mapping) else {}
@@ -814,38 +941,70 @@ before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."
 
 
+CANT_DESCRIBE: Final = "Does something the checker can't describe"
+"""The tag of one of n8n's own blocks the class file can't describe, which runs once deployed."""
+
+
+def runs_here(node_type: str) -> bool:
+    """n8n loads the type and the platform doesn't hold it, so a deployed version runs it."""
+    return n8n_blocks.loads(node_type) and n8n_blocks.held(node_type) is None
+
+
 def calls_platform(node_type: str) -> bool:
     spec = NODE_TYPES.get(node_type)
     return spec is not None and spec.kind in CALLS
 
 
 def _ours_first(flow: Flow) -> Iterable[Finding]:
-    """On every way from a trigger, one of our blocks that calls the platform comes before the
-    first of n8n's own blocks for a system. That call links the run, so it is recorded and shown,
-    and checks the version first, so a version that does not pass the check stops there before
-    n8n reads or posts anything. One of ours turned off calls nothing, so it counts as absent,
-    but one of n8n's turned off still counts (ADR 0051)."""
-    starts = [b.name for b in flow.blocks.values() if b.spec is not None and b.spec.starts]
+    """On every way from where a run starts, one of our blocks that calls the platform comes
+    before any other block: n8n's own, HTTP Request, Code, a data block, or one the class file
+    doesn't class. That call links the run, so it is recorded and shown, and checks the version
+    first, so a version that is not deployed stops there before n8n reads, posts or changes
+    anything. The block a run starts from is a trigger, which n8n runs to start it, so it is left
+    out, and one turned off starts nothing, as n8n never starts a run there. One of ours turned
+    off calls nothing, so it counts as absent, but one of n8n's turned off still counts (ADR
+    0051). Code puts Record the run after each trigger (`layout.record_runs`), so this never limits
+    a workflow."""
     early: dict[str, None] = {}
     seen: set[tuple[str, bool]] = set()
-    stack = [(name, False) for name in starts]
+    stack = [(name, False, True) for name in _starts(flow) if not flow.blocks[name].disabled]
     while stack:
-        name, called = stack.pop()
+        name, called, first = stack.pop()
         if (name, called) in seen:
             continue
         seen.add((name, called))
-        kind = _kind(flow, name)
-        if kind == "system" and not called:
+        block = flow.blocks[name]
+        if not (first or called or _ours(block.type)):
             early[name] = None
-        called = called or (kind in CALLS and not flow.blocks[name].disabled)
-        stack.extend((edge.target, called) for edge in flow.after(name))
+        called = called or (_kind(flow, name) in CALLS and not block.disabled)
+        stack.extend((inside, called, False) for by, inside in flow.run_by if by == name)
+        stack.extend((edge.target, called, False) for edge in flow.after(name))
     for name in early:
-        yield _fix(
+        yield _found(
             "runs_before_ours",
             name,
             f'"{name}" runs before any of our steps. {OURS_FIRST}',
             runs_anyway=True,
         )
+
+
+def _starts(flow: Flow) -> list[str]:
+    """Every block a run can start from: a trigger the class file knows, and any block no link
+    leads to, so a trigger nobody classed, such as a Webhook, is never missed. A block n8n runs
+    from inside another, such as an agent's tool, starts nothing."""
+    led_to = {edge.target for edge in flow.edges}
+    run_inside = {block for _, block in flow.run_by}
+    return [
+        b.name
+        for b in flow.blocks.values()
+        if (b.spec is not None and b.spec.starts) or (b.name not in led_to | run_inside)
+    ]
+
+
+def starts(document: Mapping[str, Any]) -> list[str]:
+    """The blocks a run of the document can start from, as the checker reads them. Raises
+    Unreadable for a document that is not an n8n workflow's shape."""
+    return _starts(read_flow(document))
 
 
 BLOCK_OPTIONS: Mapping[str, str] = {
@@ -875,7 +1034,7 @@ def _ours_go_on(flow: Flow) -> Iterable[Finding]:
     blocks after it whatever the platform says, so the finding runs anyway."""
     for block in flow.of_kind(*CALLS):
         if set_on := [BLOCK_OPTIONS[key] for key in GOES_ON if block.options.get(key) not in STOPS]:
-            yield _fix(
+            yield _found(
                 "ours_set_to_go_on",
                 block.name,
                 f'"{block.name}" has {", ".join(set_on)} on, so the steps after it run even when '
@@ -892,20 +1051,19 @@ def _places(flow: Flow) -> Iterable[Finding]:
         if not isinstance(verdict, Runs) or verdict.on != "notice" or verdict.use is None:
             continue
         if not all(_literal(_at_path(block.parameters, path)) for path in verdict.use.target):
-            yield _fix(
+            yield _found(
                 "notice_place_expression",
                 block.name,
-                f'"{block.name}" posts to a place an expression picks, so it is off.',
-                runs_anyway=True,
+                f'"{block.name}" posts to a place an expression picks.',
             )
 
 
 MASS_MENTION = re.compile(r"<!(?:channel|here|everyone)\b|<!subteam\^|@(?:channel|here|everyone)\b")
 """Slack's words that call out everyone in a channel, a workspace or a user group, matched on text
 in NFKC and case-folded."""
-SAYS_WHAT_A_RUN_READ = "writes its message with an expression, so it is off. Use our Tell for that"
-UNREADABLE_WORDS = "has a message the checker can't read, so it is off"
-CALLS_EVERYONE = "calls out a whole channel, so it is off"
+SAYS_WHAT_A_RUN_READ = "writes its message with an expression"
+UNREADABLE_WORDS = "has a message the checker can't read"
+CALLS_EVERYONE = "calls out a whole channel"
 type NoticeWordsRule = Literal[
     "notice_words_expression", "notice_words_unreadable", "calls_everyone"
 ]
@@ -927,7 +1085,7 @@ def _words(flow: Flow) -> Iterable[Finding]:
             continue
         rule = _said(block.parameters, verdict.use)
         if rule is not None:
-            yield _fix(rule, block.name, f'"{block.name}" {SAID[rule]}.', runs_anyway=True)
+            yield _found(rule, block.name, f'"{block.name}" {SAID[rule]}.')
 
 
 def _said(parameters: Mapping[str, JsonValue], use: Use) -> NoticeWordsRule | None:
@@ -1003,7 +1161,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
             takes = () if spec is None else tuple(spec.by_kind)
             ours = {key for key, made in keys.items() if made.kind in takes}
             if not ours:
-                yield _fix(
+                yield _found(
                     "no_platform_key",
                     block.name,
                     f'"{block.name}" has no key: the platform has none for it.',
@@ -1012,7 +1170,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 isinstance(named, dict) and named.get("id") in ours
                 for named in block.credentials.values()
             ):
-                yield _fix(
+                yield _found(
                     "not_platform_key",
                     block.name,
                     f'"{block.name}" does not use the platform\'s key.',
@@ -1020,14 +1178,14 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
         for kind, named in block.credentials.items():
             key = named.get("id") if isinstance(named, dict) else None
             if not isinstance(key, str) or key not in keys:
-                yield _fix(
+                yield _found(
                     "key_not_made",
                     block.name,
                     f'"{block.name}" uses a key the platform did not make.',
                     runs_anyway=True,
                 )
             elif keys[key].kind != kind:
-                yield _fix(
+                yield _found(
                     "key_for_other_block",
                     block.name,
                     f'"{block.name}" uses a platform key made for another block.',
@@ -1035,7 +1193,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
             elif not keys[key].goes_to(block.type):
                 # n8n would send a key its allowed domains don't hold to its host wherever this
                 # block points (the Fable review of DG9, M3).
-                yield _fix(
+                yield _found(
                     "key_for_other_block",
                     block.name,
                     f'"{block.name}" uses a platform key made for another block.',
@@ -1048,21 +1206,21 @@ def _off_words(block: Block, off: Off) -> str:
         case "type":
             return f'"{block.name}" uses {block.type}, which our n8n doesn\'t load.'
         case "version":
-            return f'"{block.name}" uses version {off.value} of {block.type}, which is off.'
-        case "expression":
-            return f'"{block.name}" picks what it does with an expression, so it is off.'
-        case "operation":
-            return f'"{block.name}" does something that is off: {off.value}.'
-        case "address":
             return (
-                f'"{block.name}" reads an address the run\'s data picks, so it could send what '
-                "the run read anywhere. It is off."
+                f'"{block.name}" uses version {off.value} of {block.type}, which nobody here '
+                "has checked."
             )
+        case "expression":
+            return f'"{block.name}" picks what it does with an expression.'
+        case "operation":
+            return f'"{block.name}" does something the checker can\'t describe: {off.value}.'
+        case "address":
+            return f'"{block.name}" calls an address the run\'s data picks.'
 
 
 def _triggers(flow: Flow) -> Iterable[Finding]:
     if not flow.of_kind("schedule", "start"):
-        yield _fix(
+        yield _found(
             "nothing_starts",
             None,
             "Nothing starts it: it has no Schedule and no Start from the Portal.",
@@ -1075,18 +1233,18 @@ NOT_REPORTED = "Its failures do not go to the platform's error workflow."
 def _settings(flow: Flow, error_workflow: str | None, time_zone: str) -> Iterable[Finding]:
     settings = flow.settings
     if error_workflow is None or settings.get("errorWorkflow") != error_workflow:
-        yield _fix("no_error_workflow", None, NOT_REPORTED)
+        yield _found("no_error_workflow", None, NOT_REPORTED)
     if settings.get("timezone") != time_zone:
-        yield _fix(
+        yield _found(
             "other_time_zone",
             None,
             f"It does not run on {zone_words(time_zone)}. "
             "Save its schedule again, or change its time zone in n8n.",
         )
     if settings.get("saveManualExecutions") is not True:
-        yield _fix("test_runs_not_kept", None, "n8n does not keep its test runs.")
+        yield _found("test_runs_not_kept", None, "n8n does not keep its test runs.")
     if settings.get("saveExecutionProgress") is not True:
-        yield _fix(
+        yield _found(
             "progress_not_saved", None, "n8n does not save its progress, so a run cannot be linked."
         )
 
@@ -1094,7 +1252,7 @@ def _settings(flow: Flow, error_workflow: str | None, time_zone: str) -> Iterabl
 def _parameters(flow: Flow) -> Iterable[Finding]:
     for block in flow.of_kind("tell"):
         if block.parameters.get("where") not in TELL_WHERE:
-            yield _fix(
+            yield _found(
                 "tell_place",
                 block.name,
                 f'"{block.name}" tells somewhere other than the fixed places.',
@@ -1107,18 +1265,18 @@ def _schedules(flow: Flow) -> Iterable[Finding]:
     for block in flow.of_kind("schedule"):
         intervals = schedule_intervals(block.parameters)
         if not intervals:
-            yield _fix("no_run_time", block.name, f'"{block.name}" has no time to run.')
+            yield _found("no_run_time", block.name, f'"{block.name}" has no time to run.')
         for interval in intervals:
             problem = interval_problem(interval)
             if problem is not None:
-                yield _fix("run_time_unshowable", block.name, f'"{block.name}" {problem}')
+                yield _found("run_time_unshowable", block.name, f'"{block.name}" {problem}')
 
 
 def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
     for block in flow.of_kind("agent"):
         agent = block.parameters.get("agent")
         if not isinstance(agent, str) or agent not in known.agents:
-            yield _fix(
+            yield _found(
                 "unknown_agent",
                 block.name,
                 f'"{block.name}" names an agent the platform does not know.',
@@ -1127,13 +1285,13 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
         allowed = known.inputs.get(agent, {})
         for name, value in _input_rows(block):
             if name not in allowed:
-                yield _fix(
+                yield _found(
                     "unknown_agent_input",
                     block.name,
                     f'"{block.name}" gives its agent an input it does not have.',
                 )
             elif (places := allowed[name]) is not None and value not in places:
-                yield _fix(
+                yield _found(
                     "write_place_not_allowed",
                     block.name,
                     f'"{block.name}" writes to a place the platform does not allow.',
@@ -1143,7 +1301,6 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
         if block.parameters.get("place") not in known.places.get(source, frozenset()):
             yield Finding(
                 "read_place_not_allowed",
-                "needs_a_fix",
                 block.name,
                 f'"{block.name}" reads a place the platform does not allow.',
                 clears=READ_PLACES_ALLOWED.get(source, CantRun()),
@@ -1153,7 +1310,6 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
         if places is None or block.parameters.get("place") not in places:
             yield Finding(
                 "change_not_allowed",
-                "needs_a_fix",
                 block.name,
                 f'"{block.name}" proposes a change the platform does not allow.',
                 clears=CantRun() if places is None else None,
@@ -1169,41 +1325,74 @@ def _input_rows(block: Block) -> list[tuple[str, JsonValue]]:
     return [(str(row.get("name")), row.get("value")) for row in rows if isinstance(row, dict)]
 
 
+def _key_shaped(flow: Flow) -> Iterable[Finding]:
+    """Real keys never go into a version, since the sandbox holds none (ADR 0061, section 5): a
+    block whose name, parameters or options hold anything shaped like a key stops the version.
+    The finding never shows the value."""
+    for block in flow.blocks.values():
+        if any(
+            KEY_SHAPE.search(text)
+            for text in _all_texts([block.name, block.parameters, block.options])
+        ):
+            yield _found(
+                "key_shaped",
+                block.name,
+                f'"{block.name}" holds something shaped like a key. Take it out, and add the '
+                "key on Settings, Systems.",
+            )
+
+
+def holds_a_key(document: Mapping[str, Any]) -> bool:
+    """Whether anything a read-back could keep is shaped like a key: the workflow's name, or any
+    string anywhere in a block, its name and parameters, expressions and code included."""
+    return any(
+        KEY_SHAPE.search(text) for text in _all_texts([document.get("name"), document.get("nodes")])
+    )
+
+
+def _all_texts(value: object) -> Iterable[str]:
+    """Every string in a document, a key of a mapping included."""
+    match value:
+        case str():
+            yield value
+        case Mapping():
+            for key, inner in cast(Mapping[object, object], value).items():
+                yield from _all_texts(key)
+                yield from _all_texts(inner)
+        case list() | tuple():
+            for inner in cast(Sequence[object], value):
+                yield from _all_texts(inner)
+        case _:
+            return
+
+
 @dataclass(frozen=True)
 class _Walked:
     reached: frozenset[str]
     unapproved: tuple[str, ...]
     """The writes some path reaches with no yes, in the order the walk met them."""
+    approved: frozenset[str]
+    """The blocks some path reaches with a yes."""
     doubled: tuple[str, ...]
 
 
-def _walk(flow: Flow) -> _Walked:
-    """Walks every path from every block that can start an execution: a trigger of any kind, and
-    any block no link leads to, so no trigger is missed. A block n8n runs from inside another, as
-    an agent's tool, is on every path its agent is on. A path has a yes only once it leaves an Ask
-    for a yes by its Yes exit. An Ask for a yes turned off asks nobody, so it counts as absent,
-    but a write turned off still counts as a write (ADR 0051)."""
-    led_to = {edge.target for edge in flow.edges}
-    run_inside = {block for _, block in flow.run_by}
-    starts = [
-        b.name
-        for b in flow.blocks.values()
-        if (b.spec is not None and b.spec.starts)
-        or (b.name not in led_to and b.name not in run_inside)
-    ]
+def _walk(flow: Flow, writes: frozenset[str]) -> _Walked:
+    """Walks every path from every block a run can start from (`_starts`). A block n8n runs from
+    inside another, as an agent's tool, is on every path its agent is on. A path has a yes only
+    once it leaves an Ask for a yes by its Yes exit. An Ask for a yes turned off asks nobody, so
+    it counts as absent, but a write turned off still counts as a write (ADR 0051)."""
     unapproved: dict[str, None] = {}
     doubled: dict[str, None] = {}
     seen: set[tuple[str, bool, bool]] = set()
-    stack = [(name, False, False) for name in starts]
+    stack = [(name, False, False) for name in _starts(flow)]
     while stack:
         state = stack.pop()
         if state in seen:
             continue
         seen.add(state)
         name, approved, asked = state
-        kind = _kind(flow, name)
-        asks = kind == "ask" and not flow.blocks[name].disabled
-        if kind == "write" and not approved:
+        asks = _kind(flow, name) == "ask" and not flow.blocks[name].disabled
+        if name in writes and not approved:
             unapproved[name] = None
         if asks and asked:
             doubled[name] = None
@@ -1213,31 +1402,84 @@ def _walk(flow: Flow) -> _Walked:
                 stack.append((edge.target, edge.exit == YES, True))
             else:
                 stack.append((edge.target, approved, asked))
-    return _Walked(frozenset(name for name, _, _ in seen), tuple(unapproved), tuple(doubled))
+    return _Walked(
+        frozenset(name for name, _, _ in seen),
+        tuple(unapproved),
+        frozenset(name for name, approved, _ in seen if approved),
+        tuple(doubled),
+    )
+
+
+def _ours_writes(flow: Flow) -> frozenset[str]:
+    return frozenset(block.name for block in flow.of_kind("write"))
+
+
+def _n8ns_changes(flow: Flow) -> frozenset[str]:
+    """n8n's own blocks that could change something, deny by default: every block but ours, a
+    trigger or data block, or a read the class file names at a public address (`_quiet`), and
+    one a run starts from, which runs nothing a run read. An agent's tool is one too."""
+    started = set(_starts(flow))
+    return frozenset(
+        block.name
+        for block in flow.blocks.values()
+        if not _ours(block.type) and not _quiet(block) and block.name not in started
+    )
 
 
 def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
-    walked = _walk(flow)
+    """Each of our writes some path reaches with no Ask an Approver step is a risk note: it
+    makes its changes with no approval on each run, or on the paths that skip the step (ADR 0061,
+    section 4). n8n's own writes are noted as what the checker can't describe, and the deploy
+    record names each with whether it is asked (`asked_before_writes`)."""
+    walked = _walk(flow, _ours_writes(flow))
     for name in walked.unapproved:
-        yield Finding(
-            "no_yes_before_write", "writes_refused", name, f'"{name}" can run without approval.'
+        yield _found(
+            "no_yes_before_write",
+            name,
+            f'"{name}": some paths skip the Ask an Approver step.'
+            if name in walked.approved
+            else f'"{name}" makes its changes with no approval on each run.',
         )
     for name in walked.doubled:
-        yield _fix(
+        yield _found(
             "second_yes", name, f'"{name}" asks for approval a second time on the same path.'
         )
 
 
-def asked_before_writes(document: Mapping[str, Any]) -> dict[str, bool]:
-    """Each of our writes by name, and whether every path to it leaves an Ask an Approver step by
-    its Yes exit, as a deploy record keeps it (ADR 0061, section 4). Deny by default: a write is
-    asked only when the walk reached it and no path reached it without a yes."""
+def some_paths_skip(flow: Flow) -> frozenset[str]:
+    """Our writes that some path reaches after an Ask an Approver step and another without it."""
+    walked = _walk(flow, _ours_writes(flow))
+    return frozenset(walked.unapproved) & walked.approved
+
+
+@dataclass(frozen=True)
+class WriteAsked:
+    block: str
+    asked: bool
+    """Every path to it leaves an Ask an Approver step by its Yes exit."""
+    ours: bool
+    """Our Make the approved changes, whose writes the gateway checks. n8n's own write blocks
+    never call our API, so the record names them for people only."""
+
+
+def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
+    """Each write in the document's order, ours and n8n's own (`_n8ns_changes`), and whether every
+    path to it leaves an Ask an Approver step by its Yes exit, as a deploy record keeps it (ADR
+    0061, section 4). Deny by default: a write is asked only when the walk reached it and no path
+    reached it without a yes. Raises Unreadable for a document that is not an n8n workflow's
+    shape."""
     flow = read_flow(document)
-    walked = _walk(flow)
-    return {
-        block.name: block.name in walked.reached and block.name not in walked.unapproved
-        for block in flow.of_kind("write")
-    }
+    ours, n8ns = _ours_writes(flow), _n8ns_changes(flow)
+    walked = _walk(flow, ours | n8ns)
+    return tuple(
+        WriteAsked(
+            block.name,
+            block.name in walked.reached and block.name not in walked.unapproved,
+            block.name in ours,
+        )
+        for block in flow.blocks.values()
+        if block.name in ours | n8ns
+    )
 
 
 PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
@@ -1274,66 +1516,6 @@ def fed_by(document: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
 def _kind(flow: Flow, name: str) -> BlockKind | None:
     spec = flow.blocks[name].spec
     return None if spec is None else spec.kind
-
-
-@dataclass(frozen=True)
-class WithYes:
-    document: Document
-    added_before: tuple[str, ...]
-    """The writes that a yes was put in front of, in the document's order."""
-
-
-def add_yes(document: Mapping[str, Any], key: str) -> WithYes:
-    """Puts an Ask for a yes in front of each write that a path reaches without one. The ask takes
-    every edge that led to the write, its Yes exit leads on to the write, and its Nothing to
-    change exit ends at the layout's "Nothing to change" when there is one. `key` makes the new
-    blocks' ids the same for the same workflow, so a layout is reproducible. Everything else in
-    the document stays exactly as it was.
-
-    Raises Unreadable for a document that is not an n8n workflow's shape."""
-    flow = read_flow(document)
-    needing = {f.block for f in _yes_before_writes(flow) if f.grade == "writes_refused"}
-    result: Document = deepcopy(dict(document))
-    nodes = cast(list[dict[str, Any]], result["nodes"])
-    connections = cast(
-        dict[str, dict[str, list[list[dict[str, Any]] | None]]], result["connections"]
-    )
-    ordered = tuple(str(node["name"]) for node in nodes if node["name"] in needing)
-    quiet = flow.blocks.get(NOTHING_TO_CHANGE_BLOCK)
-    ends_quietly = quiet is not None and quiet.spec is not None and quiet.spec.kind == "end"
-    taken = set(flow.blocks)
-    for write in ordered:
-        ask = free_name("Ask an Approver", taken)
-        taken.add(ask)
-        node = next(n for n in nodes if n["name"] == write)
-        x, y = cast(list[float], node.get("position") or [0, 0])
-        node["position"] = [x + ADDED_SPACING, y]
-        nodes.insert(
-            nodes.index(node),
-            {
-                "id": block_id(key, ask),
-                "name": ask,
-                "type": TYPE_OF["ask"],
-                "typeVersion": ASK_TYPE_VERSION,
-                "position": [x, y],
-                "parameters": {},
-            },
-        )
-        for outputs in connections.values():
-            for targets in outputs.get("main", []):
-                for target in targets or []:
-                    if target.get("node") == write:
-                        target["node"] = ask
-        exits: list[list[dict[str, Any]] | None] = [[] for _ in ASK_EXITS]
-        exits[YES] = [_edge_to(write)]
-        if ends_quietly:
-            exits[NOTHING_TO_CHANGE] = [_edge_to(NOTHING_TO_CHANGE_BLOCK)]
-        connections[ask] = {"main": exits}
-    return WithYes(result, ordered)
-
-
-def _edge_to(name: str) -> dict[str, Any]:
-    return {"node": name, "type": "main", "index": 0}
 
 
 def block_id(key: str, name: str) -> str:
@@ -1377,17 +1559,14 @@ class CantRun:
 
 
 @dataclass(frozen=True)
-class ApproverMayAccept:
-    """An Approver may accept it at set-up (ADR 0051, section 3)."""
-
-    agrees: str
-    """What the Approver agrees to by accepting it."""
-    approvers: int = 1
-    """How many Approvers accept it, one after the other. Two when code can't tell what a block
-    does, so can't tell that it leaves everyone's access as it was (ADR 0051, section 3)."""
+class Note:
+    """A risk note, not a stop: the version runs as it is, and the Approver reads it on Deploy to
+    live's page under What looks risky (ADR 0061, section 5)."""
 
 
-type Clears = FixedForYou | NeedsAnAnswer | NeedsASetting | CantRun | ApproverMayAccept
+type Clears = FixedForYou | NeedsAnAnswer | NeedsASetting | CantRun | Note
+"""Who clears a finding, which is also its fate: a Note runs, FixedForYou is put right whenever
+code lays a version out and stops one that still breaks it, and every other stops."""
 
 
 def _only_in_settings(kind: str) -> NeedsASetting:
@@ -1439,36 +1618,36 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         CantRun(),
     ),
     "version_off": FlagRow(
-        "Uses a version of a block the platform hasn't classed",
+        "Uses a version of a block nobody here has checked",
         "Nobody has checked what this version of the block does, and n8n runs it as it is.",
         "Every block is a version the platform has classed.",
-        ApproverMayAccept(
-            "The block runs as n8n made it, in a version nobody here has checked.", approvers=2
-        ),
+        Note(),
     ),
     "picked_by_expression": FlagRow(
-        "Picks what it does from the run's data",
+        "Does whatever the run's data picks",
         "What the block does is known only when it runs, so nobody can check it first.",
         "Every block does one thing, written in the block.",
-        ApproverMayAccept("The block does whatever the run's data picks.", approvers=2),
+        Note(),
     ),
     "operation_off": FlagRow(
-        "Does something the platform hasn't classed",
-        "It could change data, and n8n's own blocks don't ask for approval on each run.",
-        "Each of n8n's blocks only reads, posts or shapes the data.",
-        ApproverMayAccept("It does this on every run, without approval on each run.", approvers=2),
+        "Does something the checker can't describe",
+        "It could change data, and n8n runs it as it is on every run. HTTP Request, Code and "
+        "every block the checker doesn't know meet this.",
+        "The checker can describe what each block does.",
+        Note(),
     ),
     "address_by_expression": FlagRow(
         "Reads an address the run's data picks",
-        "The run picks where it reads, so it could send what it read to any address.",
-        "Every address a block reads is written out in the block.",
-        CantRun(),
+        "The run picks where it calls, so it could send what it read to any address. n8n still "
+        "refuses the platform's own addresses and private ones.",
+        "Every address a block calls is written out in the block.",
+        Note(),
     ),
-    "address_not_public": FlagRow(
-        "Reads an address that isn't a public web address",
-        "It could read the platform's own systems, such as its database or the cloud's metadata. "
-        "The check reads the address as written and never looks the name up.",
-        "Every address a block reads is a public web address, as written.",
+    "platform_address": FlagRow(
+        "Calls one of the platform's own addresses",
+        "It could reach the platform's own services, such as its database, n8n or the cloud's "
+        "metadata, so no workflow may call them. Any other address works, a private one too.",
+        "No block calls one of the platform's own addresses.",
         CantRun(),
     ),
     "nothing_starts": FlagRow(
@@ -1508,28 +1687,28 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         NeedsAnAnswer(),
     ),
     "notice_place_expression": FlagRow(
-        "Posts to a place the run's data picks",
+        "Posts wherever the run's data says",
         "Where it posts is known only when it runs, so a run could post anywhere the key reaches.",
         "Every post goes to a place written in the block.",
-        ApproverMayAccept("It posts wherever the run's data says."),
+        Note(),
     ),
     "notice_words_expression": FlagRow(
         "Posts words from what the run read",
         "The words are known only when it runs, and what a run reads could say anything.",
         "Every post's words are written in the block.",
-        ApproverMayAccept("What the run read is posted as it is."),
+        Note(),
     ),
     "notice_words_unreadable": FlagRow(
         "Has words the checker can't read",
         "Nobody can check what it would post.",
         "The checker read every post's words.",
-        NeedsAnAnswer(),
+        Note(),
     ),
     "calls_everyone": FlagRow(
         "Calls out a whole channel",
         "Everyone in the channel is told, not only the people it is for.",
         "No post calls out a whole channel.",
-        ApproverMayAccept("Everyone in the channel is told each time it posts."),
+        Note(),
     ),
     "no_platform_key": FlagRow(
         "Uses a system the platform has no key for",
@@ -1555,6 +1734,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Each key is on the kind of block it was made for.",
         FixedForYou("Put each key only on the kind of block it was made for."),
     ),
+    "key_shaped": FlagRow(
+        "Holds something shaped like a key",
+        "Real keys never go into a workflow, since the sandbox holds none. A key goes on "
+        "Settings, Systems.",
+        "No block holds anything shaped like a key.",
+        NeedsAnAnswer(),
+    ),
     "runs_before_ours": FlagRow(
         "Runs before any of our steps",
         "Our first step records the run and checks its version. Before it, nothing is checked.",
@@ -1578,7 +1764,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Runs at times the Portal can't show",
         "n8n would pick part of the time itself, so nobody can see the next run to the minute.",
         "The Portal can show each next run.",
-        ApproverMayAccept("It runs at times n8n picks, which the Portal can't show."),
+        Note(),
     ),
     "unknown_agent": FlagRow(
         "Names an agent card nobody saved",
@@ -1614,19 +1800,16 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         JIRA_PROJECTS,
     ),
     "no_yes_before_write": FlagRow(
-        "Writes with no approval before it",
-        "Our platform refuses the write, so the run stops before it.",
-        "Every write waits for approval.",
-        FixedForYou(
-            "I added an approval step. Before each change is made, "
-            "an Approver must approve it in Teams."
-        ),
+        "Creates each ticket with no approval on each run",
+        "Without Ask an Approver before it, nobody sees a ticket before it is made.",
+        "An Approver is asked before each ticket is made.",
+        Note(),
     ),
     "second_yes": FlagRow(
         "Asks for approval twice on one path",
         "A path needs one approval before its write, and this one asks twice.",
         "No path asks for approval twice.",
-        ApproverMayAccept("It asks for approval twice on one path."),
+        Note(),
     ),
 }
 """What each rule is, why it matters and who can clear it, in plain words (ADR 0051, section 2).

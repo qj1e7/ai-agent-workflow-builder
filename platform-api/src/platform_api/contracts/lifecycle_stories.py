@@ -256,7 +256,7 @@ STEPS = [
 SET_UP_IN_N8N = UseCaseCreated(
     use_case_id=AGENT_USE_CASE.use_case_id,
     version=1,
-    grade="safe",
+    grade="can_run",
     build_log=[
         BuildLineView(at=SET_UP_AT, kind="status", text=ADDING),
         *(

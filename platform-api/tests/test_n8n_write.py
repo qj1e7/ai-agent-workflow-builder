@@ -795,7 +795,7 @@ def two_records(postgres: PostgresUrls, older_asks: bool) -> None:
                 "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
                 " instruction, params, created_at, n8n_version_id, grade, document, digest,"
                 " published_by, published_in) VALUES ('uc_two', %s, 'agent_cards', 'n', 'i',"
-                " '{}', %s, 'v1', 'safe', %s, %s, 'alice', 'portal')",
+                " '{}', %s, 'v1', 'can_run', %s, %s, 'alice', 'portal')",
                 (number, NOW, json({"settings": settings}), f"digest{number}"),
             )
             writes = [{"block": MAKE, "asked": asks, "from": ["Propose a change"]}]
@@ -888,7 +888,7 @@ def carried_from_carol_s_press(postgres: PostgresUrls) -> None:
                 "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
                 " instruction, params, created_at, n8n_version_id, grade, document, digest,"
                 " published_by, published_in) VALUES ('uc_kept', %s, 'agent_cards', 'n', 'i',"
-                " '{}', %s, %s, 'safe', %s, %s, 'carol', 'portal')",
+                " '{}', %s, %s, 'can_run', %s, %s, 'carol', 'portal')",
                 (number, NOW, f"v{number - 1}", json({"settings": HERE}), f"digest{number}"),
             )
         conn.execute(

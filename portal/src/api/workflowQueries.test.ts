@@ -82,7 +82,7 @@ describe('setting a workflow up as a draft', () => {
     const queryClient = new QueryClient()
     const sent: unknown[] = []
     const options = setUpOffOptions(client(created, sent), queryClient, 'me', () => 1_000)
-    const body = { name: 'LangGraph release check', instruction: 'Check it.', agents: [], schedule: { day: 'monday' as const, at: '08:00' } }
+    const body = { name: 'LangGraph release check', instruction: 'Check it.', agents: [], schedule: { day: 'monday' as const, at: '08:00' }, ask_before_writes: true }
 
     options.onSuccess(await options.mutationFn(body))
 

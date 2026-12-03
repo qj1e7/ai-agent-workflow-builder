@@ -119,20 +119,6 @@ async def test_safety_roll_back_to_a_version_kept_from_n8n_s_editor_is_refused(v
     assert (await v.view(use_case_id))["version"] == 3
 
 
-async def test_safety_roll_back_to_the_yes_put_back_on_a_version_kept_from_n8n_is_refused(
-    v: Versions,
-):
-    """From DG7 the yes is never put back on a version kept from n8n's editor at all: it was
-    never deployed, so nothing can be carried from it, and so nothing to roll back to."""
-    use_case_id, workflow_id = await on_and_changed(v)
-    before = writes(v, workflow_id)
-
-    answer = await v.add_yes("carol", use_case_id, in_use=2)
-
-    assert refused(answer) == (409, NOT_DEPLOYED_IN_USE)
-    assert writes(v, workflow_id) == before
-
-
 async def test_safety_undo_back_to_a_version_kept_from_n8n_s_editor_is_refused(v: Versions):
     """From DG7 a schedule is never saved on a version kept from n8n's editor at all: it was
     never deployed, so nothing can be carried from it, and so there is nothing to undo."""

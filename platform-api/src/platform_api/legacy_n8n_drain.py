@@ -38,7 +38,13 @@ from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.sweep import strangers
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database, UnitOfWork, hold_workflow
-from platform_api.orchestration import ChangedInN8n, MadeKey, attach_keys, unchecked
+from platform_api.orchestration import (
+    ChangedInN8n,
+    MadeKey,
+    PlatformAddresses,
+    attach_keys,
+    platform_stops,
+)
 from platform_api.orchestration.n8n import (
     N8nApi,
     N8nError,
@@ -92,8 +98,17 @@ class Drained:
 
 
 class LegacyN8nDrain:
-    def __init__(self, db: Database, api: N8nApi, n8n: Drafts, keys: Keys, time_zone: str) -> None:
+    def __init__(
+        self,
+        db: Database,
+        api: N8nApi,
+        n8n: Drafts,
+        keys: Keys,
+        time_zone: str,
+        addresses: PlatformAddresses,
+    ) -> None:
         self._db = db
+        self._addresses = addresses
         self._zone = time_zone
         self._api = api
         self._n8n = n8n
@@ -166,9 +181,10 @@ class LegacyN8nDrain:
 
     async def _back_on(self, row: Mapping[str, Any], workflow_id: str) -> None:
         """The draft names the platform's keys and runs with the version in use's settings
-        again. Only the version in use goes live, and only while the records say on, n8n would
-        run nothing in it unchecked, and what n8n would run has the run digest the platform
-        recorded for it. One left off is marked by the credential sweep."""
+        again. Only the version in use goes live, and only while the records say on, it has no
+        stop n8n would run past the platform's first call (`platform_stops`), and what n8n would
+        run has the run digest the platform recorded for it. One left off is marked by the
+        credential sweep."""
         made = await self._keys.made()
         draft = await self._api.workflow(workflow_id)
         if draft is None:
@@ -187,7 +203,7 @@ class LegacyN8nDrain:
         if in_use is None or not is_on(lifecycle_of(row)):
             return
         version = await self._n8n.kept(workflow_id, in_use)
-        found = None if version is None else unchecked(version, made)
+        found = None if version is None else platform_stops(version, made, self._addresses)
         if version is None or found:
             log.warning("left %s off in n8n: its version in use can't be checked now", workflow_id)
             return

@@ -28,9 +28,7 @@ const RETIRED = [
 // Matched as written: the block's old name. A sentence may still ask for approval.
 const LABELS = ['Ask for approval']
 
-const STILL_HERE: Record<string, string[]> = {
-  'screens/workflows/n8nChange.ts': ['Every write waits', 'Only our blocks'],
-}
+const STILL_HERE: Record<string, string[]> = {}
 
 function retiredIn(words: string): string[] {
   const said = words.replace(/’/g, "'").replace(/\s+/g, ' ')

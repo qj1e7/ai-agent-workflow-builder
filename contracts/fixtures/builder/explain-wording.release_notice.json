@@ -1,5 +1,5 @@
 {
-  "wording": "Every day at 8:00, it reads GitHub \u201clangchain-ai/langgraph\u201d and Jira \u201cMOCK\u201d. It posts \u201cA newer LangGraph release is out.\u201d in Slack \u201cC0123ABCD\u201d. It changes nothing.",
+  "wording": "Every day at 8:00, it reads GitHub \u201clangchain-ai/langgraph\u201d and Jira \u201cMOCK\u201d. It posts \u201cA newer LangGraph release is out.\u201d in Slack \u201cC0123ABCD\u201d, with no approval on each run. It changes nothing.",
   "facts": [
     {
       "kind": "runs",
@@ -35,7 +35,7 @@
         "A newer LangGraph release is out.",
         "C0123ABCD"
       ],
-      "negated": false
+      "negated": true
     },
     {
       "kind": "changes",

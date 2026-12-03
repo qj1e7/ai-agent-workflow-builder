@@ -359,13 +359,13 @@ class Moves:
             error_workflow = await self._n8n.error_workflow_id()
             if error_workflow is None:
                 return N8nNotReady(NO_ERROR_WORKFLOW)
-            if row["grade"] != "safe" or row["document"] is None:
+            if row["grade"] != "can_run" or row["document"] is None:
                 log.error("%s is not restored to n8n: its version in use is not safe", use_case_id)
                 return NotSafe()
             document = with_error_workflow(row["document"], error_workflow)
             graded = grade(document, error_workflow, self._zone, await self._known())
-            if graded.grade != "safe":
-                log.error("%s is not restored to n8n: %s", use_case_id, graded.findings)
+            if graded.grade != "can_run":
+                log.error("%s is not restored to n8n: %s", use_case_id, graded.stops)
                 return NotSafe()
             try:
                 draft = await self._n8n.save_draft(document)

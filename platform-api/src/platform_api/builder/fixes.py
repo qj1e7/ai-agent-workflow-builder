@@ -184,7 +184,8 @@ NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropp
 YES_FIRST: Final = "The fix isn't ready to deploy yet."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 FLAGGED: Final = (
-    "It has a flag under today's rules, so it can't be approved now. Ask for a fix again."
+    "It can't run on this platform under today's rules, so it can't be approved now. Ask for a "
+    "fix again."
 )
 ACCESS: Final = (
     "It changes who can use a system, so a fix needs two Approvers. That comes in a later step."
@@ -892,7 +893,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, set_up.sources)
         if laid is None:
             raise NotStored(NOT_READY, 503)
-        if laid.grade != "safe" or laid.changes_access:
+        if laid.grade != "can_run" or laid.changes_access:
             raise NotStored(UNSAFE)
         digest = workflow_digest(laid.document)
         async with self._db.transaction("builder") as uow:
@@ -1044,7 +1045,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, sources)
         if laid is None:
             return Refused(NOT_READY)
-        if laid.grade != "safe" or laid.changes_access:
+        if laid.grade != "can_run" or laid.changes_access:
             return Refused(UNSAFE)
         async with self._db.transaction("builder") as uow:
             locked = await _row(uow.conn, fix_id, lock=True)
@@ -1415,7 +1416,7 @@ class Fixes:
         state = fix_state(row, self._db.clock())
         if state in ("declined", "dropped"):
             return said(row, state)
-        if laid.report.flags:
+        if laid.report.stops:
             return FLAGGED
         if laid.changes_access:
             return ACCESS
@@ -1431,7 +1432,7 @@ class Fixes:
         checks = [("inside_the_failed_part", changed <= set(part))]
         if drafter:
             checks.append(("every_scenario_passed", proven(results)))
-        checks.append(("safety_check", laid.grade == "safe"))
+        checks.append(("safety_check", laid.grade == "can_run"))
         if drafter:
             checks.append(("settings_unchanged", settings_kept(set_up.plan, row.plan)))
         names = await self._approvals.names(

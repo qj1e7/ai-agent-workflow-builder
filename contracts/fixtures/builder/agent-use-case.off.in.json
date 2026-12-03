@@ -14,5 +14,6 @@
     "day": "monday",
     "at": "08:00"
   },
-  "left_out": []
+  "left_out": [],
+  "ask_before_writes": true
 }

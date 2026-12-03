@@ -27,7 +27,7 @@ import type { FindOut, DraftedWorkflowView, Me, PlanOut, PlannerDeployView, Setu
 import type { Made, SetUp } from '../../api/workflowQueries'
 import { Building } from './Building'
 import { BuildPanel } from './BuildPanel'
-import { cardFrom, planView, taskWithoutSchedule } from './card'
+import { cardFrom, planView, STEP_REMOVED, taskWithoutSchedule } from './card'
 import { PartsList } from './PartsList'
 import { CardMemoryContext, newCardMemory, type CardKept } from './cardMemory'
 import { sayOf } from './answers'
@@ -58,6 +58,8 @@ interface World {
   readonly simulation?: UseCaseSimulationView
   /** The Jira projects the platform may use, as GET /api/v1/tools lists them. */
   readonly projects?: readonly string[]
+  /** The tools the platform lists, with what each does, so the card knows which of a plan's steps write. */
+  readonly tools?: readonly { id: string; kind: 'read' | 'write' }[]
   /** What the software finder answered for a name, as POST /api/v1/watchlist/find gives it. */
   readonly found?: { readonly name: string; readonly answer: FindOut }
   /** The finder's call failed, as the platform or the network answered it. */
@@ -68,7 +70,7 @@ interface World {
 
 const HELD: SetUp = { created: CREATED, at: Date.now() - 60_000 }
 
-function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, planner, simulation, projects, found, findFailed, who = ALICE }: World = {}): string {
+function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, planner, simulation, projects, tools, found, findFailed, who = ALICE }: World = {}): string {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], who)
   if (planner) queryClient.setQueryData(plannerDeployKey(scope, planner.use_case_id), planner)
@@ -76,7 +78,7 @@ function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread =
   else queryClient.setQueryData(keys.useCase(scope, useCase.use_case_id), useCase)
   if (setUp) queryClient.setQueryData(keys.setUp(scope, CREATED.use_case_id), setUp)
   if (watched) queryClient.setQueryData(keys.watchlist(scope), watched)
-  if (projects) queryClient.setQueryData(keys.tools(), { tools: [], jira_projects: projects })
+  if (projects || tools) queryClient.setQueryData(keys.tools(), { tools: tools ?? [], jira_projects: projects ?? [] })
   if (found) queryClient.setQueryData(keys.softwareFind(scope, found.name), found.answer)
   if (findFailed) queryClient.getQueryCache().build(queryClient, { queryKey: keys.softwareFind(scope, findFailed.name) }).setState({ status: 'error', error: findFailed.error, fetchStatus: 'idle' })
   if (made) queryClient.setQueryData(keys.made(scope, made.key), made.made)
@@ -252,6 +254,42 @@ describe('the Jira step of the set-up card', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     expect(text(html)).not.toContain('After a yes')
     expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in Teams.')
+  })
+
+  describe('the Approval step row', () => {
+    const open = (typed: Record<string, string> = {}) => {
+      const form = cardFrom(reply.name, ROWS, TICKET, [])
+      const kept: CardKept = { form: { ...form, typed: { ...form.typed, ...typed } }, draft: null, phase: { kind: 'open' }, keeping: 'keeps' }
+      return render(<SetupCard start={{ form, plan: { task: taskWithoutSchedule(form.rows), answer: TICKET_PLAN }, draftId: null, similar: null }} />, { projects: ['MOCK'], kept })
+    }
+    const step = (html: string) => text(/<li[^>]*data-part="approval-step-0"[\s\S]*?<\/li>/.exec(html)?.[0] ?? '')
+
+    it('shows one row for the plan’s write, with what it does and Remove the step', () => {
+      const html = open()
+      expect(step(html)).toBe('Will do: Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made. Remove the step')
+      expect(buttons(html)).toContain('Remove the step')
+      expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in Teams.')
+    })
+
+    it('reads None, You removed it once removed, with Put it back and the risk note, and drops the Then line', () => {
+      const html = open({ [STEP_REMOVED]: '1' })
+      expect(step(html)).toContain('Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run. Put it back')
+      expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run Without “Ask an Approver”, nobody sees a ticket before it is made.')
+      expect(buttons(html)).toContain('Put it back')
+      expect(buttons(html)).not.toContain('Remove the step')
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
+    })
+
+    it('says the risk note with a mark of its own, never colour alone', () => {
+      expect(open({ [STEP_REMOVED]: '1' })).toMatch(/data-mark="note"/)
+      expect(open()).not.toMatch(/data-mark="note"/)
+    })
+
+    it('draws no row where the plan writes nothing', () => {
+      const form = cardFrom(reply.name, ROWS, TICKET, [])
+      const html = render(<SetupCard start={{ form, plan: { task: taskWithoutSchedule(form.rows), answer: TICKET_PLAN }, draftId: null, similar: null }} />, { projects: ['MOCK'], tools: [{ id: 'jira.create_ticket', kind: 'read' }] })
+      expect(html).not.toContain('approval-step-0')
+    })
   })
 
   it('keeps the same sentence once Set up is pressed', () => {
@@ -568,6 +606,16 @@ describe('the set-up card after Set up', () => {
     expect(text(html)).not.toContain('Put it back')
     const two = { ...READY, approval_steps: [...READY.approval_steps, { write: 'Post to Teams', kept: true, words: 'It waits for an Approver on each run, before each post is made.' }] }
     expect(stepRows(building({ planner: two })), 'one row for each write').toHaveLength(2)
+  })
+
+  it('draws a step that is not kept as None with the risk note, and no button, since the layout is made', () => {
+    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }] }
+    const html = building({ planner: removed })
+    expect(stepRows(html)).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
+    expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run')
+    expect(html).toMatch(/data-mark="note"/)
+    expect(text(html)).not.toContain('Put it back')
+    expect(text(html)).not.toContain('Remove the step')
   })
 
   it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {

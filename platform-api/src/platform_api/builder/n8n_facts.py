@@ -46,6 +46,7 @@ from platform_api.orchestration import (
     NotFoundAtSource,
     NothingToRun,
     OwnWorkflow,
+    PlatformAddresses,
     Publisher,
     RanVersion,
     ReadFailed,
@@ -127,8 +128,9 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
 def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
     """The record as a run reads it, in the name of `pressed`, the press it was carried from."""
     writes = () if record.described is None else record.described.writes
-    asked = {block for write in writes if write.asked for block in write.fed_by}
-    unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
+    ours = [write for write in writes if write.ours]
+    asked = {block for write in ours if write.asked for block in write.fed_by}
+    unasked = {w.block: frozenset(w.fed_by) - asked for w in ours if not w.asked}
     systems = () if record.described is None else record.described.systems
     return Deployed(
         record.deploy_id,
@@ -162,8 +164,11 @@ class BuilderWorkflowFacts:
         keys: MadeKeys | None = None,
         reads: Mapping[str, SourceReads] | None = None,
         systems: Systems | None = None,
+        addresses: PlatformAddresses | None = None,
     ) -> None:
         self._db = db
+        self._addresses = addresses
+        """The platform's own addresses, which the checker stops any block from calling."""
         self._systems = systems or HeldNow({})
         """Where each system a deploy record names is now. With none given, no record's systems
         are in place, so no version runs."""
@@ -190,7 +195,7 @@ class BuilderWorkflowFacts:
         places = {source: [*ids, *adding.get(source, ())] for source, ids in listed.items()}
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
         keys = {} if self._keys is None else await self._keys.made()
-        return known_options(agents, places, self._writes, keys)
+        return known_options(agents, places, self._writes, keys, self._addresses)
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         async with self._db.connection("builder") as conn:
@@ -268,7 +273,7 @@ class BuilderWorkflowFacts:
             return None
         trial = None if testing is None else _deployed(testing, testing)
         if not rows:
-            return RanVersion("safe", None, trial=trial)
+            return RanVersion("can_run", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),

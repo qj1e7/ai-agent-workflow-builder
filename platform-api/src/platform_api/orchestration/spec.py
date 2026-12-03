@@ -79,6 +79,9 @@ class N8nTarget:
     draft_version: str | None = None
     """For a test run, the version id of the draft the platform checked when it was asked for.
     A test run runs only that draft: one changed since does not start (ADR 0045, as amended)."""
+    draft_pins: str | None = None
+    """For a test run, a digest of the draft's pinned output as the platform checked it. n8n
+    keeps a draft's version id when only its pins change, so this holds the run to them too."""
 
 
 @dataclass(frozen=True)

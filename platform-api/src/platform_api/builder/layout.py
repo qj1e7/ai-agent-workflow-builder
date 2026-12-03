@@ -45,6 +45,7 @@ from platform_api.orchestration import (
     free_name,
     pin_for_tests,
     read_flow,
+    starts,
     zone_words,
 )
 
@@ -146,6 +147,9 @@ class LayoutPlan:
     error_workflow: str
     time_zone: str
     """The team time zone, which the workflow and its Schedule Trigger run on."""
+    ask_before_writes: bool = True
+    """Whether an Ask an Approver step stands before each write. The Planner lays one out, and
+    the Operator may remove it on the set-up card (ADR 0061, section 6)."""
 
 
 def lay_out(plan: LayoutPlan) -> Document:
@@ -301,7 +305,11 @@ def release_check(plan: LayoutPlan, repo: str, project: str) -> Document:
         _agent_parameters(VERSION_CHECKER_ID, [(REPO_INPUT, repo), (PROJECT_INPUT, project)]),
     )
     newer = canvas.node(NEWER, "branch", 3, 0, _is_true(plan.use_case_id, "newer"))
-    ask = _asked_write(canvas, CREATE_TICKET, 4, {CREATE_TICKET})
+    if plan.ask_before_writes:
+        ask = _asked_write(canvas, CREATE_TICKET, 4, {CREATE_TICKET})
+    else:
+        ask = _unasked_write(canvas, CREATE_TICKET, 4)
+        canvas.node(NOTHING_TO_CHANGE_BLOCK, "end", 4, 1)
     canvas.link(read, compare)
     canvas.link(compare, newer)
     canvas.link(newer, ask, 0)
@@ -353,7 +361,12 @@ def agent_cards(plan: LayoutPlan) -> Document:
         previous = [name]
     if any(agent.writes for agent in plan.agents):
         write = free_name(CREATE_TICKET, taken)
-        ask = _asked_write(canvas, write, len(plan.agents) + 1, taken | {write})
+        column = len(plan.agents) + 1
+        ask = (
+            _asked_write(canvas, write, column, taken | {write})
+            if plan.ask_before_writes
+            else _unasked_write(canvas, write, column)
+        )
         canvas.link(previous[0], ask)
     return canvas.document(plan)
 
@@ -394,6 +407,12 @@ def _asked_write(canvas: _Canvas, write: str, column: int, taken: set[str]) -> s
     canvas.link(ask, write, YES)
     canvas.link(ask, NOTHING_TO_CHANGE_BLOCK, NOTHING_LEFT)
     return ask
+
+
+def _unasked_write(canvas: _Canvas, write: str, column: int) -> str:
+    """The write where `_asked_write` puts it, with no Ask an Approver step before it, as the
+    Operator removed the step. Returns the write, which the blocks before it lead to."""
+    return canvas.node(write, "write", column + 1, 0)
 
 
 def _agent_parameters(agent: str, values: Sequence[tuple[str, str]]) -> dict[str, Any]:
@@ -461,8 +480,8 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
     writes: the Sticky Note, Start from the Portal joined to what each trigger starts, Record the
     run after each trigger (`record_runs`), the team time zone, the error workflow, saved progress,
     retries on our blocks, and pinned output on n8n's own blocks that could change or send
-    something. The yes and the keys go on after this, as for every layout (`add_yes`,
-    `attach_keys`)."""
+    something. The keys go on after this, as for every layout (`attach_keys`). It keeps the Ask
+    an Approver steps the plan has and adds none (ADR 0061, section 6)."""
     plan = drafted.plan
     canvas = _Canvas(drafted.use_case_id)
     _note(
@@ -569,18 +588,24 @@ def _is_trigger(node_type: str) -> bool:
 
 
 def record_runs(document: Document, key: str) -> Document:
-    """Record the run after each trigger whose first block is not one of ours that calls the
-    platform, with the trigger's way out led through it (ADR 0051, section 3). Its call links the
-    run and checks the version before any of n8n's own blocks runs, so every run is recorded.
-    Triggers that lead to the same blocks share one, as the schedule and Start from the Portal do.
-    A trigger already followed by one of ours is left as it is, so this never adds a second."""
+    """Record the run after each block a run starts from whose first block is not one of ours
+    that calls the platform, with its way out led through it (ADR 0051, section 3): every trigger,
+    one nobody classed such as a Webhook included (`starts`). Its call links the run and checks
+    the version before any other block runs, so every run is recorded and the checker's
+    `runs_before_ours` never limits a workflow. Triggers that lead to the same blocks share one,
+    as the schedule and Start from the Portal do. A trigger turned off starts nothing, and one
+    already followed by one of ours is left as it is, so this never adds a second."""
     nodes = cast(list[dict[str, Any]], document["nodes"])
     connections = cast(dict[str, dict[str, list[list[dict[str, Any]]]]], document["connections"])
     by_name = {str(node["name"]): node for node in nodes}
     shared: dict[tuple[tuple[str, int], ...], list[str]] = {}
-    for name, node in by_name.items():
-        spec = NODE_TYPES.get(str(node.get("type")))
-        if spec is None or not spec.starts or node.get("disabled"):
+    try:
+        starting = starts(document)
+    except Unreadable:
+        return document
+    for name in starting:
+        node = by_name[name]
+        if node.get("disabled"):
             continue
         targets = (connections.get(name, {}).get("main") or [[]])[0] or []
         if not targets or all(_records(by_name.get(str(t["node"]))) for t in targets):

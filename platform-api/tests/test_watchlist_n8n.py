@@ -133,7 +133,7 @@ async def test_the_move_copies_the_schedule_into_the_trigger_and_puts_it_live(wo
     assert stored["document"]["nodes"] == world.n8n.workflows[moved.workflow_id]["nodes"]
     assert world.n8n.workflows[moved.workflow_id]["activeVersionId"] == stored["n8n_version_id"]
     assert (stored["grade"], stored["published_by"], stored["published_in"]) == (
-        "safe",
+        "can_run",
         CAROL.user_id,
         "portal",
     ), "the schedule owner, who could not approve its scheduled checks, still cannot"

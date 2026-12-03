@@ -397,8 +397,10 @@
     ]
   },
 
-  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5)."},
+  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5).", "address": ["url"]},
   "n8n-nodes-base.code": {"off": "It runs code a person writes."},
+  "n8n-nodes-base.graphql": {"off": "It sends a query to any address.", "address": ["endpoint"]},
+  "n8n-nodes-base.httpRequestTool": {"off": "An AI agent's tool, which n8n makes from HTTP Request. It can send what a run read to any address.", "address": ["url"]},
   "n8n-nodes-base.webhook": {"off": "It opens an address anyone can call. Start from the Portal starts runs instead (D6)."},
   "n8n-nodes-base.wait": {"off": "It opens addresses of its own and takes credentials (P7 Q10)."},
   "n8n-nodes-base.executeWorkflow": {"off": "It runs another workflow, also one fetched from an address (P7 Q10)."},
@@ -413,7 +415,7 @@
   "n8n-nodes-base.gmailTool": {"off": "An AI agent's tool, which n8n makes from Gmail. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.slackTool": {"off": "An AI agent's tool, which n8n makes from Slack. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.hackerNewsTool": {"off": "An AI agent's tool, which n8n makes from Hacker News. AI agents are off (ADR 0023)."},
-  "n8n-nodes-base.rssFeedReadTool": {"off": "An AI agent's tool, which n8n makes from RSS Read. AI agents are off (ADR 0023)."},
+  "n8n-nodes-base.rssFeedReadTool": {"off": "An AI agent's tool, which n8n makes from RSS Read. AI agents are off (ADR 0023).", "address": ["url"]},
   "n8n-nodes-base.googleDriveTool": {"off": "An AI agent's tool, which n8n makes from Google Drive. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.googleSheetsTool": {"off": "An AI agent's tool, which n8n makes from Google Sheets. AI agents are off (ADR 0023)."},
   "n8n-nodes-base.gmailHitlTool": {"off": "An AI agent's tool that sends and waits for a person's answer, which n8n makes from Gmail. AI agents are off (ADR 0023)."},

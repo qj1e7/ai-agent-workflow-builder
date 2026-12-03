@@ -1,0 +1,44 @@
+from alembic import op
+
+revision = "0042"
+down_revision = "0041"
+
+GRADED = ("use_case_versions", "drafted_revisions", "changes")
+DROP_CHECK = (
+    "ALTER TABLE builder.use_case_versions DROP CONSTRAINT IF EXISTS use_case_versions_grade_check"
+)
+
+
+def upgrade() -> None:
+    # The safety checker grades a version can_run or cant_run (ADR 0061, section 5): a stop
+    # makes it cant_run, and a risk note never does. A grade kept under the old names reads as
+    # cant_run unless it was safe, so a version graded writes_refused or needs_a_fix runs nothing
+    # until the versions sweep grades it again under the new rules, which it does for every
+    # version in use within one sweep, since the rules changed. Neither grade makes a version
+    # deployed: only a deploy record does. Run twice, the second run changes nothing.
+    op.execute(DROP_CHECK)
+    for table in GRADED:
+        op.execute(f"""
+            UPDATE builder.{table}
+            SET grade = CASE WHEN grade = 'safe' THEN 'can_run' ELSE 'cant_run' END
+            WHERE grade IN ('safe', 'writes_refused', 'needs_a_fix')
+        """)
+    op.execute("""
+        ALTER TABLE builder.use_case_versions
+            ADD CONSTRAINT use_case_versions_grade_check CHECK (grade IN ('can_run', 'cant_run'))
+    """)
+
+
+def downgrade() -> None:
+    op.execute(DROP_CHECK)
+    for table in GRADED:
+        op.execute(f"""
+            UPDATE builder.{table}
+            SET grade = CASE WHEN grade = 'can_run' THEN 'safe' ELSE 'needs_a_fix' END
+            WHERE grade IN ('can_run', 'cant_run')
+        """)
+    op.execute("""
+        ALTER TABLE builder.use_case_versions
+            ADD CONSTRAINT use_case_versions_grade_check
+            CHECK (grade IN ('safe', 'writes_refused', 'needs_a_fix'))
+    """)

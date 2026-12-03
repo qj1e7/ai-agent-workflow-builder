@@ -119,8 +119,9 @@ class N8nBlockView(WireModel):
         "error start a run; record (Record the run), read, agent, propose, ask (Ask an Approver), "
         "write (Make the approved changes), tell and report are our blocks; branch (IF), merge "
         "and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a "
-        "system or posts a notice, as its tag says; off is a block the class file turns off, or "
-        "does not know, for what it is or what it was asked to do."
+        "system, posts a notice or does something the checker can't describe, which runs once "
+        "deployed, as its tag says; off is a block that can't run on this platform, as n8n never "
+        "loads it or the platform holds it (ADR 0061)."
     )
     badge: N8nBadge = Field(
         default="ours",
@@ -167,10 +168,10 @@ class UseCaseCreated(WireModel):
 
     use_case_id: str
     version: int
-    grade: Literal["safe", "writes_refused", "needs_a_fix"] | None = Field(
+    grade: Grade | None = Field(
         default=None,
-        description="The safety checker's grade of the layout. Only a safe layout is kept, so it "
-        "is safe whenever there is one.",
+        description="The safety checker's grade of the layout. Only a layout that can run is "
+        "kept, so it is can_run whenever there is one.",
     )
     build_log: list[BuildLineView] = Field(
         default_factory=list[BuildLineView],
@@ -184,7 +185,8 @@ class UseCaseCreated(WireModel):
     )
     approval_steps: list[ApprovalStepView] = Field(
         default_factory=list[ApprovalStepView],
-        description="One for each write, in the layout's order. Empty when it writes nothing.",
+        description="One for each write, in the layout's order, with whether an Ask an Approver "
+        "step stands before it. Empty when it writes nothing.",
     )
 
 
@@ -350,15 +352,15 @@ class UseCaseView(WireModel):
     grade: Grade | None = Field(
         default=None,
         description="The safety checker's grade of the version in use, for a workflow n8n "
-        "carries. writes_refused: a write can run without approval, so the platform refuses this "
-        "version's writes and asks nobody, until the approval step is put back or the change "
-        "undone. needs_a_fix: it uses a block that is off, or cannot run as the platform expects, "
-        "so each run stops at its first block. Null for a workflow on the shared n8n workflow.",
+        "carries (ADR 0061, section 5). cant_run: it has a stop, such as a block that can't run "
+        "on this platform or one at the platform's own address, so each run stops at its first "
+        "block. can_run: it has none, risk notes or not. Null for a workflow on the shared n8n "
+        "workflow.",
     )
     findings: list[str] = Field(
         default_factory=list[str],
-        description="Why the version in use is not safe, in the safety checker's words, one per "
-        "problem. Empty when it is safe.",
+        description="What the safety checker found in the version in use, in its words, one per "
+        "stop or risk note. Empty when it found nothing.",
     )
     deleted_in_n8n_at: AwareDatetime | None = Field(
         default=None,
@@ -1059,6 +1061,13 @@ class CreateAgentUseCase(WireIn):
         "own words, so the workflow keeps what it was set up without (plan 4.6). Nothing runs "
         "from them.",
     )
+    ask_before_writes: bool = Field(
+        default=True,
+        description="Whether an Ask an Approver step stands before each write, as the Planner "
+        "lays it out. False when the Operator pressed Remove the step on the set-up card: each "
+        "ticket is then made with no approval on each run, which the deploy page lists as a risk "
+        "note (ADR 0061, section 6).",
+    )
 
 
 class UnderstoodRowView(WireModel):
@@ -1139,7 +1148,7 @@ class DraftList(WireModel):
     )
 
 
-FixReason = Literal["needs_a_fix", "writes_refused"]
+FixReason = Literal["cant_run"]
 
 
 def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
@@ -1148,15 +1157,10 @@ def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
     return {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
 
 
-def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:
-    """Why a workflow that is on can't run, for a person who has a button for it. A version that
-    needs a fix is for everyone, because its page says what to fix to both roles. Refused writes
-    are for an Operator, who can put the approval back. A workflow that could not move to n8n has no
-    button, so it is not here. One rule for the pill and for Home's Needs you row."""
-    if view.state != "on":
+def fix_of(view: UseCaseView) -> FixReason | None:
+    """Why a workflow that is on can't run: its version in use has a stop, which its page says
+    how to fix to both roles. A risk note never is one. A workflow that could not move to n8n has
+    no button, so it is not here. One rule for the pill and for Home's Needs you row."""
+    if view.state != "on" or view.grade != "cant_run":
         return None
-    if view.grade == "needs_a_fix":
-        return view.grade
-    if view.grade == "writes_refused" and operator:
-        return view.grade
-    return None
+    return view.grade

@@ -256,6 +256,15 @@ export function valueOf(form: Form, agent: PlanAgent, input: string): string {
 
 /** The repository picked on the card, or chosen for them by the finder's one clear match. An empty value means Change cleared it. */
 export const REPO_CHOICE = 'github_repo'
+/** The Operator removed the Approval step on the card. It is kept in `typed` so the draft, a resumed card and the built card all say the same. */
+export const STEP_REMOVED = 'approval_step_removed'
+export const stepRemoved = (form: Form): boolean => form.typed[STEP_REMOVED] === '1'
+export function removeStep(form: Form, removed: boolean): Form {
+  const typed = { ...form.typed }
+  if (removed) typed[STEP_REMOVED] = '1'
+  else delete typed[STEP_REMOVED]
+  return { ...form, typed }
+}
 /** '1' when the software finder filled the repository, so the row can say where it was found. */
 export const REPO_FOUND = 'github_repo_found'
 
@@ -723,7 +732,8 @@ export function checkedRows(form: Form): Checked[] {
   })
 }
 
-export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Record<number, string>>): CreateAgentUseCase {
+/** `askBeforeWrites` false is the Operator removing the Approval step on the set-up card: the layout then has no Ask an Approver before its write. */
+export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Record<number, string>>, askBeforeWrites = true): CreateAgentUseCase {
   const agents = plan.kind === 'agents' ? plan.agents : []
   return {
     name: nameOf(form, plan),
@@ -734,6 +744,7 @@ export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Rec
     })),
     schedule: scheduleOf(form.when),
     left_out: leftOutOf(form),
+    ask_before_writes: askBeforeWrites,
   }
 }
 
@@ -778,7 +789,7 @@ export interface SetUpDone {
  * Set up: saves each drafted agent once, then the workflow as a draft that isn't on yet (ADR 0044), then drops the card's saved
  * draft, since the workflow now holds what it said. A failure keeps the agents it saved, so the next press reuses them.
  */
-export async function setUp(form: Form, plan: PlanView, draftId: string | null, cards: Map<string, string>, calls: SetUpCalls): Promise<SetUpDone> {
+export async function setUp(form: Form, plan: PlanView, draftId: string | null, cards: Map<string, string>, calls: SetUpCalls, askBeforeWrites = true): Promise<SetUpDone> {
   const task = taskWithoutSchedule(form.rows)
   const saved: Record<number, string> = {}
   for (const agent of plan.kind === 'agents' ? plan.agents : []) {
@@ -788,7 +799,7 @@ export async function setUp(form: Form, plan: PlanView, draftId: string | null, 
     cards.set(key, id)
     saved[agent.index] = id
   }
-  const made = await calls.create(createBody(form, plan, saved))
+  const made = await calls.create(createBody(form, plan, saved, askBeforeWrites))
   const draftKept = draftId !== null && (await calls.deleteDraft(draftId).then(() => false, () => true))
   return { useCaseId: made.use_case_id, draftKept }
 }

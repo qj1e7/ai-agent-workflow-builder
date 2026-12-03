@@ -466,7 +466,7 @@ describe('a workflow page', () => {
 
   it('says what a version that needs a fix must have fixed, in the safety checker’s words, with no Explain', () => {
     const findings = ['Its failures do not go to the platform’s error workflow.', 'n8n does not keep its test runs.']
-    const fix = { ...(versionedUseCase as UseCaseView), version: 1, grade: 'needs_a_fix', findings } as UseCaseView
+    const fix = { ...(versionedUseCase as UseCaseView), version: 1, grade: 'cant_run', findings } as UseCaseView
     for (const me of [ALICE, BOB]) {
       const main = mainOf(render({ me, useCase: fix }))
       const banner = /<div[^>]*data-tone="bad"[\s\S]*?<\/p><\/div>/.exec(main)?.[0] ?? ''
@@ -478,7 +478,7 @@ describe('a workflow page', () => {
   })
 
   it('keeps Run now in More actions, never the main button, on a workflow with no schedule that needs a fix', () => {
-    const fix = { ...AGENTS, version: 2, grade: 'needs_a_fix', findings: ['n8n does not keep its test runs.'] } as UseCaseView
+    const fix = { ...AGENTS, version: 2, grade: 'cant_run', findings: ['n8n does not keep its test runs.'] } as UseCaseView
     expect(buttons(render({ useCase: fix }))).not.toContain('Run now')
     expect(mainOf(render({ useCase: fix }))).not.toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Run now/)
   })

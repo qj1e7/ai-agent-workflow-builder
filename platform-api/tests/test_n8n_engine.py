@@ -663,18 +663,18 @@ async def test_safety_a_retry_queued_for_a_test_run_is_never_sent_to_n8n(e: Engi
     assert (row["status"], row["last_error"]) == ("given_up", TEST_STARTS_AGAIN)
 
 
-def needs_a_fix(e: Engine) -> None:
-    e.pinned.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE.user_id), deployed=DEPLOYED)
+def cant_run(e: Engine) -> None:
+    e.pinned.versions["v1"] = RanVersion("cant_run", Publisher(ALICE.user_id), deployed=DEPLOYED)
 
 
 def by_someone_unknown(e: Engine) -> None:
-    e.pinned.versions["v1"] = RanVersion("safe", Publisher(None), deployed=DEPLOYED)
+    e.pinned.versions["v1"] = RanVersion("can_run", Publisher(None), deployed=DEPLOYED)
 
 
 def tried_beside(e: Engine) -> None:
     """The draft an Approver said yes to, tried beside the version in use, counts only for its
     test run."""
-    e.pinned.versions["v1"] = RanVersion("safe", None)
+    e.pinned.versions["v1"] = RanVersion("can_run", None)
 
 
 def paused(e: Engine) -> None:
@@ -688,7 +688,7 @@ def deleted(e: Engine) -> None:
 @pytest.mark.parametrize(
     ("since", "said"),
     [
-        (needs_a_fix, "This version failed the check, so the run can't be retried."),
+        (cant_run, "This version failed the check, so the run can't be retried."),
         (
             by_someone_unknown,
             "Someone we don't know published this version, so the run can't be retried.",
@@ -718,7 +718,7 @@ async def test_safety_a_retry_is_refused_before_n8n_is_asked_when_its_first_call
     [
         (paused, "This workflow is not on, so the run can't be retried."),
         (deleted, "This workflow was deleted, so the run can't be retried."),
-        (needs_a_fix, "This version failed the check, so the run can't be retried."),
+        (cant_run, "This version failed the check, so the run can't be retried."),
     ],
 )
 async def test_safety_a_retry_is_checked_again_when_n8n_is_asked_after_the_delay(
@@ -799,7 +799,7 @@ def test_safety_a_schedule_never_starts_a_workflow_that_is_not_on():
     """Our records decide, whatever n8n has live: a publish that never finished, or a pause n8n
     did not take."""
     facts = ExecutionFacts(WORKFLOW, "trigger", None, None, "v1")
-    version = RanVersion("safe", Publisher(UserId("alice")), deployed=DEPLOYED)
+    version = RanVersion("can_run", Publisher(UserId("alice")), deployed=DEPLOYED)
     assert decide_link(facts, None, None, version, NOW, on=False) == NOT_ON
     assert decide_link(facts, None, None, version, NOW) == NewRun(UserId("alice"), "schedule")
 

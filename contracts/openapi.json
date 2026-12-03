@@ -4039,7 +4039,7 @@
           "needs_an_answer",
           "needs_a_setting",
           "cant_run",
-          "approver_may_accept"
+          "note"
         ],
         "type": "string"
       },
@@ -4696,6 +4696,12 @@
             "minItems": 1,
             "title": "Agents",
             "type": "array"
+          },
+          "ask_before_writes": {
+            "default": true,
+            "description": "Whether an Ask an Approver step stands before each write, as the Planner lays it out. False when the Operator pressed Remove the step on the set-up card: each ticket is then made with no approval on each run, which the deploy page lists as a risk note (ADR 0061, section 6).",
+            "title": "Ask Before Writes",
+            "type": "boolean"
           },
           "instruction": {
             "maxLength": 2000,
@@ -6465,6 +6471,14 @@
             "title": "Approval Off",
             "type": "boolean"
           },
+          "approval_steps": {
+            "description": "One for each of our writes, in the revision's order, with whether an Ask an Approver step stands before it on every path. Empty when it writes nothing.",
+            "items": {
+              "$ref": "#/components/schemas/platform_api__builder__models__ApprovalStepView"
+            },
+            "title": "Approval Steps",
+            "type": "array"
+          },
           "blocks": {
             "description": "Its blocks in the order a run meets them.",
             "items": {
@@ -6474,7 +6488,7 @@
             "type": "array"
           },
           "can_deploy": {
-            "description": "Whether Deploy to live shows for this person now: on a draft with nothing needed and nothing flagged, or, with approval off, on one still waiting for an Approver, which the press withdraws.",
+            "description": "Whether Deploy to live shows for this person now: on a draft with nothing needed and no stop, risk notes or not, or, with approval off, on one still waiting for an Approver, which the press withdraws.",
             "title": "Can Deploy",
             "type": "boolean"
           },
@@ -6507,11 +6521,6 @@
           "drafted_id": {
             "title": "Drafted Id",
             "type": "string"
-          },
-          "flags": {
-            "description": "The flags the check found, leaving out what a setting still needed causes, which its question covers.",
-            "title": "Flags",
-            "type": "integer"
           },
           "in_n8n": {
             "anyOf": [
@@ -6616,6 +6625,11 @@
             "title": "Revision",
             "type": "integer"
           },
+          "risky": {
+            "description": "How many things look risky: the report's risk notes, which never stop it (ADR 0061, section 5). The card reads \"3 things look risky.\" or \"Nothing looks risky.\"",
+            "title": "Risky",
+            "type": "integer"
+          },
           "said": {
             "anyOf": [
               {
@@ -6698,7 +6712,8 @@
           "blocks",
           "report",
           "needed",
-          "flags",
+          "risky",
+          "approval_steps",
           "settings",
           "question",
           "notes",
@@ -7314,14 +7329,14 @@
           },
           "clears": {
             "$ref": "#/components/schemas/ClearedBy",
-            "description": "fixed_for_you: code puts it right whenever it lays a workflow out. needs_an_answer: the person setting it up answers it. needs_a_setting: someone allows it outside the workflow, where takes says. cant_run: nobody can clear it in the app. approver_may_accept: an Approver may accept it at set-up."
+            "description": "fixed_for_you: code puts it right whenever it lays a workflow out. needs_an_answer: the person setting it up answers it. needs_a_setting: someone allows it outside the workflow, where takes says. cant_run: nobody can clear it in the app. note: a risk note, which never stops the workflow: the Approver reads it under What looks risky. Every other kind stops it (ADR 0061, section 5)."
           },
           "rule": {
             "title": "Rule",
             "type": "string"
           },
           "takes": {
-            "description": "Who can clear it, in words to show.",
+            "description": "Who can clear it, in words to show. Empty for a note.",
             "title": "Takes",
             "type": "string"
           },
@@ -7607,12 +7622,11 @@
             "type": "string"
           },
           "decides": {
-            "description": "each_run: Approvers approve it on each run. set_up: it runs on the set-up approval, with no approval on each run. refused: nothing asks for approval before it, so the platform refuses the write. cant_run_yet: no approval lets it run on this platform yet.",
+            "description": "each_run: Approvers approve it on each run. unasked: it runs once deployed, with no approval on each run, as some path to it skips the Ask an Approver step or it is one of n8n's own blocks. cant_run: the workflow has a stop on it, so it can't run on this platform.",
             "enum": [
               "each_run",
-              "set_up",
-              "refused",
-              "cant_run_yet"
+              "unasked",
+              "cant_run"
             ],
             "title": "Decides",
             "type": "string"
@@ -8665,11 +8679,8 @@
             "type": "string"
           },
           "why": {
-            "description": "Why it can't run: its version needs a fix, or the safety checker refused its writes.",
-            "enum": [
-              "needs_a_fix",
-              "writes_refused"
-            ],
+            "const": "cant_run",
+            "description": "Why it can't run: its version in use has a stop the safety checker found.",
             "title": "Why",
             "type": "string"
           }
@@ -9871,9 +9882,8 @@
       },
       "Grade": {
         "enum": [
-          "safe",
-          "writes_refused",
-          "needs_a_fix"
+          "can_run",
+          "cant_run"
         ],
         "type": "string"
       },
@@ -11173,7 +11183,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/N8nBlockKind",
-            "description": "What the block does: schedule, start (Start from the Portal), manual and error start a run; record (Record the run), read, agent, propose, ask (Ask an Approver), write (Make the approved changes), tell and report are our blocks; branch (IF), merge and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a system or posts a notice, as its tag says; off is a block the class file turns off, or does not know, for what it is or what it was asked to do."
+            "description": "What the block does: schedule, start (Start from the Portal), manual and error start a run; record (Record the run), read, agent, propose, ask (Ask an Approver), write (Make the approved changes), tell and report are our blocks; branch (IF), merge and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a system, posts a notice or does something the checker can't describe, which runs once deployed, as its tag says; off is a block that can't run on this platform, as n8n never loads it or the platform holds it (ADR 0061)."
           },
           "name": {
             "description": "The block's name, as n8n, the canvas and the run line show it.",
@@ -11276,7 +11286,7 @@
           },
           "kind": {
             "$ref": "#/components/schemas/N8nBlockKind",
-            "description": "What the block does, as on the set-up card. other is a sticky note or one of n8n's own blocks that shapes the data, reads a system or posts a notice, and off a block the class file turns off, or does not know, for what it is or what it was asked to do; type and tag say which."
+            "description": "What the block does, as on the set-up card. other is a sticky note or one of n8n's own blocks that shapes the data, reads a system, posts a notice or does something the checker can't describe, which runs once deployed (ADR 0061), and off a block that can't run on this platform, as n8n never loads it or the platform holds it; type and tag say which."
           },
           "name": {
             "title": "Name",
@@ -18239,7 +18249,7 @@
         "description": "A Planner layout, kept as a Draft. The platform's n8n holds nothing of it until Deploy to\nlive moves it there (ADR 0061).",
         "properties": {
           "approval_steps": {
-            "description": "One for each write, in the layout's order. Empty when it writes nothing.",
+            "description": "One for each write, in the layout's order, with whether an Ask an Approver step stands before it. Empty when it writes nothing.",
             "items": {
               "$ref": "#/components/schemas/platform_api__builder__models__ApprovalStepView"
             },
@@ -18265,19 +18275,13 @@
           "grade": {
             "anyOf": [
               {
-                "enum": [
-                  "safe",
-                  "writes_refused",
-                  "needs_a_fix"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/Grade"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "The safety checker's grade of the layout. Only a safe layout is kept, so it is safe whenever there is one.",
-            "title": "Grade"
+            "description": "The safety checker's grade of the layout. Only a layout that can run is kept, so it is can_run whenever there is one."
           },
           "use_case_id": {
             "title": "Use Case Id",
@@ -18638,7 +18642,7 @@
             "type": "boolean"
           },
           "findings": {
-            "description": "Why the version in use is not safe, in the safety checker's words, one per problem. Empty when it is safe.",
+            "description": "What the safety checker found in the version in use, in its words, one per stop or risk note. Empty when it found nothing.",
             "items": {
               "type": "string"
             },
@@ -18654,7 +18658,7 @@
                 "type": "null"
               }
             ],
-            "description": "The safety checker's grade of the version in use, for a workflow n8n carries. writes_refused: a write can run without approval, so the platform refuses this version's writes and asks nobody, until the approval step is put back or the change undone. needs_a_fix: it uses a block that is off, or cannot run as the platform expects, so each run stops at its first block. Null for a workflow on the shared n8n workflow."
+            "description": "The safety checker's grade of the version in use, for a workflow n8n carries (ADR 0061, section 5). cant_run: it has a stop, such as a block that can't run on this platform or one at the platform's own address, so each run stops at its first block. can_run: it has none, risk notes or not. Null for a workflow on the shared n8n workflow."
           },
           "instruction": {
             "title": "Instruction",
@@ -28825,119 +28829,6 @@
           }
         ],
         "summary": "Get Use Case",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/use-cases/{use_case_id}/add-the-yes-back": {
-      "post": {
-        "description": "Puts Ask an Approver back before each write that can run without one, in the version in use, and publishes that as a new version under the version compare, as a roll back does. When every write already waits for approval, nothing changes. When the version still would not pass the safety check, nothing changes and the answer says why: undo it instead. The caller is its publisher, and whoever published the version it changes joins every run of it.",
-        "operationId": "add_the_yes_back_api_v1_use_cases__use_case_id__add_the_yes_back_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "use_case_id",
-            "required": true,
-            "schema": {
-              "title": "Use Case Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RepublishIn",
-                "default": {
-                  "via": "page"
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UseCaseView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such workflow, or it is deleted"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Another version is in use by now, so nothing changed. Or: Changed again since, in n8n. Nothing was saved. Or: This version did not pass the safety check, so it was not put in use. Or: This workflow was deleted in n8n, so it can't change there."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "n8n did not take the change in time, so nothing changed. Or: sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Add The Yes Back",
         "tags": [
           "builder"
         ]

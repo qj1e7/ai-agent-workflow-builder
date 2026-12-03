@@ -1,10 +1,10 @@
-"""Which n8n node types, versions and operations may run, as the class file `node_classes.json`
-classes them (ADR 0045): `read`, `notice`, `write` or `off`. Anything the file does not class is
-off.
+"""What n8n node types, versions and operations do, as the class file `node_classes.json` labels
+them (ADR 0045, ADR 0061 section 5): `read`, `notice`, `write`, or `off` for what the checker can't
+describe. Anything the file does not class is off.
 
-n8n loads every built-in block but seven (ADR 0051, `n8n_blocks`), so the file no longer decides
-what n8n loads. It classes the blocks it knows, for their tags, their `says` and their keys. The
-safety checker grades each block by it and flags every type it doesn't class, and the pin check
+The file no longer decides what may run (ADR 0061, section 5): n8n runs any block it loads in a
+deployed version, and `verdict` is a label. The checker reads it for tags, `says` and keys, notes
+what it can't describe as a risk, and reads the address each block calls from it. The pin check
 (`platform_api.pin_check`) keeps each of its rows true to the node types the pinned image serves.
 
 The file maps each type to `{"off": why}`, or to its block kind and its rows. A row classes some
@@ -180,6 +180,7 @@ class _On(BaseModel):
 class _Off(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     off: str = Field(min_length=1)
+    address: tuple[str, ...] = ()
 
 
 _FILE = TypeAdapter(dict[str, _On | _Off])
@@ -297,6 +298,8 @@ class OnType:
 @dataclass(frozen=True)
 class OffType:
     why: str
+    address: tuple[str, ...] = ()
+    """The parameters that hold the address it calls, such as HTTP Request's URL."""
 
 
 @dataclass(frozen=True)
@@ -350,15 +353,28 @@ class NodeClasses:
     def verdict(
         self, node_type: str, version: object, parameters: Mapping[str, object]
     ) -> Runs | Off:
-        """Whether one block may run. What it does is the value of its `by` parameter, or n8n's
-        default when it is left out, and for a node that picks a resource first, the operation
-        that resource offers. An expression in either could pick anything when it runs, and one
-        in the address it calls could send what a run read anywhere."""
+        """What one block does, as a label: Runs with its class when the file describes it, or Off
+        with why it can't. What it does is the value of its `by` parameter, or n8n's default when
+        it is left out, and for a node that picks a resource first, the operation that resource
+        offers. An expression in either could pick anything when it runs, and one in the address
+        it calls could send what a run read anywhere."""
         judged = self._judged(node_type, version, parameters)
         if isinstance(judged, Off):
             return judged
         _, on, use = judged
         return Runs(on, use)
+
+    def addresses(self, node_type: str) -> tuple[str, ...]:
+        """The parameters that hold the address a block of this type calls, in any version, as
+        dotted paths into its parameters. None for a type that calls none, or that the file
+        doesn't name."""
+        match self._types.get(node_type):
+            case OnType(uses=uses):
+                return tuple(dict.fromkeys(p for use in uses.values() for p in use.address))
+            case OffType(address=address):
+                return address
+            case None:
+                return ()
 
     def doing(
         self, node_type: str, version: object, parameters: Mapping[str, object]
@@ -389,12 +405,12 @@ class NodeClasses:
             return Off("operation", what)
         use = entry.uses.get(str(key))
         for path in () if use is None else use.address:
-            if (expression := _expression(_at(parameters, path))) is not None:
-                return Off("address", expression)
+            if (picked := expression(_at(parameters, path))) is not None:
+                return Off("address", picked)
         for path in () if use is None else use.insecure:
             switch = _at(parameters, path)
-            if (expression := _expression(switch)) is not None:
-                return Off("expression", expression)
+            if (picked := expression(switch)) is not None:
+                return Off("expression", picked)
             if switch not in (None, False):
                 return Off("operation", path)
         return what, chosen, use
@@ -459,7 +475,7 @@ def _at(parameters: Mapping[str, object], path: str) -> object:
     return _at(cast(Mapping[str, object], value), rest) if isinstance(value, Mapping) else None
 
 
-def _expression(value: object) -> str | None:
+def expression(value: object) -> str | None:
     """The first expression in a parameter, as n8n reads a string that starts with =, or in any
     value a collection or a resource locator holds."""
     match value:
@@ -471,7 +487,7 @@ def _expression(value: object) -> str | None:
             inner = cast(list[object], value)
         case _:
             return None
-    return next((e for e in map(_expression, inner) if e is not None), None)
+    return next((e for e in map(expression, inner) if e is not None), None)
 
 
 def _what(classed: Classed, parameters: Mapping[str, object]) -> tuple[str, Class] | Off:
@@ -514,7 +530,7 @@ def _classed(row: _Row) -> Classed:
 
 def _domain(entry: _On | _Off) -> OnType | OffType:
     if isinstance(entry, _Off):
-        return OffType(entry.off)
+        return OffType(entry.off, entry.address)
     versions: dict[str, Classed] = {}
     uses: dict[str, Use] = {}
     for row in entry.rows:

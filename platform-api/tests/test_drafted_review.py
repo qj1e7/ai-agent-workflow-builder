@@ -43,7 +43,7 @@ async def opened(lab: Lab) -> dict[str, Any]:
     lab.drafter.answers = [drafted(with_slack(None))]
     view = await lab.start()
     view = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
-    assert (view["needed"], view["flags"], view["question"]) == (1, 0, "channel_1"), view
+    assert (view["needed"], view["risky"], view["question"]) == (1, 0, "channel_1"), view
     view = await lab.mine(view["drafted_id"])
     r = await lab.call(
         "alice",

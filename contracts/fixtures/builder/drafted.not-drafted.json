@@ -12,7 +12,14 @@
   "blocks": [],
   "report": null,
   "needed": 0,
-  "flags": 0,
+  "risky": 0,
+  "approval_steps": [
+    {
+      "write": "Make the ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each change is made."
+    }
+  ],
   "settings": [],
   "question": null,
   "notes": [],

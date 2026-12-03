@@ -178,28 +178,11 @@ export function rollbackOptions(client: ApiClient, queryClient: QueryClient, use
   }
 }
 
-/** Puts Ask for a yes back before each write, as a new version. */
-export function addTheYesBackOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async ({ useCaseId, inUse, via }: Republish) =>
-      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/add-the-yes-back', { params: { path: { use_case_id: useCaseId } }, body: { via, in_use: inUse } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
-    onSettled: (_view: unknown, _error: unknown, { useCaseId }: Republish) => rereadAfterRepublish(queryClient, user, useCaseId),
-  }
-}
-
 export function useRollback() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation(rollbackOptions(client, queryClient, user))
-}
-
-export function useAddTheYesBack() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(addTheYesBackOptions(client, queryClient, user))
 }
 
 /** Asks the platform to look in n8n now. The answer is never shown: a failure only means the minute's own sweep finds it. */

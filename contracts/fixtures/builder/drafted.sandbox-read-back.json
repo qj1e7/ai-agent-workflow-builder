@@ -81,7 +81,7 @@
   "report": {
     "use_case_id": "uc_01JDRAFTRELEASE",
     "name": "Release check",
-    "grade": "safe",
+    "grade": "can_run",
     "in_short": [
       {
         "text": "Every Monday at 17:00",
@@ -230,10 +230,6 @@
       {
         "rule": "progress_not_saved",
         "words": "Turned on saved progress."
-      },
-      {
-        "rule": "no_yes_before_write",
-        "words": "I added an approval step. Before each change is made, an Approver must approve it in Teams."
       }
     ],
     "passed": [
@@ -259,15 +255,15 @@
       },
       {
         "rule": "operation_off",
-        "words": "Each of n8n's blocks only reads, posts or shapes the data."
+        "words": "The checker can describe what each block does."
       },
       {
         "rule": "address_by_expression",
-        "words": "Every address a block reads is written out in the block."
+        "words": "Every address a block calls is written out in the block."
       },
       {
-        "rule": "address_not_public",
-        "words": "Every address a block reads is a public web address, as written."
+        "rule": "platform_address",
+        "words": "No block calls one of the platform's own addresses."
       },
       {
         "rule": "nothing_starts",
@@ -310,6 +306,10 @@
         "words": "Each key is on the kind of block it was made for."
       },
       {
+        "rule": "key_shaped",
+        "words": "No block holds anything shaped like a key."
+      },
+      {
         "rule": "runs_before_ours",
         "words": "One of our steps comes first, so every run is recorded."
       },
@@ -344,6 +344,10 @@
       {
         "rule": "change_not_allowed",
         "words": "Proposes only changes the team allows."
+      },
+      {
+        "rule": "no_yes_before_write",
+        "words": "An Approver is asked before each ticket is made."
       },
       {
         "rule": "second_yes",
@@ -424,11 +428,18 @@
         "said": "You chose"
       }
     ],
-    "approval": "It is set up only after an Approver approves it.",
+    "approval": "It goes live only through Deploy to live.",
     "needs_an_answer": 0
   },
   "needed": 0,
-  "flags": 0,
+  "risky": 0,
+  "approval_steps": [
+    {
+      "write": "Make the ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each change is made."
+    }
+  ],
   "settings": [
     {
       "id": "run_time",

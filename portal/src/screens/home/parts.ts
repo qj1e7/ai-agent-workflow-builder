@@ -2,10 +2,10 @@ import type { CantReply, CantRowView, PartReason, PartView, PlannerReply, Schedu
 import { clockWords, repeatWords } from '../software/software'
 import { andList, clashChosen, isClash, type When } from './card'
 
-/** The four marks of spec 6.5: a tick, a cross, the one question asked now, and a question that waits its turn. */
-export type Mark = 'ok' | 'no' | 'ask' | 'later'
+/** The marks of spec 6.5: a tick, a cross, the one question asked now, and a question that waits its turn. A risk note is a fifth: it never stops anything. */
+export type Mark = 'ok' | 'no' | 'ask' | 'later' | 'note'
 
-export const MARK_WORDS: Readonly<Record<Mark, string>> = { ok: 'Will do', no: 'Can’t do', ask: 'Question', later: 'Question for later' }
+export const MARK_WORDS: Readonly<Record<Mark, string>> = { ok: 'Will do', no: 'Can’t do', ask: 'Question', later: 'Question for later', note: 'Risk note' }
 
 /** The mark of one of the set-up card's parts, Watch, When or Then, from what it holds: the question asked now, else a part it can't do, else a question for later, else a tick. */
 export function partMark(marks: readonly Mark[]): Mark {

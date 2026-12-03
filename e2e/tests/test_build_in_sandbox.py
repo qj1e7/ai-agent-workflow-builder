@@ -1,7 +1,8 @@
 """Build it in the sandbox on the real stack (ADR 0058, point 6), in place of Made in n8n: Erin, an
 Operator with n8n access, builds a workflow from nothing in her own space in the sandbox n8n. Done
 reads it back as a draft and checks it again, Erin presses Deploy to live, and Bob's yes moves it
-into the platform's n8n, where its test run writes nothing before it goes on. Nobody builds in the platform's own n8n.
+into the platform's n8n, where its test run writes nothing before it goes on. Nobody builds in the
+platform's own n8n.
 
 It needs a stack whose sandbox n8n has its editor linked (SANDBOX_EDITOR_URL). Neither the default
 e2e stack nor E2E_SIMULATION=on links one, so it is skipped there. platform-api's own tests cover
@@ -63,7 +64,7 @@ def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_deployed(
 
     held = member.call("GET", f"/workflows/{copy_id}")
     trigger = next(n for n in held["nodes"] if n["type"] == "n8n-nodes-base.manualTrigger")
-    nothing = {
+    nothing: Json = {
         "id": str(uuid.uuid4()),
         "name": "Nothing to do",
         "type": "n8n-nodes-base.noOp",
@@ -74,7 +75,7 @@ def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_deployed(
     to_nothing = {"main": [[{"node": "Nothing to do", "type": "main", "index": 0}]]}
     links = {**held["connections"], trigger["name"]: to_nothing}
     name = f"e2e built in the sandbox {uuid.uuid4().hex[:6]}"
-    edited = {
+    edited: Json = {
         "name": name,
         "nodes": [*held["nodes"], nothing],
         "connections": links,

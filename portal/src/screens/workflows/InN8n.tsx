@@ -4,7 +4,7 @@ import { useSweepOnOpen } from '../../api/workflowQueries'
 import { Button } from '../../ui/Button'
 import { Canvas } from '../../ui/Canvas'
 import { MakeASandboxCopy } from './Change'
-import { inUseLine, NOT_LOADED, NOT_OWN, SAFE_BLOCKS } from './n8nChange'
+import { inUseLine, NOT_LOADED, NOT_OWN, EVERY_BLOCK_WORKS } from './n8nChange'
 import { isOff } from './workflow'
 import type { Sandbox } from './sandboxChange'
 import styles from './Workflows.module.css'
@@ -41,7 +41,7 @@ export function WorkflowInN8n({ useCase, inN8n, now, sandbox, leadsWith }: PaneP
     <div className={styles['inN8n']}>
       <div className={styles['cvMeta']}>
         <b>{inUseLine(view, useCase.state === 'draft', now)}</b>
-        <span className={styles['small']}>{SAFE_BLOCKS}</span>
+        <span className={styles['small']}>{EVERY_BLOCK_WORKS}</span>
       </div>
       {blocks.length > 0 ? <Canvas blocks={blocks} name={useCase.name} /> : <p>{NOT_OWN}</p>}
       {sandbox.kind === 'offered' ? (

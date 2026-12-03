@@ -1,4 +1,4 @@
-import type { DraftedApprovalView, DraftedItemView, DeployView, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import type { DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
@@ -170,7 +170,11 @@ export function addedWords(added: number): string | null {
   return `Added ${String(added)} ${added === 1 ? 'thing' : 'things'} every workflow needs.`
 }
 
-export const flagsWords = (flags: number): string => `${String(flags)} ${flags === 1 ? 'flag' : 'flags'}.`
+/** How many risk notes a version has, as the card and the deploy page say it. Risk notes never stop a version, so the count is a sentence, not a warning. */
+export const riskyWords = (risky: number): string => (risky === 0 ? 'Nothing looks risky.' : `${String(risky)} ${risky === 1 ? 'thing looks' : 'things look'} risky.`)
+
+/** The report's risk notes: what looks risky, where and why. Every other kind of finding is a stop, a fix made for the person or a question, said elsewhere. */
+export const riskNotes = (flags: readonly ExplainFlag[]): ExplainFlag[] => flags.filter((flag) => flag.clears === 'note')
 
 export const CANCELLED_WAITING_WORDS = 'This revision cancelled the waiting approval.'
 

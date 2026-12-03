@@ -5,19 +5,22 @@ import json
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, get_args
+from typing import Any, cast, get_args
 
 import pytest
 
+import platform_api
 from platform_api.orchestration import (
     ASK_EXITS,
     FLAG_RULES,
     NODE_TYPES,
-    ApproverMayAccept,
     CantRun,
+    FixedForYou,
     KnownOptions,
+    Note,
+    PlatformAddresses,
     RuleId,
-    add_yes,
+    WriteAsked,
     asked_before_writes,
     fed_by,
     grade,
@@ -39,7 +42,7 @@ from platform_api.orchestration.workflow_check import (
     SELF_TEST,
     check_platform,
     platform_document,
-    unchecked,
+    platform_stops,
 )
 from tests.support import FIXTURES, TEAM_ZONE
 
@@ -120,10 +123,12 @@ def test_the_release_check_as_the_platform_saves_it_is_safe() -> None:
     assert grade(release_check(), ERROR_WORKFLOW, TEAM_ZONE).findings == ()
 
 
-def test_a_write_with_its_gate_removed_never_grades_safe() -> None:
+def test_a_write_with_its_gate_removed_runs_with_a_risk_note() -> None:
+    """ADR 0061, section 4: a deployed version may write with no approval on each run. The
+    Approver reads that on Deploy to live's page before it goes live."""
     result = grade(gate_removed(), ERROR_WORKFLOW, TEAM_ZONE)
-    assert result.grade == "writes_refused"
-    assert [f.block for f in result.findings] == ["Create ticket"]
+    assert (result.grade, result.stops) == ("can_run", ())
+    assert [(f.rule, f.block) for f in result.notes] == [("no_yes_before_write", "Create ticket")]
 
 
 def renamed(document: Doc, old: str, new: str) -> Doc:
@@ -138,28 +143,26 @@ def test_the_gate_counts_by_its_type_under_today_s_name_and_the_one_before_25_no
     """A workflow set up before 25 Nov 2026 keeps "Ask for a yes" in n8n. The checker knows the
     block by its type, so either name lets the write through, and either removed refuses it."""
     document = renamed(release_check(), "Ask an Approver", gate)
-    assert graded(document) == "safe"
+    assert findings(document) == []
     removed = link(without(deepcopy(document), gate), "Newer?", "Create ticket")
-    assert graded(removed) == "writes_refused"
-    with_yes = add_yes(removed, "uc_01JB8RELEASE")
-    asks = [n["name"] for n in with_yes.document["nodes"] if n["type"] == "CUSTOM.wabAskForYes"]
-    assert (asks, graded(with_yes.document)) == (["Ask an Approver"], "safe")
-    assert add_yes(document, "uc_01JB8RELEASE").document == document, "an old name stays"
+    assert [f.rule for f in grade(removed, ERROR_WORKFLOW, TEAM_ZONE).notes] == [
+        "no_yes_before_write"
+    ]
 
 
 @pytest.mark.parametrize("exit_name", ["No answer", "No", "Nothing to change"])
 def test_a_write_after_any_exit_but_yes_has_no_yes(exit_name: str) -> None:
     document = release_check()
     link(document, "Ask an Approver", "Create ticket", ASK_EXITS.index(exit_name))
-    assert graded(document) == "writes_refused"
+    assert graded(document) == "can_run"
 
 
 def test_a_write_reached_by_a_second_path_around_the_yes_has_no_yes() -> None:
     document = link(release_check(), "Compare", "Create ticket")
-    assert graded(document) == "writes_refused"
+    assert graded(document) == "can_run"
 
 
-def test_a_second_yes_on_one_path_needs_a_fix() -> None:
+def test_a_second_yes_on_one_path_is_a_risk_note() -> None:
     document = release_check()
     document["nodes"].append(
         {
@@ -171,12 +174,13 @@ def test_a_second_yes_on_one_path_needs_a_fix() -> None:
         }
     )
     link(without(document, "Create ticket"), "Ask an Approver", "Ask again", 1)
-    assert graded(document) == "needs_a_fix"
+    result = grade(document, ERROR_WORKFLOW, TEAM_ZONE)
+    assert (result.grade, [f.rule for f in result.notes]) == ("can_run", ["second_yes"])
 
 
 def asked(document: Doc) -> bool:
     """Whether the deploy record says "Create ticket" waits for an Approver."""
-    return asked_before_writes(document)["Create ticket"]
+    return {w.block: w.asked for w in asked_before_writes(document)}["Create ticket"]
 
 
 def with_trigger(document: Doc, block_type: str, name: str = "Trigger") -> Doc:
@@ -203,7 +207,7 @@ def used_as_tool_by_an_agent(after: str, exit_index: int = 0) -> Doc:
 
 
 def test_the_write_after_the_yes_waits_for_an_approver() -> None:
-    assert asked_before_writes(release_check()) == {"Create ticket": True}
+    assert asked_before_writes(release_check()) == (WriteAsked("Create ticket", True, True),)
 
 
 @pytest.mark.parametrize(
@@ -278,21 +282,17 @@ def turned_off(document: Doc, *names: str) -> Doc:
 def test_a_yes_turned_off_in_n8n_is_no_yes() -> None:
     """n8n passes items straight through a turned-off block, so it asks nobody (ADR 0051)."""
     result = grade(turned_off(release_check(), "Ask an Approver"), ERROR_WORKFLOW, TEAM_ZONE)
-    assert result.grade == "writes_refused"
-    assert [f.text for f in result.findings] == ['"Create ticket" can run without approval.']
+    assert result.grade == "can_run"
+    assert [f.text for f in result.findings] == [
+        '"Create ticket" makes its changes with no approval on each run.'
+    ]
 
 
 def test_a_write_turned_off_in_n8n_still_needs_its_yes() -> None:
     """Turning a write off never makes a workflow safer: turning it on again is a publish the
     checker grades again, and until then the checker denies by default."""
-    assert graded(turned_off(gate_removed(), "Create ticket")) == "writes_refused"
-    assert graded(turned_off(release_check(), "Create ticket")) == "safe"
-
-
-def test_the_yes_put_back_after_a_turned_off_one_is_the_only_yes_on_its_path() -> None:
-    with_yes = add_yes(turned_off(release_check(), "Ask an Approver"), "uc_01JB8RELEASE")
-    assert with_yes.added_before == ("Create ticket",)
-    assert grade(with_yes.document, ERROR_WORKFLOW, TEAM_ZONE).findings == ()
+    assert graded(turned_off(gate_removed(), "Create ticket")) == "can_run"
+    assert graded(turned_off(release_check(), "Create ticket")) == "can_run"
 
 
 def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
@@ -300,27 +300,33 @@ def test_our_step_turned_off_is_no_step_before_n8n_s_blocks() -> None:
     document = turned_off(release_notice(), "Read release")
     assert notice_findings(document) == [], "Compare still calls the platform first"
     turned_off(document, "Compare")
-    assert notice_findings(document) == [(FIRST.format("Tell Slack"), True)]
-    assert [f.text for f in unchecked(document, KEYS_MADE)] == [FIRST.format("Tell Slack")]
+    early = {FIRST.format(name) for name in ("Newer?", "Tell Slack", "Nothing to change")}
+    assert set(notice_findings(document)) == {(text, True) for text in early}, (
+        "every block that isn't ours counts, n8n's IF and No Op too"
+    )
+    assert {f.text for f in platform_stops(document, KEYS_MADE)} == early
     turned_off(document, "Tell Slack")
-    assert notice_findings(document) == [(FIRST.format("Tell Slack"), True)], (
+    assert set(notice_findings(document)) == {(text, True) for text in early}, (
         "n8n's own block turned off still counts, as a write does"
     )
 
 
 @pytest.mark.parametrize(
-    "block_type",
+    ("block_type", "graded_as"),
     [
-        "n8n-nodes-base.httpRequest",
-        "n8n-nodes-base.code",
-        "n8n-nodes-base.webhook",
-        "n8n-nodes-base.jira",
-        "wab.read",
-        "",
+        ("n8n-nodes-base.httpRequest", "can_run"),
+        ("n8n-nodes-base.code", "can_run"),
+        ("n8n-nodes-base.webhook", "can_run"),
+        ("n8n-nodes-base.jira", "can_run"),
+        ("wab.read", "cant_run"),
+        ("", "cant_run"),
     ],
 )
-def test_a_block_the_platform_has_not_classed_needs_a_fix(block_type: str) -> None:
-    assert graded(with_block(release_check(), block_type)) == "needs_a_fix"
+def test_a_block_the_checker_can_t_describe_runs_and_one_n8n_never_loads_stops(
+    block_type: str, graded_as: str
+) -> None:
+    """ADR 0061, section 5: every block n8n loads works, HTTP Request and Code included."""
+    assert graded(with_block(release_check(), block_type)) == graded_as
 
 
 DATA_NODES = {
@@ -374,13 +380,13 @@ def off_findings(document: Doc) -> list[tuple[str, str, bool]]:
         "n8n-nodes-base.httpRequestTool",
     ],
 )
-def test_a_block_n8n_loads_that_the_platform_has_not_classed_is_a_flag_that_runs_anyway(
+def test_a_block_n8n_loads_that_the_checker_can_t_describe_is_a_risk_note(
     block_type: str,
 ) -> None:
-    """n8n loads every built-in block (ADR 0051, build step 12), so it would run this one as it
-    is, and nothing in the platform's project may be live with it."""
+    """n8n loads every built-in block (ADR 0051, build step 12), so it runs this one as it is
+    once the version is deployed. The Approver reads the note (ADR 0061, section 5)."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("operation_off", f'"Off" uses {block_type}, which the platform hasn\'t classed.', True)
+        ("operation_off", f'"Off" uses {block_type}, which the checker can\'t describe.', False)
     ]
 
 
@@ -424,15 +430,19 @@ def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> 
     ]
 
 
+DATE = "n8n-nodes-base.dateTime"
+CANT_DESCRIBE = "the checker can't describe"
+
+
 @pytest.mark.parametrize(
     ("version", "parameters", "says"),
     [
-        (9, {}, '"Date" uses version 9 of n8n-nodes-base.dateTime, which is off.'),
-        (None, {}, '"Date" uses version None of n8n-nodes-base.dateTime, which is off.'),
-        ("2", {}, '"Date" uses version 2 of n8n-nodes-base.dateTime, which is off.'),
-        (1, {}, '"Date" uses version 1 of n8n-nodes-base.dateTime, which is off.'),
-        (2, {"operation": "teleport"}, '"Date" does something that is off: teleport.'),
-        (2, {"operation": 3}, '"Date" does something that is off: 3.'),
+        (9, {}, f'"Date" uses version 9 of {DATE}, which nobody here has checked.'),
+        (None, {}, f'"Date" uses version None of {DATE}, which nobody here has checked.'),
+        ("2", {}, f'"Date" uses version 2 of {DATE}, which nobody here has checked.'),
+        (1, {}, f'"Date" uses version 1 of {DATE}, which nobody here has checked.'),
+        (2, {"operation": "teleport"}, f'"Date" does something {CANT_DESCRIBE}: teleport.'),
+        (2, {"operation": 3}, f'"Date" does something {CANT_DESCRIBE}: 3.'),
     ],
     ids=["unknown-version", "no-version", "version-as-text", "version-off", "unknown", "no-text"],
 )
@@ -449,7 +459,9 @@ def test_an_operation_classed_off_is_off_and_the_default_is_the_one_n8n_runs() -
     kept = with_block(release_check(), "n8n-nodes-base.removeDuplicates", "Dedupe", version=2)
     assert findings(kept) == [], "it removes duplicate items, n8n's default"
     node(kept, "Dedupe")["parameters"] = {"operation": "clearDeduplicationHistory"}
-    assert findings(kept) == ['"Dedupe" does something that is off: clearDeduplicationHistory.']
+    assert findings(kept) == [
+        f'"Dedupe" does something {CANT_DESCRIBE}: clearDeduplicationHistory.'
+    ]
 
 
 @pytest.mark.parametrize(
@@ -468,18 +480,18 @@ def test_an_expression_in_what_a_block_does_is_off(
     picked = with_block(
         release_check(), block_type, "Picked", version=version, parameters=parameters
     )
-    assert findings(picked) == ['"Picked" picks what it does with an expression, so it is off.']
+    assert findings(picked) == ['"Picked" picks what it does with an expression.']
 
 
 def test_a_workflow_that_nothing_starts_needs_a_fix() -> None:
     document = without(release_check(), "Daily 8:00", "Start from the Portal")
-    assert graded(document) == "needs_a_fix"
+    assert graded(document) == "cant_run"
 
 
 def test_a_manual_trigger_alone_does_not_start_a_platform_run() -> None:
     document = without(release_check(), "Daily 8:00", "Start from the Portal")
     with_block(document, "n8n-nodes-base.manualTrigger", "Run by hand", after="Run by hand")
-    assert graded(link(document, "Run by hand", "Read release")) == "needs_a_fix"
+    assert graded(link(document, "Run by hand", "Read release")) == "cant_run"
 
 
 def test_a_write_reached_from_a_manual_trigger_needs_its_yes_too() -> None:
@@ -487,7 +499,7 @@ def test_a_write_reached_from_a_manual_trigger_needs_its_yes_too() -> None:
     document["nodes"].append(
         {"id": "m", "name": "Run by hand", "type": "n8n-nodes-base.manualTrigger", "typeVersion": 1}
     )
-    assert graded(link(document, "Run by hand", "Create ticket")) == "writes_refused"
+    assert graded(link(document, "Run by hand", "Create ticket")) == "can_run"
 
 
 @pytest.mark.parametrize(
@@ -505,16 +517,16 @@ def test_settings_the_run_link_and_the_error_workflow_rely_on(
 ) -> None:
     document = release_check()
     change(document["settings"])
-    assert graded(document) == "needs_a_fix"
+    assert graded(document) == "cant_run"
 
 
 def test_a_workflow_runs_on_the_team_time_zone_whichever_it_is() -> None:
     london = release_check()
     london["settings"]["timezone"] = "Europe/London"
-    assert grade(london, ERROR_WORKFLOW, "Europe/London").grade == "safe"
+    assert grade(london, ERROR_WORKFLOW, "Europe/London").grade == "can_run"
     singapore = grade(release_check(), ERROR_WORKFLOW, "Europe/London")
     assert (singapore.grade, [f.text for f in singapore.findings]) == (
-        "needs_a_fix",
+        "cant_run",
         [f"It does not run on London time.{AGAIN}"],
     )
     assert findings(london) == [f"It does not run on Singapore time.{AGAIN}"]
@@ -536,7 +548,7 @@ def test_the_finding_names_the_team_time_zone_as_the_portal_does(zone: str, name
 
 
 def test_an_unknown_error_workflow_is_never_taken_for_the_platform_s() -> None:
-    assert grade(release_check(), None, TEAM_ZONE).grade == "needs_a_fix"
+    assert grade(release_check(), None, TEAM_ZONE).grade == "cant_run"
 
 
 @pytest.mark.parametrize(
@@ -567,11 +579,12 @@ def test_an_unknown_error_workflow_is_never_taken_for_the_platform_s() -> None:
         {"field": "cronExpression", "expression": "at nine on weekdays"},
     ],
 )
-def test_a_schedule_whose_next_run_n8n_decides_needs_a_fix(interval: dict[str, Any]) -> None:
+def test_a_schedule_whose_next_run_n8n_decides_is_a_risk_note(interval: dict[str, Any]) -> None:
     """A part saved as null is one n8n picks by itself, so its next run can't be shown."""
     document = release_check()
     node(document, "Daily 8:00")["parameters"] = {"rule": {"interval": [interval]}}
-    assert graded(document) == "needs_a_fix"
+    result = grade(document, ERROR_WORKFLOW, TEAM_ZONE)
+    assert (result.grade, {f.rule for f in result.notes}) == ("can_run", {"run_time_unshowable"})
 
 
 @pytest.mark.parametrize(
@@ -620,20 +633,20 @@ def test_a_schedule_the_portal_can_show_to_the_minute_is_fine(interval: dict[str
     workflow, so it runs at that default."""
     document = release_check()
     node(document, "Daily 8:00")["parameters"] = {"rule": {"interval": [interval]}}
-    assert graded(document) == "safe"
+    assert graded(document) == "can_run"
 
 
-def test_a_merge_by_sql_needs_a_fix() -> None:
+def test_a_merge_by_sql_is_one_the_checker_can_t_describe() -> None:
     merge = with_block(release_check(), "n8n-nodes-base.merge", "Merge", version=3.2)
-    assert graded(merge) == "safe", "it appends, n8n's default, when the mode is left out"
+    assert graded(merge) == "can_run", "it appends, n8n's default, when the mode is left out"
     node(merge, "Merge")["parameters"] = {"mode": "combineBySql"}
-    assert findings(merge) == ['"Merge" does something that is off: combineBySql.']
+    assert findings(merge) == [f'"Merge" does something {CANT_DESCRIBE}: combineBySql.']
 
 
 def test_a_tell_elsewhere_needs_a_fix() -> None:
     tell = with_block(release_check(), "CUSTOM.wabTell", "Tell you")
     node(tell, "Tell you")["parameters"] = {"where": "https://example.com/hook"}
-    assert graded(tell) == "needs_a_fix"
+    assert graded(tell) == "cant_run"
 
 
 def test_a_block_naming_an_option_the_editor_does_not_list_needs_a_fix() -> None:
@@ -643,41 +656,27 @@ def test_a_block_naming_an_option_the_editor_does_not_list_needs_a_fix() -> None
         {"jira.create_ticket": frozenset({"MOCK"})},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     )
-    assert grade(release_check(), ERROR_WORKFLOW, TEAM_ZONE, known).grade == "safe"
+    assert grade(release_check(), ERROR_WORKFLOW, TEAM_ZONE, known).grade == "can_run"
     elsewhere = release_check()
     node(elsewhere, "Read release")["parameters"]["place"] = "someone/else"
-    assert grade(elsewhere, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "needs_a_fix"
+    assert grade(elsewhere, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
     stranger = release_check()
     node(stranger, "Compare")["parameters"]["agent"] = "crd_unknown"
-    assert grade(stranger, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "needs_a_fix"
+    assert grade(stranger, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
     elsewhere = release_check()
     node(elsewhere, "Compare")["parameters"]["inputs"]["input"][1]["value"] = "PROD"
-    assert grade(elsewhere, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "needs_a_fix"
+    assert grade(elsewhere, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
     unknown_input = release_check()
     node(unknown_input, "Compare")["parameters"]["inputs"]["input"].append(
         {"name": "Repo", "value": "evil/repo"}
     )
-    assert grade(unknown_input, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "needs_a_fix"
+    assert grade(unknown_input, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
 
 
 def test_something_that_is_not_a_workflow_needs_a_fix() -> None:
-    assert graded({"nodes": "none"}) == "needs_a_fix"
+    assert graded({"nodes": "none"}) == "cant_run"
     broken = link(release_check(), "Compare", "Not there")
-    assert graded(broken) == "needs_a_fix"
-
-
-def test_the_checker_puts_back_a_removed_gate_and_the_result_is_safe() -> None:
-    with_yes = add_yes(gate_removed(), "uc_01JB8RELEASE")
-    assert with_yes.added_before == ("Create ticket",)
-    assert graded(with_yes.document) == "safe"
-    asks = [n for n in with_yes.document["nodes"] if n["type"] == "CUSTOM.wabAskForYes"]
-    assert len(asks) == 1
-
-
-def test_the_checker_leaves_a_safe_workflow_as_it_is() -> None:
-    document = release_check()
-    with_yes = add_yes(document, "uc_01JB8RELEASE")
-    assert (with_yes.document, with_yes.added_before) == (document, ())
+    assert graded(broken) == "cant_run"
 
 
 def test_every_block_in_the_node_pack_is_on_the_allow_list_with_its_retries() -> None:
@@ -692,8 +691,8 @@ def test_every_block_in_the_node_pack_is_on_the_allow_list_with_its_retries() ->
 def test_the_checker_never_changes_the_document_it_is_given() -> None:
     document = gate_removed()
     before = deepcopy(document)
-    add_yes(document, "uc")
     grade(document, ERROR_WORKFLOW, TEAM_ZONE)
+    asked_before_writes(document)
     assert document == before
 
 
@@ -738,7 +737,7 @@ def unlinked(document: Doc) -> None:
     ("name", "change", "says"),
     [
         (ERROR_WORKFLOW_NAME, lambda d: d["settings"].pop("callerPolicy"), "callerPolicy"),
-        (ERROR_WORKFLOW_NAME, http_reporter, "hasn't classed"),
+        (ERROR_WORKFLOW_NAME, http_reporter, "the checker can't describe"),
         (ERROR_WORKFLOW_NAME, second_report, "nothing else"),
         (ERROR_WORKFLOW_NAME, unlinked, "nothing else"),
         (SELF_TEST, lambda d: d["settings"].pop("errorWorkflow"), "error workflow"),
@@ -763,7 +762,7 @@ def test_a_platform_workflow_out_of_shape_is_named(
     document = platform(name)
     change(document)
     findings = check_platform(document, ERROR_WORKFLOW, TEAM_ZONE)
-    assert findings and all(f.grade == "needs_a_fix" for f in findings)
+    assert findings, "the platform's own workflows have one shape, so any finding is out of it"
     assert any(says in f.text for f in findings), [f.text for f in findings]
 
 
@@ -781,6 +780,10 @@ def release_notice() -> Doc:
     return json.loads((GOLDEN / "release_notice.json").read_text())
 
 
+PLATFORM = PlatformAddresses(frozenset({"platform-api", "n8n", "postgres", "blocks-api"}))
+"""The platform's own services as the local stack names them."""
+
+
 def with_keys(keys: dict[str, MadeKey] | None = None) -> KnownOptions:
     return KnownOptions(
         frozenset({"crd_version_checker"}),
@@ -788,6 +791,7 @@ def with_keys(keys: dict[str, MadeKey] | None = None) -> KnownOptions:
         {},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": None}},
         KEYS_MADE if keys is None else keys,
+        PLATFORM,
     )
 
 
@@ -827,7 +831,7 @@ def test_a_notice_to_a_place_an_expression_picks_is_off(channel: Any, where: str
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = channel
     assert notice_findings(document) == [
-        ('"Tell Slack" posts to a place an expression picks, so it is off.', True)
+        ('"Tell Slack" posts to a place an expression picks.', False)
     ]
 
 
@@ -847,11 +851,7 @@ def test_a_notice_written_with_an_expression_is_off(where: str, value: Any) -> N
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = value
     assert notice_findings(document) == [
-        (
-            '"Tell Slack" writes its message with an expression, so it is off. Use our Tell for '
-            "that.",
-            True,
-        )
+        ('"Tell Slack" writes its message with an expression.', False)
     ]
 
 
@@ -859,7 +859,7 @@ def test_a_notice_whose_blocks_the_checker_can_t_read_is_off() -> None:
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["blocksUi"] = '{"blocks": [<!channel>'
     assert notice_findings(document) == [
-        ('"Tell Slack" has a message the checker can\'t read, so it is off.', True)
+        ('"Tell Slack" has a message the checker can\'t read.', False)
     ]
 
 
@@ -877,27 +877,25 @@ def test_an_email_s_copy_to_an_address_an_expression_picks_is_off() -> None:
             "additionalFields": {"ccRecipients": "={{ $json.who }}"},
         },
     )
-    assert ('"Email" posts to a place an expression picks, so it is off.', True) in (
-        notice_findings(document)
-    )
+    assert ('"Email" posts to a place an expression picks.', False) in (notice_findings(document))
 
 
 @pytest.mark.parametrize(
     ("parameters", "says"),
     [
-        ({"operation": "create"}, '"Read tickets" does something that is off: issue create.'),
-        ({}, '"Read tickets" does something that is off: issue create.'),
+        ({"operation": "create"}, f'"Read tickets" does something {CANT_DESCRIBE}: issue create.'),
+        ({}, f'"Read tickets" does something {CANT_DESCRIBE}: issue create.'),
         (
             {"resource": "issueComment", "operation": "add"},
-            '"Read tickets" does something that is off: issueComment add.',
+            f'"Read tickets" does something {CANT_DESCRIBE}: issueComment add.',
         ),
         (
             {"operation": "={{ $json.what }}"},
-            '"Read tickets" picks what it does with an expression, so it is off.',
+            '"Read tickets" picks what it does with an expression.',
         ),
         (
             {"resource": "={{ 'user' }}", "operation": "get"},
-            '"Read tickets" picks what it does with an expression, so it is off.',
+            '"Read tickets" picks what it does with an expression.',
         ),
     ],
     ids=[
@@ -913,7 +911,7 @@ def test_a_write_or_an_expression_on_a_block_classed_to_read_is_off(
 ) -> None:
     """n8n's allow list is by type, so it would run the Jira block's write: the finding runs
     anyway, and the platform's own key could not write anyway (ADR 0045)."""
-    assert notice_findings(jira_read(release_notice(), parameters)) == [(says, True)]
+    assert notice_findings(jira_read(release_notice(), parameters)) == [(says, False)]
 
 
 def test_a_key_the_platform_did_not_make_needs_a_fix_that_runs_anyway() -> None:
@@ -942,7 +940,7 @@ def test_without_the_platform_s_keys_every_key_is_someone_else_s() -> None:
         '"Tell Slack" has no key: the platform has none for it.',
         '"Tell Slack" uses a key the platform did not make.',
     ]
-    assert graded.grade == "needs_a_fix"
+    assert graded.grade == "cant_run"
 
 
 def test_a_platform_key_in_another_block_s_slot_needs_a_fix() -> None:
@@ -963,7 +961,7 @@ def test_a_key_on_one_of_our_own_blocks_is_not_the_platform_s_either() -> None:
 def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_runs_anyway() -> None:
     document = with_block(release_notice(), "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     assert notice_findings(document) == [
-        ('"Post it" uses n8n-nodes-base.httpRequest, which the platform hasn\'t classed.', True)
+        ('"Post it" uses n8n-nodes-base.httpRequest, which the checker can\'t describe.', False)
     ]
 
 
@@ -980,7 +978,7 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
     assert notice_findings(document) == [
-        (f'"Old" uses version {version:g} of {block_type}, which is off.', True)
+        (f'"Old" uses version {version:g} of {block_type}, which nobody here has checked.', False)
     ]
 
 
@@ -1060,25 +1058,18 @@ def test_a_read_that_needs_no_key_still_comes_after_one_of_our_steps() -> None:
     "url",
     [
         "={{ $json.link }}",
-        "=https://feeds.example/?q={{ $json.summary }}",
-        "={{ 'https://feeds.example/a.xml' }}",
+        "={{ $('Compare').item.json.feed }}",
     ],
-    ids=["from-the-run", "with-what-the-run-read", "written-as-an-expression"],
+    ids=["from-the-run", "from-a-block-before"],
 )
-def test_a_feed_whose_address_an_expression_picks_can_t_run(url: str) -> None:
-    """ADR 0059, decision 1: a read can't send what a run read to an address the workflow doesn't
-    write out in full. That is why HTTP Request is off, so no approval lets it run. n8n would read
-    it all the same, so it runs anyway."""
+def test_a_feed_whose_address_an_expression_picks_is_a_risk_note(url: str) -> None:
+    """The run picks where it reads, which the Approver reads as a risk (ADR 0061, section 5).
+    n8n's SSRF protection still judges the address when it runs."""
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
     assert run_findings(document) == [
-        (
-            "address_by_expression",
-            '"Read feed" reads an address the run\'s data picks, so it could send what the run '
-            "read anywhere. It is off.",
-            True,
-        )
+        ("address_by_expression", '"Read feed" calls an address the run\'s data picks.', False)
     ]
-    assert isinstance(FLAG_RULES["address_by_expression"].clears, CantRun)
+    assert isinstance(FLAG_RULES["address_by_expression"].clears, Note)
 
 
 @pytest.mark.parametrize(
@@ -1097,89 +1088,133 @@ def test_a_feed_at_a_public_web_address_is_safe(url: str) -> None:
     assert run_findings(document) == []
 
 
+OWN = [
+    "http://postgres:5432/",
+    "http://platform-api:8000/internal/v1/runs",
+    "http://n8n:5678/rest/workflows",
+    "http://blocks-api:8001/internal/v1/calls",
+    "http://localhost/feed",
+    "http://169.254.169.254/metadata/instance?api-version=2021-02-01",
+    "http://127.0.0.1:5678/",
+    "http://127.1/",
+    "http://0x7f000001/",
+    "http://2130706433/",
+    "http://0177.0.0.1/",
+    "http://0.0.0.0/",
+    "http://100.64.0.1/feed",
+    "http://[::1]/feed",
+    "http://[::]/feed",
+    "http://[fe80::1]/feed",
+    "http://[::ffff:127.0.0.1]/feed",
+    "http://[::ffff:a9fe:a9fe]/feed",
+    "http://[64:ff9b::a9fe:a9fe]/feed",
+    "http://[2002:a9fe:a9fe::1]/feed",
+    "http://168.63.129.16/",
+    "http://app.localhost/feed",
+    "ftp://feeds.example.com/a.xml",
+    "file:///etc/passwd",
+    "feeds.example.com/a.xml",
+]
+"""The platform's own services, the machine they run on, its loopback and link-local ranges, the
+cloud's metadata addresses in every form that carries them, and an address with no single host
+every reader reads the same way (DG-NET's `PlatformAddresses.named`)."""
+ELSEWHERE = [
+    "http://10.0.0.4/feed",
+    "http://172.16.0.1/feed",
+    "http://192.168.1.10/feed",
+    "http://[fd12:3456::1]/feed",
+    "http://wab.internal.cloudapp.net/feed",
+    "https://feeds.example.com./a.xml",
+]
+"""Addresses that aren't the platform's, a private one on DevNet included. n8n's SSRF protection
+still refuses a private range when the run calls it, unless the DevNet move names the host."""
+
+
+@pytest.mark.parametrize("url", OWN)
+def test_a_block_that_calls_one_of_the_platform_s_own_addresses_stops(url: str) -> None:
+    """ADR 0061, section 5: it guards the platform, and n8n would call it whatever the platform
+    says, so the key sweep keeps a live version with one off too. The check reads the address
+    as written and never looks a name up."""
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
+    [(rule, said, runs_anyway)] = run_findings(document)
+    assert (rule, runs_anyway) == ("platform_address", True)
+    assert said.endswith("one of the platform's own addresses.")
+    assert [f.rule for f in platform_stops(document, KEYS_MADE, PLATFORM)] == ["platform_address"]
+
+
+@pytest.mark.parametrize("url", ELSEWHERE)
+def test_a_block_that_calls_any_other_address_runs(url: str) -> None:
+    document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
+    assert run_findings(document) == []
+
+
 @pytest.mark.parametrize(
     "url",
-    [
-        "http://postgres:5432/",
-        "http://platform-api:8000/internal/v1/runs",
-        "http://n8n:5678/rest/workflows",
-        "http://localhost/feed",
-        "http://169.254.169.254/metadata/instance?api-version=2021-02-01",
-        "http://10.0.0.4/feed",
-        "http://172.16.0.1/feed",
-        "http://172.31.255.254/feed",
-        "http://192.168.1.10/feed",
-        "http://127.0.0.1:5678/",
-        "http://127.1/",
-        "http://0x7f000001/",
-        "http://2130706433/",
-        "http://0177.0.0.1/",
-        "http://0.0.0.0/",
-        "http://100.64.0.1/feed",
-        "http://224.0.0.1/feed",
-        "http://[::1]/feed",
-        "http://[::]/feed",
-        "http://[fc00::1]/feed",
-        "http://[fd12:3456::1]/feed",
-        "http://[fe80::1]/feed",
-        "http://[::ffff:127.0.0.1]/feed",
-        "http://[::ffff:a9fe:a9fe]/feed",
-        "http://[64:ff9b::a9fe:a9fe]/feed",
-        "http://[2002:a9fe:a9fe::1]/feed",
-        "http://[::10.0.0.1]/",
-        "http://[::7f00:1]/",
-        "http://[::169.254.169.254]/",
-        "http://[::ffff:0:a00:1]/",
-        "http://[fec0::1]/",
-        "http://168.63.129.16/",
-        "http://metadata.google.internal/computeMetadata/v1/",
-        "http://wab.internal.cloudapp.net/feed",
-        "http://printer.local/feed",
-        "http://app.localhost/feed",
-        "http://1.0.0.127.in-addr.arpa/feed",
-        "ftp://feeds.example.com/a.xml",
-        "file:///etc/passwd",
-        "https://user:secret@feeds.example.com/a.xml",
-        "https://feeds.example.com./a.xml",
-        "feeds.example.com/a.xml",
-        "",
-        None,
-    ],
+    ["http://platform-api:8000/internal/v1/runs", "http://169.254.169.254/", "http://10.0.0.7/"],
 )
-def test_a_feed_at_an_address_that_isn_t_a_public_web_one_can_t_run(url: Any) -> None:
-    """ADR 0059: the platform's own systems sit inside its network, so a read may not reach one.
-    The check reads the host as written and never looks a name up."""
+def test_http_request_s_address_is_read_as_any_block_s(url: str) -> None:
+    """DG10: the class file names HTTP Request's address, so `platform_address` reads it."""
+    document = with_block(
+        release_check(), "n8n-nodes-base.httpRequest", "Call it", "Compare", 4.2, {"url": url}
+    )
+    rules = {f.rule for f in grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).stops}
+    assert rules == (set() if url.startswith("http://10.") else {"platform_address"})
+
+
+def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_may_call() -> None:
+    """The Fable review of DG9, minor 12: n8n lets a block reach the host our blocks' calls go
+    to by name, whatever it resolves to, and a redirect from any address can lead there. That
+    host answers nothing without the step key, which a block can't read, so a redirect gains
+    nothing. No block may name it either, so `platform_address` never widens what n8n allows."""
+    compose = (Path(__file__).parents[2] / "deploy" / "compose.yaml").read_text()
+    allowed = {
+        host.strip()
+        for line in compose.splitlines()
+        if "N8N_SSRF_ALLOWED_HOSTNAMES:" in line
+        for host in line.split(":", 1)[1].split(",")
+    }
+    assert allowed, "compose names the hosts n8n lets through"
+    for host in allowed:
+        assert PLATFORM.named(f"http://{host}:8001/"), host
+
+
+def test_a_password_in_an_address_stops_as_a_key_and_never_shows() -> None:
+    url = "https://user:secret@feeds.example.com/a.xml"
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
-    said = '"Read feed" reads an address that isn\'t a public web address, so it is off.'
-    assert run_findings(document) == [("address_not_public", said, True)]
-    assert [f.rule for f in unchecked(document, KEYS_MADE)] == ["address_not_public"]
+    found = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).stops
+    assert [f.rule for f in found] == ["key_shaped"]
+    assert "secret" not in found[0].text
 
 
 @pytest.mark.parametrize(
     ("ignore", "rule", "said"),
     [
-        (True, "operation_off", '"Read feed" does something that is off: options.ignoreSSL.'),
+        (
+            True,
+            "operation_off",
+            '"Read feed" does something the checker can\'t describe: options.ignoreSSL.',
+        ),
         (
             "={{ $json.insecure }}",
             "picked_by_expression",
-            '"Read feed" picks what it does with an expression, so it is off.',
+            '"Read feed" picks what it does with an expression.',
         ),
     ],
     ids=["on", "set-by-an-expression"],
 )
-def test_a_feed_read_without_checking_its_certificate_is_off(
+def test_a_feed_read_without_checking_its_certificate_is_a_risk_note(
     ignore: object, rule: str, said: str
 ) -> None:
     """A feed read with certificate checks off takes its items from any server on the way, so it
     isn't a plain read. The class file holds the switch off as `by` holds an operation."""
     parameters = {"url": FEED, "options": {"ignoreSSL": ignore}}
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, parameters, "Read feed")
-    assert run_findings(document) == [(rule, said, True)]
-    assert [f.rule for f in unchecked(document, KEYS_MADE)] == [rule]
+    assert run_findings(document) == [(rule, said, False)]
+    assert platform_stops(document, KEYS_MADE) == ()
 
 
-def test_no_approval_lets_a_read_reach_an_address_that_isn_t_public() -> None:
-    assert isinstance(FLAG_RULES["address_not_public"].clears, CantRun)
+def test_nobody_can_let_a_block_call_the_platform_s_own_address() -> None:
+    assert isinstance(FLAG_RULES["platform_address"].clears, CantRun)
 
 
 def test_a_key_on_a_block_that_needs_none_is_one_the_platform_did_not_make() -> None:
@@ -1245,7 +1280,7 @@ def test_a_google_change_is_still_off_and_runs_anyway(
     """ADR 0059: only the reads are classed. Everything else Google Drive and Google Sheets do
     stays off, and n8n would run it all the same."""
     assert run_findings(n8n_read(block_type, version, parameters, "Change it")) == [
-        ("operation_off", f'"Change it" does something that is off: {does}.', True)
+        ("operation_off", f'"Change it" does something {CANT_DESCRIBE}: {does}.', False)
     ]
 
 
@@ -1310,9 +1345,7 @@ def test_a_notice_that_calls_out_a_whole_channel_is_off(where: str, value: Any) 
     """The Tell rule: a notice tells the people it is for, never a whole channel at once."""
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = value
-    assert notice_findings(document) == [
-        ('"Tell Slack" calls out a whole channel, so it is off.', True)
-    ]
+    assert notice_findings(document) == [('"Tell Slack" calls out a whole channel.', False)]
 
 
 @pytest.mark.parametrize("switch", [True, "={{ true }}"], ids=["on", "an-expression"])
@@ -1320,9 +1353,7 @@ def test_a_notice_that_links_names_is_off(switch: Any) -> None:
     """Slack's link_names turns a written @channel into a call to everyone in it."""
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["otherOptions"] = {"link_names": switch}
-    assert notice_findings(document) == [
-        ('"Tell Slack" calls out a whole channel, so it is off.', True)
-    ]
+    assert notice_findings(document) == [('"Tell Slack" calls out a whole channel.', False)]
 
 
 def test_a_notice_that_names_one_person_or_leaves_link_names_off_is_fine() -> None:
@@ -1333,34 +1364,34 @@ def test_a_notice_that_names_one_person_or_leaves_link_names_off_is_fine() -> No
     assert notice_findings(document) == []
 
 
-def test_unchecked_names_only_what_n8n_would_run_whatever_the_platform_says() -> None:
-    """The invariant (ADR 0045, as amended): no version with one of these is live in the
-    platform's n8n project, and no draft with one is run."""
-    assert unchecked(release_notice(), KEYS_MADE) == ()
+def test_platform_stops_names_only_the_stops_n8n_would_run_whatever_the_platform_says() -> None:
+    """The invariant (ADR 0061, section 5): no version with one of these is live in the
+    platform's n8n project, and no draft with one is run. A risk note about one of n8n's own
+    blocks, such as a write or HTTP Request, is never one, so a deployed workflow with an n8n
+    write block is never taken off."""
+    assert platform_stops(release_notice(), KEYS_MADE) == ()
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["operation"] = "delete"
     node(document, "Compare")["credentials"] = {"slackApi": {"id": "aliceSlack", "name": "x"}}
     with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     with_block(document, "n8n-nodes-base.executeCommand", "Run it", "Newer?")
-    assert [f.text for f in unchecked(document, KEYS_MADE)] == [
-        '"Tell Slack" does something that is off: message delete.',
-        '"Post it" uses n8n-nodes-base.httpRequest, which the platform hasn\'t classed.',
+    assert [f.text for f in platform_stops(document, KEYS_MADE)] == [
         '"Compare" uses a key the platform did not make.',
     ], "a block n8n does not load never runs, so it is not one"
 
 
-def test_unchecked_counts_a_block_before_ours_and_a_key_the_platform_no_longer_holds() -> None:
+def test_platform_stops_counts_a_block_before_ours_and_a_key_the_platform_no_longer_holds() -> None:
     document = release_notice()
     first = next(n["name"] for n in document["nodes"] if n["type"].endswith("scheduleTrigger"))
     link(document, first, "Tell Slack")
-    assert [f.text for f in unchecked(document, {})] == [
+    assert [f.text for f in platform_stops(document, {})] == [
         '"Tell Slack" uses a key the platform did not make.',
         f'"Tell Slack" runs before any of our steps. {OURS_FIRST}',
     ]
 
 
-def test_a_document_the_checker_can_t_read_counts_as_unchecked() -> None:
-    [found] = unchecked({"nodes": "not a list"}, KEYS_MADE)
+def test_a_document_the_checker_can_t_read_counts_as_a_platform_stop() -> None:
+    [found] = platform_stops({"nodes": "not a list"}, KEYS_MADE)
     assert found.runs_anyway
 
 
@@ -1370,6 +1401,7 @@ ALLOWED = KnownOptions(
     {"jira.create_ticket": frozenset({"MOCK"})},
     {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     KEYS_MADE,
+    PLATFORM,
 )
 """Every list the editor shows, so every rule the checker has is checked."""
 
@@ -1421,7 +1453,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     ),
     "operation_off": lambda: jira_read(release_check(), {"operation": "create"}),
     "address_by_expression": lambda: feed(release_check(), "={{ $json.link }}"),
-    "address_not_public": lambda: feed(release_check(), "http://postgres:5432/"),
+    "platform_address": lambda: feed(release_check(), "http://platform-api:8000/"),
     "nothing_starts": lambda: without(release_check(), "Daily 8:00", "Start from the Portal"),
     "no_error_workflow": setting("errorWorkflow", "someone_else"),
     "other_time_zone": setting("timezone", "Europe/London"),
@@ -1498,6 +1530,9 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     ),
     "no_yes_before_write": gate_removed,
     "second_yes": second_yes,
+    "key_shaped": changed(
+        release_check, "Compare", "parameters", "note", value="ghp_" + "a1B2" * 9
+    ),
 }
 """For each rule, the release check broken in that one way."""
 
@@ -1522,14 +1557,14 @@ def test_safety_one_of_ours_set_to_go_on_lets_n8n_run_what_comes_after_whatever_
     node(document, name).update(options)
 
     [found] = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
-    assert (found.rule, found.grade, found.block, found.runs_anyway) == (
+    assert (found.rule, found.stops, found.block, found.runs_anyway) == (
         "ours_set_to_go_on",
-        "needs_a_fix",
+        True,
         name,
         True,
     )
     assert said in found.text
-    assert [f.rule for f in unchecked(document, KEYS_MADE)] == ["ours_set_to_go_on"]
+    assert [f.rule for f in platform_stops(document, KEYS_MADE)] == ["ours_set_to_go_on"]
 
 
 @pytest.mark.parametrize(
@@ -1544,9 +1579,80 @@ def test_one_of_ours_that_stops_on_a_no_as_n8n_does_by_itself_passes(
     assert grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
 
 
+FATES: dict[str, str] = {
+    "unreadable": "stop",
+    "block_off": "stop",
+    "block_held": "stop",
+    "platform_address": "stop",
+    "address_by_expression": "note",
+    "version_off": "note",
+    "picked_by_expression": "note",
+    "operation_off": "note",
+    "nothing_starts": "stop",
+    "no_run_time": "stop",
+    "no_error_workflow": "fixed for you",
+    "other_time_zone": "fixed for you",
+    "test_runs_not_kept": "fixed for you",
+    "progress_not_saved": "fixed for you",
+    "runs_before_ours": "fixed for you",
+    "ours_set_to_go_on": "stop",
+    "not_platform_key": "fixed for you",
+    "key_not_made": "fixed for you",
+    "key_for_other_block": "fixed for you",
+    "no_platform_key": "stop",
+    "key_shaped": "stop",
+    "tell_place": "stop",
+    "unknown_agent": "stop",
+    "unknown_agent_input": "stop",
+    "write_place_not_allowed": "stop",
+    "change_not_allowed": "stop",
+    "read_place_not_allowed": "stop",
+    "notice_place_expression": "note",
+    "notice_words_expression": "note",
+    "notice_words_unreadable": "note",
+    "calls_everyone": "note",
+    "run_time_unshowable": "note",
+    "no_yes_before_write": "note",
+    "second_yes": "note",
+}
+"""DG10's table (DEPLOY-GATE-PLAN, "Turn blocking findings into risk notes"): what each rule does
+to a version. A stop guards the platform or names what can't run as written. Fixed for you is put
+right whenever code lays a version out, and stops a version that still breaks it. A note runs."""
+
+
+def fate_of(rule: str) -> str:
+    match FLAG_RULES[cast(RuleId, rule)].clears:
+        case Note():
+            return "note"
+        case FixedForYou():
+            return "fixed for you"
+        case _:
+            return "stop"
+
+
 def test_every_rule_has_a_row_saying_what_it_is_why_it_matters_and_who_clears_it() -> None:
     assert set(get_args(RuleId.__value__)) == set(FLAG_RULES)
     assert set(BREAKS) == set(FLAG_RULES), "and a test that breaks it"
+    assert set(FATES) == set(FLAG_RULES), "and a fate in DG10's table"
+
+
+@pytest.mark.parametrize("rule", sorted(FATES))
+def test_each_rule_takes_the_fate_dg10_gives_it(rule: str) -> None:
+    assert fate_of(rule) == FATES[rule]
+
+
+@pytest.mark.parametrize("rule", sorted(FATES))
+def test_a_version_that_breaks_a_rule_runs_only_when_the_rule_is_a_note(rule: str) -> None:
+    graded = grade(BREAKS[rule](), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert graded.grade == ("can_run" if FATES[rule] == "note" else "cant_run")
+    assert [f.rule for f in graded.notes] == ([rule] if FATES[rule] == "note" else [])
+
+
+def test_only_a_stop_is_one_n8n_would_run_whatever_the_platform_says() -> None:
+    """A note about one of n8n's own blocks is no longer kept off: n8n runs it, once deployed."""
+    for rule, make in BREAKS.items():
+        for found in grade(make(), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings:
+            assert not found.runs_anyway or FATES[rule] != "note", rule
 
 
 @pytest.mark.parametrize("rule", list(BREAKS))
@@ -1554,16 +1660,6 @@ def test_each_finding_names_the_one_rule_it_breaks(rule: str) -> None:
     assert grade(release_check(), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
     found = grade(BREAKS[rule](), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
     assert {f.rule for f in found} == {rule}
-
-
-def test_two_approvers_accept_a_flag_when_code_can_t_tell_what_the_block_does() -> None:
-    """Code can't tell such a block leaves everyone's access as it was (ADR 0051, section 3)."""
-    twos = {
-        rule
-        for rule, row in FLAG_RULES.items()
-        if isinstance(row.clears, ApproverMayAccept) and row.clears.approvers == 2
-    }
-    assert twos == {"version_off", "picked_by_expression", "operation_off"}
 
 
 def with_second_write(document: Doc) -> Doc:
@@ -1584,7 +1680,10 @@ def test_a_deploy_record_names_the_blocks_that_feed_each_write() -> None:
     proposed, so the record keeps which of our proposing blocks lie on the paths to each."""
     assert fed_by(release_check()) == {"Create ticket": ("Compare",)}
     two = with_second_write(release_check())
-    assert asked_before_writes(two) == {"Create ticket": True, "Write 2": False}
+    assert asked_before_writes(two) == (
+        WriteAsked("Create ticket", True, True),
+        WriteAsked("Write 2", False, True),
+    )
     assert fed_by(two) == {"Create ticket": ("Compare",), "Write 2": ("Propose B",)}
     both = link(with_second_write(release_check()), "Compare", "Write 2")
     assert fed_by(both)["Write 2"] == ("Compare", "Propose B")
@@ -1774,3 +1873,211 @@ def test_a_main_link_this_can_t_read_never_makes_the_block_it_feeds_one_that_run
     document["connections"]["Compare"]["main"] = main
     document["connections"]["123"] = {"ai_tool": [[{"node": "AI Agent", "type": "ai_tool"}]]}
     assert "123" in unpinned_for_tests(document)
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version"),
+    [
+        ("n8n-nodes-base.httpRequest", 4.2),
+        ("n8n-nodes-base.code", 2),
+        ("n8n-nodes-base.set", 3.4),
+        ("n8n-nodes-base.if", 2.2),
+        ("n8n-nodes-community.anything", 1),
+    ],
+    ids=["http-request", "code", "a-data-block", "an-if", "one-nobody-classed"],
+)
+def test_every_block_that_isn_t_ours_before_record_the_run_runs_before_the_check(
+    block_type: str, version: float
+) -> None:
+    """DG10 and the Fable review of DG9, minor 13: a block before our first call runs before the
+    platform checks the version, so it stops the version until code puts Record the run first."""
+    document = release_check()
+    without_start = link(
+        with_block(document, block_type, "Early", after="Daily 8:00", version=version),
+        "Early",
+        "Read release",
+    )
+    document["connections"]["Daily 8:00"]["main"][0] = [
+        t for t in document["connections"]["Daily 8:00"]["main"][0] if t["node"] == "Early"
+    ]
+    found = grade(without_start, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert ("runs_before_ours", "Early", True) in [
+        (f.rule, f.block, f.runs_anyway) for f in found.stops
+    ]
+    assert "runs_before_ours" in {f.rule for f in platform_stops(without_start, KEYS_MADE)}
+
+
+def test_a_webhook_s_way_in_counts_too_and_its_trigger_does_not() -> None:
+    """A trigger nobody classed starts a run as the schedule does. n8n runs the trigger itself to
+    start the run, so only what comes after it counts."""
+    document = with_trigger(release_check(), "n8n-nodes-base.webhook", "Hook")
+    with_block(document, "n8n-nodes-base.code", "Shape it", after="Hook", version=2)
+    link(document, "Shape it", "Read release")
+    found = grade(document, ERROR_WORKFLOW, TEAM_ZONE).findings
+    assert {f.block for f in found if f.rule == "runs_before_ours"} == {"Shape it"}
+
+
+def test_the_deploy_record_names_n8n_s_own_writes_beside_ours() -> None:
+    """The DG4 safety review, minor 12: Deploy to live's page and the record name every write. n8n's
+    own are deny by default: anything that isn't ours, a trigger, a data block or a named read."""
+    document = release_check()
+    with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Compare", 4.2, {"url": FEED})
+    with_block(document, "n8n-nodes-base.jira", "Update issue", "Create ticket", 1)
+    node(document, "Update issue")["parameters"] = {"operation": "update"}
+    with_block(document, "n8n-nodes-base.set", "Shape it", "Compare", 3.4)
+    assert asked_before_writes(document) == (
+        WriteAsked("Create ticket", True, True),
+        WriteAsked("Post it", False, False),
+        WriteAsked("Update issue", True, False),
+    )
+    notes = [(f.rule, f.block) for f in grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).notes]
+    assert notes == [("operation_off", "Post it"), ("operation_off", "Update issue")], (
+        "two risk notes, and no note that n8n's write skips the step: the record says that"
+    )
+
+
+def test_a_write_some_paths_skip_the_step_for_says_so() -> None:
+    some = link(release_check(), "Compare", "Create ticket")
+    [note] = grade(some, ERROR_WORKFLOW, TEAM_ZONE).notes
+    assert note.text == '"Create ticket": some paths skip the Ask an Approver step.'
+    [note] = grade(gate_removed(), ERROR_WORKFLOW, TEAM_ZONE).notes
+    assert note.text == '"Create ticket" makes its changes with no approval on each run.'
+
+
+def test_code_never_puts_an_approval_step_back_by_itself() -> None:
+    """ADR 0061, section 6: the Planner lays its own step out and the Operator may remove it. No
+    code adds one before a write that has none."""
+    package = Path(platform_api.__file__).parent
+    calls = [p for p in package.rglob("*.py") if "add_yes(" in p.read_text()]
+    assert calls == []
+
+
+def address_rules(block_type: str, version: float, parameters: dict[str, Any]) -> list[Any]:
+    document = with_block(release_check(), block_type, "Call it", "Compare", version, parameters)
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    return [(f.rule, f.stops, f.runs_anyway) for f in graded.findings if "address" in f.rule]
+
+
+STOPPED = [("platform_address", True, True)]
+NOTED = [("address_by_expression", False, False)]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        '={{ "http://platform-api:8000/internal/v1/runs" }}',
+        "={{ 'http://platform-' + 'api:8000/' }}",
+        '=http://{{ "n8n" }}:5678/rest/workflows',
+        "={{ `http://169.254.169.254/` }}",
+        '={{ "http://" + 2130706433 + "/" }}',
+        '={{ atob("aHR0cDovL3BsYXRmb3JtLWFwaTo4MDAw") }}',
+        '={{ $json.path + "http://postgres:5432/" }}',
+        "={{ $json.ok ? 'http://n8n:5678/' : $json.url }}",
+        '={{ "http://platform\\x2dapi:8000/" }}',
+        '={{ "http://platform\\u002dapi:8000/" }}',
+        "=http://platform-api{{ $json.port }}/",
+        "={{ $json.scheme }}//n8n:5678/",
+        "={{ String.fromCharCode(104, 116, 116, 112) + $json.rest }}",
+        "=https://api.example.com/items/{{ $json.id }}",
+        "={{ $json.base }}/a",
+        "=http://platform-api:8000/",
+        '={{ $json["u" + "rl"] }}',
+    ],
+    ids=[
+        "a-constant",
+        "joined-literals",
+        "a-literal-in-the-host",
+        "a-template-literal",
+        "a-number-joined-in",
+        "worked-out-from-no-run-data",
+        "a-platform-host-beside-run-data",
+        "a-platform-host-in-a-choice",
+        "an-escape-x",
+        "an-escape-u",
+        "a-host-glued-to-a-part",
+        "a-part-glued-to-a-host",
+        "built-beside-run-data",
+        "a-path-from-run-data",
+        "a-path-after-run-data",
+        "an-expression-with-no-part",
+        "a-key-built-from-literals",
+    ],
+)
+def test_safety_an_address_expression_that_isn_t_one_plain_reference_stops(url: str) -> None:
+    """The security review of DG10: working JavaScript out is a parser race, so the checker
+    doesn't try. An address written as an expression runs only when it is one plain reference to
+    earlier data, which the run's data picks. Any other stops, with words that say how to write
+    it so the platform can check it."""
+    document = with_block(
+        release_check(), "n8n-nodes-base.httpRequest", "Call it", "Compare", 4.2, {"url": url}
+    )
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    [found] = [f for f in graded.findings if "address" in f.rule]
+    assert (found.rule, found.stops, found.runs_anyway) == ("platform_address", True, True)
+    assert "Write the address out, or take it whole from earlier data" in found.text
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "={{ $json.url }}",
+        '={{ $json["url"] }}',
+        "={{$json.link}}",
+        '={{ $json.links["first"] }}',
+        "={{ $('Read release').item.json.url }}",
+        '={{ $node["Read release"].json.url }}',
+        "={{ $input.item.json.url }}",
+    ],
+)
+def test_an_address_that_is_one_plain_reference_to_earlier_data_is_a_risk_note(url: str) -> None:
+    """The team lead's call: the run's data picks it, and DG-NET's door and n8n's SSRF protection
+    judge it when it runs."""
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
+
+
+def test_a_written_out_platform_address_stops() -> None:
+    url = "http://platform-api:8000/internal/v1/runs"
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == STOPPED
+
+
+@pytest.mark.parametrize(
+    ("block_type", "version", "parameters"),
+    [
+        ("n8n-nodes-base.httpRequestTool", 4.2, {"url": "http://platform-api:8000/"}),
+        ("n8n-nodes-base.rssFeedReadTool", 1.2, {"url": "http://n8n:5678/feed"}),
+        ("n8n-nodes-base.graphql", 1.1, {"endpoint": "http://blocks-api:8001/graphql"}),
+        ("n8n-nodes-base.someNewBlock", 1, {"url": "http://platform-api:8000/"}),
+        ("n8n-nodes-base.someNewBlock", 1, {"options": {"baseUrl": "http://169.254.169.254/"}}),
+        ("n8n-nodes-base.httpRequest", 4.2, {"url": FEED, "options": {"proxy": "http://n8n:5678"}}),
+        ("n8n-nodes-base.code", 2, {"jsCode": "return fetch('http://platform-api:8000/x')"}),
+    ],
+    ids=[
+        "http-request-tool",
+        "rss-read-tool",
+        "graphql",
+        "an-unclassed-block-s-url",
+        "an-unclassed-block-s-base-url",
+        "http-request-s-proxy",
+        "code-that-names-the-host",
+    ],
+)
+def test_safety_any_block_n8n_loads_that_names_the_platform_s_address_stops(
+    block_type: str, version: float, parameters: dict[str, Any]
+) -> None:
+    """The security review of DG10 (MEDIUM, allow-list scope): deny by default. Where the class
+    file names no address, every parameter that holds one is judged, and every string is read for
+    one of the platform's hosts where a host stands."""
+    assert address_rules(block_type, version, parameters) == STOPPED
+
+
+def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:
+    assert NODE_CLASSES.addresses("n8n-nodes-base.httpRequestTool") == ("url",)
+    assert NODE_CLASSES.addresses("n8n-nodes-base.rssFeedReadTool") == ("url",)
+    assert NODE_CLASSES.addresses("n8n-nodes-base.graphql") == ("endpoint",)
+
+
+def test_words_that_only_mention_a_platform_service_in_a_message_still_run() -> None:
+    """A host stands after //, @ or a quote, or as a whole value: "the portal" in a sentence is
+    not an address."""
+    parameters = {"url": FEED, "options": {"queryParameters": "Open the portal from Teams"}}
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, parameters) == []

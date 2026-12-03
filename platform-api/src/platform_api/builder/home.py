@@ -195,17 +195,16 @@ class FixItem(WireModel):
     use_case_id: str
     use_case_name: str
     why: FixReason = Field(
-        description="Why it can't run: its version needs a fix, or the safety checker refused "
-        "its writes."
+        description="Why it can't run: its version in use has a stop the safety checker found."
     )
 
 
-def fix_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[FixItem]:
-    """The workflows that are on and can't run, which this person has a button for."""
+def fix_items(use_cases: Sequence[UseCaseView]) -> list[FixItem]:
+    """The workflows that are on and can't run."""
     return [
         FixItem(use_case_id=u.use_case_id, use_case_name=u.name, why=why)
         for u in use_cases
-        if (why := fix_of(u, operator)) is not None
+        if (why := fix_of(u)) is not None
     ]
 
 
@@ -682,7 +681,7 @@ class Home:
             replied=replied,
             coming_up=_coming_up(use_cases),
             workflows=len(use_cases),
-            fixes=fix_items(use_cases, operator),
+            fixes=fix_items(use_cases),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],
         )

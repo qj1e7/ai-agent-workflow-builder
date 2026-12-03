@@ -42,6 +42,12 @@ describe('the parts of a workflow’s report the set-up approval and the drafted
     expect(said.endsWith('It has no error workflow. Fix it in n8n.')).toBe(true)
   })
 
+  it('says nothing about who clears a risk note, and keeps who clears a stop', () => {
+    const note: ExplainFlag = { rule: 'picked_by_expression', block: 'Make the ticket', what: 'Does whatever the run’s data picks', why: 'Its data decides what it does.', clears: 'note', takes: '' }
+    expect(text(<Flag flag={note} />).endsWith('Its data decides what it does.')).toBe(true)
+    expect(text(<Flag flag={{ ...note, clears: 'cant_run', takes: 'Fix it in n8n.' }} />).endsWith('Its data decides what it does. Fix it in n8n.')).toBe(true)
+  })
+
   it('lists what the platform added, then what passed, and leaves out a list with nothing in it', () => {
     const said = text(<Checks report={REPORT} />)
     expect(said, 'an Approver reads it, so it never says it was fixed for them').not.toContain('Fixed for you')

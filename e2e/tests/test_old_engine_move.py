@@ -38,7 +38,7 @@ def test_the_old_engine_database_moves_to_the_new_engine_with_its_history(
     api: Api, mock_model: None
 ):
     moved = workflow(api, MOVED)
-    assert (moved["state"], moved["grade"], moved["moving_to_n8n"]) == ("on", "safe", False)
+    assert (moved["state"], moved["grade"], moved["moving_to_n8n"]) == ("on", "can_run", False)
     assert moved["blocks"], "it is laid out in its own n8n workflow"
     assert moved["next_run_at"] is not None, "n8n's Schedule Trigger runs it"
     made = [(v["version"], v["made"]) for v in versions(api, moved["use_case_id"])]
@@ -46,7 +46,11 @@ def test_the_old_engine_database_moves_to_the_new_engine_with_its_history(
     assert [r["state"] for r in runs_of(api, moved["use_case_id"])] == ["rejected"]
 
     waiting = workflow(api, WAITING)
-    assert (waiting["state"], waiting["grade"], waiting["moving_to_n8n"]) == ("on", "safe", False)
+    assert (waiting["state"], waiting["grade"], waiting["moving_to_n8n"]) == (
+        "on",
+        "can_run",
+        False,
+    )
     assert waiting["blocks"], "its run ended as the platform started, so it moved"
     made = [(v["version"], v["made"]) for v in versions(api, waiting["use_case_id"])]
     assert made == [(2, "moved_to_n8n"), (1, None)]

@@ -16,6 +16,7 @@ import waitingOff from '../../../../contracts/fixtures/builder/drafted.waiting-a
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import simulating from '../../../../contracts/fixtures/builder/drafted.simulating.json'
 import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
+import open from '../../../../contracts/fixtures/builder/drafted.sandbox-open.json'
 import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
 import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import carolSetUp from '../../../../contracts/fixtures/builder/deploy-approval.carol.json'
@@ -56,7 +57,9 @@ function render(node: React.ReactNode, { me, view, useCase }: { me?: Me; view?: 
 }
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ').trim()
-const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
+/** The card's foot and links. The Approval step buttons sit in its body and have their own tests. */
+const buttons = (html: string) =>
+  [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? '')).filter((label) => !/^(?:Remove the step|Put it back)/.test(label))
 const card = (view: DraftedWorkflowView, revision = view.card_revision) => render(<DraftedCard draftedId={view.drafted_id} revision={revision} />, { view })
 const DEPLOYED = deployed as DraftedWorkflowView
 /** The workflow the deploy went live as. */
@@ -101,18 +104,93 @@ describe('the drafted workflow card', () => {
     expect(text(card(ready as DraftedWorkflowView))).not.toContain(OFF_WORDS)
   })
 
-  it('lists its flags under a disclosure, with no See the report and no Explain', () => {
-    const flag = { rule: 'operation_off', block: 'Open an issue', what: 'Changes data with one of n8n’s own blocks', why: 'n8n’s own blocks don’t ask for approval on each run.', clears: 'approver_may_accept', takes: 'An Approver may accept it at set-up.' } as const
+  describe('what looks risky', () => {
+    const note = (block: string, what: string) => ({ rule: 'operation_off', block, what, why: 'n8n’s own blocks don’t ask for approval on each run.', clears: 'note', takes: '' }) as const
     const base = ready as DraftedWorkflowView
-    const flagged = { ...base, flags: 1, report: base.report === null ? null : { ...base.report, flags: [flag] } } as DraftedWorkflowView
-    const html = card(flagged)
-    const flags = /<details\b[\s\S]*?<\/details>/.exec(html)?.[0] ?? ''
-    expect(flags, 'closed until opened').not.toMatch(/<details[^>]*\bopen/)
-    expect(text(flags)).toMatch(/^1 flag\. See it /)
-    expect(text(flags)).toContain(flag.what)
-    expect(text(flags), 'where, as the block’s own name').toMatch(/In “Open an issue” ?\./)
-    expect(buttons(html)).not.toContain('See the report')
-    expect(text(html)).not.toMatch(/\bExplain\b/)
+    const withNotes = (flags: ReturnType<typeof note>[], risky = flags.length) => ({ ...base, risky, report: base.report === null ? null : { ...base.report, flags } }) as DraftedWorkflowView
+
+    it('says nothing looks risky once the report is read and has no risk note', () => {
+      const html = card(withNotes([]))
+      expect(text(html)).toContain('Nothing looks risky.')
+      expect(html).not.toMatch(/<details/)
+    })
+
+    it('says nothing about risk before the report exists', () => {
+      expect(text(card({ ...base, risky: 0, report: null }))).not.toContain('looks risky')
+    })
+
+    it.each([
+      [1, '1 thing looks risky. See it'],
+      [3, '3 things look risky. See them'],
+    ])('counts %i risk notes from the one count, with the notes under a disclosure that opens closed', (count, summary) => {
+      const flags = Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`))
+      const html = card(withNotes(flags))
+      const fold = /<details\b[\s\S]*?<\/details>/.exec(html)?.[0] ?? ''
+      expect(fold, 'closed until opened').not.toMatch(/<details[^>]*\bopen/)
+      expect(text(fold).startsWith(summary)).toBe(true)
+      for (const [at, flag] of flags.entries()) {
+        expect(text(fold)).toContain(flag.what)
+        expect(text(fold), 'where, as the block’s own name').toMatch(new RegExp(`In “Block ${String(at)}” ?\\.`))
+      }
+      expect(text(fold), 'a note has no one to clear it, so it says no such thing').not.toMatch(/may accept|can add|Operator|Approver/)
+    })
+
+    it('counts from the platform’s count, not from the notes it lists', () => {
+      expect(text(card(withNotes([note('Block', 'Does something')], 3)))).toContain('3 things look risky.')
+    })
+
+    it('never lists a stop in the fold, and never says flag', () => {
+      const stop = { rule: 'block_off', block: 'Execute Command', what: 'Can’t run here', why: 'n8n never loads it.', clears: 'cant_run', takes: 'Nobody can clear it in the app.' } as const
+      const html = card({ ...withNotes([note('Block', 'Does something')]), report: { ...(base.report as NonNullable<typeof base.report>), flags: [note('Block', 'Does something'), stop] } })
+      expect(text(html)).not.toContain('Can’t run here')
+      expect(text(html)).not.toMatch(/\bflags?\b/i)
+    })
+  })
+
+  describe('the Approval step rows', () => {
+    const base = ready as DraftedWorkflowView
+    const kept = [{ write: 'Make the ticket', kept: true, words: 'It waits for an Approver on each run, before each ticket is made.' }]
+    const removed = [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }]
+    const stepButtons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? '')).filter((label) => /^(?:Remove the step|Put it back)/.test(label))
+
+    it('draws one row for each write with Remove the step where the step stands', () => {
+      const html = card({ ...base, approval_steps: kept })
+      expect(text(html)).toContain('Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made.')
+      expect(stepButtons(html)).toEqual(['Remove the step before “Make the ticket”'])
+    })
+
+    it('draws a removed step with Put it back, the words it was removed in and the risk note, marked in words as well as colour', () => {
+      const html = card({ ...base, approval_steps: removed })
+      expect(text(html)).toContain('Nothing waits for an Approver on each run before each ticket is made.')
+      expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run')
+      expect(text(html)).toContain('Without “Ask an Approver”, nobody sees a ticket before it is made.')
+      expect(stepButtons(html)).toEqual(['Put it back before “Make the ticket”'])
+    })
+
+    it('draws no row for a draft that writes nothing', () => {
+      expect(text(card({ ...base, approval_steps: [] }))).not.toContain('Approval step')
+    })
+
+    it('draws the row with no button where the card offers no change: while waiting, in the sandbox, and outside the chat', () => {
+      for (const view of [waiting, open] as DraftedWorkflowView[]) {
+        const html = card({ ...view, approval_steps: kept })
+        expect(text(html)).toContain('Approval step')
+        expect(stepButtons(html), view.state).toEqual([])
+      }
+      const cache = new QueryClient()
+      cache.setQueryData(draftedKey(scope, base.drafted_id), { ...base, approval_steps: kept })
+      const outside = renderToStaticMarkup(
+        <QueryClientProvider client={cache}>
+          <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+            <MemoryRouter>
+              <DraftedCard draftedId={base.drafted_id} revision={base.card_revision} />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      )
+      expect(text(outside), 'the row is there').toContain('Approval step')
+      expect(outside, 'but no button, since nothing could send the change').not.toContain('Remove the step')
+    })
   })
 
   it('once Deploy to live is pressed with approval on, it waits for an Approver, with no button its author could press but Discard', () => {
@@ -221,7 +299,6 @@ describe('a flag for a key the platform does not hold', () => {
   const base = ready as DraftedWorkflowView
   const view = {
     ...base,
-    flags: 1,
     report: base.report && {
       ...base.report,
       flags: [{ rule: 'no_platform_key', block: 'Make the ticket', what: 'Zendesk isn’t added', why: 'The platform holds no key for it.', clears: 'needs_a_setting', takes: 'An Operator adds it in Settings.' } as const],
