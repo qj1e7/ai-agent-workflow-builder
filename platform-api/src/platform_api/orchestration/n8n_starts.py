@@ -19,7 +19,7 @@ from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, Still
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import StartKind, start_signature
 from platform_api.orchestration.spec import N8nTarget
-from platform_api.orchestration.workflow_check import unpinned_for_tests
+from platform_api.orchestration.workflow_check import pins_digest, unpinned_for_tests
 from platform_api.shared import NO_START_BLOCK, N8nExecutionId, RunId
 
 
@@ -139,6 +139,8 @@ class N8nStarts:
                     "n8n no longer has the workflow, so the test run did not start."
                 )
             if target.draft_version is not None and draft.get("versionId") != target.draft_version:
+                raise DispatchFailure(DRAFT_CHANGED)
+            if target.draft_pins is not None and pins_digest(draft) != target.draft_pins:
                 raise DispatchFailure(DRAFT_CHANGED)
             if unpinned := unpinned_for_tests(draft):
                 raise DispatchRefused(would_run_for_real(unpinned))

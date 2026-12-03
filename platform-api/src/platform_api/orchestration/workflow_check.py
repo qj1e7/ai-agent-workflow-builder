@@ -826,6 +826,12 @@ def _quiet(block: Block) -> bool:
     )
 
 
+def pins_digest(document: Mapping[str, Any]) -> str:
+    """A digest of the document's pinned output, which n8n changes without a new version id."""
+    canonical = json.dumps(_pins(document), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _pins(document: Mapping[str, Any]) -> dict[str, Any]:
     pins = document.get("pinData")
     return dict(cast(Mapping[str, Any], pins)) if isinstance(pins, Mapping) else {}

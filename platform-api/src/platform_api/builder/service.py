@@ -179,6 +179,7 @@ from platform_api.orchestration import (
     cards_policy,
     grade,
     next_run,
+    pins_digest,
     platform_stops,
     read_flow,
     tools_used,
@@ -1973,7 +1974,7 @@ class Builder:
             checked = await self._checked_draft(use_case_id, spec.n8n)
             if isinstance(checked, NoTestRun):
                 return checked
-            spec = replace(spec, n8n=replace(spec.n8n, draft_version=checked))
+            spec = replace(spec, n8n=checked)
         if isinstance(spec.task, CardsTask) and not await self._planner.has_model():
             return NoModelToRun()
         async with self._db.transaction("builder") as uow:
@@ -2073,16 +2074,12 @@ class Builder:
         spec = await self._spec_of(view)
         if isinstance(spec, NothingToCheck) or spec.n8n is None:
             return NOT_TAKEN
-        tried = await self._checked_draft(use_case_id, spec.n8n)
-        if isinstance(tried, NoTestRun):
-            return tried.words
-        trial = replace(
-            spec,
-            test=True,
-            stops_at_gate=True,
-            beside=True,
-            n8n=replace(spec.n8n, draft_version=tried),
-        )
+        held = await self._checked_draft(use_case_id, spec.n8n)
+        if isinstance(held, NoTestRun):
+            return held.words
+        tried = held.draft_version
+        assert tried is not None
+        trial = replace(spec, test=True, stops_at_gate=True, beside=True, n8n=held)
         started = await self._runs.start_run(trial, by, key or f"fix-test:{tried}")
         return Trying(started.run_id, tried)
 
@@ -2158,11 +2155,11 @@ class Builder:
         )
         return WentLive(paused=not live, version=version, n8n_version_id=put.version_id)
 
-    async def _checked_draft(self, use_case_id: str, target: N8nTarget) -> NoTestRun | str:
-        """The version id of the draft a test run would run, once it has no stop n8n would run
-        past our first call. Its pins keep every block that could write from running
-        (`unpinned_for_tests`, checked again at the start). The run is then held to that
-        draft."""
+    async def _checked_draft(self, use_case_id: str, target: N8nTarget) -> NoTestRun | N8nTarget:
+        """The target held to the draft a test run would run, its version id and its pinned
+        output, once it has no stop n8n would run past our first call. Its pins keep every block
+        that could write from running (`unpinned_for_tests`, checked again at the start), and the
+        start refuses a draft whose blocks or pins changed since (DG-PIN's review, ADR 0061)."""
         if self._n8n is None:
             return NoTestRun(UNREAD_TEST)
         try:
@@ -2176,7 +2173,9 @@ class Builder:
         found = platform_stops(draft.document, known.keys, known.addresses)
         if found:
             return NoTestRun(STOPPED_TEST.format(found=found[0].text))
-        return draft.version_id
+        return replace(
+            target, draft_version=draft.version_id, draft_pins=pins_digest(draft.document)
+        )
 
 
 def _bound(card: CardView, values: Mapping[str, str]) -> CardRun:
