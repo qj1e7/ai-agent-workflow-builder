@@ -384,12 +384,13 @@ _AI_LINKS = TypeAdapter(list[list[_Target] | None])
 
 
 def _ai_links(links: object) -> list[list[_Target] | None]:
-    """n8n's ai_ links out of a block, read as its main links are. Links in another shape link
-    nothing, so a tool they would name is never reached, and a write there is never asked."""
+    """n8n's ai_ links out of a block, read as its main links are. Links in another shape make the
+    document unreadable, as main links in it do, since n8n may still read them (the Fable review
+    of DG10, minor 1)."""
     try:
         return _AI_LINKS.validate_python(links)
     except ValidationError:
-        return []
+        raise Unreadable("It is not an n8n workflow the platform can read.") from None
 
 
 def writes(document: Mapping[str, Any]) -> list[str]:

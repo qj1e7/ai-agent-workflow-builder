@@ -1848,9 +1848,11 @@ def test_a_tool_a_main_link_also_leads_to_runs_as_a_step_and_needs_its_own_pin()
 
 
 def test_a_link_in_a_shape_n8n_doesn_t_write_never_makes_a_block_one_that_runs_inside() -> None:
+    """Since minor 1 of the Fable review of DG10 the document is unreadable, so every block but
+    ours needs a pin."""
     document = with_an_agent(release_check())
     document["connections"]["Write tool"] = {"ai_tool": [{"node": "AI Agent"}]}
-    assert unpinned_for_tests(document) == ["AI Agent", "Write tool"]
+    assert {"AI Agent", "Write tool"} <= set(unpinned_for_tests(document))
 
 
 @pytest.mark.parametrize(
