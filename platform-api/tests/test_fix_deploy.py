@@ -13,7 +13,7 @@ from typing import Any, LiteralString, cast
 import psycopg
 import pytest
 
-from platform_api.builder.beside_deploys import Trying, WentLive
+from platform_api.builder.beside_deploys import NOT_AS_PRESSED, Trying, WentLive
 from platform_api.builder.deploys import TEST_FAILED as DEPLOY_TEST_FAILED
 from platform_api.builder.deploys import Passed, Stop
 from platform_api.builder.fixes import APPROVED, FIX_NAME, IN_SHORT, STALE, TEST_FAILED
@@ -376,6 +376,23 @@ async def test_a_test_run_that_fails_leaves_the_version_in_use_and_says_why(fix_
         "test_failed",
         DEPLOY_TEST_FAILED,
     )
+
+
+async def test_a_fixed_version_that_changed_after_the_press_is_never_tried(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed()
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.fixes SET document = jsonb_set(document, '{name}', '\"Other\"')"
+            " WHERE fix_id = %s",
+            (view["fix_id"],),
+        )
+    assert (await fix_lab.decide(view["approval_id"], "bob")).status_code == 201
+    await fix_lab.work()
+
+    after = await fix_lab.view(view["fix_id"])
+    assert (after["state"], after["said"]) == ("test_failed", NOT_AS_PRESSED)
+    assert fix_lab.tries.done == [], "nothing was written beside the version in use"
 
 
 FIXES = cast(
