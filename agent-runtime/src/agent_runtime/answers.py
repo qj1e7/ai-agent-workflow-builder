@@ -341,8 +341,19 @@ def _refusal(text: str) -> RefusedAnswer | None:
 
 
 def _refused(text: str, said: str) -> RefusedAnswer:
+    """The refusal of words the word rule doesn't know. Words that ask for a step offer no set-up
+    with a yes: cut out of the request, they would take that step with them (principle 4)."""
+    if _asks_for_a_step(said):
+        return RefusedAnswer(said=plain(said, SAID_LIMIT), rest="")
     rest = without_the_phrase(text, said)
     return RefusedAnswer(said=plain(said, SAID_LIMIT), rest=_with_a_yes(rest or "", said))
+
+
+def _asks_for_a_step(words: str) -> bool:
+    """Whether the words ask for a change, a delivery or another system, and don't say no to it:
+    "email me" and "tell the team in Teams" do, "don't ping me" doesn't."""
+    asked = change_verbs_in(words) or other_systems(words) or TOLD.search(words)
+    return bool(asked) and not negated(words)
 
 
 def _with_a_yes(rest: str, said: str) -> str:
@@ -417,11 +428,9 @@ def _skip_verdict(skip: SkipRead, text: str) -> _Skip:
         return _Skip(refused=_refused(text, quote))
     if not speaks_only_of_self(text, at, end):
         return _Skip(unverified=quote)
-    if (change_verbs_in(quote) or other_systems(quote) or TOLD.search(quote)) and not negated(
-        quote
-    ):
+    if _asks_for_a_step(quote):
         # "Email me" or "let me know" names the staff member and a delivery too: nothing is
-        # covered, so it comes back through the coverage check. "Don't ping me" asks for none.
+        # covered, so it comes back through the coverage check.
         return _Skip()
     return _Skip(covered=(at, end))
 
