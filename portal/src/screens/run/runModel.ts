@@ -122,8 +122,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'checked'; readonly newest: string | null; readonly problem: string | null; readonly reason: string | null; readonly source: string | null; readonly software: string | null }
   /** The agents drafted these writes for approval. */
   | { readonly kind: 'drafted'; readonly count: number; readonly connector: string | null; readonly operation: string | null; readonly allTickets: boolean }
-  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, or nothing to report. */
-  | { readonly kind: 'told'; readonly line: string; readonly bad: boolean }
+  /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, or nothing to report. `sent` is false when it sent nothing. */
+  | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly sent: boolean }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
@@ -531,7 +531,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'support_reported':
       return reported(model, event)
     case 'told':
-      return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed' })
+      return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, sent: !SENT_NOTHING.has(event.data.status) })
     case 'fix_started':
     case 'fix_handoff':
     case 'fix_round':
@@ -772,7 +772,18 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   if (at === 'write' && state === 'done' && written.length > 0) return { kind: 'tickets', written }
   const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
+  if (state === 'skip' && sentNothing(model, stations[index])) return { kind: 'note', text: 'Nothing sent' }
   return null
+}
+
+/** The Tell statuses that sent nothing: a test run's, and one with nothing to report. */
+const SENT_NOTHING: ReadonlySet<string> = new Set(['would_have_sent', 'nothing_to_report'])
+
+/** A step drawn from a Tell block whose last word was that it sent nothing. It is never drawn Done. */
+function sentNothing(model: RunModel, station: Skeleton | undefined): boolean {
+  if (station?.spot.at !== 'step') return false
+  const told = model.chat.findLast((item) => item.kind === 'told' && item.block === station.label)
+  return told?.kind === 'told' && !told.sent
 }
 
 /**
@@ -784,7 +795,8 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   const current = stationOf(stations, model.spot)
   const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
   return stations.map((station, index) => {
-    const state = stateOf(model, station, index, current, failed)
+    const reached = stateOf(model, station, index, current, failed)
+    const state = reached === 'done' && sentNothing(model, station) ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
     return { ...station, agent, state, face, under: underOf(model, stations, index, state) }

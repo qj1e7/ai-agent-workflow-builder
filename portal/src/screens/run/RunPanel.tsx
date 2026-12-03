@@ -181,7 +181,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
     <div className={styles['panelView']}>
       <div className={styles['head']}>
         <p className={styles['kind']}>
-          {run.use_case_name} · {runByWords(shown.trigger, shown.startedBy, nameOf)}
+          {run.use_case_name} · {runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}
         </p>
         <RunPill facts={story.facts} nameOf={nameOf} />
       </div>

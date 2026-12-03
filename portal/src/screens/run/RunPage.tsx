@@ -299,7 +299,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         <h1 ref={heading} tabIndex={-1} data-page-moves-focus={lands !== null || undefined}>
           {run.use_case_name}
         </h1>
-        <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf)}</span>
+        <span className={styles['by']}>{runByWords(shown.trigger, shown.startedBy, nameOf, run.test)}</span>
         <RunPill facts={facts} nameOf={nameOf} />
       </div>
       {n8nAccess ? <ViewTabs main="Steps" shown={shownView} onShow={showView} className={styles['views']} /> : null}

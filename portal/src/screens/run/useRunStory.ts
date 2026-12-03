@@ -40,7 +40,7 @@ export interface RunStory {
 }
 
 export interface StoryInputs {
-  readonly run: Pick<RunView, 'run_id' | 'started_at'>
+  readonly run: Pick<RunView, 'run_id' | 'started_at'> & Partial<Pick<RunView, 'test'>>
   readonly live: Pick<LiveRun, 'shown' | 'head' | 'loadedUpTo'>
   readonly me: Me | undefined
   readonly nameOf: NameOf
@@ -63,7 +63,7 @@ export function storyOf({ run, live, me, nameOf, useCase, approval, advice, advi
     me,
     nameOf,
     approval,
-    facts: stageFactsOf(shown),
+    facts: { ...stageFactsOf(shown), test: run.test === true },
     stations,
     settled: settledOf(shown, nameOf, now, quick),
     arrivedLive: shown.spotSeq > loadedUpTo ? (stations.findLast((station) => station.state !== 'todo')?.key ?? null) : null,
