@@ -1503,12 +1503,8 @@ def _n8ns_changes(flow: Flow) -> frozenset[str]:
         for block in flow.blocks.values()
         if not _ours(block.type)
         and not _quiet(block)
-        and (block.name not in started or _registers(block.type))
+        and (block.name not in started or n8n_blocks.registers_in(block.type) is not None)
     )
-
-
-def _registers(node_type: str) -> bool:
-    return n8n_blocks.starts_runs(node_type) and node_type not in n8n_blocks.LISTENS
 
 
 def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
@@ -1545,6 +1541,9 @@ class WriteAsked:
     ours: bool
     """Our Make the approved changes, whose writes the gateway checks. n8n's own write blocks
     never call our API, so the record names them for people only."""
+    registers_in: str | None = None
+    """For a trigger that registers itself in its system as the workflow goes on, that system
+    (`n8n_blocks.registers_in`). Nothing asks before a run starts, so it is never asked."""
 
 
 def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
@@ -1561,6 +1560,7 @@ def asked_before_writes(document: Mapping[str, Any]) -> tuple[WriteAsked, ...]:
             block.name,
             block.name in walked.reached and block.name not in walked.unapproved,
             block.name in ours,
+            None if block.name in ours else n8n_blocks.registers_in(block.type),
         )
         for block in flow.blocks.values()
         if block.name in ours | n8ns
