@@ -9,6 +9,8 @@ export interface CardKept {
   readonly form: Form
   readonly draft: string | null
   readonly phase: Phase
+  /** Whether it keeps itself as a draft once it leaves the chat. A card offered instead does only once they changed something on it. */
+  readonly keeps: boolean
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */

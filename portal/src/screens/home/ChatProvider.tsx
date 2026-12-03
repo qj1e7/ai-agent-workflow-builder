@@ -164,7 +164,10 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision }),
       // A card they hadn't finished saves itself as a draft as it leaves the page, so New chat only needs to know there was one.
       newChat: () => {
-        const unfinished = thread.messages.some((message) => cards.current.get(`${user}:${String(message.id)}`)?.kept()?.phase.kind === 'open')
+        const unfinished = thread.messages.some((message) => {
+          const kept = cards.current.get(`${user}:${String(message.id)}`)?.kept()
+          return kept?.phase.kind === 'open' && kept.keeps
+        })
         for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
         scrolls.current.delete(user)
         here({ type: 'new_chat' })
