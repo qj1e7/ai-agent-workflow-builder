@@ -333,9 +333,14 @@ class PlatformKeys:
                     ),
                 )
                 verb = "added" if row is None else "updated"
-                await _history.record_change(
-                    uow, "systems", UserId(putting.by), f"{putting.name} was {verb}."
+                now = _place_words(putting.address, putting.account)
+                summary = (
+                    f"{putting.name} was added at {now}."
+                    if row is None
+                    else f"{putting.name}'s key was renewed. Before: "
+                    f"{_place_words(row['address'], row['account'])}. Now: {now}."
                 )
+                await _history.record_change(uow, "systems", UserId(putting.by), summary)
             # The record comes first, with n8n's stamps empty, so n8n never holds the new key
             # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
             # no check counts the key as made, and a sweep makes it again from the record.
@@ -767,6 +772,12 @@ def _written(value: str) -> set[str]:
 
 
 _history = ConfirmationStore()
+
+
+def _place_words(address: str | None, account: str | None) -> str:
+    """Where a key points and as whom, as the settings history says it."""
+    where = address or "no address set"
+    return where if account is None else f"{where}, as {account}"
 
 
 def answered(error: N8nError | httpx.HTTPError) -> str:
