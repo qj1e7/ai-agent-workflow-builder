@@ -12,6 +12,7 @@ import statusesFixture from '../../../../contracts/fixtures/watchlist/statuses.j
 import type { Row } from '../workflows/workflow'
 import type { CantReply, CapabilitiesView, PartReply, PlannerReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
 import {
+  capabilityCard,
   capabilityGroups,
   oneWorkflowSay,
   workflowsSay,
@@ -198,6 +199,14 @@ describe('the lists Home shows without being asked', () => {
     expect(groups.setup.length).toBeGreaterThan(0)
     for (const entry of groups.setup) expect(stateWords(entry)).toMatch(/Needs setup|Not answering right now/)
     expect(whyNot(groups.setup[0]!)).not.toBe('')
+  })
+
+  it('are the lines the chat’s What I can do card lists too (walk 3, H-00 and H-01)', () => {
+    for (const view of [CAPS, capabilitiesTrouble as CapabilitiesView]) {
+      const groups = capabilityGroups(view)
+      const lists = [...groups.can, ...groups.setup].map((entry) => entry.id).sort()
+      expect(capabilityCard(view).can.map((entry) => entry.id).sort()).toEqual(lists)
+    }
   })
 
   it('offers only examples that set something up, which the platform vouches for', () => {
