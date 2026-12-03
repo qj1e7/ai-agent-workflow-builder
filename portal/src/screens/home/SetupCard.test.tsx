@@ -27,6 +27,7 @@ import { PartsList } from './PartsList'
 import { CardMemoryContext, newCardMemory, type CardKept } from './cardMemory'
 import { sayOf } from './answers'
 import { frozenParts, SetupCard, type CardStart } from './SetupCard'
+import { CardLive } from './primary'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator'] }
 const CREATED = created as UseCaseCreated
@@ -145,6 +146,18 @@ describe('the set-up card before Set up', () => {
     expect(keys).toEqual(['Watch', 'When', 'Then', 'cross-0'])
     expect(text(html)).toContain('Can’t do: “colour them by team” I didn’t follow this part.')
     expect(buttons(html)).toContain('Turn on')
+  })
+
+  it('keeps a card the Planner offered instead as a draft only once they changed something on it', () => {
+    const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
+    const offered = (
+      <CardLive.Provider value={false}>
+        <SetupCard start={{ form, plan: null, draftId: null, similar: null, offered: true } as CardStart} />
+      </CardLive.Provider>
+    )
+    expect(text(render(offered))).toBe('You didn’t pick this, so it wasn’t saved.')
+    const picked = { form, draft: 'drf-1', phase: { kind: 'open' }, keeps: true } as CardKept
+    expect(text(render(offered, { kept: picked }))).toBe('Saved as a draft. Open it from Workflows to carry on.')
   })
 
   it('is Dropped after Never mind, saying nothing was set up, with no button', () => {

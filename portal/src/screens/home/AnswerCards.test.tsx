@@ -42,6 +42,7 @@ import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
 import { Answer, type Page } from './AnswerCards'
+import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { ownTimeOffer, sayOf, switchedSay, watchlistRunsWords, whoOf, wordsOnly } from './answers'
@@ -374,6 +375,34 @@ describe('a clause the Planner didn’t follow, sent as a can’t with the rest 
     expect(text(html)).toContain('What I can do instead')
     expect(text(cardOf(html))).toContain('“Colour them by team” I didn’t follow this part.')
     expect(text(cardOf(html))).not.toMatch(/email/i)
+  })
+})
+
+describe('a card offered instead, once a newer answer came', () => {
+  /** The answer as it is once a newer one is below it, so its card is no longer the live one. */
+  function replaced(reply: PlannerReply): string {
+    const queryClient = new QueryClient()
+    return text(
+      renderToStaticMarkup(
+        <QueryClientProvider client={queryClient}>
+          <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+            <MemoryRouter>
+              <CardLive.Provider value={false}>
+                <Answer reply={reply} typed="Every Monday, post the LangGraph releases in our Teams channel" page={PAGE} />
+              </CardLive.Provider>
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
+      ),
+    )
+  }
+
+  it('is not saved as a draft when they never picked it, while the card they asked for is', () => {
+    const offered = replaced(cant as CantReply)
+    expect(offered).toContain('What I can do instead')
+    expect(offered, 'nothing they chose was saved, so Workflows has no draft of it').not.toContain('Saved as a draft')
+    expect(offered).toContain('You didn’t pick this, so it wasn’t saved.')
+    expect(replaced(SETUP)).toContain('Saved as a draft. Open it from Workflows to carry on.')
   })
 })
 
