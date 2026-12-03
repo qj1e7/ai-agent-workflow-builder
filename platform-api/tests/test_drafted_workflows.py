@@ -557,6 +557,26 @@ async def test_a_draft_that_didn_t_work_says_so_and_offers_nothing_to_send(
     view = await lab.start()
 
     assert (view["state"], view["said"], view["can_send"]) == ("not_drafted", said, False)
+    assert view["instead"] is None
+
+
+async def test_a_draft_it_couldn_t_make_offers_the_task_the_drafter_could_draft_instead(lab: Lab):
+    """The card offers it as a chip that sends it to the Planner (walkthrough 2, B4-02)."""
+    said = "I couldn't draft that. The only Jira change I can make is creating a ticket."
+    lab.drafter.answers = [
+        WorkflowNotDrafted(
+            why="no_tool_call",
+            message=said,
+            instead="List the tickets not updated for 90 days",
+            catalogue="x",
+            sent_back=[],
+            turns=1,
+        )
+    ]
+    view = await lab.start()
+
+    assert (view["state"], view["said"]) == ("not_drafted", said)
+    assert view["instead"] == "List the tickets not updated for 90 days"
 
 
 @pytest.mark.parametrize(
