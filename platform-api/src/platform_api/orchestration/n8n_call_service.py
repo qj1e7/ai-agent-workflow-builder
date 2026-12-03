@@ -134,6 +134,9 @@ from platform_api.orchestration.n8n_calls import (
     release_compared,
     retry_refusal,
     run_stopped,
+    shows_in_full,
+    step_of,
+    too_much_to_show,
     unknown,
     write_answer,
 )
@@ -255,8 +258,8 @@ class Admitted:
     call_id: str
     task_id: TaskId
     record: RunRecord
-    version: RanVersion | None = None
-    """For an ask, the version the execution runs, whose deploy record names the step."""
+    step: AskStep | None = None
+    """For an ask, its step as the deploy record of the version that runs names it."""
 
 
 @dataclass(frozen=True)
@@ -606,13 +609,19 @@ class NodeCalls:
             case _:
                 why = f"it is {state_name(record.state)}, not working."
                 return await self._refuse(uow, call, run_id, run_stopped(why))
-        version = None
+        step = None
         if call.kind == "ask" and isinstance(record.state, Working):
             test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
             found = await self._ran_version(uow, call.execution_id, test)
             if isinstance(found, Refused):
                 return await self._stop_writes(uow, call, record, found)
-            version = found
+            match step_of(found, call.node_name):
+                case TryLater() as later:
+                    return later
+                case Refused() as refused:
+                    return await self._stop_writes(uow, call, record, refused)
+                case AskStep() as named:
+                    step = named
         earlier = await self._book.answered_in_run(uow, run_id, call)
         if earlier is not None:
             answer = replayed(call.kind, earlier)
@@ -621,7 +630,7 @@ class NodeCalls:
         if await self._book.working_in_run(uow, run_id, call):
             return BUSY
         call_id = await self._book.claim(uow, call, run_id, ran_as)
-        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record, version)
+        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record, step)
 
     async def _take_a_yes_to_carry_on(
         self, uow: UnitOfWork, record: RunRecord, execution: N8nExecutionId
@@ -1244,12 +1253,13 @@ class NodeCalls:
         proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
-        step = _step(admitted.version, call.node_name)
-        asked = Asked(() if step is None else step.guards, call.work.items)
+        step = admitted.step
+        assert step is not None, "an ask is admitted only with the step its record names"
+        asked = Asked(step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused
         moved: Moved[Any]
-        if not actions and (step is None or not step.asks_with_nothing_proposed):
+        if not actions and not step.asks_with_nothing_proposed:
             result, moved = NothingToChange(), working.nothing_to_change(left_out)
         elif test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
@@ -1258,9 +1268,12 @@ class NodeCalls:
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
+        elif not shows_in_full(asked.items):
+            words = too_much_to_show(asked.items)
+            failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
+            result, moved = Refused(413, words), working.fail(failure)
         else:
-            approvers = 1 if step is None else step.approvers
-            request = request_for(record, proposal, uow.now, self._time_zone, approvers)
+            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers)
             summary = await self._book.found(uow, record.run_id)
             steps = steps_view(request, ())
             result = Waiting(request.id)
@@ -1534,15 +1547,6 @@ class NodeCalls:
         await self._activity.append(uow, record.run_id, moved.events)
         await self._watch.run_moved(uow, record, moved.state)
         return saved
-
-
-def _step(version: RanVersion | None, block: str) -> AskStep | None:
-    """The Ask an Approver step as the record of the version that runs names it, or as its
-    deploy's record will name it, for a test run of a version on its way to live."""
-    if version is None:
-        return None
-    record = version.deployed or version.trial
-    return None if record is None else record.asks.get(block)
 
 
 def _one(person: UserId | None) -> tuple[UserId, ...]:

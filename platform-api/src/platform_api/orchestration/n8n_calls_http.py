@@ -13,7 +13,7 @@ from fastapi.routing import APIRoute
 from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from platform_api.orchestration.cards import BODY_LIMIT, TITLE_LIMIT
-from platform_api.orchestration.dispatch import passed_on, resume_path
+from platform_api.orchestration.dispatch import resume_path
 from platform_api.orchestration.n8n_call_service import (
     FailedRun,
     LeftAsIs,
@@ -156,25 +156,17 @@ class AskIn(_From):
     resume_url: str = Field(min_length=1, max_length=2048)
     items: list[dict[str, JsonValue]] = Field(
         default_factory=list[dict[str, JsonValue]],
-        max_length=ASKED_ITEMS_LIMIT,
-        description="What the run brings to the step, each item's data as n8n holds it, up to "
-        f"{ASKED_ITEMS_LIMIT} items and {ASKED_BYTES_LIMIT // 1024} KB. The Approvers read them, "
-        "and a yes passes them on.",
+        description="What the run brings to the step, each item's data as n8n holds it. The "
+        "approval page shows every field in full and a yes passes them on, so a step with more "
+        f"than {ASKED_ITEMS_LIMIT} items or {ASKED_BYTES_LIMIT // 1024} KB stops the run, saying "
+        "how much it brought.",
     )
 
     @model_validator(mode="after")
     def _for_this_execution(self) -> Self:
         if resume_path(self.resume_url, N8nExecutionId(self.execution_id)) is None:
             raise ValueError("This is not n8n's resume address for this execution.")
-        if len(passed_on(self.items).encode()) > ASKED_BYTES_LIMIT:
-            raise ValueError(TOO_MUCH_TO_ASK)
         return self
-
-
-TOO_MUCH_TO_ASK = (
-    f"Ask an Approver shows an Approver at most {ASKED_ITEMS_LIMIT} items and "
-    f"{ASKED_BYTES_LIMIT // 1024} KB. Filter or split the items before this step."
-)
 
 
 class TellIn(_From):

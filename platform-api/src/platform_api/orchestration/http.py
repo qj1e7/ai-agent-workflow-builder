@@ -113,6 +113,19 @@ class GuardedStepView(WireModel):
     )
 
 
+class ReadFieldView(WireModel):
+    name: str = Field(description="The field's name, as n8n holds it.")
+    value: str = Field(
+        description="The whole value, as text: a string as it is, anything else as compact JSON. "
+        'It is the run\'s data. A value shaped like a key reads "(hidden, looks like a key)".'
+    )
+    hidden: bool = Field(description="The value is shaped like a key, so the page hides it.")
+
+
+class ReadItemView(WireModel):
+    fields: list[ReadFieldView]
+
+
 class ProposalView(WireModel):
     proposal_id: ProposalId
     digest: Digest
@@ -328,10 +341,10 @@ class ApprovalView(WireModel):
         "only route or reshape items. Empty for a request made before they were kept. With no "
         "actions, these are what the Approver approves."
     )
-    read: list[str] = Field(
-        description="What the run brought to the step, one item a line, each field by its name. "
-        "The values are the run's data. A yes passes these items on to the steps above, and "
-        "nothing else. Empty when it brought none."
+    read: list[ReadItemView] = Field(
+        description="What the run brought to the step, every field of every item in full. A yes "
+        "passes on exactly these items to the next steps, so the page shows them all before the "
+        "Approver decides. Empty when it brought none."
     )
 
 
@@ -730,7 +743,10 @@ async def get_approval(
         requester=detail.requester,
         questions=[question_view(q) for q in detail.questions],
         guards=[GuardedStepView(**asdict(step)) for step in detail.asked.guards],
-        read=list(detail.asked.item_lines),
+        read=[
+            ReadItemView(fields=[ReadFieldView(**asdict(f)) for f in item])
+            for item in detail.asked.shown
+        ],
     )
 
 

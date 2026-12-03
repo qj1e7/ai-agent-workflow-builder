@@ -211,15 +211,20 @@ def _next_steps(notice: ApprovalNotice) -> list[CardElement]:
 
 
 def _read(notice: ApprovalNotice) -> list[CardElement]:
-    """The first few items the run brought to the step. They are the run's data."""
+    """The first few items the run brought to the step, each cut to a line. They are the run's
+    data. The Approver decides on the approval page, which shows every item in full."""
     if not notice.read_count:
         return []
     count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
     return [
         TextBlock(text="What the run read", weight="bolder"),
         _runs(TextRun(text=f"{count}. A yes passes them on to the next steps.")),
-        *_listed_lines(notice.read, notice.read_count),
+        *(_runs(_plain(f"• {line}")) for line in notice.read),
+        _runs(TextRun(text=SEE_ALL)),
     ]
+
+
+SEE_ALL: Final = "See all on the approval page, in full, before you decide."
 
 
 def _found(notice: ApprovalNotice) -> list[CardElement]:

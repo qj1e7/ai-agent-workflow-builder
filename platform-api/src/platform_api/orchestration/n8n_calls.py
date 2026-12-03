@@ -15,7 +15,7 @@ import hashlib
 import hmac
 import json
 from collections.abc import Awaitable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
@@ -209,51 +209,80 @@ class AskStep:
 
 
 ASKED_ITEMS_LIMIT: Final = 100
-"""The most items an Ask an Approver step shows its Approvers and passes on, as many as a Read
-returns."""
+"""The most items an Ask an Approver step shows its Approvers, in full, and passes on, as many as
+a Read returns."""
 ASKED_BYTES_LIMIT: Final = 128 * 1024
 """The most bytes of them, written as compact JSON."""
-FIELDS_SHOWN: Final = 8
-VALUE_LIMIT: Final = 80
-ITEM_LIMIT: Final = 300
+FIELDS_ON_THE_CARD: Final = 8
+VALUE_ON_THE_CARD: Final = 80
+ITEM_ON_THE_CARD: Final = 300
+
+
+@dataclass(frozen=True)
+class ShownField:
+    """One field of an item the run read, as the approval page shows it: in full, unless its
+    value is shaped like a key, which shows as hidden and says so."""
+
+    name: str
+    value: str
+    hidden: bool
 
 
 @dataclass(frozen=True)
 class Asked:
     """What an Ask an Approver step showed its Approvers beside the proposal, kept with the
-    request (DG-ASK): the steps it guards, and what the run brought to it, which Yes passes on."""
+    request (DG-ASK): the steps it guards, and what the run brought to it. The approval page
+    shows every field of every item in full, and Yes passes on exactly these items."""
 
     guards: tuple[GuardedStep, ...] = ()
     items: tuple[Mapping[str, Json], ...] = ()
 
     @property
+    def shown(self) -> tuple[tuple[ShownField, ...], ...]:
+        return tuple(shown_fields(item) for item in self.items)
+
+    @property
     def item_lines(self) -> tuple[str, ...]:
-        return tuple(item_line(item) for item in self.items)
+        """Each item cut to one line, for the Teams card, which sends the Approver to the page
+        to see them all."""
+        return tuple(_card_line(fields) for fields in self.shown)
 
 
-def item_line(item: Mapping[str, Json]) -> str:
-    """One item the run read, on one line in code's words: each field by its name, as n8n holds
-    it. Its values are the run's data, so a reader shows them as data, and one shaped like a key
-    shows as hidden, since the card goes where many people read it."""
-    fields = list(item.items())
-    shown = [f"{name}: {_value(value)}" for name, value in fields[:FIELDS_SHOWN]]
-    more = len(fields) - FIELDS_SHOWN
-    if more > 0:
-        shown.append(f"and {more} more")
-    return one_line(KEY_SHAPE.sub(HIDDEN, ", ".join(shown)) or "an empty item", ITEM_LIMIT)
+def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
+    """Each field by its name, with its whole value as text: a string as it is, anything else as
+    compact JSON. The values are the run's data, so a reader shows them as data."""
+    fields: list[ShownField] = []
+    for name, value in item.items():
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        hidden = KEY_SHAPE.search(text) is not None
+        fields.append(ShownField(name, HIDDEN if hidden else text, hidden))
+    return tuple(fields)
 
 
-def _value(value: Json) -> str:
-    match value:
-        case str():
-            text = value
-        case None:
-            text = "none"
-        case bool() | int() | float():
-            text = json.dumps(value)
-        case _:
-            text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-    return one_line(text, VALUE_LIMIT)
+def shows_in_full(items: Sequence[Mapping[str, Json]]) -> bool:
+    return (
+        len(items) <= ASKED_ITEMS_LIMIT
+        and len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
+        <= ASKED_BYTES_LIMIT
+    )
+
+
+def too_much_to_show(items: Sequence[Mapping[str, Json]]) -> str:
+    """Why an Ask an Approver step can't ask: the Approver must see every item in full."""
+    size = len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
+    count = len(items)
+    return (
+        f"This run brings {count} item{'' if count == 1 else 's'} to the step, and an Approver "
+        f"can be shown at most {ASKED_ITEMS_LIMIT} items and {ASKED_BYTES_LIMIT // 1024} KB in "
+        f"full. These are {-(-size // 1024)} KB. Filter or split them before the step."
+    )
+
+
+def _card_line(fields: Sequence[ShownField]) -> str:
+    said = [f"{f.name}: {one_line(f.value, VALUE_ON_THE_CARD)}" for f in fields]
+    more = len(said) - FIELDS_ON_THE_CARD
+    shown = said[:FIELDS_ON_THE_CARD] + ([f"and {more} more"] if more > 0 else [])
+    return one_line(", ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
 
 
 @dataclass(frozen=True)
@@ -280,10 +309,10 @@ class Deployed:
     """When Deploy to live was pressed on what it deploys, through every carry, which is when the
     record took each system's address and account. A key renewed after it is one the record
     never saw, and the run's log says so."""
-    asks: Mapping[str, AskStep] = field(default_factory=dict[str, AskStep])
-    """Each Ask an Approver step, by block name, with its Approver count and what it guards. A
-    record from before DG-ASK names none until the deploys' worker works them out, and a step it
-    doesn't name asks as it did before: about a proposal only, with the run's own Approvers."""
+    asks: Mapping[str, AskStep] | None = None
+    """Each Ask an Approver step, by block name, with its Approver count and what it guards. None
+    until the deploys' worker works them out, for a record from before DG-ASK: until then its
+    steps ask nobody. A step the record doesn't name never asks (`step_of`)."""
 
 
 @dataclass(frozen=True)
@@ -710,8 +739,31 @@ NOT_THE_RUNNING_BLOCK = Refused(
 """A write with no Ask is let through by its block's name, and makes what the blocks feeding it
 proposed, so for those calls the name must be the block n8n's own record of the execution says
 it runs now (DG7, the lead's security review)."""
-NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent"})
-"""The calls that may add changes to a run's proposal, whose block n8n must name."""
+NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent", "ask"})
+"""The calls that may add changes to a run's proposal, whose block n8n must name, and the ask,
+whose name picks its step in the deploy record, and so its count of Approvers (DG-ASK)."""
+STEP_NOT_IN_RECORD = Refused(
+    403,
+    "This block isn't an Ask an Approver step of the version that was deployed, so the run stops "
+    "and nobody is asked.",
+)
+STEPS_NOT_READ = TryLater("Our platform is still reading this version's approval steps.")
+
+
+def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater:
+    """The Ask an Approver step as the record of the version that runs names it, or as its
+    deploy's record will name it, for a test run of a version on its way to live. The block's
+    name is the one n8n's own record says runs (NAMED_BY_N8N). A step the record doesn't name has
+    no count the platform trusts, so the run stops there: it never asks one Approver in its
+    place, and never leaves by Nothing to change."""
+    record = version.deployed or version.trial
+    if record is None:
+        return STEP_NOT_IN_RECORD
+    if record.asks is None:
+        return STEPS_NOT_READ
+    return record.asks.get(block, STEP_NOT_IN_RECORD)
+
+
 DENIED: Mapping[DenyReason, str] = {
     DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,
