@@ -151,7 +151,8 @@ class Api:
 
         def ended() -> Json | None:
             view = self.get(user, path)
-            state = (view["deploy"] or {}).get("state")
+            deploy: Json = view["deploy"] or {}
+            state = deploy.get("state")
             return view if state in {"on", "test_failed", "failed", "declined"} else None
 
         done = self.poll(f"the deploy of {use_case_id}", ended)
