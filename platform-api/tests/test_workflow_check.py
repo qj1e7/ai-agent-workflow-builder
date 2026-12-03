@@ -2155,7 +2155,10 @@ NAMED_LIKE_AN_ADDRESS = [
     pytest.param("n8n-nodes-base.httpRequest", 4.2, next_page, id="nextURL"),
     pytest.param("n8n-nodes-base.rssFeedReadTrigger", 1, lambda a: {"feedUrl": a}, id="feedUrl"),
     pytest.param(
-        "@n8n/n8n-nodes-langchain.mcpClientTool", 1.2, lambda a: {"endpointUrl": a}, id="endpointUrl"
+        "@n8n/n8n-nodes-langchain.mcpClientTool",
+        1.2,
+        lambda a: {"endpointUrl": a},
+        id="endpointUrl",
     ),
     pytest.param(
         "@n8n/n8n-nodes-langchain.mcpClientTool", 1, lambda a: {"sseEndpoint": a}, id="sseEndpoint"
