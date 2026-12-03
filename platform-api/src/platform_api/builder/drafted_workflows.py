@@ -2581,7 +2581,7 @@ async def _insert_use_case(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, n8n_version_id, grade, document, digest, findings,"
         " graded_by, published_by, published_in, also)"
-        " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, 'safe', %s, %s, %s, %s, NULL, NULL, %s)",
+        " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, 'can_run', %s, %s, %s, %s, NULL, NULL, %s)",
         (
             kept.use_case_id,
             AGENT_CARDS.key,
