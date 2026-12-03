@@ -18,9 +18,15 @@ export class MakeApprovedChanges implements INodeType {
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
-    const { made, of, results } = await callApi(this, 'calls/write', {});
+    const answer = await callApi(this, 'calls/write', {});
+    const { made, of, results } = answer;
     if (typeof made !== 'number' || typeof of !== 'number') {
       throw new NodeOperationError(this.getNode(), 'Our platform sent an answer this block cannot read.');
+    }
+    // A test run ends at its first write as passed (spike DG-S2): nothing passes on, so no block after it runs.
+    if (answer.test === true) {
+      this.customData.set('wab_test', `Test run passed. It would make ${of} change${of === 1 ? '' : 's'}. Nothing was written.`);
+      return [[]];
     }
     // Shown red on the block, so the error workflow reports the run as failed.
     if (made < of) throw new NodeOperationError(this.getNode(), `${made} of ${of} made`);
