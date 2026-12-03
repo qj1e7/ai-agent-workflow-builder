@@ -322,6 +322,9 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "execution_resumed": ByThePlatform("n8n resuming after a decision, which names who decided"),
     "run_lost": ByThePlatform(PLATFORM),
     "told": ByThePlatform("the workflow's Tell block"),
+    "key_renewed": ByThePlatform(
+        "a note at a run's first call of a renewal, which settings.systems logs with who made it"
+    ),
     "fix_handoff": ByThePlatform(FIX_AGENT),
     "fix_round": ByThePlatform(FIX_AGENT),
     "fix_proposed": ByThePlatform(FIX_AGENT),

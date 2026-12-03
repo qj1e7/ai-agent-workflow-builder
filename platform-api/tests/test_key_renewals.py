@@ -7,8 +7,15 @@ from datetime import datetime, timedelta
 import pytest
 
 from platform_api.builder.deploys import Renewal
+from platform_api.orchestration.model_settings import KeyBox
+from platform_api.orchestration.n8n_credentials import PlatformKeys, Putting
+from platform_api.shared import RunId
+from tests.fake_n8n import FakeN8n
+from tests.invariants.test_only_deployed_runs import first_call
 from tests.test_deploys import Renewed
-from tests.test_n8n_lifecycle import made
+from tests.test_n8n_access import PLATFORM_PROJECT
+from tests.test_n8n_api import api_for
+from tests.test_n8n_lifecycle import made, version_row
 from tests.test_n8n_versions import Versions, lab, on_n8n, v
 
 pytestmark = pytest.mark.anyio
@@ -45,3 +52,53 @@ async def test_a_workflow_says_whose_key_was_renewed_after_its_version_was_deplo
     assert [
         (k["system"], k["by"], datetime.fromisoformat(k["at"])) for k in view["keys_renewed"]
     ] == [("Jira", "Carol", after)], "GitHub's came before the deploy, and it uses no Slack"
+
+
+def jira_key(by: str) -> Putting:
+    data = {"domain": "https://jira.example.test", "email": "bot@example.test", "apiToken": by}
+    return Putting(
+        "jira",
+        "Jira",
+        "jiraSoftwareCloudApi",
+        data,
+        "https://jira.example.test",
+        "bot@example.test",
+        True,
+        by,
+    )
+
+
+def github_key(by: str) -> Putting:
+    data = {"server": "https://api.github.com", "user": "", "accessToken": by}
+    return Putting("github", "GitHub", "githubApi", data, "https://api.github.com", None, True, by)
+
+
+async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed(v: Versions):
+    """Our API reads the renewal from System keys itself at the run's first call, and the record
+    the call found says which systems the version uses and when it was deployed."""
+
+    async def home() -> str:
+        return PLATFORM_PROJECT
+
+    h = v.own.lab.h
+    keys = PlatformKeys(h.db, api_for(FakeN8n()), {}, KeyBox("a-test-sealing-secret"), home)
+    await keys.put(github_key("alice"))
+    await keys.put(github_key("bob"))
+    h.advance(timedelta(minutes=1))
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    h.advance(timedelta(minutes=5))
+    await keys.put(jira_key("alice"))
+    await keys.put(jira_key("carol"))
+
+    answer, _ = await first_call(v, workflow_id, "trigger", stored)
+
+    assert (answer.status_code, answer.json()) == (200, {"goes_on": True}), "it pauses nothing"
+    [run] = await v.own.lab.runs()
+    events = await h.log.read_after(RunId(run["run_id"]), 0)
+    assert [(e.kind, e.summary) for e in events if e.kind == "key_renewed"] == [
+        (
+            "key_renewed",
+            "Jira's key was renewed by Carol on 3 Nov, 10:20, after this version was deployed.",
+        )
+    ], "GitHub's renewal came before the deploy"
