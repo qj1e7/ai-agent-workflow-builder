@@ -1,0 +1,334 @@
+"""P3. Every action is logged with who did it. ACTIONS has one row for each kind of thing the
+platform logs: each event kind of a run's activity log and each area of the settings history
+(from DG4, each state of the deploy record too). A person's action names that person in its log
+row, and the platform's own steps say why no person is named. A new kind fails the first test
+until it has a row, so the unit that adds an action adds its row and the way to drive it.
+
+A schedule's run names the person who turned the workflow on, the run's publisher, as its
+starter (orchestration/n8n_calls.py, NewRun), so no row needs a `schedule` today."""
+
+import json
+import typing
+from collections import Counter
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, LiteralString
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.builder import Builder
+from platform_api.builder.team_requests import TeamRequests
+from platform_api.builder.watchlist import Watchlist
+from platform_api.db import Database
+from platform_api.monitoring import ActivityLog
+from platform_api.monitoring.events import ActivityEvent
+from platform_api.orchestration.confirmations import Area
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.runs import Failed
+from platform_api.orchestration.schedule_store import ScheduleBook
+from platform_api.shared import N8nExecutionId, RunId
+from tests.conftest import PostgresUrls
+from tests.support import ALICE, LOCAL_ENV
+from tests.test_builder_http import NothingLearned, SecondCallRepeats
+from tests.test_fix_approval import FixLab, approved, fix_lab
+from tests.test_orchestrator import (
+    RUN_AGENTS,
+    WRITE_ACTION,
+    Harness,
+    open_harness,
+    start,
+    work_leg_to_approval,
+)
+from tests.test_people_http import model_settings_for
+from tests.test_team_requests import SUPPORT, RecordingChannel, SomeRuns
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["fix_lab"]
+
+
+@dataclass
+class Lab:
+    """One signed-in client on an app with what an action needs, and the database it logs to."""
+
+    db: Database
+    client: httpx.AsyncClient
+
+    async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
+        return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
+
+
+@dataclass
+class RunsLab(Lab):
+    h: Harness
+
+
+@dataclass(frozen=True)
+class ByPerson:
+    lab: str
+    """The fixture whose app the action goes through."""
+    drive: Callable[[Any], Awaitable[str]]
+    """Does the action through the platform's routes, and gives the id of who did it."""
+    who: Callable[[dict[str, Any]], set[str]]
+    """Who the action's log row names."""
+
+
+@dataclass(frozen=True)
+class ByThePlatform:
+    why: str
+
+
+def actor(row: dict[str, Any]) -> set[str]:
+    return {row["actor"]["id"]} if row["actor"]["kind"] == "user" else set()
+
+
+def data(field: str) -> Callable[[dict[str, Any]], set[str]]:
+    def named(row: dict[str, Any]) -> set[str]:
+        value = row["data"][field]
+        return set(value) if isinstance(value, list) else {value}
+
+    return named
+
+
+def changed_by(row: dict[str, Any]) -> set[str]:
+    return {row["changed_by"]}
+
+
+async def to_approval(lab: RunsLab) -> tuple[RunId, str, str]:
+    run_id, _, approval_id = await work_leg_to_approval(lab.h, by=ALICE)
+    page = (await lab.call("bob", "GET", f"/api/v1/approvals/{approval_id}")).json()
+    return run_id, approval_id, page["digest"]
+
+
+async def run_started(lab: RunsLab) -> str:
+    await to_approval(lab)
+    return "alice"
+
+
+async def approved_by_bob(lab: RunsLab) -> str:
+    run_id, approval_id, digest = await to_approval(lab)
+    body = {"step": 0, "verdict": "approve", "digest": digest}
+    decided = await lab.call("bob", "POST", f"/api/v1/approvals/{approval_id}/decisions", body)
+    assert decided.status_code == 201, decided.text
+    await lab.h.orchestrator.tick()
+    await lab.h.orchestrator.on_step(run_id, WRITE_ACTION, N8nExecutionId("42"))
+    return "bob"
+
+
+async def declined_by_bob(lab: RunsLab) -> str:
+    _, approval_id, digest = await to_approval(lab)
+    body = {"step": 0, "verdict": "decline", "digest": digest, "reason": "Wrong version"}
+    decided = await lab.call("bob", "POST", f"/api/v1/approvals/{approval_id}/decisions", body)
+    assert decided.status_code == 201, decided.text
+    return "bob"
+
+
+async def retried_by_carol(lab: RunsLab) -> str:
+    lab.h.agent.mode = "failed"
+    run_id = await start(lab.h)
+    await lab.h.orchestrator.tick()
+    await lab.h.orchestrator.on_step(run_id, RUN_AGENTS, N8nExecutionId("41"))
+    assert isinstance(await lab.h.state(run_id), Failed)
+    retried = await lab.call("carol", "POST", f"/api/v1/runs/{run_id}/retry")
+    assert retried.status_code == 202, retried.text
+    return "carol"
+
+
+async def reported_by_alice(lab: Lab) -> str:
+    headers = {"X-Dev-User": "alice", "Idempotency-Key": "p3"}
+    sent = await lab.client.post("/api/v1/team-requests", json=SUPPORT, headers=headers)
+    assert sent.status_code == 201, sent.text
+    return "alice"
+
+
+async def fix_asked_for_by_alice(fix_lab: FixLab) -> str:
+    await fix_lab.set_up_and_stop()
+    await fix_lab.ask("alice")
+    return "alice"
+
+
+async def fix_approved_by_bob(fix_lab: FixLab) -> str:
+    await fix_lab.set_up_and_stop()
+    await approved(fix_lab)
+    return "bob"
+
+
+async def fix_turned_back_on_by_carol(fix_lab: FixLab) -> str:
+    await fix_lab.set_up_and_stop()
+    view = await approved(fix_lab)
+    pressed = await fix_lab.turn_back_on(view["fix_id"], user="carol")
+    assert pressed.status_code == 202, pressed.text
+    fix_lab.tries.outcome = "passed"
+    await fix_lab.fixes.work_once()
+    await fix_lab.fixes.work_once()
+    return "carol"
+
+
+async def person_added_by_alice(lab: Lab) -> str:
+    body = {"email": "dave@example.test", "display": "Dave", "operator": True, "approver": False}
+    added = await lab.call("alice", "POST", "/api/v1/people", body)
+    assert added.status_code == 201, added.text
+    return "alice"
+
+
+async def model_saved_by_alice(lab: Lab) -> str:
+    body = {"style": "openai", "base_url": "https://llm.example", "model": "m", "api_key": "k-x"}
+    saved = await lab.call("alice", "PUT", "/api/v1/settings/model", body)
+    assert saved.status_code == 200, saved.text
+    return "alice"
+
+
+PLATFORM = "the platform's own step, named by its actor"
+OLD_ENGINE = "a step of the shared run workflow, which runs no workflow since ENGINE-PLAN E10"
+AGENT = "an agent's report from inside a run, named by the agent"
+FIX_AGENT = "the fix coordinator's work on a fix a person asked for, named by the coordinator"
+
+ACTIONS: dict[str, ByPerson | ByThePlatform] = {
+    "run_created": ByPerson("runs", run_started, actor),
+    "approval_decided": ByPerson("runs", approved_by_bob, actor),
+    "write_action_done": ByPerson("runs", approved_by_bob, data("approved_by")),
+    "run_rejected": ByPerson("runs", declined_by_bob, data("by")),
+    "run_retried": ByPerson("runs", retried_by_carol, actor),
+    "support_reported": ByPerson("team", reported_by_alice, actor),
+    "fix_started": ByPerson("fix_lab", fix_asked_for_by_alice, data("asked_by")),
+    "fix_decided": ByPerson("fix_lab", fix_approved_by_bob, actor),
+    "fix_tried": ByPerson("fix_lab", fix_turned_back_on_by_carol, data("pressed_by")),
+    "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
+    "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
+    "leg_dispatched": ByThePlatform(OLD_ENGINE),
+    "step_started": ByThePlatform(OLD_ENGINE),
+    "step_finished": ByThePlatform(OLD_ENGINE),
+    "step_retried": ByThePlatform(OLD_ENGINE),
+    "agent_joined": ByThePlatform(AGENT),
+    "agent_step_started": ByThePlatform(AGENT),
+    "agent_step_finished": ByThePlatform(AGENT),
+    "agent_failed": ByThePlatform(AGENT),
+    "agent_message": ByThePlatform(AGENT),
+    "write_action_proposed": ByThePlatform("the Planner's or the workflow's proposal"),
+    "approval_requested": ByThePlatform(PLATFORM),
+    "approval_announced": ByThePlatform(PLATFORM),
+    "approval_announce_failed": ByThePlatform(PLATFORM),
+    "approval_outcome_not_posted": ByThePlatform(PLATFORM),
+    "write_action_denied": ByThePlatform("the safety checker's refusal"),
+    "run_succeeded": ByThePlatform(PLATFORM),
+    "run_failed": ByThePlatform(PLATFORM),
+    "execution_linked": ByThePlatform("n8n's execution, linked at its first call"),
+    "run_skipped": ByThePlatform(PLATFORM),
+    "run_expired": ByThePlatform("the clock: nobody decided in time"),
+    "execution_resumed": ByThePlatform("n8n resuming after a decision, which names who decided"),
+    "run_lost": ByThePlatform(PLATFORM),
+    "told": ByThePlatform("the workflow's Tell block"),
+    "fix_handoff": ByThePlatform(FIX_AGENT),
+    "fix_round": ByThePlatform(FIX_AGENT),
+    "fix_proposed": ByThePlatform(FIX_AGENT),
+    "fix_handed_back": ByThePlatform(FIX_AGENT),
+}
+
+
+def kinds_logged() -> set[str]:
+    union, _ = typing.get_args(ActivityEvent.__value__)
+    events = {event.model_fields["kind"].default for event in typing.get_args(union)}
+    areas = {f"settings.{area}" for area in typing.get_args(Area.__value__)}
+    return events | areas
+
+
+def test_every_kind_of_action_has_a_row():
+    logged = kinds_logged()
+    assert sorted(logged - set(ACTIONS)) == [], "a new kind is logged: add its row to ACTIONS"
+    assert sorted(set(ACTIONS) - logged) == [], "a row names a kind nothing logs any more"
+
+
+def driven_in(lab: str) -> list[str]:
+    return sorted(k for k, row in ACTIONS.items() if isinstance(row, ByPerson) and row.lab == lab)
+
+
+def test_every_person_s_action_is_driven_by_a_test_below():
+    labs = {row.lab for row in ACTIONS.values() if isinstance(row, ByPerson)}
+    assert labs == {"runs", "team", "fix_lab", "settings"}
+
+
+async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
+    if kind.startswith("settings."):
+        query: LiteralString = (
+            "SELECT changed_by FROM orchestration.settings_changes WHERE area = %s"
+        )
+        context, key = "orchestration", kind.removeprefix("settings.")
+    else:
+        query = "SELECT actor, data FROM monitoring.run_events WHERE kind = %s"
+        context, key = "monitoring", kind
+    async with db.connection(context) as conn:
+        return [dict(row) for row in await (await conn.execute(query, (key,))).fetchall()]
+
+
+async def assert_names_who_did_it(lab: Any, db: Database, kind: str) -> None:
+    """Only the rows the action wrote, since a lab may log its own setting up, as the People
+    list's seed does in the name of `deploy`."""
+    row = ACTIONS[kind]
+    assert isinstance(row, ByPerson)
+    before = Counter(json.dumps(line, sort_keys=True) for line in await rows_of(db, kind))
+    who = await row.drive(lab)
+    after = Counter(json.dumps(line, sort_keys=True) for line in await rows_of(db, kind))
+    logged = [json.loads(line) for line in (after - before).elements()]
+    assert logged, f"{kind}: nothing was logged"
+    assert [row.who(line) for line in logged] == [{who}] * len(logged)
+
+
+@pytest.fixture
+async def runs(postgres: PostgresUrls) -> AsyncIterator[RunsLab]:
+    async with open_harness(postgres) as h:
+        people = People(h.db)
+        assert await people.seed_dev(DEV_PEOPLE)
+        app = create_app(LOCAL_ENV)
+        app.state.people = people
+        app.state.orchestrator = h.orchestrator
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            yield RunsLab(h.db, client, h)
+
+
+@pytest.fixture
+async def team(db: Database) -> AsyncIterator[Lab]:
+    app = create_app(LOCAL_ENV)
+    watchlist = Watchlist(db, NothingLearned(), ScheduleBook(db))
+    app.state.builder = Builder(db, SecondCallRepeats(), watchlist, "http://localhost:8000")
+    log = ActivityLog(db)
+    channel = RecordingChannel()
+    app.state.team_requests = TeamRequests(db, channel, SomeRuns(), log, "http://localhost:8080")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield Lab(db, client)
+
+
+@pytest.fixture
+async def settings(db: Database) -> AsyncIterator[Lab]:
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    app = create_app(LOCAL_ENV)
+    app.state.people = people
+    app.state.model_settings = model_settings_for(db, people)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield Lab(db, client)
+
+
+@pytest.mark.parametrize("kind", driven_in("runs"))
+async def test_a_run_action_names_who_did_it(runs: RunsLab, kind: str):
+    await assert_names_who_did_it(runs, runs.db, kind)
+
+
+@pytest.mark.parametrize("kind", driven_in("team"))
+async def test_a_report_to_the_team_names_who_did_it(team: Lab, kind: str):
+    await assert_names_who_did_it(team, team.db, kind)
+
+
+@pytest.mark.parametrize("kind", driven_in("fix_lab"))
+async def test_a_fix_action_names_who_did_it(fix_lab: FixLab, kind: str):
+    await assert_names_who_did_it(fix_lab, fix_lab.db, kind)
+
+
+@pytest.mark.parametrize("kind", driven_in("settings"))
+async def test_a_settings_change_names_who_did_it(settings: Lab, kind: str):
+    await assert_names_who_did_it(settings, settings.db, kind)
