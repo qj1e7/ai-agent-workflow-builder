@@ -123,7 +123,8 @@ def told_after_a_read(source: str, kind: str, query: str | None = None) -> Workf
 async def test_a_read_asks_for_a_place_the_team_may_read_and_the_answer_is_not_flagged(
     lab: Lab, source: str, kind: str, query: str | None, place: str
 ):
-    lab.facts.writes = {}
+    """The one Jira question also asks for a change's project, so it offers the team's projects
+    until DG14's lists read Jira's. A Confluence page comes from the listed pages."""
     lab.drafter.answers = [drafted(told_after_a_read(source, kind, query))]
     view = await lab.start(answered=False)
 

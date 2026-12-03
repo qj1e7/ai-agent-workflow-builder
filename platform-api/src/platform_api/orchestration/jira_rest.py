@@ -21,6 +21,7 @@ from platform_api.orchestration.jira import (
     IssueSearch,
     JiraFlavor,
     JiraIssue,
+    JiraProject,
     JiraRefused,
     JiraUnavailable,
     NewIssue,
@@ -354,6 +355,24 @@ class JiraRestAdapter:
         if response.status_code != 200:
             raise self._failure(response, "read the ticket")
         return self._issue(response.json())
+
+    async def projects(self) -> list[JiraProject]:
+        """Every project the key can see, as Jira lists them."""
+        response = await self._call("GET", "/project")
+        if response.status_code != 200:
+            raise self._failure(response, "list the projects")
+        try:
+            body: object = response.json()
+        except ValueError:
+            body = None
+        projects = [json_object(raw) for raw in json_list(body)]
+        if not isinstance(body, list):
+            raise JiraUnavailable("Jira gave projects that could not be read.")
+        return [
+            JiraProject(str(project["key"]), str(project["name"]))
+            for project in projects
+            if isinstance(project.get("key"), str) and isinstance(project.get("name"), str)
+        ]
 
     async def jql(self, jql: str, limit: int) -> SearchResult:
         """The first page of a search. Jira may send fewer tickets than the limit and still have

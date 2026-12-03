@@ -156,7 +156,7 @@ class FakeLog:
 
 
 class FakeFacts:
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
+    async def known(self) -> KnownOptions:
         return KNOWN
 
 

@@ -2,8 +2,8 @@
 
 The agents read through our platform, never from Confluence itself, so they hold no Confluence
 key. Only a running task may read: the callback token names one run and one task, as for Jira.
-And only a page on the allowed list is read, named by its id or its title. The route is under
-/internal/, so the Portal's proxy never serves it.
+A page is named by its id, or a listed page by its title, and Confluence's key decides what is
+read (DG13). The route is under /internal/, so the Portal's proxy never serves it.
 """
 
 from typing import Annotated
@@ -14,6 +14,8 @@ from pydantic import Field
 from platform_api.db import Database
 from platform_api.monitoring import verify_callback
 from platform_api.orchestration.confluence_rest import (
+    NAME_IT_BY_ID,
+    NOT_CONNECTED,
     ConfluencePages,
     ConfluenceRefused,
     ConfluenceUnavailable,
@@ -27,7 +29,6 @@ from platform_api.wire import WireModel, error_response
 # A refusal is not an outage: asking again is refused the same way until someone fixes the
 # connection or the page. 424 keeps it apart from 503, which an agent may retry.
 REFUSED_STATUS = 424
-NOT_CONNECTED = "Confluence is not connected. Ask whoever set up the platform to connect it."
 
 
 class ConfluencePageOut(WireModel):
@@ -66,7 +67,9 @@ async def _admit(request: Request, run_id: RunId, task: str, token: str) -> None
     "/pages/{page:path}",
     responses={
         401: error_response("The callback token is not valid for this run and task"),
-        403: error_response("The run does not read Confluence, or the page is not allowed"),
+        403: error_response(
+            "The run does not read Confluence, or names a page by a title nobody listed"
+        ),
         404: error_response("No such run, or Confluence has no such page"),
         REFUSED_STATUS: error_response("Confluence is not connected, or refused the read"),
         503: error_response("Confluence could not answer"),
@@ -80,16 +83,16 @@ async def read_page(
     request: Request,
     pages: Pages,
 ) -> ConfluencePageOut:
-    """One page by its id or its title, from the pages the platform may read. Anything else is
-    refused before Confluence is asked."""
+    """One page by its id, or a listed page by its title. A title nobody listed is refused
+    before Confluence is asked."""
     await _admit(request, run_id, task, token)
     if not pages.connected:
         raise HTTPException(status_code=REFUSED_STATUS, detail=NOT_CONNECTED)
-    allowed = pages.find(page)
-    if allowed is None:
-        raise HTTPException(status_code=403, detail="This run may not read that Confluence page")
+    page_id = pages.find(page)
+    if page_id is None:
+        raise HTTPException(status_code=403, detail=NAME_IT_BY_ID)
     try:
-        read = await pages.read_page(allowed)
+        read = await pages.read_page(page_id)
     except ConfluenceRefused as refused:
         raise HTTPException(status_code=REFUSED_STATUS, detail=str(refused)) from refused
     except ConfluenceUnavailable as down:

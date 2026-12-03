@@ -334,7 +334,6 @@ AWAITS: frozenset[RuleId] = frozenset(
     {
         "no_run_time",
         "run_time_unshowable",
-        "read_place_not_allowed",
         "write_place_not_allowed",
         "change_not_allowed",
         "tell_place",

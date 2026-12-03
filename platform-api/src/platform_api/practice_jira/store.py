@@ -93,9 +93,16 @@ class PracticeJira:
     """The practice Jira's state: its tickets, its token, and the failures a test asked for."""
 
     def __init__(
-        self, db: Database, token: str, portal_url: str, reader_token: str | None = None
+        self,
+        db: Database,
+        token: str,
+        portal_url: str,
+        reader_token: str | None = None,
+        projects: Sequence[str] = (),
     ) -> None:
         self._db = db
+        self._projects = tuple(projects)
+        """The projects it lists before any ticket is made in one: the team's."""
         self.token = token
         self.reader_token = reader_token
         """The account that may only browse. Every other call it makes is refused."""
@@ -196,6 +203,17 @@ class PracticeJira:
                 )
             ).fetchall()
         return [_ticket(row) for row in rows]
+
+    async def projects(self) -> list[str]:
+        """The projects anybody can see here, though it has every project Jira would allow: the
+        team's, and each one a ticket was made in."""
+        async with self._db.transaction("orchestration") as uow:
+            rows = await (
+                await uow.conn.execute(
+                    "SELECT DISTINCT project FROM orchestration.mock_jira_tickets"
+                )
+            ).fetchall()
+        return sorted({*self._projects, *(str(row["project"]) for row in rows)})
 
     async def tickets(self) -> list[PracticeTicket]:
         """Every ticket in the order it was made, for the practice Jira's page."""

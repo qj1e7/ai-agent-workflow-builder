@@ -38,7 +38,6 @@ from platform_api.monitoring import FixData, FixRefused
 from platform_api.orchestration import (
     DIDNT_ANSWER,
     DONT_FIT,
-    GITHUB_RELEASES,
     CauseFound,
     CoverBlock,
     FailureNote,
@@ -194,7 +193,7 @@ class FixRevisionOut(WireModel):
 
 
 class Facts(Protocol):
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+    async def known(self) -> KnownOptions: ...
 
 
 class ErrorWorkflow(Protocol):
@@ -261,8 +260,7 @@ class FixLayouts:
     async def laid(self, fix_id: str, plan: WorkflowPlan) -> Laid | None:
         """None for a plan the layout can't read."""
         error_workflow = (None if self._n8n is None else await self._n8n.error_workflow_id()) or ""
-        repos = [s.value for s in plan.settings if s.kind == "repository" and s.value]
-        known = await self._facts.known({GITHUB_RELEASES: repos})
+        known = await self._facts.known()
         values = {s.id: s.value for s in plan.settings if s.value is not None}
         layout = DraftedLayout(fix_id, self._link, plan, error_workflow, self.time_zone)
         try:

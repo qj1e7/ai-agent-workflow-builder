@@ -115,7 +115,7 @@ class OpenRequests(Protocol):
 
 
 class Graders(Protocol):
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions: ...
+    async def known(self) -> KnownOptions: ...
 
 
 class PlatformsOwn(Protocol):
@@ -325,7 +325,7 @@ class VersionsSweep:
             rows = await (await conn.execute(_OWN + where, params)).fetchall()
         if not rows:
             return []
-        known = await self._graders.known({})
+        known = await self._graders.known()
         error_workflow = (
             await self._n8n.error_workflow_id() or await self._n8n.recorded_error_workflow_id()
         )

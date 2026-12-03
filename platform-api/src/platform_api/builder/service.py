@@ -33,7 +33,7 @@ from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
-from platform_api.builder.layout import REPO_INPUT, LayoutPlan, PlannedAgent, lay_out
+from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     ChangedOutside,
@@ -153,7 +153,6 @@ from platform_api.builder.watchlist import Watchlist
 from platform_api.builder.workflow_report import Team, block_steps
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
-    GITHUB_RELEASES,
     TYPE_OF,
     CardRun,
     CardsTask,
@@ -689,7 +688,7 @@ class Builder:
                 open_runs,
                 self._schedules,
                 self._laid_out_again,
-                lambda: self.facts.known({}),
+                self.facts.known,
                 self._zone,
                 watchlist,
                 simulations=self.simulations,
@@ -962,9 +961,7 @@ class Builder:
 
     async def todays_rules(self) -> Team:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
-        return Team(
-            error_workflow, self._zone, await self.facts.known({}), tell_flow=self._tell_flow
-        )
+        return Team(error_workflow, self._zone, await self.facts.known(), tell_flow=self._tell_flow)
 
     async def list_versions(self, use_case_id: str) -> VersionList | None:
         async with self._db.connection("builder") as conn:
@@ -1598,7 +1595,7 @@ class Builder:
             version = None
         if version is None:
             return N8nNotReady(NOT_SHOWN)
-        known = await self.facts.known({})
+        known = await self.facts.known()
         return NotSafe() if platform_stops(version, known.keys, known.addresses) else None
 
     async def _follow_in_n8n(
@@ -1792,8 +1789,7 @@ class Builder:
             self._zone,
             ask_before_writes,
         )
-        repos = [values[REPO_INPUT] for _, values in chosen if REPO_INPUT in values]
-        known = await self.facts.known({GITHUB_RELEASES: repos})
+        known = await self.facts.known()
         checked = check_draft(lay_out(plan), error_workflow, self._zone, known)
         if isinstance(checked, DraftRefused):
             log.error("the safety checker refused the layout of %s: %s", use_case_id, checked)
@@ -2174,7 +2170,7 @@ class Builder:
             return NoTestRun(UNREAD_TEST)
         if draft is None:
             return NoTestRun(UNREAD_TEST)
-        known = await self.facts.known({})
+        known = await self.facts.known()
         found = platform_stops(draft.document, known.keys, known.addresses)
         if found:
             return NoTestRun(STOPPED_TEST.format(found=found[0].text))

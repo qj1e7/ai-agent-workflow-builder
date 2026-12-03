@@ -25,6 +25,7 @@ from platform_api.orchestration.jira import (
     IssueSearch,
     JiraFlavor,
     JiraIssue,
+    JiraProject,
     JiraUnavailable,
     SearchResult,
 )
@@ -100,6 +101,9 @@ class SystemJira:
 
     async def jql(self, jql: str, limit: int) -> SearchResult:
         return await (await self.now()).jql(jql, limit)
+
+    async def projects(self) -> list[JiraProject]:
+        return await (await self.now()).projects()
 
     async def whoami(self) -> str:
         return await (await self.now()).whoami()
