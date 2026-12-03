@@ -128,7 +128,8 @@ async def test_a_block_shaped_like_it_holds_a_key_stops_the_version_at_done(lab:
 
     done = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
 
-    assert (done.status_code, done.json()["detail"]) == (409, KEY_IN_N8N)
+    assert done.status_code == 409, done.text
+    assert done.json()["detail"] == KEY_IN_N8N
     async with lab.db.connection("builder") as conn:
         rows = await (await conn.execute("SELECT * FROM builder.drafted_revisions")).fetchall()
     assert all(TOKEN not in str(dict(row)) for row in rows), "the platform kept nothing of it"
@@ -139,5 +140,6 @@ async def test_words_shaped_like_a_key_stop_before_anything_is_drafted(lab: Lab)
 
     answer = await lab.call("alice", "POST", "/api/v1/drafted-workflows", {"words": words})
 
-    assert (answer.status_code, answer.json()["detail"]) == (409, KEY_PASTED)
+    assert answer.status_code == 409, answer.text
+    assert answer.json()["detail"] == KEY_PASTED
     assert lab.drafter.asked == []

@@ -146,4 +146,4 @@ def test_each_of_n8n_s_own_blocks_that_could_change_or_send_runs_on_pinned_outpu
 
     document = laid(WorkflowPlan.model_validate(plan))
 
-    assert added["name"] in document["pinData"]
+    assert added["name"] in document.get("pinData", {})
