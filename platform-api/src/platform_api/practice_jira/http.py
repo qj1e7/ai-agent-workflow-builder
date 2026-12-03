@@ -222,7 +222,7 @@ async def _search(
     request: Request, practice: PracticeJira, version: str, jql: str, max_results: int
 ) -> dict[str, Any] | JSONResponse:
     try:
-        query = parse(jql, practice.time_zone)
+        query = parse(jql, practice.time_zone, practice.now())
     except JqlError as error:
         return _errors(400, [str(error)])
     tickets = await practice.newest_first()
