@@ -89,6 +89,14 @@ def replayed(
     return answer_of(stored, replayed=True)
 
 
+def replays(kind: str, stored: Mapping[str, Any]) -> bool:
+    """Whether a block's first answer in the run is given again to another execution of the run,
+    as to a retry. An ask that waited is not: its request wakes only the execution that asked, so
+    a new execution asks again, with a request of its own (the Fable review of DG-ASK, minor
+    1)."""
+    return not (kind == "ask" and stored.get("status") == "waiting")
+
+
 def _ask_answer(stored: Mapping[str, Any]) -> AskAnswer:
     if stored["status"] == "waiting":
         return Waiting(stored["request_id"])

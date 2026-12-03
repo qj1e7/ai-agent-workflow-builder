@@ -39,6 +39,7 @@ from platform_api.orchestration.n8n_call_book import (
     actions_adapter,
     answer_of,
     replayed,
+    replays,
 )
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
@@ -622,7 +623,7 @@ class NodeCalls:
                 case AskStep() as named:
                     step = named
         earlier = await self._book.answered_in_run(uow, run_id, call)
-        if earlier is not None:
+        if earlier is not None and replays(call.kind, earlier):
             answer = replayed(call.kind, earlier)
             await self._book.keep(uow, call, run_id, answer)
             return answer
