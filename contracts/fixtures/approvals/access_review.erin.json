@@ -64,17 +64,22 @@
         {
           "name": "id",
           "value": "u-7f3a",
-          "hidden": false
+          "kind": "text"
         },
         {
           "name": "userPrincipalName",
           "value": "alee@codesparks.example",
-          "hidden": false
+          "kind": "text"
         },
         {
           "name": "displayName",
           "value": "Ann Lee",
-          "hidden": false
+          "kind": "text"
+        },
+        {
+          "name": "daysSinceSignIn",
+          "value": "112",
+          "kind": "number"
         }
       ]
     },
@@ -83,22 +88,22 @@
         {
           "name": "id",
           "value": "u-91c2",
-          "hidden": false
+          "kind": "text"
         },
         {
           "name": "userPrincipalName",
           "value": "bko@codesparks.example",
-          "hidden": false
+          "kind": "text"
         },
         {
           "name": "displayName",
           "value": "Ben Ko",
-          "hidden": false
+          "kind": "text"
         },
         {
-          "name": "note",
-          "value": "(hidden, looks like a key)",
-          "hidden": true
+          "name": "daysSinceSignIn",
+          "value": "112",
+          "kind": "number"
         }
       ]
     }

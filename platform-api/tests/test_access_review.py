@@ -95,7 +95,7 @@ def test_safety_a_turned_off_step_asks_nobody_and_guards_nothing():
     assert ask_steps(document) == {}
 
 
-@pytest.mark.parametrize("count", [2, "2", "={{ 1 }}", 3, None], ids=str)
+@pytest.mark.parametrize("count", [2, "2", "={{ 1 }}", 3, True, False, 1.5, None], ids=str)
 def test_safety_a_count_the_checker_can_t_read_asks_two_approvers(count: object):
     document = access_review()
     node(document, ASK)["parameters"] = {} if count is None else {"approvers": count}
@@ -109,3 +109,31 @@ def test_a_step_that_guards_only_our_blocks_asks_nobody_with_nothing_proposed():
         {"node": "Tell the team", "type": "main", "index": 0}
     ]
     assert not ask_steps(document)[ASK].asks_with_nothing_proposed
+
+
+def between(document: Doc, source: str, target: str, name: str, node_type: str) -> Doc:
+    """A block of n8n's own put on the one link from `source` to `target`."""
+    document["nodes"].append(
+        {"id": name, "name": name, "type": node_type, "typeVersion": 3.4, "parameters": {}}
+    )
+    for outputs in document["connections"][source]["main"]:
+        for link in outputs:
+            if link["node"] == target:
+                link["node"] = name
+    document["connections"][name] = {"main": [[{"node": target, "type": "main", "index": 0}]]}
+    return document
+
+
+def test_a_block_that_changes_the_items_before_a_change_is_a_next_step_too():
+    """The Fable review of DG-ASK, major 2: an Edit Fields between the step and the removal can
+    rewrite the items the Approvers saw, so their list names it. One after the last change
+    changes nothing the step guards, so it stays out."""
+    document = between(access_review(), ASK, REMOVE, "Keep the ids", "n8n-nodes-base.set")
+    between(document, REMOVE, "Tell the team", "Shape the message", "n8n-nodes-base.set")
+    assert ask_steps(document)[ASK].guards == (
+        GuardedStep(REMOVE, "Could change data in Microsoft Entra", "Microsoft Entra", True),
+        GuardedStep("Tell the team", "Tells the team", "Teams", False),
+        GuardedStep(
+            "Keep the ids", "Changes the items before the steps after it use them", None, False
+        ),
+    )

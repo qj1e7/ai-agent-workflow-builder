@@ -218,18 +218,32 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(html.match(/Changes something/g)).toHaveLength(1)
   })
 
-  it('shows the count, the pass-on line and every item with every field in full, a hidden one marked', () => {
+  it('shows the count, the pass-on line and every item with every field in full, none hidden', () => {
     expect(words).toContain('2 items. Approving passes these on to the next steps.')
     for (const value of ['u-7f3a', 'alee@codesparks.example', 'Ann Lee', 'u-91c2', 'bko@codesparks.example', 'Ben Ko']) expect(words).toContain(value)
-    expect(words).toMatch(/note \(hidden, looks like a key\) Hidden/)
-    expect(words.match(/Hidden/g)).toHaveLength(1)
+    expect(words).not.toMatch(/hidden/i)
   })
 
   it('draws values as plain text, never as links or markup', () => {
-    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', hidden: false }] }] }
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', kind: 'text' }] }] }
     const drawn = draw(odd, { found: null, me: 'erin' })
     expect(drawn).not.toContain('<a href')
     expect(drawn).toContain('&lt;a href=')
+  })
+
+  it('tells a number, true or false, a list, fields and nothing from text that reads the same', () => {
+    const fields = [
+      { name: 'code', value: '5', kind: 'text' },
+      { name: 'count', value: '5', kind: 'number' },
+      { name: 'said', value: 'null', kind: 'text' },
+      { name: 'gone', value: 'null', kind: 'empty' },
+      { name: 'on', value: 'true', kind: 'true_or_false' },
+      { name: 'ids', value: '[1, 2]', kind: 'list' },
+      { name: 'more', value: '{}', kind: 'fields' },
+    ]
+    const typed = { ...ERIN, read: [{ fields }] } as ApprovalView
+    const drawn = text(draw(typed, { found: null, me: 'erin' }))
+    expect(drawn).toContain('code 5 count 5 Number said null gone Empty on true True or false ids [1, 2] List more {} Fields')
   })
 
   it('says it needs two Approvers one after the other, and whose turn it is', () => {

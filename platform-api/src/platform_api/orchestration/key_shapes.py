@@ -3,6 +3,8 @@ shapes stops a version (the checker's `key_shaped`), is refused in a person's wo
 read-back from n8n, and is hidden in a report, since real keys never go into the sandbox."""
 
 import re
+from collections.abc import Iterable, Mapping, Sequence
+from typing import cast
 
 RUNTIME_KEY_SHAPES = (
     r"sk-ant-[A-Za-z0-9_\-]{8,}",
@@ -56,3 +58,24 @@ so a person may paste one."""
 KEY_SHAPE = re.compile("|".join(KEY_SHAPE_SOURCES))
 """Refused in a person's words, an answer and a read-back from n8n, and hidden in a report."""
 HIDDEN = "(hidden, looks like a key)"
+
+
+def all_texts(value: object) -> Iterable[str]:
+    """Every string in a document, a key of a mapping included."""
+    match value:
+        case str():
+            yield value
+        case Mapping():
+            for key, inner in cast(Mapping[object, object], value).items():
+                yield from all_texts(key)
+                yield from all_texts(inner)
+        case list() | tuple():
+            for inner in cast(Sequence[object], value):
+                yield from all_texts(inner)
+        case _:
+            return
+
+
+def shaped_like_a_key(value: object) -> bool:
+    """Whether any string in it, a key of a mapping included, is shaped like a key."""
+    return any(KEY_SHAPE.search(text) for text in all_texts(value))

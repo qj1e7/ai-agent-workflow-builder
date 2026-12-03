@@ -20,6 +20,7 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.connections import Connections
+from platform_api.orchestration.n8n_calls import ValueKind
 from platform_api.orchestration.questions import AnswerRefusal, Question, QuestionId
 from platform_api.orchestration.runs import (
     Acting,
@@ -117,9 +118,13 @@ class ReadFieldView(WireModel):
     name: str = Field(description="The field's name, as n8n holds it.")
     value: str = Field(
         description="The whole value, as text: a string as it is, anything else as compact JSON. "
-        'It is the run\'s data. A value shaped like a key reads "(hidden, looks like a key)".'
+        "It is the run's data. Nothing is hidden: an item with anything shaped like a key stops "
+        "the run before anyone is asked."
     )
-    hidden: bool = Field(description="The value is shaped like a key, so the page hides it.")
+    kind: ValueKind = Field(
+        description='What the value is, so the page tells the number 5 from the text "5": text, '
+        "a number, true or false, empty (null), a list, or fields of their own."
+    )
 
 
 class ReadItemView(WireModel):
@@ -338,13 +343,14 @@ class ApprovalView(WireModel):
     guards: list[GuardedStepView] = Field(
         description="The next steps the run's Ask an Approver step guards: the blocks after its "
         "Yes exit before the next such step, in the workflow's order, leaving out blocks that "
-        "only route or reshape items. Empty for a request made before they were kept. With no "
-        "actions, these are what the Approver approves."
+        "only route items, and those that reshape them after the last of n8n's changes. A block "
+        "that can change the items on their way to such a change is listed. Empty for a request "
+        "made before they were kept. With no actions, these are what the Approver approves."
     )
     read: list[ReadItemView] = Field(
         description="What the run brought to the step, every field of every item in full. "
-        "Approving passes on exactly these items to the next steps, so the page shows them all "
-        "before the Approver decides. Empty when it brought none."
+        "Approving passes exactly these items to the blocks right after the step, so the page "
+        "shows them all before the Approver decides. Empty when it brought none."
     )
 
 

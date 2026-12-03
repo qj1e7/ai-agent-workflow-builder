@@ -1,4 +1,4 @@
-import type { ApprovalView, GuardedStepView, ReadItemView } from '../../api/types'
+import type { ApprovalView, GuardedStepView, ReadFieldView, ReadItemView } from '../../api/types'
 import { Pill } from '../../ui/Pill'
 import { count } from './words'
 import styles from './RunDecision.module.css'
@@ -27,6 +27,16 @@ export function NextSteps({ guards }: { guards: readonly GuardedStepView[] }) {
   )
 }
 
+/** What a value is, beside any value that isn't text, so the number 5 never reads as the text "5". Empty stands in for null. */
+const KIND_WORDS: Record<ReadFieldView['kind'], string | null> = {
+  text: null,
+  number: 'Number',
+  true_or_false: 'True or false',
+  empty: 'Empty',
+  list: 'List',
+  fields: 'Fields',
+}
+
 /** One item the run read, with every field and its whole value. A value wraps and is never cut. The text is data, so it is drawn as plain text only. */
 function Item({ item, number }: { item: ReadItemView; number: number }) {
   return (
@@ -37,8 +47,8 @@ function Item({ item, number }: { item: ReadItemView; number: number }) {
           <div key={index}>
             <dt>{field.name}</dt>
             <dd>
-              {field.value}
-              {field.hidden ? <span className={styles['hidden']}> Hidden</span> : null}
+              {field.kind === 'empty' ? null : field.value}
+              {KIND_WORDS[field.kind] ? <span className={styles['kind']}> {KIND_WORDS[field.kind]}</span> : null}
             </dd>
           </div>
         ))}

@@ -72,8 +72,8 @@ export class AskForYes implements INodeType {
     // which only $execution.resumeUrl carries (checked on n8n 2.42.6).
     const resumeUrl = this.evaluateExpression('{{ $execution.resumeUrl }}', 0);
     if (typeof resumeUrl !== 'string') throw new NodeOperationError(this.getNode(), 'n8n gave this block no resume URL.');
-    // The Approvers see these items in full, and Yes passes on the copy our API kept, so the steps
-    // after it act on exactly what they saw.
+    // The Approvers see these items in full, and Yes passes on the copy our API kept, so the blocks
+    // right after its Yes exit get exactly what they saw.
     const items = this.getInputData().map((item) => item.json);
     const answer = await callApi(this, 'calls/ask', { resume_url: resumeUrl, items });
     if (answer.status === 'nothing_to_change') return leaveBy('nothing_to_change', this.getInputData());

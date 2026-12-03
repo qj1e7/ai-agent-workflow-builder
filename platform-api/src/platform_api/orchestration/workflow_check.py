@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
-from platform_api.orchestration.key_shapes import KEY_SHAPE
+from platform_api.orchestration.key_shapes import KEY_SHAPE, all_texts
 from platform_api.orchestration.n8n_calls import (
     WRITE_TARGETS,
     Grade,
@@ -146,6 +146,7 @@ type RuleId = Literal[
     "change_not_allowed",
     "no_yes_before_write",
     "second_yes",
+    "reads_before_the_step",
 ]
 """Each rule the checker grades a workflow by (ADR 0051). FLAG_RULES has a row for each."""
 type PlatformRule = Literal["platform_shape", "platform_setting", "not_platform_workflow"]
@@ -415,6 +416,7 @@ def grade(
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
+        *_reads_before_the_step(flow),
     ]
     return Graded(tuple(findings))
 
@@ -674,7 +676,7 @@ def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
             continue
         called: set[Called | None] = {_called(v, addresses) for v in _address_values(block)}
         if not described and any(
-            addresses.mentioned(text) for text in _all_texts([block.parameters, block.options])
+            addresses.mentioned(text) for text in all_texts([block.parameters, block.options])
         ):
             called.add("platform")
         if "platform" in called or "unknown" in called:
@@ -1371,7 +1373,7 @@ def _key_shaped(flow: Flow) -> Iterable[Finding]:
     for block in flow.blocks.values():
         if any(
             KEY_SHAPE.search(text)
-            for text in _all_texts([block.name, block.parameters, block.options])
+            for text in all_texts([block.name, block.parameters, block.options])
         ):
             yield _found(
                 "key_shaped",
@@ -1389,7 +1391,7 @@ its triggers saved between runs."""
 def _key_shaped_beside(document: Mapping[str, Any]) -> Iterable[Finding]:
     """The same stop for what a version keeps beside its blocks (the Fable review of DG10, minor
     5)."""
-    if any(KEY_SHAPE.search(text) for text in _all_texts(_beside(document))):
+    if any(KEY_SHAPE.search(text) for text in all_texts(_beside(document))):
         yield _found(
             "key_shaped",
             None,
@@ -1407,23 +1409,7 @@ def holds_a_key(document: Mapping[str, Any]) -> bool:
     string anywhere in a block, its name and parameters, expressions and code included, and what
     the version keeps beside its blocks."""
     kept = [document.get("name"), document.get("nodes"), *_beside(document)]
-    return any(KEY_SHAPE.search(text) for text in _all_texts(kept))
-
-
-def _all_texts(value: object) -> Iterable[str]:
-    """Every string in a document, a key of a mapping included."""
-    match value:
-        case str():
-            yield value
-        case Mapping():
-            for key, inner in cast(Mapping[object, object], value).items():
-                yield from _all_texts(key)
-                yield from _all_texts(inner)
-        case list() | tuple():
-            for inner in cast(Sequence[object], value):
-                yield from _all_texts(inner)
-        case _:
-            return
+    return any(KEY_SHAPE.search(text) for text in all_texts(kept))
 
 
 @dataclass(frozen=True)
@@ -1507,6 +1493,75 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
     for name in walked.doubled:
         yield _found(
             "second_yes", name, f'"{name}" asks for approval a second time on the same path.'
+        )
+
+
+def asks(flow: Flow, name: str) -> bool:
+    """The block is an Ask an Approver step that is turned on."""
+    return _kind(flow, name) == "ask" and not flow.blocks[name].disabled
+
+
+def after_yes(flow: Flow, ask: str) -> frozenset[str]:
+    """Every block reached from the step's Yes exit before another enabled step, a block n8n runs
+    from inside one of them included, as an agent's tool."""
+    reached: set[str] = set()
+    stack = [edge.target for edge in flow.after(ask) if edge.exit == YES]
+    while stack:
+        name = stack.pop()
+        if name in reached or asks(flow, name):
+            continue
+        reached.add(name)
+        stack.extend(edge.target for edge in flow.after(name))
+        stack.extend(inside for by, inside in flow.run_by if by == name)
+    return frozenset(reached)
+
+
+_STRING = r"""(?:'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\$\n]*)`)"""
+READS_A_BLOCK: Final = re.compile(
+    r"(?<![\w$])[$_](?:\(|node\b|items\b)|\$evaluateExpression\b|\$getWorkflowStaticData\b"
+)
+"""Where an expression or a Code block reads data that isn't its own input: another block's
+output by name, in n8n's JavaScript ($) or Python (_), an expression built at run time, or what
+the workflow saved between runs."""
+BLOCK_NAMED: Final = re.compile(
+    rf"[$_]\(\s*{_STRING}\s*\)"
+    rf"|[$_]node\s*\[\s*{_STRING}\s*\]"
+    r"|[$_]node\.([A-Za-z_$][\w$]*)"
+    rf"|[$_]items\(\s*(?:{_STRING}\s*[,)]|\))"
+)
+"""One of those that names its block written out: $('Block'), $node["Block"], $node.Block or
+$items('Block'), or $items() for the block's own input."""
+
+
+def _blocks_read(text: str) -> Iterable[str | None]:
+    """Each block the text reads by name, or None where the checker can't tell which. The
+    checker works no JavaScript out, so a name built from parts reads as unknown."""
+    for found in READS_A_BLOCK.finditer(text):
+        named = BLOCK_NAMED.match(text, found.start())
+        if named is None:
+            yield None
+        elif (name := next((g for g in named.groups() if g is not None), None)) is not None:
+            yield name
+
+
+def _reads_before_the_step(flow: Flow) -> Iterable[Finding]:
+    """Yes passes on the items the Approvers saw, so a block after it acts on them only when it
+    reads its own input, the step's, or a block's between them. One that reads a block from
+    before the step, or one the checker can't name, would act on what nobody approved, so it
+    stops the version (the Fable review of DG-ASK, major 2)."""
+    readers: dict[str, None] = {}
+    for ask in (name for name in flow.blocks if asks(flow, name)):
+        after = after_yes(flow, ask)
+        for name in after:
+            texts = all_texts(flow.blocks[name].parameters)
+            if any(read not in after | {ask} for text in texts for read in _blocks_read(text)):
+                readers[name] = None
+    for name in (name for name in flow.blocks if name in readers):
+        yield _found(
+            "reads_before_the_step",
+            name,
+            f"“{name}” reads data from before the approval step, so the Approvers wouldn't see "
+            "what it acts on. Take it from the step's items instead.",
         )
 
 
@@ -1864,6 +1919,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "A path needs one approval before its write, and this one asks twice.",
         "No path asks for approval twice.",
         Note(),
+    ),
+    "reads_before_the_step": FlagRow(
+        "Acts on data from before the approval step",
+        "The Approvers see only the items that reach Ask an Approver. A step after it that reads "
+        "an earlier block could act on what nobody approved.",
+        "Each step after an approval takes its data from the items the Approvers saw.",
+        NeedsAnAnswer(),
     ),
 }
 """What each rule is, why it matters and who can clear it, in plain words (ADR 0051, section 2).

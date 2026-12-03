@@ -35,6 +35,7 @@ from agent_runtime.version_checker import VersionChecker
 from agent_runtime.workflow_drafter import (
     BRIEFING,
     DEFAULT_DRAFTER_MODEL,
+    KNOWLEDGE_BRIEFING,
     MOST_TURNS,
     _bound,  # pyright: ignore[reportPrivateUsage]
     _system,  # pyright: ignore[reportPrivateUsage]
@@ -522,3 +523,21 @@ def test_the_route_fails_clearly_when_the_catalogue_s_digest_is_unknown(
 
 def test_the_image_s_path_is_the_default():
     assert Settings.from_env(BASE_ENV).n8n_catalogue == Path("/app/contracts/n8n/catalogue.json")
+
+
+ASK_LINES = (
+    "and before each of n8n's own blocks that changes something",
+    "A block after the Yes exit reads only $json or $input, never $('a block before the step').",
+    "Two steps of 1 in a row are not two different Approvers, so use one step set to 2.",
+    "For a change to who has access, such as removing people from a group or changing their "
+    "permissions, set approvers to 2 and name the block Ask 2 Approvers.",
+)
+
+
+def test_the_briefing_says_ask_an_approver_guards_n8n_s_own_blocks_and_how_to_ask_two():
+    """DG-ASK and the Fable review of it, minor 3: the step now guards n8n's own blocks, a block
+    after it must take its data from the step's items, and only one step set to 2 gets two
+    different Approvers, as the sponsor's access review needs."""
+    for briefing in (BRIEFING, KNOWLEDGE_BRIEFING):
+        assert "never guards one of n8n's own blocks" not in briefing
+        assert all(line in briefing for line in ASK_LINES)

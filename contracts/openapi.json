@@ -2262,7 +2262,7 @@
             "type": "string"
           },
           "guards": {
-            "description": "The next steps the run's Ask an Approver step guards: the blocks after its Yes exit before the next such step, in the workflow's order, leaving out blocks that only route or reshape items. Empty for a request made before they were kept. With no actions, these are what the Approver approves.",
+            "description": "The next steps the run's Ask an Approver step guards: the blocks after its Yes exit before the next such step, in the workflow's order, leaving out blocks that only route items, and those that reshape them after the last of n8n's changes. A block that can change the items on their way to such a change is listed. Empty for a request made before they were kept. With no actions, these are what the Approver approves.",
             "items": {
               "$ref": "#/components/schemas/GuardedStepView"
             },
@@ -2291,7 +2291,7 @@
             "type": "array"
           },
           "read": {
-            "description": "What the run brought to the step, every field of every item in full. Approving passes on exactly these items to the next steps, so the page shows them all before the Approver decides. Empty when it brought none.",
+            "description": "What the run brought to the step, every field of every item in full. Approving passes exactly these items to the blocks right after the step, so the page shows them all before the Approver decides. Empty when it brought none.",
             "items": {
               "$ref": "#/components/schemas/ReadItemView"
             },
@@ -2407,7 +2407,7 @@
             "type": "string"
           },
           "items": {
-            "description": "What the run brings to the step, each item's data as n8n holds it. The approval page shows every field in full and an approval passes them on, so a step with more than 100 items or 128 KB stops the run, saying how much it brought.",
+            "description": "What the run brings to the step, each item's data as n8n holds it. The approval page shows every field in full and an approval passes them on, so a step with more than 100 items or 128 KB, or with anything shaped like a key or broken text, stops the run, saying why.",
             "items": {
               "additionalProperties": {
                 "$ref": "#/components/schemas/JsonValue"
@@ -13987,10 +13987,9 @@
       "ReadFieldView": {
         "additionalProperties": false,
         "properties": {
-          "hidden": {
-            "description": "The value is shaped like a key, so the page hides it.",
-            "title": "Hidden",
-            "type": "boolean"
+          "kind": {
+            "$ref": "#/components/schemas/ValueKind",
+            "description": "What the value is, so the page tells the number 5 from the text \"5\": text, a number, true or false, empty (null), a list, or fields of their own."
           },
           "name": {
             "description": "The field's name, as n8n holds it.",
@@ -13998,7 +13997,7 @@
             "type": "string"
           },
           "value": {
-            "description": "The whole value, as text: a string as it is, anything else as compact JSON. It is the run's data. A value shaped like a key reads \"(hidden, looks like a key)\".",
+            "description": "The whole value, as text: a string as it is, anything else as compact JSON. It is the run's data. Nothing is hidden: an item with anything shaped like a key stops the run before anyone is asked.",
             "title": "Value",
             "type": "string"
           }
@@ -14006,7 +14005,7 @@
         "required": [
           "name",
           "value",
-          "hidden"
+          "kind"
         ],
         "title": "ReadFieldView",
         "type": "object"
@@ -19255,6 +19254,17 @@
         ],
         "title": "ValidationError",
         "type": "object"
+      },
+      "ValueKind": {
+        "enum": [
+          "text",
+          "number",
+          "true_or_false",
+          "empty",
+          "list",
+          "fields"
+        ],
+        "type": "string"
       },
       "Variation": {
         "enum": [

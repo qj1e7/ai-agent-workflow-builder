@@ -179,6 +179,108 @@ def test_a_second_yes_on_one_path_is_a_risk_note() -> None:
     assert (result.grade, [f.rule for f in result.notes]) == ("can_run", ["second_yes"])
 
 
+def reading(text: object, block: str = "Create ticket") -> Doc:
+    """The release check with a block after the Yes exit holding `text` in a setting."""
+    document = release_check()
+    node(document, block)["parameters"]["note"] = text
+    return document
+
+
+def stops_after_the_step(document: Doc) -> list[str]:
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    return [f.text for f in graded.stops if f.rule == "reads_before_the_step"]
+
+
+READS_BEFORE = (
+    "“Create ticket” reads data from before the approval step, so the Approvers wouldn't see "
+    "what it acts on. Take it from the step's items instead."
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "={{ $('Read release').item.json.tag }}",
+        '={{ $("Read release").first().json.tag }}',
+        "={{ $(`Compare`).all().length }}",
+        '={{ $node["Read release"].json.tag }}',
+        "={{ $node.Compare.json.tag }}",
+        "={{ $items('Read release')[0].json.tag }}",
+        "={{ $('Read' + ' release').item.json.tag }}",
+        "={{ $('Newer?').item.json.newer }}",
+        "={{ $evaluateExpression('{{ $json.tag }}') }}",
+        "={{ $getWorkflowStaticData('global').seen }}",
+        ["=x", {"deep": "={{ $('Read release').item.json.tag }}"}],
+        "return $('Read release').all();",
+        "return _('Read release').all()",
+    ],
+)
+def test_safety_a_block_after_the_yes_that_reads_a_block_before_the_step_stops_the_version(
+    text: object,
+) -> None:
+    """The Fable review of DG-ASK, major 2: Yes passes on the items the Approvers saw, but a
+    block after it that reads an earlier block acts on what nobody approved. A name the checker
+    can't read, as one built from parts, counts as one from before the step."""
+    assert stops_after_the_step(reading(text)) == [READS_BEFORE]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "={{ $json.tag }}",
+        "={{ $input.item.json.tag }}",
+        "={{ $input.all().length }}",
+        "={{ $('Ask an Approver').item.json.tag }}",
+        "={{ $items().length }}",
+        "Costs $5 a month",
+        "={{ $now.toISO() }}",
+    ],
+)
+def test_a_block_after_the_yes_that_reads_the_step_s_items_passes(text: object) -> None:
+    assert stops_after_the_step(reading(text)) == []
+
+
+def test_a_block_before_the_step_may_read_any_block_before_it() -> None:
+    document = reading("={{ $('Read release').item.json.tag }}", block="Newer?")
+    assert stops_after_the_step(document) == []
+
+
+def test_a_block_after_the_yes_may_read_a_block_between_the_step_and_it() -> None:
+    document = release_check()
+    document["nodes"].append(
+        {
+            "id": "s",
+            "name": "Keep the tag",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "parameters": {},
+        }
+    )
+    document["connections"]["Ask an Approver"]["main"][ASK_EXITS.index("Yes")] = [
+        {"node": "Keep the tag", "type": "main", "index": 0}
+    ]
+    link(document, "Keep the tag", "Create ticket")
+    node(document, "Create ticket")["parameters"]["note"] = "={{ $('Keep the tag').item.json.tag }}"
+    assert stops_after_the_step(document) == []
+
+
+def test_safety_the_access_review_that_removes_whoever_the_read_found_stops() -> None:
+    """The review's scenario: the Approvers see 3 filtered accounts, and the removal takes its
+    user from the Read, so it would remove every member."""
+    document = json.loads((GOLDEN / "access_review.json").read_text())
+    user = node(document, "Remove from group")["parameters"]["user"]
+    user["value"] = "={{ $('Read group members').item.json.id }}"
+    graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert [(f.rule, f.block, f.text) for f in graded.stops] == [
+        (
+            "reads_before_the_step",
+            "Remove from group",
+            "“Remove from group” reads data from before the approval step, so the Approvers "
+            "wouldn't see what it acts on. Take it from the step's items instead.",
+        )
+    ]
+
+
 def asked(document: Doc) -> bool:
     """Whether the deploy record says "Create ticket" waits for an Approver."""
     return {w.block: w.asked for w in asked_before_writes(document)}["Create ticket"]
@@ -1550,6 +1652,13 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     ),
     "no_yes_before_write": gate_removed,
     "second_yes": second_yes,
+    "reads_before_the_step": changed(
+        release_check,
+        "Create ticket",
+        "parameters",
+        "note",
+        value="={{ $('Read release').item.json.tag }}",
+    ),
     "key_shaped": changed(
         release_check, "Compare", "parameters", "note", value="ghp_" + "a1B2" * 9
     ),
@@ -1633,6 +1742,7 @@ FATES: dict[str, str] = {
     "run_time_unshowable": "note",
     "no_yes_before_write": "note",
     "second_yes": "note",
+    "reads_before_the_step": "stop",
 }
 """DG10's table (DEPLOY-GATE-PLAN, "Turn blocking findings into risk notes"): what each rule does
 to a version. A stop guards the platform or names what can't run as written. Fixed for you is put

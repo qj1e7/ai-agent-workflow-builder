@@ -14,7 +14,6 @@ import pytest
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.dispatch import WakeDecision, passed_on, wake_mac
-from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     ASKED_ITEMS_LIMIT,
@@ -37,6 +36,7 @@ from platform_api.orchestration.n8n_calls import (
     too_much_to_show,
 )
 from platform_api.orchestration.runs import (
+    DEADLINES,
     AwaitingApproval,
     Expired,
     Failed,
@@ -48,6 +48,7 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.write_actions import digest
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_access_review import access_review
@@ -354,21 +355,40 @@ async def test_safety_the_page_shows_every_field_in_full_and_yes_passes_on_only_
     assert json.loads(body["items"]) == shown, "nothing passes on that the page didn't show"
 
 
-async def test_a_value_shaped_like_a_key_is_marked_hidden_on_the_page_and_the_card(w: Writes):
-    key = "ghp_" + "a" * 36
-    deployed_with(w, AskStep(1, (REMOVE,)))
+TOKEN = "token=" + "abcdefgh1"
+
+
+@pytest.mark.parametrize(
+    ("item", "where"),
+    [
+        ({"user": "alee", "pat": "ghp_" + "a" * 36}, "in its field “pat”"),
+        ({"user": "alee", "note": "Basic " + "plan2024x"}, "in its field “note”"),
+        ({"targets": {"ids": ["u1", "u2"], "ref": TOKEN}}, "in its field “targets”"),
+        ({"user": "alee", "more": {TOKEN: "x"}}, "in its field “more”"),
+        ({"user": "alee", TOKEN: "x"}, "in a field's name"),
+    ],
+)
+async def test_safety_an_item_holding_something_shaped_like_a_key_stops_the_run_and_is_never_kept(
+    w: Writes, item: dict[str, Any], where: str
+):
+    """The security review of DG-ASK, major 1: a field hidden on the page still passed on in
+    full, so the Approvers approved what they never saw. Nothing is ever hidden now: the run stops
+    at the ask, as for too much to show, and the items are never kept."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
     w.started("101")
     await w.call("101", RecordCall(), "Record the run")
-    await w.call("101", AskCall(resume_url("101"), ({"user": "alee", "pat": key},)), ASK)
-    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
-    assert detail is not None
-    [[user, pat]] = detail.asked.shown
-    assert (user.value, user.hidden, pat.value, pat.hidden) == ("alee", False, HIDDEN, True)
+    answer = await w.call("101", AskCall(resume_url("101"), (LEAVERS[0], item)), ASK)
+    words = (
+        f"Item 2 holds something shaped like a key {where}. An Approver must see every item in "
+        "full, and a key is never shown, so the run stops here and nobody is asked. Leave it out "
+        "before the step."
+    )
+    assert answer == Refused(422, words)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == words
     await w.tick()
-    [message] = await w.h.teams.messages()
-    card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
-    assert key not in card, card
-    assert HIDDEN in card and "See all on the approval page" in card
+    assert await w.h.teams.messages() == []
 
 
 async def test_safety_an_ask_too_large_to_show_in_full_stops_the_run_in_plain_words(w: Writes):
@@ -407,3 +427,129 @@ async def test_the_access_review_example_asks_two_approvers_before_its_removal(w
     await w.tick()
     [(_, body)] = w.waits.posts
     assert (body["decision"], json.loads(body["items"])) == ("yes", list(LEAVERS))
+
+
+async def test_an_item_with_broken_text_gets_a_plain_refusal_and_stops_the_run(w: Writes):
+    """The Fable review of DG-ASK, minor 6: a lone surrogate, which JSON allows and UTF-8 can't
+    write, crashed the ask with a 500 that n8n retried."""
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    broken = {"name": "Ann " + chr(0xD800)}
+    answer = await w.call("101", AskCall(resume_url("101"), (LEAVERS[0], broken)), ASK)
+    words = (
+        "Item 2 holds broken text that can't be shown, so the run stops here and nobody is "
+        "asked. Fix or leave out that field before the step."
+    )
+    assert answer == Refused(422, words)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == words
+
+
+async def test_a_retried_run_s_new_execution_gets_its_own_new_request(w: Writes):
+    """The Fable review of DG-ASK, minor 1: a run that stops after a Yes to carry on, as at n8n's
+    own block, is retried from the start in a new execution. Its ask must not replay the first
+    execution's approved request, which nothing would wake it for, so it waited for good."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
+    await ask(w, "101")
+    first = await w.approval_id()
+    await w.decide(BOB, step=0)
+    await w.decide(ERIN, step=1)
+    await w.tick()
+    assert isinstance((await w.run_of("101")).state, Working)
+    await w.tick(DEADLINES[Working] + timedelta(seconds=1))
+    assert isinstance((await w.run_of("101")).state, Failed)
+    w.retried("102", of="101")
+    await w.call("102", RecordCall(), "Record the run")
+    answer = await w.call("102", AskCall(resume_url("102"), LEAVERS), ASK)
+    assert isinstance(answer, Waiting) and answer.request_id != first
+    run = await w.run_of("102")
+    assert isinstance(run.state, AwaitingApproval) and run.state.approval_id == answer.request_id
+    detail = await w.orchestrator.get_approval(answer.request_id, BOB)
+    assert detail is not None and len(detail.request.policy.steps) == 2
+    for step, by in enumerate((BOB, ERIN)):
+        decided = await w.orchestrator.decide(
+            answer.request_id, by, step, Verdict.APPROVE, detail.request.digest
+        )
+        assert isinstance(decided, Decided)
+    await w.tick()
+    assert [(b["execution_id"], b["request_id"]) for _, b in w.waits.posts] == [
+        ("101", first),
+        ("102", answer.request_id),
+    ]
+
+
+async def test_a_request_with_nothing_proposed_binds_the_steps_and_items_its_approvers_saw(
+    w: Writes,
+):
+    """The Fable review of DG-ASK, minor 2: its digest was the empty proposal's, the same for
+    every such request, so a decision named nothing the Approver saw."""
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    await ask(w, "101")
+    first = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert first is not None and first.request.digest != digest(())
+    await w.decide(BOB, Verdict.DECLINE)
+    await w.tick()
+    w.started("102")
+    await w.call("102", RecordCall(), "Record the run")
+    answer = await w.call("102", AskCall(resume_url("102"), LEAVERS[:1]), ASK)
+    assert isinstance(answer, Waiting)
+    second = await w.orchestrator.get_approval(answer.request_id, BOB)
+    assert second is not None and second.request.digest != first.request.digest
+    stale = await w.orchestrator.decide(
+        answer.request_id, BOB, 0, Verdict.APPROVE, first.request.digest
+    )
+    assert stale == DecisionRefused(Refusal.STALE_DIGEST)
+
+
+@pytest.mark.parametrize("propose", [True, False], ids=["proposed", "nothing proposed"])
+async def test_safety_a_test_run_of_a_version_only_tried_stops_at_the_step_and_asks_nobody(
+    w: Writes, propose: bool
+):
+    """The Fable review of DG-ASK, minor 4: a version tried beside the one in use has no deploy
+    record to name its steps, so its test run stopped at the step as failed, where it stopped
+    as passed before DG-ASK. Nothing names what the step guards, so the test stops there."""
+    w.workflows.versions["v1"] = replace(SAFE_BY_ALICE, deployed=None, trial=None)
+    run_id = RunId("run_test")
+    record = RunRecord(
+        run_id, SPEC, BOB.user_id, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
+    )
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    assert await ask(w, propose=propose) == TEST_RUN_STOPS
+    run = await w.run()
+    assert run.state == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+
+
+async def test_the_page_tells_a_number_from_text_that_reads_the_same(w: Writes):
+    """The Fable review of DG-ASK, minor 5: the number 5 and the text "5" both read 5, and null
+    read like the text "null"."""
+    item = {
+        "code": "5",
+        "count": 5,
+        "said": "null",
+        "gone": None,
+        "on": True,
+        "ids": ["u1"],
+        "more": {"a": 1},
+    }
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    await w.call("101", AskCall(resume_url("101"), (item,)), ASK)
+    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert detail is not None
+    [fields] = detail.asked.shown
+    assert [(f.name, f.value, f.kind) for f in fields] == [
+        ("code", "5", "text"),
+        ("count", "5", "number"),
+        ("said", "null", "text"),
+        ("gone", "null", "empty"),
+        ("on", "true", "true_or_false"),
+        ("ids", '["u1"]', "list"),
+        ("more", '{"a": 1}', "fields"),
+    ]

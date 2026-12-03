@@ -39,6 +39,7 @@ from platform_api.orchestration.n8n_call_book import (
     actions_adapter,
     answer_of,
     replayed,
+    replays,
 )
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
@@ -129,14 +130,13 @@ from platform_api.orchestration.n8n_calls import (
     counted_for,
     decide_link,
     fail_by_report,
+    not_shown,
     read_answer,
     rejoin,
     release_compared,
     retry_refusal,
     run_stopped,
-    shows_in_full,
     step_of,
-    too_much_to_show,
     unknown,
     write_answer,
 )
@@ -622,8 +622,10 @@ class NodeCalls:
                     return await self._stop_writes(uow, call, record, refused)
                 case AskStep() as named:
                     step = named
+                case None:
+                    pass  # A version only tried runs only as a test, which stops at the step.
         earlier = await self._book.answered_in_run(uow, run_id, call)
-        if earlier is not None:
+        if earlier is not None and replays(call.kind, earlier):
             answer = replayed(call.kind, earlier)
             await self._book.keep(uow, call, run_id, answer)
             return answer
@@ -636,10 +638,12 @@ class NodeCalls:
         self, uow: UnitOfWork, record: RunRecord, execution: N8nExecutionId
     ) -> RunRecord:
         """The run works again when the execution that waited for its approved request to carry
-        on calls, even before our record of the wake (DG-ASK)."""
-        if not isinstance(record.state, AwaitingApproval | Lost):
+        on calls, even before our record of the wake (DG-ASK). Only a run that carries on by Yes
+        reads its request here: one whose Yes makes a proposal takes it at its write."""
+        state = record.state
+        if not isinstance(state, AwaitingApproval | Lost) or state.on_yes != "carry_on":
             return record
-        held = await self._the_request(uow, record.state)
+        held = await self._the_request(uow, state)
         moved = carries_on(record.state, execution, held, uow.now)
         return record if moved is None else await self._commit(uow, record, moved)
 
@@ -1254,26 +1258,26 @@ class NodeCalls:
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
         step = admitted.step
-        assert step is not None, "an ask is admitted only with the step its record names"
-        asked = Asked(step.guards, call.work.items)
+        assert step is not None or test, "only a test run asks with no step its record names"
+        asked = Asked(() if step is None else step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused
         moved: Moved[Any]
-        if not actions and not step.asks_with_nothing_proposed:
+        if step is not None and not actions and not step.asks_with_nothing_proposed:
             result, moved = NothingToChange(), working.nothing_to_change(left_out)
-        elif test:
+        elif step is None or test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
         elif self._box is None:
             failure = Failure(FailureReason.SAFETY_DENIED, CANNOT_SEAL, False, call.node_name)
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
-        elif not shows_in_full(asked.items):
-            words = too_much_to_show(asked.items)
-            failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
-            result, moved = Refused(413, words), working.fail(failure)
+        elif (refused := not_shown(asked.items)) is not None:
+            failure = Failure(FailureReason.SAFETY_DENIED, refused.detail, False, call.node_name)
+            result, moved = refused, working.fail(failure)
         else:
-            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers)
+            binds = None if actions else asked.digest
+            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers, binds)
             summary = await self._book.found(uow, record.run_id)
             steps = steps_view(request, ())
             result = Waiting(request.id)
