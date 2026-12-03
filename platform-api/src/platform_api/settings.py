@@ -637,6 +637,20 @@ def simulation_from_env(env: Mapping[str, str]) -> SimulationSettings | None:
     return SimulationSettings(url, secret, sandbox_secret, uses_model, sandbox_editor_url(env))
 
 
+def sandbox_editor_off_warning(settings: Settings) -> str | None:
+    """Said once at start when the sandbox is linked but has no editor address, so nobody can edit
+    a draft in n8n. That is a valid mode, so it is a warning and not a refusal."""
+    simulation = settings.simulation
+    if simulation is None or simulation.editor_url:
+        return None
+    return (
+        "Editing in the sandbox is off: SIMULATION_URL is set but SANDBOX_EDITOR_URL is empty, so "
+        "Settings shows no password link and nobody can open a draft in n8n. Set "
+        "SANDBOX_EDITOR_URL (http://sandbox.localhost:5690 on a laptop) and restart platform-api "
+        "to turn it on. scripts/local-up.sh checks this."
+    )
+
+
 SHARED_HOSTS = ("localhost", "localhost.localdomain")
 """Names another of the machine's services answers at, whose cookies a browser would send to the
 sandbox editor too, as it sends a name's cookies whatever the port."""

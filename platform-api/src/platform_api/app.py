@@ -45,7 +45,7 @@ from platform_api.orchestration.n8n_credentials import key_test_line
 from platform_api.practice_jira import dev_router as practice_jira_dev_router
 from platform_api.practice_jira import router as practice_jira_router
 from platform_api.security_headers import SecurityHeaders
-from platform_api.settings import Settings, settings_from_env
+from platform_api.settings import Settings, sandbox_editor_off_warning, settings_from_env
 from platform_api.wire import WireModel
 
 
@@ -108,6 +108,8 @@ def _log_platform_api() -> None:
 def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     _log_platform_api()
     settings = settings_from_env(os.environ if env is None else env)
+    if (editor_off := sandbox_editor_off_warning(settings)) is not None:
+        logging.getLogger("platform_api").warning(editor_off)
     app = FastAPI(
         title="AI workflow builder platform API",
         version="0.1.0",

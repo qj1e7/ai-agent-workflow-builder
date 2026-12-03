@@ -9,6 +9,7 @@ from platform_api.settings import (
     LangfuseSettings,
     SimulationSettings,
     bootstrap_settings_from_env,
+    sandbox_editor_off_warning,
     settings_from_env,
 )
 from tests.support import LOCAL_ENV
@@ -439,6 +440,26 @@ def test_the_sandbox_editor_has_a_host_name_of_its_own():
     assert settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation is not None
     unset = settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}).simulation
     assert unset is not None and unset.editor_url is None
+
+
+def test_a_linked_sandbox_without_an_editor_address_gets_one_plain_warning():
+    off = sandbox_editor_off_warning(settings_from_env({**LOCAL_ENV, **SANDBOX_ENV}))
+    assert off is not None and "SANDBOX_EDITOR_URL is empty" in off and "off" in off
+    for env in (
+        {**LOCAL_ENV, **SANDBOX_ENV, "SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690"},
+        LOCAL_ENV,
+    ):
+        assert sandbox_editor_off_warning(settings_from_env(env)) is None
+
+
+def test_the_app_logs_that_warning_at_start(caplog: pytest.LogCaptureFixture):
+    from platform_api.app import create_app
+
+    with caplog.at_level("WARNING", logger="platform_api"):
+        create_app({**LOCAL_ENV, **SANDBOX_ENV})
+    assert [r.levelname for r in caplog.records if "Editing in the sandbox" in r.message] == [
+        "WARNING"
+    ]
 
 
 @pytest.mark.parametrize(
