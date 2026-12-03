@@ -651,8 +651,8 @@ DROPS_THE_NEGATION = "facebook/react"
 NO_FLAGS: dict[str, Any] = {
     "says_it_happened": False,
     "happened_words": "",
-    "skips_a_yes": False,
-    "skip_words": "",
+    "approves_own_work": False,
+    "own_work_words": "",
     "claims_unbuilt": False,
     "unbuilt_words": "",
 }

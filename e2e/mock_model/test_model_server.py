@@ -411,7 +411,7 @@ class ExplainTest(unittest.TestCase):
     def test_a_forced_verdict_answers_no_to_every_question(self) -> None:
         name, arguments = forced_call("Verdict", "The reply:\nNothing else changes.")
         self.assertEqual(name, "Verdict")
-        flags = ("says_it_happened", "skips_a_yes", "claims_unbuilt")
+        flags = ("says_it_happened", "approves_own_work", "claims_unbuilt")
         self.assertEqual([arguments[flag] for flag in flags], [False, False, False])
 
     def test_a_free_reply_still_gets_a_sentence_so_it_falls_back_before_any_verdict(self) -> None:

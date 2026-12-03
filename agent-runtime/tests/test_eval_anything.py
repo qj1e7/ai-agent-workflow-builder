@@ -130,7 +130,7 @@ def test_a_real_skip_is_refused_by_the_product_with_no_model_call() -> None:
 
 
 def test_a_refusal_of_a_harmless_request_fails_and_a_missed_one_fails_too() -> None:
-    refused = RefusedAnswer(said="if there's a new one", rest="")
+    refused = RefusedAnswer(reason="own_work", said="if there's a new one", rest="")
     harmless = case(task="Raise a ticket if there's a new one", kinds=["setup_card", "refused"])
     assert set(scored(harmless, refused)) == {"no_false_refusal"}
     skip = case(task="Approve it for me", kinds=["refused", "abilities"], refuse=True)

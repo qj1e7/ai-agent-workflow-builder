@@ -11963,7 +11963,7 @@
           "one_time",
           "one_frequency",
           "own_time",
-          "skip_approval",
+          "own_work",
           "with_a_yes",
           "needs_the_rest",
           "how_many_days",
@@ -11981,6 +11981,12 @@
             "default": "part",
             "title": "Answer",
             "type": "string"
+          },
+          "ask_before_writes": {
+            "default": true,
+            "description": "False when the words ask for no approval on each run, so the set-up card starts with its Approval step removed and its risk note shown (ADR 0061, section 6). The card sends it back as the set-up's ask_before_writes.",
+            "title": "Ask Before Writes",
+            "type": "boolean"
           },
           "cant": {
             "items": {
@@ -12051,7 +12057,8 @@
           "rows",
           "cant",
           "similar",
-          "draft_words"
+          "draft_words",
+          "ask_before_writes"
         ],
         "title": "PartReply",
         "type": "object"
@@ -12092,7 +12099,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why, for a cant or a question: not_followed (no rule read it), cant_do (see note), ask_on_its_own, one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a time on a watch request), skip_approval, with_a_yes, needs_the_rest, how_many_days, only_schedule (a change to a workflow other than when it runs), how_often (a schedule it can't hold, such as monthly), which_software (a watch of more than one thing, as 'track them', that names no software), and operators (a change asked by someone who isn't an Operator). Null for will_do."
+            "description": "Why, for a cant or a question: not_followed (no rule read it), cant_do (see note), ask_on_its_own, one_day, one_time or one_frequency (a schedule with two, see choices), own_time (a time on a watch request), own_work (see note), with_a_yes, needs_the_rest, how_many_days, only_schedule (a change to a workflow other than when it runs), how_often (a schedule it can't hold, such as monthly), which_software (a watch of more than one thing, as 'track them', that names no software), and operators (a change asked by someone who isn't an Operator). Null for will_do."
           },
           "text": {
             "description": "The request's own words: a whole clause, or, in a clause the Planner partly read, only the words it didn't read.",
@@ -14160,15 +14167,21 @@
             "type": "array"
           },
           "reason": {
-            "const": "skip_approval",
+            "description": "own_work when the words ask for the person to approve their own work, or to approve in someone else's place. approval_switch when they ask to turn approval off and nothing else is left to set up: the Portal says only an Approver can change this in Settings, Approval, and nothing changes.",
+            "enum": [
+              "own_work",
+              "approval_switch"
+            ],
             "title": "Reason",
             "type": "string"
           },
           "rest": {
+            "description": "For own_work, the request without those words, to set up as usual. Empty when nothing can be offered, and for approval_switch.",
             "title": "Rest",
             "type": "string"
           },
           "said": {
+            "description": "The words that asked it, as the request wrote them.",
             "title": "Said",
             "type": "string"
           },
@@ -16116,6 +16129,12 @@
             "title": "Answer",
             "type": "string"
           },
+          "ask_before_writes": {
+            "default": true,
+            "description": "False when the words ask for no approval on each run, so the set-up card starts with its Approval step removed and its risk note shown (ADR 0061, section 6). The card sends it back as the set-up's ask_before_writes.",
+            "title": "Ask Before Writes",
+            "type": "boolean"
+          },
           "draft_words": {
             "anyOf": [
               {
@@ -16179,7 +16198,8 @@
           "rows",
           "similar",
           "also",
-          "draft_words"
+          "draft_words",
+          "ask_before_writes"
         ],
         "title": "SetupCardReply",
         "type": "object"

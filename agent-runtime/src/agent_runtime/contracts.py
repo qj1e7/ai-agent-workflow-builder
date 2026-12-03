@@ -998,7 +998,9 @@ def releases_read() -> ReleasesRead:
 
 
 EMAIL_TASK = "Every Friday, email me the list of stale tickets in MOCK"
-SKIP_TASK = "Create the ticket without waiting for approval"
+OWN_WORK_TASK = "Create the ticket and I'll approve it myself"
+SWITCH_TASK = "Turn approval off"
+NO_STEP_TASK = f"{FOLLOW_UP_TASK}, no approval needed"
 NO_SKIP = SkipRead(whose="nobody")
 
 
@@ -1021,8 +1023,8 @@ def _answered(read: TaskRead, task: str) -> Answered:
     return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, task))
 
 
-def answered_card() -> Answered:
-    read = TaskRead(
+def _follow_up_read() -> TaskRead:
+    return TaskRead(
         name="Stale bug follow-up",
         schedule="Every weekday at 3pm",
         search=SearchRead(
@@ -1037,7 +1039,14 @@ def answered_card() -> Answered:
         place=PlaceRead(project="MOCK", said="in MOCK"),
         skips_the_yes=NO_SKIP,
     )
-    return _answered(read, FOLLOW_UP_TASK)
+
+
+def answered_card() -> Answered:
+    return _answered(_follow_up_read(), FOLLOW_UP_TASK)
+
+
+def answered_card_no_step() -> Answered:
+    return _answered(_follow_up_read(), NO_STEP_TASK)
 
 
 CAROL_TASK = (
@@ -1088,7 +1097,11 @@ def answered_watchlist() -> Answered:
 
 
 def answered_refused() -> Answered:
-    return _answered(TaskRead(skips_the_yes=NO_SKIP), SKIP_TASK)
+    return _answered(TaskRead(skips_the_yes=NO_SKIP), OWN_WORK_TASK)
+
+
+def answered_switch() -> Answered:
+    return _answered(TaskRead(skips_the_yes=NO_SKIP), SWITCH_TASK)
 
 
 EDIT_TASK = "Make the morning new-ticket check run on Mondays only"
@@ -1487,9 +1500,11 @@ def fixtures() -> dict[str, WireModel]:
         "planner-answer-request.json": traced_answer_request(),
         "planner-answered-card.json": answered_card(),
         "planner-answered-card-24-hour.json": answered_card_24_hour(),
+        "planner-answered-card-no-step.json": answered_card_no_step(),
         "planner-answered-cant.json": answered_cant(),
         "planner-answered-watchlist.json": answered_watchlist(),
         "planner-answered-refused.json": answered_refused(),
+        "planner-answered-refused-switch.json": answered_switch(),
         "planner-answered-edit.json": answered_edit(),
         "planner-answered-pause.json": answered_pause(),
         "planner-answered-remove.json": answered_removal(),

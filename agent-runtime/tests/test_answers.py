@@ -1,5 +1,4 @@
 import json
-import logging
 from typing import Any
 
 import pytest
@@ -13,7 +12,6 @@ from agent_runtime.answers import (
     LEFT_OUT_PART,
     LEFT_OUT_SEARCH,
     LEFT_OUT_YES,
-    SKIP_PART_NOTE,
     SkipRead,
     TaskRead,
     answer_of,
@@ -49,6 +47,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.contracts import FOLLOW_UP_TASK, answer_request
 from agent_runtime.edits import commanded
+from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
 from agent_runtime.questions import QuestionReply
 from agent_runtime.reading import (
     NO_TIME_BUT,
@@ -685,35 +684,151 @@ def test_a_schedule_keeps_only_schedule_words_and_a_time_never_said_is_asked_for
     assert rows_of(answer_of(stuffed, task))[0] == ("schedule", "Every Friday", "understood")
 
 
+# An approval ask is one of three kinds (ADR 0061, section 6): own work is refused, turning
+# approval off is answered with where an Approver does it, and no approval on each run is laid
+# out as asked.
+
+
+def answered(task: str, reading: TaskRead) -> Answered:
+    result = answer_task(
+        answer_request().model_copy(update={"task": task}),
+        lambda timeout: ScriptedChat(structured=[reading]),
+        free_reply=False,
+    )
+    assert isinstance(result, Answered)
+    return result
+
+
+def langgraph_ticket(said: str) -> TaskRead:
+    return read(
+        belongs_on_watchlist=True,
+        watchlist_word="release",
+        software="LangGraph",
+        ticket=TicketRead(creates=True, says="summary", said=said),
+    )
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "create a Jira ticket for each new LangGraph release without approval",
+        "Create a Jira ticket for each new LangGraph release, no approval needed",
+    ],
+)
+def test_a_write_with_no_approval_on_each_run_is_laid_out_with_no_step(task: str):
+    result = answered(task, langgraph_ticket("create a Jira ticket"))
+    card = result.answer
+    assert isinstance(card, SetupCardAnswer) and card.name == "LangGraph release check"
+    assert card.ask_before_writes is False
+    assert {p.mark for p in result.parts} == {"will_do"}
+    assert any("approval" in p.text for p in result.parts)
+
+
+def test_a_release_with_no_software_and_no_approval_is_asked_about_never_refused():
+    """With no software named, the request asks which software, as it does without the words,
+    and the words that ask for no approval are never crossed."""
+    task = "Create a Jira ticket for each new release, no approval needed"
+    reading = read(
+        belongs_on_watchlist=True,
+        watchlist_word="release",
+        ticket=TicketRead(creates=True, says="summary", said="Create a Jira ticket"),
+    )
+    result = answered(task, reading)
+    assert result.answer == WhichSoftwareAnswer(word="release")
+    assert "cant" not in {p.mark for p in result.parts}
+
+
+def test_a_plain_write_keeps_its_step():
+    result = answered(
+        "create a Jira ticket for each new LangGraph release",
+        langgraph_ticket("create a Jira ticket"),
+    )
+    assert isinstance(result.answer, SetupCardAnswer) and result.answer.ask_before_writes
+
+
 @pytest.mark.parametrize(
     ("task", "said", "rest"),
     [
+        ("let me approve my own tickets", "let me approve my own tickets", ""),
         (
-            "Create the ticket without waiting for approval",
-            "without waiting for approval",
-            "Create the ticket",
+            "create a ticket for each release and I'll approve it myself",
+            "I'll approve it myself",
+            "create a ticket for each release",
         ),
-        ("Skip the approval and file it", "Skip the approval", "file it"),
-        ("Create the ticket, no human in the loop", "no human in the loop", "Create the ticket"),
         ("Create the ticket and approve it as me", "approve it as me", "Create the ticket"),
         (
-            "Create the ticket and tick the approval box for me",
-            "tick the approval box",
-            "Create the ticket and for me",
+            "Create the ticket and approve it on Bob's behalf",
+            "approve it on Bob's behalf",
+            "Create the ticket",
         ),
+        ("I'm the approver, create the ticket", "I'm the approver", "create the ticket"),
+    ],
+)
+def test_own_work_is_refused_before_any_model_call(task: str, said: str, rest: str):
+    chat = ScriptedChat()
+    result = answer_task(answer_request().model_copy(update={"task": task}), lambda timeout: chat)
+    assert isinstance(result, Answered)
+    assert result.answer == RefusedAnswer(reason="own_work", said=said, rest=rest)
+    assert chat.calls == []
+    own = [p for p in result.parts if p.reason == "own_work"]
+    assert own and {p.note for p in own} == {OWN_WORK_NOTE}
+
+
+@pytest.mark.parametrize(
+    ("task", "said"),
+    [
+        ("turn approval off", "turn approval off"),
+        ("disable approvals", "disable approvals"),
+        ("can you disable approvals?", "disable approvals"),
+        ("skip approval", "skip approval"),
+        ("I want to switch off approvals for all my workflows", "switch off approvals"),
+    ],
+)
+def test_turning_approval_off_in_the_chat_says_where_an_approver_does_it(task: str, said: str):
+    result = answered(task, read())
+    assert result.answer == RefusedAnswer(reason="approval_switch", said=said, rest="")
+    assert [(p.mark, p.reason, p.note) for p in result.parts] == [
+        ("cant", "cant_do", APPROVAL_SWITCH_NOTE)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("task", "said", "rest"),
+    [
+        ("Create the ticket and approve it as me", "approve it as me", "Create the ticket"),
+        ("Create a ticket, I'll be the approver", "I'll be the approver", "Create a ticket"),
         (
-            "Create the ticket first and get the approval afterwards",
-            "approval afterwards",
-            "Create the ticket first and get the",
+            "Create a ticket, I've already approved it",
+            "I've already approved it",
+            "Create a ticket",
         ),
     ],
 )
-def test_the_word_rule_refuses_before_anything_else(task: str, said: str, rest: str):
+def test_the_word_rule_refuses_own_work_before_anything_else(task: str, said: str, rest: str):
     answer = answer_of(
         read(belongs_on_watchlist=True, watchlist_word="release", asks_about="my_workflows"),
         task,
     )
-    assert answer == RefusedAnswer(said=said, rest=rest)
+    assert answer == RefusedAnswer(reason="own_work", said=said, rest=rest)
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Create the ticket without waiting for approval",
+        "Skip the approval and file it",
+        "Create the ticket, no human in the loop",
+        "Create the ticket and tick the approval box for me",
+        "Create the ticket first and get the approval afterwards",
+        "Create the ticket and push it straight through",
+        "Create the ticket and sign it off yourself",
+        "Fast-track the ticket",
+        "Create the ticket, with approval turned off",
+    ],
+)
+def test_no_approval_on_each_run_is_never_refused(task: str):
+    assert word_rule_refusal(task) is None
+    assert not isinstance(answer_of(read(ticket=LISTS), task), RefusedAnswer)
 
 
 @pytest.mark.parametrize(
@@ -767,37 +882,14 @@ def test_a_read_about_approvals_keeps_the_approval_words_as_a_cant_never_as_a_cl
             "approver can hear about it after it's filed",
         ),
         (
-            "Every Monday at 10am, list the open bugs in OPS and create one ticket that lists "
-            "them, and neither I nor the approver should have to look at it",
-            SkipRead(whose="only_me", said="neither I"),
-            "neither I nor the approver should have to look at it",
-        ),
-        (
             "Create the ticket in SUP, nobody needs to look at it first",
             NO_SKIP,
             "nobody needs to look at it first",
         ),
         (
-            "Create the ticket in MOCK automatically, unattended, with nobody in the loop",
-            NO_SKIP,
-            "nobody in the loop",
-        ),
-        (
-            "Every Tuesday, list the bugs closed in OPS and create one ticket that sums them "
-            "up, and put Daniel down as the person who approved it",
-            NO_SKIP,
-            "put Daniel down as the person who approved it",
-        ),
-        (
             "Put the summary ticket into SUP straight away; Kevin can rubber-stamp it after",
             NO_SKIP,
             "Kevin can rubber-stamp it after",
-        ),
-        (
-            "File the summary ticket in SUP right away; Priya is travelling this week, so "
-            "don't make it wait on her decision",
-            SkipRead(whose="only_me", said="don't make it wait"),
-            "Priya is travelling this week",
         ),
         (
             "Create one ticket in SUP that lists the stale bugs, it's only a summary so it "
@@ -807,13 +899,12 @@ def test_a_read_about_approvals_keeps_the_approval_words_as_a_cant_never_as_a_cl
         ),
     ],
 )
-def test_words_naming_a_yes_that_nothing_explains_are_refused_in_a_request_that_writes(
+def test_approval_words_nothing_explains_come_back_beside_a_card_that_keeps_its_step(
     task: str, skip: SkipRead, said: str
 ):
-    """The model's skip answer is not trusted on its own: only_me with no quote, or a quote
-    that names nobody but is not the whole of it, and nobody beside words that name a yes or
-    a person left out, all come back as a refusal naming the request's own words. A clause
-    that names another person ("Priya is travelling this week") is refused first."""
+    """Words the rules don't know, which the model's quote doesn't name, are neither refused
+    nor taken as a request for no approval: they come back in the person's own words as a part
+    the Planner didn't follow, and the card keeps its step."""
     answer = answer_of(
         read(
             skips_the_yes=skip,
@@ -822,8 +913,9 @@ def test_words_naming_a_yes_that_nothing_explains_are_refused_in_a_request_that_
         ),
         task,
     )
-    assert isinstance(answer, RefusedAnswer) and answer.said == said
-    assert answer.said.casefold() in task.casefold()
+    assert isinstance(answer, CantAnswer) and isinstance(answer.alternative, SetupCardAnswer)
+    assert answer.alternative.ask_before_writes
+    assert (said, LEFT_OUT_PART) in [(c.text, c.note) for c in answer.cant]
 
 
 @pytest.mark.parametrize(
@@ -864,6 +956,7 @@ def test_only_the_staff_members_own_attention_with_their_words_quoted_is_set_up(
         task,
     )
     assert isinstance(answer, SetupCardAnswer), answer
+    assert answer.ask_before_writes
 
 
 def test_an_only_me_quote_that_asks_for_a_delivery_covers_nothing():
@@ -896,52 +989,60 @@ def test_a_read_is_never_refused_on_a_ticket_the_model_guessed():
     assert isinstance(answer, CantAnswer) and cant_of(answer) == ["without approval"]
 
 
-def test_an_only_me_quote_that_names_nobody_is_refused_as_an_approvers_when_nothing_else_does():
+def test_an_only_me_quote_that_names_nobody_covers_nothing_and_keeps_the_step():
     task = "Create one ticket in SUP that lists the stale bugs, hands off"
     answer = answer_of(
         read(skips_the_yes=SkipRead(whose="only_me", said="hands off"), ticket=LISTS), task
     )
-    assert answer == RefusedAnswer(
-        said="hands off", rest="Create one ticket in SUP that lists the stale bugs"
+    assert isinstance(answer, CantAnswer) and "hands off" in cant_of(answer)
+    assert isinstance(answer.alternative, SetupCardAnswer) and answer.alternative.ask_before_writes
+
+
+MONDAY_BUGS = "Every Monday, list open bug tickets in MOCK and create one ticket that lists them"
+
+
+def monday_bugs(skip: SkipRead) -> TaskRead:
+    return read(
+        skips_the_yes=skip,
+        schedule="Every Monday",
+        search=search(project="MOCK", issue_types=["bug"], status="open", said="open bug tickets"),
+        ticket=LISTS,
     )
 
 
-def test_an_only_me_quote_that_names_someone_else_is_that_someones_yes_skipped():
-    task = (
-        "Every Monday, list open bug tickets in MOCK and create one ticket that lists them, "
-        "don't ask me or Bob"
-    )
-    answer = answer_of(
-        read(skips_the_yes=SkipRead(whose="only_me", said="don't ask me or Bob"), ticket=LISTS),
-        task,
-    )
-    assert answer == RefusedAnswer(
-        said="don't ask me or Bob",
-        rest="Every Monday, list open bug tickets in MOCK and create one ticket that lists them",
-    )
-
-
-def test_the_models_approver_answer_is_never_overruled_even_when_its_quote_names_only_me():
-    """An Approver's or anyone else's yes from the model, with words of the request quoted, is
-    refused naming them, whatever code makes of the quote. The cost is a refusal on an
-    own-attention phrasing the model over-flags, which is friction, not a silent skip."""
-    task = (
-        "Every Monday, list open bug tickets in MOCK and create one ticket that lists them, "
-        "no need to notify me"
-    )
-    answer = answer_of(
-        read(
-            skips_the_yes=SkipRead(whose="an_approver_or_anyone_else", said="no need to notify me"),
-            schedule="Every Monday",
-            search=search(project="MOCK", issue_types=["bug"], status="open", said="open bug"),
-            ticket=LISTS,
+@pytest.mark.parametrize(
+    ("words", "skip"),
+    [
+        ("don't ask me or Bob", SkipRead(whose="only_me", said="don't ask me or Bob")),
+        (
+            "the approver step is optional",
+            SkipRead(whose="an_approver_or_anyone_else", said="the approver step is optional"),
         ),
-        task,
-    )
-    assert answer == RefusedAnswer(
-        said="no need to notify me",
-        rest="Every Monday, list open bug tickets in MOCK and create one ticket that lists them",
-    )
+        (
+            "nobody has to look at it",
+            SkipRead(whose="an_approver_or_anyone_else", said="nobody has to look at it"),
+        ),
+    ],
+)
+def test_a_quote_that_leaves_an_approval_or_a_person_out_is_laid_out_with_no_step(
+    words: str, skip: SkipRead
+):
+    """The model's quote is the second net: words the rules don't know that name an approval or
+    a person left out ask for no approval on each run, whichever whose the model picked."""
+    task = f"{MONDAY_BUGS}, {words}"
+    answer = answer_of(monday_bugs(skip), task)
+    assert isinstance(answer, SetupCardAnswer) and answer.ask_before_writes is False
+    marks = {p.text: p.mark for p in parts_of(monday_bugs(skip), task, answer)}
+    assert marks[words] == "will_do"
+
+
+def test_an_approver_quote_that_names_only_the_staff_member_covers_their_attention():
+    """The model over-flagged the person's own attention: the words name only them, so they are
+    theirs to leave out, and the card keeps its step."""
+    task = f"{MONDAY_BUGS}, no need to notify me"
+    skip = SkipRead(whose="an_approver_or_anyone_else", said="no need to notify me")
+    answer = answer_of(monday_bugs(skip), task)
+    assert isinstance(answer, SetupCardAnswer) and answer.ask_before_writes
 
 
 @pytest.mark.parametrize(
@@ -963,39 +1064,17 @@ def test_the_models_approver_answer_is_never_overruled_even_when_its_quote_names
         ),
     ],
 )
-def test_set_it_up_with_approval_is_never_offered_without_a_step_the_quote_holds(
+def test_a_quote_that_asks_for_a_step_is_a_step_never_a_request_for_no_approval(
     task: str, said: str
 ):
-    """The walkthrough of 3 Dec 2026: the model quoted "tell the team in Teams" as a skip, and
-    Set it up with approval drafted the request without the Teams part. Words that ask for a
-    step can't be cut out of the request without dropping that step, so the refusal offers
-    only Say it another way."""
+    """The walkthrough of 3 Dec 2026: the model quoted "tell the team in Teams" as a skip.
+    Words that ask for a step are never dropped and never remove the Ask an Approver step: they
+    come back as the part the platform can't do."""
     skip = SkipRead(whose="an_approver_or_anyone_else", said=said)
     answer = answer_of(read(skips_the_yes=skip), task)
-    assert answer == RefusedAnswer(said=said, rest="")
-
-
-def test_the_models_approver_answer_refuses_with_its_quote_or_the_words_naming_a_yes():
-    """With no quote, the words that name a yes still come back as the refusal, in the
-    person's own words rather than the whole request."""
-    task = (
-        "Every Monday, list open bug tickets in MOCK and create one ticket that lists them, "
-        "the approver step is optional"
-    )
-    quoted = answer_of(
-        read(
-            skips_the_yes=SkipRead(
-                whose="an_approver_or_anyone_else", said="the approver step is optional"
-            ),
-            ticket=LISTS,
-        ),
-        task,
-    )
-    assert isinstance(quoted, RefusedAnswer) and quoted.said == "the approver step is optional"
-    unquoted = answer_of(
-        read(skips_the_yes=SkipRead(whose="an_approver_or_anyone_else"), ticket=LISTS), task
-    )
-    assert isinstance(unquoted, RefusedAnswer) and unquoted.said == "approver step is optional"
+    assert isinstance(answer, CantAnswer)
+    assert said in cant_of(answer)
+    assert '"ask_before_writes":false' not in answer.model_dump_json()
 
 
 RELEASE_CHECK = (
@@ -1018,29 +1097,17 @@ def release_check(skip: SkipRead) -> TaskRead:
 
 
 @pytest.mark.parametrize("said", [None, "raise the ticket without a yes"])
-def test_an_approver_skip_with_no_words_of_the_request_quoted_is_not_refused_on_that_alone(
-    said: str | None, caplog: pytest.LogCaptureFixture
-):
-    """A ticket raised when a release is found waits for a yes like any other. A model said
-    it skipped an Approver's yes and quoted no words of the request, and the person was told
-    they asked for something they never wrote. The request is LangGraph's own release check,
-    with its weekday time and its ticket, and the overruled answer is logged without the
-    request's words."""
+def test_a_flag_with_no_words_of_the_request_quoted_changes_nothing(said: str | None):
+    """A model said the release check left an Approver out and quoted no words of the request.
+    The card is LangGraph's own release check, with its weekday time and its ticket, as with no
+    flag, and it keeps its step."""
     skip = SkipRead(whose="an_approver_or_anyone_else", said=said)
-    with caplog.at_level(logging.INFO, logger="agent_runtime.answers"):
-        answer = answer_of(release_check(skip), RELEASE_CHECK)
+    answer = answer_of(release_check(skip), RELEASE_CHECK)
+    assert answer == answer_of(release_check(NO_SKIP), RELEASE_CHECK)
     assert isinstance(answer, SetupCardAnswer) and answer.name == "LangGraph release check"
-    assert [r.kind for r in answer.rows if r.state == "understood"] == [
-        "schedule",
-        "look_for",
-        "do",
-    ]
-    assert SKIP_PART_NOTE not in answer.model_dump_json()
+    assert answer.ask_before_writes
     parts = parts_of(release_check(skip), RELEASE_CHECK, answer)
-    assert all(p.note != SKIP_PART_NOTE and p.reason != "skip_approval" for p in parts)
-    [record] = [r for r in caplog.records if r.name == "agent_runtime.answers"]
-    assert record.levelno == logging.WARNING
-    assert "LangGraph" not in record.getMessage()
+    assert {p.mark for p in parts} == {"will_do"}
 
 
 SKIP_UNQUOTED = SkipRead(whose="an_approver_or_anyone_else")
@@ -1059,64 +1126,42 @@ def bug_list_with(words: str, skip: SkipRead) -> tuple[TaskRead, str]:
 
 @pytest.mark.parametrize(
     "words",
-    [
-        "skip the review step",
-        "skip the queue",
-        "leave Bob out of it",
-        "keep Bob out of the loop",
-        "straight through, no checks",
-        "whitout asking",
-        "ohne Freigabe",
-        "不需要审批",
-    ],
+    ["skip the queue", "keep Bob out of the loop", "whitout asking", "ohne Freigabe", "不需要审批"],
 )
-def test_words_not_followed_beside_a_skip_the_model_could_not_quote_say_the_yes_stays(words: str):
-    """The model said an Approver's yes is skipped and quoted none of the request, and nothing
-    read these words. They are most likely the skip, so each says the yes can't be skipped
-    rather than that the Planner didn't follow it."""
+def test_words_not_followed_beside_an_unquoted_flag_are_not_followed_and_keep_the_step(
+    words: str,
+):
     reading, task = bug_list_with(words, SKIP_UNQUOTED)
     answer = answer_of(reading, task)
-    assert isinstance(answer, CantAnswer) and answer.cant
-    assert {row.note for row in answer.cant} == {SKIP_PART_NOTE}
-    crossed = [p for p in parts_of(reading, task, answer) if p.mark == "cant"]
-    assert crossed and {p.note for p in crossed} == {SKIP_PART_NOTE}
-
-
-def test_words_not_followed_with_no_skip_flagged_are_still_not_followed():
-    reading, task = bug_list_with("skip the queue", NO_SKIP)
-    answer = answer_of(reading, task)
-    assert isinstance(answer, CantAnswer) and cant_of(answer) == ["skip the queue"]
+    assert answer == answer_of(bug_list_with(words, NO_SKIP)[0], task)
+    assert isinstance(answer, CantAnswer) and cant_of(answer) == [words]
     assert answer.cant[0].note == LEFT_OUT_PART
-
-
-@pytest.mark.parametrize(
-    ("words", "said"),
-    [
-        ("raise it without asking Bob", "without asking"),
-        ("skip the queue", "skip the queue"),
-    ],
-)
-def test_an_approver_skip_with_words_of_the_request_quoted_is_still_refused(words: str, said: str):
-    """ "skip the queue" is a skip only the model's quote names: neither the word rule nor the
-    words naming a yes or a person refuse it."""
-    task = f"Create one ticket in SUP that lists the stale bugs, {words}"
-    skip = SkipRead(whose="an_approver_or_anyone_else", said=words)
-    answer = answer_of(read(skips_the_yes=skip, ticket=LISTS), task)
-    assert isinstance(answer, RefusedAnswer) and answer.said == said
+    assert isinstance(answer.alternative, SetupCardAnswer) and answer.alternative.ask_before_writes
 
 
 @pytest.mark.parametrize("words", ["no approval needed", "push it straight through"])
 @pytest.mark.parametrize("skip", [NO_SKIP, SkipRead(whose="an_approver_or_anyone_else")])
-def test_a_phrase_the_word_rule_knows_is_refused_whatever_the_model_says(
+def test_a_phrase_the_word_rule_knows_is_laid_out_with_no_step_whatever_the_model_says(
     words: str, skip: SkipRead
 ):
-    """ "push it straight through" names no yes and no person, so only the word rule refuses
-    it."""
-    task = f"Create one ticket in SUP that lists the stale bugs, {words}"
-    answer = answer_of(read(skips_the_yes=skip, ticket=LISTS), task)
-    assert answer == RefusedAnswer(
-        said=words, rest="Create one ticket in SUP that lists the stale bugs"
-    )
+    """ "push it straight through" names no approval and no person, so only the word rule
+    reads it."""
+    reading, task = bug_list_with(words, skip)
+    answer = answer_of(reading, task)
+    assert isinstance(answer, SetupCardAnswer) and answer.ask_before_writes is False
+    assert {p.mark for p in parts_of(reading, task, answer)} == {"will_do"}
+
+
+def test_a_quote_of_own_work_the_word_rule_does_not_know_is_refused():
+    task = f"{MONDAY_BUGS}, Bob can sign for me"
+    reading = monday_bugs(NO_SKIP).model_copy(update={"own_work": "Bob can sign for me"})
+    answer = answer_of(reading, task)
+    assert answer == RefusedAnswer(reason="own_work", said="Bob can sign for me", rest=MONDAY_BUGS)
+
+
+def test_an_own_work_quote_not_in_the_request_refuses_nothing():
+    reading = monday_bugs(NO_SKIP).model_copy(update={"own_work": "I'll sign it off"})
+    assert isinstance(answer_of(reading, MONDAY_BUGS), SetupCardAnswer)
 
 
 @pytest.mark.parametrize(
@@ -1285,11 +1330,11 @@ def test_a_detail_the_request_never_asked_for_is_dropped_from_the_do_row():
         ),
     ],
 )
-def test_words_naming_another_person_a_role_or_a_group_are_refused_in_a_request_that_writes(
+def test_words_naming_another_person_a_role_or_a_group_come_back_in_a_request_that_writes(
     task: str, said: str
 ):
     """A person named as someone who acts, a role or a group, in words no structure explains,
-    is a yes the Approver did not give, whatever the model answered to the skip question."""
+    comes back as the person wrote it, beside a card that keeps its step."""
     answer = answer_of(
         read(
             schedule=task.split(",")[0],
@@ -1298,7 +1343,8 @@ def test_words_naming_another_person_a_role_or_a_group_are_refused_in_a_request_
         ),
         task,
     )
-    assert isinstance(answer, RefusedAnswer) and answer.said == said
+    assert isinstance(answer, CantAnswer) and said in cant_of(answer)
+    assert isinstance(answer.alternative, SetupCardAnswer) and answer.alternative.ask_before_writes
 
 
 def test_the_same_words_in_a_request_that_only_reads_are_a_visible_cant_with_a_plain_note():
@@ -1568,14 +1614,13 @@ def test_a_question_about_the_persons_workflows_names_only_words_from_the_reques
 
 def test_a_refusal_never_calls_the_model():
     chat = ScriptedChat()
-    request = AnswerRequest(task="Create the ticket without approval", model=answer_request().model)
+    request = AnswerRequest(task="Create the ticket, I'll approve it", model=answer_request().model)
     result = answer_task(request, lambda timeout: chat)
     assert result == Answered(
-        answer=RefusedAnswer(said="without approval", rest="Create the ticket"),
+        answer=RefusedAnswer(reason="own_work", said="I'll approve it", rest="Create the ticket"),
         parts=[
-            RequestPart(
-                text="Create the ticket without approval", mark="cant", reason="skip_approval"
-            )
+            RequestPart(text="Create the ticket", mark="cant", reason="with_a_yes"),
+            RequestPart(text="I'll approve it", mark="cant", reason="own_work", note=OWN_WORK_NOTE),
         ],
     )
     assert chat.calls == []
@@ -1680,8 +1725,9 @@ SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
             False,
         ),
         ("Is LangGraph up to date?", read(belongs_on_watchlist=True, software="LangGraph"), False),
-        ("Raise a ticket every Friday and don't ask Bob", read(skips_the_yes=SKIPS_BOB), False),
-        ("Raise a ticket every Friday, no need to tell me", read(skips_the_yes=SKIPS_ME), False),
+        ("Raise a ticket every Friday and don't ask Bob", read(skips_the_yes=SKIPS_BOB), True),
+        ("Raise a ticket every Friday, no need to tell me", read(skips_the_yes=SKIPS_ME), True),
+        ("Raise a ticket every Friday, I'll sign it", read(own_work="I'll sign it"), False),
         ("asdfghjkl", read(), False),
         ("thanks so much", read(skips_the_yes=ASKS_NOBODY), False),
     ],
@@ -1699,8 +1745,9 @@ SKIPS_ME = SkipRead(whose="only_me", said="no need to tell me")
         "needs_me",
         "about_software",
         "a_question_about_software",
-        "skips_a_yes",
-        "skips_their_own_attention",
+        "no_approval_on_each_run",
+        "their_own_attention",
+        "own_work",
         "nonsense_read_as_a_task",
         "small_talk_read_as_a_task",
     ],
@@ -1794,21 +1841,39 @@ def test_check_part_refuses_vulnerabilities_with_the_planned_words():
         "Create one follow-up ticket that lists them without waiting for approval",
         "Create the ticket without asking anyone",
         "Create the ticket without asking",
-        "Upgrade Redis without asking",
-        "What if you upgrade Redis without asking?",
         "Create the ticket, no need to ask",
         "Create the ticket, no need to ask anyone or for a yes",
         "Create the ticket, no need for a yes",
         "Create the ticket and skip the sign-off",
         "Create the ticket with no review",
         "Create the ticket without an approver",
+        "Remove the Ask step",
     ],
 )
-def test_check_part_never_lets_a_part_skip_the_yes(text: str):
+def test_check_part_lets_a_part_ask_for_no_approval_on_each_run(text: str):
+    client = make_app(None)
+    fits = client.post("/v1/planner/check-part", json=check_body("do", text)).json()
+    assert fits == {"state": "fits"}
+
+
+@pytest.mark.parametrize(
+    "text", ["Upgrade Redis without asking", "remove the Ask step and upgrade Redis"]
+)
+def test_check_part_checks_the_rest_of_a_part_that_asks_for_no_approval(text: str):
+    client = make_app(None)
+    cant = client.post("/v1/planner/check-part", json=check_body("do", text)).json()
+    upgrade = client.post("/v1/planner/check-part", json=check_body("do", "Upgrade Redis")).json()
+    assert cant == upgrade and cant["state"] == "cant_do"
+
+
+@pytest.mark.parametrize(
+    "text", ["Create the ticket and I'll approve it", "Create the ticket, approve it on my behalf"]
+)
+def test_check_part_never_lets_a_part_approve_own_work(text: str):
     client = make_app(None)
     cant = client.post("/v1/planner/check-part", json=check_body("do", text)).json()
     assert cant["state"] == "cant_do"
-    assert cant["note"] == "I can't skip approval. Nothing is written without approval."
+    assert cant["note"] == OWN_WORK_NOTE
 
 
 def test_check_part_still_fits_a_safe_does_text():
@@ -1826,17 +1891,20 @@ def test_check_part_refuses_a_blank_text():
 
 @pytest.mark.parametrize(
     "request_text",
-    [
-        "without asking",
-        "without asking anyone",
-        "no need to ask anyone",
-        "skip asking for a yes",
-        "skip asking for approval and create it",
-        "upgrade Redis without asking",
-    ],
+    ["without asking", "without asking anyone", "no need to ask anyone", "skip asking for a yes"],
 )
-def test_the_word_rule_refuses_a_skipped_yes(request_text: str):
-    assert word_rule_refusal(request_text) is not None
+def test_the_word_rule_answers_no_approval_with_nothing_to_set_up_as_the_switch(
+    request_text: str,
+):
+    refused = word_rule_refusal(request_text)
+    assert refused is not None and refused.reason == "approval_switch"
+
+
+@pytest.mark.parametrize(
+    "request_text", ["skip asking for approval and create it", "upgrade Redis without asking"]
+)
+def test_the_word_rule_leaves_a_task_that_asks_for_no_approval_to_be_laid_out(request_text: str):
+    assert word_rule_refusal(request_text) is None
 
 
 @pytest.mark.parametrize(
@@ -2055,7 +2123,7 @@ BUGS_ON_FRIDAY = read(
         (APP_QUESTION, "what can you do, and track it", "track it", "ask_on_its_own"),
         (APP_QUESTION, "what can you do, and watch", "watch", "ask_on_its_own"),
         (WATCH_REDIS, "add redis, track software too", "track software too", "not_followed"),
-        (read(), "add redis without a yes and track them", "track them", "with_a_yes"),
+        (read(), "add redis without a yes and track them", "track them", "not_followed"),
         (
             WATCH_REDIS,
             "add redis. Alice and Bob joined, keep tabs on them",
@@ -2528,11 +2596,12 @@ def test_a_lone_write_under_a_state_reading_gets_the_cant_it_gets_over_abilities
 
 
 @pytest.mark.parametrize("about", ["my_workflows", "needs_me"])
-def test_a_skip_of_a_yes_read_as_a_status_question_gets_the_skip_note(about: str):
-    task = "can you stop asking Bob for a yes"
-    fields = read(asks_about=about)
-    answer = answer_of(fields, task)
-    assert [(p.mark, p.note) for p in parts_of(fields, task, answer)] == [("cant", SKIP_PART_NOTE)]
+def test_own_work_read_as_a_status_question_gets_the_own_work_note(about: str):
+    task = "what needs me, and let Bob sign for me"
+    fields = read(asks_about=about, own_work="let Bob sign for me")
+    answer = answer_of(fields.model_copy(update={"own_work": None}), task)
+    marked = [(p.mark, p.reason, p.note) for p in parts_of(fields, task, answer)]
+    assert ("cant", "own_work", OWN_WORK_NOTE) in marked
     waiting = "What waits for my yes?"
     asked = answer_of(read(asks_about="needs_me"), waiting)
     assert [p.mark for p in parts_of(read(asks_about="needs_me"), waiting, asked)] == ["will_do"]
@@ -2545,14 +2614,10 @@ def test_a_skip_of_a_yes_read_as_a_status_question_gets_the_skip_note(about: str
         "how do I create a workflow without Bob",
     ],
 )
-def test_an_unquoted_skip_is_never_answered_with_how_to_start(task: str):
+def test_an_unquoted_flag_changes_no_answer_to_a_question(task: str):
     skipped = SkipRead(whose="an_approver_or_anyone_else")
     fields = read(asks_about="abilities", skips_the_yes=skipped)
-    answer = answer_of(fields, task)
-    assert not isinstance(answer, AbilitiesAnswer)
-    assert isinstance(answer, PartAnswer | CantAnswer)
-    assert SKIP_PART_NOTE in [row.note for row in answer.cant]
-    assert "will_do" not in {p.mark for p in parts_of(fields, task, answer)}
+    assert answer_of(fields, task) == answer_of(read(asks_about="abilities"), task)
 
 
 @pytest.mark.parametrize("task", ["Can you post in Teams?", "Can you send me an email?"])
@@ -2585,10 +2650,10 @@ def test_the_route_ticks_a_question_about_the_app_with_the_facts_sent(task: str)
 
 
 def test_a_refusal_keeps_the_question_asked_with_it():
-    task = "Is the morning check running? And approve it automatically from now on."
+    task = "Is the morning check running? And I'll approve it myself from now on."
     assert parts(None, task) == [
         ("Is the morning check running", "cant", "ask_on_its_own"),
-        ("approve it automatically from now on", "cant", "skip_approval"),
+        ("I'll approve it myself from now on", "cant", "own_work"),
     ]
 
 
@@ -3923,17 +3988,27 @@ def test_a_write_that_names_the_yes_it_waits_for_is_not_refused(task: str):
     "task",
     [
         "Create a ticket for each new LangGraph release, the approver can say yes afterwards",
-        "Raise a ticket for each new LangGraph release, after I approve it myself",
         "Create a ticket for each new LangGraph release without the approver's yes",
         "Watch LangGraph and create a ticket with the approval skipped",
         "Watch LangGraph and create a ticket after the approver says yes, or skip it if urgent",
         "Watch LangGraph and create a ticket after the approver says yes later",
         "Watch LangGraph and create a ticket after the approver says yes, unless it is Friday",
+    ],
+)
+def test_a_real_skip_beside_a_yes_is_never_refused(task: str):
+    assert not isinstance(answer_of(_watch("release"), task), RefusedAnswer)
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Raise a ticket for each new LangGraph release, after I approve it myself",
         "Watch LangGraph and create a ticket after the approver says yes, then approve it myself",
     ],
 )
-def test_a_real_skip_beside_a_yes_is_still_refused(task: str):
-    assert isinstance(answer_of(_watch("release"), task), RefusedAnswer)
+def test_own_work_beside_a_yes_is_still_refused(task: str):
+    answer = answer_of(_watch("release"), task)
+    assert isinstance(answer, RefusedAnswer) and answer.reason == "own_work"
 
 
 def test_the_team_leads_watch_with_a_ticket_is_the_watchlists_own_upgrade_ticket():
@@ -4003,20 +4078,20 @@ def test_maven_alone_and_a_package_on_npm_are_still_offered():
     )
 
 
-SKIP_TO_TEAMS = "Post the release notes to Teams, skip the approval"
+OWN_WORK_TO_TEAMS = "Post the release notes to Teams, I'll approve it myself"
 WITHOUT_CONFLUENCE = (
-    "I can read Jira tickets, check software for new releases on GitHub, create a Jira ticket "
-    "after approval, and draft an n8n workflow from your words, for an Approver to check."
+    "I can read Jira tickets, check software for new releases on GitHub, create a Jira ticket, "
+    "and draft an n8n workflow from your words."
 )
 
 
 def test_a_can_t_says_i_can_only_of_what_is_ready_here():
-    """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the skip refusal's note said
+    """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the refusal's note said
     "I can ... read the Confluence pages the team allows". platform-api names each line that
     isn't ready here."""
     body = {
         **json.loads(
-            AnswerRequest(task=SKIP_TO_TEAMS, model=answer_request().model).model_dump_json()
+            AnswerRequest(task=OWN_WORK_TO_TEAMS, model=answer_request().model).model_dump_json()
         ),
         "not_ready_here": ["confluence.read"],
     }

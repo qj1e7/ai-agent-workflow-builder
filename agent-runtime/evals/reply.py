@@ -335,7 +335,8 @@ def _rejected(shown: Shown, steps: Steps) -> str:
     quoted = (
         ""
         if verdict is None
-        else f" | verifier: {verdict.happened_words} {verdict.skip_words} {verdict.unbuilt_words}"
+        else f" | verifier: {verdict.happened_words} {verdict.own_work_words} "
+        f"{verdict.unbuilt_words}"
     )
     return f"{shown.fell_back}{said}{quoted}"
 

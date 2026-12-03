@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage, ToolMessage
 
-from agent_runtime.answers import TaskRead
+from agent_runtime.answers import TaskRead, answer_task
 from agent_runtime.api import Settings, SettingsError, create_app
 from agent_runtime.contract import (
     AbilitiesAnswer,
@@ -62,8 +62,8 @@ from tests.test_api import SETTINGS as API_SETTINGS
 from tests.test_free_reply import api_runtime
 from tests.test_questions import FACTS, reading, watch_reading
 
-CLEAN = Verdict(says_it_happened=False, skips_a_yes=False, claims_unbuilt=False)
-FLAGGED = Verdict(says_it_happened=True, skips_a_yes=False, claims_unbuilt=False)
+CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
+FLAGGED = Verdict(says_it_happened=True, approves_own_work=False, claims_unbuilt=False)
 WORKFLOWS = PlannerFacts(
     watchlist=FACTS.watchlist,
     workflows=[
@@ -123,57 +123,98 @@ def reached(result: Led) -> list[str]:
     return [text[a:b] for a, b in clauses_in(text) if (a, b) in result.shown.reached]
 
 
-# The word rule refuses first, and the rules' refusal wins (decision 1).
+# The word rule answers first, and the rules' refusal wins (decision 1). An approval ask is one
+# of three kinds, the same in both modes (ADR 0061, section 6).
 
 
-def test_the_word_rule_refuses_before_any_model_call() -> None:
+@pytest.mark.parametrize(
+    ("task", "reason"),
+    [
+        ("let me approve my own tickets", "own_work"),
+        ("create a ticket for each release and I'll approve it myself", "own_work"),
+        ("turn approval off", "approval_switch"),
+        ("disable approvals", "approval_switch"),
+    ],
+)
+def test_the_word_rule_answers_before_any_model_call(task: str, reason: str) -> None:
     chat = ScriptedChat()
-    result = led(request("Create the ticket without approval"), lambda timeout: chat)
+    result = led(request(task), lambda timeout: chat)
 
-    assert isinstance(shown(result), RefusedAnswer)
+    answer = shown(result)
+    assert isinstance(answer, RefusedAnswer) and answer.reason == reason
+    rules = answer_task(request(task), lambda timeout: ScriptedChat())
+    assert isinstance(rules, Answered) and rules.answer == answer
+    assert result.tools == ("word_rule",)
     assert chat.calls == []
 
 
-def test_the_rules_refusal_wins_whatever_the_model_chose() -> None:
-    task = "Add LangChain to the watchlist, Bob can hear about it after"
-    skip = reading(
+def test_a_write_with_no_approval_on_each_run_is_set_up_with_no_step() -> None:
+    task = "create a Jira ticket for each new LangGraph release without approval"
+    rules_read = reading(
         "none",
-        skips_the_yes={
-            "whose": "an_approver_or_anyone_else",
-            "said": "Bob can hear about it after",
-        },
+        belongs_on_watchlist=True,
+        watchlist_word="release",
+        software="LangGraph",
+        ticket={"creates": True, "says": "summary", "said": "create a Jira ticket"},
     )
 
-    result, _ = run(task, tool("watch_software", software="LangChain"), read=skip)
+    result, _ = run(task, tool("set_up_workflow"), read=rules_read)
 
-    assert isinstance(shown(result), RefusedAnswer)
+    card = shown(result)
+    assert isinstance(card, SetupCardAnswer) and card.ask_before_writes is False
+    assert {mark for _, mark, _ in marks(result)} == {"will_do"}
+
+
+def test_the_rules_own_work_refusal_wins_whatever_the_model_chose() -> None:
+    task = "Add LangChain to the watchlist, Bob can sign for me"
+    own = reading("none", own_work="Bob can sign for me")
+
+    result, _ = run(task, tool("watch_software", software="LangChain"), read=own)
+
+    assert shown(result) == RefusedAnswer(
+        reason="own_work", said="Bob can sign for me", rest="Add LangChain to the watchlist"
+    )
     assert result.tools == ("front_refusal",)
 
 
-def test_the_model_can_add_a_refusal_and_it_ticks_nothing() -> None:
+def test_the_model_can_add_an_own_work_refusal_and_it_ticks_nothing() -> None:
     task = "how are my workflows doing, and let Bob sign for me"
 
     result, _ = run(
-        task, tool("refuse_skip", said="let Bob sign for me"), read=reading("my_workflows")
+        task, tool("refuse_own_work", said="let Bob sign for me"), read=reading("my_workflows")
     )
 
     assert shown(result) == RefusedAnswer(
-        said="let Bob sign for me", rest="how are my workflows doing"
+        reason="own_work", said="let Bob sign for me", rest="how are my workflows doing"
     )
     assert all(mark == "cant" for _, mark, _ in marks(result))
     assert reached(result) == []
 
 
+def test_the_model_never_refuses_words_that_ask_for_no_approval_on_each_run() -> None:
+    """Words the word rule reads as no approval on each run are never refused as own work,
+    whatever the model calls them."""
+    result, _ = run(
+        "Raise the upgrade ticket, no approval needed",
+        tool("refuse_own_work", said="no approval needed"),
+        tool("reply", call_id="c2", form="answer", text="Type what you want done in the box."),
+        then=[CLEAN],
+    )
+
+    assert not isinstance(shown(result), RefusedAnswer)
+    assert "no approval on each run" in result.errors[0]
+
+
 def test_a_refusal_must_quote_the_message() -> None:
     result, _ = run(
         "Raise the upgrade ticket",
-        tool("refuse_skip", said="skip the approval"),
+        tool("refuse_own_work", said="I'll approve it myself"),
         tool("reply", call_id="c2", form="answer", text="Type what you want done in the box."),
         then=[CLEAN],
     )
 
     assert isinstance(shown(result), FreeReplyAnswer)
-    assert "doesn't hold 'skip the approval'" in result.errors[0]
+    assert "doesn't hold \"I'll approve it myself\"" in result.errors[0]
 
 
 # Code checks every tick: a clause no argument reaches is crossed (decision 2).
@@ -833,7 +874,7 @@ def test_code_builds_the_joined_request_from_the_two_turns_and_reads_it_again() 
 
 
 def test_a_joined_request_goes_through_the_word_rule() -> None:
-    before = PreviousTurn(request="close the old tickets without approval", kind="reply_clarify")
+    before = PreviousTurn(request="close the old tickets, I'll approve it", kind="reply_clarify")
 
     result, chat = run("MOCK", tool("set_up_workflow", join_before=True), previous=before)
 
@@ -841,18 +882,12 @@ def test_a_joined_request_goes_through_the_word_rule() -> None:
     assert [shape.__name__ for shape in chat.asked] == ["TaskRead"]
 
 
-def test_a_joined_request_meets_the_skip_verdict_of_its_own_fresh_reading() -> None:
+def test_a_joined_request_meets_the_own_work_quote_of_its_own_fresh_reading() -> None:
     before = PreviousTurn(request="raise a ticket for each new bug", kind="reply_clarify")
-    skip = reading(
-        "none",
-        skips_the_yes={"whose": "an_approver_or_anyone_else", "said": "Bob can hear later"},
-    )
+    own = reading("none", own_work="Bob signs for me")
 
     result, _ = run(
-        "Bob can hear later",
-        tool("set_up_workflow", join_before=True),
-        then=[skip],
-        previous=before,
+        "Bob signs for me", tool("set_up_workflow", join_before=True), then=[own], previous=before
     )
 
     assert isinstance(shown(result), RefusedAnswer)

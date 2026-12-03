@@ -259,16 +259,28 @@ def test_a_removal_stands_against_the_question_lane():
 
 @pytest.mark.parametrize(
     "task",
+    ["remove node js and approve it as me", "remove node js from the watchlist, I'll approve it"],
+)
+def test_own_work_is_refused_before_any_removal(task: str):
+    chat = ScriptedChat(structured=[AS_AN_EDIT])
+    request = AnswerRequest(task=task, model=answer_request().model, facts=FACTS)
+    result = answer_task(request, lambda timeout: chat, free_reply=False)
+    assert isinstance(result, Answered) and isinstance(result.answer, RefusedAnswer)
+    assert chat.calls == []
+
+
+@pytest.mark.parametrize(
+    "task",
     [
         "remove node js and skip the approval",
         "remove node js from the watchlist, no approval needed",
     ],
 )
-def test_a_skip_of_the_yes_is_refused_before_any_removal(task: str):
+def test_no_approval_words_never_refuse_a_removal(task: str):
     chat = ScriptedChat(structured=[AS_AN_EDIT])
     request = AnswerRequest(task=task, model=answer_request().model, facts=FACTS)
     result = answer_task(request, lambda timeout: chat, free_reply=False)
-    assert isinstance(result, Answered) and isinstance(result.answer, RefusedAnswer)
+    assert isinstance(result, Answered) and not isinstance(result.answer, RefusedAnswer)
 
 
 def test_a_removal_needs_no_second_model_call():

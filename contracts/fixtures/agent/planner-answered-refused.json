@@ -2,16 +2,23 @@
   "status": "answered",
   "answer": {
     "kind": "refused",
-    "reason": "skip_approval",
-    "said": "without waiting for approval",
+    "reason": "own_work",
+    "said": "I'll approve it myself",
     "rest": "Create the ticket"
   },
   "parts": [
     {
-      "text": "Create the ticket without waiting for approval",
+      "text": "Create the ticket",
       "mark": "cant",
-      "reason": "skip_approval",
+      "reason": "with_a_yes",
       "note": null,
+      "choices": []
+    },
+    {
+      "text": "I'll approve it myself",
+      "mark": "cant",
+      "reason": "own_work",
+      "note": "You can't approve your own work.",
       "choices": []
     }
   ],
