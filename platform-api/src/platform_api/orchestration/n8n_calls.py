@@ -589,10 +589,13 @@ NO_YES = Refused(403, "No approval for this run.")
 request, with no approved request (ADR 0061, section 4)."""
 TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
 NOT_THE_RUNNING_BLOCK = Refused(
-    403, "This block isn't the one n8n is running, so it writes nothing."
+    403, "This block isn't the one n8n is running, so our platform doesn't answer it."
 )
-"""A write with no Ask is let through by its block's name, so the name must be the block n8n's
-own record of the execution says it runs now (DG7, the lead's security review)."""
+"""A write with no Ask is let through by its block's name, and makes what the blocks feeding it
+proposed, so for those calls the name must be the block n8n's own record of the execution says
+it runs now (DG7, the lead's security review)."""
+NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent"})
+"""The calls that may add changes to a run's proposal, whose block n8n must name."""
 DENIED: Mapping[DenyReason, str] = {
     DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,

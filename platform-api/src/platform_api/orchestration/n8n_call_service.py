@@ -48,6 +48,7 @@ from platform_api.orchestration.n8n_calls import (
     DELETED_BEFORE,
     DENIED,
     GITHUB_RELEASES,
+    NAMED_BY_N8N,
     NO_EXECUTION,
     NO_TELL_FLOW,
     NO_YES,
@@ -536,8 +537,14 @@ class NodeCalls:
     async def call(self, call: NodeCall) -> CallResult:
         if isinstance(call.work, WriteCall):
             return await self._write(call)
+        ran_as = None
+        if call.kind in NAMED_BY_N8N:
+            named = await self._running_block(call)
+            if not isinstance(named, str):
+                return named
+            ran_as = named
         async with self._db.transaction("orchestration") as uow:
-            admitted = await self._admit(uow, call)
+            admitted = await self._admit(uow, call, ran_as)
         if admitted == NOT_OURS:
             await self._take_off_if_deleted(call.execution_id)
         if not isinstance(admitted, Admitted):
@@ -564,7 +571,9 @@ class NodeCalls:
                 "could not take deleted workflow %s off in n8n: %s", facts.workflow_id, error
             )
 
-    async def _admit(self, uow: UnitOfWork, call: NodeCall) -> Admitted | CallResult:
+    async def _admit(
+        self, uow: UnitOfWork, call: NodeCall, ran_as: str | None = None
+    ) -> Admitted | CallResult:
         linked = await self._linked_run(uow, call)
         if not isinstance(linked, str):
             return linked
@@ -600,7 +609,7 @@ class NodeCalls:
             return answer
         if await self._book.working_in_run(uow, run_id, call):
             return BUSY
-        call_id = await self._book.claim(uow, call, run_id)
+        call_id = await self._book.claim(uow, call, run_id, ran_as)
         return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record)
 
     async def _ran_version(
@@ -1265,9 +1274,9 @@ class NodeCalls:
         writing = WritingAs(call.node_name, test, deployed)
         held = await self._the_request(uow, record.state)
         if writing.unasked and not test and held is None:
-            refused = await self._not_the_running_block(call)
-            if refused is not None:
-                return refused
+            named = await self._running_block(call)
+            if not isinstance(named, str):
+                return named
         match admit_write(record.state, call.execution_id, held, uow.now, writing):
             case Refused() as refused:
                 return await self._refuse(uow, call, run_id, refused)
@@ -1327,22 +1336,25 @@ class NodeCalls:
         await self._commit(uow, record, working.would_make(shown, left_out, unread))
         return answer
 
-    async def _not_the_running_block(self, call: NodeCall) -> CallResult | None:
-        """A write with no Ask is let through by its block's name, which the call's body carries,
-        so the name must be the block n8n's own record of the execution says it runs now. Not
-        kept, so the real block's own call still gets its answer."""
+    async def _running_block(self, call: NodeCall) -> str | CallResult:
+        """The block n8n's own record of the execution says it runs now, which must be the one
+        the call's body names: for a write with no Ask, which is let through by that name, and
+        for a call that may propose changes, which such a write makes by that name. One n8n
+        can't show is refused too, as n8n retries it. Neither is kept, so the real block's own
+        call still gets its answer. It costs one read of the execution from n8n."""
         facts = await self._n8n.execution(call.execution_id)
         if facts is None:
             return NO_EXECUTION
-        if facts.running != call.node_name:
+        if facts.running is None or facts.running != call.node_name:
             log.warning(
-                "refused write call %r of n8n execution %s: n8n runs %r",
+                "refused %s call %r of n8n execution %s: n8n runs %r",
+                call.kind,
                 call.node_name,
                 call.execution_id,
                 facts.running,
             )
             return NOT_THE_RUNNING_BLOCK
-        return None
+        return facts.running
 
     async def _act_as_deployed(
         self,

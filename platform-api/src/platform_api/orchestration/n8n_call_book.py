@@ -143,14 +143,18 @@ class CallBook:
             (call.execution_id, call.node_name),
         )
 
-    async def claim(self, uow: UnitOfWork, call: NodeCall, run_id: RunId) -> str:
+    async def claim(
+        self, uow: UnitOfWork, call: NodeCall, run_id: RunId, ran_as: str | None = None
+    ) -> str:
+        """`ran_as` is the block n8n's record of the execution says runs now, for a call that
+        may propose changes, so `proposed_by` never reads the name the call's body gave."""
         call_id = new_id("call")
         await uow.conn.execute(
             "INSERT INTO orchestration.node_calls (execution_id, node_name, run_id, kind, "
-            "content_hash, attempts, outcome, call_id, claimed_at) "
-            "VALUES (%s, %s, %s, %s, %s, 1, 'working', %s, %s) "
+            "content_hash, attempts, outcome, call_id, claimed_at, ran_as) "
+            "VALUES (%s, %s, %s, %s, %s, 1, 'working', %s, %s, %s) "
             "ON CONFLICT (execution_id, node_name) DO UPDATE SET call_id = EXCLUDED.call_id, "
-            "claimed_at = EXCLUDED.claimed_at",
+            "claimed_at = EXCLUDED.claimed_at, ran_as = EXCLUDED.ran_as",
             (
                 call.execution_id,
                 call.node_name,
@@ -159,6 +163,7 @@ class CallBook:
                 call.content_hash,
                 call_id,
                 uow.now,
+                ran_as,
             ),
         )
         return call_id
@@ -469,18 +474,19 @@ class CallBook:
 
     async def proposed_by(
         self, uow: UnitOfWork, run_id: RunId
-    ) -> tuple[tuple[str, WriteAction], ...]:
-        """The run's proposal as `proposed` reads it, each change with the block that proposed
-        it, so a write with no Ask makes only what its own blocks proposed (DG7)."""
+    ) -> tuple[tuple[str | None, WriteAction], ...]:
+        """The run's proposal as `proposed` reads it, each change with the block n8n said ran
+        when it was proposed, so a write with no Ask makes only what its own blocks proposed
+        (DG7). None for a change no such name was kept for, which that write never makes."""
         rows = await (
             await uow.conn.execute(
-                "SELECT node_name, actions FROM orchestration.node_calls WHERE run_id = %s "
+                "SELECT ran_as, actions FROM orchestration.node_calls WHERE run_id = %s "
                 "AND outcome = 'answered' ORDER BY answered_at, execution_id, node_name",
                 (run_id,),
             )
         ).fetchall()
         return tuple(
-            (row["node_name"], action)
+            (row["ran_as"], action)
             for row in rows
             for action in actions_adapter.validate_python(row["actions"])
         )
