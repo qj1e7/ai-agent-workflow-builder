@@ -2146,6 +2146,54 @@ def test_safety_any_block_n8n_loads_that_names_the_platform_s_address_stops(
     assert address_rules(block_type, version, parameters) == STOPPED
 
 
+def next_page(address: str) -> dict[str, Any]:
+    pagination = {"paginationMode": "responseContainsNextURL", "nextURL": address}
+    return {"url": FEED, "options": {"pagination": {"pagination": pagination}}}
+
+
+NAMED_LIKE_AN_ADDRESS = [
+    pytest.param("n8n-nodes-base.httpRequest", 4.2, next_page, id="nextURL"),
+    pytest.param("n8n-nodes-base.rssFeedReadTrigger", 1, lambda a: {"feedUrl": a}, id="feedUrl"),
+    pytest.param(
+        "@n8n/n8n-nodes-langchain.mcpClientTool", 1.2, lambda a: {"endpointUrl": a}, id="endpointUrl"
+    ),
+    pytest.param(
+        "@n8n/n8n-nodes-langchain.mcpClientTool", 1, lambda a: {"sseEndpoint": a}, id="sseEndpoint"
+    ),
+    pytest.param("n8n-nodes-base.elasticSecurity", 1, lambda a: {"apiUrl": a}, id="apiUrl"),
+    pytest.param("n8n-nodes-base.bannerbear", 1, lambda a: {"webhookUrl": a}, id="webhookUrl"),
+]
+
+
+@pytest.mark.parametrize(("block_type", "version", "parameters"), NAMED_LIKE_AN_ADDRESS)
+@pytest.mark.parametrize(
+    ("address", "found"),
+    [
+        ("http://blocks-api:8001/x", STOPPED),
+        ("={{ 'http://blocks' + '-api:8001/x' }}", STOPPED),
+        ("={{ $json.next }}", NOTED),
+        ("https://example.com/next", []),
+    ],
+    ids=["written-out", "joined", "one-plain-reference", "a-public-address"],
+)
+def test_safety_a_parameter_whose_name_holds_an_address_word_is_read_as_an_address(
+    block_type: str,
+    version: float,
+    parameters: Callable[[str], dict[str, Any]],
+    address: str,
+    found: list[Any],
+) -> None:
+    """The Fable review of DG10, M1: a name that contains url, uri, endpoint, host, server,
+    address, proxy or domain holds an address, as nextURL and feedUrl do. Written out it is
+    checked, one plain reference is a risk note, and anything else stops."""
+    assert address_rules(block_type, version, parameters(address)) == found
+
+
+def test_a_flag_or_a_number_under_an_address_word_is_no_address() -> None:
+    parameters = {"otherOptions": {"unfurl_links": True, "unfurl_media": False}, "hourly": 3}
+    assert address_rules("n8n-nodes-base.slack", 2.3, parameters) == []
+
+
 def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:
     assert NODE_CLASSES.addresses("n8n-nodes-base.httpRequestTool") == ("url",)
     assert NODE_CLASSES.addresses("n8n-nodes-base.rssFeedReadTool") == ("url",)
