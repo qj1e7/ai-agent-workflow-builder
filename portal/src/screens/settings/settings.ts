@@ -284,9 +284,12 @@ const N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = {
   invited: 'n8n: waiting for them to set a password',
   none: 'n8n: no account yet',
 }
+const MY_N8N_ACCOUNT_WORDS: Record<'invited' | 'none', string> = { ...N8N_ACCOUNT_WORDS, invited: 'n8n: waiting for you to set a password' }
 
-export function personStatusWords(person: PersonOut): string | null {
-  const n8n = person.n8n_access && person.n8n_account !== 'ready' ? N8N_ACCOUNT_WORDS[person.n8n_account] : null
+/** `own` when the row is the viewer's, so it speaks to them. */
+export function personStatusWords(person: PersonOut, own: boolean): string | null {
+  const words = own ? MY_N8N_ACCOUNT_WORDS : N8N_ACCOUNT_WORDS
+  const n8n = person.n8n_access && person.n8n_account !== 'ready' ? words[person.n8n_account] : null
   const said = [person.signed_in ? null : NOT_SIGNED_IN_WORDS, n8n].filter((part) => part !== null)
   return said.length > 0 ? said.join('. ') : null
 }

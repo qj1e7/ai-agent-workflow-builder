@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PRODUCT } from '../../shell/product'
 import rejectedView from '@contracts/fixtures/views/rejected.final.json'
-import type { ApprovalStepView, RunViewOf } from '../../api/types'
+import type { ApprovalStepView, RunOutcome, RunViewOf } from '../../api/types'
 import type { LiveRun } from './liveRun'
 import card from '@contracts/fixtures/runs/card.json'
 import failure from '@contracts/fixtures/runs/failure.json'
@@ -55,6 +55,15 @@ describe('a Tell in the run\'s chat', () => {
     const would = 'Would have posted to CODESparks Ops and emailed the team\'s list. Nothing was sent in a test run.'
     expect(lineOf(told(would, false), nameOf, null)).toEqual({ speaker: { kind: 'platform' }, text: would, tone: 'plain' })
     expect(lineOf(told('Not confirmed: the Tell flow answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
+  })
+})
+
+describe('the end of a run that wrote nothing, in the run\'s chat', () => {
+  const finished = (outcome: RunOutcome): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null })
+
+  it('says nothing was written, which a Tell line before it never contradicts', () => {
+    expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Nothing was written.')
+    expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Nothing was written.')
   })
 })
 
@@ -296,7 +305,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
 
   it('says a test run passed and wrote nothing, never that it is done or found nothing new', () => {
     expect(stage({ outcome: 'test_passed' })).toBe('Test run passed up to the approval step. Nothing was written.')
-    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. There was nothing new to write.')
+    expect(stage({ outcome: 'nothing_to_write', test: true })).toBe('Test run passed. Nothing was written.')
     expect(runPill({ ...base, outcome: 'test_passed' })).toEqual({ label: 'Test run passed', tone: 'ok' })
     expect(runPill({ ...base, outcome: 'nothing_to_write', test: true })).toEqual({ label: 'Test run passed', tone: 'ok' })
   })

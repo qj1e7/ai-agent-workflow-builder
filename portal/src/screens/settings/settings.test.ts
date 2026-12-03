@@ -268,9 +268,9 @@ describe('who can change settings', () => {
 
 describe('a person', () => {
   it('who has not signed in yet says so', () => {
-    expect(personStatusWords(DAVE)).toBe(NOT_SIGNED_IN_WORDS)
+    expect(personStatusWords(DAVE, false)).toBe(NOT_SIGNED_IN_WORDS)
     expect(NOT_SIGNED_IN_WORDS).toBe('Hasn’t signed in yet')
-    expect(personStatusWords(PEOPLE[0] as PersonOut)).toBeNull()
+    expect(personStatusWords(PEOPLE[0] as PersonOut, false)).toBeNull()
   })
 })
 

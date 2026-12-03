@@ -90,6 +90,7 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
+    CARD_SUMMARY_LIMIT,
     NO_SANDBOX,
     SANDBOX_NOT_MADE,
     Approved,
@@ -172,10 +173,8 @@ RETRIED: Final = frozenset({NOT_TAKEN, UNREAD_TEST})
 """The builder's words for n8n not answering, which the set-up job tries again."""
 CHANGE_NAME: Final = "a change to {name}"
 """How the Teams card names it: "Alice asks to set up a change to Release check."."""
-IN_SHORT: Final = (
-    "A change to a live workflow, made in the sandbox. The live version keeps running until an "
-    "Approver approves it."
-)
+CARD_CHANGES: Final = 3
+"""At most this many What changed lines on the Teams card, fewer when they don't fit."""
 IN_SANDBOX_SAID: Final = "Set in the sandbox"
 """A change is always made in a sandbox copy, so its settings were set there."""
 APPROVAL_LINE: Final = "It goes live only after an Approver approves it and its test run passes."
@@ -304,6 +303,22 @@ def and_meanwhile(words: str, life: Lifecycle | None, base: int, until_yes: bool
         case Draft() | Deleted() | None:
             return words
     return f"{words} {then}"
+
+
+def in_short_of(changes: Sequence[str], life: Lifecycle | None, base: int) -> str:
+    """The Teams card's In short: what changed, as the approval page leads with it, then what
+    runs meanwhile. Each line is whole, so only as many as fit the card are named, and the rest
+    are counted."""
+
+    def told(shown: int) -> str:
+        more = len(changes) - shown
+        rest = [f"And {more} more. Open the request to see them all."] if more else []
+        return and_meanwhile(" ".join([*changes[:shown], *rest]), life, base, until_yes=True)
+
+    shown = min(len(changes), CARD_CHANGES)
+    while shown > 1 and len(told(shown)) > CARD_SUMMARY_LIMIT:
+        shown -= 1
+    return told(shown)
 
 
 def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
@@ -745,13 +760,16 @@ class Changes:
             log.error("change %s no longer matches its digest", change_id)
             return Refused(COPY_GONE)
         report = await self._report(row)
+        base = await _version_document(conn, row.use_case_id, row.base_version)
         request = await self._approvals.send(
             SetUpAsk(
                 drafted_id=change_id,
                 revision=row.base_version + 1,
                 digest=Digest(row.digest),
                 name=CHANGE_NAME.format(name=row.name),
-                in_short=IN_SHORT,
+                in_short=in_short_of(
+                    changes_between(base, row.document), await self._life(row), row.base_version
+                ),
                 parties=frozenset({row.opened_by, sender.user_id}),
                 sent_by=sender.user_id,
                 approvers=approvers_for(report),

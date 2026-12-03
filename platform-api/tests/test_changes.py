@@ -34,6 +34,7 @@ from platform_api.builder.changes import (
 from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
+from platform_api.builder.lifecycle import On
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
@@ -60,6 +61,7 @@ from platform_api.orchestration.n8n import N8nError, N8nWorkflow
 from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
+from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
@@ -363,6 +365,34 @@ async def test_its_maker_and_sender_can_t_approve_and_the_page_leads_with_what_c
     assert refused.status_code == 403
     await c.approvals.work_once()
     assert c.channel.posted[-1].name == "a change to LangGraph release check"
+
+
+async def test_the_teams_card_leads_with_what_changed_as_the_approval_page_does(c: ChangeLab):
+    """Walkthrough 3, H-03: the card said only "A change to a live workflow, made in the
+    sandbox", while the page led with "Now runs every Monday at 11:00"."""
+    _, _, sent = await c.sent()
+    page = await c.page(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+
+    assert page["change"]["changes"] == ["Now runs every day at 7:30."]
+    assert c.channel.posted[-1].in_short == (
+        "Now runs every day at 7:30. Version 1 keeps running until an Approver says yes."
+    )
+
+
+def test_the_card_names_what_changed_as_far_as_it_fits_and_says_how_many_more():
+    tail = "Version 1 keeps running until an Approver says yes."
+    short = [f"Added “Step {n}”." for n in range(5)]
+    assert changes_module.in_short_of(short, On(), 1) == (
+        f"{' '.join(short[:3])} And 2 more. Open the request to see them all. {tail}"
+    )
+    name = "Read the latest releases of the project on GitHub every week, number"
+    long = [f"Changed “{name} {n}”." for n in range(4)]
+    said = changes_module.in_short_of(long, On(), 1)
+    assert len(said) <= SUMMARY_LIMIT and "…" not in said
+    assert said.startswith(long[0]) and said.endswith(tail)
+    shown = sum(line in said for line in long)
+    assert 0 < shown < 3 and f"And {len(long) - shown} more." in said
 
 
 async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_its_test_passes(
