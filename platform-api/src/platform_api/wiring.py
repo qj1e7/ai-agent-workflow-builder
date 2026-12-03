@@ -268,7 +268,8 @@ def practice_jira_of(settings: Settings, db: Database) -> PracticeJira | None:
     0035). Its token comes from the callback signing key."""
     if not settings.jira.practice:
         return None
-    return PracticeJira(db, practice_token(settings.callback_signing_key), settings.public_base_url)
+    token = practice_token(settings.callback_signing_key)
+    return PracticeJira(db, token, settings.public_base_url, (settings.watchlist_jira_project,))
 
 
 def jira_key(settings: Settings) -> N8nKey:

@@ -58,6 +58,14 @@ class NewIssue:
 
 
 @dataclass(frozen=True)
+class JiraProject:
+    """A project the key can see, by its key and the name people know it by."""
+
+    key: str
+    name: str
+
+
+@dataclass(frozen=True)
 class IssueSearch:
     """Tickets in these projects that match any of the words, newest first."""
 

@@ -6,7 +6,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.db import Database
-from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.jira import PRACTICE_SITE, JiraProject
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
@@ -153,3 +153,14 @@ async def test_the_practice_jira_refuses_a_bad_date_in_updated_with_jiras_words(
     )
     assert response.status_code == 400
     assert "field 'updated'" in response.text
+
+
+async def test_the_practice_jira_lists_the_team_s_project_and_each_one_a_ticket_is_in(
+    db: Database,
+):
+    """It has every project Jira would allow, so it lists the ones anybody can see in it: the
+    team's, before any ticket, and each project a ticket was made in."""
+    kit = PracticeKit(db, projects=("MOCK",))
+    assert await kit.jira.projects() == [JiraProject("MOCK", "MOCK")]
+    await kit.store.create("OPS", "Elsewhere", "", [], "Task")
+    assert [project.key for project in await kit.jira.projects()] == ["MOCK", "OPS"]

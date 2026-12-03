@@ -389,6 +389,14 @@ async def myself(version: str, request: Request, practice: Practice) -> Response
     )
 
 
+@router.get(API + "/project", include_in_schema=False)
+async def list_projects(version: str, request: Request, practice: Practice) -> Response:
+    if (refused := _gate(request, practice, version)) is not None:
+        return refused
+    listed = [{"id": key, "key": key, "name": key} for key in await practice.projects()]
+    return JSONResponse(listed)
+
+
 @router.get(API + "/project/{key}", include_in_schema=False)
 async def get_project(version: str, key: str, request: Request, practice: Practice) -> Response:
     """The practice Jira has every project whose key Jira would allow."""

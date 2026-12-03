@@ -1,7 +1,7 @@
 """The practice Jira for tests: its store, served over in-process HTTP, and the one adapter and
 write connector that call it, as wiring sets them up (ADR 0035)."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 
 import httpx
@@ -35,9 +35,11 @@ class PracticeKit:
     operations = JiraWriteConnector.operations
     site = PRACTICE_SITE
 
-    def __init__(self, db: Database, flavor: JiraFlavor = "datacenter") -> None:
+    def __init__(
+        self, db: Database, flavor: JiraFlavor = "datacenter", projects: Sequence[str] = ()
+    ) -> None:
         token = practice_token(SIGNING_KEY)
-        self.store = PracticeJira(db, token, "http://localhost:8080")
+        self.store = PracticeJira(db, token, "http://localhost:8080", projects)
         app = FastAPI()
         app.state.practice_jira = self.store
         app.include_router(practice_router)
