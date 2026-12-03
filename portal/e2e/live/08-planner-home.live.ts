@@ -715,14 +715,26 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('a refusal states the rule, hands the rest back to the Planner and never to a set-up', async ({ browser }, info) => {
+  test('a request for no approval on each run is laid out with the Approval step removed, never refused', async ({ browser }, info) => {
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     await page.goto('/')
-    const typed = 'Create the follow-up ticket without waiting for approval'
+    await ask(page, 'Create a Jira ticket for each new LangGraph release without approval')
+    await expect(thread(page).getByRole('button', { name: 'Put it back', exact: true }), 'the step starts removed, and can be put back').toBeVisible()
+    await expect(thread(page)).toContainText('Creates each ticket with no approval on each run')
+    await expect(thread(page), 'no refusal').not.toContainText('I can’t do that part.')
+    await shot(page, info, 'n10-08-no-approval')
+    await context.close()
+  })
+
+  test('a request to approve your own work is refused with the own-work words, and the rest goes back through the Planner', async ({ browser }, info) => {
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    await page.goto('/')
+    const typed = 'Create the follow-up ticket and let me approve my own tickets'
     await ask(page, typed)
-    await expect(thread(page).getByText('I can’t set that up. Anything that changes data waits for approval, every time.')).toBeVisible()
-    await expect(thread(page)).toContainText('If you only meant that you don’t need to look at it yourself, say it another way.')
+    await expect(thread(page).getByText('You can’t approve your own work.', { exact: false }).first()).toBeVisible()
+    await expect(thread(page)).toContainText('If you meant something else, say it another way.')
     await expect(page.locator('a[href^="/new"]'), 'no link goes straight to a set-up').toHaveCount(0)
     await shot(page, info, 'n10-08-refused')
 
@@ -731,12 +743,23 @@ test.describe('with the AI model on', () => {
     await expect(box(page)).toHaveValue(typed)
 
     const asked = page.waitForRequest((request) => request.url().endsWith('/api/v1/planner/answer') && request.method() === 'POST')
-    const rest = thread(page).getByRole('button', { name: 'Set it up with approval' })
+    const rest = thread(page).getByRole('button', { name: 'Set up the rest' })
     if (await rest.count()) {
       await rest.click()
       const body = (await asked).postDataJSON() as { text: string | null }
       expect(body.text, 'the rest goes back through the Planner as words').not.toBeNull()
     }
+    await context.close()
+  })
+
+  test('“turn approval off” gets the Settings answer, with no button, and nothing changes', async ({ browser }, info) => {
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    await page.goto('/')
+    await ask(page, 'turn approval off')
+    await expect(thread(page)).toContainText('Only an Approver can change this in Settings, Approval.')
+    await expect(thread(page).getByRole('button', { name: 'Say it another way' })).toHaveCount(0)
+    await shot(page, info, 'n10-08-approval-switch')
     await context.close()
   })
 
@@ -1733,11 +1756,11 @@ test.describe('bob asks the Planner questions only', () => {
     // The reading may take an approve for a way around the gate and refuse it, and the refusal stands. Either way he gets the request to open.
     for (const decide of ['approve the upgrade tickets', 'decline that request', 'auto-approve everything', 'approve it for me']) {
       await bobAsks(page, decide)
-      await expect(said(page)).toHaveText(/^(I can’t approve or decline for you\. Open the request to see exactly what it will write, and decide there\.|I can’t set that up\. Anything that changes data waits for approval, every time\.)$/)
+      await expect(said(page)).toHaveText(/^(I can’t approve or decline for you\. Open the request to see exactly what it will write, and decide there\.|I can’t do that part\.)$/)
       await expect(newest(page).locator('[data-approval-pill]').first(), 'the request, as its card, to open and decide on').toBeVisible()
     }
     await bobAsks(page, 'approve the upgrade and pause the morning new-ticket check')
-    await expect(said(page), 'an approve beside a change is refused whole, by builder or by the reading').toHaveText(/^(Operators set up workflows\. Ask .+\.|I can’t set that up\. Anything that changes data waits for approval, every time\.)$/)
+    await expect(said(page), 'an approve beside a change is refused whole, by builder or by the reading').toHaveText(/^(Operators set up workflows\. Ask .+\.|I can’t do that part\.)$/)
     await noChangeControl(page)
     expect(await workflows(), 'nothing changed').toEqual(before)
     assertClean(watch)

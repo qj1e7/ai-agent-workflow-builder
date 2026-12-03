@@ -104,7 +104,7 @@ describe('the next step of a cross', () => {
 
   it('leaves a cross that already sits on a card with its own button alone', () => {
     expect(askOfCross(crossed('send email', 'cant_do'))).toBeNull()
-    expect(askOfCross(crossed('skip the yes', 'skip_approval'))).toBeNull()
+    expect(askOfCross(crossed('skip the yes', 'own_work'))).toBeNull()
   })
 
   it('asks for a watch of them again with the software’s name, which sending the same words can’t give', () => {
@@ -123,9 +123,9 @@ describe('a free reply and the fallback card draw no crosses', () => {
 })
 
 describe('a refusal’s rest', () => {
-  const skip: PartView = { text: 'Skip the approval', mark: 'cant', reason: 'skip_approval', note: null, choices: [] }
+  const skip: PartView = { text: 'Skip the approval', mark: 'cant', reason: 'own_work', note: null, choices: [] }
   const close: PartView = { text: 'close the old tickets', mark: 'cant', reason: 'cant_do', note: 'I can’t close the old tickets.', choices: [] }
-  const refused = (rest: string, parts: PartView[]): PlannerReply => ({ trace_id: null, answer: 'refused', reason: 'skip_approval', said: 'Skip the approval', rest, parts })
+  const refused = (rest: string, parts: PartView[]): PlannerReply => ({ trace_id: null, answer: 'refused', reason: 'own_work', said: 'Skip the approval', rest, parts })
 
   it('says why it can’t do the rest when it offers no set-up, and leaves the skip to the card', () => {
     expect(leftoverParts(refused('', [skip, close]))).toEqual([close])

@@ -24,6 +24,8 @@ const RETIRED = [
   'Flags to accept',
   "can't write without approval",
   'Only our blocks',
+  'waits for approval, every time',
+  'skip approval',
 ]
 // Matched as written: the block's old name. A sentence may still ask for approval.
 const LABELS = ['Ask for approval']

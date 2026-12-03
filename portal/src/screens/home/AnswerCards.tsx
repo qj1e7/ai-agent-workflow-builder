@@ -14,7 +14,7 @@ import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../softw
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
 import { cantLines, capabilityCard, cardWords, notCheckingWords, offerLabel, oneLine, ownTimeOffer, questionActions, refusalNext, SAY_ANOTHER_WAY, START_LEAD, startingPoints, startSteps, stateWords, switchedSay, unwatchedSay, watchChoice, watchlistRunsWords, watchlistSwitchNote, type Asker, type WatchChoice } from './answers'
-import { cardFrom, upperFirst } from './card'
+import { cardFrom, removeStep, upperFirst } from './card'
 import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing, isOwnTime, onlyOwnTime, ownTimeOnCard } from './parts'
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
@@ -51,8 +51,9 @@ function partsOf(reply: SetupCardReply | PartReply): readonly PartView[] {
 const withCrosses = <T extends PlannerReply>(inner: T, outer: PlannerReply, keep: (part: PartView) => boolean): T => ({ ...inner, parts: outer.parts.filter(keep) })
 
 /** A set-up card from the Planner’s rows and parts. The person’s own words go with it, so a saved draft keeps them. */
-function startOf(reply: SetupCardReply | PartReply, typed: string, offered = false): CardStart {
-  return { form: cardFrom(reply.name, reply.rows, typed, partsOf(reply)), plan: null, draftId: null, similar: reply.similar, offered }
+export function startOf(reply: SetupCardReply | PartReply, typed: string, offered = false): CardStart {
+  const form = cardFrom(reply.name, reply.rows, typed, partsOf(reply))
+  return { form: reply.ask_before_writes ? form : removeStep(form, true), plan: null, draftId: null, similar: reply.similar, offered }
 }
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
@@ -293,6 +294,13 @@ export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extrac
   const { rest } = operator ? refusalNext(reply) : { rest: null }
   const newest = useMainButton()
   const main = operator ? newest : 'secondary'
+  if (reply.reason === 'approval_switch') {
+    return (
+      <Card title="How approvals work">
+        <p>Only an Approver can change this in Settings, Approval.</p>
+      </Card>
+    )
+  }
   return (
     <Card
       title="How approvals work"
@@ -307,7 +315,7 @@ export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extrac
                   page.ask(rest)
                 }}
               >
-                Set it up with approval
+                Set up the rest
               </Button>
             ) : null}
             <Button
@@ -324,9 +332,8 @@ export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extrac
       }
     >
       <p>
-        I can’t skip approval. You wrote <q>{reply.said}</q>.
+        You can’t approve your own work. You wrote <q>{reply.said}</q>.
       </p>
-      <p>Any Approver on your team except you decides on your requests, in Teams. Nobody approves their own work, and nothing approves itself.</p>
       <CardFold summary="Details">
         <p className="muted">{SAY_ANOTHER_WAY}</p>
       </CardFold>

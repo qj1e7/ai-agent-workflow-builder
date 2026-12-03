@@ -14,8 +14,8 @@ export const NOT_FOUND_WORDS = 'That agent is not in the library.'
 
 const LEADS: Record<HowShow, string> = {
   can: 'What the platform can do. An agent can use only what is listed under I can.',
-  agents: 'The agents behind software version checks. Anything that changes data waits for approval.',
-  tools: 'Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD, Jira and Confluence. A tool that changes data waits for approval, every time.',
+  agents: 'The agents behind software version checks. A workflow goes live only through Deploy to live.',
+  tools: 'Tools are how agents reach GitHub, Maven Central, npm, OSV, NVD, Jira and Confluence. A run waits for an Approver only at an Ask an Approver step.',
 }
 
 function useFocusBackToTile(shownId: string | null, cardOpen: boolean): void {

@@ -76,7 +76,7 @@ export const SAY = {
   cant: 'I can’t do that yet.',
   cantWithAlternative: 'I can’t do all of that, but I can set up something close.',
   which_software: 'Which software should I watch?',
-  refused: 'I can’t set that up. Anything that changes data waits for approval, every time.',
+  refused: 'I can’t do that part.',
   nothingNeeds: 'Nothing needs you right now.',
 } as const
 
@@ -314,7 +314,7 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'which_software':
       return SAY.which_software
     case 'refused':
-      return SAY.refused
+      return reply.reason === 'approval_switch' ? null : SAY.refused
     case 'pause':
     case 'resume':
       return switchSay(reply)
@@ -358,7 +358,7 @@ export function refusalNext(reply: { readonly rest: string }): RefusalNext {
   return { rest: rest === '' ? null : rest }
 }
 
-export const SAY_ANOTHER_WAY = 'If you only meant that you don’t need to look at it yourself, say it another way.'
+export const SAY_ANOTHER_WAY = 'If you meant something else, say it another way.'
 
 /** Check my workflows: one sentence from the same rows the Workflows list draws. Someone who isn’t an Operator reads the team’s. */
 export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): string {
