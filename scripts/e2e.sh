@@ -43,7 +43,7 @@ compose=(docker compose -p "$project" -f deploy/compose.yaml -f deploy/compose.e
 sim=(env SIM_PROJECT="$project-sim" SIM_LINK="$project" scripts/simulation.sh)
 if [ -n "$simulation" ]; then
   export SIMULATION_LINK_NETWORK="$project-sim_link"
-  API_K="${API_K:-practice_systems}"
+  API_K="${API_K:-practice_systems or test_p2_}"
 fi
 mkdir -p "$out"
 rm -f "$out/e2e.log" "$out/ui.log" "$out/compose.log" "$out/simulation.log"
