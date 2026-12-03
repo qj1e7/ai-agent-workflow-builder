@@ -113,6 +113,11 @@ class Lab:
     def creates(self) -> list[str]:
         return [c for c in self.n8n.calls if c == "POST /api/v1/credentials"]
 
+    async def history(self) -> list[tuple[str, str]]:
+        """Settings history's Systems lines, oldest first, with who made each change."""
+        changes = (await self.call("bob", "GET", "/api/v1/settings/history")).json()["changes"]
+        return [(c["by"], c["summary"]) for c in reversed(changes) if c["area"] == "systems"]
+
 
 def system_keys_lab(db: Database, people: People) -> tuple[SystemKeys, PlatformKeys, FakeN8n]:
     n8n = FakeN8n()
@@ -164,14 +169,33 @@ async def test_any_operator_adds_a_system_whose_test_passes_and_the_row_names_wh
         "allowedDomains": "acme.zendesk.com",
     }, "the key may reach only Zendesk's own host"
     assert not [k for k in sk.n8n.credentials if k.startswith("wab-t-")], "the tried key is gone"
-    async with sk.db.connection("orchestration") as conn:
-        changed = await (
-            await conn.execute(
-                "SELECT changed_by, summary FROM orchestration.settings_changes"
-                " WHERE area = 'systems'"
-            )
-        ).fetchall()
-    assert [(c["changed_by"], c["summary"]) for c in changed] == [("alice", "Zendesk was added.")]
+    assert await sk.history() == [
+        ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test.")
+    ]
+
+
+async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_where_it_points_now(
+    sk: Lab,
+):
+    """The Fable review of DG9, minor 9: a renewal pauses nothing, so the history keeps the old
+    and the new address and account, which is how a key now in another account is found."""
+    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.sweep()
+    await sk.put("zendesk", ZENDESK)
+    await sk.put("zendesk", {**ZENDESK, "email": "carol@example.test"}, user="carol")
+    await sk.put("slack", {"accessToken": "xoxb-new-1234"}, user="carol")
+    await sk.put("pagerduty", {"apiToken": "pd-token-1234"})
+
+    assert await sk.history() == [
+        ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test."),
+        (
+            "carol",
+            "Zendesk's key was renewed. Before: https://acme.zendesk.com, as ops@example.test."
+            " Now: https://acme.zendesk.com, as carol@example.test.",
+        ),
+        ("carol", "Slack's key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
+        ("alice", "PagerDuty was added at https://api.pagerduty.com."),
+    ]
 
 
 async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: Lab):
