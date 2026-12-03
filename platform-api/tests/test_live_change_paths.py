@@ -129,9 +129,7 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ),
     ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): entry("exempt", "stops"),
     ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): entry("exempt", "stops"),
-    ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): entry(
-        "exempt", "carried", "Builder._republish"
-    ),
+    ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): entry("exempt", "matches"),
     ("builder/service.py", "Builder._put_in_use", "put_back"): entry("exempt", "matches"),
     ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): entry(
         "exempt", "matches"
