@@ -39,6 +39,7 @@ from platform_api.builder.versions import (
 from platform_api.builder.watchlist import MovedToN8n
 from platform_api.db import Database
 from platform_api.orchestration import (
+    ALREADY_COMPARED,
     GRADING_RULES,
     ChangedInN8n,
     KnownOptions,
@@ -131,7 +132,9 @@ class Versions:
 
     async def parties(self, use_case_id: str, version: int, workflow_id: str) -> set[UserId]:
         row = await version_row(self.own, use_case_id, version)
-        ran = await self.own.lab.builder.facts.version(workflow_id, row["n8n_version_id"])
+        ran = await self.own.lab.builder.facts.version(
+            workflow_id, row["n8n_version_id"], ALREADY_COMPARED
+        )
         assert ran is not None
         return set(ran.parties)
 
@@ -481,7 +484,7 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     use_case_id, workflow_id = await on_and_changed(v, at_seven_thirty)
     second = await version_row(v.own, use_case_id, 2)
     assert (second["published_by"], second["published_in"]) == (None, "n8n")
-    ran = await v.builder.facts.version(workflow_id, second["n8n_version_id"])
+    ran = await v.builder.facts.version(workflow_id, second["n8n_version_id"], ALREADY_COMPARED)
     assert ran is None, "never deployed, so its runs stop at their first block, as for D5"
     versions = (await v.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
     assert versions["versions"][0] | {"at": None} == versions["versions"][0] | {
@@ -1388,7 +1391,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     )
     assert row == {"made": "moved_to_n8n", "also": [{"by": "bob", "in": "portal"}]}
     assert await v.parties(use_case_id, 1, workflow_id) == parties
-    ran = await v.builder.facts.version(workflow_id, before["n8n_version_id"])
+    ran = await v.builder.facts.version(workflow_id, before["n8n_version_id"], ALREADY_COMPARED)
     assert ran is not None and ran.grade == "needs_a_fix"
     fired = ExecutionFacts(workflow_id, "trigger", None, None, before["n8n_version_id"])
     assert decide_link(fired, None, None, ran, NOW) == VERSION_FAILED

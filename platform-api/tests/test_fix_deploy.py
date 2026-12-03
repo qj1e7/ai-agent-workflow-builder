@@ -19,7 +19,7 @@ from platform_api.builder.deploys import Passed, Stop
 from platform_api.builder.fixes import APPROVED, FIX_NAME, IN_SHORT, STALE, TEST_FAILED
 from platform_api.builder.layout import RECORD, record_runs
 from platform_api.builder.service import NOT_TAKEN
-from platform_api.orchestration import TYPE_OF
+from platform_api.orchestration import ALREADY_COMPARED, TYPE_OF
 from platform_api.orchestration.deploy_approvals import DeployAsk
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
@@ -292,7 +292,7 @@ async def test_safety_a_version_nobody_approved_is_still_refused_at_its_first_bl
     assert answer == VERSION_FAILED
     run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
     assert run is not None and isinstance(run.record.state, Failed)
-    assert await v.builder.facts.version(workflow_id, unapproved) is None
+    assert await v.builder.facts.version(workflow_id, unapproved, ALREADY_COMPARED) is None
 
 
 # Deploy to live, end to end with the builder's half faked

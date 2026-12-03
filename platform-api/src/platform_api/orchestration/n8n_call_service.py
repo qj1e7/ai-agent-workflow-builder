@@ -41,6 +41,7 @@ from platform_api.orchestration.n8n_call_book import (
     replayed,
 )
 from platform_api.orchestration.n8n_calls import (
+    ALREADY_COMPARED,
     ANOTHER_EXECUTION,
     BUSY,
     CHANGED_CALL,
@@ -95,6 +96,7 @@ from platform_api.orchestration.n8n_calls import (
     OwnWorkflow,
     PlatformWorkflow,
     ProposeCall,
+    RanWith,
     ReadCall,
     RecordCall,
     Recorded,
@@ -450,7 +452,7 @@ class NodeCalls:
             async with self._db.transaction("orchestration") as uow:
                 version_id = await self._book.version_of(uow, execution)
             if version_id is not None:
-                version = await self._workflows.version(workflow_id, version_id)
+                version = await self._workflows.version(workflow_id, version_id, ALREADY_COMPARED)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
             return NotRetryable(refused)
         if execution is None or self._failures is None:
@@ -600,7 +602,7 @@ class NodeCalls:
             return DELETED_BEFORE
         version = None
         if version_id is not None:
-            version = await self._workflows.version(workflow_id, version_id)
+            version = await self._workflows.version(workflow_id, version_id, ALREADY_COMPARED)
         return WRITES_REFUSED if refuses_writes(version) else None
 
     async def _stop_writes(
@@ -697,7 +699,7 @@ class NodeCalls:
             start = await self._book.start(uow, facts.start_nonce)
         version = None
         if version_id is not None:
-            ran_with = facts.settings or {}
+            ran_with = RanWith(facts.settings)
             version = await self._workflows.version(facts.workflow_id, version_id, ran_with)
         link = decide_link(facts, retried, start, version, uow.now, own.on)
 

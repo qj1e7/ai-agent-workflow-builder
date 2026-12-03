@@ -22,6 +22,7 @@ from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import (
+    ALREADY_COMPARED,
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
@@ -456,10 +457,10 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    assert await facts.version("wf1", draft) == RanVersion("safe", None), (
+    assert await facts.version("wf1", draft, ALREADY_COMPARED) == RanVersion("safe", None), (
         "moved by its deploy and not yet on, so it runs only as that deploy's test run"
     )
-    assert await facts.version("wf1", "v-unknown") is None
+    assert await facts.version("wf1", "v-unknown", ALREADY_COMPARED) is None
 
 
 async def test_a_version_published_from_the_portal_runs_as_the_person_who_published_it(
@@ -473,7 +474,7 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
             (use_case_id,),
         )
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    ran = await n8n_lab.facts().version("wf1", draft)
+    ran = await n8n_lab.facts().version("wf1", draft, ALREADY_COMPARED)
     assert ran == RanVersion("safe", Publisher(UserId("bob")))
 
 

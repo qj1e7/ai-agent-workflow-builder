@@ -16,6 +16,7 @@ from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.service import DeployedVersion
 from platform_api.db import Database
 from platform_api.orchestration import (
+    ALREADY_COMPARED,
     AgentToRun,
     N8nTarget,
     Publisher,
@@ -322,7 +323,7 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
         or {}
     )["n8n_workflow_id"]
     version_id = (await version_row(own, use_case_id, 1))["n8n_version_id"]
-    ran = await own.facts().version(workflow_id, version_id)
+    ran = await own.facts().version(workflow_id, version_id, ALREADY_COMPARED)
     assert ran is not None and ran.deployed is not None
     assert (ran.publisher, ran.deployed.by) == (Publisher(UserId("carol")), "carol")
     fired = ExecutionFacts(workflow_id, "trigger", None, None, version_id)

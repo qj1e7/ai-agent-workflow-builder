@@ -17,7 +17,7 @@ import json
 from collections.abc import Awaitable, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any, Literal, Protocol
+from typing import Any, Final, Literal, Protocol
 
 from platform_api.monitoring import NOTHING_READ_YET, not_found_words, stop_words
 from platform_api.orchestration.agents import CardInput, CardSpec, InputKind
@@ -238,16 +238,35 @@ class CannotRun:
     detail: str
 
 
+@dataclass(frozen=True)
+class RanWith:
+    """The settings an execution runs with, as its workflowData holds them, which a run's first
+    call compares with the deployed version's. None when n8n gave none, which matches no
+    version, not even one deployed with no settings."""
+
+    settings: Mapping[str, Json] | None
+
+
+@dataclass(frozen=True)
+class AlreadyCompared:
+    """The write and retry checks of a linked execution, whose first call compared its
+    settings: only the record and its systems are asked again."""
+
+
+ALREADY_COMPARED: Final = AlreadyCompared()
+type SettingsCheck = RanWith | AlreadyCompared
+
+
 class WorkflowFacts(Protocol):
     """What node calls need from the use case builder, which orchestration may not import."""
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None: ...
 
     async def version(
-        self, n8n_workflow_id: str, version_id: str, settings: Mapping[str, Json] | None = None
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
     ) -> RanVersion | None:
         """The version, if it may run: one a deploy record makes deployed, with each system it
-        names still in place, or one that runs only as its deploy's test run. With `settings`,
+        names still in place, or one that runs only as its deploy's test run. With RanWith,
         those an execution runs with must be the deployed version's too, as a run's first call
         checks them. None for any other."""
         ...

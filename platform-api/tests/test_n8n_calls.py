@@ -54,6 +54,7 @@ from platform_api.orchestration.n8n_calls import (
     RecordCall,
     Recorded,
     Refused,
+    SettingsCheck,
     TryLater,
     Work,
     WriteEntry,
@@ -133,7 +134,7 @@ class FakeWorkflows:
         return OwnWorkflow(SPEC)
 
     async def version(
-        self, n8n_workflow_id: str, version_id: str, settings: Mapping[str, Any] | None = None
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
     ) -> RanVersion | None:
         return self.versions.get(version_id)
 

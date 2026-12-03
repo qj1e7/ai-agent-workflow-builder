@@ -23,6 +23,7 @@ import pytest
 from platform_api.builder.deploys import HeldNow, SystemPlace
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.orchestration import ALREADY_COMPARED
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -144,7 +145,9 @@ async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_cal
     _, workflow_id = await made(v.own, on=True)
     published_without_the_yes(v, workflow_id)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
-    assert await v.builder.facts.version(workflow_id, live) is None, "the platform never stored it"
+    assert await v.builder.facts.version(workflow_id, live, ALREADY_COMPARED) is None, (
+        "the platform never stored it"
+    )
     assert not recorded(postgres, workflow_id, live), "and no deploy record names it"
 
     answer, sources = await first_call(v, workflow_id, "trigger", live)

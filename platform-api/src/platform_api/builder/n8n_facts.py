@@ -33,6 +33,7 @@ from platform_api.orchestration import (
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
+    AlreadyCompared,
     CannotRun,
     CardInput,
     CardRun,
@@ -45,6 +46,7 @@ from platform_api.orchestration import (
     OwnWorkflow,
     Publisher,
     RanVersion,
+    RanWith,
     ReadFailed,
     ReadReleasesRequest,
     ReadReleasesResult,
@@ -52,6 +54,7 @@ from platform_api.orchestration import (
     ReleasesNotFound,
     ReleasesNotRead,
     RunSpec,
+    SettingsCheck,
     SourceRead,
     SourceReads,
     WriteEntry,
@@ -118,6 +121,18 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
     gaps = [i.name for i in inputs if i.kind == "jira_project" and i.name not in values]
     named = f'"{gaps[0]}"' if gaps else "where it writes"
     return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
+
+
+def _ran_as(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
+    """Whether the execution runs with the settings deployed. Only the write and retry checks,
+    after the first call compared them, skip it, and only by saying so."""
+    match check:
+        case AlreadyCompared():
+            return True
+        case RanWith(settings=None):
+            return False
+        case RanWith(settings=ran):
+            return same_settings(ran, deployed)
 
 
 def _deployed(record: Deploy | None) -> Deployed | None:
@@ -200,14 +215,14 @@ class BuilderWorkflowFacts:
         return OwnWorkflow(spec, on=is_on(lifecycle_of(row)))
 
     async def version(
-        self, n8n_workflow_id: str, version_id: str, settings: Mapping[str, Any] | None = None
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
     ) -> RanVersion | None:
         """The version, as "Hold one meaning of deployed version" (DEPLOY-GATE-PLAN) lets it
         run: deployed by the record that counts for it (`deploys.record_of`), with each system
         that record names still in place, or one that runs only as its own deploy's test run.
-        With `settings`, which a run's first call passes from what n8n runs, the execution must
-        run with the settings that record or deploy names. Any other n8n version is none of
-        ours, a version the platform stored with no record included.
+        A run's first call passes RanWith, what n8n runs with: those settings must be the ones
+        that record or deploy names, and none from n8n never are. Any other n8n version is none
+        of ours, a version the platform stored with no record included.
 
         Its grade is the newest stored version's that holds this n8n version, with its
         publisher. A version nobody published has none, and one published in n8n by someone we
@@ -243,12 +258,12 @@ class BuilderWorkflowFacts:
                     )
                 ).fetchone()
         if record is not None:
-            if settings is not None and not same_settings(settings, record.settings):
+            if not _ran_as(settings, record.settings):
                 return None
             if not still_in_place(record.described, await self._systems.held()):
                 return None
         elif testing is not None:
-            if settings is not None and not same_settings(settings, testing.settings):
+            if not _ran_as(settings, testing.settings):
                 return None
         elif tried is None:
             return None

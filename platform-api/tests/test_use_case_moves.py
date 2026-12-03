@@ -30,7 +30,14 @@ from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import AlreadyOnN8n, MovedToN8n, WaitsForRun
 from platform_api.db import json
-from platform_api.orchestration import Day, Deployed, Publisher, RanVersion, Schedule
+from platform_api.orchestration import (
+    ALREADY_COMPARED,
+    Day,
+    Deployed,
+    Publisher,
+    RanVersion,
+    Schedule,
+)
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.runs import Acting, AwaitingApproval, Succeeded
 from platform_api.orchestration.schedule_store import ScheduleBook, saved_schedule
@@ -244,7 +251,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     moved = await m.moves.move(use_case_id)
     assert isinstance(moved, MovedToN8n)
     version_id = (await m.version(use_case_id, 4))["n8n_version_id"]
-    assert await m.builder.facts.version(moved.workflow_id, version_id) is None, (
+    assert await m.builder.facts.version(moved.workflow_id, version_id, ALREADY_COMPARED) is None, (
         "its record names no systems yet, so nothing of it runs"
     )
     await described(m)
@@ -257,7 +264,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
         None,
         ALICE.user_id,
     ), "DG7: the move's record, in the name of whoever its scheduled runs ran for"
-    ran = await m.builder.facts.version(moved.workflow_id, version_id)
+    ran = await m.builder.facts.version(moved.workflow_id, version_id, ALREADY_COMPARED)
     assert ran == replace(MOVED, deployed=Deployed(record.deploy_id, ALICE.user_id, frozenset()))
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))
