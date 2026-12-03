@@ -217,6 +217,28 @@ describe('the drafted workflow card', () => {
   })
 })
 
+describe('a flag for a key the platform does not hold', () => {
+  const base = ready as DraftedWorkflowView
+  const view = {
+    ...base,
+    flags: 1,
+    report: base.report && {
+      ...base.report,
+      flags: [{ rule: 'no_platform_key', block: 'Make the ticket', what: 'Zendesk isn’t added', why: 'The platform holds no key for it.', clears: 'needs_a_setting', takes: 'An Operator adds it in Settings.' } as const],
+    },
+  } as DraftedWorkflowView
+  const ALICE: Me = { id: 'u_alice', display: 'Alice', roles: ['operator', 'approver'] }
+
+  it('offers an Operator the way to add the system, and opens the picker there', () => {
+    const html = render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me: ALICE })
+    expect(html).toMatch(/<a [^>]*href="\/settings\?tab=systems&amp;add=1"[^>]*>Add it in Settings, Systems<\/a>/)
+  })
+
+  it('offers it to nobody who cannot add a system', () => {
+    expect(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, me: BOB })).not.toContain('Add it in Settings, Systems')
+  })
+})
+
 describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
   const STILL_TESTS = 'Deploy to live still runs the real test, which writes nothing.'
 

@@ -50,7 +50,8 @@ export function Touches({ touches }: { touches: readonly ExplainTouch[] }) {
 }
 
 /** One flag the check found, with where, why and what accepting it means. */
-export function Flag({ flag }: { flag: ExplainFlag }) {
+/** A flag, with whatever the screen offers to clear it after the words. */
+export function Flag({ flag, children }: { flag: ExplainFlag; children?: ReactNode }) {
   return (
     <li>
       <b>{flag.what}</b>
@@ -62,6 +63,7 @@ export function Flag({ flag }: { flag: ExplainFlag }) {
         )}
         {flag.why} {flag.takes}
       </span>
+      {children}
     </li>
   )
 }
