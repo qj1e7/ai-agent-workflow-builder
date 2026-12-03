@@ -463,7 +463,7 @@ export function startSteps(view: CapabilitiesView): readonly string[] {
   return [
     example === undefined ? 'Tell me what should run by itself, in your own words.' : `Tell me what should run by itself, in your own words, like “${example}”.`,
     'Check the card I make, and change anything I guessed.',
-    'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.',
+    'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
     teams ? 'Nothing is written until an Approver approves it in Teams.' : 'Nothing is written until an Approver approves it.',
   ]
 }

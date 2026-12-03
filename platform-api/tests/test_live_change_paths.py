@@ -87,6 +87,7 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("bootstrap.py", "load_into_n8n", "client.run_by_hand"): "exempt",
     ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"): "deploy",
     ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): "deploy",
+    ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"): "deploy",
     ("builder/in_n8n.py", "write_in_n8n", "n8n.change"): "helper",
     ("builder/in_n8n.py", "write_in_n8n", "put_back"): "helper",
     ("builder/in_n8n.py", "put_back", "n8n.go_live"): "helper",
@@ -99,7 +100,6 @@ PATHS: Final[dict[tuple[str, str, str], Why]] = {
     ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): "exempt",
     ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): "exempt",
     ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): "exempt",
-    ("builder/service.py", "Builder._draft_in_n8n", "n8n.save_draft"): "exempt",
     ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): "exempt",
     ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): "yes",
     ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): "yes",
@@ -203,13 +203,16 @@ def test_only_an_approver_s_yes_changes_a_live_workflow_through_the_builder():
     }
 
 
-def test_only_deploy_to_live_moves_a_drafted_workflow_into_the_platform_s_n8n():
-    """A drafted workflow's move is the deploy's move step, which the deploy takes only once the
-    press was approved or approval was off (builder/deploys.py, Deploys._step)."""
+def test_only_deploy_to_live_moves_a_drafted_workflow_or_a_planner_layout_into_n8n():
+    """A drafted workflow's move and a Planner layout's are the deploy's move step, which the
+    deploy takes only once the press was approved or approval was off (builder/deploys.py,
+    Deploys._step). Setting a Planner layout up writes nothing in the platform's n8n (DG5)."""
     assert {key for key, why in PATHS.items() if why == "deploy"} == {
         ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
         ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
+        ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"),
     }
+    assert not [key for key in PATHS if key[1].startswith("Builder.create_agent_use_case")]
     assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {
         ("builder/deploys.py", "Deploys._step", "self._move"),
     }

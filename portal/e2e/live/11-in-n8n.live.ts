@@ -36,7 +36,7 @@ test.describe('the In n8n tabs', () => {
   let editable = false
 
   test.beforeAll(async ({ backend }) => {
-    useCaseId = (await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS }, undefined, [201])).use_case_id
+    useCaseId = await backend.setUpLive('alice', { name: `In n8n ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
     runId = (await backend.waitingRun('alice')).runId
     await n8nAccess(backend, true)
     editable = (await backend.get<{ n8n_access?: boolean }>('carol', '/api/v1/me')).n8n_access === true

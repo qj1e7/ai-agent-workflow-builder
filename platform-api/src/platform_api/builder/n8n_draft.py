@@ -1,8 +1,9 @@
-"""A use case's draft in n8n: the safety checker's yes and grade on the Planner's layout, and the
-lines of the build log the set-up card replays (ENGINE-PLAN 2.5, section 1 row 1). The words
-are the sketch's.
+"""A Planner layout before it goes live: the safety checker's grade, the lines of the build log
+the set-up card replays (ENGINE-PLAN 2.5, section 1 row 1), and its approval steps. The words are
+the sketch's.
 
-Pure. The service stamps each line with the moment it happened and saves the draft.
+Pure. The service stamps each line with the moment it happened and keeps the layout, which only
+Deploy to live moves into the platform's n8n (ADR 0061).
 """
 
 from collections.abc import Mapping
@@ -20,7 +21,7 @@ from platform_api.orchestration import (
     Graded,
     KnownOptions,
     Unreadable,
-    add_yes,
+    asked_before_writes,
     face,
     grade,
     read_flow,
@@ -30,8 +31,7 @@ from platform_api.orchestration import (
 ADDING = "Adding blocks in n8n…"
 FIT = "The blocks fit together."
 CHECKING = "Safety checker is checking the write…"
-EVERY_WRITE = "Every write waits for approval."
-SAVED = "Saved as a draft in n8n."
+READY = "Ready to deploy to live."
 WHAT_IS_WRITTEN: Mapping[str, str] = {
     "Create ticket": "each ticket",
     "Create tickets": "each ticket",
@@ -39,6 +39,19 @@ WHAT_IS_WRITTEN: Mapping[str, str] = {
 }
 """What each write makes, in the words of the approval step's line. A write not here is "each
 change", never a quoted block name."""
+
+
+@dataclass(frozen=True)
+class ApprovalStep:
+    """The Ask an Approver step before one write, as the set-up card's Approval step row shows
+    it (ADR 0061, section 2)."""
+
+    write: str
+    kept: bool
+    """It stands before the write on every path. The Planner lays it out, the Operator may remove
+    it, and code never adds it back."""
+    words: str
+
 
 type LineKind = Literal["status", "check", "note"]
 """status: what the builder is doing now. check: a check that passed. note: what the safety
@@ -50,7 +63,7 @@ class Checked:
     document: Document
     graded: Graded
     lines: tuple[tuple[LineKind, str], ...]
-    """What happened between "Adding blocks in n8n…" and the save."""
+    """What happened between "Adding blocks in n8n…" and "Ready to deploy to live."."""
 
 
 @dataclass(frozen=True)
@@ -92,32 +105,46 @@ def added_line(write: str) -> str:
     )
 
 
+def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
+    """One step for each of our writes, in the document's order. None for a layout that writes
+    nothing."""
+    try:
+        asked = asked_before_writes(document)
+    except Unreadable:
+        return ()
+    return tuple(
+        ApprovalStep(
+            write,
+            kept,
+            "It waits for an Approver on each run, "
+            f"before {WHAT_IS_WRITTEN.get(write, 'each change')} is made.",
+        )
+        for write, kept in asked.items()
+    )
+
+
 def check_draft(
     laid: Mapping[str, Any],
-    key: str,
     error_workflow: str,
     time_zone: str,
     known: KnownOptions | None = None,
 ) -> Checked | DraftRefused:
-    """The checker puts a yes before each write, then grades the result. Only a draft that grades
-    Safe is saved: a layout that needs a fix, or a write the checker could not put behind one
-    yes, is refused."""
+    """The checker grades the layout as the Planner laid it out, and adds nothing to it. Only a
+    layout that grades Safe is kept."""
     try:
         changes = bool(writes(laid))
-        with_yes = add_yes(laid, key)
+        steps = approval_steps(laid)
     except Unreadable as unreadable:
         return DraftRefused((Finding("unreadable", "needs_a_fix", None, str(unreadable)),))
-    graded = grade(with_yes.document, error_workflow, time_zone, known)
+    graded = grade(laid, error_workflow, time_zone, known)
     if graded.grade != "safe":
         return DraftRefused(graded.findings)
     lines: list[tuple[LineKind, str]] = [("check", FIT)]
     if changes:
         lines.append(("status", CHECKING))
-    lines.extend(("note", added_line(write)) for write in with_yes.added_before)
-    if changes:
-        lines.append(("check", EVERY_WRITE))
-    lines.extend(("note", test_run_skips(name)) for name in notices_in(with_yes.document))
-    return Checked(with_yes.document, graded, tuple(lines))
+    lines.extend(("note", added_line(step.write)) for step in steps if step.kept)
+    lines.extend(("note", test_run_skips(name)) for name in notices_in(laid))
+    return Checked(dict(laid), graded, tuple(lines))
 
 
 STARTS_FIRST: tuple[BlockKind, ...] = ("schedule", "start", "manual", "error")

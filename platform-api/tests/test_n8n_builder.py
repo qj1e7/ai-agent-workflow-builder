@@ -1,24 +1,31 @@
-"""A new use case is born on an n8n workflow of its own, saved there as a draft that the safety
-checker graded (ENGINE-PLAN 2.5), and node calls learn about it from the builder's facts."""
+"""A new use case is laid out as an n8n workflow of its own that the safety checker graded
+(ENGINE-PLAN 2.5), kept as a draft until Deploy to live moves it into the platform's n8n (ADR
+0061), and node calls learn about it from the builder's facts."""
 
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
-from platform_api.builder.n8n_draft import ADDING, CHECKING, EVERY_WRITE, FIT, SAVED
+from platform_api.builder.deploys import Deploys, Passed, Stop
+from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.builder.planner_deploys import PlannerDeploys
+from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import (
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
+    ApprovalOff,
     CannotRun,
     NodeOption,
     NotFoundAtSource,
@@ -31,19 +38,26 @@ from platform_api.orchestration import (
     ReleasesNotFound,
     ReleasesNotRead,
     ReleasesRead,
+    TryAgain,
     WriteEntry,
     grade,
     next_run,
 )
 from platform_api.orchestration.agents import ReleaseRead
+from platform_api.orchestration.approval_switch import ApprovalSwitch
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_calls import SourceReads
 from platform_api.settings import N8nOwner
-from platform_api.shared import TEAM_TIME_ZONE, UserId
+from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
+from platform_api.wiring import BuilderTrials
 from tests import test_builder_lifecycle
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, FakeN8n
-from tests.support import TEAM_ZONE
+from tests.support import BOB, TEAM_ZONE
 from tests.test_builder_lifecycle import VALUES, Lab, ModelConnected
+from tests.test_deploy_approvals import Channel
+from tests.test_drafted_workflows import HELD, Drafter, Facts
+from tests.test_orchestrator import Harness
 
 pytestmark = pytest.mark.anyio
 
@@ -56,7 +70,6 @@ BODY: dict[str, Any] = {
     "instruction": "Check LangGraph for new releases.",
     "agents": [{"card_id": VERSION_CHECKER_ID, "values": VALUES}],
     "schedule": {"day": "every_day", "at": "08:00"},
-    "on": False,
 }
 
 
@@ -85,12 +98,145 @@ class Releases:
 
 
 @dataclass
+class FakedTestRuns:
+    """The deploy's test run, faked: it passes, or while `passes` is False it is still running,
+    so the deploy stays moved and the workflow is in the platform's n8n, off. The turn on is the
+    builder's own."""
+
+    on: BuilderTrials
+    passes: bool = True
+
+    async def start(self, use_case_id: str, by: Principal, key: str) -> str:
+        return f"run_{key}"
+
+    async def outcome(self, run_id: str) -> Passed | None:
+        return Passed() if self.passes else None
+
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
+        return await self.on.turn_on(use_case_id, by, version, n8n_version_id)
+
+
+class LabLike(Protocol):
+    """A lab with a harness, an app whose state holds the people and the builder, and a way to
+    call its routes as a person."""
+
+    h: Harness
+    app: FastAPI
+
+    async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response: ...
+
+
+@dataclass
+class Planner:
+    """Deploy to live for a Planner layout, wired as the platform wires it, with the test run
+    faked."""
+
+    lab: LabLike
+    n8n: FakeN8n
+    drafted: DraftedWorkflows
+    deploys: Deploys
+    approvals: DeployApprovals
+    switch: ApprovalSwitch
+    runs: FakedTestRuns
+
+    async def read(self, use_case_id: str, user: str = "alice") -> dict[str, Any]:
+        r = await self.lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}/deploy")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def press(self, use_case_id: str, user: str = "alice") -> httpx.Response:
+        return await self.lab.call(user, "POST", f"/api/v1/use-cases/{use_case_id}/deploy")
+
+    async def approve(self, approval_id: str, user: str = "bob") -> httpx.Response:
+        page = await self.lab.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
+        assert page.status_code == 200, page.text
+        return await self.lab.call(
+            user,
+            "POST",
+            f"/api/v1/deploy-approvals/{approval_id}/decisions",
+            {"verdict": "approve", "digest": page.json()["digest"]},
+        )
+
+    async def work(self) -> None:
+        for _ in range(6):
+            await self.approvals.work_once()
+            await self.deploys.work_once()
+
+    async def approval_off(self) -> None:
+        if not isinstance(await self.switch.state(), ApprovalOff):
+            await self.switch.turn_off(BOB, confirmed=True)
+
+    async def deployed(self, use_case_id: str, passes: bool = True) -> None:
+        """Deployed with approval off, as far as the move while the test run runs, else to on."""
+        await self.approval_off()
+        self.runs.passes = passes
+        pressed = await self.press(use_case_id)
+        assert pressed.status_code == 200, pressed.text
+        await self.work()
+
+    async def move(self, action: str, use_case_id: str, user: str = "alice") -> httpx.Response:
+        path = f"/api/v1/use-cases/{use_case_id}"
+        if action == "delete":
+            return await self.lab.call(user, "DELETE", path)
+        return await self.lab.call(user, "POST", f"{path}/{action}")
+
+    async def row(self, sql: LiteralString, *args: object) -> dict[str, Any]:
+        async with self.lab.h.db.connection("builder") as conn:
+            found = await (await conn.execute(sql, args)).fetchone()
+        assert found is not None
+        return dict(found)
+
+
+def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
+    """The deploys beside the lab's builder, which must already lay workflows out in n8n."""
+    db, people, builder = lab.h.db, lab.app.state.people, lab.app.state.builder
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    drafted = DraftedWorkflows(
+        db, Drafter(), approvals, Facts(), None, "https://portal.example", TEAM_TIME_ZONE.key
+    )
+    approvals.serve(drafted)
+    switch = ApprovalSwitch(db, people)
+    runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
+    deploys = Deploys(db, approvals, switch, people, runs, builder, HELD)
+    drafted.serve_deploys(deploys)
+    planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
+    drafted.serve_side(planner_deploys.side)
+    lab.app.state.drafted = drafted
+    lab.app.state.approval_switch = switch
+    lab.app.state.planner_deploys = planner_deploys
+    return Planner(lab, n8n, drafted, deploys, approvals, switch, runs)
+
+
+@dataclass
 class N8nLab:
     lab: Lab
     n8n: FakeN8n
+    planner: Planner = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.planner = planner_for(self.lab, self.n8n)
 
     async def create(self, body: Mapping[str, Any] = BODY) -> httpx.Response:
         return await self.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
+
+    async def moved(self, body: Mapping[str, Any] = BODY) -> str:
+        """Set up, then moved into the platform's n8n by Deploy to live, off while its test run
+        runs."""
+        created = await self.create(body)
+        assert created.status_code == 201, created.text
+        use_case_id = created.json()["use_case_id"]
+        await self.planner.deployed(use_case_id, passes=False)
+        return use_case_id
+
+    async def deployed(self, body: Mapping[str, Any] = BODY) -> str:
+        """Set up, then deployed to live with approval off: on in the platform's n8n."""
+        created = await self.create(body)
+        assert created.status_code == 201, created.text
+        use_case_id = created.json()["use_case_id"]
+        await self.planner.deployed(use_case_id)
+        return use_case_id
 
     async def row(self, sql: LiteralString, *args: object) -> dict[str, Any] | None:
         async with self.lab.h.db.connection("builder") as conn:
@@ -139,11 +285,14 @@ async def n8n_lab(lab: Lab) -> AsyncIterator[N8nLab]:
     yield N8nLab(lab, n8n)
 
 
-async def test_a_new_use_case_is_saved_in_n8n_as_a_draft_the_checker_graded_safe(n8n_lab: N8nLab):
+async def test_a_new_use_case_is_laid_out_as_a_draft_the_checker_graded_safe(n8n_lab: N8nLab):
     created = await n8n_lab.create()
     assert created.status_code == 201, created.text
     body = created.json()
-    assert (body["n8n_workflow_id"], body["grade"]) == ("wf1", "safe")
+    assert body["grade"] == "safe"
+    assert n8n_lab.n8n.workflows == {}, "only Deploy to live puts it in the platform's n8n"
+    use_case_id = body["use_case_id"]
+    await n8n_lab.planner.deployed(use_case_id, passes=False)
     held = n8n_lab.n8n.workflows["wf1"]
     assert held["activeVersionId"] is None, "a draft is never published"
     assert grade(held, ERROR_WORKFLOW, TEAM_ZONE).grade == "safe"
@@ -166,9 +315,11 @@ async def test_with_another_team_time_zone_the_workflow_runs_on_it_and_grades_sa
     n8n = FakeN8n()
     with_n8n(lab, Drafts(n8n, lab.h.db), LONDON)
 
-    created = await N8nLab(lab, n8n).create()
+    made = N8nLab(lab, n8n)
+    created = await made.create()
 
     assert (created.status_code, created.json()["grade"]) == (201, "safe"), created.text
+    await made.planner.deployed(created.json()["use_case_id"], passes=False)
     held = n8n.workflows["wf1"]
     assert held["settings"]["timezone"] == "Europe/London"
     assert grade(held, ERROR_WORKFLOW, "Europe/London").grade == "safe"
@@ -191,32 +342,44 @@ async def test_the_build_log_replays_in_the_sketch_s_words_and_order(n8n_lab: N8
             "I added an approval step. Before each ticket is made, "
             "an Approver must approve it in Teams.",
         ),
-        ("check", EVERY_WRITE),
-        ("status", SAVED),
+        ("status", READY),
     ]
     times = [datetime.fromisoformat(line["at"]) for line in log]
     assert times == sorted(times)
 
 
-async def test_the_use_case_keeps_its_workflow_and_the_version_keeps_n8n_s_record(
+async def test_the_use_case_keeps_its_layout_until_the_move_names_n8n_s_record(
     n8n_lab: N8nLab,
 ):
     use_case_id = (await n8n_lab.create()).json()["use_case_id"]
-    use_case = await n8n_lab.row(
-        "SELECT engine, n8n_workflow_id, draft FROM builder.use_cases WHERE use_case_id = %s",
-        use_case_id,
+    use_case_sql: LiteralString = (
+        "SELECT engine, n8n_workflow_id, draft FROM builder.use_cases WHERE use_case_id = %s"
     )
+    version_sql: LiteralString = (
+        "SELECT n8n_version_id, grade, published_by, published_in, document, digest"
+        " FROM builder.use_case_versions WHERE use_case_id = %s"
+    )
+    assert await n8n_lab.row(use_case_sql, use_case_id) == {
+        "engine": "own",
+        "n8n_workflow_id": None,
+        "draft": True,
+    }
+    laid = await n8n_lab.row(version_sql, use_case_id)
+    assert laid is not None
+    assert (laid["n8n_version_id"], laid["grade"]) == (None, "safe")
+    assert laid["digest"] == run_digest(laid["document"])
+
+    await n8n_lab.planner.deployed(use_case_id, passes=False)
+
+    use_case = await n8n_lab.row(use_case_sql, use_case_id)
     assert use_case == {"engine": "own", "n8n_workflow_id": "wf1", "draft": True}
-    version = await n8n_lab.row(
-        "SELECT n8n_version_id, grade, published_by, published_in, document"
-        " FROM builder.use_case_versions WHERE use_case_id = %s",
-        use_case_id,
-    )
+    version = await n8n_lab.row(version_sql, use_case_id)
     assert version is not None
     held = n8n_lab.n8n.workflows["wf1"]
     assert (version["n8n_version_id"], version["grade"]) == (held["versionId"], "safe")
     assert (version["published_by"], version["published_in"]) == (None, None)
     assert version["document"]["nodes"] == held["nodes"]
+    assert version["digest"] == laid["digest"]
     view = await n8n_lab.lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")
     assert [b["name"] for b in view.json()["blocks"]][:3] == [
         "Daily 8:00",
@@ -225,15 +388,20 @@ async def test_the_use_case_keeps_its_workflow_and_the_version_keeps_n8n_s_recor
     ]
 
 
-async def test_when_n8n_does_not_take_the_draft_nothing_is_set_up(lab: Lab):
+async def test_when_n8n_does_not_keep_the_move_as_sent_nothing_goes_live(lab: Lab):
     n8n = FakeN8n()
     n8n.keeps = lambda document: {**document, "nodes": document["nodes"][1:]}
     with_n8n(lab, Drafts(n8n, lab.h.db))
-    refused = await N8nLab(lab, n8n).create()
-    assert refused.status_code == 503
-    assert refused.json()["detail"] == "n8n did not take the draft. Try again in a minute."
+    made = N8nLab(lab, n8n)
+    use_case_id = (await made.create()).json()["use_case_id"]
+
+    await made.planner.deployed(use_case_id)
+
     assert n8n.workflows == {}, "the draft n8n changed on the way in is removed"
-    assert await lab.listed() == []
+    deploy = await made.planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "failed"
+    [listed] = await lab.listed()
+    assert listed["state"] == "draft"
 
 
 async def test_a_draft_its_first_call_would_refuse_is_refused_at_set_up(n8n_lab: N8nLab):
@@ -245,7 +413,6 @@ async def test_a_draft_its_first_call_would_refuse_is_refused_at_set_up(n8n_lab:
     assert [e["msg"] for e in refused.json()["detail"]] == [
         '"Compare" writes to a place the platform does not allow.'
     ]
-    assert n8n_lab.n8n.workflows == {}
     assert await n8n_lab.lab.listed() == []
 
 
@@ -271,13 +438,13 @@ async def test_n8n_without_its_error_workflow_is_not_ready(lab: Lab):
 async def test_without_n8n_a_use_case_runs_on_the_shared_workflow(lab: Lab):
     created = await lab.call("alice", "POST", "/api/v1/agent-use-cases", BODY)
     assert created.status_code == 201
-    assert (created.json()["n8n_workflow_id"], created.json()["build_log"]) == (None, [])
+    assert (created.json()["build_log"], created.json()["approval_steps"]) == ([], [])
     [listed] = await lab.listed()
     assert listed["blocks"] == []
 
 
 async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLab):
-    use_case_id = (await n8n_lab.create()).json()["use_case_id"]
+    use_case_id = await n8n_lab.moved()
     facts = n8n_lab.facts()
     own = await facts.workflow("wf1")
     assert isinstance(own, OwnWorkflow)
@@ -291,7 +458,7 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
 async def test_a_version_published_from_the_portal_runs_as_the_person_who_published_it(
     n8n_lab: N8nLab,
 ):
-    use_case_id = (await n8n_lab.create()).json()["use_case_id"]
+    use_case_id = await n8n_lab.moved()
     async with n8n_lab.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET published_by = 'bob', published_in = 'portal'"
@@ -304,7 +471,7 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
 
 
 async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):
-    use_case_id = (await n8n_lab.create()).json()["use_case_id"]
+    use_case_id = await n8n_lab.moved()
     await n8n_lab.lab.move("alice", "delete", use_case_id)
     assert await n8n_lab.facts().workflow("wf1") is None
 
@@ -332,7 +499,7 @@ async def test_an_agent_without_its_write_target_is_refused_never_given_a_defaul
 async def test_a_read_block_may_read_the_repositories_the_version_checker_watches(
     n8n_lab: N8nLab,
 ):
-    await n8n_lab.create()
+    await n8n_lab.moved()
     facts = n8n_lab.facts()
     assert await facts.places("github_releases") == [NodeOption(REPO, REPO)]
     assert await facts.watchlist("wf1") is False, "an agent use case is not the watchlist"

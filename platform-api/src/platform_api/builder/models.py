@@ -149,27 +149,42 @@ class BuildLineView(WireModel):
     text: str
 
 
+class ApprovalStepView(WireModel):
+    """The Ask an Approver step the Planner laid out before one write, as the set-up card's
+    Approval step row shows it (ADR 0061, section 2)."""
+
+    write: str = Field(description="The write block it stands before.")
+    kept: bool = Field(
+        description="It stands before the write on every path. The Planner lays it out and the "
+        "Operator may remove it. Code never adds it back."
+    )
+    words: str
+
+
 class UseCaseCreated(WireModel):
+    """A Planner layout, kept as a Draft. The platform's n8n holds nothing of it until Deploy to
+    live moves it there (ADR 0061)."""
+
     use_case_id: str
     version: int
-    n8n_workflow_id: str | None = Field(
-        default=None,
-        description="The workflow of its own that holds it in n8n, saved as a draft. Null when "
-        "this platform does not lay workflows out in n8n.",
-    )
     grade: Literal["safe", "writes_refused", "needs_a_fix"] | None = Field(
         default=None,
-        description="The safety checker's grade of the draft. Only a safe draft is saved, so it "
-        "is safe whenever there is a draft.",
+        description="The safety checker's grade of the layout. Only a safe layout is kept, so it "
+        "is safe whenever there is one.",
     )
     build_log: list[BuildLineView] = Field(
         default_factory=list[BuildLineView],
-        description="What happened while it was laid out in n8n, in order, in the set-up card's "
-        "words. Empty with no draft in n8n.",
+        description="What happened while it was laid out, in order, in the set-up card's words. "
+        "Empty where the platform lays nothing out in n8n.",
     )
     blocks: list[N8nBlockView] = Field(
         default_factory=list[N8nBlockView],
-        description="The draft's blocks in the order a run meets them. Empty with no draft in n8n.",
+        description="The layout's blocks in the order a run meets them. Empty where the platform "
+        "lays nothing out in n8n.",
+    )
+    approval_steps: list[ApprovalStepView] = Field(
+        default_factory=list[ApprovalStepView],
+        description="One for each write, in the layout's order. Empty when it writes nothing.",
     )
 
 
@@ -1025,12 +1040,6 @@ class CreateAgentUseCase(WireIn):
         description="The parts of the request the Planner marked with a cross, in the person's "
         "own words, so the workflow keeps what it was set up without (plan 4.6). Nothing runs "
         "from them.",
-    )
-    on: bool = Field(
-        default=True,
-        description="False sets it up as a draft (ADR 0044): it never runs on its schedule, a "
-        "test run of it stops before the approval step and writes nothing, and turning it on "
-        "publishes version 1.",
     )
 
 

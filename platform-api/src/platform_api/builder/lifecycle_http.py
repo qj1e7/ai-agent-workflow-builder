@@ -1,8 +1,9 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.drafted_workflows import NotFound, Refused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
 from platform_api.builder.lifecycle import TooLate
@@ -16,6 +17,13 @@ from platform_api.builder.models import (
     VersionList,
 )
 from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
+from platform_api.builder.planner_deploys import (
+    DEPLOYING,
+    NO_N8N,
+    WAITING,
+    PlannerDeploys,
+    PlannerDeployView,
+)
 from platform_api.builder.service import (
     NO_APPROVED_RECORD,
     NOT_CHANGED_OUTSIDE,
@@ -66,7 +74,7 @@ N8N_NOT_READY = error_response(
 )
 N8N_CHANGED = error_response(CHANGED_IN_N8N)
 NOT_SAFE = "This version did not pass the safety check, so it cannot be turned on."
-DEPLOY_FIRST = "Only Deploy to live turns a drafted workflow on."
+DEPLOY_FIRST = "Only Deploy to live turns a draft on."
 
 
 NOT_PUT_IN_USE = "This version did not pass the safety check, so it was not put in use."
@@ -172,13 +180,12 @@ async def put_back_approved(
 
 @router.post(
     "/use-cases/{use_case_id}/turn-on",
-    description="Turns a draft on, publishing its version 1 (ADR 0044). Its next run is the next "
-    "slot of its schedule, and a slot that fell while it was a draft never starts. Turning on a "
-    "workflow that was turned on before, even one paused since, changes nothing. Not a write to "
-    "Jira or Teams, so it needs no approval. A workflow n8n carries is published in n8n, and "
-    "the answer says on only once n8n has every trigger live (ENGINE-PLAN 2.5). The caller is "
-    "its publisher, whose scheduled runs are their work and who can never approve them. A "
-    "drafted workflow's draft is refused with 409: only Deploy to live turns it on (ADR 0061).",
+    description="Turning on a workflow that was turned on before, even one paused since, changes "
+    "nothing: Resume turns a paused one back on. A draft that n8n would carry goes on only "
+    "through Deploy to live (ADR 0061), so it is refused with 409. A draft on the shared run "
+    "workflow, where the platform has no n8n, is turned on here, publishing its version 1 (ADR "
+    "0044). Not a write to Jira or Teams, so it needs no approval. The caller is its publisher, "
+    "whose scheduled runs are their work and who can never approve them.",
     responses={
         **OPERATORS_ONLY,
         404: NOT_FOUND,
@@ -193,6 +200,58 @@ async def turn_on_use_case(
     if isinstance(turned, NotDeployed):
         raise HTTPException(409, DEPLOY_FIRST)
     return _moved(turned)
+
+
+def current_planner_deploys(request: Request) -> PlannerDeploys:
+    planner: PlannerDeploys = request.app.state.planner_deploys
+    return planner
+
+
+CurrentPlannerDeploys = Annotated[PlannerDeploys, Depends(current_planner_deploys)]
+NO_SUCH_LAYOUT = "No such workflow set up by the Planner"
+
+
+@router.get(
+    "/use-cases/{use_case_id}/deploy",
+    description="A workflow the Planner laid out, on its way to live (ADR 0061): whether Deploy "
+    "to live may be pressed now, its newest deploy, and the Ask an Approver step before each "
+    "write. 404 for a workflow the Planner didn't lay out, or one that is deleted.",
+    responses={**SIGNED_IN, 404: error_response(NO_SUCH_LAYOUT)},
+)
+async def get_planner_deploy(
+    use_case_id: str, principal: CurrentPrincipal, planner: CurrentPlannerDeploys
+) -> PlannerDeployView:
+    view = await planner.view(use_case_id)
+    if view is None:
+        raise HTTPException(404, NO_SUCH_LAYOUT)
+    return view
+
+
+@router.post(
+    "/use-cases/{use_case_id}/deploy",
+    description="Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With "
+    "the approval switch on, an Approver who didn't set it up or press it approves first. With "
+    "it off, it goes at once, and a press while an Approver's yes is awaited withdraws that "
+    "request. Then the platform moves the version into its n8n, runs the real test run, which "
+    "writes nothing, and turns it on in the presser's name if the test passes. Pressing again "
+    "while a deploy is on its way answers the same. 409 when it can't be pressed now, with the "
+    "words to show.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_LAYOUT),
+        409: error_response(f"{WAITING} Or: {DEPLOYING} Or: {NO_N8N}"),
+    },
+)
+async def deploy_planner_layout(
+    use_case_id: str, principal: WorkflowOperator, planner: CurrentPlannerDeploys
+) -> PlannerDeployView:
+    match await planner.press(use_case_id, principal):
+        case NotFound():
+            raise HTTPException(404, NO_SUCH_LAYOUT)
+        case Refused(words):
+            raise HTTPException(409, words)
+        case view:
+            return view
 
 
 @router.delete(

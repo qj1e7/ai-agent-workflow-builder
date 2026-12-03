@@ -1,0 +1,15 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": true,
+  "why_not_deploy": null,
+  "approval_off": true,
+  "deploy": null,
+  "approval_link": null,
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made."
+    }
+  ]
+}

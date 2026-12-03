@@ -81,8 +81,9 @@ def checker(repo: str, project: str) -> PlannedAgent:
 
 
 def saved(laid: Doc, key: str) -> Doc:
-    """The layout as the platform saves it, with the checker's yes before each write."""
-    checked = check_draft(laid, key, ERROR_WORKFLOW, TEAM_ZONE, KNOWN)
+    """The layout as the platform keeps it, graded safe, with the Planner's Ask before each
+    write."""
+    checked = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE, KNOWN)
     assert isinstance(checked, Checked), checked
     return checked.document
 

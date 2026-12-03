@@ -734,7 +734,6 @@ export function createBody(form: Form, plan: PlanView, savedDrafts: Readonly<Rec
     })),
     schedule: scheduleOf(form.when),
     left_out: leftOutOf(form),
-    on: false,
   }
 }
 
@@ -1015,8 +1014,8 @@ export function leftWords({ choices }: Left): string {
   return other === undefined ? '' : (NOT_QUESTIONS[other] ?? '')
 }
 
-/** The one main button: Turn on. A part it can't do is crossed on the card, so the button needn't change its name. */
-export const setUpWords = (): string => 'Turn on'
+/** The one main button: Set it up, which lays the workflow out as a Draft. Deploy to live comes after. A part it can't do is crossed on the card, so the button needn't change its name. */
+export const setUpWords = (): string => 'Set it up'
 
 /** “Pick 1 more to finish”, shown in place of the main button while a question is open. Null when none is. */
 export function answerFirst({ choices }: Left): string | null {

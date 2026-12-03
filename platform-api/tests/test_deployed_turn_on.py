@@ -15,7 +15,7 @@ pytestmark = pytest.mark.anyio
 
 __all__ = ["lab", "own"]
 
-DEPLOY_FIRST = "Only Deploy to live turns a drafted workflow on."
+DEPLOY_FIRST = "Only Deploy to live turns a draft on."
 
 
 async def drafted(own: N8nLab, *, set_up_before_adr_0061: bool) -> tuple[str, str]:

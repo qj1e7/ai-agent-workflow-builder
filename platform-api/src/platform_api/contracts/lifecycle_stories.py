@@ -4,10 +4,13 @@ turned on, the watchlist paused, and a set-up card draft, as the API answers the
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.deploys import TEST_FAILED
+from platform_api.builder.drafted_views import DeployView
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
 from platform_api.builder.models import (
     AgentChoice,
+    ApprovalStepView,
     BuildLineView,
     CreateAgentUseCase,
     DraftIn,
@@ -26,7 +29,16 @@ from platform_api.builder.models import (
     VersionSchedule,
     VersionView,
 )
-from platform_api.builder.n8n_draft import ADDING, SAVED, Checked, blocks_of, check_draft
+from platform_api.builder.n8n_draft import (
+    ADDING,
+    READY,
+    Checked,
+    approval_steps,
+    blocks_of,
+    check_draft,
+)
+from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
+from platform_api.builder.planner_deploys import WAITING as WAITS_FOR_AN_APPROVER
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
 from platform_api.contracts.stories import (
@@ -209,17 +221,17 @@ UNDONE_USE_CASE = AGENT_USE_CASE.model_copy(
     }
 )
 
-# Alice set the agent workflow up as a draft that runs every Monday at 8:00 once it is on, tried
-# it, and turned it on (ADR 0044).
+# Alice set the agent workflow up as a draft that runs every Monday at 8:00 once it is on, and
+# deployed it to live (ADR 0061).
 SET_UP_OFF = CreateAgentUseCase(
     name=USE_CASE_NAME,
     instruction=INSTRUCTION,
     agents=[AgentChoice(card_id=AGENT_USE_CASE.agents[0].card_id, values=VALUES)],
     schedule=ScheduleIn(day="monday", at="08:00"),
-    on=False,
 )
-# The platform laid it out in n8n as a draft of its own, and the safety checker put the yes in
-# front of the ticket (ENGINE-PLAN 2.5). The words are the set-up card's.
+# The Planner laid it out as an n8n workflow of its own, with an Ask an Approver step before the
+# ticket, and the safety checker graded it (ENGINE-PLAN 2.5). The platform's n8n holds nothing of
+# it until Deploy to live. The words are the set-up card's.
 SET_UP_AT = datetime(2026, 11, 2, 1, 0, tzinfo=UTC)
 LAID_OUT = check_draft(
     lay_out(
@@ -233,15 +245,17 @@ LAID_OUT = check_draft(
             TEAM_TIME_ZONE.key,
         )
     ),
-    AGENT_USE_CASE.use_case_id,
     "wfErrorReporter01",
     TEAM_TIME_ZONE.key,
 )
 assert isinstance(LAID_OUT, Checked)
+STEPS = [
+    ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
+    for step in approval_steps(LAID_OUT.document)
+]
 SET_UP_IN_N8N = UseCaseCreated(
     use_case_id=AGENT_USE_CASE.use_case_id,
     version=1,
-    n8n_workflow_id="wfRelease01",
     grade="safe",
     build_log=[
         BuildLineView(at=SET_UP_AT, kind="status", text=ADDING),
@@ -249,10 +263,70 @@ SET_UP_IN_N8N = UseCaseCreated(
             BuildLineView(at=SET_UP_AT + timedelta(milliseconds=40), kind=kind, text=text)
             for kind, text in LAID_OUT.lines
         ),
-        BuildLineView(at=SET_UP_AT + timedelta(milliseconds=820), kind="status", text=SAVED),
+        BuildLineView(at=SET_UP_AT + timedelta(milliseconds=60), kind="status", text=READY),
     ],
     blocks=blocks_of(LAID_OUT.document),
+    approval_steps=STEPS,
 )
+DEPLOY_ID = "dep_01JPLANNERRELEASE"
+APPROVAL_LINK = "/deploy-approvals/apr_01JPLANNERRELEASE"
+
+
+def _deploy(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
+    approved = state in ("approved", "moved", "tested", "on") and approval == "asked"
+    return DeployView.model_validate(
+        {
+            "deploy_id": DEPLOY_ID,
+            "state": state,
+            "approval": approval,
+            "pressed_by": "Alice",
+            "approved_by": "Bob" if approved else None,
+            "approval_off_by": "Bob" if approval == "off" else None,
+            "use_case_id": AGENT_USE_CASE.use_case_id
+            if state in ("moved", "tested", "on", "test_failed")
+            else None,
+            "words": words,
+            "stuck": False,
+        }
+    )
+
+
+# Alice's layout on its way to live: ready to deploy, approval off, waiting for an Approver, being
+# deployed, on, or back to her with the reason.
+READY_TO_DEPLOY = PlannerDeployView(
+    use_case_id=AGENT_USE_CASE.use_case_id,
+    can_deploy=True,
+    why_not_deploy=None,
+    approval_off=False,
+    deploy=None,
+    approval_link=None,
+    approval_steps=STEPS,
+)
+PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
+    "ready": READY_TO_DEPLOY,
+    "approval-off": READY_TO_DEPLOY.model_copy(update={"approval_off": True}),
+    "waiting": READY_TO_DEPLOY.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": WAITS_FOR_AN_APPROVER,
+            "deploy": _deploy("waiting"),
+            "approval_link": APPROVAL_LINK,
+        }
+    ),
+    "deploying": READY_TO_DEPLOY.model_copy(
+        update={"can_deploy": False, "why_not_deploy": DEPLOYING, "deploy": _deploy("moved")}
+    ),
+    "on": READY_TO_DEPLOY.model_copy(update={"can_deploy": False, "deploy": _deploy("on")}),
+    "on-approval-off": READY_TO_DEPLOY.model_copy(
+        update={"can_deploy": False, "approval_off": True, "deploy": _deploy("on", "off")}
+    ),
+    "test-failed": READY_TO_DEPLOY.model_copy(
+        update={"deploy": _deploy("test_failed", words=TEST_FAILED)}
+    ),
+    "declined": READY_TO_DEPLOY.model_copy(
+        update={"deploy": _deploy("declined", words="Too risky as it is")}
+    ),
+}
 DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(
     update={
         "state": "draft",
@@ -291,4 +365,5 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/agent-use-case.off.created.json": SET_UP_IN_N8N,
         "builder/use-case.draft.json": DRAFT_USE_CASE,
         "builder/use-case.turned-on.json": TURNED_ON,
+        **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
     }

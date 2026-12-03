@@ -99,7 +99,6 @@ def test_a_workflow_the_planner_builds_from_our_blocks_is_tried_on_practice_syst
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
         "schedule": {"day": "every_day", "at": "08:00"},
-        "on": False,
     }
     made = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
     use_case_id = made["use_case_id"]

@@ -575,8 +575,11 @@ def answered(answer: object) -> Answered:
 
 
 async def make_workflow(front: Front, name: str, schedule: dict[str, str] | None = None) -> str:
+    """Set up and turned on. The front has no n8n, so it runs on the shared run workflow, where
+    Turn on puts a draft on (ADR 0044)."""
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice")
     made = await front.builder.create_agent_use_case(
-        Principal(UserId("alice"), frozenset({Role.OPERATOR}), "Alice"),
+        alice,
         CreateAgentUseCase.model_validate(
             {
                 "name": name,
@@ -592,7 +595,9 @@ async def make_workflow(front: Front, name: str, schedule: dict[str, str] | None
         ),
     )
     assert not isinstance(made, planner_module.NoSuchWorkflow) and hasattr(made, "use_case_id")
-    return str(made.use_case_id)  # type: ignore[union-attr]
+    use_case_id = str(made.use_case_id)  # type: ignore[union-attr]
+    await front.builder.turn_on_use_case(use_case_id, alice)
+    return use_case_id
 
 
 async def test_a_set_up_card_comes_back_with_its_rows_and_a_similar_workflow(front: Front):

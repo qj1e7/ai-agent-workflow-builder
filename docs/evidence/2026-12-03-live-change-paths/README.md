@@ -27,13 +27,13 @@ The scan leaves out:
 | `bootstrap.py` | `_upsert` | `place.client.save_workflow` | Exempt | The platform's own workflows from the repository, such as the error workflow. No person's workflow. |
 | `bootstrap.py` | `load_into_n8n` | `client.run_by_hand` | Exempt | Bootstrap's probes of n8n's guards. Each is a throwaway workflow from the repository, run by hand and deleted again. No person's workflow. |
 | `builder/drafted_workflows.py` | `DraftedWorkflows.set_up` | `n8n.save_draft` | Needs a yes, has it | A drafted workflow's set-up, run only by the job of an approved set-up approval (ADR 0051, step 9). |
+| `builder/planner_deploys.py` | `PlannerDeploys.move` | `n8n.save_draft` | Deploy | A Planner layout's move step of Deploy to live (ADR 0061, DG5), run only by `Deploys._step` once the press was approved or approval was off. Setting a layout up writes nothing in the platform's n8n. |
 | `builder/in_n8n.py` | `write_in_n8n` | `n8n.change`, `put_back` | Helper | Classified by its callers below. |
 | `builder/in_n8n.py` | `put_back` | `n8n.go_live` | Helper | Puts the version the records hold live back after a write n8n did not finish. |
 | `builder/service.py` | `Builder._schedule_in_n8n` | `write_in_n8n` | Exempt | Save schedule changes only the Schedule Trigger's rule in the version in use, and Undo puts back the version before as it was, so neither drops an approved step (point 4). |
 | `builder/service.py` | `Builder._put_in_use` | `self._n8n.put_back`, `put_back` | Exempt | Roll back to a version an Approver approved before, and Add the yes back (point 4). |
 | `builder/service.py` | `Builder._bring_back` | `self._n8n.save_draft` | Exempt | Restore of a deleted workflow: the version in use, as the platform kept it. |
 | `builder/service.py` | `Builder._follow_in_n8n` | `self._n8n.go_live` | Exempt | Turn on and Resume of the version in use (point 4). Pause and Turn off take it off. |
-| `builder/service.py` | `Builder._draft_in_n8n` | `n8n.save_draft` | Exempt | A new workflow the Planner laid out from our own blocks (point 4). |
 | `builder/service.py` | `Builder._write_approved` | `self._n8n.put_back` | Exempt | Put back the approved version on a workflow the drift check turned off: the version in use, the one an Approver approved, as the platform kept it, written over what n8n holds and read back by its run digest. It is point 4's roll back to a version an Approver approved before, and works where there is no sandbox n8n. |
 | `builder/service.py` | `Builder.try_beside` | `self._n8n.put_back` | Needs a yes, has it | A fix's or a change's new version as n8n's draft beside the live one, for the test run. Called only through `BuilderTries`, from Fix it for me and the change record after their approval. |
 | `builder/service.py` | `Builder.put_tried_live` | `self._n8n.put_back` | Needs a yes, has it | The same version made live once its test run passed. |

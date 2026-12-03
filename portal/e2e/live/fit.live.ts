@@ -161,8 +161,7 @@ let panelFacts: PanelFacts | undefined
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
 
 async function agentWorkflow(backend: Backend, user: string, name: string): Promise<string> {
-  const made = await backend.post<{ use_case_id: string }>(user, '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS }, undefined, [201])
-  return made.use_case_id
+  return backend.setUpLive(user, { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: AGENTS })
 }
 
 async function panelSetup(backend: Backend): Promise<PanelFacts> {

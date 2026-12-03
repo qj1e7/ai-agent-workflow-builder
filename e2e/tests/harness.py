@@ -126,6 +126,39 @@ class Api:
             fail(f"watch LangGraph: unexpected watchlist {added!r}")
         return added["use_case_id"]
 
+    def set_up(self, user: str, body: Json) -> str:
+        """A Planner layout set up and deployed to live (ADR 0061): pressed by `user`, approved
+        by Bob unless approval is off, moved, tested and on."""
+        made = self.post(user, "/api/v1/agent-use-cases", body, expect=(201,)).json()
+        self.deploy(user, made["use_case_id"])
+        return made["use_case_id"]
+
+    def deploy(self, user: str, use_case_id: str) -> Json:
+        """Deploy to live for a Planner layout, approved by Bob when an Approver is asked, and
+        followed until the deploy ends."""
+        path = f"/api/v1/use-cases/{use_case_id}/deploy"
+        pressed = self.post(user, path, expect=(200,)).json()
+        link = pressed["approval_link"]
+        if link is not None:
+            approval_id = link.rsplit("/", 1)[1]
+            page = self.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
+            self.post(
+                "bob",
+                f"/api/v1/deploy-approvals/{approval_id}/decisions",
+                {"verdict": "approve", "digest": page["digest"]},
+                expect=(201,),
+            )
+
+        def ended() -> Json | None:
+            view = self.get(user, path)
+            state = (view["deploy"] or {}).get("state")
+            return view if state in {"on", "test_failed", "failed", "declined"} else None
+
+        done = self.poll(f"the deploy of {use_case_id}", ended)
+        if done["deploy"]["state"] != "on":
+            fail(f"deploy of {use_case_id} ended {done['deploy']!r}")
+        return done
+
     def start_run(
         self, user: str, use_case_id: str, key: str | None = None
     ) -> tuple[str, httpx.Response]:

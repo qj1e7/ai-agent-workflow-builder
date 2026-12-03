@@ -180,7 +180,7 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   it('has a line for every stage of a deploy', () => {
     const stages = ['pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on', 'test_failed', 'failed', 'declined', 'withdrawn', 'expired'] as const
     for (const state of stages) {
-      const only = deployLines({ state: 'draft', approval: null, approval_off: false, can_deploy: false, why_not_deploy: null, deploy: { ...(deployed.deploy as object), state, words: null, stuck: false } as never })
+      const only = deployLines({ approval: null, approval_off: false, can_deploy: false, why_not_deploy: null, deploy: { ...(deployed.deploy as object), state, words: null, stuck: false } as never })
       expect(only, state).toHaveLength(1)
       expect(only[0]?.words.length, state).toBeGreaterThan(0)
     }

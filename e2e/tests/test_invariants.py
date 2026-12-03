@@ -24,14 +24,20 @@ SWEEP_SECONDS = 150
 
 
 def set_up(api: Api, name: str, *, on: bool) -> Json:
+    """Carol sets it up. With `on`, Carol deploys it to live and Bob approves. Without, it stays
+    a draft that the platform's n8n doesn't hold (ADR 0061)."""
     body: Json = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
         "schedule": {"day": "every_day", "at": "09:00"},
-        "on": on,
     }
-    return api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    made: Json = api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+    if on:
+        api.deploy("carol", made["use_case_id"])
+        n8n = api.get("carol", f"/api/v1/use-cases/{made['use_case_id']}/n8n")
+        made["n8n_workflow_id"] = n8n["workflow_id"]
+    return made
 
 
 def tidy(api: Api, use_case_id: str) -> None:
@@ -166,8 +172,13 @@ def test_p4_an_approver_never_approves_their_own_deploy(api: Api, mock_model: No
 
 
 def test_p5_a_test_run_writes_nothing_and_posts_nothing(api: Api, mock_model: None):
-    use_case_id = set_up(api, "e2e invariants P5", on=False)["use_case_id"]
-    tickets, cards, slack = len(api.tickets()), len(teams_messages(api)), len(sent_to_slack())
+    """A Planner layout reaches the platform's n8n only through Deploy to live, whose own test
+    run is one more that writes nothing. Counted after the deploy, whose approval card is the
+    only post."""
+    tickets = len(api.tickets())
+    use_case_id = set_up(api, "e2e invariants P5", on=True)["use_case_id"]
+    assert len(api.tickets()) == tickets, "the deploy's test run wrote nothing"
+    cards, slack = len(teams_messages(api)), len(sent_to_slack())
 
     test_run = api.post(
         "carol",

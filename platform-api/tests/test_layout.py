@@ -30,10 +30,11 @@ from platform_api.builder.layout import (
 )
 from platform_api.builder.n8n_draft import (
     CHECKING,
-    EVERY_WRITE,
     FIT,
+    ApprovalStep,
     Checked,
     DraftRefused,
+    approval_steps,
     check_draft,
 )
 from platform_api.builder.workflow_report import block_steps
@@ -43,6 +44,7 @@ from platform_api.orchestration import (
     TYPE_OF,
     KnownOptions,
     Schedule,
+    add_yes,
     grade,
     unpinned_notices,
 )
@@ -90,7 +92,7 @@ WATCHLIST = LayoutPlan(
 
 
 def drafted(laid: dict[str, Any], plan: LayoutPlan) -> Checked:
-    checked = check_draft(laid, plan.use_case_id, ERROR_WORKFLOW, plan.time_zone)
+    checked = check_draft(laid, ERROR_WORKFLOW, plan.time_zone)
     assert isinstance(checked, Checked), checked
     return checked
 
@@ -112,8 +114,9 @@ def edges(document: dict[str, Any]) -> set[tuple[str, int, str]]:
     }
 
 
-def test_the_release_check_is_the_sketch_s_blocks_with_the_yes_the_checker_added() -> None:
+def test_the_release_check_is_the_sketch_s_blocks_with_the_ask_the_planner_laid_out() -> None:
     checked = drafted(lay_out(RELEASE_CHECK), RELEASE_CHECK)
+    assert checked.document == lay_out(RELEASE_CHECK), "the checker adds nothing"
     matches_golden("release_check", checked.document)
     names = [node["name"] for node in checked.document["nodes"]]
     assert names == [
@@ -148,7 +151,6 @@ def test_the_build_log_reads_as_the_sketch_s_set_up_card() -> None:
             "I added an approval step. Before each ticket is made, "
             "an Approver must approve it in Teams.",
         ),
-        ("check", EVERY_WRITE),
     )
 
 
@@ -197,30 +199,57 @@ def test_the_same_use_case_always_gets_the_same_document() -> None:
 
 
 @pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
-def test_a_layout_on_its_own_would_be_refused_its_writes(plan: LayoutPlan) -> None:
-    """The yes is the checker's: without it the layout grades writes_refused."""
-    assert grade(lay_out(plan), ERROR_WORKFLOW, TEAM_ZONE).grade == "writes_refused"
+def test_the_planner_lays_out_an_ask_an_approver_step_before_each_write(plan: LayoutPlan) -> None:
+    """The step is the Planner's, kept until the Operator removes it (ADR 0061, section 2). Code
+    never adds it: the layout grades safe as it is, with nothing left for the checker to add."""
+    laid = lay_out(plan)
+    assert grade(laid, ERROR_WORKFLOW, TEAM_ZONE).grade == "safe"
+    assert add_yes(laid, plan.use_case_id).added_before == ()
+    assert approval_steps(laid) == (
+        ApprovalStep(
+            CREATE_TICKET,
+            kept=True,
+            words="It waits for an Approver on each run, before each ticket is made.",
+        ),
+    )
+
+
+def test_the_watchlist_lays_out_its_own_ask_an_approver_step() -> None:
+    laid = watchlist(WATCHLIST)
+    assert add_yes(laid, WATCHLIST.use_case_id).added_before == ()
+    assert [step.kept for step in approval_steps(laid)] == [True]
+
+
+def test_a_layout_that_only_reads_has_no_approval_step() -> None:
+    plan = LayoutPlan("uc_reads", "Sprint digest", LINK, None, (DIGEST,), ERROR_WORKFLOW, TEAM_ZONE)
+    assert approval_steps(lay_out(plan)) == ()
+
+
+def test_a_write_with_no_ask_before_it_is_a_step_that_is_not_kept() -> None:
+    laid = lay_out(RELEASE_CHECK)
+    laid["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
+    [step] = approval_steps(laid)
+    assert (step.write, step.kept) == (CREATE_TICKET, False)
 
 
 def test_a_layout_with_a_block_that_is_not_on_is_never_saved() -> None:
     laid = lay_out(RELEASE_CHECK)
     laid["nodes"].append({"id": "h", "name": "Post it", "type": "n8n-nodes-base.httpRequest"})
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
     assert [f.block for f in refused.findings] == ["Post it"]
 
 
-def test_a_write_the_checker_cannot_put_behind_one_yes_is_never_saved() -> None:
-    """A write after an Ask for a yes's No exit gets a second yes in front of it, and two yeses on
-    one path need a fix."""
+def test_a_write_the_layout_does_not_put_behind_one_yes_is_never_saved() -> None:
+    """A write after the Ask's No exit reaches the write with no yes, and the checker adds none."""
     laid = drafted(lay_out(RELEASE_CHECK), RELEASE_CHECK).document
     no = ASK_EXITS.index("No")
     laid["connections"]["Ask an Approver"]["main"][no] = [
         {"node": CREATE_TICKET, "type": "main", "index": 0}
     ]
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
-    assert {f.grade for f in refused.findings} == {"needs_a_fix"}
+    assert {f.grade for f in refused.findings} == {"writes_refused"}
 
 
 SLACK = slack_notice("Tell Slack", "C0123ABCD", "A newer LangGraph release is out.")
@@ -238,7 +267,7 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     """n8n's own Slack block posts to the channel written in it, with the key the platform made,
     and changes no data, so the checker adds no yes and grades it safe (ADR 0045)."""
     laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", SLACK)
-    checked = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
+    checked = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
     assert isinstance(checked, Checked), checked
     matches_golden("release_notice", checked.document)
     [note] = [n for n in checked.document["nodes"] if n["name"] == ABOUT]
@@ -266,7 +295,7 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
 
 def test_without_the_platform_s_key_the_slack_notice_is_never_saved() -> None:
     laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", SLACK)
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
     assert [f.text for f in refused.findings] == [
         '"Tell Slack" has no key: the platform has none for it.',
@@ -294,7 +323,7 @@ def test_a_layout_never_places_an_n8n_block_that_is_off_or_breaks_the_tell_rule(
             release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", off)
         return
     laid = release_notice(RELEASE_CHECK, "langchain-ai/langgraph", "MOCK", off)
-    refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
+    refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE, PLATFORM_KEYS)
     assert isinstance(refused, DraftRefused)
 
 

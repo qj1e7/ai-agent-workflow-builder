@@ -62,9 +62,9 @@ def read_page(api: Api, card_id: str, page: str, workflows: list[str]) -> str:
         "instruction": "Read the page.",
         "agents": [{"card_id": card_id, "values": {"Confluence page": page}}],
     }
-    made = api.post("alice", "/api/v1/agent-use-cases", body, expect=(201,)).json()
-    workflows.append(made["use_case_id"])
-    run_id, _ = api.start_run("alice", made["use_case_id"])
+    use_case_id = api.set_up("alice", body)
+    workflows.append(use_case_id)
+    run_id, _ = api.start_run("alice", use_case_id)
     return run_id
 
 

@@ -101,6 +101,25 @@ export class Backend {
     return answer.body
   }
 
+  /**
+   * A Planner layout set up and deployed to live (ADR 0061): pressed by `user`, approved by Bob when an Approver is asked, then
+   * followed until the deploy turns it on.
+   */
+  async setUpLive(user: string, body: Json): Promise<string> {
+    const made = await this.post<{ use_case_id: string }>(user, '/api/v1/agent-use-cases', body, undefined, [201])
+    const path = `/api/v1/use-cases/${made.use_case_id}/deploy`
+    const pressed = await this.post<{ approval_link: string | null }>(user, path)
+    if (pressed.approval_link !== null) {
+      const approvalId = pressed.approval_link.split('/').pop() ?? ''
+      const { digest } = await this.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
+      await this.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
+    }
+    await expect
+      .poll(async () => (await this.get<{ deploy: { state: string } | null }>(user, path)).deploy?.state, { message: `${made.use_case_id} is deployed to live`, timeout: 60_000 })
+      .toBe('on')
+    return made.use_case_id
+  }
+
   async delete<T = Json>(user: string, path: string, expected: readonly number[] = [200, 204]): Promise<T> {
     const answer = await this.send<T>('DELETE', user, path)
     expect(expected, `DELETE ${path} as ${user} answered ${answer.status}`).toContain(answer.status)

@@ -3,9 +3,10 @@
 
 The layout is code, not a model call: the model chooses the cards and their values (ADR 0023),
 and this places the blocks. Block names are the sketch's words, so the run line, the build
-canvas and n8n read the same. A layout leaves out the yes. The safety checker puts it in front
-of the write, which is what the build panel shows ("I added an approval step. Before each
-ticket is made, an Approver must approve it in Teams.").
+canvas and n8n read the same. The Planner lays out an Ask an Approver step before each write it
+lays out, which the build panel shows ("I added an approval step. Before each ticket is made, an
+Approver must approve it in Teams."). The Operator may remove it, and code never adds it on its
+own (ADR 0061, section 2).
 
 A layout may also place one of n8n's own blocks that the class file classes to read or post a
 notice, with the key the platform made for it (ADR 0045). The Planner proposes none yet.
@@ -19,6 +20,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from platform_api.orchestration import (
+    ASK_EXITS,
     CALLS,
     GITHUB_RELEASES,
     KEY_FOR_TYPE,
@@ -54,6 +56,9 @@ COMPARE = "Compare"
 NEWER = "Newer?"
 CREATE_TICKET = "Create ticket"
 MAKE_CHANGES = "Make the approved changes"
+ASK = "Ask an Approver"
+YES = ASK_EXITS.index("Yes")
+NOTHING_LEFT = ASK_EXITS.index("Nothing to change")
 START = "Start from the Portal"
 RECORD = "Record the run"
 ABOUT = "About this workflow"
@@ -305,12 +310,11 @@ def release_check(plan: LayoutPlan, repo: str, project: str) -> Document:
         _agent_parameters(VERSION_CHECKER_ID, [(REPO_INPUT, repo), (PROJECT_INPUT, project)]),
     )
     newer = canvas.node(NEWER, "branch", 3, 0, _is_true(plan.use_case_id, "newer"))
-    write = canvas.node(CREATE_TICKET, "write", 4, 0)
-    quiet = canvas.node(NOTHING_TO_CHANGE_BLOCK, "end", 4, 1)
+    ask = _asked_write(canvas, CREATE_TICKET, 4, {CREATE_TICKET})
     canvas.link(read, compare)
     canvas.link(compare, newer)
-    canvas.link(newer, write, 0)
-    canvas.link(newer, quiet, 1)
+    canvas.link(newer, ask, 0)
+    canvas.link(newer, NOTHING_TO_CHANGE_BLOCK, 1)
     return canvas.document(plan)
 
 
@@ -357,10 +361,9 @@ def agent_cards(plan: LayoutPlan) -> Document:
             canvas.link(source, name)
         previous = [name]
     if any(agent.writes for agent in plan.agents):
-        column = len(plan.agents) + 1
-        write = canvas.node(free_name(CREATE_TICKET, taken), "write", column, 0)
-        canvas.node(NOTHING_TO_CHANGE_BLOCK, "end", column, 1)
-        canvas.link(previous[0], write)
+        write = free_name(CREATE_TICKET, taken)
+        ask = _asked_write(canvas, write, len(plan.agents) + 1, taken | {write})
+        canvas.link(previous[0], ask)
     return canvas.document(plan)
 
 
@@ -382,11 +385,24 @@ def watchlist(plan: LayoutPlan) -> Document:
     for start in starts:
         canvas.link(start, read)
     check = canvas.node(CHECK_WATCHLIST, "agent", 2, 0, _agent_parameters(WATCHLIST_CHECKER.id, []))
-    write = canvas.node("Create tickets", "write", 3, 0)
-    canvas.node(NOTHING_TO_CHANGE_BLOCK, "end", 3, 1)
+    ask = _asked_write(canvas, "Create tickets", 3, {"Create tickets"})
     canvas.link(read, check)
-    canvas.link(check, write)
+    canvas.link(check, ask)
     return canvas.document(plan)
+
+
+def _asked_write(canvas: _Canvas, write: str, column: int, taken: set[str]) -> str:
+    """The Ask an Approver step, the write on its Yes exit, and Nothing to change below it for a
+    run with nothing to write. The step stands where the write's column starts and the write one
+    column on, as the checker placed it when it added the step, so a layout laid out before ADR
+    0061 and one laid out now are the same document. Returns the step, which the blocks before
+    the write lead to."""
+    ask = canvas.node(free_name(ASK, taken), "ask", column, 0)
+    canvas.node(write, "write", column + 1, 0)
+    canvas.node(NOTHING_TO_CHANGE_BLOCK, "end", column, 1)
+    canvas.link(ask, write, YES)
+    canvas.link(ask, NOTHING_TO_CHANGE_BLOCK, NOTHING_LEFT)
+    return ask
 
 
 def _agent_parameters(agent: str, values: Sequence[tuple[str, str]]) -> dict[str, Any]:

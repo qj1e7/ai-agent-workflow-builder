@@ -870,9 +870,9 @@ test.describe('what a run didn’t check', () => {
   /** A Version checker run Carol set up and started, so Alice may decide it in the side panel. */
   async function carolsCheck(backend: Backend): Promise<WaitingRun> {
     const agents = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
-    const made = await backend.post<{ use_case_id: string }>('carol', '/api/v1/agent-use-cases', { name: `Carol’s check ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents }, undefined, [201])
-    carolsWorkflows.push(made.use_case_id)
-    const runId = await backend.checkNow('carol', made.use_case_id)
+    const useCaseId = await backend.setUpLive('carol', { name: `Carol’s check ${randomUUID().slice(0, 6)}`, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents })
+    carolsWorkflows.push(useCaseId)
+    const runId = await backend.checkNow('carol', useCaseId)
     await backend.waitForState(runId, ['awaiting_approval'])
     const approvalId = await backend.approvalIdOf(runId)
     leftWaiting.push(approvalId)

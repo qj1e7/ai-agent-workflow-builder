@@ -1,0 +1,25 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": null,
+  "approval_off": true,
+  "deploy": {
+    "deploy_id": "dep_01JPLANNERRELEASE",
+    "state": "on",
+    "approval": "off",
+    "pressed_by": "Alice",
+    "approved_by": null,
+    "approval_off_by": "Bob",
+    "use_case_id": "uc_01JD0",
+    "words": null,
+    "stuck": false
+  },
+  "approval_link": null,
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made."
+    }
+  ]
+}
