@@ -805,6 +805,7 @@ async def build(settings: Settings) -> Services:
     )
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)
+    builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     fixes = Fixes(
         db,

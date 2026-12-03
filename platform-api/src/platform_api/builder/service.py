@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -641,6 +641,7 @@ class Builder:
         )
         """The Jira projects the team's writes may land in, which the Planner reads in any case."""
         self._requests = requests
+        self._when_deleted: list[Callable[[str, UserId], Awaitable[None]]] = []
         self.sweep = (
             None
             if n8n is None
@@ -837,6 +838,8 @@ class Builder:
         match await self._move(use_case_id, move, principal.user_id):
             case Deleted() as deleted:
                 await self._removed(use_case_id)
+                for hook in self._when_deleted:
+                    await hook(use_case_id, principal.user_id)
                 return UseCaseDeleted(
                     use_case_id=use_case_id,
                     deleted_at=deleted.at,
@@ -846,6 +849,11 @@ class Builder:
                 return refused
             case _:
                 return None
+
+    def when_deleted(self, hook: Callable[[str, UserId], Awaitable[None]]) -> None:
+        """Called after each delete, with who deleted it, as Deploy to live withdraws a Planner
+        layout's waiting request."""
+        self._when_deleted.append(hook)
 
     async def restore_use_case(
         self, use_case_id: str, principal: Principal

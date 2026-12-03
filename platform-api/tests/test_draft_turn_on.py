@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
-from platform_api.builder.deploys import GONE
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     Deleted,
@@ -527,18 +526,20 @@ async def test_a_try_cut_off_after_n8n_made_the_workflow_takes_it_on_the_next_tr
     assert (await use_case(planner.lab, use_case_id))["state"] == "on"
 
 
-async def test_a_layout_deleted_after_the_press_never_goes_live(planner: Planner):
+async def test_deleting_a_layout_while_its_deploy_waits_withdraws_its_request(planner: Planner):
     use_case_id = await set_up_in(planner)
     pressed = (await planner.press(use_case_id, user="carol")).json()
     assert (await planner.move("delete", use_case_id)).status_code == 200
 
     approval_id = pressed["approval_link"].rsplit("/", 1)[1]
     page = (await planner.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
-    assert (page["you_can_decide"], page["why_not"]) == (False, GONE)
     refused = await planner.approve(approval_id)
     await planner.work()
 
+    assert (page["you_can_decide"], page["approval"]["status"]) == (False, "withdrawn")
     assert refused.status_code == 403
+    deploy = await planner.deploys.latest(use_case_id)
+    assert deploy is not None and deploy.state == "withdrawn"
     assert planner.n8n.workflows == {}
 
 

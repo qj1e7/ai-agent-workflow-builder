@@ -200,6 +200,7 @@ def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
     deploys = Deploys(db, approvals, switch, people, runs, builder, HELD)
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
+    builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     lab.app.state.drafted = drafted
     lab.app.state.approval_switch = switch

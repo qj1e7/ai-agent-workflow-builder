@@ -30,7 +30,13 @@ from platform_api.builder.deploys import (
     Stop,
 )
 from platform_api.builder.drafted_views import DeployView
-from platform_api.builder.drafted_workflows import NotFound, Refused, SideApproval, deploy_view
+from platform_api.builder.drafted_workflows import (
+    BEFORE_THE_MOVE,
+    NotFound,
+    Refused,
+    SideApproval,
+    deploy_view,
+)
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import Draft, lifecycle_of
@@ -141,6 +147,19 @@ class PlannerDeploys:
         self._cards = CardLibrary(db)
         self.side = PlannerApprovals(db, rules, deploys)
         deploys.serve(self)
+
+    async def deleted(self, use_case_id: str, by: UserId) -> None:
+        """A deleted layout's deploy that waits for an Approver ends withdrawn, as a drafted
+        workflow's discard does, so nobody is left a request they can't decide. One that gave up
+        before its move is withdrawn too. A restore leaves it a Draft to press again."""
+        going = await self._deploys.going(use_case_id)
+        if going is None or going.subject_id != use_case_id:
+            return
+        if going.state == "waiting":
+            await self._approvals.withdraw_waiting(use_case_id)
+            await self._deploys.follow(use_case_id)
+        elif going.gave_up and going.state in BEFORE_THE_MOVE:
+            await self._deploys.withdraw(going, by)
 
     async def view(self, use_case_id: str) -> PlannerDeployView | None:
         """None for a workflow that is not a Planner layout, or is deleted."""
