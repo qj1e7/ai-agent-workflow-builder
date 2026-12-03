@@ -139,7 +139,8 @@ def _deployed(record: Deploy | None) -> Deployed | None:
     if record is None:
         return None
     writes = () if record.described is None else record.described.writes
-    unasked = frozenset(write.block for write in writes if not write.asked)
+    asked = {block for write in writes if write.asked for block in write.fed_by}
+    unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
     return Deployed(record.deploy_id, record.pressed_by, unasked)
 
 

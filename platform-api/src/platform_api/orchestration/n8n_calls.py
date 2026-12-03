@@ -147,6 +147,10 @@ class ExecutionFacts:
     workflow's settings alone at once, under the same version id (spike DG-S2), so the first
     call compares them with the deployed version's. None when n8n gave none, which matches no
     deployed version."""
+    running: str | None = None
+    """The block n8n runs now: the head of the execution stack n8n saved as the block before it
+    ended, since every deployed version saves its progress (workflow_check, its settings). None
+    when n8n gave none."""
 
 
 class N8nReads(Protocol):
@@ -170,10 +174,11 @@ class Deployed:
     by: UserId
     """Who pressed Deploy to live, or made the version by a carry path such as Save schedule.
     A write the record doesn't ask an Approver for runs in their name."""
-    unasked: frozenset[str]
+    unasked: Mapping[str, frozenset[str]]
     """Our writes, by block name, that some path reaches with no Ask an Approver step before
-    it. Only these may write with no approved request. Any other write needs one, a write the
-    record doesn't name included."""
+    it, each with the blocks whose proposals it may make with no approved request: those on its
+    paths that feed no write an Approver is asked for. Any other write needs a request, a write
+    the record doesn't name included, and a proposal from any other block is never made here."""
 
 
 @dataclass(frozen=True)
@@ -583,6 +588,11 @@ NO_YES = Refused(403, "No approval for this run.")
 """A write that its deploy record asks an Approver for on every path, or whose proposal has a
 request, with no approved request (ADR 0061, section 4)."""
 TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
+NOT_THE_RUNNING_BLOCK = Refused(
+    403, "This block isn't the one n8n is running, so it writes nothing."
+)
+"""A write with no Ask is let through by its block's name, so the name must be the block n8n's
+own record of the execution says it runs now (DG7, the lead's security review)."""
 DENIED: Mapping[DenyReason, str] = {
     DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,

@@ -47,6 +47,7 @@ from platform_api.orchestration import (
     TryAgain,
     add_yes,
     asked_before_writes,
+    fed_by,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
 
@@ -138,6 +139,9 @@ class AskedWrite:
     block: str
     asked: bool
     """Every path to it leaves an Ask an Approver step by its Yes exit."""
+    fed_by: tuple[str, ...] = ()
+    """Our blocks that add to a run's proposal on some path to it (DG7). A record from before
+    keeps none, so a write it doesn't ask for makes nothing."""
 
 
 @dataclass(frozen=True)
@@ -687,7 +691,7 @@ class Deploys:
         held = await self._systems.held()
         return Described(
             tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
-            tuple(AskedWrite(b, a) for b, a in asked_before_writes(document).items()),
+            _asked_writes(document),
         )
 
     async def approval_off(self) -> ApprovalOffFlip | None:
@@ -947,7 +951,7 @@ async def carry(
     if source is not None and source.run_digest != run_digest(laid_out):
         raise CarryRefused(carrying.path, carrying.use_case_id)
     deploy_id = new_id("dep")
-    writes = tuple(AskedWrite(b, a) for b, a in asked_before_writes(carrying.document).items())
+    writes = _asked_writes(carrying.document)
     await uow.conn.execute(
         "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
         " approval, approval_id, approved_by, approval_off_by, approval_off_at, version,"
@@ -1107,8 +1111,16 @@ def _systems_json(systems: Sequence[SystemPlace]) -> object:
     return json([{"system": s.system, "address": s.address, "account": s.account} for s in systems])
 
 
+def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
+    feeds = fed_by(document)
+    return tuple(
+        AskedWrite(block, asked, feeds.get(block, ()))
+        for block, asked in asked_before_writes(document).items()
+    )
+
+
 def _writes_json(writes: Sequence[AskedWrite]) -> object:
-    return json([{"block": w.block, "asked": w.asked} for w in writes])
+    return json([{"block": w.block, "asked": w.asked, "from": list(w.fed_by)} for w in writes])
 
 
 def _deploy(row: Mapping[str, Any]) -> Deploy:
@@ -1116,7 +1128,10 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
     if row["systems"] is not None and row["writes"] is not None:
         described = Described(
             tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in row["systems"]),
-            tuple(AskedWrite(w["block"], bool(w["asked"])) for w in row["writes"]),
+            tuple(
+                AskedWrite(w["block"], bool(w["asked"]), tuple(w.get("from", ())))
+                for w in row["writes"]
+            ),
         )
     return Deploy(
         deploy_id=row["deploy_id"],

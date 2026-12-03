@@ -19,6 +19,7 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     DENIED,
     NO_YES,
+    NOT_THE_RUNNING_BLOCK,
     TEST_RUN_WRITES_NOTHING,
     AskCall,
     Deployed,
@@ -534,17 +535,25 @@ async def test_safety_a_lost_run_past_its_requests_expiry_never_carries_on(w: Wr
 
 def deployed_with_no_ask(w: Writes) -> None:
     """The version's deploy record names Make the approved changes as a write some path reaches
-    with no Ask an Approver step, as DG10 lets one be deployed. Alice deployed it."""
+    with no Ask an Approver step, fed by Propose a change, as DG10 lets one be deployed. Alice
+    deployed it."""
+    unasked = {MAKE: frozenset({"Propose a change"})}
     w.workflows.versions["v1"] = replace(
-        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, frozenset({MAKE}))
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, unasked)
     )
 
 
-async def read_and_propose(w: Writes, execution: str) -> None:
+def running(w: Writes, execution: str, block: str) -> None:
+    """n8n's saved stack says `block` runs now in the execution."""
+    w.n8n.executions[execution] = replace(w.n8n.executions[execution], running=block)
+
+
+async def read_and_propose(w: Writes, execution: str, write: str = MAKE) -> None:
     if execution not in w.n8n.executions:
         w.started(execution)
     await w.call(execution, READ, "Read release")
     await w.call(execution, PROPOSE, "Propose a change")
+    running(w, execution, write)
 
 
 async def test_a_deployed_version_with_no_ask_writes_once_in_the_deployer_s_name(w: Writes):
@@ -595,7 +604,10 @@ async def test_safety_a_write_the_record_asks_for_stops_the_run_reached_with_no_
     """Another write of the version may go with no request, but this one has an Ask before it
     on every path: a run reaching it without asking, as by an error output, writes nothing."""
     w.workflows.versions["v1"] = replace(
-        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, frozenset({"Another write"}))
+        SAFE_BY_ALICE,
+        deployed=Deployed(
+            "dep_v1", ALICE.user_id, {"Another write": frozenset({"Propose a change"})}
+        ),
     )
     await read_and_propose(w, "101")
 
@@ -616,6 +628,7 @@ async def test_a_failed_write_under_a_deploy_is_retried_and_makes_the_ticket_onc
 
     w.flaky.down = set()
     w.retried("201", of="101")
+    running(w, "201", MAKE)
     again = await w.write("201")
 
     assert isinstance(again, WriteAnswer) and (again.made, again.of) == (1, 1)
@@ -647,3 +660,57 @@ async def test_a_test_run_ends_at_its_first_write_passed_with_what_it_would_make
     events = await w.h.log.read_after(run_id, 0)
     assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
     assert await w.tickets() == []
+
+
+ASKED_WRITE, UNASKED_WRITE = "Write 1", "Write 2"
+PROPOSE_A = replace(PROPOSE, title="A", subject="a")
+PROPOSE_B = replace(PROPOSE, title="B", subject="b")
+
+
+def two_writes(w: Writes) -> None:
+    """The lead's security review of DG7: Propose A, then Ask, then Write 1, which the record
+    asks an Approver for, and Propose B, then Write 2, which it doesn't. Write 2 may make only
+    what Propose B proposed."""
+    unasked = {UNASKED_WRITE: frozenset({"Propose B"})}
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, unasked)
+    )
+
+
+async def test_safety_a_write_with_no_ask_never_makes_what_an_asked_write_s_block_proposed(
+    w: Writes,
+):
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE_A, "Propose A")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", UNASKED_WRITE)
+
+    answer = await w.write(node=UNASKED_WRITE)
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    assert [r.change for r in answer.results] == ["Create Jira ticket in MOCK: B"]
+    assert [t.title for t in await w.h.jira.tickets()] == ["B"], "A waits for an Approver"
+    events = await w.h.log.read_after((await w.run()).run_id, 0)
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: A." in (
+        proposed.summary
+    )
+
+
+async def test_safety_a_write_call_naming_a_block_n8n_isn_t_running_is_refused(w: Writes):
+    """The call's block comes from its body. A write with no Ask is let through by its name, so
+    the name must be the block n8n runs now, as n8n's own record of the execution says."""
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", ASKED_WRITE)
+
+    refused = await w.write(node=UNASKED_WRITE)
+
+    assert refused == NOT_THE_RUNNING_BLOCK
+    assert await w.tickets() == []
+    run = await w.run()
+    assert not isinstance(run.state, Succeeded)

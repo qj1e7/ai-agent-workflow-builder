@@ -636,6 +636,9 @@ class ExecutionRecord:
     failure. Read only with the execution's data."""
     settings: Mapping[str, JsonValue] | None = None
     """The settings it runs with, from its workflowData. Read only with the execution's data."""
+    running: str | None = None
+    """The block n8n runs now, the head of the execution stack it saved. Read only with the
+    execution's data."""
 
 
 @dataclass(frozen=True)
@@ -1004,7 +1007,15 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _failed_block(execution),
         node_runs(_at(execution.data, *result, "runData")),
         _settings_ran(execution),
+        _running(execution),
     )
+
+
+def _running(execution: _ExecutionOut) -> str | None:
+    """n8n saves an execution's progress after each block, with the stack of blocks still to run,
+    and runs the head of that stack next. So while a block runs, the saved stack's head is it."""
+    name = _at(execution.data, "executionData", "nodeExecutionStack", 0, "node", "name")
+    return name if isinstance(name, str) else None
 
 
 def _settings_ran(execution: _ExecutionOut) -> Mapping[str, JsonValue] | None:
@@ -1538,6 +1549,7 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
         record.start_nonce,
         record.version_id,
         record.settings,
+        record.running,
     )
 
 

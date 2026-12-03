@@ -67,7 +67,8 @@ async def test_a_test_run_with_no_approval_step_ends_at_its_first_write_making_n
     """The record lets the write go with no request in a real run, and still a test run makes
     nothing: it ends there, passed, and says what it would make."""
     w.workflows.versions["v1"] = replace(
-        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, frozenset({MAKE}))
+        SAFE_BY_ALICE,
+        deployed=Deployed("dep_v1", ALICE.user_id, {MAKE: frozenset({"Propose a change"})}),
     )
     run_id = RunId("run_test")
     pending = Pending(run_id, 1, None, NOW)
