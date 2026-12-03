@@ -190,8 +190,21 @@ test.describe('with the AI model on', () => {
 
   const card = (page: Page) => thread(page).locator('[data-card]')
   const left = (page: Page) => card(page).locator('[id$="-left"]')
-  const setUp = (page: Page) => card(page).getByRole('button', { name: 'Turn on', exact: true })
+  const setUp = (page: Page) => card(page).getByRole('button', { name: 'Set it up', exact: true })
+  const deployToLive = (page: Page) => card(page).last().getByRole('button', { name: 'Deploy to live', exact: true })
   const pillOf = (page: Page) => card(page).last().locator('[data-draft-pill]')
+
+  /** Deploy to live, then Bob's yes through the platform as his approval page sends it, so the card can say On. With approval on, the press only asks. */
+  async function deployAndApprove(page: Page, backend: Backend, useCaseId: string): Promise<void> {
+    const path = `/api/v1/use-cases/${useCaseId}/deploy`
+    await deployToLive(page).click()
+    await expect(card(page).last(), 'with approval on, Deploy to live asks an Approver first').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
+    let link: string | null = null
+    await expect.poll(async () => ((link = (await backend.get<{ approval_link: string | null }>('alice', path)).approval_link), link !== null), { message: 'the deploy approval has a page', timeout: 30_000 }).toBe(true)
+    const approvalId = (link ?? '').split('/').at(-1) ?? ''
+    const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
+    await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
+  }
 
   /** The card asks for what it lacks, and the plan may ask for the Jira project. Everything is filled from the keyboard, and a project the Planner already filled in is left as it is. */
   async function fillTheRest(page: Page, project: string): Promise<void> {
@@ -272,7 +285,7 @@ test.describe('with the AI model on', () => {
   })
 
   for (const phone of [false, true]) {
-    test(`scenario A, Ask in my words: a first-time Operator asks for the weekly follow-up, picks the time the card asks for, sets it up, sees it built and tested, and turns it on (${phone ? '390' : '1440'} px)`, async ({ browser, backend }, info) => {
+    test(`scenario A, Ask in my words: a first-time Operator asks for the weekly follow-up, picks the time the card asks for, sets it up, sees it laid out, and deploys it to live with an Approver’s yes (${phone ? '390' : '1440'} px)`, async ({ browser, backend }, info) => {
       const before = (await backend.get<{ use_cases: { name: string }[] }>('alice', '/api/v1/use-cases')).use_cases.length
       const draftsBefore = (await backend.get<{ drafts: { draft_id: string }[] }>('alice', '/api/v1/drafts')).drafts.map((draft) => draft.draft_id)
       const context = await devContext(browser, 'alice', { phone })
@@ -288,7 +301,7 @@ test.describe('with the AI model on', () => {
       await expect(parts.locator('[data-mark="ask"]'), 'only the When part is open').toHaveCount(1)
       await expect(parts.locator('[data-part="When"]'), 'a time is never guessed: it asks how often, and the time beside it').toContainText('How often?')
       await expect(parts.locator('[data-part="When"]')).toContainText('At what time?')
-      await expect(setUp(page), 'no dead Turn on while a question is open').toHaveCount(0)
+      await expect(setUp(page), 'no dead Set it up while a question is open').toHaveCount(0)
       await expect(left(page)).toContainText(/Pick \d more to finish/)
       await shot(page, info, `n11-card-${phone ? '390' : '1440'}`)
 
@@ -306,15 +319,23 @@ test.describe('with the AI model on', () => {
 
       await setUp(page).focus()
       await page.keyboard.press('Enter')
-      await expect(pillOf(page), 'Turn on makes a draft, tests it and turns it on').toHaveText(/Building|Ready|On/, { timeout: 30_000 })
-      const made = async () => (await backend.get<{ use_cases: { use_case_id: string; name: string; state: string; last_run: { test: boolean } | null }[] }>('alice', '/api/v1/use-cases')).use_cases
+      await expect(pillOf(page), 'Set it up lays the workflow out and keeps it as a Draft, tested and turned on only by Deploy to live').toHaveText('Draft', { timeout: 30_000 })
+      const made = async () => (await backend.get<{ use_cases: { use_case_id: string; name: string; state: string }[] }>('alice', '/api/v1/use-cases')).use_cases
       await expect.poll(async () => (await made()).length, { message: 'one workflow was set up' }).toBe(before + 1)
-      await expect(card(page), 'the test run passes, and it turns itself on').toContainText(/On\. First run /, { timeout: 120_000 })
+      expect((await made())[0]?.state, 'nothing is on before Deploy to live').toBe('draft')
+      await expect(deployToLive(page), 'Deploy to live is the one button').toBeVisible()
+      await expect(card(page).locator('[data-part^="approval-step"]'), 'an Approval step row for the write').toContainText('Ask an Approver')
+      await expect(card(page), 'the step can be removed only from DG10').not.toContainText('Remove the step')
+      await shot(page, info, `n11-ready-${phone ? '390' : '1440'}`)
+      const newestId = (await made())[0]?.use_case_id ?? ''
+      await deployAndApprove(page, backend, newestId)
+      await expect(card(page), 'the test run passes, and it goes on').toContainText(/First run /, { timeout: 120_000 })
+      await expect(card(page)).toContainText('Approved by Bob, and deployed to live.')
       await expect(pillOf(page)).toHaveText('On')
       const panel = page.locator('#side-panel')
       const draftsAfter = (await backend.get<{ drafts: { draft_id: string }[] }>('alice', '/api/v1/drafts')).drafts.map((one) => one.draft_id)
-      expect(draftsAfter, 'Turn on leaves no draft of the card behind: the workflow holds it').toEqual(draftsBefore)
-      expect((await made())[0]?.last_run?.test, 'the card’s test run is a test run').toBe(true)
+      expect(draftsAfter, 'Set it up leaves no draft of the card behind: the workflow holds it').toEqual(draftsBefore)
+      expect((await backend.get<{ deploy: { state: string } | null }>('alice', `/api/v1/use-cases/${newestId}/deploy`)).deploy?.state, 'the deploy ended on').toBe('on')
       expect((await made())[0]?.state, 'On only once the platform says it is on').toBe('on')
       if (!phone) await expect(panel).toContainText(/On\. Version 1/)
       await shot(page, info, `n11-on-${phone ? '390' : '1440'}`)
@@ -323,7 +344,7 @@ test.describe('with the AI model on', () => {
     })
   }
 
-  test('Only when I run it: no time is asked, Turn on tests it and turns it on with no schedule, and its page says it runs only when you press Run now', async ({ browser, backend }, info) => {
+  test('Only when I run it: no time is asked, Deploy to live tests it and turns it on with no schedule, and its page says it runs only when you press Run now', async ({ browser, backend }, info) => {
     const workflows = async () => (await backend.get<{ use_cases: { use_case_id: string; state: string; schedule: unknown; next_run_at: string | null }[] }>('alice', '/api/v1/use-cases')).use_cases
     const before = new Set((await workflows()).map((one) => one.use_case_id))
     const made = async () => (await workflows()).filter((one) => !before.has(one.use_case_id))
@@ -341,8 +362,10 @@ test.describe('with the AI model on', () => {
     await fillTheRest(page, 'MOCK')
     await expect(left(page)).toHaveText('', { timeout: 30_000 })
     await setUp(page).click()
-    await expect(card(page), 'the test run passes, and it turns itself on').toContainText('On. Runs only when you press Run now.', { timeout: 120_000 })
+    await expect(deployToLive(page)).toBeVisible({ timeout: 30_000 })
     await expect.poll(async () => (await made()).length, { message: 'one workflow was set up' }).toBe(1)
+    await deployAndApprove(page, backend, (await made())[0]?.use_case_id ?? '')
+    await expect(card(page), 'the test run passes, and it goes on').toContainText('Runs only when you press Run now.', { timeout: 120_000 })
     const [workflow] = await made()
     expect([workflow?.state, workflow?.schedule, workflow?.next_run_at]).toEqual(['on', null, null])
     await page.goto(`/workflows/${workflow?.use_case_id ?? ''}`)
@@ -353,24 +376,30 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
-  test('a draft’s own page: no Run now and no Pause, a test run that writes nothing, then Turn it on and On only once the platform says so', async ({ browser, backend }) => {
+  test('a draft’s own page: no Run now and no Pause, a test run that writes nothing, then Deploy to live, an Approver’s yes and On only once the platform says so', async ({ browser, backend }) => {
     const name = `Draft page ${randomUUID().slice(0, 6)}`
-    const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' }, on: false }, undefined, [201])
+    const made = await backend.post<{ use_case_id: string }>('alice', '/api/v1/agent-use-cases', { name, instruction: 'Check LangGraph for a new release and raise a ticket in MOCK.', agents: [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }], schedule: { day: 'monday', at: '09:00' } }, undefined, [201])
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
     const watch = watchPage(page)
     await page.goto(`/workflows/${made.use_case_id}`)
-    await expect(main(page)).toContainText('A draft. It runs only as a test, which writes nothing, until you turn it on after a test run passes.')
+    await expect(main(page)).toContainText('A draft. It runs only as a test, which writes nothing, until it goes live.')
     await expect(main(page).getByRole('button', { name: 'Pause' }), 'pausing a draft would change nothing').toHaveCount(0)
-    await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'no Turn it on before a test run passed').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'Turn it on is refused for a draft, so it is never offered').toHaveCount(0)
+    await expect(main(page).getByRole('button', { name: 'Deploy to live', exact: true }), 'Deploy to live is how a draft goes live').toBeVisible()
     await main(page).getByRole('button', { name: 'Test run', exact: true }).click()
     await expect(page).toHaveURL(/\/runs\/run_/, { timeout: 30_000 })
     await expect.poll(async () => (await backend.get<{ last_run: { test: boolean; state: string; outcome: string | null } | null }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).last_run?.outcome ?? null, { timeout: 90_000 }).toMatch(/test_passed|nothing_to_write/)
     await page.goto(`/workflows/${made.use_case_id}`)
     await expect(main(page)).toContainText(/Test run passed/)
-    await main(page).getByRole('button', { name: 'Turn it on', exact: true }).click()
-    await expect(main(page).getByRole('button', { name: 'Turn it on' }), 'once on, it is no draft').toHaveCount(0, { timeout: 30_000 })
-    expect((await backend.get<{ state: string }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).state).toBe('on')
+    await main(page).getByRole('button', { name: 'Deploy to live', exact: true }).click()
+    await expect(main(page), 'with approval on, it waits for an Approver').toContainText('Waiting for an Approver. You can’t approve your own draft.', { timeout: 30_000 })
+    await expect(main(page).getByRole('button', { name: 'Deploy to live' }), 'the reason stands in place of the button').toHaveCount(0)
+    const { approval_link: link } = await backend.get<{ approval_link: string | null }>('alice', `/api/v1/use-cases/${made.use_case_id}/deploy`)
+    const approvalId = (link ?? '').split('/').at(-1) ?? ''
+    const { digest } = await backend.get<{ digest: string }>('bob', `/api/v1/deploy-approvals/${approvalId}`)
+    await backend.post('bob', `/api/v1/deploy-approvals/${approvalId}/decisions`, { verdict: 'approve', digest }, undefined, [201])
+    await expect.poll(async () => (await backend.get<{ state: string }>('alice', `/api/v1/use-cases/${made.use_case_id}`)).state, { message: 'On only once the platform says so', timeout: 90_000 }).toBe('on')
     assertClean(watch)
     await context.close()
   })
@@ -441,7 +470,7 @@ test.describe('with the AI model on', () => {
   const partsOf = (page: Page) => newestCard(page).getByRole('list', { name: 'Each part of your request' })
   const whenPart = (page: Page) => partsOf(page).locator('[data-part="When"]')
   const crosses = (page: Page) => partsOf(page).locator('[data-mark="no"]')
-  const partCan = (page: Page) => newestCard(page).getByRole('button', { name: 'Turn on', exact: true })
+  const partCan = (page: Page) => newestCard(page).getByRole('button', { name: 'Set it up', exact: true })
 
   /** The workflow Set up just made: alice's newest. */
   async function leftOutOf(backend: Backend): Promise<{ use_case_id: string; left_out: string[]; schedule: { day: string; at: string } | null }> {
@@ -460,7 +489,7 @@ test.describe('with the AI model on', () => {
     await expect(crosses(page)).toHaveText(/Can’t do: “Colour them by team”\s*I didn’t follow this part\./)
     await expect(whenPart(page)).toContainText('Every Friday at 17:00, Singapore time')
     await fillTheRest(page, 'MOCK')
-    await expect(partCan(page), 'Turn on shows once nothing is left to answer').toBeVisible()
+    await expect(partCan(page), 'Set it up shows once nothing is left to answer').toBeVisible()
     await expect(left(page).last(), 'nothing is left to answer, and the cross stays on the card').toHaveText('', { timeout: 30_000 })
     await expect(crosses(page)).toHaveCount(1)
     await shot(page, info, 'r5-cross')
@@ -1615,7 +1644,7 @@ test.describe('bob asks the Planner questions only', () => {
   const said = (page: Page) => newest(page).locator('p').first()
   const panel = (page: Page) => page.locator('#side-panel')
   const OPS = /^Operators set up workflows\. Ask .+\.$/
-  const CHANGES = [/^Turn it on$/, /^Turn on$/, /^Set up/, /^Watch it$/, /^Save/, /^Pause/, /^Resume/, /^Retry/, /^Run now$/, /^Check now$/, /^Add .*watchlist/i, /^Set it up with approval$/, /^Approve/, /^Decline/]
+  const CHANGES = [/^Turn it on$/, /^Turn on$/, /^Set up/, /^Set it up$/, /^Deploy to live$/, /^Watch it$/, /^Save/, /^Pause/, /^Resume/, /^Retry/, /^Run now$/, /^Check now$/, /^Add .*watchlist/i, /^Set it up with approval$/, /^Approve/, /^Decline/]
 
   async function bobAsks(page: Page, text: string): Promise<void> {
     const before = await thread(page).locator(':scope > li[data-answer]').count()
