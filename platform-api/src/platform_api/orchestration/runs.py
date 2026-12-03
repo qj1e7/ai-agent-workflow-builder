@@ -120,8 +120,9 @@ class WriteDone:
     url: str | None = None
     """Where people open what was written, such as the ticket's page in Jira (ADR 0035)."""
     deployed_by: UserId | None = None
-    """Who deployed the version that made it with no approval on this run (ADR 0061). None for
-    a change an Approver approved on this run."""
+    """Who deployed the version that made it with no approval on this run (ADR 0061), whose
+    Approver, if approval was on, `approved_by` names. None for a change an Approver approved
+    on this run."""
 
 
 @dataclass(frozen=True)
@@ -165,12 +166,14 @@ def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
 
 def write_done(written: WriteDone) -> PendingEvent:
     """One change made, with who approved it, or with no approval on this run who deployed the
-    version that made it (AGENTS.md: log every agent action)."""
-    who = (
-        f"approved by {', '.join(written.approved_by)}"
-        if written.deployed_by is None
-        else f"with no approval on this run, deployed to live by {written.deployed_by}"
-    )
+    version that made it and who approved that deploy (AGENTS.md: log every agent action)."""
+    approved = f"approved by {', '.join(written.approved_by)}"
+    if written.deployed_by is None:
+        who = approved
+    else:
+        who = f"with no approval on this run, deployed to live by {written.deployed_by}"
+        if written.approved_by:
+            who = f"{who}, {approved}"
     return PendingEvent(
         PLATFORM,
         "write_action_done",

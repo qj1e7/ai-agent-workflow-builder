@@ -1305,7 +1305,11 @@ class NodeCalls:
                     record = await self._commit(uow, record, took_yes)
         proposal = await self._store.load_proposal(uow, acting.proposal_id)
         assert proposal is not None
-        standing = None if deployed is None else DeployedBy(deployed.by, writing.unasked)
+        standing = (
+            None
+            if deployed is None
+            else DeployedBy(deployed.by, writing.unasked, deployed.approved_by)
+        )
         verdict = check(
             acting,
             WritingRun(record.spec.use_case_id, test, standing),

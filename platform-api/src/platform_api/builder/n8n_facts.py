@@ -16,6 +16,7 @@ from platform_api.builder.deploys import (
     HeldNow,
     Systems,
     moved_for_its_test,
+    pressed_for,
     record_of,
     runs_with,
     still_in_place,
@@ -122,13 +123,14 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
     return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
 
 
-def _deployed(record: Deploy | None) -> Deployed | None:
-    if record is None:
+def _deployed(record: Deploy | None, pressed: Deploy | None) -> Deployed | None:
+    """The record as a run reads it, in the name of `pressed`, the press it was carried from."""
+    if record is None or pressed is None:
         return None
     writes = () if record.described is None else record.described.writes
     asked = {block for write in writes if write.asked for block in write.fed_by}
     unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
-    return Deployed(record.deploy_id, record.pressed_by, unasked)
+    return Deployed(record.deploy_id, pressed.pressed_by, unasked, pressed.approved_by)
 
 
 def _publisher(by: str | None, where: str | None) -> Publisher | None:
@@ -232,6 +234,7 @@ class BuilderWorkflowFacts:
                 )
             ).fetchall()
             record = await record_of(conn, n8n_workflow_id, version_id, settings)
+            pressed = None if record is None else await pressed_for(conn, record)
             testing = (
                 await moved_for_its_test(conn, n8n_workflow_id, version_id)
                 if record is None
@@ -264,7 +267,7 @@ class BuilderWorkflowFacts:
         ]
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
         publisher = _publisher(newest["published_by"], newest["published_in"])
-        return RanVersion(newest["grade"], publisher, also, _deployed(record))
+        return RanVersion(newest["grade"], publisher, also, _deployed(record, pressed))
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]

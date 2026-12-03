@@ -172,13 +172,17 @@ class Deployed:
 
     record: str
     by: UserId
-    """Who pressed Deploy to live, or made the version by a carry path such as Save schedule.
-    A write the record doesn't ask an Approver for runs in their name."""
+    """Who pressed Deploy to live on the version, or on the one a carry path such as Save
+    schedule carried it from, or for a move off the shared run workflow, whoever its scheduled
+    runs ran for there. A write the record doesn't ask an Approver for runs in their name."""
     unasked: Mapping[str, frozenset[str]]
     """Our writes, by block name, that some path reaches with no Ask an Approver step before
     it, each with the blocks whose proposals it may make with no approved request: those on its
     paths that feed no write an Approver is asked for. Any other write needs a request, a write
     the record doesn't name included, and a proposal from any other block is never made here."""
+    approved_by: UserId | None = None
+    """The Approver who approved that deploy. None when approval was off, or for a version that
+    went live before Deploy to live."""
 
 
 @dataclass(frozen=True)

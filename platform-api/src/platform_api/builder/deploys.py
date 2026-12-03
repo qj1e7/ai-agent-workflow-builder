@@ -830,6 +830,29 @@ async def record_of(
     return next((d for d in records if runs_with(check, d.settings)), None)
 
 
+_PRESSED: Final = """
+    WITH RECURSIVE back AS (
+        SELECT d.*, 0 AS step FROM builder.deploys d WHERE d.deploy_id = %s
+        UNION ALL
+        SELECT d.*, back.step + 1 FROM builder.deploys d
+        JOIN back ON d.deploy_id = back.carried_from
+    )
+    SELECT * FROM back ORDER BY step DESC LIMIT 1
+"""
+
+
+async def pressed_for(conn: Connection, record: Deploy) -> Deploy:
+    """The press a record was carried from, back through every carry, or the record itself when
+    nothing carried it: whoever pressed Deploy to live on what a write with no request makes,
+    and whoever approved that. A move off the shared run workflow had no press, so its record
+    is its own."""
+    if record.carried_from is None:
+        return record
+    row = await (await conn.execute(_PRESSED, (record.deploy_id,))).fetchone()
+    assert row is not None
+    return _deploy(row)
+
+
 def runs_with(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
     """Whether an execution runs with the settings a record or a deploy names. One that names
     none says nothing about them, so it never matches, and nor does an execution n8n gave no
