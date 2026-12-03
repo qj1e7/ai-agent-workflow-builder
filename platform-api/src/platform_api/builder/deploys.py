@@ -138,11 +138,12 @@ PRESSED_BEFORE_THE_UPGRADE: Final = (
 
 
 APPROVED_JIRA: Final = "Jira, for approved changes"
-"""Where our Make the approved changes block writes Jira, as the JIRA_ writer account that only
-the write connector holds (DG13). Jira itself names Jira's System key: where n8n's Jira block and
-our reads go. A record names each it uses, so it shows which identity each path uses."""
-OUR_WRITES: Final[Mapping[str, str]] = {"Jira": APPROVED_JIRA}
-"""The system our approved changes go to, by the system the workflow report names."""
+"""Where our Make the approved changes block writes, as the JIRA_ writer account that only the
+write connector holds (DG13), the one system it writes. Jira itself names Jira's System key:
+where n8n's Jira block and our reads go. A record names each it uses, so it shows which identity
+each path uses, and names this for every write of ours, even one whose changes code can't read
+before it runs (the Fable review of DG13, minor 3)."""
+JIRA_IDENTITIES: Final = frozenset({"Jira", APPROVED_JIRA})
 
 
 @dataclass(frozen=True)
@@ -232,6 +233,14 @@ class Deploy:
     """Each Ask an Approver step of its version, with its count and what it guards (DG-ASK).
     None until the worker works them out, for a record from before: until then a run of it asks
     nobody."""
+    systems_before: tuple[SystemPlace, ...] | None = None
+    """What the record named before its Jira was described again (builder 0044): the worker keeps
+    every other system at the place named here, and describes only Jira's two identities with
+    the places held then. None once it has."""
+    press_again: bool = False
+    """builder 0044 cleared what it uses while it waited for an Approver, or was approved and not
+    yet moved. Its Approver saw one Jira, so it never counts with the places held since: it goes
+    no further, and a press ends it and asks again."""
 
 
 @dataclass(frozen=True)
@@ -517,8 +526,10 @@ class Deploys:
         now = now or self._db.clock()
         await self._each("state = 'pressed'", self._resend)
         await self._each("state = 'waiting'", self._follow)
+        await self._jira_again()
         await self._each(
-            "systems IS NULL OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
+            "systems_before IS NOT NULL OR systems IS NULL AND NOT press_again"
+            " OR run_digest IS NULL AND state = 'on' OR asks IS NULL AND state IN"
             " ('pressed', 'waiting', 'approved', 'approval_off', 'moved', 'tested', 'on',"
             " 'carried')",
             self._fill,
@@ -561,6 +572,8 @@ class Deploys:
                 log.exception("deploy %s: the worker could not take it", deploy.deploy_id)
 
     async def _step(self, deploy: Deploy) -> Step:
+        if deploy.press_again:
+            return Reached("failed", {"words": PRESSED_BEFORE_THE_UPGRADE})
         presser = await self._presser(deploy)
         if presser is None:
             return Reached("failed", {"words": NO_LONGER_AN_OPERATOR})
@@ -706,14 +719,31 @@ class Deploys:
             case _:
                 pass
 
+    async def _jira_again(self) -> None:
+        """A record that names one Jira and a write of ours, as code before DG13 described it, is
+        described again as builder 0044 does, so a revision from before running beside this one
+        leaves none (the Fable review of DG13, minor 7). That revision's worker may also have
+        filled a record builder 0044 cleared, which keeps what it named before."""
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                _ONE_JIRA, {"states": sorted(GOING | set(COUNTS)), "writer": APPROVED_JIRA}
+            )
+
     async def _fill(self, deploy: Deploy) -> None:
         """What a record from before Deploy to live, or a press the migration made, is missing,
-        worked out from the version it names."""
+        worked out from the version it names. A record whose Jira builder 0044 cleared keeps
+        every other system's place, and one that waits for a new press stays cleared."""
         document = await self._document(deploy)
         if document is None:
             return
         fields: dict[str, object] = {}
-        if deploy.described is None:
+        if deploy.systems_before is not None:
+            again = await self._describe(document)
+            fields |= {
+                "systems": _systems_json(jira_again(deploy.systems_before, again.systems)),
+                "systems_before": None,
+            }
+        elif deploy.described is None and not deploy.press_again:
             described = await self._describe(document)
             fields |= {
                 "systems": _systems_json(described.systems),
@@ -756,13 +786,11 @@ class Deploys:
         report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
         writes = _asked_writes(document)
         ours = {w.block for w in writes if w.ours}
-        systems = dict.fromkeys(
-            OUR_WRITES.get(t.system, t.system)
-            if t.action == "writes" and t.block.text in ours
-            else t.system
+        named = (
+            APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
             for t in report.touches
-            if t.system is not None
         )
+        systems = dict.fromkeys(name for name in named if name is not None)
         held = await self._systems.held()
         return Described(
             tuple(held.get(name, SystemPlace(name, None, None)) for name in systems),
@@ -1200,12 +1228,27 @@ def still_in_place(described: Described | None, held: Mapping[str, SystemPlace])
     )
 
 
+def jira_again(
+    before: Sequence[SystemPlace], now: Sequence[SystemPlace]
+) -> tuple[SystemPlace, ...]:
+    """A record's systems once its Jira is described again (builder 0044): every other system at
+    the place the record named, and Jira's two identities as described now. A version described
+    now with no Jira keeps the Jira it named, which the sweep finds moved if it did."""
+    jira = tuple(p for p in now if p.system in JIRA_IDENTITIES) or tuple(
+        p for p in before if p.system in JIRA_IDENTITIES
+    )
+    return (*(p for p in before if p.system not in JIRA_IDENTITIES), *jira)
+
+
 def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     """A press ends the deploy on its way, and starts a new one, when the switch has changed
     what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
     an Approver goes at once. With it on, one pressed with approval off that gave up asks an
     Approver: pressing again must never take it live with no yes. One still trying is left to
-    finish as it was pressed, since a step may be running."""
+    finish as it was pressed, since a step may be running. One that waits for a new press since
+    builder 0044 always ends."""
+    if going.press_again:
+        return True
     if off is not None:
         return going.state == "waiting"
     return going.approval == "off" and going.gave_up
@@ -1291,6 +1334,32 @@ async def _log(
     )
 
 
+_ONE_JIRA: Final = """
+    UPDATE builder.deploys d SET
+        systems = NULL,
+        systems_before = CASE WHEN d.press_again OR d.state IN ('waiting', 'approved') THEN NULL
+            ELSE d.systems END,
+        press_again = d.press_again OR d.state IN ('waiting', 'approved')
+    WHERE d.state = ANY(%(states)s) AND d.systems_before IS NULL AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.systems) s WHERE s ->> 'system' = 'Jira'
+    ) AND NOT EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.systems) s WHERE s ->> 'system' = %(writer)s
+    ) AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(d.writes) w
+        WHERE COALESCE((w ->> 'ours')::boolean, true)
+    ) AND NOT EXISTS (
+        SELECT 1 FROM builder.use_cases u
+        WHERE u.use_case_id = d.use_case_id AND u.changed_outside_at IS NOT NULL
+    )
+"""
+"""As builder 0044, for a record that names one Jira and a write of ours. A record from before
+DG10 names only ours, with no "ours" kept."""
+
+
+def _places(rows: Sequence[Mapping[str, Any]]) -> tuple[SystemPlace, ...]:
+    return tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in rows)
+
+
 def _systems_json(systems: Sequence[SystemPlace]) -> object:
     return json([{"system": s.system, "address": s.address, "account": s.account} for s in systems])
 
@@ -1337,7 +1406,7 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
     described = None
     if row["systems"] is not None and row["writes"] is not None:
         described = Described(
-            tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in row["systems"]),
+            _places(row["systems"]),
             tuple(
                 AskedWrite(
                     w["block"],
@@ -1379,4 +1448,6 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         carried_path=row["carried_path"],
         carried_from=row["carried_from"],
         asks=None if row["asks"] is None else _asks_adapter.validate_python(row["asks"]),
+        systems_before=None if row["systems_before"] is None else _places(row["systems_before"]),
+        press_again=row["press_again"],
     )
