@@ -9,7 +9,7 @@ import { Link } from '../../ui/Link'
 import { OpenLink } from '../../ui/OpenItem'
 import { StateMark } from '../../ui/StateMark'
 import { statusPill } from '../workflows/Status'
-import { draftedPath, DRAFTED_PILL } from '../drafted/drafted'
+import { draftedPath, draftedPill } from '../drafted/drafted'
 import { REFRESH_MS, workflowPath } from '../workflows/workflow'
 import { boardOf, type Board } from './boardTiles'
 import { needsTotal } from './home'
@@ -70,12 +70,13 @@ function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }
   )
 }
 
-/** A drafted workflow sent for approval, as the sketch's slim list draws it: the Draft mark and its name. It opens its card in the chat. */
+/** A drafted workflow sent for approval: its card's pill as a mark, and its name. It opens its card in the chat. */
 function DraftedRow({ item }: { item: DraftedItemView }) {
+  const pill = draftedPill(item.state, item.in_n8n)
   return (
     <li>
       <Link to={draftedPath(item.drafted_id)} className={styles['row']}>
-        <StateMark tone={DRAFTED_PILL.tone} label={DRAFTED_PILL.label} />
+        <StateMark tone={pill.tone} label={pill.label} />
         <b className={styles['name']}>{item.name ?? 'The n8n workflow'}</b>
       </Link>
     </li>

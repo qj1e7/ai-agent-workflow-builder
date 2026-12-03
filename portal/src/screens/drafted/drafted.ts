@@ -16,17 +16,20 @@ export const DRAFTING_TITLE = 'Drafting it as an n8n workflow'
 export const ANY_BLOCK = 'Build it with any n8n block'
 
 const DRAFTING: PillWords = { label: 'Drafting', tone: 'new' }
-const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
+/** Draft: a drafted workflow before its check is asked for, and a saved card on Workflows. */
+export const DRAFT: PillWords = { label: 'Draft', tone: 'quiet' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
 const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
- * The one pill. While its one-time check waits or was declined, the approval's own pill, as its approval page shows it to the person
- * who asked. Once approved, it reads as the workflow it was set up as (`life`): a Draft until that is on or paused. A draft that could
- * not be made has none.
+ * The one pill, on the card and wherever the drafted workflow is listed. While its one-time check waits or was declined, the approval's
+ * own pill, as its approval page shows it to the person who asked. Once approved, it reads as the workflow it was set up as (`life`):
+ * a Draft until that is on or paused. A draft that could not be made has none, and is never listed.
  */
+export function draftedPill(state: DraftedItemView['state'], inN8n?: boolean, life?: UseCaseState): PillWords
+export function draftedPill(state: DraftedWorkflowView['state'], inN8n?: boolean, life?: UseCaseState): PillWords | null
 export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, life?: UseCaseState): PillWords | null {
   switch (state) {
     case 'drafting':
@@ -59,22 +62,13 @@ export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>):
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
 
-/** A drafted workflow not set up yet on Home's board and slim list: a Draft, as its row on Workflows reads. */
-export const DRAFTED_PILL = { label: 'Draft', tone: 'off' } as const
-
 /** Where a drafted workflow's card opens again: Home, which puts it in the chat. */
 export const draftedPath = (draftedId: string): string => `/?drafted=${encodeURIComponent(draftedId)}`
 
-/** A drafted workflow's row on Workflows: its name, and where it stands in the card's own words. */
+/** A drafted workflow's row on Workflows: its name, and when it was saved or sent, in the card's own words. Its pill says the rest. */
 export function draftedRowWords(item: DraftedItemView, now: Date): { readonly name: string; readonly sub: string } {
   const saved = `Last saved ${runWhen(item.saved_at, now)}.`
-  const sub = {
-    drafting: 'Drafting.',
-    draft: item.in_n8n ? `In n8n. ${saved}` : saved,
-    waiting: `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`,
-    approved: SETTING_UP,
-    declined: `Declined. ${saved}`,
-  }[item.state]
+  const sub = item.state === 'waiting' ? `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.` : item.state === 'approved' ? SETTING_UP : saved
   return { name: draftedTitle(item), sub }
 }
 
