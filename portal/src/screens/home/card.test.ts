@@ -437,6 +437,7 @@ describe('pressing Set up', () => {
     const plan = planView(CLEAN_DRAFT, base.rows)
     expect(createBody(base, plan, { 0: 'crd_new' }).ask_before_writes).toBe(true)
     expect(createBody(removed, plan, { 0: 'crd_new' }, false).ask_before_writes).toBe(false)
+    expect(createBody(removeStep(base, true), plan, { 0: 'crd_new' }, !stepRemoved(removeStep(base, true))).ask_before_writes, 'a card that starts removed sends false').toBe(false)
   })
 
   it('sends the Operator’s choice about the approval step with the workflow it creates', async () => {
