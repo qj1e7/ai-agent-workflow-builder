@@ -6,7 +6,7 @@ Orchestration may not import the builder, so it asks through its WorkflowFacts a
 ports, and wiring hands it this.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from platform_api.builder.card_store import CardLibrary
@@ -31,7 +31,6 @@ from platform_api.orchestration import (
     TYPE_OF,
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
-    WATCHLIST_PLACE,
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
@@ -177,25 +176,18 @@ class BuilderWorkflowFacts:
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
-        self._read_sources = (GITHUB_RELEASES, *(reads or {}))
         self.sources = ReadSources(reads or {}, self)
         """Where a Read block reads: GitHub's releases here, and each other source with its own
-        reader. A run's reads, the editor's options and the checker all ask these."""
+        reader. A run's reads, the editor's options and the draft card's lists all ask these."""
 
-    async def known(self, adding: Mapping[str, Iterable[str]]) -> KnownOptions:
-        """What the editor's lists hold now, and the places a use case about to be saved adds,
-        since saving it lists them, and the keys the platform made in n8n, the only ones a block
-        may name."""
+    async def known(self) -> KnownOptions:
+        """What the editor's agent and change lists hold now, and the keys the platform made in
+        n8n, the only ones a block may name. A Read names any place its source's key reaches, so
+        no read place is here (DG13)."""
         cards = await self._cards.list()
-        listed = {
-            source: [option.id for option in await self.sources.places(source)]
-            for source in self._read_sources
-        }
-        listed[GITHUB_RELEASES].append(WATCHLIST_PLACE.id)
-        places = {source: [*ids, *adding.get(source, ())] for source, ids in listed.items()}
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
         keys = {} if self._keys is None else await self._keys.made()
-        return known_options(agents, places, self._writes, keys, self._addresses)
+        return known_options(agents, self._writes, keys, self._addresses)
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         async with self._db.connection("builder") as conn:

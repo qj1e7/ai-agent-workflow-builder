@@ -59,7 +59,7 @@ async def test_no_list_of_places_stops_a_read_in_the_checker_or_before_its_sourc
     facts = n8n_lab.facts(reads=read_sources(kit.jira, FakeWiki().pages_allowed()))
     catalog = NodeCatalog(facts, facts.sources, node_writes(TEAM))
 
-    graded = grade(reading(source, place), ERROR_WORKFLOW, TEAM_ZONE, await facts.known({}))
+    graded = grade(reading(source, place), ERROR_WORKFLOW, TEAM_ZONE, await facts.known())
     assert [f.rule for f in graded.findings if f.block == "Read release"] == []
     assert graded.grade == "can_run"
     assert await catalog.unknown_in(ReadCall(source, place, None)) is None
@@ -127,7 +127,7 @@ async def test_a_propose_to_a_project_the_key_reaches_is_still_refused_outside_t
         "Propose",
         parameters={"action": "jira.create_ticket", "place": "OPS"},
     )
-    findings = grade(document, ERROR_WORKFLOW, TEAM_ZONE, await facts.known({})).findings
+    findings = grade(document, ERROR_WORKFLOW, TEAM_ZONE, await facts.known()).findings
     assert "change_not_allowed" in {f.rule for f in findings}
 
 

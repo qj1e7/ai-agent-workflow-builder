@@ -4,7 +4,6 @@ no setting holds is never sent, what came back that didn't count is said on the 
 question with nothing to pick says why it waits, and the read-back gets the platform's keys back
 (ADR 0058, point 2)."""
 
-from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -15,21 +14,19 @@ from platform_api.orchestration import KnownOptions, WorkflowPlan
 from platform_api.orchestration.platform_keys import made_key
 from tests.test_drafted_layout import SLACK_KEY, release_check
 from tests.test_drafted_read_back import renamed, with_slack
-from tests.test_drafted_workflows import Lab, drafted, lab
+from tests.test_drafted_workflows import Facts, Lab, drafted, lab
 
 pytestmark = pytest.mark.anyio
 
 __all__ = ["lab"]
 
 
-class FactsWithSlack:
+class FactsWithSlack(Facts):
     """The team's options with the platform's Slack key, so a Slack post isn't flagged."""
 
-    async def known(self, adding: Mapping[str, Sequence[str]]) -> KnownOptions:
-        repos = frozenset({"fastapi/fastapi", *adding.get("github_releases", ())})
+    async def known(self) -> KnownOptions:
         return KnownOptions(
             frozenset(),
-            {"github_releases": repos},
             {"jira.create_ticket": frozenset({"MOCK"})},
             {},
             {SLACK_KEY: made_key("slack", "slackApi", True)},

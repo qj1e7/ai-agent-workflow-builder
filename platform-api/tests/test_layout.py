@@ -278,7 +278,6 @@ def test_a_write_some_path_reaches_with_no_yes_is_saved_with_a_risk_note() -> No
 SLACK = slack_notice("Tell Slack", "C0123ABCD", "A newer LangGraph release is out.")
 PLATFORM_KEYS = KnownOptions(
     frozenset({VERSION_CHECKER_ID}),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": None}},
     {KEYS["slack"].id: made_key("slack", "slackApi", True)},

@@ -197,8 +197,6 @@ class KnownOptions:
     """What the editor's lists hold now, so a block that names anything else needs a fix."""
 
     agents: frozenset[str]
-    places: Mapping[str, frozenset[str]]
-    """Read places by source."""
     writes: Mapping[str, frozenset[str]]
     """Propose a change places by change."""
     inputs: Mapping[str, Mapping[str, frozenset[str] | None]]
@@ -212,7 +210,6 @@ class KnownOptions:
 
 def known_options(
     agents: Mapping[str, Sequence[CardInput]],
-    places: Mapping[str, Iterable[str]],
     writes: Sequence[WriteEntry],
     keys: Mapping[str, MadeKey] | None = None,
     addresses: PlatformAddresses | None = None,
@@ -234,7 +231,6 @@ def known_options(
     }
     return KnownOptions(
         frozenset(agents),
-        {source: frozenset(listed) for source, listed in places.items()},
         {entry.id: frozenset(o.id for o in entry.places) for entry in writes},
         inputs,
         dict(keys or {}),

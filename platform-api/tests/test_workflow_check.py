@@ -657,7 +657,6 @@ def test_a_tell_elsewhere_needs_a_fix() -> None:
 def test_a_block_naming_an_option_the_editor_does_not_list_needs_a_fix() -> None:
     known = KnownOptions(
         frozenset({"crd_version_checker"}),
-        {"github_releases": frozenset({"langchain-ai/langgraph"})},
         {"jira.create_ticket": frozenset({"MOCK"})},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     )
@@ -789,7 +788,6 @@ PLATFORM = PlatformAddresses(frozenset({"platform-api", "n8n", "postgres", "bloc
 def with_keys(keys: dict[str, MadeKey] | None = None) -> KnownOptions:
     return KnownOptions(
         frozenset({"crd_version_checker"}),
-        {"github_releases": frozenset({"langchain-ai/langgraph"})},
         {},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": None}},
         KEYS_MADE if keys is None else keys,
@@ -1423,7 +1421,6 @@ def test_a_document_the_checker_can_t_read_counts_as_a_platform_stop() -> None:
 
 ALLOWED = KnownOptions(
     frozenset({"crd_version_checker"}),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     KEYS_MADE,

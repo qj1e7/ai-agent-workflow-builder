@@ -362,12 +362,12 @@ class JiraRestAdapter:
         if response.status_code != 200:
             raise self._failure(response, "list the projects")
         try:
-            listed: object = response.json()
+            body: object = response.json()
         except ValueError:
-            listed = None
-        if not isinstance(listed, list):
+            body = None
+        projects = [json_object(raw) for raw in json_list(body)]
+        if not isinstance(body, list):
             raise JiraUnavailable("Jira gave projects that could not be read.")
-        projects = [json_object(raw) for raw in json_list(listed)]
         return [
             JiraProject(str(project["key"]), str(project["name"]))
             for project in projects
