@@ -36,6 +36,7 @@ from platform_api.orchestration.mock_setup import BlockMode, Mode
 from platform_api.orchestration.n8n import START_NAME, START_TYPE
 from platform_api.orchestration.n8n_calls import NODE_WRITES
 from platform_api.orchestration.node_classes import NODE_CLASSES, Mock, OnType, Runs
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.orchestration.recorded_samples import (
     ALLOW_LISTS,
     AnswerKind,
@@ -239,7 +240,8 @@ def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> Simulatio
     for mode in modes:
         node = nodes[mode.block]
         role = _role(node)
-        parameters = cast(Mapping[str, Any], node.get("parameters") or {})
+        given = cast(Mapping[str, Any], node.get("parameters") or {})
+        parameters = parameters_as_n8n_runs(mode.node_type, given)
         answer = answer_of(node) if role == "read" else None
         blocks.append(
             PlanBlock(
