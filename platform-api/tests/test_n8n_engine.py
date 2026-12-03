@@ -596,6 +596,30 @@ async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_ag
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
 
 
+async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_trigger(e: Engine):
+    """n8n's own retry picks up at the block that stopped and runs n8n's blocks after it in a run
+    that isn't by hand, where n8n may not use their pinned output. So a test run starts again
+    from its trigger, as a run by hand of the draft, and the pin check sees every start (DG-PIN)."""
+    e.pinned.on = False
+    run_id = await e.start(replace(OWN, stops_at_gate=True))
+    await e.tick()
+    assert len(e.records.draft_runs) == 1
+    pending = await e.state(run_id)
+    assert isinstance(pending, Pending) and pending.claimant is not None
+    execution = pending.claimant
+    e.sources.down = True
+    await e.call(execution, READ, "Read release")
+    await e.failed_by_its_deadline(run_id)
+    e.sources.down = False
+    e.stopped_at(execution, READ_BLOCK)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [] and await e.outbox(RETRY) == [], "n8n's own retry is never asked"
+    assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
 def needs_a_fix(e: Engine) -> None:
     e.pinned.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE.user_id), deployed=DEPLOYED)
 
