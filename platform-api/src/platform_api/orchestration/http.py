@@ -343,13 +343,14 @@ class ApprovalView(WireModel):
     guards: list[GuardedStepView] = Field(
         description="The next steps the run's Ask an Approver step guards: the blocks after its "
         "Yes exit before the next such step, in the workflow's order, leaving out blocks that "
-        "only route or reshape items. Empty for a request made before they were kept. With no "
-        "actions, these are what the Approver approves."
+        "only route items, and those that reshape them after the last of n8n's changes. A block "
+        "that can change the items on their way to such a change is listed. Empty for a request "
+        "made before they were kept. With no actions, these are what the Approver approves."
     )
     read: list[ReadItemView] = Field(
         description="What the run brought to the step, every field of every item in full. "
-        "Approving passes on exactly these items to the next steps, so the page shows them all "
-        "before the Approver decides. Empty when it brought none."
+        "Approving passes exactly these items to the blocks right after the step, so the page "
+        "shows them all before the Approver decides. Empty when it brought none."
     )
 
 

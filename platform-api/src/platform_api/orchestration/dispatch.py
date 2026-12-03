@@ -83,8 +83,8 @@ def wake_mac(
 ) -> str:
     """The mac Ask an Approver checks: HMAC-SHA256 with WAB_NODE_KEY over the execution id, our
     request id, the decision and the SHA-256 of the items it passes on, one per line
-    (n8n-node-pack/README.md). Yes passes on the items the Approvers saw, so the steps after it
-    get exactly those."""
+    (n8n-node-pack/README.md). Yes passes on the items the Approvers saw, so the blocks right
+    after its Yes exit get exactly those."""
     digest = hashlib.sha256(items.encode()).hexdigest()
     message = "\n".join((execution, request, decision, digest))
     return hmac.new(node_key.encode(), message.encode(), hashlib.sha256).hexdigest()
