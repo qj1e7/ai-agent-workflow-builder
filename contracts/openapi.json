@@ -21998,7 +21998,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/n8n": {
       "post": {
-        "description": "Edit in n8n: opens the newest revision's copy in the sandbox n8n, in your own space there, without the platform's keys, and answers where it is in the sandbox n8n's editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should anyone have changed it since. Only an Operator with n8n access and a ready account in the sandbox n8n can. Nothing else changes it until Done in n8n reads it back. Opening it again changes nothing. 403 without n8n access, 409 while it isn't a draft, the sandbox refused it, your account there isn't ready, or there is no sandbox n8n here, 503 when the sandbox n8n didn't answer. The platform's own n8n never takes a draft.",
+        "description": "Edit in n8n: opens the newest revision's copy in the sandbox n8n, in your own space there, without the platform's keys, and answers where it is in the sandbox n8n's editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should anyone have changed it since. Only an Operator with n8n access and a ready account in the sandbox n8n can. Nothing else changes it until Done in n8n reads it back or you stop editing. Opening it again changes nothing. 403 without n8n access, 409 while it isn't a draft, the sandbox refused it, your account there isn't ready, or there is no sandbox n8n here, 503 when the sandbox n8n didn't answer. The platform's own n8n never takes a draft.",
         "operationId": "edit_drafted_in_n8n_api_v1_drafted_workflows__drafted_id__n8n_post",
         "parameters": [
           {
@@ -22183,6 +22183,97 @@
           }
         ],
         "summary": "Done Drafted In N8N",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/drafted-workflows/{drafted_id}/n8n/stop": {
+      "post": {
+        "description": "Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy is changed back to the revision and leaves your space there, and the drafted workflow can be changed, opened again or turned on. Only the person who opened it can. Stopping one nobody has open changes nothing.",
+        "operationId": "stop_drafted_in_n8n_api_v1_drafted_workflows__drafted_id__n8n_stop_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drafted_id",
+            "required": true,
+            "schema": {
+              "title": "Drafted Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftedWorkflowView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such drafted workflow"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Stop Drafted In N8N",
         "tags": [
           "builder"
         ]

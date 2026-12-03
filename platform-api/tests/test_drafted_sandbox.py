@@ -38,6 +38,7 @@ from platform_api.builder.drafted_workflows import (
     SANDBOX_DIDNT_ANSWER,
     WAITING_FOR_SANDBOX,
     DraftedWorkflows,
+    only_the_opener,
 )
 from platform_api.builder.workflow_report import HIDDEN
 from platform_api.db import Database, utcnow
@@ -60,6 +61,7 @@ from tests.test_drafted_workflows import (
     Sandbox,
     drafted,
 )
+from tests.test_n8n_versions import saved_in_n8ns_editor
 from tests.test_setup_approvals import Channel
 from tests.test_simulation_gateway import SANDBOX_SECRET, START_SECRET, Gateway, sandbox_of
 
@@ -658,6 +660,31 @@ async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     assert after["sandbox"]["state"] == "built" and after["can_edit_in_n8n"] is False, "Bob reads"
 
 
+async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
+    """n8n's editor leaves the Read's source out as it saves, since it is at its default. Done
+    still finds the repository where a repository goes (walkthrough 3 Dec, blocker 1)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    saved_in_n8ns_editor(lab.sandbox.held[workflow_id])
+
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    done = await lab.call("alice", "POST", path)
+
+    assert done.status_code == 200, done.text
+    assert (done.json()["revision"], done.json()["in_n8n"]) == (3, None)
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.drafted_revisions"
+                " WHERE drafted_id = %s AND revision = 3",
+                (view["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None
+    [read] = [n for n in row["document"]["nodes"] if n["type"] == "CUSTOM.wabRead"]
+    assert read["parameters"] == {"source": "github_releases", "place": "langchain-ai/langgraph"}
+
+
 async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_it_kept(lab: Lab):
     view = await lab.answer(await lab.start())
     opened = await lab.open(view)
@@ -830,6 +857,42 @@ async def test_a_copy_lost_while_open_says_so_and_frees_the_draft(lab: Lab):
     assert (gone.status_code, gone.json()["detail"]) == (409, GONE_IN_N8N)
     after = await lab.read(view["drafted_id"])
     assert (after["in_n8n"], after["revision"]) == (None, 2)
+
+
+async def test_a_refused_done_leaves_stop_editing_which_gives_the_draft_its_ways_out_back(
+    lab: Lab,
+):
+    """Done refuses a copy it can't read back, and the copy stays open to put right. Stop editing
+    is the way out when the person can't: nothing changed in the sandbox is kept, the copy is
+    the revision again in the gateway's own space, and the draft can be changed, opened again or
+    turned on as before (walkthrough 3 Dec, blocker 1)."""
+    view = await lab.answer(await lab.start())
+    drafted_id = view["drafted_id"]
+    before = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["type"] == "CUSTOM.wabRead":
+            node["parameters"]["place"] = "<<nowhere>>"
+    refused = await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/n8n/done")
+    assert refused.status_code == 409, refused.text
+    stuck = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
+    assert stuck["in_n8n"] is not None and stuck["can_send"] is False
+
+    stop = f"/api/v1/drafted-workflows/{drafted_id}/n8n/stop"
+    carol = await lab.call("carol", "POST", stop)
+    assert (carol.status_code, carol.json()["detail"]) == (403, only_the_opener("Alice"))
+    stopped = await lab.call("alice", "POST", stop)
+    await lab.drafted.settle()
+
+    assert stopped.status_code == 200, stopped.text
+    after = (await lab.call("alice", "GET", f"/api/v1/drafted-workflows/{drafted_id}")).json()
+    ways = ("in_n8n", "revision", "can_send", "why_not_send", "can_edit_in_n8n")
+    assert {k: after[k] for k in ways} == {k: before[k] for k in ways}
+    assert lab.sandbox.spaces == {}, "the copy went back to the gateway's own space"
+    held = lab.sandbox.held[workflow_id]
+    assert "<<nowhere>>" not in json.dumps(held), "nothing changed in the sandbox is kept"
+    again = await lab.call("alice", "POST", stop)
+    assert again.status_code == 200, "stopping a draft nobody has open changes nothing"
 
 
 async def test_a_sandbox_that_doesn_t_answer_on_done_changes_nothing(lab: Lab):

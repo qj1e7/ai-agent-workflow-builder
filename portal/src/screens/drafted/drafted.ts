@@ -77,6 +77,8 @@ export const inN8nByWords = (name: string): string => `${name} has it open in th
 
 export const EDIT_IN_SANDBOX = 'Edit in the sandbox'
 export const DONE_IN_SANDBOX = 'Done in the sandbox'
+export const STOP_EDITING = 'Stop editing'
+export const SURE_STOP_EDITING = 'Stop editing? What you changed in the sandbox isn’t kept.'
 const SANDBOX_BUILDING = 'Building it in the sandbox.'
 const SANDBOX_BUILT = 'Built in the sandbox. It has only practice keys, which are fake logins, so nothing there reaches a real system.'
 const SANDBOX_NO_ANSWER = 'The sandbox didn’t answer.'

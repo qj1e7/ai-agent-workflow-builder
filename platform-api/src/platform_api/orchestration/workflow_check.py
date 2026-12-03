@@ -34,7 +34,7 @@ from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
-from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes
+from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
 from platform_api.orchestration.n8n_calls import WRITE_TARGETS, Grade, WriteEntry
@@ -84,12 +84,13 @@ GRADING_RULES = hashlib.sha256(
             CLASS_FILE,
             n8n_blocks.__file__,
             n8n_schedule.__file__,
+            pack_defaults.__file__,
         )
     )
 ).hexdigest()[:16]
 """The rules a grade is made under: this checker, the class file, the blocks n8n loads and holds,
-and the schedule rules, as this release holds them. The versions sweep grades again a version
-graded under others."""
+the schedule rules and our blocks' defaults, as this release holds them. The versions sweep grades
+again a version graded under others."""
 
 TYPE_OF: Mapping[BlockKind, str] = {
     spec.kind: name for name, spec in NODE_TYPES.items() if spec.kind != "shape"
@@ -303,11 +304,17 @@ def parse(document: Mapping[str, Any]) -> N8nDocument:
 
 
 def read_flow(document: Mapping[str, Any]) -> Flow:
-    """Raises Unreadable when the document is not an n8n workflow's shape."""
+    """Each of our blocks reads with its parameters as n8n runs it, since n8n's editor leaves a
+    default out as it saves. Raises Unreadable when the document is not an n8n workflow's shape."""
     parsed = parse(document)
     blocks = {
         node.name: Block(
-            node.name, node.type, node.parameters, node.typeVersion, node.credentials, node.disabled
+            node.name,
+            node.type,
+            pack_defaults.parameters_as_n8n_runs(node.type, node.parameters),
+            node.typeVersion,
+            node.credentials,
+            node.disabled,
         )
         for node in parsed.nodes
     }
@@ -903,7 +910,7 @@ def _settings(flow: Flow, error_workflow: str | None, time_zone: str) -> Iterabl
 
 def _parameters(flow: Flow) -> Iterable[Finding]:
     for block in flow.of_kind("tell"):
-        if block.parameters.get("where", "channel") not in TELL_WHERE:
+        if block.parameters.get("where") not in TELL_WHERE:
             yield _fix(
                 "tell_place",
                 block.name,
@@ -949,7 +956,7 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
                     f'"{block.name}" writes to a place the platform does not allow.',
                 )
     for block in flow.of_kind("read"):
-        source = str(block.parameters.get("source", "github_releases"))
+        source = str(block.parameters.get("source"))
         if block.parameters.get("place") not in known.places.get(source, frozenset()):
             yield _fix(
                 "read_place_not_allowed",

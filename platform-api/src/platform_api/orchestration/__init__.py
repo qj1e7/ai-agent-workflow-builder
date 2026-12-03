@@ -186,6 +186,7 @@ from platform_api.orchestration.n8n_credentials import (
 from platform_api.orchestration.n8n_run_view import NodeState, RunInN8n
 from platform_api.orchestration.n8n_schedule import next_run, schedule_intervals, zone_name
 from platform_api.orchestration.node_classes import NODE_CLASSES, Off, OnType, Runs, Use
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.orchestration.people_store import ConfirmationRow
 from platform_api.orchestration.person_runs import (
     Ask,
@@ -487,6 +488,7 @@ __all__ = [
     "next_run",
     "schedule_intervals",
     "zone_name",
+    "parameters_as_n8n_runs",
     "read_flow",
     "GITHUB_RELEASES",
     "REPO_INPUT",

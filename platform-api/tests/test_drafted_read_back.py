@@ -8,7 +8,7 @@ from typing import Any
 
 from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back
 from platform_api.builder.drafted_settings import Source
-from platform_api.orchestration import DrafterFacts, WorkflowPlan
+from platform_api.orchestration import DrafterFacts, PlanBlock, WorkflowPlan
 from platform_api.shared import UserId
 from tests.test_drafted_layout import (
     ZONE,
@@ -20,6 +20,7 @@ from tests.test_drafted_layout import (
     setting,
     wire,
 )
+from tests.test_n8n_versions import saved_in_n8ns_editor
 
 FACTS = DrafterFacts(
     jira_projects=["MOCK", "OPS"],
@@ -49,10 +50,21 @@ def settings(read: ReadBack) -> dict[str, tuple[str | None, str]]:
     return {s.id: (s.value, s.mark) for s in read.plan.settings}
 
 
+def as_n8n_runs(plan: WorkflowPlan) -> list[PlanBlock]:
+    """The plan's blocks as n8n runs them: the drafter wrote no details on the ticket, and n8n
+    runs Propose a change with none."""
+    return [
+        b.model_copy(update={"parameters": {**b.parameters, "body": ""}})
+        if b.type == "CUSTOM.wabProposeChange"
+        else b
+        for b in plan.blocks
+    ]
+
+
 def test_a_workflow_nobody_changed_reads_back_as_the_plan_it_was():
     read = back(edited())
 
-    assert read.plan.blocks == BEFORE.blocks
+    assert read.plan.blocks == as_n8n_runs(BEFORE)
     assert read.plan.wires == BEFORE.wires
     assert read.plan.settings == BEFORE.settings
     assert read.plan.name == BEFORE.name
@@ -157,6 +169,21 @@ def edited_from(plan: WorkflowPlan) -> dict[str, Any]:
     for node in document["nodes"]:
         node.pop("credentials", None)
     return document
+
+
+def test_a_copy_n8ns_editor_saved_reads_back_with_the_defaults_it_left_out():
+    """n8n's editor leaves every parameter at its default out as it saves: the Read keeps only its
+    place, and Tell keeps nothing. They read back as laid out, so the repository stays where a
+    repository goes (walkthrough 3 Dec, blocker 1)."""
+    for before in (BEFORE, hacker_news()):
+        document = edited_from(before)
+        saved_in_n8ns_editor(document)
+
+        read = read_back(document, before, checked(before), FACTS, DAN, ZONE)
+
+        assert isinstance(read, ReadBack), read
+        assert read.plan.blocks == as_n8n_runs(before)
+        assert read.plan.settings == before.settings
 
 
 def test_a_slack_post_added_in_n8n_takes_a_channel_the_platform_can_see():

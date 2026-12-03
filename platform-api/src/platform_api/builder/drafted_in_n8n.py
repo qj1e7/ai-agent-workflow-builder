@@ -53,6 +53,7 @@ from platform_api.orchestration import (
     SettingKind,
     SettingPlace,
     WorkflowPlan,
+    parameters_as_n8n_runs,
 )
 from platform_api.shared import UserId
 
@@ -118,7 +119,7 @@ def read_back_any(
             name=str(n["name"]),
             type=str(n["type"]),
             version=float(n.get("typeVersion") or 1),
-            parameters=deepcopy(cast(dict[str, Any], n.get("parameters") or {})),
+            parameters=_as_n8n_runs(n),
         )
         for n in kept
     }
@@ -170,7 +171,7 @@ def read_back(
             name=str(n["name"]),
             type=str(n["type"]),
             version=float(n.get("typeVersion") or 1),
-            parameters=deepcopy(cast(dict[str, Any], n.get("parameters") or {})),
+            parameters=_as_n8n_runs(n),
         )
         for n in kept
     }
@@ -250,6 +251,13 @@ def read_back(
         settings=settings,
     )
     return _with_places_typed(plan, sources, facts, by, run_time, notes)
+
+
+def _as_n8n_runs(node: Mapping[str, Any]) -> dict[str, Any]:
+    """A block's parameters with each default n8n's editor left out as it saved put back, so a
+    Read saved with only its place still reads GitHub releases."""
+    parameters = deepcopy(cast(dict[str, Any], node.get("parameters") or {}))
+    return parameters_as_n8n_runs(str(node["type"]), parameters)
 
 
 NAME_LIMIT: Final = 80

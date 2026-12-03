@@ -19,6 +19,7 @@ from platform_api.orchestration.recorded_samples import MADE_UP, RecordedSamples
 from platform_api.orchestration.scenarios import GitHubPlay, ScenarioSpec, check, stage
 from platform_api.orchestration.simulated_calls import CallRecord, MockGitHub, SimulatedRun
 from platform_api.orchestration.simulations import Simulation
+from tests.test_n8n_versions import saved_as_n8ns_editor_saves
 from tests.test_scenarios import (
     github_read,
     jira_read,
@@ -350,6 +351,15 @@ def test_a_block_of_n8n_s_with_no_try_in_the_run_data_is_unknown() -> None:
     plan = planned(release_check([github_read()]))
     missing = _ended(ran={GITHUB: "success"}, nodes={})
     assert reached(plan, None, missing) == ("mock:github", f"unknown:{GITHUB}")
+
+
+def test_our_blocks_n8ns_editor_saved_name_what_n8n_runs_them_with() -> None:
+    """n8n's editor leaves a default out as it saves, and n8n still runs the block with it, as
+    the gateway records. So the version names it too, and a fix doesn't widen for it."""
+    saved = release_check([our_read()])
+    for node in saved["nodes"]:
+        saved_as_n8ns_editor_saves(node)
+    assert named(planned(saved)) == named(planned(release_check([our_read()])))
 
 
 def test_each_block_of_n8n_s_that_calls_out_is_named_so_a_new_one_widens() -> None:
