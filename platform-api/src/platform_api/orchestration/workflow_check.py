@@ -752,13 +752,14 @@ def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
 _KEY = r"""(?:\.[A-Za-z_][A-Za-z0-9_]*|\[\s*(?:'[A-Za-z0-9_ .-]+'|"[A-Za-z0-9_ .-]+")\s*\])"""
 _NAME = r"""(?:'[^'"\\{}$`\n]+'|"[^'"\\{}$`\n]+")"""
 _SOURCE = (
-    r"""(?:\$json|\$input\.item\.json"""
+    r"""(?:\$json|\$input\.item\.json|\$response\.body|\$response\.headers"""
     rf"""|\$\(\s*{_NAME}\s*\)\.item\.json|\$node\[\s*{_NAME}\s*\]\.json)"""
 )
 PLAIN_REFERENCE: Final = re.compile(rf"=\{{\{{\s*{_SOURCE}{_KEY}+\s*\}}\}}")
 """An n8n expression that is one plain reference to earlier data and nothing else: $json,
-$input.item.json, $('Block').item.json or $node["Block"].json, then one key or more, each a
-name or a quoted name with no escape. No literal, no joining, no call, no escape."""
+$input.item.json, $('Block').item.json, $node["Block"].json, or the body or headers of the
+response HTTP Request's pagination just had, then one key or more, each a name or a quoted name
+with no escape. No literal, no joining, no call, no escape."""
 
 
 def public_address(value: object) -> bool:
