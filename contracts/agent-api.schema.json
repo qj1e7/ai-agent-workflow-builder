@@ -2758,6 +2758,7 @@
       "enum": [
         "github_repo",
         "jira_project",
+        "confluence_page",
         "text"
       ],
       "type": "string"

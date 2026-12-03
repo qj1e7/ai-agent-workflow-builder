@@ -121,6 +121,7 @@ ROUTES = {
     ("POST", "/api/v1/runs/{run_id}/fixes"),
     ("GET", "/api/v1/fixes/{fix_id}"),
     ("POST", "/api/v1/fixes/{fix_id}/deploy"),
+    ("POST", "/api/v1/fixes/{fix_id}/discard"),
     ("POST", "/api/v1/fixes/{fix_id}/answers"),
     ("GET", "/api/v1/use-cases/{use_case_id}/change"),
     ("POST", "/api/v1/use-cases/{use_case_id}/changes"),
