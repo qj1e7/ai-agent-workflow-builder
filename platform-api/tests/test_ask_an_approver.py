@@ -14,7 +14,6 @@ import pytest
 from platform_api.builder.asked_steps import ask_steps
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.dispatch import WakeDecision, passed_on, wake_mac
-from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import (
     ASKED_ITEMS_LIMIT,
@@ -354,21 +353,40 @@ async def test_safety_the_page_shows_every_field_in_full_and_yes_passes_on_only_
     assert json.loads(body["items"]) == shown, "nothing passes on that the page didn't show"
 
 
-async def test_a_value_shaped_like_a_key_is_marked_hidden_on_the_page_and_the_card(w: Writes):
-    key = "ghp_" + "a" * 36
-    deployed_with(w, AskStep(1, (REMOVE,)))
+TOKEN = "token=" + "abcdefgh1"
+
+
+@pytest.mark.parametrize(
+    ("item", "where"),
+    [
+        ({"user": "alee", "pat": "ghp_" + "a" * 36}, "in its field “pat”"),
+        ({"user": "alee", "note": "Basic " + "plan2024x"}, "in its field “note”"),
+        ({"targets": {"ids": ["u1", "u2"], "ref": TOKEN}}, "in its field “targets”"),
+        ({"user": "alee", "more": {TOKEN: "x"}}, "in its field “more”"),
+        ({"user": "alee", TOKEN: "x"}, "in a field's name"),
+    ],
+)
+async def test_safety_an_item_holding_something_shaped_like_a_key_stops_the_run_and_is_never_kept(
+    w: Writes, item: dict[str, Any], where: str
+):
+    """The security review of DG-ASK, major 1: a field hidden on the page still passed on in
+    full, so the Approvers approved what they never saw. Nothing is ever hidden now: the run stops
+    at the ask, as for too much to show, and the items are never kept."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
     w.started("101")
     await w.call("101", RecordCall(), "Record the run")
-    await w.call("101", AskCall(resume_url("101"), ({"user": "alee", "pat": key},)), ASK)
-    detail = await w.orchestrator.get_approval(await w.approval_id(), BOB)
-    assert detail is not None
-    [[user, pat]] = detail.asked.shown
-    assert (user.value, user.hidden, pat.value, pat.hidden) == ("alee", False, HIDDEN, True)
+    answer = await w.call("101", AskCall(resume_url("101"), (LEAVERS[0], item)), ASK)
+    words = (
+        f"Item 2 holds something shaped like a key {where}. An Approver must see every item in "
+        "full, and a key is never shown, so the run stops here and nobody is asked. Leave it out "
+        "before the step."
+    )
+    assert answer == Refused(422, words)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.message == words
     await w.tick()
-    [message] = await w.h.teams.messages()
-    card = json.dumps(message.card.model_dump(mode="json") if message.card else {})
-    assert key not in card, card
-    assert HIDDEN in card and "See all on the approval page" in card
+    assert await w.h.teams.messages() == []
 
 
 async def test_safety_an_ask_too_large_to_show_in_full_stops_the_run_in_plain_words(w: Writes):
