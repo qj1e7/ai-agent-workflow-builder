@@ -1,0 +1,4 @@
+001 jira: GET /api/v1/credentials/schema/jiraSoftwareCloudApi: {"fields": ["allowedDomains", "allowedHttpRequestDomains", "apiToken", "domain", "email"], "required": [], "status": 200}
+002 jira: the form from n8n's full description (/types/credentials.json, owner session): ["Email (email)", "API Token (apiToken, secret)", "Domain (domain)"]
+003 jira: verdict: {"has_n8n_block": true, "n8n_marks_required": [], "sketch_asks": ["Address", "Email", "API token"], "verdict": "drawable"}
+004 pass: address, email and token come back, the token marked secret (in the full description only): true

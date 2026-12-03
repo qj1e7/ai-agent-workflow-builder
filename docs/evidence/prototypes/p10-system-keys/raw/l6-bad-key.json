@@ -1,0 +1,15 @@
+{
+ "jira": {
+  "answer": {
+   "message": "Unauthorized",
+   "status": "Error"
+  },
+  "http": 200
+ },
+ "linear": {
+  "answer": {
+   "message": "Internal server error"
+  },
+  "http": 500
+ }
+}

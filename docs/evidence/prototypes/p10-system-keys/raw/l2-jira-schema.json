@@ -1,0 +1,70 @@
+{
+ "systems": {
+  "jira": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Email",
+     "name": "email",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Token",
+     "name": "apiToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Domain",
+     "name": "domain",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "jiraSoftwareCloudApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiToken",
+     "domain",
+     "email"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Email (email)",
+    "API Token (apiToken, secret)",
+    "Domain (domain)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Address",
+    "Email",
+    "API token"
+   ],
+   "system": "Jira",
+   "verdict": "drawable",
+   "why_this_type": "Cloud key with an API token, as the sketch asks; jiraSoftwareServerPatApi is the Data Center one"
+  }
+ }
+}

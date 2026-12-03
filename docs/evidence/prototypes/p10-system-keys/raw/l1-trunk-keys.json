@@ -1,0 +1,28 @@
+{
+ "keys": {
+  "wab-github-read": {
+   "create": 200,
+   "id_kept": true,
+   "message": "Connection successful!",
+   "seconds": 0.094,
+   "status": "OK",
+   "test_http": 200
+  },
+  "wab-jira-read": {
+   "create": 200,
+   "id_kept": true,
+   "message": "Connection successful!",
+   "seconds": 0.118,
+   "status": "OK",
+   "test_http": 200
+  },
+  "wab-slack-send": {
+   "create": 200,
+   "id_kept": true,
+   "message": "Connection successful!",
+   "seconds": 0.065,
+   "status": "OK",
+   "test_http": 200
+  }
+ }
+}

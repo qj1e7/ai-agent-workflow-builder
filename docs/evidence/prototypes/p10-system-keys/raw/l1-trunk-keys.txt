@@ -1,0 +1,5 @@
+001 trunk has no Systems page; this gates that trunk's three keys still pass test_credential's route (POST /api/v1/credentials/{id}/test)
+002 wab-jira-read: {"create": 200, "id_kept": true, "message": "Connection successful!", "seconds": 0.118, "status": "OK", "test_http": 200}
+003 wab-github-read: {"create": 200, "id_kept": true, "message": "Connection successful!", "seconds": 0.094, "status": "OK", "test_http": 200}
+004 wab-slack-send: {"create": 200, "id_kept": true, "message": "Connection successful!", "seconds": 0.065, "status": "OK", "test_http": 200}
+005 pass: all three test ok: true

@@ -1,0 +1,2809 @@
+{
+ "systems": {
+  "airtable": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "airtableTokenApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "notice"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Access Token (accessToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Access token"
+   ],
+   "system": "Airtable",
+   "verdict": "drawable",
+   "why_this_type": "airtableApi, the API-key one, is deprecated"
+  },
+  "asana": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "asanaApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Access Token (accessToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Access token"
+   ],
+   "system": "Asana",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "confluence": {
+   "full_description_fields": [
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Server URL",
+     "name": "serverUrl",
+     "required": true,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client ID",
+     "name": "clientId",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client Secret",
+     "name": "clientSecret",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": false,
+     "label": "Send Additional Body Properties",
+     "name": "sendAdditionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "sendAdditionalBodyProperties": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Additional Body Properties",
+     "name": "additionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "json"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "ignoreSSLIssues",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": 401,
+     "label": "Token Expired Status Code",
+     "name": "tokenExpiredStatusCode",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Encrypted Tokens (JWE)",
+     "name": "jweEnabled",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ]
+      }
+     },
+     "default": "http://127.0.0.1:15800/rest/.well-known/jwks.json",
+     "label": "JWKS URI",
+     "name": "jwksUri",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": false,
+     "label": "Inline JWKS in Client Registration",
+     "name": "inlineJwks",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Custom Scopes",
+     "name": "customScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "customScopes": [
+        true
+       ]
+      }
+     },
+     "default": "read:page:confluence write:page:confluence read:hierarchical-content:confluence read:space:confluence read:attachment:confluence read:comment:confluence read:label:confluence read:content-details:confluence write:attachment:confluence delete:attachment:confluence write:comment:confluence delete:comment:confluence write:label:confluence delete:page:confluence offline_access",
+     "label": "Enabled Scopes",
+     "name": "enabledScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "ignoreSSLIssues"
+   ],
+   "n8n_marks_required": [
+    "clientId",
+    "clientSecret"
+   ],
+   "n8n_type": "confluenceCloudOAuth2Api",
+   "public_schema": {
+    "conditions": [
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          true
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "serverUrl"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          false
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientId"
+         ]
+        },
+        {
+         "required": [
+          "clientSecret"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "fields": [
+     "additionalBodyProperties",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "clientId",
+     "clientSecret",
+     "customScopes",
+     "customScopesNotice",
+     "enabledScopes",
+     "oauthTokenData",
+     "sendAdditionalBodyProperties",
+     "serverUrl"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Client ID (clientId, required)",
+    "Client Secret (clientSecret, secret, required)",
+    "Ignore SSL Issues (Insecure) (ignoreSSLIssues)",
+    "Token Expired Status Code (tokenExpiredStatusCode)",
+    "Encrypted Tokens (JWE) (jweEnabled)",
+    "Custom Scopes (customScopes)"
+   ],
+   "sign_in": true,
+   "sketch_asks": [
+    "Web address",
+    "Email",
+    "API token"
+   ],
+   "system": "Confluence",
+   "verdict": "not as the sketch draws it: n8n asks for an app's client ID and secret and a sign-in, which the platform must fill and complete (lane 7)",
+   "why_this_type": "the only key n8n's Confluence block takes"
+  },
+  "datadog": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "https://api.datadoghq.com",
+     "label": "URL",
+     "name": "url",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Key",
+     "name": "apiKey",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "APP Key",
+     "name": "appKey",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": false,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "url",
+    "apiKey"
+   ],
+   "n8n_type": "datadogApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiKey",
+     "appKey",
+     "url"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "apiKey"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "URL (url, required)",
+    "API Key (apiKey, secret, required)",
+    "APP Key (appKey, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Site",
+    "API key",
+    "Application key"
+   ],
+   "system": "Datadog",
+   "verdict": "drawable, but no n8n block takes this key, only HTTP Request does",
+   "why_this_type": null
+  },
+  "github": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "https://api.github.com",
+     "label": "Github Server",
+     "name": "server",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "User",
+     "name": "user",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "githubApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "server",
+     "user"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Github Server (server)",
+    "User (user)",
+    "Access Token (accessToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Access token"
+   ],
+   "system": "GitHub",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "gitlab": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "https://gitlab.com",
+     "label": "Gitlab Server",
+     "name": "server",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "gitlabApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "server"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Gitlab Server (server)",
+    "Access Token (accessToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Server address",
+    "Access token"
+   ],
+   "system": "GitLab",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "hubspot": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Service Key",
+     "name": "appToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "hubspotAppToken",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "appToken"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Service Key (appToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Access token"
+   ],
+   "system": "HubSpot",
+   "verdict": "drawable",
+   "why_this_type": "the private-app token, as the sketch's one field"
+  },
+  "jira": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Email",
+     "name": "email",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Token",
+     "name": "apiToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Domain",
+     "name": "domain",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "jiraSoftwareCloudApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiToken",
+     "domain",
+     "email"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Email (email)",
+    "API Token (apiToken, secret)",
+    "Domain (domain)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Address",
+    "Email",
+    "API token"
+   ],
+   "system": "Jira",
+   "verdict": "drawable",
+   "why_this_type": "Cloud key with an API token, as the sketch asks; jiraSoftwareServerPatApi is the Data Center one"
+  },
+  "linear": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Key",
+     "name": "apiKey",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Signing Secret",
+     "name": "signingSecret",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "linearApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiKey",
+     "signingSecret"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "API Key (apiKey, secret)",
+    "Signing Secret (signingSecret, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "API key"
+   ],
+   "system": "Linear",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "notion": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Internal Integration Secret",
+     "name": "apiKey",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "apiKey"
+   ],
+   "n8n_type": "notionApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiKey"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "apiKey"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Internal Integration Secret (apiKey, secret, required)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Integration token"
+   ],
+   "system": "Notion",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "outlook": {
+   "full_description_fields": [
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Server URL",
+     "name": "serverUrl",
+     "required": true,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client ID",
+     "name": "clientId",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": false,
+     "label": "Send Additional Body Properties",
+     "name": "sendAdditionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "sendAdditionalBodyProperties": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Additional Body Properties",
+     "name": "additionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "json"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "ignoreSSLIssues",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": 401,
+     "label": "Token Expired Status Code",
+     "name": "tokenExpiredStatusCode",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Encrypted Tokens (JWE)",
+     "name": "jweEnabled",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ]
+      }
+     },
+     "default": "http://127.0.0.1:15800/rest/.well-known/jwks.json",
+     "label": "JWKS URI",
+     "name": "jwksUri",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": false,
+     "label": "Inline JWKS in Client Registration",
+     "name": "inlineJwks",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": "clientSecret",
+     "label": "Authentication",
+     "name": "clientCredentialType",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "clientSecret"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client Secret",
+     "name": "clientSecret",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "certificate"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Private Key",
+     "name": "privateKey",
+     "required": true,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "certificate"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Certificate",
+     "name": "certificate",
+     "required": true,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+     "label": "Authorization URL",
+     "name": "authUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+     "label": "Access Token URL",
+     "name": "accessTokenUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://graph.microsoft.com",
+     "label": "Microsoft Graph API Base URL",
+     "name": "graphApiBaseUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Custom Scopes",
+     "name": "customScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "customScopes": [
+        true
+       ]
+      }
+     },
+     "default": "openid offline_access Contacts.Read Contacts.ReadWrite Calendars.Read Calendars.Read.Shared Calendars.ReadWrite Mail.ReadWrite Mail.ReadWrite.Shared Mail.Send Mail.Send.Shared MailboxSettings.Read",
+     "label": "Enabled Scopes",
+     "name": "enabledScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Use Shared Mailbox",
+     "name": "useShared",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useShared": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "User Principal Name",
+     "name": "userPrincipalName",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "ignoreSSLIssues"
+   ],
+   "n8n_marks_required": [
+    "clientId",
+    "clientSecret"
+   ],
+   "n8n_type": "microsoftOutlookOAuth2Api",
+   "public_schema": {
+    "conditions": [
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          true
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "serverUrl"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          false
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientId"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "clientCredentialType": {
+         "enum": [
+          "clientSecret"
+         ]
+        }
+       },
+       "required": [
+        "clientCredentialType"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientSecret"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "clientCredentialType": {
+         "enum": [
+          "certificate"
+         ]
+        }
+       },
+       "required": [
+        "clientCredentialType"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "privateKey"
+         ]
+        },
+        {
+         "required": [
+          "certificate"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "fields": [
+     "accessTokenUrl",
+     "additionalBodyProperties",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "authUrl",
+     "certificate",
+     "clientCredentialType",
+     "clientId",
+     "clientSecret",
+     "customScopes",
+     "customScopesNotice",
+     "enabledScopes",
+     "graphApiBaseUrl",
+     "oauthTokenData",
+     "privateKey",
+     "sendAdditionalBodyProperties",
+     "serverUrl",
+     "useShared",
+     "userPrincipalName"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Client ID (clientId, required)",
+    "Ignore SSL Issues (Insecure) (ignoreSSLIssues)",
+    "Token Expired Status Code (tokenExpiredStatusCode)",
+    "Encrypted Tokens (JWE) (jweEnabled)",
+    "Authentication (clientCredentialType)",
+    "Client Secret (clientSecret, secret, required)",
+    "Authorization URL (authUrl)",
+    "Access Token URL (accessTokenUrl)",
+    "Microsoft Graph API Base URL (graphApiBaseUrl)",
+    "Custom Scopes (customScopes)",
+    "Use Shared Mailbox (useShared)"
+   ],
+   "sign_in": true,
+   "sketch_asks": [
+    "Sign in with Microsoft"
+   ],
+   "system": "Outlook",
+   "verdict": "not as the sketch draws it: n8n asks for an app's client ID and secret and a sign-in, which the platform must fill and complete (lane 7)",
+   "why_this_type": null
+  },
+  "pagerduty": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Token",
+     "name": "apiToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "pagerDutyApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "apiToken"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "API Token (apiToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "API key"
+   ],
+   "system": "PagerDuty",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "postgres": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "localhost",
+     "label": "Host",
+     "name": "host",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "postgres",
+     "label": "Database",
+     "name": "database",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "postgres",
+     "label": "User",
+     "name": "user",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Password",
+     "name": "password",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": 100,
+     "label": "Maximum Number of Connections",
+     "name": "maxConnections",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "allowUnauthorizedCerts",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "allowUnauthorizedCerts": [
+        false
+       ]
+      }
+     },
+     "default": "disable",
+     "label": "SSL",
+     "name": "ssl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": null,
+     "default": 5432,
+     "label": "Port",
+     "name": "port",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "SSH Tunnel",
+     "name": "sshTunnel",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "password",
+     "label": "SSH Authenticate with",
+     "name": "sshAuthenticateWith",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "options"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "localhost",
+     "label": "SSH Host",
+     "name": "sshHost",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": 22,
+     "label": "SSH Port",
+     "name": "sshPort",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "number"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "root",
+     "label": "SSH User",
+     "name": "sshUser",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "password"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "SSH Password",
+     "name": "sshPassword",
+     "required": false,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "privateKey"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Private Key",
+     "name": "privateKey",
+     "required": false,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "sshAuthenticateWith": [
+        "privateKey"
+       ],
+       "sshTunnel": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Passphrase",
+     "name": "passphrase",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "allowUnauthorizedCerts",
+    "sshTunnel"
+   ],
+   "n8n_marks_required": [],
+   "n8n_type": "postgres",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowUnauthorizedCerts",
+     "database",
+     "host",
+     "maxConnections",
+     "passphrase",
+     "password",
+     "port",
+     "privateKey",
+     "sshAuthenticateWith",
+     "sshHost",
+     "sshPassword",
+     "sshPort",
+     "sshTunnel",
+     "sshUser",
+     "ssl",
+     "user"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Host (host)",
+    "Database (database)",
+    "User (user)",
+    "Password (password, secret)",
+    "Maximum Number of Connections (maxConnections)",
+    "Ignore SSL Issues (Insecure) (allowUnauthorizedCerts)",
+    "SSL (ssl)",
+    "Port (port)",
+    "SSH Tunnel (sshTunnel)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Host",
+    "Database",
+    "User name",
+    "Password"
+   ],
+   "system": "Postgres",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "salesforce": {
+   "full_description_fields": [
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Server URL",
+     "name": "serverUrl",
+     "required": true,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client ID",
+     "name": "clientId",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client Secret",
+     "name": "clientSecret",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": false,
+     "label": "Send Additional Body Properties",
+     "name": "sendAdditionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "sendAdditionalBodyProperties": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Additional Body Properties",
+     "name": "additionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "json"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "ignoreSSLIssues",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": 401,
+     "label": "Token Expired Status Code",
+     "name": "tokenExpiredStatusCode",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Encrypted Tokens (JWE)",
+     "name": "jweEnabled",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ]
+      }
+     },
+     "default": "http://127.0.0.1:15800/rest/.well-known/jwks.json",
+     "label": "JWKS URI",
+     "name": "jwksUri",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": false,
+     "label": "Inline JWKS in Client Registration",
+     "name": "inlineJwks",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": "production",
+     "label": "Environment Type",
+     "name": "environment",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "ignoreSSLIssues"
+   ],
+   "n8n_marks_required": [
+    "clientId",
+    "clientSecret"
+   ],
+   "n8n_type": "salesforceOAuth2Api",
+   "public_schema": {
+    "conditions": [
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          true
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "serverUrl"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          false
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientId"
+         ]
+        },
+        {
+         "required": [
+          "clientSecret"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "fields": [
+     "additionalBodyProperties",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "clientId",
+     "clientSecret",
+     "environment",
+     "oauthTokenData",
+     "sendAdditionalBodyProperties",
+     "serverUrl"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Client ID (clientId, required)",
+    "Client Secret (clientSecret, secret, required)",
+    "Ignore SSL Issues (Insecure) (ignoreSSLIssues)",
+    "Token Expired Status Code (tokenExpiredStatusCode)",
+    "Encrypted Tokens (JWE) (jweEnabled)",
+    "Environment Type (environment)"
+   ],
+   "sign_in": true,
+   "sketch_asks": [
+    "Sign in with Salesforce"
+   ],
+   "system": "Salesforce",
+   "verdict": "not as the sketch draws it: n8n asks for an app's client ID and secret and a sign-in, which the platform must fill and complete (lane 7)",
+   "why_this_type": null
+  },
+  "sentry": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Token",
+     "name": "token",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "URL",
+     "name": "url",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "sentryIoServerApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "token",
+     "url"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Token (token, secret)",
+    "URL (url)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Address",
+    "Auth token"
+   ],
+   "system": "Sentry",
+   "verdict": "drawable",
+   "why_this_type": "the self-hosted key, which has an address as the sketch does"
+  },
+  "servicenow": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "User",
+     "name": "user",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Password",
+     "name": "password",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Subdomain",
+     "name": "subdomain",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "user",
+    "password",
+    "subdomain"
+   ],
+   "n8n_type": "serviceNowBasicApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "password",
+     "subdomain",
+     "user"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "user",
+     "password",
+     "subdomain"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "User (user, required)",
+    "Password (password, secret, required)",
+    "Subdomain (subdomain, required)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Instance address",
+    "User name",
+    "Password"
+   ],
+   "system": "ServiceNow",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "sheets": {
+   "full_description_fields": [
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Server URL",
+     "name": "serverUrl",
+     "required": true,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client ID",
+     "name": "clientId",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client Secret",
+     "name": "clientSecret",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": false,
+     "label": "Send Additional Body Properties",
+     "name": "sendAdditionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "sendAdditionalBodyProperties": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Additional Body Properties",
+     "name": "additionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "json"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "ignoreSSLIssues",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": 401,
+     "label": "Token Expired Status Code",
+     "name": "tokenExpiredStatusCode",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Encrypted Tokens (JWE)",
+     "name": "jweEnabled",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ]
+      }
+     },
+     "default": "http://127.0.0.1:15800/rest/.well-known/jwks.json",
+     "label": "JWKS URI",
+     "name": "jwksUri",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": false,
+     "label": "Inline JWKS in Client Registration",
+     "name": "inlineJwks",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Custom Scopes",
+     "name": "customScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "customScopes": [
+        true
+       ]
+      }
+     },
+     "default": "https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive.metadata",
+     "label": "Enabled Scopes",
+     "name": "enabledScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "ignoreSSLIssues"
+   ],
+   "n8n_marks_required": [
+    "clientId",
+    "clientSecret"
+   ],
+   "n8n_type": "googleSheetsOAuth2Api",
+   "public_schema": {
+    "conditions": [
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          true
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "serverUrl"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          false
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientId"
+         ]
+        },
+        {
+         "required": [
+          "clientSecret"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "fields": [
+     "additionalBodyProperties",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "clientId",
+     "clientSecret",
+     "customScopes",
+     "customScopesNotice",
+     "enabledScopes",
+     "notice",
+     "oauthTokenData",
+     "sendAdditionalBodyProperties",
+     "serverUrl"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Client ID (clientId, required)",
+    "Client Secret (clientSecret, secret, required)",
+    "Ignore SSL Issues (Insecure) (ignoreSSLIssues)",
+    "Token Expired Status Code (tokenExpiredStatusCode)",
+    "Encrypted Tokens (JWE) (jweEnabled)",
+    "Custom Scopes (customScopes)"
+   ],
+   "sign_in": true,
+   "sketch_asks": [
+    "Sign in with Google"
+   ],
+   "system": "Google Sheets",
+   "verdict": "not as the sketch draws it: n8n asks for an app's client ID and secret and a sign-in, which the platform must fill and complete (lane 7)",
+   "why_this_type": null
+  },
+  "slack": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Access Token",
+     "name": "accessToken",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Signature Secret",
+     "name": "signatureSecret",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "accessToken"
+   ],
+   "n8n_type": "slackApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "accessToken",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "notice",
+     "signatureSecret"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "accessToken"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Access Token (accessToken, secret, required)",
+    "Signature Secret (signatureSecret, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Bot token"
+   ],
+   "system": "Slack",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "teams": {
+   "full_description_fields": [
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": "",
+     "label": "Server URL",
+     "name": "serverUrl",
+     "required": true,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client ID",
+     "name": "clientId",
+     "required": true,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": false,
+     "label": "Send Additional Body Properties",
+     "name": "sendAdditionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "authentication": [
+        "body"
+       ],
+       "grantType": [
+        "clientCredentials"
+       ],
+       "sendAdditionalBodyProperties": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        false
+       ]
+      }
+     },
+     "default": "",
+     "label": "Additional Body Properties",
+     "name": "additionalBodyProperties",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "json"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Ignore SSL Issues (Insecure)",
+     "name": "ignoreSSLIssues",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": 401,
+     "label": "Token Expired Status Code",
+     "name": "tokenExpiredStatusCode",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "number"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Encrypted Tokens (JWE)",
+     "name": "jweEnabled",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ]
+      }
+     },
+     "default": "http://127.0.0.1:15800/rest/.well-known/jwks.json",
+     "label": "JWKS URI",
+     "name": "jwksUri",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "jweEnabled": [
+        true
+       ],
+       "useDynamicClientRegistration": [
+        true
+       ]
+      }
+     },
+     "default": false,
+     "label": "Inline JWKS in Client Registration",
+     "name": "inlineJwks",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "boolean"
+    },
+    {
+     "conditions": null,
+     "default": "clientSecret",
+     "label": "Authentication",
+     "name": "clientCredentialType",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "clientSecret"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Client Secret",
+     "name": "clientSecret",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "certificate"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Private Key",
+     "name": "privateKey",
+     "required": true,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": {
+      "show": {
+       "clientCredentialType": [
+        "certificate"
+       ]
+      }
+     },
+     "default": "",
+     "label": "Certificate",
+     "name": "certificate",
+     "required": true,
+     "secret": true,
+     "shown_at_start": false,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+     "label": "Authorization URL",
+     "name": "authUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+     "label": "Access Token URL",
+     "name": "accessTokenUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "https://graph.microsoft.com",
+     "label": "Microsoft Graph API Base URL",
+     "name": "graphApiBaseUrl",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "options"
+    },
+    {
+     "conditions": null,
+     "default": false,
+     "label": "Custom Scopes",
+     "name": "customScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "boolean"
+    },
+    {
+     "conditions": {
+      "show": {
+       "customScopes": [
+        true
+       ]
+      }
+     },
+     "default": "openid offline_access User.Read.All Group.ReadWrite.All Chat.ReadWrite ChannelMessage.Read.All OnlineMeetings.ReadWrite ChannelMessage.ReadWrite TeamworkTag.Read TeamsActivity.Send",
+     "label": "Enabled Scopes",
+     "name": "enabledScopes",
+     "required": false,
+     "secret": false,
+     "shown_at_start": false,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [
+    "ignoreSSLIssues"
+   ],
+   "n8n_marks_required": [
+    "clientId",
+    "clientSecret"
+   ],
+   "n8n_type": "microsoftTeamsOAuth2Api",
+   "public_schema": {
+    "conditions": [
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          true
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "serverUrl"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "useDynamicClientRegistration": {
+         "enum": [
+          false
+         ]
+        }
+       },
+       "required": [
+        "useDynamicClientRegistration"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientId"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "clientCredentialType": {
+         "enum": [
+          "clientSecret"
+         ]
+        }
+       },
+       "required": [
+        "clientCredentialType"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "clientSecret"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "if": {
+       "properties": {
+        "clientCredentialType": {
+         "enum": [
+          "certificate"
+         ]
+        }
+       },
+       "required": [
+        "clientCredentialType"
+       ]
+      },
+      "then": {
+       "allOf": [
+        {
+         "required": [
+          "privateKey"
+         ]
+        },
+        {
+         "required": [
+          "certificate"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "fields": [
+     "accessTokenUrl",
+     "additionalBodyProperties",
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "authUrl",
+     "certificate",
+     "clientCredentialType",
+     "clientId",
+     "clientSecret",
+     "customScopes",
+     "customScopesNotice",
+     "enabledScopes",
+     "graphApiBaseUrl",
+     "notice",
+     "oauthTokenData",
+     "privateKey",
+     "sendAdditionalBodyProperties",
+     "serverUrl"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Client ID (clientId, required)",
+    "Ignore SSL Issues (Insecure) (ignoreSSLIssues)",
+    "Token Expired Status Code (tokenExpiredStatusCode)",
+    "Encrypted Tokens (JWE) (jweEnabled)",
+    "Authentication (clientCredentialType)",
+    "Client Secret (clientSecret, secret, required)",
+    "Authorization URL (authUrl)",
+    "Access Token URL (accessTokenUrl)",
+    "Microsoft Graph API Base URL (graphApiBaseUrl)",
+    "Custom Scopes (customScopes)"
+   ],
+   "sign_in": true,
+   "sketch_asks": [
+    "Sign in with Microsoft"
+   ],
+   "system": "Microsoft Teams",
+   "verdict": "not as the sketch draws it: n8n asks for an app's client ID and secret and a sign-in, which the platform must fill and complete (lane 7)",
+   "why_this_type": "n8n's Teams block takes only this sign-in key"
+  },
+  "trello": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Key",
+     "name": "apiKey",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Token",
+     "name": "apiToken",
+     "required": true,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "OAuth Secret",
+     "name": "oauthSecret",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [
+    "apiKey",
+    "apiToken"
+   ],
+   "n8n_type": "trelloApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiKey",
+     "apiToken",
+     "oauthSecret"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [
+     "apiKey",
+     "apiToken"
+    ],
+    "status": 200
+   },
+   "shown_at_start": [
+    "API Key (apiKey, secret, required)",
+    "API Token (apiToken, secret, required)",
+    "OAuth Secret (oauthSecret, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "API key",
+    "Token"
+   ],
+   "system": "Trello",
+   "verdict": "drawable",
+   "why_this_type": null
+  },
+  "zendesk": {
+   "full_description_fields": [
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Subdomain",
+     "name": "subdomain",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "Email",
+     "name": "email",
+     "required": false,
+     "secret": false,
+     "shown_at_start": true,
+     "type": "string"
+    },
+    {
+     "conditions": null,
+     "default": "",
+     "label": "API Token",
+     "name": "apiToken",
+     "required": false,
+     "secret": true,
+     "shown_at_start": true,
+     "type": "string"
+    }
+   ],
+   "has_n8n_block": true,
+   "insecure_switches": [],
+   "n8n_marks_required": [],
+   "n8n_type": "zendeskApi",
+   "public_schema": {
+    "conditions": null,
+    "fields": [
+     "allowedDomains",
+     "allowedHttpRequestDomains",
+     "apiToken",
+     "email",
+     "subdomain"
+    ],
+    "has_labels": false,
+    "has_secret_marks": false,
+    "required": [],
+    "status": 200
+   },
+   "shown_at_start": [
+    "Subdomain (subdomain)",
+    "Email (email)",
+    "API Token (apiToken, secret)"
+   ],
+   "sign_in": false,
+   "sketch_asks": [
+    "Address",
+    "Email",
+    "API token"
+   ],
+   "system": "Zendesk",
+   "verdict": "drawable",
+   "why_this_type": null
+  }
+ }
+}
