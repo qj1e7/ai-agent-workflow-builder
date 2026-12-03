@@ -1329,7 +1329,7 @@ class Orchestrator:
         )
 
     async def needing_you(
-        self, viewer: Principal, off: Collection[UseCaseId] = ()
+        self, viewer: Principal, off: Collection[UseCaseId]
     ) -> dict[UseCaseId, NeedsYouReason]:
         return workflows_needing_you(without_stops_of(await self.runs_for(viewer), off))
 

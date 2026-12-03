@@ -44,7 +44,6 @@ from platform_api.builder.lifecycle import (
     went_live,
 )
 from platform_api.builder.models import (
-    OFF,
     BuildLineView,
     CardChecked,
     CardDefinition,
@@ -73,6 +72,7 @@ from platform_api.builder.models import (
     VersionList,
     Via,
     fix_of,
+    off_workflows,
 )
 from platform_api.builder.moves import NOT_MOVED_YET, Moves
 from platform_api.builder.n8n_draft import (
@@ -689,11 +689,10 @@ class Builder:
             )
             for row in rows
         ]
-        off = {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
         needing: Mapping[UseCaseId, str] = (
             {}
             if self._history is None or viewer is None
-            else await self._history.needing_you(viewer, off)
+            else await self._history.needing_you(viewer, off_workflows(views))
         )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
         return [

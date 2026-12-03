@@ -1,5 +1,6 @@
 import json
 import re
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -27,7 +28,7 @@ from platform_api.orchestration import (
     ToolId,
     ToolKind,
 )
-from platform_api.shared import ApprovalId, RunId, SoftwareId, UserId
+from platform_api.shared import ApprovalId, RunId, SoftwareId, UseCaseId, UserId
 from platform_api.wire import (
     MAVEN_COORDINATE_PATTERN,
     NPM_PACKAGE_PATTERN,
@@ -179,8 +180,7 @@ class UseCaseAgentView(WireModel):
 
 type UseCaseState = Literal["draft", "on", "paused", "changed_outside"]
 OFF: frozenset[UseCaseState] = frozenset({"paused", "changed_outside"})
-"""The states that start no run until a person acts. A run that stopped waits out of Needs you
-while its workflow is in one, since the workflow's Paused pill says what to do."""
+"""The states that start no run until a person acts."""
 
 type ClockTime = Annotated[str, Field(pattern=AT_PATTERN, examples=["09:00"])]
 
@@ -1110,6 +1110,12 @@ class DraftList(WireModel):
 
 
 FixReason = Literal["needs_a_fix", "writes_refused"]
+
+
+def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
+    """The workflows that start no run until a person acts. A run that stopped waits out of
+    Needs you while its workflow is one, since the workflow's Paused pill says what to do."""
+    return {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
 
 
 def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:

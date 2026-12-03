@@ -583,7 +583,7 @@ async def test_a_failed_test_run_of_a_new_version_beside_the_one_in_use_is_not_i
     await tried(lab, use_case_id, passed=False)
 
     assert await lab.run_ids("alice", "stopped") == []
-    assert await lab.h.orchestrator.needing_you(ALICE) == {}, "the workflow never stopped"
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {}, "the workflow never stopped"
 
 
 async def test_a_new_version_s_failed_test_run_leaves_the_workflow_s_own_stop_in_needs_you(
@@ -595,7 +595,7 @@ async def test_a_new_version_s_failed_test_run_leaves_the_workflow_s_own_stop_in
     await tried(lab, use_case_id, passed=False)
 
     assert await lab.run_ids("alice", "stopped") == [stopped]
-    assert await lab.h.orchestrator.needing_you(ALICE) == {use_case_id: "stopped"}
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {use_case_id: "stopped"}
 
 
 async def test_a_new_version_s_passed_test_run_takes_the_stop_off_as_any_newer_run_does(lab: Lab):

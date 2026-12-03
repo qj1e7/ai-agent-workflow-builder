@@ -278,8 +278,8 @@ UNTIL_YES: Final[frozenset[ChangeState]] = frozenset({"open", "sent"})
 MEANWHILE: Final[frozenset[ChangeState]] = frozenset(
     {"open", "sent", "tried", "test_failed", "declined"}
 )
-"""The states whose words say what runs meanwhile, as a dropped change's do unless it went
-stale."""
+"""The states whose words end with what runs meanwhile. A dropped change's words do too, unless
+it went stale or the platform kept why it was dropped."""
 
 
 def and_meanwhile(words: str, life: Lifecycle | None, base: int, until_yes: bool = False) -> str:
