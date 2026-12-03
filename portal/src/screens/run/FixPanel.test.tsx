@@ -113,15 +113,15 @@ describe('progress under the stop', () => {
   it('says a ready fix waits for a yes in the platform’s words, with a way to the approval', () => {
     const html = draw({ fix: fix({ ended: 'proposed' }), view: view() })
     expect(text(html)).toContain('Waiting for approval. Nothing changes until an Approver approves it.')
-    expect(links(html)).toEqual([['/setup-approvals/apr_01A', 'Open the approval']])
+    expect(links(html)).toEqual([['/deploy-approvals/apr_01A', 'Open the approval']])
     expect(buttons(html)).toEqual([])
   })
 
   it('gives an Approver who didn’t ask for it Review the fix as the one main button, and the person who asked the plain link', () => {
     const ready = { fix: fix({ ended: 'proposed' }), view: view(), operator: false }
-    expect(links(draw({ ...ready, approverId: 'bob' }))).toEqual([['/setup-approvals/apr_01A', 'Review the fix']])
+    expect(links(draw({ ...ready, approverId: 'bob' }))).toEqual([['/deploy-approvals/apr_01A', 'Review the fix']])
     expect(draw({ ...ready, approverId: 'bob' })).toMatch(/<a [^>]*class="[^"]*primary/)
-    expect(links(draw({ ...ready, approverId: 'alice' }))).toEqual([['/setup-approvals/apr_01A', 'Open the approval']])
+    expect(links(draw({ ...ready, approverId: 'alice' }))).toEqual([['/deploy-approvals/apr_01A', 'Open the approval']])
   })
 
   it('shows Turn back on only after the yes, to an Operator', () => {

@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import approval from '../../../../contracts/fixtures/builder/setup-approval.bob.json'
+import approval from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import type { ExplainFlag, WorkflowExplained } from '../../api/types'
 import { Checks, Flag, Settings, Touches, WhoApproves, Words } from './Report'
 

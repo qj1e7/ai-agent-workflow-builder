@@ -182,7 +182,7 @@ function Next({ stage, fix, view, operator, approverId, now }: { stage: FixStage
   switch (stage) {
     case 'ready': {
       if (!view?.approval_id) return null
-      const to = `/setup-approvals/${encodeURIComponent(view.approval_id)}`
+      const to = `/deploy-approvals/${encodeURIComponent(view.approval_id)}`
       return (
         <div className={styles['buttons']}>
           {approverId !== null && view.asked_by !== approverId ? (

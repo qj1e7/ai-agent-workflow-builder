@@ -12,7 +12,7 @@ import { ApiProvider } from '../api/context'
 import { approvalQuery } from '../api/queries'
 import { authorizedFetch, createDevSession } from '../api/session'
 import type { ApprovalView, Me, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
-import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withSetUps } from './TeamsPanel'
+import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, TeamsDecide, TEAMS_TITLE, withDeploys } from './TeamsPanel'
 import { wrapTabIn } from '../ui/sidePanel'
 
 const BOB = bob as ApprovalView
@@ -70,14 +70,14 @@ describe('the Teams button', () => {
 
 describe('the badge with set-up approvals', () => {
   it('adds the set-up approvals this person may decide to the approvals waiting for them', () => {
-    expect(withSetUps({ count: 2, atLeast: false }, 1)).toEqual({ count: 3, atLeast: false })
-    expect(withSetUps({ count: 0, atLeast: false }, 2)).toEqual({ count: 2, atLeast: false })
-    expect(badgeText(withSetUps({ count: 0, atLeast: false }, 1))).toBe('1')
-    expect(teamsLabel(withSetUps({ count: 1, atLeast: false }, 1))).toBe('Teams, practice copy, 2 approvals waiting for you')
+    expect(withDeploys({ count: 2, atLeast: false }, 1)).toEqual({ count: 3, atLeast: false })
+    expect(withDeploys({ count: 0, atLeast: false }, 2)).toEqual({ count: 2, atLeast: false })
+    expect(badgeText(withDeploys({ count: 0, atLeast: false }, 1))).toBe('1')
+    expect(teamsLabel(withDeploys({ count: 1, atLeast: false }, 1))).toBe('Teams, practice copy, 2 approvals waiting for you')
   })
 
   it('keeps counting “or more” when the runs were cut at the most it asks about', () => {
-    expect(withSetUps({ count: BADGE_MAX_ASKS, atLeast: true }, 1)).toEqual({ count: BADGE_MAX_ASKS + 1, atLeast: true })
+    expect(withDeploys({ count: BADGE_MAX_ASKS, atLeast: true }, 1)).toEqual({ count: BADGE_MAX_ASKS + 1, atLeast: true })
   })
 })
 
@@ -198,7 +198,7 @@ describe('the practice Teams drawer', () => {
 
 describe('the approvals the Teams drawer reads', () => {
   const RUN_MESSAGE = teams.messages[0] as TeamsStubMessage
-  const SET_UP_MESSAGE: TeamsStubMessage = { ...RUN_MESSAGE, id: 'tm_setup', run_id: null, approval_id: 'apr_SETUP', link: '/setup-approvals/apr_SETUP' }
+  const SET_UP_MESSAGE: TeamsStubMessage = { ...RUN_MESSAGE, id: 'tm_setup', run_id: null, approval_id: 'apr_SETUP', link: '/deploy-approvals/apr_SETUP' }
   const BOB_ME: Me = { id: 'bob', display: 'Bob', roles: ['approver'], on_list: true }
 
   it('reads the approval of a message about a run, and none for a set-up approval, which the Approvals API does not serve', () => {

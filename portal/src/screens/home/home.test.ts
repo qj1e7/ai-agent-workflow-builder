@@ -12,8 +12,8 @@ import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
 import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, HOME_NEEDS_SHOWN, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, waitingWords, wordsOf, type Need } from './home'
 
-/** Bob's Home without their set-up approval, which the tests of the set-up row bring in themselves. */
-const BOB: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+/** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
+const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
 const ALICE = aliceHome as HomeOut
 const DAY_ONE = dayOne as HomeOut
 const DECLINED_TEST = declinedTest as HomeOut
@@ -564,26 +564,26 @@ describe('each row of Needs you in a few words', () => {
   })
 })
 
-describe('a set-up approval waiting for this person’s yes', () => {
+describe('a deploy approval waiting for this person’s yes', () => {
   const WITH_SETUP = bobHome as HomeOut
-  const [row] = WITH_SETUP.setup_approvals
+  const [row] = WITH_SETUP.deploy_approvals
 
   it('is one row of Do now, counted with the rest, so the counts agree', () => {
     const needs = needsOf(WITH_SETUP)
-    const setup = needs.shown.find((need) => need.kind === 'setup')
-    expect(setup?.key).toBe(`setup:${row?.approval_id ?? ''}`)
+    const setup = needs.shown.find((need) => need.kind === 'deploy')
+    expect(setup?.key).toBe(`deploy:${row?.approval_id ?? ''}`)
     expect(groupOf(setup as Need)).toBe('now')
     expect(needs.total).toBe(needsTotal(WITH_SETUP))
     expect(needsTotal(WITH_SETUP)).toBe(needsTotal(BOB) + 1)
     expect(needs.shown).toHaveLength(needs.total)
   })
 
-  it('says who asks to set up, in the words Teams uses, and its one button, Check it, opens the approval page', () => {
-    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'setup') as Need
-    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Carol asks to set up this workflow.' })
-    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Carol', rest: 'asks to set up Release check', short: 'asks to set up' })
-    expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Check it', to: row?.link }])
-    expect(openPathOf(setup)).toBe('/setup-approvals/apr_01JDRAFTRELEASE')
+  it('says whose draft it is in the approval page’s words, and its one button opens the approval page', () => {
+    const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
+    expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })
+    expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Release check', rest: 'needs your approval to go live', short: 'needs your approval' })
+    expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Review and decide', to: row?.link }])
+    expect(openPathOf(setup)).toBe('/deploy-approvals/apr_01JDRAFTRELEASE')
     expect(panelItemOf(setup)).toBeNull()
   })
 

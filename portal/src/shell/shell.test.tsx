@@ -16,7 +16,7 @@ import { needsTotal } from '../screens/home/home'
 import { focusMovedOutside } from './PersonChip'
 import { TEAMS_TITLE } from './TeamsPanel'
 import { TEST_NOTE } from './TestControls'
-import { oldAgentsDestination, oldExplainDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
+import { oldAgentsDestination, oldExplainDestination, oldDeployApprovalDestination, PAGES, railCountFor, railCurrent, railNameFor, RAIL_PAGE_IDS, softwareDestination } from './routes'
 
 const ORIGIN = 'http://portal.test'
 const MORNING = new Date('2026-10-29T03:00:00Z')
@@ -127,6 +127,11 @@ describe('the rail', () => {
     expect(oldExplainDestination('uc a')).toBe('/workflows/uc%20a')
   })
 
+  it('sends a set-up approval’s old address to the same approval as a deploy approval', () => {
+    expect(oldDeployApprovalDestination('apr_01A')).toBe('/deploy-approvals/apr_01A')
+    expect(oldDeployApprovalDestination('apr a')).toBe('/deploy-approvals/apr%20a')
+  })
+
   it('sends the old Agent library address to How it works for an Operator, keeping the agent and the tab, and Home for anyone else', () => {
     expect(oldAgentsDestination(true, null, null)).toBe('/settings?tab=how')
     expect(oldAgentsDestination(true, 'crd_version_checker', null)).toBe(howItWorksPath({ show: 'agents', agent: 'crd_version_checker' }))
@@ -176,7 +181,7 @@ describe('the rail', () => {
 })
 
 const ALICE_HOME = aliceHome as HomeOut
-const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), setup_approvals: [] }
+const BOB_HOME: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
 const plain = (html: string) => html.replace(/<[^>]*>/g, '')
 const linkNames = (html: string) => {
   const items = /<ul\b[^>]*>([\s\S]*?)<\/ul>/.exec(railOf(html))?.[1] ?? ''
@@ -210,12 +215,12 @@ describe('the rail’s counts', () => {
   })
 
   it('show nothing for none, or before the numbers have loaded', () => {
-    expect(linkNames(render({ home: { ...ALICE_HOME, workflows: 0, setup_approvals: [], approvals_total: 0 } })).filter((name) => name.startsWith('Workflows'))).toEqual(['Workflows'])
+    expect(linkNames(render({ home: { ...ALICE_HOME, workflows: 0, deploy_approvals: [], approvals_total: 0 } })).filter((name) => name.startsWith('Workflows'))).toEqual(['Workflows'])
     expect(linkNames(render())).toEqual(['Home', 'Workflows'])
   })
 
   it('leave a calm Home with no count and no red mark', () => {
-    const calm: HomeOut = { ...ALICE_HOME, approvals_total: 0, confirmations: [], setup_approvals: [], stopped_total: 0, fixes: [], declined_total: 0, questions_for_me_total: 0, connections: [], addresses: [], replied: [] }
+    const calm: HomeOut = { ...ALICE_HOME, approvals_total: 0, confirmations: [], deploy_approvals: [], stopped_total: 0, fixes: [], declined_total: 0, questions_for_me_total: 0, connections: [], addresses: [], replied: [] }
     expect(needsTotal(calm)).toBe(0)
     const html = railOf(render({ home: calm }))
     expect(html).not.toContain('data-tone="alert"')
