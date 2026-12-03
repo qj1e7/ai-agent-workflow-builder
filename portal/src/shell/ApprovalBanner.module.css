@@ -1,3 +1,7 @@
+.bare {
+  display: contents;
+}
+
 /* The banner and the page share the column beside the rail. The page still fills the rest of the window, so Home's hero adds no scroll. */
 .column {
   display: flex;

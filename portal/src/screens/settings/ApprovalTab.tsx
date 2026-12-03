@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { useApprovalSwitch, useSetApproval, type ApprovalSwitchIn, type ApprovalSwitchView } from '../../api/settingsQueries'
+import { useApprovalSwitch, useSetApproval } from '../../api/settingsQueries'
+import type { ApprovalSwitchIn, ApprovalSwitchView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { Pill } from '../../ui/Pill'
@@ -27,7 +28,7 @@ export type SwitchEvent = 'press' | 'keep' | 'yes'
  */
 export function stepSwitch(on: boolean, asking: boolean, event: SwitchEvent): { asking: boolean; send: ApprovalSwitchIn | null } {
   if (event === 'keep') return { asking: false, send: null }
-  if (event === 'press') return on ? { asking: true, send: null } : { asking: false, send: { on: true } }
+  if (event === 'press') return on ? { asking: true, send: null } : { asking: false, send: { on: true, confirmed: false } }
   return on && asking ? { asking: true, send: { on: false, confirmed: true } } : { asking, send: null }
 }
 

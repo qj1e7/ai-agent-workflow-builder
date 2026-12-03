@@ -443,4 +443,9 @@ describe('the approval-off banner', () => {
     expect(render({ me: OFF })).not.toContain('Approval is off.')
     expect(render({ approvalReady: true })).not.toContain('Approval is off.')
   })
+
+  it('leaves the page laid out as before while it is hidden, with a column that draws no box', () => {
+    expect(render({ me: OFF })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
+    expect(render({ me: OFF, approvalReady: true })).toMatch(/<div class="[^"]*column[^"]*"><p /)
+  })
 })

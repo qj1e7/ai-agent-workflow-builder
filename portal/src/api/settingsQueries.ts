@@ -2,12 +2,7 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
-import type { components } from './schema'
-import type { AddPersonIn, ConfirmationDecisionIn } from './types'
-
-/** The generated type makes `confirmed` required although the platform defaults it to false, so the Portal sends it only for turning off. */
-export type ApprovalSwitchIn = { on: boolean; confirmed?: boolean }
-export type ApprovalSwitchView = components['schemas']['ApprovalSwitchView']
+import type { AddPersonIn, ApprovalSwitchIn, ConfirmationDecisionIn } from './types'
 
 const settingsKeys = {
   people: (user: string) => ['people', user] as const,
@@ -190,7 +185,7 @@ export function useApprovalSwitch() {
 }
 
 export async function sendApproval(client: ApiClient, body: ApprovalSwitchIn) {
-  return unwrap(await client.PUT('/api/v1/settings/approval', { body: body as components['schemas']['ApprovalSwitchIn'] }))
+  return unwrap(await client.PUT('/api/v1/settings/approval', { body }))
 }
 
 export function useSetApproval() {

@@ -13,7 +13,8 @@ import connections from '../../../../contracts/fixtures/settings/connections.jso
 import { ApiProvider } from '../../api/context'
 import { ApiError, type ApiClient } from '../../api/client'
 import { createDevSession } from '../../api/session'
-import { approvalSwitchReady, sendApproval, type ApprovalSwitchView } from '../../api/settingsQueries'
+import { approvalSwitchReady, sendApproval } from '../../api/settingsQueries'
+import type { ApprovalSwitchView } from '../../api/types'
 import type { Me } from '../../api/types'
 import { ApprovalPanel, stepSwitch } from './ApprovalTab'
 import { settingsErrorWords, settingsTabsFor, tabFrom } from './settings'
@@ -137,7 +138,7 @@ describe('the switch and its question', () => {
   })
 
   it('turns on at once, with no question and no confirm', () => {
-    expect(stepSwitch(false, false, 'press')).toEqual({ asking: false, send: { on: true } })
+    expect(stepSwitch(false, false, 'press')).toEqual({ asking: false, send: { on: true, confirmed: false } })
     expect(panel(offBob as ApprovalSwitchView, false)).toContain('aria-checked="false"')
   })
 
@@ -145,10 +146,10 @@ describe('the switch and its question', () => {
     const sent: unknown[] = []
     const client = { PUT: (path: string, init: unknown) => (sent.push([path, init]), Promise.resolve({ data: offBob, response: { ok: true, status: 200 } })) } as unknown as ApiClient
     await sendApproval(client, { on: false, confirmed: true })
-    await sendApproval(client, { on: true })
+    await sendApproval(client, { on: true, confirmed: false })
     expect(sent).toEqual([
       ['/api/v1/settings/approval', { body: offIn }],
-      ['/api/v1/settings/approval', { body: { on: true } }],
+      ['/api/v1/settings/approval', { body: { on: true, confirmed: false } }],
     ])
     expect(onIn.on).toBe(true)
   })

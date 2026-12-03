@@ -36,8 +36,8 @@ test('Settings opens on Connections, and People and permissions lists everyone w
   await shot(page, info, 'p10-01-people')
 })
 
-test('while approval.switch is planned, Settings shows no Approval tab and its address opens Connections', async ({ page }) => {
-  const registry = (await (await page.request.get('/api/v1/capabilities')).json()) as { capabilities: { id: string; state: string }[] }
+test('while approval.switch is planned, Settings shows no Approval tab and its address opens Connections', async ({ page, backend }) => {
+  const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
   test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval switch is ready on this stack')
   await page.goto('/settings?tab=approval')
   await expect(settingsTab(page, 'Connections')).toHaveAttribute('aria-pressed', 'true')
