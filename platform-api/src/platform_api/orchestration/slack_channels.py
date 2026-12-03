@@ -12,13 +12,17 @@ A list is kept for a minute, so a card that refreshes doesn't ask Slack each tim
 doesn't answer, that is kept for half a minute, so a card read waits on Slack at most once in that
 time, and the last list Slack gave is served, marked as possibly out of date. The key is read at
 each list, so a key added or changed on Settings, Systems lists at once. The key's secret goes
-only in the request's header, never in a log."""
+only in the request's header, never in a log.
+
+An Operator's key is called only through the vetted transport, so no address it holds sends the
+list, or its token, to the platform's own services (DG13). No redirect is followed. A key of a
+kind other than Slack's, or one the platform can't use, reads nothing."""
 
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 import httpx
 
@@ -35,6 +39,8 @@ WAITS: Final = 5.0
 """The longest a card read waits on Slack, in seconds."""
 PAGES: Final = 5
 """At most this many pages of 200 channels."""
+SLACK_KINDS: Final = frozenset({"slackApi"})
+"""The n8n credential types whose token the list reads, as accessToken."""
 WITH_PRIVATE: Final = "public_channel,private_channel"
 PUBLIC_ONLY: Final = "public_channel"
 
@@ -61,13 +67,17 @@ class SlackChannels:
     def __init__(
         self,
         keys: KeysNow,
-        http: httpx.AsyncClient | None = None,
+        client: httpx.AsyncClient,
+        vetted: httpx.AsyncClient,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._keys = keys
         self._held: tuple[str, str] | None = None
         """The address and token the lists below came from."""
-        self._http = http
+        self._client = client
+        """For a key from the platform's settings, whose address the platform team chose."""
+        self._vetted = vetted
+        """For an Operator's key (platform_addresses.VettedTransport)."""
         self._clock = clock
         self._good: tuple[datetime, list[str]] | None = None
         self._failed_at: datetime | None = None
@@ -82,7 +92,15 @@ class SlackChannels:
     async def key(self) -> KeyInUse | None:
         """Slack's System key, or None while it has none the platform can use."""
         key = await self._keys.key_now("slack")
-        return key if isinstance(key, KeyInUse) else None
+        if not isinstance(key, KeyInUse) or key.kind not in SLACK_KINDS:
+            return None
+        return key if key.data.get("accessToken") else None
+
+    async def added(self) -> Literal["usable", "none", "unusable"]:
+        """Whether Slack has a key at all, and whether the platform can list with it."""
+        if await self._keys.key_now("slack") is None:
+            return "none"
+        return "usable" if await self.key() is not None else "unusable"
 
     async def listed(self) -> ChannelList:
         key = await self.key()
@@ -111,19 +129,15 @@ class SlackChannels:
         return ChannelList(list(self._good[1]), self._good[0], stale)
 
     async def _list(self, key: KeyInUse, now: datetime) -> list[str]:
-        http = self._http or httpx.AsyncClient(timeout=WAITS)
+        http = self._client if key.from_settings else self._vetted
         public = self._public_since is not None and now - self._public_since < PRIVATE_AGAIN
         try:
-            try:
-                return await self._pages(http, key, PUBLIC_ONLY if public else WITH_PRIVATE)
-            except SlackListFailed as refused:
-                if not public and str(refused) == "missing_scope":
-                    self._public_since = now
-                    return await self._pages(http, key, PUBLIC_ONLY)
-                raise
-        finally:
-            if self._http is None:
-                await http.aclose()
+            return await self._pages(http, key, PUBLIC_ONLY if public else WITH_PRIVATE)
+        except SlackListFailed as refused:
+            if not public and str(refused) == "missing_scope":
+                self._public_since = now
+                return await self._pages(http, key, PUBLIC_ONLY)
+            raise
 
     async def _pages(self, http: httpx.AsyncClient, key: KeyInUse, types: str) -> list[str]:
         names: set[str] = set()
@@ -138,6 +152,8 @@ class SlackChannels:
                     **({"cursor": cursor} if cursor else {}),
                 },
                 headers={"Authorization": f"Bearer {key.data['accessToken']}"},
+                timeout=WAITS,
+                follow_redirects=False,
             )
             response.raise_for_status()
             answer = cast(dict[str, Any], response.json())

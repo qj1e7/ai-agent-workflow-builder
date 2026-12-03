@@ -7,9 +7,12 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from platform_api.orchestration.keys_in_use import KeyInUse, SettingsKeys
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable, SettingsKeys
+from platform_api.orchestration.platform_addresses import VettedTransport
 from platform_api.orchestration.slack_channels import ChannelList, SlackChannels
 from platform_api.settings import N8nKey
+from tests.test_platform_addresses import Network
+from tests.test_system_github import ADDRESSES, RedirectingNetwork
 
 pytestmark = pytest.mark.anyio
 
@@ -65,7 +68,7 @@ class Slack:
 
 async def test_it_lists_every_page_of_channels_the_key_is_a_member_of():
     slack = Slack()
-    channels = SlackChannels(KEYS, slack.client())
+    channels = SlackChannels(KEYS, slack.client(), slack.client())
 
     assert await channels.visible() == ["#eng-housekeeping", "#support"]
     assert slack.asked[0].url.path == "/api/conversations.list"
@@ -75,7 +78,7 @@ async def test_it_lists_every_page_of_channels_the_key_is_a_member_of():
 
 async def test_it_asks_slack_again_only_after_a_minute():
     slack, clock = Slack(), Clock()
-    channels = SlackChannels(KEYS, slack.client(), clock=clock)
+    channels = SlackChannels(KEYS, slack.client(), slack.client(), clock=clock)
     await channels.visible()
     await channels.visible()
     assert len(slack.asked) == 2
@@ -86,15 +89,15 @@ async def test_it_asks_slack_again_only_after_a_minute():
 
 
 async def test_no_key_or_no_answer_ever_offers_no_channel():
-    assert await SlackChannels(SettingsKeys({})).visible() == []
+    assert await SlackChannels(SettingsKeys({}), Slack().client(), Slack().client()).visible() == []
     slack = Slack()
     slack.down = True
-    assert await SlackChannels(KEYS, slack.client()).visible() == []
+    assert await SlackChannels(KEYS, slack.client(), slack.client()).visible() == []
 
 
 async def test_while_slack_doesn_t_answer_it_asks_once_a_window_and_keeps_the_last_list():
     slack, clock = Slack(), Clock()
-    channels = SlackChannels(KEYS, slack.client(), clock=clock)
+    channels = SlackChannels(KEYS, slack.client(), slack.client(), clock=clock)
     assert await channels.listed() == ChannelList(
         ["#eng-housekeeping", "#support"], clock.now, False
     )
@@ -118,7 +121,7 @@ async def test_a_key_without_groups_read_lists_the_public_channels():
     slack = Slack()
     slack.private_refused = True
     clock = Clock()
-    channels = SlackChannels(KEYS, slack.client(), clock=clock)
+    channels = SlackChannels(KEYS, slack.client(), slack.client(), clock=clock)
 
     assert await channels.visible() == ["#eng-housekeeping", "#support"]
     clock.now += timedelta(minutes=2)
@@ -133,7 +136,7 @@ async def test_a_key_given_groups_read_later_lists_private_channels_within_the_h
     slack = Slack()
     slack.private_refused = True
     clock = Clock()
-    channels = SlackChannels(KEYS, slack.client(), clock=clock)
+    channels = SlackChannels(KEYS, slack.client(), slack.client(), clock=clock)
     await channels.visible()
 
     slack.private_refused = False
@@ -147,15 +150,15 @@ async def test_a_key_given_groups_read_later_lists_private_channels_within_the_h
 class Keys:
     """Slack's System key as Settings, Systems holds it, which a person adds or changes."""
 
-    key: KeyInUse | None = None
+    key: KeyInUse | KeyUnusable | None = None
 
-    async def key_now(self, system: str) -> KeyInUse | None:
+    async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
         return self.key
 
 
 async def test_a_key_added_or_changed_on_settings_lists_at_once():
     slack, clock, keys = Slack(), Clock(), Keys()
-    channels = SlackChannels(keys, slack.client(), clock=clock)
+    channels = SlackChannels(keys, slack.client(), slack.client(), clock=clock)
     assert await channels.visible() == []
     slack.down = True
     keys.key = KeyInUse("slack", KEY.kind, KEY.data, KEY.asks, None, True)
@@ -164,3 +167,41 @@ async def test_a_key_added_or_changed_on_settings_lists_at_once():
     slack.down = False
     keys.key = KeyInUse("slack", KEY.kind, {"accessToken": "xoxb-new"}, KEY.asks, None, False)
     assert await channels.visible() == ["#eng-housekeeping", "#support"]
+
+
+def operators(host: str, kind: str = "slackApi") -> KeyInUse:
+    """A Slack key an Operator added on Settings, Systems, whose address isn't the platform's
+    choice."""
+    return KeyInUse("slack", kind, {"accessToken": "xoxb-carol"}, f"http://{host}/api", None, False)
+
+
+async def test_an_operator_s_slack_that_resolves_to_a_platform_address_is_never_called():
+    network, settings = Network(), Slack()
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+    channels = SlackChannels(Keys(operators("sneaky.example.test")), settings.client(), vetted)
+
+    assert await channels.listed() == ChannelList([], None, True)
+    assert network.connected == [] and settings.asked == []
+
+
+async def test_an_operator_s_slack_is_never_followed_through_a_redirect():
+    network = RedirectingNetwork("http://n8n:5678/rest/credentials")
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+    channels = SlackChannels(Keys(operators("ghe-b.example.test")), Slack().client(), vetted)
+
+    assert await channels.visible() == []
+    assert network.connected == [("203.0.113.20", 80)], "n8n was never connected to"
+
+
+@pytest.mark.parametrize(
+    "key", [operators("ghe-b.example.test", kind="httpHeaderAuth"), KeyUnusable("slack")]
+)
+async def test_a_key_of_another_kind_or_one_the_platform_can_t_use_reads_nothing(
+    key: KeyInUse | KeyUnusable,
+):
+    slack = Slack()
+    channels = SlackChannels(Keys(key), slack.client(), slack.client())
+
+    assert await channels.listed() == ChannelList([], None, False)
+    assert await channels.key() is None
+    assert slack.asked == []

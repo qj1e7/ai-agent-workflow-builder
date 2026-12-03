@@ -156,6 +156,7 @@ from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
+from platform_api.orchestration.slack_channels import WAITS as SLACK_WAITS
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
@@ -933,7 +934,15 @@ async def build(settings: Settings) -> Services:
         if (slack := settings.n8n_keys.get("slack")) is None
         else {"slack": key_in_use("slack", slack)}
     )
-    slack_channels = SlackChannels(slack_keys)
+    slack_channels = SlackChannels(
+        slack_keys,
+        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
+        httpx.AsyncClient(
+            transport=VettedTransport(platform_addresses(settings)),
+            timeout=SLACK_WAITS,
+            follow_redirects=False,
+        ),
+    )
     places = KeyPlaces(jira_reads, confluence, github, slack_channels, system_keys, systems.held)
     team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
     await team_defaults.seed(settings.watchlist_jira_project)

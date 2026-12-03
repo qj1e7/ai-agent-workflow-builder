@@ -96,8 +96,13 @@ class KeyPlaces:
                     case _:
                         return Unreached(f"GitHub answered {answer.code or 'nothing'}.")
             case "channel":
-                if await self.slack.key() is None:
-                    return NotAdded()
+                match await self.slack.added():
+                    case "none":
+                        return NotAdded()
+                    case "unusable":
+                        return Unreached("Slack's key can't be used to list its channels.")
+                    case "usable":
+                        pass
                 listed = await self.slack.listed()
                 if value in listed.channels:
                     return Named(value, value)
