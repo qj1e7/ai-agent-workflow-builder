@@ -8,6 +8,7 @@ use."""
 
 from datetime import UTC, datetime, timedelta
 
+from platform_api.builder.deploys import ASKED_WORDS, TEST_FAILED
 from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
@@ -16,17 +17,23 @@ from platform_api.builder.drafted_settings import (
     next_question,
     settings_of,
 )
-from platform_api.builder.drafted_views import DraftedItemView, DraftedListView, DraftedSandboxView
+from platform_api.builder.drafted_views import (
+    DeploySystemView,
+    DeployView,
+    DeployWriteView,
+    DraftedItemView,
+    DraftedListView,
+    DraftedSandboxView,
+)
 from platform_api.builder.drafted_workflows import (
     DISCARDED,
     IN_N8N_NOW,
     READ_BACK,
     STILL_DRAFTING,
+    DeployApprovalView,
     DraftedApprovalView,
     DraftedInN8nView,
-    DraftedSetUpView,
     DraftedWorkflowView,
-    SetUpApprovalView,
     answer_first,
     report_settings,
     setting_views,
@@ -48,7 +55,7 @@ from platform_api.orchestration import (
     WorkflowPlan,
     add_yes,
     attach_keys,
-    set_up_link,
+    deploy_link,
     workflow_digest,
 )
 from platform_api.orchestration.agents import FailureNote
@@ -288,12 +295,13 @@ def _view(
         notes=[],
         in_n8n=None,
         can_edit_in_n8n=True,
-        can_send=needed == 0 and not report.flags,
+        can_deploy=needed == 0 and not report.flags,
         can_discard=True,
-        why_not_send=answer_first(needed) if needed else None,
+        why_not_deploy=answer_first(needed) if needed else None,
         replaced_waiting=False,
         approval=None,
-        set_up=None,
+        deploy=None,
+        approval_off=False,
         simulation=simulation("waiting") if needed else simulation("unavailable"),
         sandbox=_sandbox(state="built", workflow_id=SANDBOX_COPY),
     )
@@ -305,7 +313,7 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
     return DraftedApprovalView.model_validate(
         {
             "approval_id": APPROVAL_ID,
-            "link": set_up_link(ApprovalId(APPROVAL_ID)),
+            "link": deploy_link(ApprovalId(APPROVAL_ID)),
             "status": status,
             "sent_by": "Carol",
             "sent_at": SENT,
@@ -318,6 +326,28 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
     )
 
 
+def _deploy(state: str, approval: str = "asked", words: str | None = None) -> DeployView:
+    approved = state in ("approved", "moved", "tested", "on") and approval == "asked"
+    return DeployView.model_validate(
+        {
+            "deploy_id": DEPLOY_ID,
+            "state": state,
+            "approval": approval,
+            "pressed_by": "Carol",
+            "approved_by": "Bob" if approved else None,
+            "approval_off_by": "Bob" if approval == "off" else None,
+            "use_case_id": USE_CASE_ID
+            if state in ("moved", "tested", "on", "test_failed")
+            else None,
+            "words": words,
+            "stuck": False,
+        }
+    )
+
+
+DEPLOY_ID = "dep_01JDRAFTRELEASE"
+
+
 def drafted_fixtures() -> dict[str, WireModel]:
     ready = _view("monday 09:00")
     _, document = drafted_release_check("monday 09:00")
@@ -325,25 +355,26 @@ def drafted_fixtures() -> dict[str, WireModel]:
     waiting = ready.model_copy(
         update={
             "state": "waiting",
-            "can_send": False,
+            "can_deploy": False,
             "can_edit_in_n8n": False,
-            "why_not_send": "Waiting for an Approver. You can't approve your own draft.",
+            "why_not_deploy": "Waiting for an Approver. You can't approve your own draft.",
             "approval": _approval("waiting"),
+            "deploy": _deploy("waiting"),
         }
     )
-    set_up = ready.model_copy(
+    deployed = ready.model_copy(
         update={
-            "state": "approved",
-            "can_send": False,
+            "state": "deployed",
+            "can_deploy": False,
             "can_discard": False,
             "can_edit_in_n8n": False,
-            "why_not_send": "Approved.",
+            "why_not_deploy": "It's on Workflows now. Change it from there.",
             "approval": _approval("approved"),
-            "set_up": DraftedSetUpView(state="set_up", use_case_id=USE_CASE_ID, words=None),
+            "deploy": _deploy("on"),
             "sandbox": _sandbox(state="removed"),
         }
     )
-    page = SetUpApprovalView(
+    page = DeployApprovalView(
         approval_id=APPROVAL_ID,
         drafted_id=DRAFTED_ID,
         revision=2,
@@ -354,7 +385,14 @@ def drafted_fixtures() -> dict[str, WireModel]:
         you_can_decide=True,
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
-        set_up=None,
+        deploy=_deploy("waiting"),
+        systems=[
+            DeploySystemView(system="GitHub", address="https://api.github.com", account=None),
+            DeploySystemView(
+                system="Jira", address="https://jira.example.test", account="bot@example.test"
+            ),
+        ],
+        writes=[DeployWriteView(block="Make the ticket", asked=True, words=ASKED_WORDS)],
         after_yes=None,
     )
     return {
@@ -370,8 +408,8 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "settings": [],
                 "question": None,
                 "can_edit_in_n8n": False,
-                "can_send": False,
-                "why_not_send": STILL_DRAFTING,
+                "can_deploy": False,
+                "why_not_deploy": STILL_DRAFTING,
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
@@ -390,9 +428,9 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     editor_url=f"{SANDBOX_EDITOR}/workflow/{SANDBOX_COPY}",
                 ),
                 "can_edit_in_n8n": False,
-                "can_send": False,
+                "can_deploy": False,
                 "can_discard": False,
-                "why_not_send": IN_N8N_NOW,
+                "why_not_deploy": IN_N8N_NOW,
             }
         ),
         "builder/drafted.sandbox-read-back.json": _view(
@@ -434,9 +472,9 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     editor_url="https://n8n.example/workflow/wfDraftEdit01",
                 ),
                 "can_edit_in_n8n": False,
-                "can_send": False,
+                "can_deploy": False,
                 "can_discard": False,
-                "why_not_send": IN_N8N_NOW,
+                "why_not_deploy": IN_N8N_NOW,
             }
         ),
         "builder/drafted.not-drafted.json": ready.model_copy(
@@ -450,8 +488,8 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "settings": [],
                 "question": None,
                 "can_edit_in_n8n": False,
-                "can_send": False,
-                "why_not_send": None,
+                "can_deploy": False,
+                "why_not_deploy": None,
                 "revision": 1,
                 "made_by": "drafter",
                 "simulation": None,
@@ -463,7 +501,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             update={
                 "state": "discarded",
                 "can_discard": False,
-                "why_not_send": DISCARDED,
+                "why_not_deploy": DISCARDED,
                 "approval": _approval("withdrawn"),
             }
         ),
@@ -489,9 +527,38 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 ),
             ]
         ),
-        "builder/drafted.set-up.json": set_up,
-        "builder/setup-approval.bob.json": page,
-        "builder/setup-approval.carol.json": page.model_copy(
+        "builder/drafted.deployed.json": deployed,
+        "builder/drafted.deployed-off.json": deployed.model_copy(
+            update={"approval": None, "deploy": _deploy("on", "off"), "approval_off": True}
+        ),
+        "builder/drafted.deploying.json": deployed.model_copy(
+            update={
+                "state": "deploying",
+                "why_not_deploy": "It's being deployed to live now.",
+                "deploy": _deploy("moved"),
+            }
+        ),
+        "builder/drafted.approval-off.json": ready.model_copy(update={"approval_off": True}),
+        "builder/drafted.waiting-approval-off.json": waiting.model_copy(
+            update={"approval_off": True, "can_deploy": True, "why_not_deploy": None}
+        ),
+        "builder/drafted.test-failed.json": ready.model_copy(
+            update={
+                "can_edit_in_n8n": False,
+                "approval": _approval("approved"),
+                "deploy": _deploy("test_failed", words=TEST_FAILED),
+            }
+        ),
+        "builder/drafted.declined.json": waiting.model_copy(
+            update={
+                "state": "declined",
+                "why_not_deploy": "Declined. Ask for a change to deploy it again.",
+                "approval": _approval("declined"),
+                "deploy": _deploy("declined", words="Not needed"),
+            }
+        ),
+        "builder/deploy-approval.bob.json": page,
+        "builder/deploy-approval.carol.json": page.model_copy(
             update={
                 "you_can_decide": False,
                 "why_not": (
@@ -500,9 +567,10 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 ),
             }
         ),
-        "builder/setup-approval.withdrawn.json": page.model_copy(
+        "builder/deploy-approval.withdrawn.json": page.model_copy(
             update={
                 "approval": _approval("withdrawn"),
+                "deploy": _deploy("withdrawn"),
                 "you_can_decide": False,
                 "why_not": "It's not waiting for approval any more.",
             }

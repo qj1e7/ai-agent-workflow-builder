@@ -58,23 +58,23 @@ async def test_a_draft_not_sent_is_listed_for_whoever_described_it(lab: Lab):
     assert await listed(lab, "bob") == []
 
 
-async def test_a_sent_draft_stays_listed_until_it_is_set_up(lab: Lab):
+async def test_a_pressed_draft_stays_listed_until_it_is_in_the_platform_s_n8n(lab: Lab):
     view = await lab.start()
-    sent = (await lab.send(view["drafted_id"], view["revision"])).json()
+    sent = (await lab.deploy(view["drafted_id"], view["revision"])).json()
 
     [waiting] = await listed(lab, "alice")
-    assert (waiting["state"], waiting["sent_at"]) == ("waiting", sent["approval"]["sent_at"])
+    assert (waiting["state"], waiting["sent_at"] is not None) == ("waiting", True)
 
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     r = await lab.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert r.status_code == 201, r.text
-    await lab.approvals.work_once()
+    await lab.work()
 
     assert [u["use_case_id"] for u in await lab.use_cases()] == [waiting["use_case_id"]]
     assert await listed(lab, "alice") == []

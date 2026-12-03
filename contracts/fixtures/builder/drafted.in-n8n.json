@@ -545,12 +545,13 @@
     "editor_url": "https://n8n.example/workflow/wfDraftEdit01"
   },
   "can_edit_in_n8n": false,
-  "can_send": false,
+  "can_deploy": false,
   "can_discard": false,
-  "why_not_send": "It's open in the sandbox. Press Done in the sandbox first.",
+  "why_not_deploy": "It's open in the sandbox. Press Done in the sandbox first.",
   "replaced_waiting": false,
   "approval": null,
-  "set_up": null,
+  "deploy": null,
+  "approval_off": false,
   "simulation": {
     "state": "unavailable",
     "started_at": null,

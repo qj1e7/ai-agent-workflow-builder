@@ -26,8 +26,8 @@ from platform_api.builder.changes import (
 from platform_api.builder.drafted_views import (
     ChangeCheckView,
     ChangeEvidenceView,
+    DeployApprovalView,
     DraftedApprovalView,
-    SetUpApprovalView,
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.lifecycle import On
@@ -49,7 +49,7 @@ from platform_api.contracts.drafted_stories import (
 from platform_api.contracts.drafted_stories import (
     SENT as SENT_AT,
 )
-from platform_api.orchestration import DECLINE_REASONS, NO_SANDBOX, set_up_link, workflow_digest
+from platform_api.orchestration import DECLINE_REASONS, NO_SANDBOX, deploy_link, workflow_digest
 from platform_api.shared import ApprovalId
 from platform_api.wire import WireModel
 
@@ -70,7 +70,7 @@ def _approval(status: str) -> DraftedApprovalView:
     return DraftedApprovalView.model_validate(
         {
             "approval_id": APPROVAL_ID,
-            "link": set_up_link(ApprovalId(APPROVAL_ID)),
+            "link": deploy_link(ApprovalId(APPROVAL_ID)),
             "status": status,
             "sent_by": "Carol",
             "sent_at": OPENED + timedelta(minutes=20),
@@ -106,7 +106,6 @@ def change_fixtures() -> dict[str, WireModel]:
         changes=[],
         grade=None,
         findings=[],
-        approvers=None,
         simulation=None,
         approval_id=None,
         live_version=None,
@@ -148,7 +147,7 @@ def change_fixtures() -> dict[str, WireModel]:
         }
     )
     over = {"can_discard": False, "why_not_send": None}
-    page = SetUpApprovalView(
+    page = DeployApprovalView(
         approval_id=APPROVAL_ID,
         drafted_id=CHANGE_ID,
         revision=2,
@@ -159,7 +158,9 @@ def change_fixtures() -> dict[str, WireModel]:
         you_can_decide=True,
         why_not=None,
         decline_reasons=list(DECLINE_REASONS),
-        set_up=None,
+        deploy=None,
+        systems=[],
+        writes=[],
         after_yes=None,
         change=ChangeEvidenceView(
             change_id=CHANGE_ID,
@@ -167,7 +168,6 @@ def change_fixtures() -> dict[str, WireModel]:
             base_version=1,
             made_by="Carol",
             changes=lines,
-            approvers=1,
             checks=[
                 ChangeCheckView(
                     check="every_scenario_passed",
@@ -200,7 +200,7 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
         "builder/change.waiting.json": waiting,
-        "builder/setup-approval.change.bob.json": page,
+        "builder/deploy-approval.change.bob.json": page,
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

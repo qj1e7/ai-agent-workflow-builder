@@ -2,15 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
-import bobSetUp from '../../../../contracts/fixtures/builder/setup-approval.bob.json'
+import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { SetUpApprovalView } from '../../api/types'
-import { SetUpApproval, setUpApprovalPill } from './SetUpApprovalPage'
+import type { DeployApprovalView } from '../../api/types'
+import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
-const BASE = bobSetUp as SetUpApprovalView
+const BASE = bobSetUp as DeployApprovalView
 
-type Evidence = NonNullable<SetUpApprovalView['fix']>
+type Evidence = NonNullable<DeployApprovalView['fix']>
 const EVIDENCE: Evidence = {
   fix_id: 'fix_01FIRST',
   run_id: 'run_01JB9',
@@ -34,14 +34,14 @@ const EVIDENCE: Evidence = {
   read_list: 'fastapi/fastapi',
 }
 
-const view = (over: Partial<SetUpApprovalView> = {}): SetUpApprovalView => ({ ...BASE, fix: EVIDENCE, ...over })
+const view = (over: Partial<DeployApprovalView> = {}): DeployApprovalView => ({ ...BASE, fix: EVIDENCE, ...over })
 
-function draw(v: SetUpApprovalView): string {
+function draw(v: DeployApprovalView): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={new QueryClient()}>
       <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
-          <SetUpApproval view={v} />
+          <DeployApproval view={v} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -54,7 +54,7 @@ const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>
 describe('the approval page for a fix', () => {
   it('says whose request it is, not whose draft', () => {
     const words = text(draw(view()))
-    expect(words).toContain('Set-up approval, from Alice’s request for a fix')
+    expect(words).toContain('Approval of a fix, from Alice’s request')
     expect(words).not.toContain('’s draft')
   })
 
@@ -104,14 +104,14 @@ describe('the approval page for a fix', () => {
   })
 
   it('shows Approve and Decline only to someone who may decide, and says why not to a party', () => {
-    expect(buttons(draw(view({ you_can_decide: true, why_not: null })))).toContain('Approve')
+    expect(buttons(draw(view({ you_can_decide: true, why_not: null })))).toContain('Approve and deploy')
     const party = draw(view({ you_can_decide: false, why_not: 'You can’t approve your own work.' }))
-    expect(buttons(party)).not.toContain('Approve')
+    expect(buttons(party)).not.toContain('Approve and deploy')
     expect(text(party)).toContain('You can’t approve your own work.')
   })
 
   it('says where the fix stands after the yes in the words its run’s page shows, with the way to that page', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: null })
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false })
     const waits = draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.' } })
     expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.')
     expect(text(waits)).not.toContain('Setting it up')
@@ -119,7 +119,7 @@ describe('the approval page for a fix', () => {
   })
 
   it('shows the pill of where the fix stands after the yes, never Approved once the test run failed, and never Back on, which the workflow may have left', () => {
-    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: null })
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false })
     const pills = [
       ['approved', 'Approved'],
       ['testing', 'Testing'],
@@ -128,10 +128,10 @@ describe('the approval page for a fix', () => {
       ['ended', 'Cancelled'],
     ] as const
     for (const [state, label] of pills) {
-      expect(setUpApprovalPill({ ...approved, after_yes: { state, words: 'x' } }).label, state).toBe(label)
+      expect(deployApprovalPill({ ...approved, after_yes: { state, words: 'x' } }).label, state).toBe(label)
     }
-    expect(setUpApprovalPill({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }).tone).toBe('bad')
-    expect(setUpApprovalPill({ ...approved, after_yes: null }).label, 'a draft with no after-yes keeps Approved').toBe('Approved')
+    expect(deployApprovalPill({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }).tone).toBe('bad')
+    expect(deployApprovalPill({ ...approved, after_yes: null }).label, 'a draft with no after-yes keeps Approved').toBe('Approved')
     expect(text(draw({ ...approved, after_yes: { state: 'test_failed', words: 'x' } }))).toContain('Test failed')
   })
 

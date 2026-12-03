@@ -1,5 +1,5 @@
 """Drafted workflows (ADR 0051, build step 6): what the workflow drafter wrote from an Operator's
-words, each change as a new revision, laid out and checked by code, sent for a set-up approval,
+words, each change as a new revision, laid out and checked by code, sent to Deploy to live,
 and set up as a Draft once an Approver approves that exact revision.
 
 Not the set-up card drafts in drafts.py, which an Operator saves to come back to.
@@ -31,6 +31,14 @@ from psycopg.types.json import Jsonb
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
+from platform_api.builder.deploys import (
+    Deploy,
+    Deploys,
+    Moved,
+    Pressing,
+    Stop,
+    write_words,
+)
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back
 from platform_api.builder.drafted_sandbox import (
     ASK_AGAIN_AFTER,
@@ -62,20 +70,22 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import (
     AfterYesView,
     ChangeEvidenceView,
+    DeployApprovalView,
+    DeployDecisionIn,
+    DeploySystemView,
+    DeployView,
+    DeployWriteView,
     DraftAnswerIn,
     DraftedApprovalView,
     DraftedInN8nView,
     DraftedItemView,
     DraftedListView,
-    DraftedSetUpView,
     DraftedState,
     DraftedWorkflowView,
     FixEvidenceView,
     ListedState,
     RefinementView,
     SandboxState,
-    SetUpApprovalView,
-    SetUpDecisionIn,
     report_settings,
     setting_views,
 )
@@ -118,9 +128,10 @@ from platform_api.orchestration import (
     ChannelList,
     Closed,
     Declined,
+    DeployApprovals,
+    DeployAsk,
     DraftCopyOut,
     DrafterFacts,
-    Ended,
     HeldCopyOut,
     KeyPasted,
     KnownOptions,
@@ -141,8 +152,6 @@ from platform_api.orchestration import (
     SandboxEditing,
     SandboxRefused,
     SavedDraft,
-    SetUpApprovals,
-    SetUpAsk,
     SetUpDecided,
     SetUpFinished,
     SetUpRefused,
@@ -157,9 +166,9 @@ from platform_api.orchestration import (
     add_yes,
     attach_keys,
     block_id,
+    deploy_link,
     grade,
     set_up_ended,
-    set_up_link,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
@@ -183,28 +192,28 @@ N8N_NOT_READY: Final = "I couldn't draft that. n8n is not ready yet."
 PAUSED: Final = "Drafting is paused while the platform updates."
 N8N_IMAGE: Final = "n8nio/n8n"
 """The repository of the n8n image the drafter's catalogue names (contracts/n8n/catalogue.json)."""
-CHANGED: Final = "Changed since it was approved. Press Turn on to ask for the check again."
-NO_LONGER_PASSES: Final = (
-    "It no longer passes the safety check, so it isn't set up. Ask for a change to draft it again."
+CHANGED: Final = (
+    "It changed since Deploy to live was pressed, so nothing went live. Press Deploy to live again."
 )
-NOT_TAKEN: Final = "n8n didn't take it, so it isn't set up yet. Try again."
-NO_N8N: Final = "n8n isn't connected, so it can't be set up."
+NO_LONGER_PASSES: Final = (
+    "It no longer passes the safety check, so nothing went live. Ask for a change to draft it "
+    "again."
+)
+NO_N8N: Final = "n8n isn't connected, so nothing went live."
+NO_DEPLOYS: Final = "Deploy to live isn't connected here."
+STUCK: Final = "n8n didn't take it, so nothing went live yet. Press Deploy to live to try again."
 NO_EDITING: Final = "Editing a draft in the sandbox isn't available here."
 """Drafts are edited in the sandbox n8n, never the platform's (ADR 0058, decision 3), so Edit in
 n8n is not offered where no sandbox n8n with its editor is linked (decision 6)."""
 REFUSED_THERE: Final = (
     "The sandbox n8n refused this draft, so it can't be edited there. Ask for a change first."
 )
-ACCESS_LATER: Final = (
-    "It changes who can use a system, so its set-up needs two Approvers. That comes in a later "
-    "step."
-)
 NEWER_BELOW: Final = "A newer revision is below."
-SET_UP_ALREADY: Final = "It's set up already. Change it from Workflows."
-SETTING_UP: Final = "It's approved, and it's being set up in n8n now."
+SET_UP_ALREADY: Final = "It's on Workflows now. Change it from there."
+SETTING_UP: Final = "It's being deployed to live now."
 FLAGGED_NOW: Final = (
-    "It has a flag under today's rules, so it can't be approved now. Ask the sender to draft it "
-    "again."
+    "It has a flag under today's rules, so it can't be approved now. Ask the person who pressed "
+    "Deploy to live to draft it again."
 )
 NEEDED_NOW: Final = "A setting is still needed, so it can't be approved now."
 SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
@@ -252,10 +261,13 @@ FROM_NOTHING: Final = WorkflowPlan(
 or replaces (ADR 0058, point 6)."""
 OPEN_IN_N8N: Final = "Open in the sandbox editor, with practice keys only."
 DISCARDED: Final = "It was discarded."
-DISCARDED_NOT_SET_UP: Final = "It was discarded, so it isn't set up."
+DISCARDED_NOT_SET_UP: Final = "It was discarded, so nothing went live."
 DISCARDABLE: Final[frozenset[DraftedState]] = frozenset({"draft", "waiting", "declined"})
 """Where a drafted workflow stands when its drafter may discard it: never while it is drafting,
-approved or set up."""
+deploying or deployed."""
+BEFORE_THE_MOVE: Final = frozenset({"approved", "approval_off"})
+"""A deploy that n8n stopped taking in one of these may end with its discard: n8n holds none of
+it yet."""
 REFINED: Final = "Refined on practice systems."
 """The words a refined revision keeps, as an answer's revision keeps the answer."""
 
@@ -353,7 +365,7 @@ class Kept:
     use_case_id: str
     set_up_at: datetime | None
     set_up_approval: str | None
-    """The set-up approval the set-up, its last try or its last problem, was for."""
+    """The deploy approval the set-up, its last try or its last problem, was for."""
     set_up_trying_at: datetime | None
     """When a try of that approval's set-up began to create the workflow in n8n."""
     set_up_n8n_id: str | None
@@ -530,7 +542,7 @@ class SideApproval:
 
 
 class ApprovalSide(Protocol):
-    """A side of set-up approvals that is not a drafted workflow's: Fix it for me's (ADR 0055,
+    """A side of deploy approvals that is not a drafted workflow's: Fix it for me's (ADR 0055,
     section 7), keyed by its fix id, and a change to a live workflow's (ADR 0058, decision 5),
     keyed by its change id, where a drafted workflow's is keyed by its drafted id."""
 
@@ -566,7 +578,7 @@ class DraftedWorkflows:
         self,
         db: Database,
         drafting: Drafting,
-        approvals: SetUpApprovals,
+        approvals: DeployApprovals,
         facts: Facts,
         n8n: SettingUp | None,
         public_base_url: str,
@@ -596,6 +608,7 @@ class DraftedWorkflows:
         self._simulations = simulations or Simulations(db, None)
         self._versions = UseCaseSimulations(db, self._simulations)
         self._sides: list[ApprovalSide] = []
+        self._deploys: Deploys | None = None
         self._refinements: RefineSide | None = None
         self._copies = SandboxCopies(db, sandbox)
         self._copies.serve(self._sandbox_refused)
@@ -604,6 +617,12 @@ class DraftedWorkflows:
     def copies(self) -> SandboxCopies:
         """Each revision's copy in the sandbox n8n (ADR 0058), whose sweep the runner starts."""
         return self._copies
+
+    def serve_deploys(self, deploys: Deploys) -> None:
+        """Deploy to live, which moves a drafted workflow through this target, bound once both
+        are built."""
+        self._deploys = deploys
+        deploys.serve(self)
 
     def serve_side(self, side: ApprovalSide) -> None:
         """A fix's or a change's side, bound once both are built."""
@@ -634,7 +653,7 @@ class DraftedWorkflows:
         checked as any revision is: laid out, graded and tried on practice systems. Only while
         `number` is still the newest revision and still a draft, and only when the safety
         checker grades it safe. The person who asked for the refinement is its asker, so a
-        party to its set-up approval."""
+        party to its deploy approval."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -644,8 +663,8 @@ class DraftedWorkflows:
                 return Refused(NEWER_BELOW)
             if kept.discarded_at is not None:
                 return Refused(DISCARDED)
-            state = await self._approvals.latest(drafted_id)
-            if state is not None and state.request.revision == number:
+            going = await self._going(kept)
+            if going is not None and going.revision == number:
                 return Refused(NEWER_BELOW)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
@@ -771,7 +790,7 @@ class DraftedWorkflows:
         self, drafted_id: str, asker: Principal, revision: int, words: str
     ) -> DraftedWorkflowView | Refused | NotFound:
         """A change asked for in the chat: the drafter gets the plan as it stands and the words,
-        and its whole new plan is the next revision. A set-up approval still waiting is replaced.
+        and its whole new plan is the next revision. A deploy approval still waiting is replaced.
         """
         if PASTED_KEY.search(words):
             return Refused(KEY_PASTED)
@@ -790,12 +809,13 @@ class DraftedWorkflows:
                 return Refused(STILL_DRAFTING)
             if kept.in_n8n is not None:
                 return Refused(IN_N8N_NOW)
-            state = await self._approvals.latest(drafted_id)
-            if state is not None and _holds(kept, state):
+            if _lived(await self._going(kept)) == "deploying":
                 return Refused(SETTING_UP)
             number = kept.newest.number + 1
             await _begin(uow.conn, drafted_id, number, asker.user_id, words, uow.now)
         await self._approvals.replace_waiting(drafted_id)
+        if self._deploys is not None:
+            await self._deploys.follow(kept.use_case_id)
         self._draft_in_the_background(drafted_id, number)
         return await self._viewed(drafted_id, asker)
 
@@ -843,13 +863,13 @@ class DraftedWorkflows:
         elif newest.state != "drafted" or newest.plan is None:
             return None
         else:
-            latest = await self._approvals.latest(kept.drafted_id)
-            mine = (
-                latest if latest is not None and latest.request.revision == newest.number else None
-            )
-            state = _lived(kept, mine)
+            mine = await self._mine(kept)
+            lived = _lived(mine)
+            if lived == "deployed":
+                return None
+            state = lived
             if mine is not None and state == "waiting":
-                sent_at = mine.request.created_at
+                sent_at = mine.pressed_at
         return DraftedItemView(
             drafted_id=kept.drafted_id,
             use_case_id=kept.use_case_id,
@@ -912,22 +932,25 @@ class DraftedWorkflows:
                 "could not ask after the open copy of %s: %s", drafted_id, type(error).__name__
             )
 
-    async def send(
-        self, drafted_id: str, sender: Principal, revision: int
+    async def deploy(
+        self, drafted_id: str, person: Principal, revision: int
     ) -> DraftedWorkflowView | Refused | NotFound:
-        """Sends the revision for a set-up approval, only when nothing is still needed, the
-        check found nothing, and it changes nobody's access. Its parties are everyone who
-        described it, changed it, answered its questions or sent it."""
+        """Deploy to live (ADR 0061), only when nothing is still needed and the check found
+        nothing. Its parties are everyone who described it, changed it or answered its questions,
+        and the person who pressed. With approval off, a press while an Approver's yes is still
+        awaited withdraws that request and goes."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()
-            view = await self._view(kept, sender)
+            if self._deploys is None:
+                return Refused(NO_DEPLOYS)
+            view = await self._view(kept, person)
             if revision != kept.newest.number:
                 return Refused(NEWER_BELOW)
-            if view.state != "draft" or not view.can_send:
-                return Refused(view.why_not_send or _not_now(view.state) or COULDNT_DRAFT)
+            if not view.can_deploy:
+                return Refused(view.why_not_deploy or _not_now(view.state) or COULDNT_DRAFT)
             newest = kept.newest
             assert newest.document is not None and newest.digest is not None
             assert newest.plan is not None and view.report is not None
@@ -936,25 +959,25 @@ class DraftedWorkflows:
                     "drafted %s revision %d no longer matches its digest", drafted_id, revision
                 )
                 return Refused(COULDNT_DRAFT)
-            await self._approvals.send(
-                SetUpAsk(
+            await self._deploys.press(
+                Pressing(
+                    use_case_id=kept.use_case_id,
                     drafted_id=drafted_id,
                     revision=newest.number,
-                    digest=Digest(newest.digest),
-                    name=newest.plan.name,
-                    in_short="".join(s.text for s in view.report.in_short),
-                    parties=kept.parties | {sender.user_id},
-                    sent_by=sender.user_id,
-                )
+                    digest=newest.digest,
+                    ask=_ask(kept, newest.plan.name, view.report, person.user_id),
+                    document=newest.document,
+                ),
+                person,
             )
-        return await self._viewed(drafted_id, sender)
+        return await self._viewed(drafted_id, person)
 
     async def answer(
         self, drafted_id: str, person: Principal, answer: DraftAnswerIn
     ) -> DraftedWorkflowView | Refused | NotFound:
         """An answer to one of its questions, or a guessed setting changed: code reads it and
         lays out the next revision, with no model. Words shaped like a key are refused before
-        anything is kept. The person who answers becomes a party to its set-up approval."""
+        anything is kept. The person who answers becomes a party to its deploy approval."""
         if answer.typed is not None and PASTED_KEY.search(answer.typed):
             return Refused(KEY_PASTED)
         if (answer.choice is None) == (answer.typed is None):
@@ -1198,11 +1221,11 @@ class DraftedWorkflows:
         self, drafted_id: str, person: Principal
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound:
         """Discard: only the Operator who drafted it may, and not while it is drafting, open in
-        the sandbox, approved or set up. A set-up approval still waiting is withdrawn first, under
-        the gate's own lock, so an Approver's yes either came first, and it isn't discarded, or is
-        refused. Its sandbox copies go in the background, the sweep trying again any that stay,
-        and it leaves every list. The record stays, with who discarded it and when. Discarding it
-        again answers it as it is."""
+        the sandbox, deploying or deployed. A deploy approval still waiting is withdrawn first,
+        under the gate's own lock, so an Approver's yes either came first, and it isn't discarded,
+        or is refused. Its sandbox copies go in the background, the sweep trying again any that
+        stay, and it leaves every list. The record stays, with who discarded it and when.
+        Discarding it again answers it as it is."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1223,14 +1246,19 @@ class DraftedWorkflows:
                 names = await self._approvals.names([held.by])
                 return Refused(opened_by(names[held.by], held.since, self._zone))
             await self._approvals.withdraw_waiting(drafted_id)
-            state = await self._approvals.latest(drafted_id)
-            if state is not None and _holds(kept, state):
+            going = await self._going(kept)
+            if going is not None and going.gave_up and going.state in BEFORE_THE_MOVE:
+                assert self._deploys is not None
+                await self._deploys.withdraw(going, person.user_id)
+            elif _lived(going) == "deploying":
                 return Refused(SETTING_UP)
             await uow.conn.execute(
                 "UPDATE builder.drafted_workflows SET discarded_at = %s, discarded_by = %s"
                 " WHERE drafted_id = %s",
                 (uow.now, person.user_id, drafted_id),
             )
+        if self._deploys is not None:
+            await self._deploys.follow(kept.use_case_id)
         self._copies.remove(drafted_id)
         log.info("%s discarded %s", person.user_id, drafted_id)
         return await self._viewed(drafted_id, person)
@@ -1242,7 +1270,7 @@ class DraftedWorkflows:
         once in the person's own space in the sandbox n8n as Edit in n8n opens one. Its first
         revision is the smallest plan n8n holds, made by the person. Done in n8n reads it back
         as it reads back any drafted workflow, so it goes through the same checks and the same
-        set-up approval. The same key from the same Operator answers the drafted workflow it
+        deploy approval. The same key from the same Operator answers the drafted workflow it
         made, opened again."""
         if self._editors is None or not self._editors.offered or not self._copies.available:
             return Refused(NO_EDITING)
@@ -1354,37 +1382,16 @@ class DraftedWorkflows:
             return False
         if kept.in_n8n is not None or kept.discarded_at is not None:
             return False
-        state = await self._approvals.latest(kept.drafted_id)
+        deploy = await self._latest(kept)
         return (
-            state is None
-            or state.request.revision != revision.number
-            or isinstance(state.status, Closed)
+            deploy is None
+            or deploy.revision != revision.number
+            or deploy.state in ("withdrawn", "expired")
         )
-
-    async def set_up_again(
-        self, drafted_id: str, asker: Principal
-    ) -> DraftedWorkflowView | Refused | NotFound:
-        async with self._db.connection("builder") as conn:
-            kept = await _kept(conn, drafted_id)
-        if kept is not None and kept.discarded_at is not None:
-            return Refused(DISCARDED)
-        state = await self._approvals.latest(drafted_id)
-        if state is None:
-            return NotFound()
-        if state.set_up != "failed" or not await self._approvals.set_up_again(state.request.id):
-            return Refused("There's nothing to try again.")
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.drafted_workflows SET set_up_problem = NULL"
-                " WHERE drafted_id = %s AND set_up_approval = %s",
-                (drafted_id, state.request.id),
-            )
-        log.info("%s asked to set %s up again", asker.user_id, drafted_id)
-        return await self._viewed(drafted_id, asker)
 
     async def approval(
         self, approval_id: str, viewer: Principal, reworded: bool = False
-    ) -> SetUpApprovalView | None:
+    ) -> DeployApprovalView | None:
         state = await self._approvals.get(ApprovalId(approval_id))
         if state is None:
             return None
@@ -1398,7 +1405,10 @@ class DraftedWorkflows:
         checked = await self._checked(kept, revision, viewer.user_id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = WHY_NOT[refusal] if refusal is not None else _held_by_today(checked)
-        return SetUpApprovalView(
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
+        described = None if deploy is None else deploy.described
+        return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=kept.drafted_id,
             revision=revision.number,
@@ -1409,21 +1419,33 @@ class DraftedWorkflows:
             you_can_decide=why_not is None,
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
-            set_up=_set_up_view(kept, state),
+            deploy=None if deploy is None else await self._deploy_view(deploy),
+            systems=[]
+            if described is None
+            else [
+                DeploySystemView(system=p.system, address=p.address, account=p.account)
+                for p in described.systems
+            ],
+            writes=[]
+            if described is None
+            else [
+                DeployWriteView(block=w.block, asked=w.asked, words=write_words(w))
+                for w in described.writes
+            ],
             after_yes=None,
         )
 
     async def _side_approval(
         self, side: ApprovalSide, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SetUpApprovalView | None:
-        """A fix's or a change's set-up approval: the new version's report and its evidence,
+    ) -> DeployApprovalView | None:
+        """A fix's or a change's deploy approval: the new version's report and its evidence,
         which its side works out, under the gate's own rule."""
         shown = await side.approval(state, viewer, reworded)
         if shown is None:
             return None
         refusal = await self._approvals.why_not(state, viewer)
         why_not = WHY_NOT[refusal] if refusal is not None else shown.held
-        return SetUpApprovalView(
+        return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
             revision=state.request.revision,
@@ -1434,15 +1456,17 @@ class DraftedWorkflows:
             you_can_decide=why_not is None,
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
-            set_up=None,
+            deploy=None,
+            systems=[],
+            writes=[],
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
             change=shown.change,
         )
 
     async def decide(
-        self, approval_id: str, viewer: Principal, decision: SetUpDecisionIn
-    ) -> tuple[SetUpApprovalView, bool] | Forbidden | NotFound:
+        self, approval_id: str, viewer: Principal, decision: DeployDecisionIn
+    ) -> tuple[DeployApprovalView, bool] | Forbidden | NotFound:
         """The gate decides. True with a decision recorded now, False with one recorded before."""
         verdict = Verdict.APPROVE if decision.verdict == "approve" else Verdict.DECLINE
         if verdict is Verdict.APPROVE:
@@ -1458,6 +1482,8 @@ class DraftedWorkflows:
             case SetUpRefused(refusal):
                 return Forbidden(WHY_NOT[refusal])
             case SetUpDecided(repeated=repeated):
+                if self._deploys is not None:
+                    await self._deploys.decided(ApprovalId(approval_id))
                 view = await self.approval(approval_id, viewer)
                 assert view is not None
                 return view, not repeated
@@ -1465,57 +1491,95 @@ class DraftedWorkflows:
                 return NotFound()
 
     async def set_up(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
-        """The approved revision as a Draft in the platform's n8n project (flow step 9): created
-        through n8n's API, read back, and kept only when its digest equals the approved one. It
-        is the builder's half of the set-up approval, asked once for each approval. A fix's yes
-        sets nothing up: Turn back on tries it with the test run first (ADR 0055, section 7). A
-        change's yes tries it beside the live version (ADR 0058, decision 5)."""
+        """The builder's half of a decided approval. A drafted workflow's deploy goes on from its
+        approval (ADR 0061). A fix's yes sets nothing up: Turn back on tries it with the test run
+        first (ADR 0055, section 7). A change's yes tries it beside the live version (ADR 0058,
+        decision 5)."""
         if (side := self._side(approved.drafted_id)) is not None:
             return await side.approved(approved)
+        if self._deploys is not None:
+            await self._deploys.decided(approved.approval_id)
+        return SetUpFinished()
+
+    def owns(self, deploy: Deploy) -> bool:
+        return deploy.drafted_id is not None and self._side(deploy.drafted_id) is None
+
+    async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
+        """The deploy approval for the revision a press named, while it is still the newest."""
+        assert deploy.drafted_id is not None
+        async with self._db.connection("builder") as conn:
+            kept = await _kept(conn, deploy.drafted_id)
+        if kept is None or kept.discarded_at is not None:
+            return Stop(DISCARDED_NOT_SET_UP)
+        newest = kept.newest
+        if newest.number != deploy.revision or newest.digest != deploy.digest:
+            return Stop(CHANGED)
+        assert newest.plan is not None
+        report = view_of(
+            (await self._checked(kept, newest)).report, kept.use_case_id, newest.plan.name
+        )
+        return _ask(kept, newest.plan.name, report, deploy.pressed_by)
+
+    async def document(self, deploy: Deploy) -> Mapping[str, Any] | None:
+        assert deploy.drafted_id is not None
+        async with self._db.connection("builder") as conn:
+            kept = await _kept(conn, deploy.drafted_id)
+        if kept is None or deploy.revision is None:
+            return None
+        return kept.revision(deploy.revision).document
+
+    async def move(self, deploy: Deploy) -> Moved | Stop | TryAgain:
+        """The pressed revision as a Draft in the platform's n8n project (ADR 0058, decision 4):
+        created through n8n's API, read back, and kept only when its digest equals the pressed
+        one. A workflow an earlier try or a set-up from before ADR 0061 left there with the same
+        digest is taken as it is, so a retry never makes a second one."""
+        assert deploy.drafted_id is not None and deploy.digest is not None
         claimed: Claimed | None = None
         async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"drafted:{approved.drafted_id}", alone=True)
-            kept = await _kept(uow.conn, approved.drafted_id)
-            if kept is None or kept.set_up_at is not None:
-                return SetUpFinished()
+            await hold_workflow(uow.conn, f"drafted:{deploy.drafted_id}", alone=True)
+            kept = await _kept(uow.conn, deploy.drafted_id)
+            if kept is None:
+                return Stop(CHANGED)
+            if kept.set_up_at is not None:
+                return await _moved_before(uow.conn, kept, deploy)
             if kept.discarded_at is not None:
-                return await _refused(uow.conn, kept, approved, DISCARDED_NOT_SET_UP)
+                return Stop(DISCARDED_NOT_SET_UP)
             newest = kept.newest
             if (
-                approved.revision != newest.number
-                or newest.digest != approved.digest
+                deploy.revision != newest.number
+                or newest.digest != deploy.digest
                 or newest.document is None
                 or newest.plan is None
-                or workflow_digest(newest.document) != approved.digest
+                or workflow_digest(newest.document) != deploy.digest
             ):
-                return await _refused(uow.conn, kept, approved, CHANGED)
+                return Stop(CHANGED)
             n8n = self._n8n
             if n8n is None:
-                return await _refused(uow.conn, kept, approved, NO_N8N)
+                return Stop(NO_N8N)
             error_workflow = await n8n.error_workflow_id()
             if error_workflow is None:
                 return TryAgain("n8n's error workflow is not loaded")
             known = await self._known(newest.plan)
             graded = grade(newest.document, error_workflow, self._zone, known)
             if graded.findings:
-                return await _refused(uow.conn, kept, approved, NO_LONGER_PASSES)
+                return Stop(NO_LONGER_PASSES)
             try:
-                held = await _left_by_an_earlier_try(n8n, kept, approved)
+                held = await _left_by_an_earlier_try(n8n, kept, deploy.digest)
                 if held is None:
-                    await self._tried(kept.drafted_id, approved, None)
+                    await self._tried(kept.drafted_id, deploy.deploy_id, None)
 
                     async def created(workflow_id: str) -> None:
-                        await self._tried(kept.drafted_id, approved, workflow_id)
+                        await self._tried(kept.drafted_id, deploy.deploy_id, workflow_id)
 
                     saved = await n8n.save_draft(newest.document, created)
                     held = Held(saved.workflow_id, saved.version_id, _with_pins(saved))
             except NotKeptAsSent:
-                return await _refused(uow.conn, kept, approved, CHANGED)
+                return Stop(CHANGED)
             except (N8nError, httpx.HTTPError) as error:
                 return TryAgain(f"n8n did not answer ({type(error).__name__})")
-            if workflow_digest(held.document) != approved.digest:
+            if workflow_digest(held.document) != deploy.digest:
                 await n8n.remove(held.workflow_id)
-                return await _refused(uow.conn, kept, approved, CHANGED)
+                return Stop(CHANGED)
             try:
                 await _insert_use_case(
                     uow.conn,
@@ -1524,52 +1588,45 @@ class DraftedWorkflows:
                     held.version_id,
                     held.document,
                     grading_mark(error_workflow, self._zone),
-                    approved,
+                    kept.parties | {deploy.pressed_by},
+                    deploy.deploy_id,
                     uow.now,
                 )
             except Exception:
                 await n8n.remove(held.workflow_id)
                 raise
-            # Graded just now. Its digest is the approved revision's, so it is tried only when
+            # Graded just now. Its digest is the pressed revision's, so it is tried only when
             # that revision never was, such as one that waited for a write key (ADR 0054).
             claimed = await self._versions.claim(uow.conn, kept.use_case_id, uow.now)
         await self._simulations.start(claimed)
-        # The platform's n8n holds the approved version now (ADR 0058, decision 4). A copy that
-        # won't go is left for the sweep, and never holds the set-up back.
-        self._copies.remove(approved.drafted_id)
+        # The platform's n8n holds the version now (ADR 0058, decision 4). A copy that won't go
+        # is left for the sweep, and never holds the deploy back.
+        self._copies.remove(deploy.drafted_id)
         log.info(
-            "set up %s revision %d as %s, a draft, on %s's approval %s",
-            approved.drafted_id,
-            approved.revision,
+            "moved %s revision %d into n8n as %s, a draft, for deploy %s",
+            deploy.drafted_id,
+            newest.number,
             kept.use_case_id,
-            ", ".join(approved.approvers),
-            approved.approval_id,
+            deploy.deploy_id,
         )
-        return SetUpFinished()
+        return Moved(1, held.workflow_id, held.version_id, _settings(held.document), held.document)
 
-    async def _tried(
-        self, drafted_id: str, approved: ApprovedSetUp, workflow_id: str | None
-    ) -> None:
-        """Kept at once, outside the set-up's own transaction, so a try cut off after n8n
-        created the workflow leaves the next try the id to look for."""
+    async def _tried(self, drafted_id: str, deploy_id: str, workflow_id: str | None) -> None:
+        """Kept at once, outside the move's own transaction, so a try cut off after n8n created
+        the workflow leaves the next try the id to look for."""
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "UPDATE builder.drafted_workflows SET set_up_approval = %s,"
                 " set_up_trying_at = %s, set_up_n8n_id = %s, set_up_problem = NULL"
                 " WHERE drafted_id = %s AND set_up_at IS NULL",
-                (approved.approval_id, uow.now, workflow_id, drafted_id),
+                (deploy_id, uow.now, workflow_id, drafted_id),
             )
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
+        """A drafted workflow's deploy keeps its own tries, so only a fix's or a change's side
+        hears of one that gave up."""
         if (side := self._side(approved.drafted_id)) is not None:
             await side.gave_up(approved, detail)
-            return
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.drafted_workflows SET set_up_problem = %s, set_up_approval = %s"
-                " WHERE drafted_id = %s AND set_up_at IS NULL",
-                (NOT_TAKEN, approved.approval_id, approved.drafted_id),
-            )
 
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a
@@ -1764,7 +1821,7 @@ class DraftedWorkflows:
         )
 
     async def _held_now(self, approval_id: str) -> str | None | NotFound:
-        """Why a yes would be taken on a revision today's rules wouldn't set up."""
+        """Why a yes would be taken on a revision today's rules wouldn't deploy."""
         state = await self._approvals.get(ApprovalId(approval_id))
         if state is None:
             return NotFound()
@@ -1780,6 +1837,32 @@ class DraftedWorkflows:
             DRAFTING_LIMIT
         )
 
+    async def _latest(self, kept: Kept) -> Deploy | None:
+        return None if self._deploys is None else await self._deploys.latest(kept.use_case_id)
+
+    async def _going(self, kept: Kept) -> Deploy | None:
+        return None if self._deploys is None else await self._deploys.going(kept.use_case_id)
+
+    async def _mine(self, kept: Kept) -> Deploy | None:
+        return _of_newest(kept, await self._latest(kept))
+
+    async def _deploy_view(self, deploy: Deploy) -> DeployView:
+        people = [p for p in (deploy.pressed_by, deploy.approved_by, deploy.approval_off_by) if p]
+        names = await self._approvals.names(people)
+        return DeployView(
+            deploy_id=deploy.deploy_id,
+            state=deploy.state,
+            approval=deploy.approval,
+            pressed_by=names[deploy.pressed_by],
+            approved_by=None if deploy.approved_by is None else names[deploy.approved_by],
+            approval_off_by=None
+            if deploy.approval_off_by is None
+            else names[deploy.approval_off_by],
+            use_case_id=None if deploy.version is None else deploy.use_case_id,
+            words=deploy.words or (STUCK if deploy.gave_up else None),
+            stuck=deploy.gave_up,
+        )
+
     async def _viewed(
         self, drafted_id: str, viewer: Principal | None = None
     ) -> DraftedWorkflowView:
@@ -1789,13 +1872,20 @@ class DraftedWorkflows:
 
     async def _view(self, kept: Kept, viewer: Principal | None = None) -> DraftedWorkflowView:
         newest = kept.newest
-        state = await self._approvals.latest(kept.drafted_id)
-        mine = state if state is not None and state.request.revision == newest.number else None
+        latest = await self._latest(kept)
+        mine = _of_newest(kept, latest)
         replaced = (
-            state is not None
-            and state.request.revision < newest.number
-            and state.request.ended is Ended.CANCELLED
+            latest is not None
+            and latest.revision is not None
+            and latest.revision < newest.number
+            and latest.state == "withdrawn"
         )
+        asked = (
+            None
+            if mine is None or mine.approval_id is None
+            else await self._approvals.get(mine.approval_id)
+        )
+        off = self._deploys is not None and await self._deploys.approval_off() is not None
         name = next((r.plan.name for r in reversed(kept.revisions) if r.plan), None)
         base = DraftedWorkflowView(
             drafted_id=kept.drafted_id,
@@ -1817,21 +1907,22 @@ class DraftedWorkflows:
             notes=[],
             in_n8n=await self._in_n8n_view(kept, viewer),
             can_edit_in_n8n=False,
-            can_send=False,
+            can_deploy=False,
             can_discard=False,
-            why_not_send=STILL_DRAFTING,
+            why_not_deploy=STILL_DRAFTING,
             replaced_waiting=replaced,
-            approval=None if mine is None else _approval_view(mine),
-            set_up=None if mine is None else _set_up_view(kept, mine),
+            approval=None if asked is None else _approval_view(asked),
+            deploy=None if mine is None else await self._deploy_view(mine),
+            approval_off=off,
             simulation=None,
         )
         if kept.discarded_at is not None:
-            return base.model_copy(update={"state": "discarded", "why_not_send": DISCARDED})
+            return base.model_copy(update={"state": "discarded", "why_not_deploy": DISCARDED})
         if newest.state == "drafting":
             if self._drafting_now(newest):
                 return base
             return base.model_copy(
-                update={"state": "not_drafted", "said": COULDNT_DRAFT, "why_not_send": None}
+                update={"state": "not_drafted", "said": COULDNT_DRAFT, "why_not_deploy": None}
             )
         if newest.state == "not_drafted" or newest.plan is None or newest.document is None:
             return base.model_copy(
@@ -1839,7 +1930,7 @@ class DraftedWorkflows:
                     "state": "not_drafted",
                     "said": newest.said,
                     "instead": newest.instead,
-                    "why_not_send": None,
+                    "why_not_deploy": None,
                 }
             )
         checked = await self._checked(kept, newest, None if viewer is None else viewer.user_id)
@@ -1860,11 +1951,9 @@ class DraftedWorkflows:
             if flags
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
-            else ACCESS_LATER
-            if checked.changes_access
             else None
         )
-        lived = _lived(kept, mine)
+        lived = _lived(mine)
         editing = lived == "draft" and kept.in_n8n is None
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"
@@ -1884,6 +1973,10 @@ class DraftedWorkflows:
                 newest.digest, viewer is not None and Role.OPERATOR in viewer.roles
             )
         )
+        stuck = mine is not None and mine.gave_up and kept.in_n8n is None
+        deployable = stuck or (
+            (editing or (lived == "waiting" and off and kept.in_n8n is None)) and why is None
+        )
         return base.model_copy(
             update={
                 "state": lived,
@@ -1897,13 +1990,17 @@ class DraftedWorkflows:
                 "question": None if question is None else question.id,
                 "notes": list(newest.notes),
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
-                "can_send": editing and why is None,
+                "can_deploy": deployable,
                 "can_discard": lived in DISCARDABLE
                 and kept.in_n8n is None
                 and viewer is not None
                 and viewer.user_id == kept.owner
                 and Role.OPERATOR in viewer.roles,
-                "why_not_send": why if lived == "draft" else _not_now(lived),
+                "why_not_deploy": None
+                if deployable
+                else why
+                if lived == "draft"
+                else _not_now(lived),
                 "simulation": simulation,
                 "sandbox": sandbox,
                 "refinement": None
@@ -2062,10 +2159,12 @@ def _not_now(state: DraftedState) -> str | None:
     match state:
         case "waiting":
             return "Waiting for an Approver. You can't approve your own draft."
-        case "approved":
-            return "Approved."
+        case "deploying":
+            return SETTING_UP
+        case "deployed":
+            return SET_UP_ALREADY
         case "declined":
-            return "Declined. Ask for a change to send it again."
+            return "Declined. Ask for a change to deploy it again."
         case "drafting":
             return STILL_DRAFTING
         case "discarded":
@@ -2074,22 +2173,44 @@ def _not_now(state: DraftedState) -> str | None:
             return None
 
 
+def _of_newest(kept: Kept, deploy: Deploy | None) -> Deploy | None:
+    """The deploy of the newest revision, or a record of the workflow it became from before
+    Deploy to live, which names no revision."""
+    if deploy is None or deploy.drafted_id is None:
+        return deploy
+    return deploy if deploy.revision == kept.newest.number else None
+
+
 def _lived(
-    kept: Kept, mine: SetUpState | None
-) -> Literal["draft", "waiting", "approved", "declined"]:
-    """Where a drafted revision stands once drafted, from its own set-up approval, if any. An
-    approval that expired, was replaced, or whose set-up didn't hold leaves it a draft."""
-    if mine is None:
+    deploy: Deploy | None,
+) -> Literal["draft", "waiting", "deploying", "deployed", "declined"]:
+    """Where a drafted revision stands once drafted, from its own deploy, if any. A deploy that
+    expired, was withdrawn, or whose test or move didn't pass leaves it a draft."""
+    if deploy is None:
         return "draft"
-    match mine.status:
-        case Approved() if _holds(kept, mine):
-            return "approved"
-        case Approved() | Closed():
-            return "draft"
-        case Declined():
+    match deploy.state:
+        case "pressed" | "waiting":
+            return "waiting"
+        case "approved" | "approval_off" | "moved" | "tested":
+            return "deploying"
+        case "on":
+            return "deployed"
+        case "declined":
             return "declined"
         case _:
-            return "waiting"
+            return "draft"
+
+
+def _ask(kept: Kept, name: str, report: WorkflowExplained, by: UserId) -> DeployAsk:
+    return DeployAsk(
+        drafted_id=kept.drafted_id,
+        revision=kept.newest.number,
+        digest=Digest(kept.newest.digest or ""),
+        name=name,
+        in_short="".join(s.text for s in report.in_short),
+        parties=kept.parties | {by},
+        sent_by=by,
+    )
 
 
 def _approval_view(state: SetUpState) -> DraftedApprovalView:
@@ -2107,7 +2228,7 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
             status_words = "waiting"
     return DraftedApprovalView(
         approval_id=request.id,
-        link=set_up_link(request.id),
+        link=deploy_link(request.id),
         status=status_words,
         sent_by=state.names.get(request.sent_by, "Someone"),
         sent_at=request.created_at,
@@ -2119,23 +2240,6 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
     )
 
 
-def _problem_of(kept: Kept, state: SetUpState) -> str | None:
-    """Why this approval's set-up did not finish. A problem left by an earlier approval is not
-    this one's."""
-    return kept.set_up_problem if kept.set_up_approval == state.request.id else None
-
-
-def _holds(kept: Kept, state: SetUpState) -> bool:
-    """An approval of the newest revision holds it while its set-up is done or still to come. A
-    set-up refused or given up leaves it a draft again, to change or send again, and a yes on an
-    older revision holds nothing."""
-    if not isinstance(state.status, Approved) or state.request.revision != kept.newest.number:
-        return False
-    if kept.set_up_at is not None:
-        return True
-    return _problem_of(kept, state) is None and state.set_up == "waiting"
-
-
 def _held_by_today(checked: Checked) -> str | None:
     """Why the revision can't be approved under today's rules, which the set-up grades it by."""
     report = checked.report
@@ -2143,27 +2247,7 @@ def _held_by_today(checked: Checked) -> str | None:
         return FLAGGED_NOW
     if report.needs_an_answer:
         return NEEDED_NOW
-    if checked.changes_access:
-        return ACCESS_LATER
     return None
-
-
-def _set_up_view(kept: Kept, state: SetUpState) -> DraftedSetUpView | None:
-    if not isinstance(state.status, Approved):
-        return None
-    if kept.set_up_at is not None:
-        return DraftedSetUpView(state="set_up", use_case_id=kept.use_case_id, words=None)
-    if kept.discarded_at is not None:
-        return DraftedSetUpView(state="refused", use_case_id=None, words=DISCARDED_NOT_SET_UP)
-    problem = _problem_of(kept, state)
-    if problem is not None:
-        retry = problem == NOT_TAKEN
-        return DraftedSetUpView(
-            state="failed" if retry else "refused", use_case_id=None, words=problem
-        )
-    if state.set_up == "failed":
-        return DraftedSetUpView(state="failed", use_case_id=None, words=NOT_TAKEN)
-    return DraftedSetUpView(state="setting_up", use_case_id=None, words=None)
 
 
 async def _begin(
@@ -2293,9 +2377,7 @@ def _ours(document: Mapping[str, Any], use_case_id: str) -> bool:
     return any(n.get("type") == TYPE_OF["start"] and n.get("webhookId") == start for n in nodes)
 
 
-async def _left_by_an_earlier_try(
-    n8n: SettingUp, kept: Kept, approved: ApprovedSetUp
-) -> Held | None:
+async def _left_by_an_earlier_try(n8n: SettingUp, kept: Kept, digest: str) -> Held | None:
     """A try that was cut off after n8n created the workflow leaves it there, under this approval
     or under an earlier one that gave up. The next try takes the id the last try recorded, or,
     when it was cut off before it could record one, the workflow its layout alone could have
@@ -2324,7 +2406,7 @@ async def _left_by_an_earlier_try(
         if (
             kept_one is None
             and whole.active_version_id is None
-            and workflow_digest(document) == approved.digest
+            and workflow_digest(document) == digest
         ):
             kept_one = Held(whole.id, whole.version_id, document)
         else:
@@ -2335,16 +2417,36 @@ async def _left_by_an_earlier_try(
     return kept_one
 
 
-async def _refused(
-    conn: Connection, kept: Kept, approved: ApprovedSetUp, words: str
-) -> SetUpFinished:
-    await conn.execute(
-        "UPDATE builder.drafted_workflows SET set_up_problem = %s, set_up_approval = %s"
-        " WHERE drafted_id = %s",
-        (words, approved.approval_id, kept.drafted_id),
+async def _moved_before(conn: Connection, kept: Kept, deploy: Deploy) -> Moved | Stop:
+    """A drafted workflow n8n holds already: by an earlier try of this deploy, a deploy whose
+    test failed, or a set-up from before ADR 0061. It moves as it is when it is the version the
+    press named."""
+    row = await (
+        await conn.execute(
+            "SELECT u.n8n_workflow_id, u.deleted_at, v.version, v.n8n_version_id, v.document"
+            " FROM builder.use_cases u JOIN builder.use_case_versions v"
+            " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+            " WHERE u.use_case_id = %s",
+            (kept.use_case_id,),
+        )
+    ).fetchone()
+    if row is None or row["deleted_at"] is not None or row["n8n_version_id"] is None:
+        return Stop(CHANGED)
+    document = row["document"]
+    if workflow_digest(document) != deploy.digest:
+        return Stop(CHANGED)
+    return Moved(
+        int(row["version"]),
+        str(row["n8n_workflow_id"]),
+        str(row["n8n_version_id"]),
+        _settings(document),
+        document,
     )
-    log.warning("the set-up of %s was refused: %s", kept.drafted_id, words)
-    return SetUpFinished()
+
+
+def _settings(document: Mapping[str, Any]) -> dict[str, Any]:
+    settings = document.get("settings")
+    return dict(cast(Mapping[str, Any], settings)) if isinstance(settings, Mapping) else {}
 
 
 async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
@@ -2450,15 +2552,16 @@ async def _insert_use_case(
     version_id: str,
     document: dict[str, Any],
     graded_by: str,
-    approved: ApprovedSetUp,
+    parties: frozenset[UserId],
+    deploy_id: str,
     now: datetime,
 ) -> None:
-    """Version 1 is the approved revision as n8n holds it, a Draft that whoever turns it on
-    publishes (ADR 0044). Everyone who described it, changed it, answered it or sent it is one of
-    its authors, so a run of it is their work too, as Made in n8n's maker's is."""
+    """Version 1 is the pressed revision as n8n holds it, a Draft that the deploy's turn on
+    publishes (ADR 0044). Everyone who described it, changed it, answered it or pressed Deploy to
+    live is one of its authors, so a run of it is their work too, as Made in n8n's maker's is."""
     newest = kept.newest
     assert newest.plan is not None
-    authors = [Publication(p, "portal") for p in sorted(approved.parties)]
+    authors = [Publication(p, "portal") for p in sorted(parties)]
     await conn.execute(
         "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
         " left_out, draft, engine, n8n_workflow_id, n8n_draft_id)"
@@ -2488,5 +2591,5 @@ async def _insert_use_case(
     await conn.execute(
         "UPDATE builder.drafted_workflows SET set_up_at = %s, set_up_problem = NULL,"
         " set_up_approval = %s, set_up_revision = %s WHERE drafted_id = %s",
-        (now, approved.approval_id, newest.number, kept.drafted_id),
+        (now, deploy_id, newest.number, kept.drafted_id),
     )

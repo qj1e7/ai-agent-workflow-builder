@@ -1,6 +1,6 @@
 """P3. Every action is logged with who did it. ACTIONS has one row for each kind of thing the
-platform logs: each event kind of a run's activity log and each area of the settings history
-(from DG4, each state of the deploy record too). A person's action names that person in its log
+platform logs: each event kind of a run's activity log, each area of the settings history and
+each state of a deploy's log (builder.deploy_steps). A person's action names that person in its log
 row, and the platform's own steps say why no person is named. A new kind fails the first test
 until it has a row, so the unit that adds an action adds its row and the way to drive it.
 
@@ -20,6 +20,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder
+from platform_api.builder.deploys import DeployState
 from platform_api.builder.team_requests import TeamRequests
 from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
@@ -32,8 +33,10 @@ from platform_api.orchestration.runs import Failed
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, LOCAL_ENV
+from tests.support import ALICE, BOB, LOCAL_ENV
 from tests.test_builder_http import NothingLearned, SecondCallRepeats
+from tests.test_drafted_workflows import Lab as DraftedLab
+from tests.test_drafted_workflows import lab
 from tests.test_fix_approval import FixLab, approved, fix_lab
 from tests.test_orchestrator import (
     RUN_AGENTS,
@@ -48,7 +51,7 @@ from tests.test_team_requests import SUPPORT, RecordingChannel, SomeRuns
 
 pytestmark = pytest.mark.anyio
 
-__all__ = ["fix_lab"]
+__all__ = ["fix_lab", "lab"]
 
 
 @dataclass
@@ -96,6 +99,10 @@ def data(field: str) -> Callable[[dict[str, Any]], set[str]]:
 
 def changed_by(row: dict[str, Any]) -> set[str]:
     return {row["changed_by"]}
+
+
+def by(row: dict[str, Any]) -> set[str]:
+    return {row["by"]}
 
 
 async def to_approval(lab: RunsLab) -> tuple[RunId, str, str]:
@@ -189,10 +196,55 @@ async def approval_turned_off_by_bob(lab: Lab) -> str:
     return "bob"
 
 
+async def pressed(lab: DraftedLab, user: str = "carol") -> dict[str, Any]:
+    view = await lab.start(user="alice")
+    answer = await lab.deploy(view["drafted_id"], view["revision"], user=user)
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+async def deploy_pressed_by_carol(lab: DraftedLab) -> str:
+    await pressed(lab)
+    return "carol"
+
+
+async def deploy_approved_by_bob(lab: DraftedLab) -> str:
+    approval = (await pressed(lab))["approval"]
+    assert (await lab.approve(approval["approval_id"])).status_code == 201
+    return "bob"
+
+
+async def deploy_declined_by_bob(lab: DraftedLab) -> str:
+    approval_id = (await pressed(lab))["approval"]["approval_id"]
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    body = {"verdict": "decline", "digest": page["digest"], "reason": "Too risky as it is"}
+    path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
+    assert (await lab.call("bob", "POST", path, body)).status_code == 201
+    return "bob"
+
+
+async def deployed_by_alice_with_approval_off(lab: DraftedLab) -> str:
+    assert lab.switch is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+    await pressed(lab, "alice")
+    await lab.work()
+    return "alice"
+
+
+async def deploy_withdrawn_by_carol_s_second_press(lab: DraftedLab) -> str:
+    first = await pressed(lab)
+    assert lab.switch is not None
+    await lab.switch.turn_off(BOB, confirmed=True)
+    again = await lab.deploy(first["drafted_id"], first["revision"], user="carol")
+    assert again.status_code == 200, again.text
+    return "carol"
+
+
 PLATFORM = "the platform's own step, named by its actor"
 OLD_ENGINE = "a step of the shared run workflow, which runs no workflow since ENGINE-PLAN E10"
 AGENT = "an agent's report from inside a run, named by the agent"
 FIX_AGENT = "the fix coordinator's work on a fix a person asked for, named by the coordinator"
+DEPLOY_STEP = "a step of Deploy to live, which its deploy's press and approval name"
 
 ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "run_created": ByPerson("runs", run_started, actor),
@@ -207,6 +259,18 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
     "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),
+    "deploy.pressed": ByPerson("lab", deploy_pressed_by_carol, by),
+    "deploy.approval_off": ByPerson("lab", deployed_by_alice_with_approval_off, by),
+    "deploy.approved": ByPerson("lab", deploy_approved_by_bob, by),
+    "deploy.declined": ByPerson("lab", deploy_declined_by_bob, by),
+    "deploy.on": ByPerson("lab", deployed_by_alice_with_approval_off, by),
+    "deploy.withdrawn": ByPerson("lab", deploy_withdrawn_by_carol_s_second_press, by),
+    "deploy.waiting": ByThePlatform("the platform sent the request, after the press it names"),
+    "deploy.moved": ByThePlatform(DEPLOY_STEP),
+    "deploy.tested": ByThePlatform(DEPLOY_STEP),
+    "deploy.test_failed": ByThePlatform(DEPLOY_STEP),
+    "deploy.failed": ByThePlatform(DEPLOY_STEP),
+    "deploy.expired": ByThePlatform("the clock: nobody decided in time"),
     "leg_dispatched": ByThePlatform(OLD_ENGINE),
     "step_started": ByThePlatform(OLD_ENGINE),
     "step_finished": ByThePlatform(OLD_ENGINE),
@@ -241,7 +305,8 @@ def kinds_logged() -> set[str]:
     union, _ = typing.get_args(ActivityEvent.__value__)
     events = {event.model_fields["kind"].default for event in typing.get_args(union)}
     areas = {f"settings.{area}" for area in typing.get_args(Area.__value__)}
-    return events | areas
+    deploys = {f"deploy.{state}" for state in typing.get_args(DeployState.__value__)}
+    return events | areas | deploys
 
 
 def test_every_kind_of_action_has_a_row():
@@ -256,14 +321,15 @@ def driven_in(lab: str) -> list[str]:
 
 def test_every_person_s_action_is_driven_by_a_test_below():
     labs = {row.lab for row in ACTIONS.values() if isinstance(row, ByPerson)}
-    assert labs == {"runs", "team", "fix_lab", "settings"}
+    assert labs == {"runs", "team", "fix_lab", "settings", "lab"}
 
 
 async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
-    if kind.startswith("settings."):
-        query: LiteralString = (
-            "SELECT changed_by FROM orchestration.settings_changes WHERE area = %s"
-        )
+    if kind.startswith("deploy."):
+        query: LiteralString = "SELECT by FROM builder.deploy_steps WHERE state = %s"
+        context, key = "builder", kind.removeprefix("deploy.")
+    elif kind.startswith("settings."):
+        query = "SELECT changed_by FROM orchestration.settings_changes WHERE area = %s"
         context, key = "orchestration", kind.removeprefix("settings.")
     else:
         query = "SELECT actor, data FROM monitoring.run_events WHERE kind = %s"
@@ -337,6 +403,11 @@ async def test_a_report_to_the_team_names_who_did_it(team: Lab, kind: str):
 @pytest.mark.parametrize("kind", driven_in("fix_lab"))
 async def test_a_fix_action_names_who_did_it(fix_lab: FixLab, kind: str):
     await assert_names_who_did_it(fix_lab, fix_lab.db, kind)
+
+
+@pytest.mark.parametrize("kind", driven_in("lab"))
+async def test_a_deploy_step_names_who_did_it(lab: DraftedLab, kind: str):
+    await assert_names_who_did_it(lab, lab.db, kind)
 
 
 @pytest.mark.parametrize("kind", driven_in("settings"))

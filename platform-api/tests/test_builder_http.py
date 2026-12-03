@@ -439,7 +439,7 @@ class FakeHome:
             connections=[],
             addresses=[],
             fixes=[],
-            setup_approvals=[1],
+            deploy_approvals=[1],
             replied=[1],
             declined_total=1,
             questions_for_me_total=1,

@@ -1,7 +1,7 @@
 """Build it in the sandbox on the real stack (ADR 0058, point 6), in place of Made in n8n: Erin, an
 Operator with n8n access, builds a workflow from nothing in her own space in the sandbox n8n. Done
-reads it back as a draft and checks it again, Bob's yes sets it up in the platform's n8n, and its
-test run writes nothing. Nobody builds in the platform's own n8n.
+reads it back as a draft and checks it again, Erin presses Deploy to live, and Bob's yes moves it
+into the platform's n8n, where its test run writes nothing before it goes on. Nobody builds in the platform's own n8n.
 
 It needs a stack whose sandbox n8n has its editor linked (SANDBOX_EDITOR_URL). Neither the default
 e2e stack nor E2E_SIMULATION=on links one, so it is skipped there. platform-api's own tests cover
@@ -47,7 +47,7 @@ def sandbox_member(api: Api, name: str) -> tuple[str, Member]:
     return person, member
 
 
-def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_set_up(
+def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_deployed(
     api: Api, mock_model: None
 ) -> None:
     erin, member = sandbox_member(api, "Erin")
@@ -91,30 +91,22 @@ def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_set_up(
     assert view["name"] == name
     if view["question"] == APPROVERS:
         view = answer(api, erin, view, APPROVERS, choice=ANY_APPROVER)
-    assert view["can_send"] is True, view["why_not_send"]
+    assert view["can_deploy"] is True, view["why_not_deploy"]
 
     revision = {"revision": view["revision"]}
-    sent = api.post(erin, f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,))
+    tickets = len(api.tickets())
+    sent = api.post(erin, f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(200,))
     approval_id = sent.json()["approval"]["approval_id"]
-    page = api.get("bob", f"/api/v1/setup-approvals/{approval_id}")
+    page = api.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
     api.post(
         "bob",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
         expect=(201,),
     )
-    set_up = drafted_now(api, drafted_id, ("set_up", "failed", "refused"))
-    assert set_up["set_up"]["state"] == "set_up", set_up["set_up"]
-    use_case_id = set_up["set_up"]["use_case_id"]
-    assert in_n8n(use_case_id)["activeVersionId"] is None, "set up as a draft, not published"
-
-    test_run = api.post(
-        "carol",
-        f"/api/v1/use-cases/{use_case_id}/runs",
-        {"test": True},
-        expect=(201,),
-        headers={"Idempotency-Key": f"t-{use_case_id}"},
-    ).json()
-    finished = api.wait_for_state("carol", test_run["run_id"], {"succeeded", "failed"})
-    assert (finished["state"], finished["written"]) == ("succeeded", []), finished
+    deployed = drafted_now(api, drafted_id, ("on", "test_failed", "failed"), seconds=120)
+    assert deployed["deploy"]["state"] == "on", deployed["deploy"]
+    use_case_id = deployed["deploy"]["use_case_id"]
+    assert in_n8n(use_case_id)["activeVersionId"] is not None, "on once its test run passed"
+    assert len(api.tickets()) == tickets, "its test run wrote nothing"
     api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))

@@ -1,12 +1,19 @@
-"""P1. Only a deployed version runs live. Today a version is deployed when the platform stored it
-(builder/n8n_facts.py version): set up, turned on or put back through the platform. A run of any
-other version stops at its first call, Record the run, before any block reads or writes, and the
-drift check turns off a workflow whose live version differs from the stored one."""
+"""P1. Only a deployed version runs live ("Hold one meaning of deployed version",
+DEPLOY-GATE-PLAN): a version of a workflow is deployed when it matches a deploy record of that
+workflow that counts, one that Deploy to live took to on, that the backfill of builder 0037 wrote,
+or, from DG7, that a carry path wrote. Spike DG-S2 found n8n fills defaults into what it runs, so
+the record keeps n8n's version id and the settings it was deployed with, and DG7's first call
+matches on those. Until DG7 the first call still reads the stored version (builder/n8n_facts.py
+version), so these tests hold both: a version with no record stops at its first call, Record the
+run, before any block reads or writes, and a recorded one goes on. The drift check turns off a
+workflow whose live version differs from the recorded one."""
 
+import importlib
 from dataclasses import replace
-from typing import Any
+from typing import Any, LiteralString, cast
 
 import httpx
+import psycopg
 import pytest
 
 from platform_api.builder.layout import RECORD
@@ -21,6 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
 )
 from platform_api.shared import N8nExecutionId, RunId
+from tests.conftest import PostgresUrls
 from tests.invariants.conftest import until
 from tests.test_n8n_builder import WRITES
 from tests.test_n8n_calls import FakeN8n as Executions
@@ -37,6 +45,11 @@ from tests.test_n8n_versions import (
 from tests.test_orchestrator import mint
 
 pytestmark = pytest.mark.anyio
+
+BACKFILL = cast(
+    LiteralString,
+    importlib.import_module("platform_api.migrations.builder.versions.0037_deploys").BACKFILL,
+)
 
 __all__ = ["lab", "v"]
 
@@ -96,11 +109,27 @@ async def nothing_written(v: Versions) -> bool:
     return await v.own.lab.h.jira.tickets() == []
 
 
-async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_call(v: Versions):
+def recorded(postgres: PostgresUrls, workflow_id: str, version_id: str) -> bool:
+    """A deploy record that counts names this n8n version, after the backfill's own rule ran
+    again, as the owner, on what the platform holds now."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(BACKFILL)
+        row = conn.execute(
+            "SELECT 1 FROM builder.deploys WHERE n8n_workflow_id = %s AND n8n_version_id = %s"
+            " AND state = 'on'",
+            (workflow_id, version_id),
+        ).fetchone()
+    return row is not None
+
+
+async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_call(
+    v: Versions, postgres: PostgresUrls
+):
     _, workflow_id = await made(v.own, on=True)
     published_without_the_yes(v, workflow_id)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
     assert await v.builder.facts.version(workflow_id, live) is None, "the platform never stored it"
+    assert not recorded(postgres, workflow_id, live), "and no deploy record names it"
 
     answer, sources = await first_call(v, workflow_id, "trigger", live)
 
@@ -129,12 +158,13 @@ async def test_run_now_of_a_version_with_no_record_fails_at_its_first_call(v: Ve
     assert await nothing_written(v)
 
 
-async def test_a_schedule_run_of_the_stored_version_goes_on(v: Versions):
+async def test_a_schedule_run_of_the_deployed_version_goes_on(v: Versions, postgres: PostgresUrls):
     """The other side of the rule, so the refusals above are about the version and nothing
     else."""
     use_case_id, workflow_id = await made(v.own, on=True)
     stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
     assert v.n8n.workflows[workflow_id]["activeVersionId"] == stored
+    assert recorded(postgres, workflow_id, stored), "a deploy record names it"
 
     answer, _ = await first_call(v, workflow_id, "trigger", stored)
 

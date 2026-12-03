@@ -821,7 +821,7 @@ describe('the workflow page with a sandbox n8n', () => {
   it('shows a sent change waiting, with a link to what changed and no Make a sandbox copy', () => {
     const html = render({ me: withN8n, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
     expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
-    expect(mainOf(html)).toContain('href="/setup-approvals/apr_01JCHANGERELEASE"')
+    expect(mainOf(html)).toContain('href="/deploy-approvals/apr_01JCHANGERELEASE"')
     expect(text(mainOf(html))).toContain('See what changed')
     expect(buttons(html)).not.toContain(MAKE)
     expect(buttons(html)).not.toContain('Send for approval')

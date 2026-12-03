@@ -3657,15 +3657,6 @@
         "additionalProperties": false,
         "description": "What the approval page shows first of a change to a live workflow (ADR 0058, decision 5):\nwhat differs from the live version, in plain words, then code's checks and the scenarios it\nran on practice systems. All of it is code's.",
         "properties": {
-          "approvers": {
-            "description": "Two, one after the other, when it changes who can use a system.",
-            "enum": [
-              1,
-              2
-            ],
-            "title": "Approvers",
-            "type": "integer"
-          },
           "base_version": {
             "description": "The version in use it was made from, which keeps running until an Approver says yes.",
             "title": "Base Version",
@@ -3710,7 +3701,6 @@
           "base_version",
           "made_by",
           "changes",
-          "approvers",
           "checks",
           "simulation"
         ],
@@ -3848,24 +3838,8 @@
                 "type": "null"
               }
             ],
-            "description": "Its set-up approval, once it is sent.",
+            "description": "Its deploy approval, once it is sent.",
             "title": "Approval Id"
-          },
-          "approvers": {
-            "anyOf": [
-              {
-                "enum": [
-                  1,
-                  2
-                ],
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How many Approvers it needs, once it is read back: two, one after the other, when it changes who can use a system.",
-            "title": "Approvers"
           },
           "base_version": {
             "description": "The version in use it was made from.",
@@ -4023,7 +3997,6 @@
           "changes",
           "grade",
           "findings",
-          "approvers",
           "simulation",
           "approval_id",
           "live_version",
@@ -5223,6 +5196,400 @@
         ],
         "type": "string"
       },
+      "DeployApprovalItem": {
+        "additionalProperties": false,
+        "description": "A drafted workflow's deploy approval that this person may decide now (ADR 0051).",
+        "properties": {
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "drafted_id": {
+            "title": "Drafted Id",
+            "type": "string"
+          },
+          "link": {
+            "description": "Its approval page, as the Teams card opens it.",
+            "title": "Link",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "sent_by_name": {
+            "title": "Sent By Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "drafted_id",
+          "name",
+          "sent_by_name",
+          "sent_at",
+          "link"
+        ],
+        "title": "DeployApprovalItem",
+        "type": "object"
+      },
+      "DeployApprovalView": {
+        "additionalProperties": false,
+        "description": "A deploy approval as its page shows it: code's report of the exact version the digest\nbinds, what the deploy record says it reaches and whether each write waits for an Approver on\neach run, and whether this person may decide it now, by the run gate's own rule.",
+        "properties": {
+          "after_yes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfterYesView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A fix's or a change's state once approved. Null until it is approved, and for a drafted workflow."
+          },
+          "approval": {
+            "$ref": "#/components/schemas/DraftedApprovalView"
+          },
+          "approval_id": {
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangeEvidenceView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a change to a live workflow made in the sandbox n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
+          },
+          "decline_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Decline Reasons",
+            "type": "array"
+          },
+          "deploy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A drafted workflow's deploy. Null for a fix or a change, which after_yes says."
+          },
+          "digest": {
+            "description": "Send it back with the decision.",
+            "title": "Digest",
+            "type": "string"
+          },
+          "drafted_id": {
+            "title": "Drafted Id",
+            "type": "string"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixEvidenceView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's checks. Null for a drafted workflow's deploy."
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/WorkflowExplained"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "systems": {
+            "description": "Each system it uses, with the address and account the deploy record keeps. Empty for a fix or a change until they deploy the same way.",
+            "items": {
+              "$ref": "#/components/schemas/DeploySystemView"
+            },
+            "title": "Systems",
+            "type": "array"
+          },
+          "why_not": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why this person can't decide it now.",
+            "title": "Why Not"
+          },
+          "writes": {
+            "description": "Each of its writes, and whether it waits for an Approver on each run.",
+            "items": {
+              "$ref": "#/components/schemas/DeployWriteView"
+            },
+            "title": "Writes",
+            "type": "array"
+          },
+          "you_can_decide": {
+            "title": "You Can Decide",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "approval_id",
+          "drafted_id",
+          "revision",
+          "name",
+          "digest",
+          "approval",
+          "report",
+          "you_can_decide",
+          "why_not",
+          "decline_reasons",
+          "deploy",
+          "systems",
+          "writes",
+          "after_yes"
+        ],
+        "title": "DeployApprovalView",
+        "type": "object"
+      },
+      "DeployDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployDeclineReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Needed to decline, from the short list. None to approve."
+          },
+          "verdict": {
+            "enum": [
+              "approve",
+              "decline"
+            ],
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "digest"
+        ],
+        "title": "DeployDecisionIn",
+        "type": "object"
+      },
+      "DeployDeclineReason": {
+        "enum": [
+          "Too risky as it is",
+          "Wrong project or channel",
+          "Not needed"
+        ],
+        "type": "string"
+      },
+      "DeploySystemView": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account the key signs in as, when known.",
+            "title": "Account"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the platform's key for it points. Null if unset.",
+            "title": "Address"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "address",
+          "account"
+        ],
+        "title": "DeploySystemView",
+        "type": "object"
+      },
+      "DeployView": {
+        "additionalProperties": false,
+        "description": "One press of Deploy to live (ADR 0061), as its deploy record keeps it.",
+        "properties": {
+          "approval": {
+            "description": "asked: an Approver decides or decided. off: approval was off at the press. before_adr_0061: it went live before Deploy to live, with no Approver on record.",
+            "enum": [
+              "asked",
+              "off",
+              "before_adr_0061"
+            ],
+            "title": "Approval",
+            "type": "string"
+          },
+          "approval_off_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who turned approval off, when it was off at the press.",
+            "title": "Approval Off By"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Approver's name, once approved.",
+            "title": "Approved By"
+          },
+          "deploy_id": {
+            "title": "Deploy Id",
+            "type": "string"
+          },
+          "pressed_by": {
+            "description": "The name of the person who pressed Deploy to live.",
+            "title": "Pressed By",
+            "type": "string"
+          },
+          "state": {
+            "description": "pressed until its approval is sent; waiting for an Approver; approved, or approval_off when the switch was off at the press; moved into the platform's n8n; tested once the real test run passed; on once it is live. It ends test_failed when the test run didn't pass, failed when n8n or today's check refused it, declined, withdrawn or expired. Nothing went live in any of those.",
+            "enum": [
+              "pressed",
+              "waiting",
+              "approved",
+              "approval_off",
+              "moved",
+              "tested",
+              "on",
+              "test_failed",
+              "failed",
+              "declined",
+              "withdrawn",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stuck": {
+            "description": "n8n didn't answer after every try, so pressing Deploy to live tries again.",
+            "title": "Stuck",
+            "type": "boolean"
+          },
+          "use_case_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The workflow on Workflows, once it is in the platform's n8n.",
+            "title": "Use Case Id"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it ended as it did, in words to show: the decline's reason, or why the test run or n8n didn't take it.",
+            "title": "Words"
+          }
+        },
+        "required": [
+          "deploy_id",
+          "state",
+          "approval",
+          "pressed_by",
+          "approved_by",
+          "approval_off_by",
+          "use_case_id",
+          "words",
+          "stuck"
+        ],
+        "title": "DeployView",
+        "type": "object"
+      },
+      "DeployWriteView": {
+        "additionalProperties": false,
+        "properties": {
+          "asked": {
+            "description": "Every path to it passes an Ask an Approver step.",
+            "title": "Asked",
+            "type": "boolean"
+          },
+          "block": {
+            "title": "Block",
+            "type": "string"
+          },
+          "words": {
+            "description": "Waits for an Approver, or Some paths skip the Ask an Approver step.",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "asked",
+          "words"
+        ],
+        "title": "DeployWriteView",
+        "type": "object"
+      },
       "DevUser": {
         "additionalProperties": false,
         "properties": {
@@ -5399,6 +5766,21 @@
         "title": "DraftChoiceView",
         "type": "object"
       },
+      "DraftDeployIn": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "DraftDeployIn",
+        "type": "object"
+      },
       "DraftIn": {
         "additionalProperties": false,
         "properties": {
@@ -5518,21 +5900,6 @@
           "drafts"
         ],
         "title": "DraftList",
-        "type": "object"
-      },
-      "DraftSendIn": {
-        "additionalProperties": false,
-        "properties": {
-          "revision": {
-            "minimum": 1.0,
-            "title": "Revision",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision"
-        ],
-        "title": "DraftSendIn",
         "type": "object"
       },
       "DraftSettingView": {
@@ -5857,7 +6224,7 @@
             "title": "Expires At"
           },
           "link": {
-            "description": "The set-up approval page, as the Teams card opens it.",
+            "description": "The deploy approval page, as the Teams card opens it.",
             "title": "Link",
             "type": "string"
           },
@@ -5893,7 +6260,7 @@
             "type": "string"
           },
           "status": {
-            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded. None of the three was set up.",
+            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded or deployed with approval off. None of the three went live.",
             "enum": [
               "waiting",
               "approved",
@@ -5968,7 +6335,7 @@
       },
       "DraftedItemView": {
         "additionalProperties": false,
-        "description": "A drafted workflow not set up yet, as Workflows lists it, so it can be found again once\nthe chat that made it is gone.",
+        "description": "A drafted workflow not in the platform's n8n yet, as Workflows lists it, so it can be found\nagain once the chat that made it is gone.",
         "properties": {
           "drafted_id": {
             "title": "Drafted Id",
@@ -6007,15 +6374,15 @@
                 "type": "null"
               }
             ],
-            "description": "When it was sent for approval, while it waits.",
+            "description": "When Deploy to live was pressed, while it waits for an Approver.",
             "title": "Sent At"
           },
           "state": {
             "$ref": "#/components/schemas/ListedState",
-            "description": "As the draft card reads it. approved while n8n is still taking it."
+            "description": "As the draft card reads it. deploying until n8n takes it, when it moves to Workflows."
           },
           "use_case_id": {
-            "description": "The workflow it becomes once set up. Its Sticky Note in n8n links to /workflows/{use_case_id}, which opens this draft until then.",
+            "description": "The workflow it becomes once deployed. Its Sticky Note in n8n links to /workflows/{use_case_id}, which opens this draft until then.",
             "title": "Use Case Id",
             "type": "string"
           }
@@ -6093,60 +6460,14 @@
         "title": "DraftedSandboxView",
         "type": "object"
       },
-      "DraftedSetUpView": {
-        "additionalProperties": false,
-        "properties": {
-          "state": {
-            "description": "setting_up until n8n holds it. set_up once it is a Draft on Workflows. failed when n8n didn't take it, which an Operator can try again. refused when it changed since it was approved, or no longer passes the check, which only a new approval fixes.",
-            "enum": [
-              "setting_up",
-              "set_up",
-              "failed",
-              "refused"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "use_case_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The workflow it is now. Null until set up.",
-            "title": "Use Case Id"
-          },
-          "words": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why not, in words to show.",
-            "title": "Words"
-          }
-        },
-        "required": [
-          "state",
-          "use_case_id",
-          "words"
-        ],
-        "title": "DraftedSetUpView",
-        "type": "object"
-      },
       "DraftedState": {
         "enum": [
           "drafting",
           "not_drafted",
           "draft",
           "waiting",
-          "approved",
+          "deploying",
+          "deployed",
           "declined",
           "discarded"
         ],
@@ -6164,7 +6485,12 @@
                 "type": "null"
               }
             ],
-            "description": "This revision's set-up approval, once sent."
+            "description": "This revision's deploy approval, once sent."
+          },
+          "approval_off": {
+            "description": "The approval switch is off, so Deploy to live goes live at once.",
+            "title": "Approval Off",
+            "type": "boolean"
           },
           "blocks": {
             "description": "Its blocks in the order a run meets them.",
@@ -6173,6 +6499,11 @@
             },
             "title": "Blocks",
             "type": "array"
+          },
+          "can_deploy": {
+            "description": "Whether Deploy to live shows for this person now: on a draft with nothing needed and nothing flagged, or, with approval off, on one still waiting for an Approver, which the press withdraws.",
+            "title": "Can Deploy",
+            "type": "boolean"
           },
           "can_discard": {
             "description": "Whether Discard shows for this person now: only the Operator who drafted it, while it is a draft, waits for approval or was declined, and nobody has it open in the sandbox. Discarding withdraws an approval still waiting.",
@@ -6184,14 +6515,21 @@
             "title": "Can Edit In N8N",
             "type": "boolean"
           },
-          "can_send": {
-            "title": "Can Send",
-            "type": "boolean"
-          },
           "card_revision": {
             "description": "The newest revision that started a card: the first, a change asked for in the chat, or a read-back from n8n. An answer makes a revision on the same card. A card for an older revision settles.",
             "title": "Card Revision",
             "type": "integer"
+          },
+          "deploy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This revision's newest Deploy to live."
           },
           "drafted_id": {
             "title": "Drafted Id",
@@ -6285,7 +6623,7 @@
             "description": "Refining the newest revision's Check on practice systems (ADR 0054, section 7): offered to an Operator, under way, refined, or given up with why. Null when there is nothing to refine, or refining isn't turned on here."
           },
           "replaced_waiting": {
-            "description": "This revision replaced a set-up approval that was still waiting.",
+            "description": "This revision replaced a deploy approval that was still waiting.",
             "title": "Replaced Waiting",
             "type": "boolean"
           },
@@ -6328,17 +6666,6 @@
             ],
             "description": "The newest revision's copy in the sandbox n8n (ADR 0058). Null while drafting or when not drafted."
           },
-          "set_up": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DraftedSetUpView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Its set-up, once approved."
-          },
           "settings": {
             "description": "Every setting, in the plan's order, then the write keys and the Approvers.",
             "items": {
@@ -6365,9 +6692,9 @@
           },
           "state": {
             "$ref": "#/components/schemas/DraftedState",
-            "description": "drafting while the drafter works; not_drafted with said; draft until it is sent; waiting for approval; approved; declined; discarded by its drafter, which takes it off every list for good. An approval that expired or was replaced leaves it a draft."
+            "description": "drafting while the drafter works; not_drafted with said; draft until Deploy to live is pressed; waiting for an Approver; deploying while it moves, is tested and turned on; deployed once it is on; declined; discarded by its drafter, which takes it off every list for good. A deploy that expired, was withdrawn or whose test failed leaves it a draft, with deploy saying why."
           },
-          "why_not_send": {
+          "why_not_deploy": {
             "anyOf": [
               {
                 "type": "string"
@@ -6376,8 +6703,8 @@
                 "type": "null"
               }
             ],
-            "description": "Why Turn on can't ask for the one-time check now, in words shown in its place.",
-            "title": "Why Not Send"
+            "description": "Why Deploy to live can't be pressed now, in words shown in its place.",
+            "title": "Why Not Deploy"
           },
           "words": {
             "description": "The words this revision was drafted from.",
@@ -6404,12 +6731,13 @@
           "notes",
           "in_n8n",
           "can_edit_in_n8n",
-          "can_send",
+          "can_deploy",
           "can_discard",
-          "why_not_send",
+          "why_not_deploy",
           "replaced_waiting",
           "approval",
-          "set_up",
+          "deploy",
+          "approval_off",
           "simulation"
         ],
         "title": "DraftedWorkflowView",
@@ -9100,7 +9428,7 @@
                 "type": "null"
               }
             ],
-            "description": "Its set-up approval, once it waits for approval.",
+            "description": "Its deploy approval, once it waits for approval.",
             "title": "Approval Id"
           },
           "asked_by": {
@@ -9560,6 +9888,14 @@
             "title": "Declined Total",
             "type": "integer"
           },
+          "deploy_approvals": {
+            "description": "Drafted workflows' deploy approvals this person may decide now, the newest first. They are part of Needs you, and the Teams button counts them with the runs.",
+            "items": {
+              "$ref": "#/components/schemas/DeployApprovalItem"
+            },
+            "title": "Deploy Approvals",
+            "type": "array"
+          },
           "drafts": {
             "description": "An Operator's own drafts, the last saved first.",
             "items": {
@@ -9632,14 +9968,6 @@
             "title": "Replied",
             "type": "array"
           },
-          "setup_approvals": {
-            "description": "Drafted workflows' set-up approvals this person may decide now, the newest first. They are part of Needs you, and the Teams button counts them with the runs.",
-            "items": {
-              "$ref": "#/components/schemas/SetUpApprovalItem"
-            },
-            "title": "Setup Approvals",
-            "type": "array"
-          },
           "stopped": {
             "description": "Stopped runs an Operator started, owns or retried, while each is the newest run of its workflow. The newest first. The first 10.",
             "items": {
@@ -9696,7 +10024,7 @@
           "questions_for_me",
           "questions_for_me_total",
           "needs_next",
-          "setup_approvals",
+          "deploy_approvals",
           "drafts",
           "following_up",
           "following_up_total",
@@ -10056,7 +10384,7 @@
           "drafting",
           "draft",
           "waiting",
-          "approved",
+          "deploying",
           "declined"
         ],
         "type": "string"
@@ -15327,206 +15655,6 @@
           "empty",
           "not_found",
           "too_slow"
-        ],
-        "type": "string"
-      },
-      "SetUpApprovalItem": {
-        "additionalProperties": false,
-        "description": "A drafted workflow's set-up approval that this person may decide now (ADR 0051).",
-        "properties": {
-          "approval_id": {
-            "title": "Approval Id",
-            "type": "string"
-          },
-          "drafted_id": {
-            "title": "Drafted Id",
-            "type": "string"
-          },
-          "link": {
-            "description": "Its approval page, as the Teams card opens it.",
-            "title": "Link",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "sent_at": {
-            "format": "date-time",
-            "title": "Sent At",
-            "type": "string"
-          },
-          "sent_by_name": {
-            "title": "Sent By Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "approval_id",
-          "drafted_id",
-          "name",
-          "sent_by_name",
-          "sent_at",
-          "link"
-        ],
-        "title": "SetUpApprovalItem",
-        "type": "object"
-      },
-      "SetUpApprovalView": {
-        "additionalProperties": false,
-        "description": "A set-up approval as the approval page shows it: code's report of the exact revision the\ndigest binds, and whether this person may decide it now, by the run gate's own rule.",
-        "properties": {
-          "after_yes": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AfterYesView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A fix's or a change's state once approved. Null until it is approved, and for a drafted workflow."
-          },
-          "approval": {
-            "$ref": "#/components/schemas/DraftedApprovalView"
-          },
-          "approval_id": {
-            "title": "Approval Id",
-            "type": "string"
-          },
-          "change": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ChangeEvidenceView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a change to a live workflow made in the sandbox n8n (ADR 0058): what differs from the live version, then code's checks and scenarios. Null otherwise."
-          },
-          "decline_reasons": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Decline Reasons",
-            "type": "array"
-          },
-          "digest": {
-            "description": "Send it back with the decision.",
-            "title": "Digest",
-            "type": "string"
-          },
-          "drafted_id": {
-            "title": "Drafted Id",
-            "type": "string"
-          },
-          "fix": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FixEvidenceView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's checks. Null for a drafted workflow's set-up."
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "report": {
-            "$ref": "#/components/schemas/WorkflowExplained"
-          },
-          "revision": {
-            "title": "Revision",
-            "type": "integer"
-          },
-          "set_up": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/DraftedSetUpView"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A drafted workflow's set-up once approved. Null until it is approved, and for a fix or a change, which after_yes says."
-          },
-          "why_not": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Why this person can't decide it now.",
-            "title": "Why Not"
-          },
-          "you_can_decide": {
-            "title": "You Can Decide",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "approval_id",
-          "drafted_id",
-          "revision",
-          "name",
-          "digest",
-          "approval",
-          "report",
-          "you_can_decide",
-          "why_not",
-          "decline_reasons",
-          "set_up",
-          "after_yes"
-        ],
-        "title": "SetUpApprovalView",
-        "type": "object"
-      },
-      "SetUpDecisionIn": {
-        "additionalProperties": false,
-        "properties": {
-          "digest": {
-            "title": "Digest",
-            "type": "string"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SetUpDeclineReason"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Needed to decline, from the short list. None to approve."
-          },
-          "verdict": {
-            "enum": [
-              "approve",
-              "decline"
-            ],
-            "title": "Verdict",
-            "type": "string"
-          }
-        },
-        "required": [
-          "verdict",
-          "digest"
-        ],
-        "title": "SetUpDecisionIn",
-        "type": "object"
-      },
-      "SetUpDeclineReason": {
-        "enum": [
-          "Too risky without approval",
-          "Wrong project or channel",
-          "Not needed"
         ],
         "type": "string"
       },
@@ -21505,6 +21633,220 @@
         ]
       }
     },
+    "/api/v1/deploy-approvals/{approval_id}": {
+      "get": {
+        "description": "A deploy approval as its page shows it: code's report of the exact version its digest binds, each system it uses with the address and account its deploy record keeps, whether each write waits for an Approver on each run, and whether the signed-in person may decide it now. A party to it never may, and nobody may while today's rules find a flag in it or a setting still needed. Anyone on the team who is signed in may read it.",
+        "operationId": "read_deploy_approval_api_v1_deploy_approvals__approval_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "For a fix, also ask the AI model to smooth the report's in-short. It is help for the reader, never the check, and stays null when any check fails.",
+            "in": "query",
+            "name": "reworded",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "For a fix, also ask the AI model to smooth the report's in-short. It is help for the reader, never the check, and stays null when any check fails.",
+              "title": "Reworded",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeployApprovalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such deploy approval"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Read Deploy Approval",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/deploy-approvals/{approval_id}/decisions": {
+      "post": {
+        "description": "An Approver's Approve and deploy, or Decline, for the version with this digest. One Approver who is not a party decides. A decline needs a reason from the short list. Once approved, the deploy goes on: the platform moves the version into n8n, read back and compared by digest, runs the real test run and turns it on. Approval is refused while today's rules find a flag in the version or a setting still needed. 200 when the same decision was recorded before.",
+        "operationId": "decide_deploy_api_v1_deploy_approvals__approval_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeployDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeployApprovalView"
+                }
+              }
+            },
+            "description": "Recorded before"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeployApprovalView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "This person can't decide it now, with why"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such deploy approval"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Pick a reason to decline."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Decide Deploy",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/dev/users": {
       "get": {
         "operationId": "list_dev_users_api_v1_dev_users_get",
@@ -21528,7 +21870,7 @@
     },
     "/api/v1/drafted-workflows": {
       "get": {
-        "description": "Drafted workflows not set up yet, the newest saved first, so a draft can be found again once the chat that made it is gone: the ones you described, or with use_case_id the one that becomes that workflow once set up, whoever described it, as anyone on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links to /workflows/{use_case_id}. One that couldn't be drafted is left out, and one set up is a workflow on GET /api/v1/use-cases.",
+        "description": "Drafted workflows not in the platform's n8n yet, the newest saved first, so a draft can be found again once the chat that made it is gone: the ones you described, or with use_case_id the one that becomes that workflow once deployed, whoever described it, as anyone on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links to /workflows/{use_case_id}. One that couldn't be drafted is left out, and one Deploy to live moved is a workflow on GET /api/v1/use-cases.",
         "operationId": "list_drafted_api_v1_drafted_workflows_get",
         "parameters": [
           {
@@ -21726,7 +22068,7 @@
     },
     "/api/v1/drafted-workflows/in-sandbox": {
       "post": {
-        "description": "Build it in the sandbox (ADR 0058, point 6): makes a drafted workflow from nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. Done in n8n reads it back as a new revision, checked and tried on practice systems as any drafted workflow is, and it is sent for the same set-up approval. Only an Operator with n8n access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the drafted workflow it made, opened again. 403 without n8n access, 409 while your account there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 when the sandbox n8n didn't answer. The platform's own n8n never takes it.",
+        "description": "Build it in the sandbox (ADR 0058, point 6): makes a drafted workflow from nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. Done in n8n reads it back as a new revision, checked and tried on practice systems as any drafted workflow is, and it goes live through the same Deploy to live. Only an Operator with n8n access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the drafted workflow it made, opened again. 403 without n8n access, 409 while your account there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 when the sandbox n8n didn't answer. The platform's own n8n never takes it.",
         "operationId": "build_in_sandbox_api_v1_drafted_workflows_in_sandbox_post",
         "parameters": [
           {
@@ -21816,7 +22158,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}": {
       "get": {
-        "description": "A drafted workflow's newest revision: its state, steps, code's report, the settings still needed, the flags, whether it can be sent for approval and why not, and its set-up approval and set-up once there are. Anyone on the team who is signed in may read it, as anyone may read a workflow's report.",
+        "description": "A drafted workflow's newest revision: its state, steps, code's report, the settings still needed, the flags, whether Deploy to live can be pressed and why not, and its deploy approval and deploy once there are. Anyone on the team who is signed in may read it, as anyone may read a workflow's report.",
         "operationId": "read_drafted_api_v1_drafted_workflows__drafted_id__get",
         "parameters": [
           {
@@ -21907,7 +22249,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/answers": {
       "post": {
-        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest, or while it is open in n8n or isn't a draft. The person who answers becomes a party to its set-up approval.",
+        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest, or while it is open in n8n or isn't a draft. The person who answers becomes a party to its deploy.",
         "operationId": "answer_drafted_api_v1_drafted_workflows__drafted_id__answers_post",
         "parameters": [
           {
@@ -22008,7 +22350,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/changes": {
       "post": {
-        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A set-up approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its set-up approval. 409 when the revision named is not the newest, it is still drafting, or its approval is set up or being set up. A set-up that was refused or given up leaves it a draft to change.",
+        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, it is still drafting, or it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change.",
         "operationId": "change_drafted_api_v1_drafted_workflows__drafted_id__changes_post",
         "parameters": [
           {
@@ -22107,9 +22449,110 @@
         ]
       }
     },
+    "/api/v1/drafted-workflows/{drafted_id}/deploy": {
+      "post": {
+        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real test run, which writes nothing, and turns it on once the test passes. With the approval switch on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. 409, with the words the card shows, while any setting is still needed or the check found a flag.",
+        "operationId": "deploy_drafted_api_v1_drafted_workflows__drafted_id__deploy_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drafted_id",
+            "required": true,
+            "schema": {
+              "title": "Drafted Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftDeployIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftedWorkflowView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such drafted workflow"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Deploy Drafted",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
     "/api/v1/drafted-workflows/{drafted_id}/discard": {
       "post": {
-        "description": "Discard: the drafted workflow leaves Workflows and Home for good, and its copies in the sandbox n8n are removed. A set-up approval still waiting is withdrawn, so no Approver can approve it, and its Teams card says so. The record stays, with who discarded it and when. Only the Operator who drafted it can. 409, with words to show, while it is drafting, open in the sandbox, approved or set up. Discarding it again changes nothing.",
+        "description": "Discard: the drafted workflow leaves Workflows and Home for good, and its copies in the sandbox n8n are removed. A deploy approval still waiting is withdrawn, so no Approver can approve it, and its Teams card says so. The record stays, with who discarded it and when. Only the Operator who drafted it can. 409, with words to show, while it is drafting, open in the sandbox, being deployed or deployed. Discarding it again changes nothing.",
         "operationId": "discard_drafted_api_v1_drafted_workflows__drafted_id__discard_post",
         "parameters": [
           {
@@ -22577,198 +23020,6 @@
           }
         ],
         "summary": "Refine Drafted",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/drafted-workflows/{drafted_id}/send": {
-      "post": {
-        "description": "Sends the newest revision for a set-up approval, to any Approver who is not a party: the person who described it, everyone who changed it, and the sender. It goes to the Teams channel with a link to the approval page. 409, with the words the card shows, while any setting is still needed, when the check found a flag, or when it changes someone's access, until those steps are built.",
-        "operationId": "send_drafted_api_v1_drafted_workflows__drafted_id__send_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "drafted_id",
-            "required": true,
-            "schema": {
-              "title": "Drafted Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DraftSendIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DraftedWorkflowView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such drafted workflow"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Send Drafted",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/drafted-workflows/{drafted_id}/set-up": {
-      "post": {
-        "description": "Tries the set-up of an approved revision again, after n8n didn't take it.",
-        "operationId": "set_up_drafted_again_api_v1_drafted_workflows__drafted_id__set_up_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "drafted_id",
-            "required": true,
-            "schema": {
-              "title": "Drafted Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DraftedWorkflowView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Only an Operator can do this, or the person is not on the People list"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such drafted workflow"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Set Up Drafted Again",
         "tags": [
           "builder"
         ]
@@ -26380,220 +26631,6 @@
         "summary": "Connect Model",
         "tags": [
           "settings"
-        ]
-      }
-    },
-    "/api/v1/setup-approvals/{approval_id}": {
-      "get": {
-        "description": "A set-up approval as its page shows it: code's report of the exact revision its digest binds, and whether the signed-in person may decide it now. A party to it never may, and nobody may while today's rules find a flag in it, a setting still needed, or a change to someone's access. Anyone on the team who is signed in may read it.",
-        "operationId": "read_set_up_approval_api_v1_setup_approvals__approval_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "approval_id",
-            "required": true,
-            "schema": {
-              "title": "Approval Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "For a fix, also ask the AI model to smooth the report's in-short. It is help for the reader, never the check, and stays null when any check fails.",
-            "in": "query",
-            "name": "reworded",
-            "required": false,
-            "schema": {
-              "default": false,
-              "description": "For a fix, also ask the AI model to smooth the report's in-short. It is help for the reader, never the check, and stays null when any check fails.",
-              "title": "Reworded",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetUpApprovalView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Signed in, but not on the People list. Ask an Operator to add you"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such set-up approval"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Read Set Up Approval",
-        "tags": [
-          "builder"
-        ]
-      }
-    },
-    "/api/v1/setup-approvals/{approval_id}/decisions": {
-      "post": {
-        "description": "An Approver's approve or decline to set up the revision with this digest. One Approver who is not a party decides. A decline needs a reason from the short list. Once approved, the platform sets it up as a Draft in n8n, read back and compared by digest. Approval is refused while today's rules find a flag in the revision, a setting still needed, or a change to someone's access. 200 when the same decision was recorded before.",
-        "operationId": "decide_set_up_api_v1_setup_approvals__approval_id__decisions_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "approval_id",
-            "required": true,
-            "schema": {
-              "title": "Approval Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetUpDecisionIn"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetUpApprovalView"
-                }
-              }
-            },
-            "description": "Recorded before"
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SetUpApprovalView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "This person can't decide it now, with why"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "No such set-up approval"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Pick a reason to decline."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
-          }
-        },
-        "security": [
-          {
-            "DevUser": []
-          },
-          {
-            "OidcBearer": []
-          }
-        ],
-        "summary": "Decide Set Up",
-        "tags": [
-          "builder"
         ]
       }
     },

@@ -1,16 +1,16 @@
-"""Set-up approvals (ADR 0051, flow steps 7 to 9): an Approver's yes to set up one revision of a
-drafted workflow, bound to that revision's digest.
+"""Deploy approvals (ADR 0061, section 2): an Approver's yes to put one version live, bound to
+that version's digest, while the approval switch is on.
 
 The gate is the one every run's request goes through (approvals.py): any Approver on the team who
 is not a party decides, a party is refused as own work, and a decision on another digest is
-refused. One step, or two in order when the builder asks for two, as for a change to a live
-workflow that changes someone's access (ADR 0058). A drafted workflow that changes someone's
-access is still held by the builder until build step 10. A request waits two working days, as
-ADR 0024 says, and a new revision replaces one that still waits.
+refused. One Approver decides: two come only through an Ask an Approver step inside a workflow
+(the team lead's answer 2). A request waits two working days, as ADR 0024 says, and a new revision
+replaces one that still waits.
 
 After the person's own step the platform posts the request in Teams, shows its outcome there,
-and, once approved, has the use case builder set the approved revision up. Each is a job keyed by
-our own request id, retried on the run outbox's delays."""
+and, once approved, tells the use case builder, whose deploy goes on from there. Each is a job
+keyed by our own request id, retried on the run outbox's delays. A drafted workflow's deploy, a
+change's and a fix's share this gate, keyed by the drafted id, the change id or the fix id."""
 
 import asyncio
 import contextlib
@@ -58,20 +58,21 @@ from platform_api.shared import ApprovalId, Digest, Principal, UserId, new_id
 
 log = logging.getLogger(__name__)
 
-SET_UP_LINK: Final = "/setup-approvals/{approval_id}"
-DECLINE_REASONS: Final = ("Too risky without approval", "Wrong project or channel", "Not needed")
-"""Why an Approver declines a set-up, picked from a short list (chat-first README, decision 3)."""
-type SetUpDeclineReason = Literal[
-    "Too risky without approval", "Wrong project or channel", "Not needed"
-]
-REASONS_NOW: Final[Mapping[str, str]] = {"Too risky without a yes": "Too risky without approval"}
-"""A reason recorded before 25 Nov 2026, in the words it reads in now."""
-NOTHING_SET_UP: Final = "Nothing was set up."
+DEPLOY_LINK: Final = "/deploy-approvals/{approval_id}"
+DECLINE_REASONS: Final = ("Too risky as it is", "Wrong project or channel", "Not needed")
+"""Why an Approver declines a deploy, picked from a short list (chat-first README, 3 Dec)."""
+type DeployDeclineReason = Literal["Too risky as it is", "Wrong project or channel", "Not needed"]
+REASONS_NOW: Final[Mapping[str, str]] = {
+    "Too risky without a yes": "Too risky as it is",
+    "Too risky without approval": "Too risky as it is",
+}
+"""A reason recorded before 3 Dec 2026, in the words it reads in now."""
+NOTHING_WENT_LIVE: Final = "Nothing went live."
 LEASE: Final = timedelta(minutes=5)
-"""Long enough for a set-up to create the workflow in n8n and read it back."""
+"""Long enough for the builder to take a decided request in."""
 WORK_EVERY: Final = timedelta(seconds=5)
 type SetUpEnded = Literal["expired", "replaced", "withdrawn"]
-"""How a set-up approval nobody decided ended: nobody answered in time, a new revision replaced
+"""How a deploy approval nobody decided ended: nobody answered in time, a new revision replaced
 it, or its drafted workflow was discarded."""
 STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
     Ended.EXPIRED: "expired",
@@ -81,27 +82,21 @@ STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
 ENDED_AS: Final[Mapping[str, Ended]] = {stored: ended for ended, stored in STORED_AS.items()}
 
 type JobKind = Literal["announce", "outcome", "set_up"]
-STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
-    1: (ApprovalStep("Any Approver", AnyApprover()),),
-    2: (
-        ApprovalStep("First Approver", AnyApprover()),
-        ApprovalStep("Second Approver", AnyApprover()),
-    ),
-}
+STEPS: Final[tuple[ApprovalStep, ...]] = (ApprovalStep("Any Approver", AnyApprover()),)
 
 
-def set_up_link(approval_id: ApprovalId) -> str:
-    return SET_UP_LINK.format(approval_id=approval_id)
+def deploy_link(approval_id: ApprovalId) -> str:
+    return DEPLOY_LINK.format(approval_id=approval_id)
 
 
 def set_up_ended(ended: Ended) -> SetUpEnded:
-    """How a set-up approval nobody decided ended, in the word its page and its Teams card use."""
+    """How a deploy approval nobody decided ended, in the word its page and its Teams card use."""
     return STORED_AS[ended]
 
 
 @dataclass(frozen=True)
-class SetUpAsk:
-    """What the builder sends for approval: one revision, by its digest, with the parties it
+class DeployAsk:
+    """What the builder sends for approval: one version, by its digest, with the parties it
     worked out and the words the Teams card shows."""
 
     drafted_id: str
@@ -111,8 +106,6 @@ class SetUpAsk:
     in_short: str
     parties: frozenset[UserId]
     sent_by: UserId
-    approvers: Literal[1, 2] = 1
-    """Two, one after the other, for a change to someone's access (ADR 0058, decision 4)."""
 
 
 @dataclass(frozen=True)
@@ -196,7 +189,7 @@ class NoSuchRequest:
 type SetUpDecision = Decided | DecisionRefused | NoSuchRequest
 
 
-class SetUpApprovals:
+class DeployApprovals:
     def __init__(
         self,
         db: Database,
@@ -222,16 +215,16 @@ class SetUpApprovals:
     def nudge(self) -> None:
         self._wake.set()
 
-    async def send(self, ask: SetUpAsk) -> SetUpRequest:
+    async def send(self, ask: DeployAsk) -> SetUpRequest:
         """A request for this revision. Sending the same revision again while its request still
-        waits answers that request."""
+        waits answers that request. One sent before 3 Dec 2026 for two Approvers is replaced."""
         async with self._db.transaction("orchestration") as uow:
             for waiting in await _requests_of(uow, ask.drafted_id, lock=True):
                 if waiting.ended is None and not await _decisions(uow, waiting.id):
                     if (
                         waiting.revision == ask.revision
                         and waiting.digest == ask.digest
-                        and len(waiting.policy.steps) == ask.approvers
+                        and waiting.policy.steps == STEPS
                     ):
                         return waiting
                     await self._end(uow, waiting, Ended.CANCELLED)
@@ -242,7 +235,7 @@ class SetUpApprovals:
                 digest=ask.digest,
                 name=ask.name,
                 in_short=ask.in_short,
-                policy=ApprovalPolicy(STEPS[ask.approvers]),
+                policy=ApprovalPolicy(STEPS),
                 parties=ask.parties,
                 sent_by=ask.sent_by,
                 created_at=uow.now,
@@ -304,7 +297,7 @@ class SetUpApprovals:
             return await _names(uow, ids)
 
     async def waiting_for(self, principal: Principal) -> list[SetUpState]:
-        """Every set-up approval still waiting that this person may decide now, by the gate's own
+        """Every deploy approval still waiting that this person may decide now, by the gate's own
         rule, the newest first."""
         async with self._db.transaction("orchestration") as uow:
             rows = await (
@@ -336,7 +329,7 @@ class SetUpApprovals:
         principal: Principal,
         verdict: Verdict,
         seen_digest: Digest,
-        reason: SetUpDeclineReason | None,
+        reason: DeployDeclineReason | None,
     ) -> SetUpDecision:
         """The gate's rules decide alone. A decline needs a reason from the short list, which the
         route holds to; it rides along only on a decline the gate recorded."""
@@ -400,7 +393,7 @@ class SetUpApprovals:
             try:
                 await self.work_once()
             except Exception:
-                log.exception("the set-up approvals' jobs failed")
+                log.exception("the deploy approvals' jobs failed")
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), every.total_seconds())
@@ -449,10 +442,9 @@ class SetUpApprovals:
                     name=request.name,
                     in_short=request.in_short,
                     sent_by=names[request.sent_by],
-                    link=set_up_link(request.id),
-                    open_url=f"{self._public_base_url}{set_up_link(request.id)}",
+                    link=deploy_link(request.id),
+                    open_url=f"{self._public_base_url}{deploy_link(request.id)}",
                     not_deciding=tuple(sorted({names[p] for p in request.parties})),
-                    approvers=2 if len(request.policy.steps) == 2 else 1,
                 )
                 ref = await self._channel.announce_set_up(notice)
                 async with self._db.transaction("orchestration") as uow:
@@ -598,9 +590,9 @@ class SetUpApprovals:
             verdict=verdict,
             by=by,
             use_case_name=request.name,
-            open_url=f"{self._public_base_url}{set_up_link(request.id)}",
+            open_url=f"{self._public_base_url}{deploy_link(request.id)}",
             reason=reason,
-            nothing=NOTHING_SET_UP,
+            nothing=NOTHING_WENT_LIVE,
         )
 
 

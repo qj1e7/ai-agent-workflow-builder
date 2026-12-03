@@ -148,21 +148,21 @@ def test_p4_an_approver_never_approves_their_own_deploy(api: Api, mock_model: No
     view = answer(api, "alice", view, APPROVERS, choice=ANY_APPROVER)
     revision = {"revision": view["revision"]}
     sent = api.post(
-        "alice", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,)
+        "alice", f"/api/v1/drafted-workflows/{drafted_id}/deploy", revision, expect=(200,)
     )
     approval_id = sent.json()["approval"]["approval_id"]
 
-    page = api.get("alice", f"/api/v1/setup-approvals/{approval_id}")
+    page = api.get("alice", f"/api/v1/deploy-approvals/{approval_id}")
     assert page["you_can_decide"] is False
     decision = {"verdict": "approve", "digest": page["digest"]}
-    path = f"/api/v1/setup-approvals/{approval_id}/decisions"
+    path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
     refused = api.post("alice", path, decision, expect=(403,)).json()
     assert refused["detail"].startswith("You can't approve it."), refused
     api.post("bob", path, decision, expect=(201,))
 
-    done = drafted_now(api, drafted_id, ("set_up", "failed", "refused"))
-    assert done["set_up"]["state"] == "set_up", done["set_up"]
-    tidy(api, done["set_up"]["use_case_id"])
+    done = drafted_now(api, drafted_id, ("on", "test_failed", "failed"), seconds=120)
+    assert (done["deploy"]["state"], done["deploy"]["approved_by"]) == ("on", "Bob"), done["deploy"]
+    tidy(api, done["deploy"]["use_case_id"])
 
 
 def test_p5_a_test_run_writes_nothing_and_posts_nothing(api: Api, mock_model: None):

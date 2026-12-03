@@ -4,16 +4,16 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_views import (
+    DeployApprovalView,
+    DeployDecisionIn,
     DraftAnswerIn,
     DraftChangeIn,
+    DraftDeployIn,
     DraftedListView,
     DraftedWorkflowView,
     DraftInN8nIn,
-    DraftSendIn,
     DraftSimulationIn,
     DraftWorkflowIn,
-    SetUpApprovalView,
-    SetUpDecisionIn,
 )
 from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
@@ -31,7 +31,7 @@ router = APIRouter(prefix="/api/v1", tags=["builder"])
 
 DRAFT_WORKFLOWS = "Only an Operator can draft workflows. Ask an Operator on the team."
 NO_SUCH_DRAFT = "No such drafted workflow"
-NO_SUCH_SET_UP = "No such set-up approval"
+NO_SUCH_APPROVAL = "No such deploy approval"
 DECLINE_NEEDS_A_REASON = "Pick a reason to decline."
 APPROVE_HAS_NO_REASON = "Only a decline has a reason."
 
@@ -93,7 +93,8 @@ async def start_drafting(
     "nothing, with one Manual Trigger, and opens it at once in your own space in the sandbox "
     "n8n, as Edit in n8n opens a draft. It answers where it is in the sandbox n8n's editor. "
     "Done in n8n reads it back as a new revision, checked and tried on practice systems as any "
-    "drafted workflow is, and it is sent for the same set-up approval. Only an Operator with n8n "
+    "drafted workflow is, and it goes live through the same Deploy to live. Only an Operator with "
+    "n8n "
     "access and a ready account in the sandbox n8n can. The same Idempotency-Key answers the "
     "drafted workflow it made, opened again. 403 without n8n access, 409 while your account "
     "there isn't ready, n8n's error workflow isn't loaded, or there is no sandbox n8n here, 503 "
@@ -118,12 +119,12 @@ async def build_in_sandbox(
 
 @router.get(
     "/drafted-workflows",
-    description="Drafted workflows not set up yet, the newest saved first, so a draft can be "
-    "found again once the chat that made it is gone: the ones you described, or with "
-    "use_case_id the one that becomes that workflow once set up, whoever described it, as anyone "
-    "on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links to "
-    "/workflows/{use_case_id}. One that couldn't be drafted is left out, and one set up is a "
-    "workflow on GET /api/v1/use-cases.",
+    description="Drafted workflows not in the platform's n8n yet, the newest saved first, so a "
+    "draft can be found again once the chat that made it is gone: the ones you described, or with "
+    "use_case_id the one that becomes that workflow once deployed, whoever described it, as "
+    "anyone on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links "
+    "to /workflows/{use_case_id}. One that couldn't be drafted is left out, and one Deploy to live "
+    "moved is a workflow on GET /api/v1/use-cases.",
     responses={**SIGNED_IN},
 )
 async def list_drafted(
@@ -137,8 +138,8 @@ async def list_drafted(
 @router.get(
     "/drafted-workflows/{drafted_id}",
     description="A drafted workflow's newest revision: its state, steps, code's report, the "
-    "settings still needed, the flags, whether it can be sent for approval and why not, and its "
-    "set-up approval and set-up once there are. Anyone on the team who is signed in may read it, "
+    "settings still needed, the flags, whether Deploy to live can be pressed and why not, and its "
+    "deploy approval and deploy once there are. Anyone on the team who is signed in may read it, "
     "as anyone may read a workflow's report.",
     responses={**SIGNED_IN, 404: error_response(NO_SUCH_DRAFT)},
 )
@@ -156,11 +157,10 @@ async def read_drafted(
     status_code=202,
     description="A change asked for in the chat. The drafter gets the plan as it stands and these "
     "words, and its whole new plan becomes the next revision, drafting now. A setting with the "
-    "same id and kind keeps its value unless the words change it. A set-up approval still waiting "
-    "is replaced. Any Operator may ask for a change, and so becomes a party to its set-up "
-    "approval. 409 when the revision named is not the newest, it is still drafting, or its "
-    "approval is set up or being set up. A set-up that was refused or given up leaves it a draft "
-    "to change.",
+    "same id and kind keeps its value unless the words change it. A deploy approval still waiting "
+    "is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 "
+    "when the revision named is not the newest, it is still drafting, or it is being deployed or "
+    "is on Workflows. A deploy that ended with nothing live leaves it a draft to change.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
 async def change_drafted(
@@ -173,18 +173,21 @@ async def change_drafted(
 
 
 @router.post(
-    "/drafted-workflows/{drafted_id}/send",
-    description="Sends the newest revision for a set-up approval, to any Approver who is not a "
-    "party: the person who described it, everyone who changed it, and the sender. It goes to the "
-    "Teams channel with a link to the approval page. 409, with the words the card shows, while "
-    "any setting is still needed, when the check found a flag, or when it changes someone's "
-    "access, until those steps are built.",
+    "/drafted-workflows/{drafted_id}/deploy",
+    description="Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, "
+    "runs the real test run, which writes nothing, and turns it on once the test passes. With "
+    "the approval switch on, it first waits for any Approver who is not a party: the person who "
+    "described it, everyone who changed it or answered its questions, and the person who pressed. "
+    "The request goes to the Teams channel with a link to the approval page. With the switch "
+    "off, it goes at once, and a request still waiting is withdrawn. Pressing again while a "
+    "deploy is on its way answers that deploy, and tries again a step n8n didn't take. 409, with "
+    "the words the card shows, while any setting is still needed or the check found a flag.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
-async def send_drafted(
-    drafted_id: str, body: DraftSendIn, principal: Drafter, drafted: CurrentDrafted
+async def deploy_drafted(
+    drafted_id: str, body: DraftDeployIn, principal: Drafter, drafted: CurrentDrafted
 ) -> DraftedWorkflowView:
-    answer = await drafted.send(drafted_id, principal, body.revision)
+    answer = await drafted.deploy(drafted_id, principal, body.revision)
     _refused(answer)
     assert isinstance(answer, DraftedWorkflowView)
     return answer
@@ -199,7 +202,7 @@ async def send_drafted(
     "reads it and finds it in the team's own data. 409, with the words the card shows, when code "
     "reads nothing in it, when it is shaped like a key, when the revision named is not the newest, "
     "or while it is open in n8n or isn't a draft. The person who answers becomes a party to its "
-    "set-up approval.",
+    "deploy.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
 async def answer_drafted(
@@ -286,10 +289,11 @@ async def stop_drafted_in_n8n(
 @router.post(
     "/drafted-workflows/{drafted_id}/discard",
     description="Discard: the drafted workflow leaves Workflows and Home for good, and its "
-    "copies in the sandbox n8n are removed. A set-up approval still waiting is withdrawn, so no "
+    "copies in the sandbox n8n are removed. A deploy approval still waiting is withdrawn, so no "
     "Approver can approve it, and its Teams card says so. The record stays, with who discarded "
     "it and when. Only the Operator who drafted it can. 409, with words to show, while it is "
-    "drafting, open in the sandbox, approved or set up. Discarding it again changes nothing.",
+    "drafting, open in the sandbox, being deployed or deployed. Discarding it again changes "
+    "nothing.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
@@ -345,29 +349,16 @@ async def refine_drafted(
     return answer
 
 
-@router.post(
-    "/drafted-workflows/{drafted_id}/set-up",
-    description="Tries the set-up of an approved revision again, after n8n didn't take it.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
-)
-async def set_up_drafted_again(
-    drafted_id: str, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.set_up_again(drafted_id, principal)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
-
-
 @router.get(
-    "/setup-approvals/{approval_id}",
-    description="A set-up approval as its page shows it: code's report of the exact revision "
-    "its digest binds, and whether the signed-in person may decide it now. A party to it never "
-    "may, and nobody may while today's rules find a flag in it, a setting still needed, or a "
-    "change to someone's access. Anyone on the team who is signed in may read it.",
-    responses={**SIGNED_IN, 404: error_response(NO_SUCH_SET_UP)},
+    "/deploy-approvals/{approval_id}",
+    description="A deploy approval as its page shows it: code's report of the exact version its "
+    "digest binds, each system it uses with the address and account its deploy record keeps, "
+    "whether each write waits for an Approver on each run, and whether the signed-in person may "
+    "decide it now. A party to it never may, and nobody may while today's rules find a flag in "
+    "it or a setting still needed. Anyone on the team who is signed in may read it.",
+    responses={**SIGNED_IN, 404: error_response(NO_SUCH_APPROVAL)},
 )
-async def read_set_up_approval(
+async def read_deploy_approval(
     approval_id: str,
     principal: CurrentPrincipal,
     drafted: CurrentDrafted,
@@ -378,36 +369,37 @@ async def read_set_up_approval(
             "is help for the reader, never the check, and stays null when any check fails."
         ),
     ] = False,
-) -> SetUpApprovalView:
+) -> DeployApprovalView:
     view = await drafted.approval(approval_id, principal, reworded)
     if view is None:
-        raise HTTPException(404, NO_SUCH_SET_UP)
+        raise HTTPException(404, NO_SUCH_APPROVAL)
     return view
 
 
 @router.post(
-    "/setup-approvals/{approval_id}/decisions",
+    "/deploy-approvals/{approval_id}/decisions",
     status_code=201,
-    description="An Approver's approve or decline to set up the revision with this digest. One "
-    "Approver who is not a party decides. A decline needs a reason from the short list. Once "
-    "approved, the platform sets it up as a Draft in n8n, read back and compared by digest. "
-    "Approval is refused while today's rules find a flag in the revision, a setting still needed, "
-    "or a change to someone's access. 200 when the same decision was recorded before.",
+    description="An Approver's Approve and deploy, or Decline, for the version with this digest. "
+    "One Approver who is not a party decides. A decline needs a reason from the short list. Once "
+    "approved, the deploy goes on: the platform moves the version into n8n, read back and "
+    "compared by digest, runs the real test run and turns it on. Approval is refused while "
+    "today's rules find a flag in the version or a setting still needed. 200 when the same "
+    "decision was recorded before.",
     responses={
         **SIGNED_IN,
-        200: {"model": SetUpApprovalView, "description": "Recorded before"},
+        200: {"model": DeployApprovalView, "description": "Recorded before"},
         403: error_response("This person can't decide it now, with why"),
-        404: error_response(NO_SUCH_SET_UP),
+        404: error_response(NO_SUCH_APPROVAL),
         422: error_response(DECLINE_NEEDS_A_REASON),
     },
 )
-async def decide_set_up(
+async def decide_deploy(
     approval_id: str,
-    body: SetUpDecisionIn,
+    body: DeployDecisionIn,
     principal: CurrentPrincipal,
     drafted: CurrentDrafted,
     response: Response,
-) -> SetUpApprovalView:
+) -> DeployApprovalView:
     if body.verdict == "decline" and body.reason is None:
         raise HTTPException(422, DECLINE_NEEDS_A_REASON)
     if body.verdict == "approve" and body.reason is not None:
@@ -416,7 +408,7 @@ async def decide_set_up(
         case Forbidden(words=words):
             raise HTTPException(403, words)
         case NotFound():
-            raise HTTPException(404, NO_SUCH_SET_UP)
+            raise HTTPException(404, NO_SUCH_APPROVAL)
         case (view, recorded_now):
             response.status_code = 201 if recorded_now else 200
             return view

@@ -10,8 +10,7 @@ import httpx
 import psycopg
 import pytest
 
-from platform_api.orchestration import ApprovedSetUp
-from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId
+from platform_api.shared import Principal, Role, UserId
 from tests.test_drafted_list import listed
 from tests.test_drafted_set_up_recovery import decide, page, retried
 from tests.test_drafted_workflows import Lab, lab
@@ -31,7 +30,7 @@ async def discard(lab: Lab, drafted_id: str, user: str = "alice") -> httpx.Respo
 
 async def sent(lab: Lab) -> tuple[dict[str, Any], str]:
     view = await lab.mine((await lab.start())["drafted_id"])
-    r = await lab.send(view["drafted_id"], view["revision"])
+    r = await lab.deploy(view["drafted_id"], view["revision"])
     assert r.status_code == 200, r.text
     return r.json(), r.json()["approval"]["approval_id"]
 
@@ -65,7 +64,7 @@ async def test_a_discarded_draft_leaves_the_list_and_the_sandbox_but_its_record_
     r = await discard(lab, drafted_id)
 
     assert r.status_code == 200, r.text
-    assert (r.json()["state"], r.json()["can_discard"], r.json()["can_send"]) == (
+    assert (r.json()["state"], r.json()["can_discard"], r.json()["can_deploy"]) == (
         "discarded",
         False,
         False,
@@ -128,13 +127,10 @@ async def test_an_approved_draft_is_not_discarded(lab: Lab):
     assert (await decide(lab, approval_id)).status_code == 201
 
     r = await discard(lab, view["drafted_id"])
-    assert (r.status_code, r.json()["detail"]) == (
-        409,
-        "It's approved, and it's being set up in n8n now.",
-    )
-    await lab.approvals.work_once()
+    assert (r.status_code, r.json()["detail"]) == (409, "It's being deployed to live now.")
+    await lab.work()
     assert (await discard(lab, view["drafted_id"])).json()["detail"] == (
-        "It's set up already. Change it from Workflows."
+        "It's on Workflows now. Change it from there."
     )
     assert (await kept_row(lab, view["drafted_id"]))["discarded_at"] is None
 
@@ -158,7 +154,7 @@ async def test_a_discarded_draft_takes_no_change_answer_send_or_edit(lab: Lab):
     base = f"/api/v1/drafted-workflows/{drafted_id}"
 
     change = await lab.call("alice", "POST", f"{base}/changes", {"words": "at 10", "revision": 2})
-    send = await lab.send(drafted_id, revision)
+    send = await lab.deploy(drafted_id, revision)
     edit = await lab.call("alice", "POST", f"{base}/n8n", {"revision": revision})
 
     assert [r.status_code for r in (change, send, edit)] == [409, 409, 409]
@@ -166,38 +162,22 @@ async def test_a_discarded_draft_takes_no_change_answer_send_or_edit(lab: Lab):
     assert lab.drafter.asked[-1][0] != "at 10"
 
 
-async def test_a_discarded_draft_is_never_set_up_even_by_an_approval_from_before(lab: Lab):
+async def test_a_discarded_draft_never_goes_live_even_by_an_approval_from_before(lab: Lab):
     view, approval_id = await sent(lab)
     assert (await decide(lab, approval_id)).status_code == 201
     lab.n8n.down = True
     await retried(lab, lab.db, 9)
-    assert (await lab.read(view["drafted_id"]))["set_up"]["state"] == "failed"
+    assert (await lab.read(view["drafted_id"]))["deploy"]["stuck"] is True
     lab.n8n.down = False
 
-    digest = (await page(lab, approval_id))["digest"]
     assert (await discard(lab, view["drafted_id"])).status_code == 200
-    again = await lab.call(
-        "carol", "POST", f"/api/v1/drafted-workflows/{view['drafted_id']}/set-up"
-    )
-    await lab.drafted.set_up(
-        ApprovedSetUp(
-            ApprovalId(approval_id),
-            view["drafted_id"],
-            view["revision"],
-            Digest(digest),
-            (UserId("bob"),),
-            frozenset({UserId("alice"), UserId("carol")}),
-        )
-    )
+    again = await lab.deploy(view["drafted_id"], view["revision"])
+    await retried(lab, lab.db)
 
     assert (again.status_code, again.json()["detail"]) == (409, "It was discarded.")
     assert lab.n8n.saved == [] and await lab.use_cases() == []
     shown = await page(lab, approval_id)
-    assert shown["set_up"] == {
-        "state": "refused",
-        "use_case_id": None,
-        "words": "It was discarded, so it isn't set up.",
-    }
+    assert shown["deploy"]["state"] == "withdrawn"
 
 
 async def test_the_records_never_hold_a_drafted_workflow_both_discarded_and_set_up(lab: Lab):

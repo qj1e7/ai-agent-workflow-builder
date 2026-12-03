@@ -17,13 +17,14 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder.deploys import Deploys
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.db import Database
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     NotSimulated,
@@ -38,9 +39,17 @@ from platform_api.orchestration.simulation_gateway import (
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, drafted
-from tests.test_setup_approvals import Channel
+from tests.test_drafted_workflows import (
+    WORDS,
+    Channels,
+    Drafter,
+    Facts,
+    N8n,
+    deploys_for,
+    drafted,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -120,7 +129,8 @@ class Bench:
     simulations: Simulations
     driver: Driver
     client: httpx.AsyncClient
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
+    deploys: Deploys
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -165,7 +175,7 @@ async def bench_of(
 ) -> AsyncIterator[Bench]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
-    approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     simulations = Simulations(db, driver) if limit is None else Simulations(db, driver, limit=limit)
     drafted_workflows = DraftedWorkflows(
         db,
@@ -179,12 +189,15 @@ async def bench_of(
         simulations=simulations,
     )
     approvals.serve(drafted_workflows)
+    deploys, _, _ = deploys_for(db, approvals, drafted_workflows, people)
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.drafted = drafted_workflows
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        yield Bench(db, drafted_workflows, simulations, driver or Driver(), client, approvals)
+        yield Bench(
+            db, drafted_workflows, simulations, driver or Driver(), client, approvals, deploys
+        )
     if driver is not None and driver.hold is not None:
         driver.hold.set()
     await drafted_workflows.settle()
@@ -284,7 +297,7 @@ async def test_a_failed_case_leads_with_code_s_grade_and_the_explainer_only_help
         "happened": "It failed, and n8n names no block.",
         "note": NOTE,
     }
-    assert (after["can_send"], after["why_not_send"]) == (True, None)
+    assert (after["can_deploy"], after["why_not_deploy"]) == (True, None)
     assert after["simulation"]["not_tried"] == [PINNED.model_dump()]
 
 
@@ -553,23 +566,24 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     sent = await bench.call(
         "carol",
         "POST",
-        f"/api/v1/drafted-workflows/{drafted_id}/send",
+        f"/api/v1/drafted-workflows/{drafted_id}/deploy",
         {"revision": view["revision"]},
     )
     assert sent.status_code == 200, sent.text
     approval_id = sent.json()["approval"]["approval_id"]
-    page = (await bench.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     decided = await bench.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert decided.status_code == 201, decided.text
 
     await bench.approvals.work_once()
+    await bench.deploys.work_once()
 
-    assert (await bench.read(drafted_id))["state"] == "approved"
+    assert (await bench.read(drafted_id))["state"] == "deploying"
     assert await bench.digests() == [page["digest"]]
     await bench.drafted.settle()
     assert len(bench.driver.versions) == 2

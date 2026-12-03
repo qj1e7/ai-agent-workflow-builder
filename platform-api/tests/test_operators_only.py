@@ -52,7 +52,7 @@ OPEN_TO: dict[tuple[str, str], str] = {
         "Approvers decide on a request. The domain refuses anyone else and their own work, "
         "and keeps the access review's two Approvers in turn."
     ),
-    ("POST", "/api/v1/setup-approvals/{approval_id}/decisions"): (
+    ("POST", "/api/v1/deploy-approvals/{approval_id}/decisions"): (
         "Approvers decide whether to set up a drafted workflow. The same gate as a run's "
         "refuses anyone else and every party to it: who described it, changed it, answered its "
         "questions or sent it "
@@ -74,6 +74,10 @@ OPEN_TO: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/settings/model/address-decision"): (
         "Approvers confirm a new AI model address. The route refuses anyone else, and the "
         "person who entered it."
+    ),
+    ("PUT", "/api/v1/settings/approval"): (
+        "Only an Approver turns the approval switch off or on (ADR 0061, section 2). The domain "
+        "refuses anyone else with the role read again as the flip commits."
     ),
     ("POST", "/api/v1/planner/answer"): (
         "Anyone signed in asks the Planner, and it keeps nothing. Someone who isn't an Operator "

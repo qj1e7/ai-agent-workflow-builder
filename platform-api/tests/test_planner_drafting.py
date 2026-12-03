@@ -40,8 +40,8 @@ from platform_api.orchestration import (
     SetupCardAnswer,
     WatchlistAnswer,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.support import LOCAL_ENV
 from tests.test_builder_http import (
@@ -57,8 +57,8 @@ from tests.test_builder_http import (
     SecondCallRepeats,
     a_check,
 )
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_workflows import WORDS, Drafter, Facts, N8n
-from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -88,7 +88,7 @@ async def chat(db: Database) -> AsyncIterator[Chat]:
         db, SecondCallRepeats(), watchlist, "http://localhost:8000", history=RunBook()
     )
     drafter = Drafter()
-    approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db, drafter, approvals, Facts(), N8n(), "https://portal.example", TEAM_TIME_ZONE.key
     )

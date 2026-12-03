@@ -1084,6 +1084,14 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
         )
 
 
+def asked_before_writes(document: Mapping[str, Any]) -> dict[str, bool]:
+    """Each of our writes by name, and whether every path to it leaves an Ask an Approver step by
+    its Yes exit, as a deploy record keeps it (ADR 0061, section 4)."""
+    flow = read_flow(document)
+    unasked = {f.block for f in _yes_before_writes(flow) if f.rule == "no_yes_before_write"}
+    return {block.name: block.name not in unasked for block in flow.of_kind("write")}
+
+
 def _kind(flow: Flow, name: str) -> BlockKind | None:
     spec = flow.blocks[name].spec
     return None if spec is None else spec.kind

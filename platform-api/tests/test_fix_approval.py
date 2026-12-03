@@ -67,14 +67,14 @@ from platform_api.orchestration import (
     RunInN8n,
     WorkflowPlan,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE, Principal, RunId, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n
-from tests.test_setup_approvals import Channel
+from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, deploys_for
 
 pytestmark = pytest.mark.anyio
 
@@ -251,21 +251,11 @@ class FixLab:
         )
 
     async def set_up_and_stop(self, **stop: Any) -> str:
-        """A drafted workflow Alice described and Carol sent, that Bob approved, set up and
-        turned on, whose run stopped."""
+        """A drafted workflow Alice described and Carol deployed to live, that Bob approved,
+        moved, tested and turned on, whose run stopped."""
         lab = self.lab
         view = await lab.start(user="alice")
-        sent = (await lab.send(view["drafted_id"], view["revision"], user="carol")).json()
-        approval_id = sent["approval"]["approval_id"]
-        page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
-        decided = await lab.call(
-            "bob",
-            "POST",
-            f"/api/v1/setup-approvals/{approval_id}/decisions",
-            {"verdict": "approve", "digest": page["digest"]},
-        )
-        assert decided.status_code == 201, decided.text
-        await lab.approvals.work_once()
+        assert (await lab.deployed(view, user="carol"))["state"] == "deployed"
         [use_case] = await lab.use_cases()
         async with self.db.transaction("builder") as uow:
             await uow.conn.execute(
@@ -338,7 +328,7 @@ class FixLab:
         return answer.json()
 
     async def page(self, approval_id: str, user: str = "bob") -> dict[str, Any]:
-        answer = await self.call(user, "GET", f"/api/v1/setup-approvals/{approval_id}")
+        answer = await self.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
         assert answer.status_code == 200, answer.text
         return answer.json()
 
@@ -348,7 +338,7 @@ class FixLab:
         digest = given.pop("digest", None) or (await self.page(approval_id))["digest"]
         body = {"verdict": verdict, "digest": digest, **given}
         return await self.call(
-            user, "POST", f"/api/v1/setup-approvals/{approval_id}/decisions", body
+            user, "POST", f"/api/v1/deploy-approvals/{approval_id}/decisions", body
         )
 
     async def turn_back_on(self, fix_id: str, user: str = "alice") -> httpx.Response:
@@ -367,7 +357,9 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
         people = People(timed)
         assert await people.seed_dev(DEV_PEOPLE)
         channel, drafter, n8n = Channel(), Drafter(), N8n()
-        approvals = SetUpApprovals(timed, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+        approvals = DeployApprovals(
+            timed, channel, people, "https://portal.example", TEAM_TIME_ZONE
+        )
         drafted = DraftedWorkflows(
             timed,
             drafter,
@@ -379,6 +371,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             Channels(),
         )
         approvals.serve(drafted)
+        deploys, trials, switch = deploys_for(timed, approvals, drafted, people)
         log = ActivityLog(timed)
         layouts = FixLayouts(Facts(), n8n, "https://portal.example", TEAM_TIME_ZONE.key)
         runtime, records, models, tries = Runtime(), Records(), Models(), Tries(db=timed)
@@ -403,7 +396,18 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
         app.state.fix_parts = FixParts(layouts, None, None, fixes, fixes)
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-            lab = Lab(timed, drafted, approvals, drafter, n8n, channel, client)
+            lab = Lab(
+                timed,
+                drafted,
+                approvals,
+                drafter,
+                n8n,
+                channel,
+                client,
+                deploys=deploys,
+                trials=trials,
+                switch=switch,
+            )
             yield FixLab(lab, timed, clock, log, fixes, runtime, records, models, tries, settings)
     finally:
         await timed.close()

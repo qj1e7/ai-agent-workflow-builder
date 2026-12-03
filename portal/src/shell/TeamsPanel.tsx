@@ -125,7 +125,7 @@ export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me
           <b>{PRODUCT}</b> · {shortTime(message.ts)}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
-        {/* The Approvals API serves run approvals only. A set-up approval is decided on its own page. */}
+        {/* The Approvals API serves run approvals only. A deploy approval is decided on its own page. */}
         {message.run_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
       </div>
     </li>
@@ -203,9 +203,9 @@ function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: 
   )
 }
 
-/** Set-up approvals this person may decide wait for them too, and the platform lists them on Home, so the badge adds the same number Needs you shows. */
-export function withSetUps({ count, atLeast }: WaitingCount, setUps: number): WaitingCount {
-  return { count: count + setUps, atLeast }
+/** Deploy approvals this person may decide wait for them too, and the platform lists them on Home, so the badge adds the same number Needs you shows. */
+export function withDeploys({ count, atLeast }: WaitingCount, deploys: number): WaitingCount {
+  return { count: count + deploys, atLeast }
 }
 
 function useWaitingForYou(person: Me | null): WaitingCount {
@@ -216,7 +216,7 @@ function useWaitingForYou(person: Me | null): WaitingCount {
   const approvals = useApprovals(asks.ids, { poll: BADGE_POLL_MS })
   const count = approvals.filter((query) => query.data?.you_can_decide === true).length
   const home = useHome({ enabled })
-  return withSetUps({ count, atLeast: asks.more && count === asks.ids.length }, home.data?.setup_approvals.length ?? 0)
+  return withDeploys({ count, atLeast: asks.more && count === asks.ids.length }, home.data?.deploy_approvals.length ?? 0)
 }
 
 interface TeamsButtonProps {

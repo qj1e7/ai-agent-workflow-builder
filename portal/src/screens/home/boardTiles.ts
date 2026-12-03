@@ -26,8 +26,8 @@ export interface Board {
   readonly total: number
 }
 
-/** A drafted workflow is on the board once it is sent for approval, as the sketch draws it, until it is set up as a workflow. */
-const SENT: ReadonlySet<DraftedItemView['state']> = new Set(['waiting', 'approved'])
+/** A drafted workflow is on the board once it is sent for approval, as the sketch draws it, until it is deployed to live as a workflow. */
+const SENT: ReadonlySet<DraftedItemView['state']> = new Set(['waiting', 'deploying'])
 
 /** The person's workflows, the ones that need them first, then as the platform lists them, then their drafted workflows sent for approval. */
 export function boardOf(useCases: readonly UseCaseView[], now: Date, drafted: readonly DraftedItemView[] = []): Board {

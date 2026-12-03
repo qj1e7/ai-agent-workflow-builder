@@ -174,8 +174,9 @@ class ApprovalNotice:
 
 @dataclass(frozen=True)
 class SetUpNotice:
-    """What the card for a set-up approval shows (ADR 0051): the workflow's name and In short in
-    code's own words, never a model's, who sent it, and who can't decide. No token or key."""
+    """What the card for a deploy approval shows (ADR 0061, section 3): the workflow's name and
+    In short in code's own words, never a model's, who sent it, and who can't decide. No token or
+    key."""
 
     approval_id: ApprovalId
     name: str
@@ -184,8 +185,6 @@ class SetUpNotice:
     link: str
     open_url: str
     not_deciding: tuple[str, ...] = ()
-    approvers: Literal[1, 2] = 1
-    """Two, one after the other, for a change to who can use a system (ADR 0058, decision 4)."""
 
 
 Identity = NewType("Identity", str)

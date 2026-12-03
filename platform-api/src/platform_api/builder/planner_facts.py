@@ -164,7 +164,7 @@ def needs_you_fact(home: HomeOut) -> NeedsYouFact:
     declined = home.declined_total
     questions = home.questions_for_me_total
     fixes = len(home.fixes)
-    setups = len(home.setup_approvals)
+    setups = len(home.deploy_approvals)
     return NeedsYouFact(
         approvals=approvals,
         confirmations=confirmations,

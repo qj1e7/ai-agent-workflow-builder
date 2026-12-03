@@ -14,7 +14,7 @@ simulation platform-api ran itself that every scenario passed. A stored version 
 only once the fix's proposal names it, so a store that came back late, after the coordinator
 gave up on it, never waits for a yes. The next start for the workflow drops it.
 
-The approval. A proposal the log took opens a set-up approval for the stored version, keyed by
+The approval. A proposal the log took opens a deploy approval for the stored version, keyed by
 the fix's id, as ADR 0055 amends ADR 0051: whatever its flags, it needs an Approver's yes. The
 person who asked, the person who answered its question, and every author of the stopped version
 are its parties, and none of them may give it. The approval page shows code's evidence: the
@@ -104,6 +104,8 @@ from platform_api.orchestration import (
     CauseFound,
     Closed,
     Declined,
+    DeployApprovals,
+    DeployAsk,
     Ended,
     ExplainReworded,
     FixAccepted,
@@ -111,8 +113,6 @@ from platform_api.orchestration import (
     FixStartRequest,
     ModelAccess,
     RunInN8n,
-    SetUpApprovals,
-    SetUpAsk,
     SetUpFinished,
     SetUpState,
     StoppedRun,
@@ -264,7 +264,7 @@ class FixView(WireModel):
     asked_by: str
     asked_by_name: str
     ends_by: datetime = Field(description="When the coordinator stops, at most 20 minutes in.")
-    approval_id: str | None = Field(description="Its set-up approval, once it waits for approval.")
+    approval_id: str | None = Field(description="Its deploy approval, once it waits for approval.")
     question: FixQuestionView | None = Field(
         description="The setting a handed-back fix asks for, which a fix never changes itself."
     )
@@ -600,7 +600,7 @@ class Fixes:
         activity: FixActivity,
         records: RunRecords,
         drafted: DraftedWorkflows,
-        approvals: SetUpApprovals,
+        approvals: DeployApprovals,
         runtime: FixRuntime,
         models: FixModels,
         tries: Tries,
@@ -850,7 +850,7 @@ class Fixes:
     async def note_fix(self, run_id: RunId, data: FixData) -> FixRefused | None:
         """One event of the fix on the stopped run, under the log's rules, never its start. A
         proposal must name the version stored for the fix. Once the log took it, the version
-        waits for a set-up approval. A hand-back the log took is kept, so the fix's state agrees
+        waits for a deploy approval. A hand-back the log took is kept, so the fix's state agrees
         with the log."""
         if isinstance(data, FixStartedData):
             raise NotStored("The platform writes a fix's start.")
@@ -1075,7 +1075,7 @@ class Fixes:
         log.info("%s answered %s for fix %s", person.user_id, asked.id, fix_id)
         return await self._viewed(fix_id)
 
-    # The set-up approval's fix side
+    # The deploy approval's fix side
 
     def owns(self, drafted_id: str) -> bool:
         return drafted_id.startswith("fix_")
@@ -1352,11 +1352,11 @@ class Fixes:
         )
 
     async def _send(self, row: FixRow) -> None:
-        """The stored version's set-up approval. Sending it again while it waits answers the
+        """The stored version's deploy approval. Sending it again while it waits answers the
         same request, so a proposal the log took twice opens one."""
         assert row.version is not None and row.digest is not None
         request = await self._approvals.send(
-            SetUpAsk(
+            DeployAsk(
                 drafted_id=row.fix_id,
                 revision=row.version,
                 digest=Digest(row.digest),

@@ -4,7 +4,7 @@
   "card_revision": 1,
   "made_by": "answer",
   "name": "Release check",
-  "state": "approved",
+  "state": "draft",
   "words": "Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new release and raises a ticket in MOCK",
   "said": null,
   "instead": null,
@@ -539,13 +539,13 @@
   "notes": [],
   "in_n8n": null,
   "can_edit_in_n8n": false,
-  "can_send": false,
-  "can_discard": false,
-  "why_not_send": "Approved.",
+  "can_deploy": true,
+  "can_discard": true,
+  "why_not_deploy": null,
   "replaced_waiting": false,
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
-    "link": "/setup-approvals/apr_01JDRAFTRELEASE",
+    "link": "/deploy-approvals/apr_01JDRAFTRELEASE",
     "status": "approved",
     "sent_by": "Carol",
     "sent_at": "2026-11-17T01:03:00Z",
@@ -555,11 +555,18 @@
     "reason": null,
     "posted": "sent"
   },
-  "set_up": {
-    "state": "set_up",
+  "deploy": {
+    "deploy_id": "dep_01JDRAFTRELEASE",
+    "state": "test_failed",
+    "approval": "asked",
+    "pressed_by": "Carol",
+    "approved_by": null,
+    "approval_off_by": null,
     "use_case_id": "uc_01JDRAFTRELEASE",
-    "words": null
+    "words": "The test run didn't pass, so it stays off.",
+    "stuck": false
   },
+  "approval_off": false,
   "simulation": {
     "state": "unavailable",
     "started_at": null,
@@ -573,8 +580,8 @@
   },
   "refinement": null,
   "sandbox": {
-    "state": "removed",
-    "workflow_id": null,
+    "state": "built",
+    "workflow_id": "wfSandboxCopy01",
     "findings": [],
     "sent_back": false
   }

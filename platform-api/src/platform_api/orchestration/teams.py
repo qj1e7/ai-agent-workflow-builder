@@ -14,7 +14,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import httpx
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
@@ -284,14 +284,11 @@ def _outcome_blocks(outcome: ApprovalOutcome) -> list[CardElement]:
     return [decided, RichTextBlock(id=OUTCOME_NOTE_ID, inlines=[_plain(_declined_note(outcome))])]
 
 
-def _who_can_decide(notice: SetUpNotice) -> str:
-    if notice.approvers == 2:
-        return "Two Approvers, one after the other, who are not part of this workflow"
-    return "Any Approver who is not part of this workflow"
+WHO_CAN_DECIDE: Final = "Any Approver who is not part of this workflow"
 
 
-def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
-    """A set-up approval: code's own In short, then who can decide. Nothing is set up until an
+def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
+    """A deploy approval: code's own In short, then who can decide. Nothing goes live until an
     Approver approves it on the page the button opens."""
     not_deciding: list[CardElement] = (
         [
@@ -309,24 +306,25 @@ def set_up_card(notice: SetUpNotice) -> AdaptiveCard:
     return AdaptiveCard(
         body=[
             _runs(
-                _plain(notice.sent_by, weight="bolder"),
-                TextRun(text=" asks to set up "),
+                TextRun(text="Deploy to live: "),
                 _plain(notice.name, weight="bolder"),
-                TextRun(text=". Nothing is set up until an Approver approves it."),
+                TextRun(text=", from "),
+                _plain(notice.sent_by, weight="bolder"),
+                TextRun(text=". Nothing goes live until an Approver approves it."),
             ),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
             TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text=_who_can_decide(notice))),
+            _runs(TextRun(text=WHO_CAN_DECIDE)),
             *not_deciding,
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
 
-def practice_set_up_text(notice: SetUpNotice) -> str:
+def practice_deploy_text(notice: SetUpNotice) -> str:
     return (
-        f"{notice.sent_by} asks to set up {notice.name}. "
-        "Open the approval page to decide. Nothing is set up until an Approver approves it."
+        f"Deploy to live: {notice.name}, from {notice.sent_by}. "
+        "Open the approval page to decide. Nothing goes live until an Approver approves it."
     )
 
 
@@ -475,7 +473,7 @@ class TeamsStub:
         return MessageRef(channel=row["channel"], id=row["id"], identity=self.identity)
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        card = set_up_card(notice).as_json()
+        card = deploy_card(notice).as_json()
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "INSERT INTO orchestration.teams_stub_messages "
@@ -485,7 +483,7 @@ class TeamsStub:
                     new_id("tm"),
                     uow.now,
                     self._channel,
-                    practice_set_up_text(notice),
+                    practice_deploy_text(notice),
                     notice.link,
                     notice.approval_id,
                     json(card),
@@ -579,7 +577,7 @@ class TeamsWorkflowsWebhook:
         return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
 
     async def announce_set_up(self, notice: SetUpNotice) -> MessageRef:
-        await self._post(set_up_card(notice))
+        await self._post(deploy_card(notice))
         return MessageRef(channel=self._channel, id=notice.approval_id, identity=self._identity)
 
     async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:

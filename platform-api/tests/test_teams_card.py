@@ -27,9 +27,9 @@ from platform_api.orchestration.teams import (
     TeamsWorkflowsWebhook,
     approval_card,
     check_card,
+    deploy_card,
     inert,
     outcome_card,
-    set_up_card,
     webhook_message,
     with_outcome,
 )
@@ -63,8 +63,8 @@ SET_UP = SetUpNotice(
     name="Release check",
     in_short="Every Monday at 17:00, it reads GitHub.",
     sent_by="Carol",
-    link="/setup-approvals/apr_2",
-    open_url="https://portal.example.test/setup-approvals/apr_2",
+    link="/deploy-approvals/apr_2",
+    open_url="https://portal.example.test/deploy-approvals/apr_2",
     not_deciding=("Carol",),
 )
 APPROVED = ApprovalOutcome("approved", ("Bob",), "Software watchlist", OPEN_URL)
@@ -108,8 +108,7 @@ def every_card() -> dict[str, AdaptiveCard]:
         ),
         "outcome on its own": outcome_card(APPROVED),
         "the one-time check": check_card(),
-        "set-up, one Approver": set_up_card(SET_UP),
-        "set-up, two Approvers": set_up_card(replace(SET_UP, approvers=2)),
+        "deploy": deploy_card(SET_UP),
     }
 
 
@@ -171,7 +170,12 @@ def test_the_one_button_opens_the_approval_page_at_an_absolute_address(name: str
     ]
     assert card["actions"][0]["url"].startswith(("https://", "http://localhost:"))
     assert card["actions"][0]["url"].endswith(
-        ("/approvals/apr_1", "/approvals/apr_old", "/approvals/apr_check", "/setup-approvals/apr_2")
+        (
+            "/approvals/apr_1",
+            "/approvals/apr_old",
+            "/approvals/apr_check",
+            "/deploy-approvals/apr_2",
+        )
     )
 
 
@@ -520,10 +524,9 @@ def test_without_a_webhook_the_channel_is_the_practice_copy():
     assert approval_channel(settings, practice) == (practice, None)
 
 
-def test_a_set_up_card_names_the_two_approvers_in_turn_when_it_needs_two() -> None:
-    one = texts(wire(set_up_card(SET_UP)), "TextRun", "text")
-    two = texts(wire(set_up_card(replace(SET_UP, approvers=2))), "TextRun", "text")
-    assert "Any Approver who is not part of this workflow" in one
-    assert not any("Two Approvers" in words for words in one)
-    assert "Two Approvers, one after the other, who are not part of this workflow" in two
-    assert not any(words.startswith("Any Approver") for words in two)
+def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_decides() -> None:
+    said = "".join(texts(wire(deploy_card(SET_UP)), "TextRun", "text"))
+    assert said.startswith(f"Deploy to live: {SET_UP.name}, from {SET_UP.sent_by}.")
+    assert "Nothing goes live until an Approver approves it." in said
+    assert "Any Approver who is not part of this workflow" in said
+    assert "Two Approvers" not in said

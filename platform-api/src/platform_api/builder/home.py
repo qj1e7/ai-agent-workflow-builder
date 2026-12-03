@@ -37,7 +37,7 @@ from platform_api.orchestration import (
     Stopped,
     Waiting,
     confirmation_summary,
-    set_up_link,
+    deploy_link,
     without_stops_of,
 )
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
@@ -144,8 +144,8 @@ class QuestionItem(WireModel):
     text: str
 
 
-class SetUpApprovalItem(WireModel):
-    """A drafted workflow's set-up approval that this person may decide now (ADR 0051)."""
+class DeployApprovalItem(WireModel):
+    """A drafted workflow's deploy approval that this person may decide now (ADR 0051)."""
 
     approval_id: str
     drafted_id: str
@@ -301,8 +301,8 @@ class HomeOut(WireModel):
         description="Pass it as `after` to `/api/v1/home/needs` for the rest of approvals, "
         "stopped, declined and questions_for_me. Null when all are here."
     )
-    setup_approvals: list[SetUpApprovalItem] = Field(
-        description="Drafted workflows' set-up approvals this person may decide now, the newest "
+    deploy_approvals: list[DeployApprovalItem] = Field(
+        description="Drafted workflows' deploy approvals this person may decide now, the newest "
         "first. They are part of Needs you, and the Teams button counts them with the runs."
     )
     drafts: list[DraftItem] = Field(description="An Operator's own drafts, the last saved first.")
@@ -483,15 +483,15 @@ def _confirmation(row: ConfirmationRow) -> ConfirmationItem:
     )
 
 
-def _set_up(state: SetUpState) -> SetUpApprovalItem:
+def _set_up(state: SetUpState) -> DeployApprovalItem:
     request = state.request
-    return SetUpApprovalItem(
+    return DeployApprovalItem(
         approval_id=request.id,
         drafted_id=request.drafted_id,
         name=request.name,
         sent_by_name=state.names.get(request.sent_by, "Someone"),
         sent_at=request.created_at,
-        link=set_up_link(request.id),
+        link=deploy_link(request.id),
     )
 
 
@@ -669,7 +669,7 @@ class Home:
             waiting_on_others=waiting.waiting_on_others,
             waiting_on_others_total=waiting.waiting_on_others_total,
             waiting_on_others_next=waiting.next,
-            setup_approvals=[
+            deploy_approvals=[
                 _set_up(state)
                 for state in (
                     [] if self._setups is None else await self._setups.waiting_for(viewer)

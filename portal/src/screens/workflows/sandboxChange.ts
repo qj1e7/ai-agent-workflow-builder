@@ -56,4 +56,4 @@ export function leadingPress(change: ChangeView | null): 'done' | 'send' | null 
 /** The button that opens the copy: Make a sandbox copy to change, or Edit in the sandbox for the person's own copy that is still open. */
 export const openWords = (change: ChangeView | null): string => (showsChange(change) && WITH_OPENER.has(change.state) ? EDIT_IN_SANDBOX : MAKE_A_SANDBOX_COPY)
 
-export const changeLink = (approvalId: string): string => `/setup-approvals/${encodeURIComponent(approvalId)}`
+export const changeLink = (approvalId: string): string => `/deploy-approvals/${encodeURIComponent(approvalId)}`
