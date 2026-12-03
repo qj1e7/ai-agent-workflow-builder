@@ -16,8 +16,11 @@ from platform_api.builder.deploys import (
     TEST_FAILED,
     AskedWrite,
     Deploys,
+    Described,
     Passed,
     Stop,
+    SystemPlace,
+    still_in_place,
 )
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade, upgrade_all
@@ -636,6 +639,21 @@ async def test_a_backfilled_record_counts_and_the_worker_works_out_what_it_uses(
     assert back is not None and back.approval == "before_adr_0061"
     assert back.described is not None and back.described.writes == ()
     assert back.run_digest is not None
+
+
+def test_a_system_recorded_with_no_address_is_never_in_place():
+    """DG4 safety review, minor 11. A system the platform held no address for is recorded with
+    none, and two nulls must never read as the same address."""
+    jira, nowhere = HELD["Jira"], SystemPlace("Hacker News", None, None)
+    elsewhere = SystemPlace("Jira", "https://elsewhere.example.test", jira.account)
+
+    assert still_in_place(Described((jira,), ()), HELD) is True
+    assert (
+        still_in_place(Described((jira, nowhere), ()), {**HELD, nowhere.system: nowhere}) is False
+    )
+    assert still_in_place(Described((jira,), ()), {**HELD, "Jira": elsewhere}) is False
+    assert still_in_place(Described((jira,), ()), {}) is False
+    assert still_in_place(None, HELD) is False, "a record not yet described"
 
 
 @pytest.mark.parametrize("steps", [1, 2], ids=["one-step", "two-step"])
