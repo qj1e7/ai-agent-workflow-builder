@@ -19,8 +19,21 @@ const notFound = (error: unknown): boolean => error instanceof ApiError && error
 
 export const PICK_A_REASON = 'Pick a reason first'
 
-/** The page's one pill: the approval's own words, and the one an Approver who may decide reads, Needs your approval. */
-export function setUpApprovalPill(view: Pick<SetUpApprovalView, 'approval' | 'you_can_decide'>): PillWords {
+/** The pill of a fix or change after the yes, in the sketch's words: Approved, Testing, Back on, Test failed. Ended reads Cancelled, as a closed request does. */
+const AFTER_YES_PILL: Readonly<Record<AfterYesView['state'], PillWords>> = {
+  approved: { label: 'Approved', tone: 'ok' },
+  testing: { label: 'Testing', tone: 'wait' },
+  live: { label: 'Back on', tone: 'ok' },
+  test_failed: { label: 'Test failed', tone: 'bad' },
+  ended: { label: 'Cancelled', tone: 'quiet' },
+}
+
+/**
+ * The page's one pill: the approval's own words, and the one an Approver who may decide reads, Needs your approval. After a yes it
+ * follows where the fix or change stands, so a failed test run never reads Approved.
+ */
+export function setUpApprovalPill(view: Pick<SetUpApprovalView, 'approval' | 'you_can_decide'> & { readonly after_yes?: AfterYesView | null }): PillWords {
+  if (view.approval.status === 'approved' && view.after_yes) return AFTER_YES_PILL[view.after_yes.state]
   switch (view.approval.status) {
     case 'waiting':
       return view.you_can_decide ? YOUR_YES : approvalPill({ is: 'open', step: 0, steps: 1, approvedBy: [] }, false)

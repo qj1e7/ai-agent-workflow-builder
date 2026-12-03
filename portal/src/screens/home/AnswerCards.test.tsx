@@ -41,7 +41,7 @@ import { OpensInPanel } from '../../ui/sidePanel'
 import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
-import { Answer, type Page } from './AnswerCards'
+import { Answer, RefusedCard, type Page } from './AnswerCards'
 import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
 import { newCardMemory, type CardMemory } from './cardMemory'
@@ -593,6 +593,20 @@ describe('a refusal', () => {
 
   it('has only the way to say it another way when nothing was left after the refused part', () => {
     expect(buttons(draw({ ...(refused as PlannerReply), rest: '' } as PlannerReply))).toEqual(['Say it another way'])
+  })
+
+  it('loses both buttons once one is used, and keeps its words', () => {
+    const used = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <RefusedCard reply={refused as Extract<PlannerReply, { answer: 'refused' }>} typed="skip it" page={PAGE} used onUse={() => undefined} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(buttons(used)).toEqual([])
+    expect(text(used)).toContain('Nobody approves their own work')
   })
 
   it('never links straight to a set-up, because the rest can hold more than the person meant', () => {

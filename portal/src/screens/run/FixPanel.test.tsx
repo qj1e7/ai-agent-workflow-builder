@@ -146,6 +146,13 @@ describe('progress under the stop', () => {
     }
   })
 
+  it('says what to do after a failed test run, with the way to the workflow, and no button for anything unbuilt', () => {
+    const failed = draw({ fix: fix({ ended: 'proposed' }), view: view({ state: 'test_failed', said: 'The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was.' }) })
+    expect(text(failed)).toContain('Open the workflow and change it yourself, or report this to support.')
+    expect(links(failed)).toEqual([['/workflows/uc_01JB9', 'Open the workflow']])
+    expect(buttons(failed)).toEqual([])
+  })
+
   it('says a fix that ran out of time is over, and offers no spinner', () => {
     const html = draw({ fix: fix(), now: ENDS })
     expect(text(html)).not.toContain('Drafting')
