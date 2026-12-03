@@ -1,0 +1,6 @@
+Models: gateway:claude-sonnet-5-5
+Without the knowledge tools: 32 of 36 right (workflow_draft 22, workflow_draft_long 10), about $1.75
+With the knowledge tools: 32 of 36 right (workflow_draft 23, workflow_draft_long 9), about $1.64
+Bar (ADR 0060): at least 2 more right, or as many right at no more than 1.2 times the cost.
+PASS: 0 more right, at 0.93 times the cost, no more than 1.2.
+bar exit 0

@@ -41,3 +41,7 @@ The team lead asked for n8n-mcp's database to be rebuilt from our n8n 2.42.6, so
 3. **The runtime checks too.** n8n-mcp can't serve the stamp without a patch, so before the drafter is offered the knowledge tools, the runtime asks n8n-mcp for the versions of nine blocks, If, Filter and Extract from File among them, and compares them with its catalogue. When they differ, the drafter drafts without the knowledge tools and the runtime logs the blocks. The knowledge eval refuses such an n8n-mcp before any model call.
 
 A new n8n pin now needs the n8n-mcp image rebuilt from it. A new n8n-mcp version needs the schema file's commit and checksum in the Dockerfile updated too.
+
+## Second run, 3 Dec 2026, with the matched database
+
+With n8n-mcp's database rebuilt from our n8n (`docs/evidence/2026-12-03-knowledge-eval-matched/`), the knowledge tools got 32 of 36 right against 32 without, at 0.93 times the cost, with no more plans sent back. That meets the bar. Whether the setting is on by default is the team lead's call: the tools now cost nothing extra, but they don't yet get more right, and in one case a template still led the drafter away from our approval blocks.
