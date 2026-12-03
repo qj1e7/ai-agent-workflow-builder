@@ -2,8 +2,10 @@
 projects, as `project = "P" AND (<where>) ORDER BY <order>`, and only that project's tickets pass
 on, at most the cap."""
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -20,6 +22,7 @@ from platform_api.orchestration.n8n_calls import (
     TryLater,
     read_answer,
 )
+from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 
 pytestmark = pytest.mark.anyio
@@ -27,6 +30,7 @@ pytestmark = pytest.mark.anyio
 CLOSED_THIS_WEEK = "statusCategory = Done AND resolved >= startOfWeek() ORDER BY resolved DESC"
 """The JQL the drafter wrote for the walkthrough's request (3 Dec 2026)."""
 MADE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+WEEK = timedelta(days=7)
 
 
 def ticket(key: str) -> JiraIssue:
@@ -180,3 +184,64 @@ async def test_a_jira_that_is_down_is_tried_again_later(db: Database):
     kit.store.fail_next(503, times=3)
     read = await JiraTickets(("MOCK",), kit.jira).read(JIRA_TICKETS, "MOCK", None)
     assert isinstance(read_answer(read), TryLater)
+
+
+SGT = ZoneInfo("Asia/Singapore")
+FRIDAY_5PM = datetime(2026, 12, 4, 17, 0, tzinfo=SGT)
+
+
+@dataclass
+class Clocked:
+    kit: PracticeKit
+    clock: dict[str, datetime]
+
+    async def done(self, project: str, title: str, at: datetime) -> str:
+        """A ticket made a week before and moved to Done at this moment."""
+        made = await self.kit.store.create(project, title, "", [], "Task", created_at=at - WEEK)
+        self.clock["now"] = at
+        await self.kit.store.mark_done(made.key)
+        self.clock["now"] = FRIDAY_5PM
+        return made.key
+
+    async def keys(self, query: str) -> list[str]:
+        read = await JiraTickets(("MOCK",), self.kit.jira).read(JIRA_TICKETS, "MOCK", query)
+        assert isinstance(read, list), read
+        return [str(item["id"]) for item in read]
+
+
+@pytest.fixture
+async def friday(postgres: PostgresUrls) -> AsyncIterator[Clocked]:
+    """The practice Jira on Friday 4 Dec 2026 at 17:00 in Singapore, its account's zone."""
+    truncate_all(postgres.owner)
+    clock = {"now": FRIDAY_5PM}
+    db = Database(postgres.contexts, clock=lambda: clock["now"])
+    await db.open()
+    try:
+        yield Clocked(PracticeKit(db), clock)
+    finally:
+        await db.close()
+
+
+async def test_the_walkthrough_s_query_reads_this_week_s_closed_tickets_newest_first(
+    friday: Clocked,
+):
+    """Jira's week starts on Sunday by default, in the account's zone."""
+    await friday.done("MOCK", "Saturday night", datetime(2026, 11, 28, 23, 30, tzinfo=SGT))
+    sunday = await friday.done("MOCK", "Just after", datetime(2026, 11, 29, 0, 30, tzinfo=SGT))
+    thursday = await friday.done("MOCK", "Thursday", datetime(2026, 12, 3, 15, 0, tzinfo=SGT))
+    monday = await friday.done("MOCK", "Monday", datetime(2026, 11, 30, 10, 0, tzinfo=SGT))
+    await friday.done("OPS", "Another project", datetime(2026, 12, 2, 9, 0, tzinfo=SGT))
+    await friday.kit.store.create("MOCK", "Still open", "", [], "Task")
+
+    assert await friday.keys(CLOSED_THIS_WEEK) == [thursday, monday, sunday]
+
+
+async def test_today_and_the_last_update_read_as_jira_reads_them(friday: Clocked):
+    morning = await friday.done("MOCK", "This morning", datetime(2026, 12, 4, 8, 0, tzinfo=SGT))
+    last_night = await friday.done("MOCK", "Last night", datetime(2026, 12, 3, 23, 0, tzinfo=SGT))
+    open_one = await friday.kit.store.create("MOCK", "Open", "", [], "Task")
+
+    assert await friday.keys("resolved >= startOfDay()") == [morning]
+    assert await friday.keys("resolutiondate >= startOfDay() ORDER BY resolved ASC") == [morning]
+    assert (await friday.keys("ORDER BY resolved DESC"))[-1] == open_one.key, "no date comes last"
+    assert await friday.keys("ORDER BY updated ASC") == [last_night, morning, open_one.key]
