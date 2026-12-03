@@ -110,10 +110,11 @@ function ConnectionCard({ connection, capabilities, canCheck, now }: CardProps) 
   )
 }
 
+/** The Tell flow is set where the platform is set up and no check reaches it, so it sits under the cards, unboxed, and the count above them leaves it out. */
 function TellCard({ tell }: { tell: TellSetupOut }) {
   const says = tellWords(tell)
   return (
-    <article className={styles['connection']} data-connection="tell">
+    <article className={styles['tellFlow']} data-connection="tell">
       <div className={styles['connectionTop']}>
         <span className={styles['sys']} aria-hidden="true">
           <SystemMark id="tell" />
@@ -202,8 +203,8 @@ export function ConnectionsTab({ now }: { now: Date }) {
         {cardsOf(connections.data.connections).map((connection) => (
           <ConnectionCard key={connection.id} connection={connection} capabilities={capabilities.data?.capabilities} canCheck={canCheck} now={now} />
         ))}
-        <TellCard tell={connections.data.tell} />
       </div>
+      <TellCard tell={connections.data.tell} />
       {canCheck ? null : <p className={styles['note']}>{ONLY_OPERATORS_WORDS}</p>}
     </section>
   )

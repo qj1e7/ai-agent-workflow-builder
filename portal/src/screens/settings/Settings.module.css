@@ -593,6 +593,15 @@
   gap: var(--space-5);
 }
 
+.tellFlow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--line);
+}
+
 /* The buttons sit at the card's foot, so a row of cards lines up. */
 .connection > .buttons {
   margin-top: auto;
