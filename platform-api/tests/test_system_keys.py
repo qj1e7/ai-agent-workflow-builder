@@ -7,7 +7,7 @@ import base64
 import hashlib
 import json
 from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from ipaddress import ip_address
 from typing import Any
@@ -33,6 +33,7 @@ from platform_api.orchestration.n8n_credentials import (
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form, held_in_settings
+from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
@@ -59,6 +60,7 @@ NAMES: Mapping[str, str] = {
     "db.reserved.example": "240.0.0.5",
     "db.bench.example": "198.18.0.5",
     "db.public.example": "93.184.216.34",
+    "ghe.example.test": "203.0.113.16",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -613,22 +615,50 @@ def platform_keys(sk: Lab, given: Mapping[KeySystem, N8nKey]) -> PlatformKeys:
     return PlatformKeys(sk.db, api_for(sk.n8n), given, KeyBox("a-test-sealing-secret"), home)
 
 
-async def test_github_is_refused_while_our_read_block_reads_it_from_the_settings(sk: Lab):
-    """The Fable review of DG9, M1: our Read block still reads GitHub with the settings' key, so a
-    key on Systems would make the deploy record name a GitHub that block never reads."""
+async def test_github_is_added_on_systems_and_the_next_read_goes_to_the_operator_s_place(sk: Lab):
+    """DG13 lifts DG9's refusal (the Fable review of DG9, M1): our Read block and the agents read
+    GitHub with GitHub's System key, so an Operator adds GitHub like any system, and from the next
+    read on, it reads at the Operator's address, as the Operator's key, through the vetted
+    client."""
+    await sk.keys.adopt()
+    await sk.keys.sweep()
     wired(sk, sk.keys)
+    settings_reads, operator_reads = GitHubCalls(), GitHubCalls()
+    github = SystemGitHub(sk.keys, settings_reads.client(), operator_reads.client())
+    await github.releases("langchain-ai/langgraph")
 
-    put = await sk.put("github", {"user": "c", "accessToken": "ghp-1234"})
     form = await sk.call("alice", "GET", "/api/v1/settings/systems/github/form")
-    offered = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()["offered"]
-
-    assert put.status_code == 422, put.text
-    assert "N8N_KEY_GITHUB_TOKEN" in put.json()["detail"]
-    assert (form.status_code, form.json()["detail"]) == (409, put.json()["detail"])
-    assert (
-        next(o for o in offered if o["system"] == "github")["needs_setup"] == put.json()["detail"]
+    put = await sk.put(
+        "github", {"server": "ghe.example.test/api/v3", "user": "carol", "accessToken": "ghp-9876"}
     )
-    assert sk.creates() == [], "n8n was never asked"
+    offered = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()["offered"]
+    await github.releases("langchain-ai/langgraph")
+
+    assert (form.status_code, put.status_code) == (200, 200), put.text
+    assert next(o for o in offered if o["system"] == "github")["needs_setup"] is None
+    assert settings_reads.seen == [
+        ("http://github/repos/langchain-ai/langgraph/releases", "Bearer github-token-for-tests")
+    ]
+    assert operator_reads.seen == [
+        (
+            "https://ghe.example.test/api/v3/repos/langchain-ai/langgraph/releases",
+            "Bearer ghp-9876",
+        )
+    ]
+    assert (await sk.systems.places())["GitHub"] == ("https://ghe.example.test/api/v3", "carol")
+
+
+@dataclass
+class GitHubCalls:
+    seen: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+
+    def client(self) -> httpx.AsyncClient:
+        def answer(request: httpx.Request) -> httpx.Response:
+            url = str(request.url.copy_with(query=None))
+            self.seen.append((url, request.headers.get("authorization")))
+            return httpx.Response(200, json=[])
+
+        return httpx.AsyncClient(transport=httpx.MockTransport(answer))
 
 
 async def test_jira_is_added_and_renewed_on_systems_since_our_blocks_call_its_key(sk: Lab):
@@ -648,7 +678,7 @@ async def test_jira_is_added_and_renewed_on_systems_since_our_blocks_call_its_ke
     assert renewed.status_code == 200, renewed.text
     assert {r["system"]: r["set_in_settings"] for r in listed} == {
         "jira": None,
-        "github": OUR_BLOCKS_USE["github"],
+        "github": None,
         "slack": None,
         "zendesk": None,
     }

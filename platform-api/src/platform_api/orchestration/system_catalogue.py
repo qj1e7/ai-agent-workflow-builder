@@ -219,15 +219,11 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
     )
 }
 SYSTEM_IDS: Final = tuple(CATALOGUE)
-SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {
-    "github": (
-        "GitHub is set in the platform's settings, N8N_KEY_GITHUB_TOKEN, because the platform's "
-        "own Read block reads GitHub with it, so it can't be added or changed here yet."
-    ),
-}
-"""Systems our own blocks use from the platform's settings, not from a key on Systems, until DG13
-moves them onto System keys. A key there would make the deploy record and the approval card name
-a place those blocks never use (the Fable review of DG9, M1)."""
+SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {}
+"""Systems our own blocks use from the platform's settings, not from a key on Systems, so a key
+there would make the deploy record and the approval card name a place those blocks never use (the
+Fable review of DG9, M1). None since DG13: our blocks read Jira and GitHub with their System keys
+(system_jira, system_github)."""
 
 
 def outside_ssrf(system_id: str) -> bool:
