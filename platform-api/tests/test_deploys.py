@@ -85,7 +85,9 @@ async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_press
     assert (after["deploy"]["pressed_by"], after["deploy"]["approved_by"]) == ("Carol", "Bob")
     [saved] = lab.n8n.saved
     [use_case] = await lab.use_cases()
-    assert lab.trials.on == [(use_case["use_case_id"], "carol")], "on in the presser's name"
+    assert lab.trials.on == [(use_case["use_case_id"], "carol", 1, "v1")], (
+        "on in the presser's name, at the version it moved"
+    )
     assert {a["by"] for a in use_case["also"]} == {"alice", "carol"}
     deploy = await record(lab, view["drafted_id"])
     assert (deploy.approval, deploy.approved_by, deploy.approval_off_by) == ("asked", "bob", None)

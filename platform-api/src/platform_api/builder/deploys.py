@@ -99,6 +99,10 @@ TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
 GONE: Final = "The workflow was deleted since."
+NOT_THE_MOVED_VERSION: Final = (
+    "Another version was saved after it moved into n8n, so it stays off. Press Deploy to live "
+    "again."
+)
 NO_LONGER_AN_OPERATOR: Final = (
     "The person who pressed Deploy to live is no longer an Operator, so it stays off. An Operator "
     "can press Deploy to live again."
@@ -209,7 +213,11 @@ class Trials(Protocol):
         """None while the test run still runs."""
         ...
 
-    async def turn_on(self, use_case_id: str, by: Principal) -> Stop | TryAgain | None: ...
+    async def turn_on(
+        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
+    ) -> Stop | TryAgain | None:
+        """Publishes the version the deploy moved, and nothing else."""
+        ...
 
 
 class Rules(Protocol):
@@ -474,7 +482,10 @@ class Deploys:
                 return Reached("test_failed", {"words": words})
 
     async def _turn_on(self, deploy: Deploy, presser: Principal) -> Step:
-        match await self._trials.turn_on(deploy.use_case_id, presser):
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        match await self._trials.turn_on(
+            deploy.use_case_id, presser, deploy.version, deploy.n8n_version_id
+        ):
             case None:
                 return Reached("on", {}, deploy.pressed_by)
             case Stop(words):

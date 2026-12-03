@@ -497,7 +497,21 @@ class ScheduleInN8n:
     runs is changed in n8n."""
 
 
-type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays
+@dataclass(frozen=True)
+class DeployedVersion:
+    """The version a deploy moved into the platform's n8n, and tested."""
+
+    version: int
+    n8n_version_id: str
+
+
+@dataclass(frozen=True)
+class NotThatVersion:
+    """The version in use is not the one the deploy moved, as when a schedule saved on the Draft
+    gave it a new n8n version since."""
+
+
+type Moved = Lifecycle | AlreadyDeleted | TooLate | WatchlistStays | NotThatVersion
 
 
 @dataclass(frozen=True)
@@ -753,6 +767,22 @@ class Builder:
         moved = await self._move(
             use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
         )
+        return await self._after(use_case_id, principal, moved)
+
+    async def turn_on_deployed(
+        self, use_case_id: str, principal: Principal, deployed: DeployedVersion
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None:
+        """Deploy to live's last step, in the name of the person who pressed: publishes the
+        version the deploy moved and tested, and turns it on. When the version in use is another,
+        nothing goes live. Asking again changes nothing."""
+        moved = await self._move(
+            use_case_id,
+            lambda state, _template, _now: turn_on(state),
+            principal.user_id,
+            deployed=deployed,
+        )
+        if isinstance(moved, NotThatVersion):
+            return moved
         return await self._after(use_case_id, principal, moved)
 
     async def _after(
@@ -1293,11 +1323,17 @@ class Builder:
         return SweepOut(found=len(found))
 
     async def _move(
-        self, use_case_id: str, move: Move, by: UserId, recorded: Recorded | None = None
+        self,
+        use_case_id: str,
+        move: Move,
+        by: UserId,
+        recorded: Recorded | None = None,
+        deployed: DeployedVersion | None = None,
     ) -> Moved | N8nNotReady | NotSafe | HeldBefore | None:
         """An own workflow's n8n state follows the move before it is recorded: on is published
         with every trigger live, anything else is off. The lock is held across n8n's answer, so
-        moves of one workflow never cross there either."""
+        moves of one workflow never cross there either. With `deployed`, the version in use must
+        be that one, read under the same lock."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             row = await (
@@ -1314,6 +1350,11 @@ class Builder:
             ).fetchone()
             if row is None:
                 return None
+            if deployed is not None and (row["current_version"], row["n8n_version_id"]) != (
+                deployed.version,
+                deployed.n8n_version_id,
+            ):
+                return NotThatVersion()
             before = lifecycle_of(row)
             after = move(before, row["template"], uow.now)
             if (
