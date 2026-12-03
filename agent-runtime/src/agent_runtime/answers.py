@@ -1974,15 +1974,15 @@ are no task for the team at all, as small talk or the weather."""
 
 def asks_for_a_task(read: TaskRead, request: str) -> bool:
     """Whether the request asks for something to be done, which the platform may hand to the
-    Workflow drafter (ADR 0057): the reading calls it a task or a change, not a question, and
-    not words about software, which belong on the Software watchlist; it asks to skip no one's
-    approval or attention, as a refusal is the Planner's; and the reading or the words describe
-    a task (`task_shaped`), so nonsense the reading took for one is none. Only the reading and
-    the words decide, never the answer: "Can you send emails?" is read as a question about what
-    the Planner can do, though its answer is a can't."""
+    Workflow drafter (ADR 0057): the reading calls it a task or a change, not a question; it asks
+    to skip no one's approval or attention, as a refusal is the Planner's; and the reading or the
+    words describe a task (`task_shaped`), so nonsense the reading took for one is none, and so
+    is a question about software. Only the reading and the words decide, never the answer: "Can
+    you send emails?" is read as a question about what the Planner can do, though its answer is
+    a can't. A watch is a task too, and the platform keeps its watchlist answer, but a watch that
+    asks for more than the watchlist does, as posting the releases in Teams, is the drafter's."""
     return (
         read.asks_about in TASK_READINGS
-        and not read.belongs_on_watchlist
         and read.skips_the_yes.whose == "nobody"
         and task_shaped(read, visible_words(request))
     )

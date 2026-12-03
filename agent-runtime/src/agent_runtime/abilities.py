@@ -531,6 +531,7 @@ OFFER_REQUESTS: Final = {
 
 WRITES: Final = words(
     "close resolve cancel reopen delete remove purge erase wipe destroy trash discard drop archive "
+    "clean "
     "update edit change modify rename replace rewrite set label tag flag mark prioritise "
     "prioritize escalate transition move merge link unlink attach lock unlock bump convert split "
     "fix assign reassign unassign comment reply post send share forward publish message text "
