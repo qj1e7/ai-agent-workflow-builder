@@ -291,7 +291,7 @@ describe('PartsList on a set-up card', () => {
     const html = draw(setupCross as SetupCardReply)
     expect(text(html)).toContain('Can’t do: “colour them by team” I didn’t follow this part.')
     expect(text(html)).toContain('Will do: When Every Friday at 17:00, Singapore time')
-    expect(buttons(html)).toContain('Turn on')
+    expect(buttons(html)).toContain('Set it up')
     expect(buttons(html)).not.toContain('Turn it on')
     expect(text(html)).not.toContain('Nothing is unclear')
   })

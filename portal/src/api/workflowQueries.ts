@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import { newIdempotencyKey } from './idempotency'
 import { keys } from './queries'
 import type { CreateAgentUseCase, RepublishIn, ScheduleIn, ScheduleSaveIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView } from './types'
 
@@ -278,72 +277,16 @@ export function useVersions(useCaseId: string, version: number) {
 }
 
 /**
- * What Set up made, held for the set-up card and the build panel: the platform's answer with its build log and blocks, when it came,
- * which the log's replay counts from, and the test run the card started. Only the card writes it. The panel reads it.
+ * What Set up made, held for the set-up card and the build panel: the platform's answer with its build log, blocks and Approval steps,
+ * and when it came, which the log's replay counts from. Only the card writes it. The panel reads it.
  */
 export interface SetUp {
   readonly created: UseCaseCreated
   readonly at: number
-  readonly testRunId: string | null
-  /** The idempotency key the next test run asks with, kept here so a card drawn again asks with the same one. Test again makes a new one. */
-  readonly testKey: string
-  /** The key a start was last asked with, so no card asks twice with it. */
-  readonly testAsked: string | null
 }
 
-export function holdSetUp(queryClient: QueryClient, user: string, created: UseCaseCreated, at: number, testKey: string): void {
-  queryClient.setQueryData<SetUp>(keys.setUp(user, created.use_case_id), { created, at, testRunId: null, testKey, testAsked: null })
-}
-
-/**
- * Turn on for a draft the platform set up elsewhere, as a drafted workflow once an Approver checked it: held as a set-up with no build
- * log, so the set-up card's test run, and then on, follow as for any new workflow (ADR 0053, item 3).
- */
-export function holdTurnOn(queryClient: QueryClient, user: string, useCaseId: string, at: number, testKey: string): void {
-  holdSetUp(queryClient, user, { use_case_id: useCaseId, version: 1, build_log: [] }, at, testKey)
-}
-
-export function useHoldTurnOn(): (useCaseId: string) => void {
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return (useCaseId) => holdTurnOn(queryClient, user, useCaseId, Date.now(), newIdempotencyKey())
-}
-
-const changeSetUp = (queryClient: QueryClient, user: string, useCaseId: string, change: Partial<SetUp>): void => {
-  queryClient.setQueryData<SetUp>(keys.setUp(user, useCaseId), (held) => (held ? { ...held, ...change } : held))
-}
-
-export const testAsked = (queryClient: QueryClient, user: string, useCaseId: string, key: string): void => changeSetUp(queryClient, user, useCaseId, { testAsked: key })
-
-export const testStarted = (queryClient: QueryClient, user: string, useCaseId: string, runId: string): void => changeSetUp(queryClient, user, useCaseId, { testRunId: runId })
-
-export const testAgain = (queryClient: QueryClient, user: string, useCaseId: string, key: string): void => changeSetUp(queryClient, user, useCaseId, { testRunId: null, testKey: key })
-
-/**
- * Starts a set-up's test run. The run the platform names is kept with the set-up here, in the mutation's own options, so it is kept even
- * when the card that asked was drawn away before the answer came.
- */
-export function startTestOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async ({ useCaseId, key }: { useCaseId: string; key: string }) =>
-      unwrap(
-        await client.POST('/api/v1/use-cases/{use_case_id}/runs', {
-          params: { path: { use_case_id: useCaseId }, header: { 'Idempotency-Key': key } },
-          body: { test: true },
-        }),
-      ),
-    onSuccess: (run: { readonly run_id: string }, { useCaseId }: { useCaseId: string }) => {
-      testStarted(queryClient, user, useCaseId, run.run_id)
-      void queryClient.invalidateQueries({ queryKey: ['runs'] })
-    },
-  }
-}
-
-export function useStartTest() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(startTestOptions(client, queryClient, user))
+export function holdSetUp(queryClient: QueryClient, user: string, created: UseCaseCreated, at: number): void {
+  queryClient.setQueryData<SetUp>(keys.setUp(user, created.use_case_id), { created, at })
 }
 
 /** What one press of Set up came to: the workflow it made as a draft, or why the platform refused it. */
@@ -363,22 +306,14 @@ export function useMadeBySetUp(press: string | null): { readonly made: Made | un
   return { made: press === null ? undefined : made, keep: (key, value) => madeBySetUp(queryClient, user, key, value) }
 }
 
-/** Set up always makes a draft (ADR 0044): it never runs on its schedule, and only Turn it on publishes it. */
-export function setUpOffOptions(client: ApiClient, queryClient: QueryClient, user: string, now: () => number = Date.now, key: () => string = newIdempotencyKey) {
+/** Set up makes a Draft the platform keeps, with nothing in its n8n yet: only Deploy to live puts it there (ADR 0061). */
+export function setUpOffOptions(client: ApiClient, queryClient: QueryClient, user: string, now: () => number = Date.now) {
   return {
-    mutationFn: async (body: CreateAgentUseCase) => unwrap(await client.POST('/api/v1/agent-use-cases', { body: { ...body, on: false } })),
+    mutationFn: async (body: CreateAgentUseCase) => unwrap(await client.POST('/api/v1/agent-use-cases', { body })),
     onSuccess: (created: UseCaseCreated) => {
-      holdSetUp(queryClient, user, created, now(), key())
+      holdSetUp(queryClient, user, created, now())
       rereadWorkflowsAndWatchlist(queryClient)
     },
-  }
-}
-
-/** Turn it on publishes the draft. The card and the panel say On only from the view the platform answers with. */
-export function turnOnOptions(client: ApiClient, queryClient: QueryClient, user: string) {
-  return {
-    mutationFn: async (useCaseId: string) => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/turn-on', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
   }
 }
 
@@ -389,28 +324,10 @@ export function useSetUpOff() {
   return useMutation(setUpOffOptions(client, queryClient, user))
 }
 
-export function useTurnOn() {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation(turnOnOptions(client, queryClient, user))
-}
-
 /** The set-up as the card holds it. Nothing is read from the platform: the build log comes only with Set up's answer. */
 export function useSetUp(useCaseId: string): SetUp | undefined {
   const user = useCacheScope()
   return useQuery<SetUp>({ queryKey: keys.setUp(user, useCaseId), queryFn: skipToken, staleTime: Infinity, gcTime: Infinity }).data
-}
-
-/** What the card writes to its set-up about the test run: the key it asked with, the run the platform named, and a new key for Test again. */
-export function useTestRunMarks() {
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return {
-    asked: (useCaseId: string, key: string) => testAsked(queryClient, user, useCaseId, key),
-    started: (useCaseId: string, runId: string) => testStarted(queryClient, user, useCaseId, runId),
-    again: (useCaseId: string) => testAgain(queryClient, user, useCaseId, newIdempotencyKey()),
-  }
 }
 
 /** The workflow as n8n holds the version in use. Only people with n8n access may read it. */

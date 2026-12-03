@@ -398,7 +398,6 @@ describe('step 4, turn it on', () => {
       agents: [{ card_id: 'crd_new', values: { 'Jira project': 'MOCK' } }],
       schedule: { day: 'weekdays', at: '15:00' },
       left_out: [],
-      on: false,
     })
     const named = createBody({ ...form, name: '' }, planView(CLEAN_DRAFT, form.rows), { 0: 'crd_new' })
     expect(named.name).toBe('Stale bug follow-up')
@@ -985,12 +984,12 @@ describe('the Planner’s set-up card', () => {
     const CLASH = clashAnswer as SetupCardReply
     const plan = AGENTS([])
 
-    it('keeps them words for each cross, which never stop Turn it on but change its name and the footer', () => {
+    it('keeps them words for each cross, which never stop Set it up but change the footer', () => {
       const form = cardFrom(CROSS.name, CROSS.rows, 'Every Friday at 5pm, sum up the tickets we closed this week in MOCK and colour them by team', CROSS.parts)
       const left = setupLeft(form, plan)
       expect(left).toEqual({ choices: [], leftOut: ['colour them by team'] })
       expect(leftWords(left), 'the cross is on the card, so the foot needn’t say it again').toBe('')
-      expect(setUpWords(), 'a cross is on the card, so the button keeps its name').toBe('Turn on')
+      expect(setUpWords(), 'a cross is on the card, so the button keeps its name').toBe('Set it up')
     })
 
     it('never says nothing is unclear while a part has a cross, and a choice still left comes first', () => {
