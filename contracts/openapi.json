@@ -6472,7 +6472,7 @@
             "type": "boolean"
           },
           "approval_steps": {
-            "description": "One for each write, ours and n8n's own, in the revision's order, with whether an Ask an Approver step stands before it on every path. Empty when it writes nothing.",
+            "description": "One for each of our writes, in the revision's order, with whether an Ask an Approver step stands before it on every path. Empty when it writes nothing.",
             "items": {
               "$ref": "#/components/schemas/platform_api__builder__models__ApprovalStepView"
             },

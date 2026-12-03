@@ -284,8 +284,8 @@ class DraftedWorkflowView(WireModel):
         'risky."'
     )
     approval_steps: list[ApprovalStepView] = Field(
-        description="One for each write, ours and n8n's own, in the revision's order, with whether "
-        "an Ask an Approver step stands before it on every path. Empty when it writes nothing."
+        description="One for each of our writes, in the revision's order, with whether an Ask an "
+        "Approver step stands before it on every path. Empty when it writes nothing."
     )
     settings: list[DraftSettingView] = Field(
         description="Every setting, in the plan's order, then the write keys and the Approvers."

@@ -102,8 +102,9 @@ def added_line(write: str) -> str:
 
 
 def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
-    """One step for each write, ours and n8n's own, in the document's order, with whether an Ask
-    an Approver step stands before it on every path. None for a layout that writes nothing."""
+    """One step for each of our writes, in the document's order, with whether an Ask an Approver
+    step stands before it on every path. None for a layout that writes nothing. n8n's own writes
+    have no row: the deploy page names each with whether it is asked, and each is a risk note."""
     try:
         asked = asked_before_writes(document)
     except Unreadable:
@@ -117,6 +118,7 @@ def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
             else f"Nothing waits for an Approver on each run before {_made(write.block)} is made.",
         )
         for write in asked
+        if write.ours
     )
 
 
