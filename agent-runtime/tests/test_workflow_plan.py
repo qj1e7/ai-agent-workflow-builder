@@ -963,7 +963,7 @@ def test_weekdays_beside_another_day_or_exception_are_asked(words: str):
         ("make it half past nine", ("monday", "needed")),
         ("make it 10 o'clock", ("monday", "needed")),
         ("make it 10", ("monday", "needed")),
-        ("make it every morning", (None, "needed")),
+        ("make it every morning", ("every_day", "needed")),
         ("make it nightly", (None, "needed")),
         ("make it Mon-Fri 9-5", (None, "needed")),
     ],

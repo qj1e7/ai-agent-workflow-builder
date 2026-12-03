@@ -379,7 +379,11 @@ def _monday_to_friday(days: str) -> bool:
     return len(ends) == 2 and ends == ["monday", "friday"]
 
 
-EVERY_DAY: Final = re.compile(r"\b(?:every|each)\s+day\b|\bdaily\b", re.IGNORECASE)
+EVERY_DAY: Final = re.compile(r"\b(?:every|each)\s+(?:day|morning)\b|\bdaily\b", re.IGNORECASE)
+"""Every day, as "every day", "daily" or "every morning". "Every morning" names no time, so
+the time is still asked unless one stands beside it."""
+MORNING: Final = re.compile(r"\bmorning\b", re.IGNORECASE)
+OTHER_PART_OF_DAY: Final = re.compile(r"\b(?:afternoon|evening|night|tonight)\b", re.IGNORECASE)
 NOT_WEEKENDS: Final = re.compile(
     r"\b(?:except|excluding|but\s+not|apart\s+from|other\s+than)\s+(?:on\s+)?(?:the\s+)?"
     r"(?:weekends?|saturdays?\s+(?:and|&)\s+sundays?)\b(?!\s*(?:and|or|&)\b)",
@@ -1361,12 +1365,14 @@ class Clash:
     end: int
 
 
-def _clock(match: re.Match[str]) -> str:
-    """A CLOCK match as a 24-hour time, 09:00, except a bare hour, which stays as written."""
+def _clock(match: re.Match[str], morning: bool = False) -> str:
+    """A CLOCK match as a 24-hour time, 09:00, except a bare hour, which stays as written. In
+    the morning, a bare hour from 1 to 11 is that hour, as 08:00 for "every morning at 8": the
+    morning says which 8 it is, so it is no guess."""
     if (named := match.group("named")) is not None:
         return "00:00" if named.casefold() == "midnight" else "12:00"
     if (bare := match.group("bare")) is not None:
-        return bare
+        return f"{int(bare):02d}:00" if morning and 1 <= int(bare) <= 11 else bare
     said = match.group("twelve") or match.group("day")
     hour, minute = (re.findall(r"\d+", said) + ["00"])[:2]
     if match.group("twelve") is None:
@@ -1479,8 +1485,11 @@ def _when(phrase: str, context: str) -> tuple[list[Named], list[Named]]:
     for match in DAY.finditer(blanked):
         word = match.group(1)
         found.append(Named(day_key(word), _day_said(word), *match.span()))
+    morning = MORNING.search(phrase) is not None and OTHER_PART_OF_DAY.search(phrase) is None
     times = [
-        Named(_clock(m), re.sub(r"^(?:at|or|and)\s+", "", m.group(0), flags=re.I), *m.span())
+        Named(
+            _clock(m, morning), re.sub(r"^(?:at|or|and)\s+", "", m.group(0), flags=re.I), *m.span()
+        )
         for m in CLOCK.finditer(phrase)
     ]
     return sorted(found, key=lambda day: day.start), times
@@ -1862,11 +1871,11 @@ FILTER_LEADS: Final = words(
 "published" in "releases published on Monday at 9am", so it is never the run time, even
 when it is the only time the words name."""
 UNREAD_DAY: Final = re.compile(
-    r"\b(?:every|each)\s+(?:morning|afternoon|evening|night)s?\b|\bnightly\b|"
+    r"\b(?:every|each)\s+(?:afternoon|evening|night)s?\b|\bnightly\b|"
     r"\b(?:every|each|on|it|to)\s+(?:sat|sun)\b",
     re.IGNORECASE,
 )
-"""How often it runs, said in a way code doesn't read, as "every morning" or "nightly"."""
+"""How often it runs, said in a way code doesn't read, as "every evening" or "nightly"."""
 UNREAD_HOUR: Final = re.compile(
     r"\b(?:morning|afternoon|evening|night|nightly|tonight|lunchtime|lunch)\b|\bo['\u2019]?clock\b|"
     r"\bhalf\s+past\b|\bquarter\s+(?:past|to)\b|"
@@ -2502,7 +2511,7 @@ def when_said(words: str) -> WhenSaid:
     barring Fridays". This holds with no schedule of their own too, so a change such as "check
     langgraph except PH" never keeps the run time from before. Any other word they leave out is
     a filter's, as "except langchain", and so is a condition, as "post only when there is a new
-    release"."""
+    release". A bare hour in the morning is no guess, so "every morning at 8" is 08:00."""
     own = _own(words)
     unheld = [
         p
