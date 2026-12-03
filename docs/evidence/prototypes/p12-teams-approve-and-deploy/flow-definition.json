@@ -1,0 +1,141 @@
+{
+  "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+  "contentVersion": "1.0.0.0",
+  "description": "AI Workflow Builder: ask one Approver in their own Teams chat to approve a deploy to live, then tell AI Workflow Builder who answered (spike DG-S3). One run per Approver. The platform starts it, the Flow bot posts the card and waits, and the HTTP action sends the answer back with the single-use ticket the platform gave it and the flow key. The flow signs nothing, because Power Automate expressions have no HMAC.",
+  "parameters": {
+    "$connections": {
+      "defaultValue": {},
+      "type": "Object"
+    },
+    "$authentication": {
+      "defaultValue": {},
+      "type": "SecureObject"
+    },
+    "AI Workflow Builder answer address (wab_AnswerUrl)": {
+      "defaultValue": "https://<platform-api address>/internal/v1/teams/decisions",
+      "type": "String",
+      "metadata": {
+        "description": "Where the answer goes. A flow setting, never read from the request, so whoever starts the flow cannot send the flow key anywhere else."
+      }
+    },
+    "AI Workflow Builder flow key (wab_FlowKey)": {
+      "defaultValue": "",
+      "type": "SecureString",
+      "metadata": {
+        "description": "The secret this flow and platform-api share (TEAMS_DECISION_FLOW_KEY). Set it from the value the team lead generates. It proves an answer came from this flow."
+      }
+    }
+  },
+  "triggers": {
+    "manual": {
+      "type": "Request",
+      "kind": "Http",
+      "description": "When an HTTP request is received. Who can trigger the flow: Anyone, so platform-api can call the signed address. The address carries its own signature, so it is a secret (TEAMS_DECISION_FLOW_URL in Key Vault).",
+      "inputs": {
+        "triggerAuthenticationType": "All",
+        "schema": {
+          "type": "object",
+          "required": ["recipient", "card", "ticket"],
+          "properties": {
+            "recipient": {
+              "type": "string",
+              "description": "The Approver's email. The Flow bot posts to this person's own chat."
+            },
+            "card": {
+              "type": "object",
+              "description": "The deploy card, built by platform-api. Approve and deploy is an Action.Submit with the id approve_and_deploy."
+            },
+            "ticket": {
+              "type": "string",
+              "description": "A random single-use ticket. platform-api keeps only its hash, bound to this Approver, this request and this version. The flow sends it back unchanged."
+            }
+          }
+        }
+      },
+      "runtimeConfiguration": {
+        "secureData": {
+          "properties": ["inputs", "outputs"]
+        }
+      }
+    }
+  },
+  "actions": {
+    "Post_card_and_wait": {
+      "type": "OpenApiConnectionWebhook",
+      "description": "Microsoft Teams: Post adaptive card and wait for a response. Post as Flow bot, post in Chat with Flow bot, so only the recipient can press. The card is replaced by the update message after the press, so it can be sent once. Waits up to 9 days, longer than a request's expiry (two working days, ADR 0024), so a late press still reaches platform-api and gets the expiry words.",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "PostCardAndWaitForResponse",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Chat with Flow bot",
+          "body/body/messageBody": "@{string(triggerBody()?['card'])}",
+          "body/body/updateMessage": "Your answer went to AI Workflow Builder.",
+          "body/body/shouldUpdateCard": true,
+          "body/body/recipient/to": "@triggerBody()?['recipient']"
+        },
+        "authentication": "@parameters('$authentication')"
+      },
+      "limit": {
+        "timeout": "P9D"
+      },
+      "runAfter": {}
+    },
+    "Send_the_answer": {
+      "type": "Http",
+      "description": "HTTP (a premium action in Power Automate, built in for Logic Apps). Sends who pressed, as Teams reports them, with the platform's ticket and the flow key. Secure inputs and outputs keep the key and the ticket out of the run history.",
+      "inputs": {
+        "method": "POST",
+        "uri": "@parameters('AI Workflow Builder answer address (wab_AnswerUrl)')",
+        "headers": {
+          "Content-Type": "application/json",
+          "X-Wab-Flow-Key": "@parameters('AI Workflow Builder flow key (wab_FlowKey)')"
+        },
+        "body": {
+          "ticket": "@triggerBody()?['ticket']",
+          "submitActionId": "@body('Post_card_and_wait')?['submitActionId']",
+          "responder": "@body('Post_card_and_wait')?['responder']",
+          "responseTime": "@body('Post_card_and_wait')?['responseTime']"
+        },
+        "retryPolicy": {
+          "type": "exponential",
+          "count": 3,
+          "interval": "PT5S"
+        }
+      },
+      "runtimeConfiguration": {
+        "secureData": {
+          "properties": ["inputs", "outputs"]
+        }
+      },
+      "runAfter": {
+        "Post_card_and_wait": ["Succeeded"]
+      }
+    },
+    "Tell_the_Approver": {
+      "type": "OpenApiConnection",
+      "description": "Microsoft Teams: Post message in a chat or channel, as Flow bot, in the same chat. The words come from platform-api's answer, so the same rules decide what the Approver reads. If platform-api did not answer, it says so.",
+      "inputs": {
+        "host": {
+          "connectionName": "shared_teams",
+          "operationId": "PostMessageToConversation",
+          "apiId": "/providers/Microsoft.PowerApps/apis/shared_teams"
+        },
+        "parameters": {
+          "poster": "Flow bot",
+          "location": "Chat with Flow bot",
+          "body/recipient": "@triggerBody()?['recipient']",
+          "body/messageBody": "@{coalesce(body('Send_the_answer')?['answer'], 'AI Workflow Builder couldn’t record your answer. Open it there to decide.')}"
+        },
+        "authentication": "@parameters('$authentication')"
+      },
+      "runAfter": {
+        "Send_the_answer": ["Succeeded", "Failed", "TimedOut"]
+      }
+    }
+  },
+  "outputs": {}
+}
