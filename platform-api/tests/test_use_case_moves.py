@@ -264,7 +264,12 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
         ALICE.user_id,
     ), "DG7: the move's record, in the name of whoever its scheduled runs ran for"
     ran = await as_linked(m.lab.h.db, m.builder.facts, moved.workflow_id, version_id)
-    assert ran == replace(MOVED, deployed=Deployed(record.deploy_id, ALICE.user_id, {}))
+    assert ran == replace(
+        MOVED,
+        deployed=Deployed(
+            record.deploy_id, ALICE.user_id, {}, None, ("GitHub", "Jira"), record.pressed_at
+        ),
+    ), "a move has no press, so its record's own time is when it took each system's place"
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))
     assert saved is not None and saved.owner == ALICE.user_id
