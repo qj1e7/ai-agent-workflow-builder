@@ -78,11 +78,19 @@ LANGFUSE_BASE_URL=
 TRACE_PSEUDONYM_KEY=$(secret)
 SIMULATION_START_SECRET=$(secret)
 SANDBOX_ROUTES_SECRET=$(secret)
-SANDBOX_EDITOR_URL=
+SANDBOX_EDITOR_URL=http://sandbox.localhost:5690
 N8N_MCP_AUTH_TOKEN=$(secret)
 DRAFTER_KNOWLEDGE_URL=
 ENV
 chmod 600 "$tmp"
+
+# Blank on purpose, each for a reason: FIRST_OPERATOR and FIRST_APPROVERS name people; GITHUB_TOKEN,
+# TEAMS_*, TELL_*, CONFLUENCE_*, N8N_KEY_* and AGENT_MODEL_* are external accounts and keys;
+# TEAM_TIME_ZONE is never guessed; LANGFUSE_BASE_URL turns on a 2.6 GB profile; and
+# DRAFTER_KNOWLEDGE_URL needs the knowledge profile running. scripts/local-up.sh asks for them.
+# The one key with a local value, SANDBOX_EDITOR_URL (deploy/README.md, "The sandbox n8n's editor"),
+# is also filled in an existing .env that holds it blank, which an earlier make-env.sh wrote.
+local_defaults="SANDBOX_EDITOR_URL"
 
 # An existing .env keeps every value it has, because N8N_ENCRYPTION_KEY must not change while the
 # volumes exist. It only gains the keys added since it was written.
@@ -90,6 +98,15 @@ if [ -e "$target" ] && [ "$force" -ne 1 ]; then
   added=""
   while IFS= read -r line; do
     name=${line%%=*}
+    case " $local_defaults " in
+      *" $name "*)
+        if grep -qx "$name=" "$target"; then
+          sed "s|^$name=\$|$line|" "$target" >"$tmp.fill" && cat "$tmp.fill" >"$target" && rm -f "$tmp.fill"
+          added="$added $name"
+          continue
+        fi
+        ;;
+    esac
     if ! grep -q "^$name=" "$target"; then
       printf '%s\n' "$line" >>"$target"
       added="$added $name"
