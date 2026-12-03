@@ -47,6 +47,11 @@
   color: var(--text-2);
 }
 
+.part[data-mark='note'] .mark {
+  background: var(--wait);
+  color: var(--on-wait);
+}
+
 .label {
   padding-top: var(--space-1);
   color: var(--text-2);
@@ -65,16 +70,16 @@
   overflow-wrap: anywhere;
 }
 
-.part[data-mark='no'] .label {
+.part[data-wide] .label {
   color: var(--ink);
 }
 
-.part[data-mark='no'] .label,
-.part[data-mark='no'] .body {
+.part[data-wide] .label,
+.part[data-wide] .body {
   grid-column: 2 / -1;
 }
 
-.part[data-mark='no'] .body,
+.part[data-wide] .body,
 .part[data-mark='later'] .body {
   color: var(--text-2);
   font-size: var(--fs-small);
@@ -114,11 +119,11 @@
   }
 
   /* The sketch's keys are short enough to keep their column at any width. */
-  .parts[data-short] .part:not([data-mark='no']) {
+  .parts[data-short] .part:not([data-wide]) {
     grid-template-columns: var(--space-5) 3.75rem minmax(0, 1fr);
   }
 
-  .parts[data-short] .part:not([data-mark='no']) .body {
+  .parts[data-short] .part:not([data-wide]) .body {
     grid-column: 3;
   }
 }

@@ -40,6 +40,8 @@ import {
   clearProject,
   effectiveRepo,
   EACH_TICKET_WAITS,
+  removeStep,
+  stepRemoved,
   isChosenProject,
   JIRA_CHOICE,
   PROJECT_BOX,
@@ -80,6 +82,7 @@ import { DiscardDialog } from '../workflows/Sections'
 import { CardMemoryContext, type Keeping } from './cardMemory'
 import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
+import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, STEP_KEPT_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, useMainButton } from './primary'
 import styles from './SetupCard.module.css'
@@ -490,6 +493,9 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const problems = whenProblems(form.when)
   const timeText = whenSaid(form.when)
   const writes = writesOf(plan, kinds)
+  // The Approval step row stands wherever the Then row says each write waits, and only once there is a plan to lay it out.
+  const hasStep = plan?.kind === 'agents' && writes !== false
+  const removed = hasStep && stepRemoved(form)
   const repo = plan?.kind === 'agents' ? plan.agents.flatMap((agent) => agent.inputs.filter((input) => input.kind === 'github_repo').map((input) => valueOf(form, agent, input.name)))[0] : undefined
   const watched = useWatchlist({ enabled: repo !== undefined })
   const youRun = (repo && watched.data?.software.find((row) => row.source.ref.toLowerCase() === repo.toLowerCase())?.our_version) ?? null
@@ -609,6 +615,14 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     next?.focus()
   })
 
+  // Remove the step and Put it back swap for each other, so focus follows to the button that took its place.
+  const focusStep = useRef(false)
+  useEffect(() => {
+    if (!focusStep.current) return
+    focusStep.current = false
+    document.querySelector<HTMLElement>(`[data-card="${id}"] [data-step-button]`)?.focus()
+  })
+
   const leaveOut = (index: number) => edit((before) => dropRow(before, index))
 
   const choose = (set: Partial<When>) => {
@@ -657,12 +671,19 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     const key = newIdempotencyKey()
     act({ type: 'set_up', key })
     latch.run((settled) => {
-      setUp(form, plan, draft.current, cards.current, {
-        savedCard: async (card) => (me.data ? savedCopyOf(await readCards(), me.data.id, card) : null),
-        saveCard: async (card) => (await saveCard.mutateAsync({ cardId: null, card })).card_id,
-        create: (body) => create.mutateAsync(body),
-        deleteDraft: (draftId) => draftOrder.afterSaves(() => deleteDraft.mutateAsync(draftId)),
-      })
+      setUp(
+        form,
+        plan,
+        draft.current,
+        cards.current,
+        {
+          savedCard: async (card) => (me.data ? savedCopyOf(await readCards(), me.data.id, card) : null),
+          saveCard: async (card) => (await saveCard.mutateAsync({ cardId: null, card })).card_id,
+          create: (body) => create.mutateAsync(body),
+          deleteDraft: (draftId) => draftOrder.afterSaves(() => deleteDraft.mutateAsync(draftId)),
+        },
+        !removed,
+      )
         .then(({ useCaseId, draftKept }) => {
           void queryClient.invalidateQueries({ queryKey: ['home'] })
           void queryClient.invalidateQueries({ queryKey: ['agent-cards'] })
@@ -762,7 +783,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   if (phase.kind === 'built')
     return (
       <div data-card={id}>
-        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
+        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, removed ? false : writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
   if (!live) return <p className="muted">{SETTLED[keeping]}</p>
@@ -862,6 +883,10 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const reopenRepo = () => {
     focusNext.current = true
     edit((before) => chooseRepo(before, ''))
+  }
+  const changeStep = () => {
+    focusStep.current = true
+    edit((before) => removeStep(before, !stepRemoved(before)))
   }
   const chooseGithub = (repo: string) => {
     focusNext.current = true
@@ -1062,10 +1087,26 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           },
         ]
       : []
+  const stepRows =
+    hasStep
+      ? approvalStepParts([
+          {
+            key: '0',
+            kept: !removed,
+            words: removed ? STEP_REMOVED_WORDS : STEP_KEPT_WORDS,
+            action: (
+              <button type="button" className={styles['link']} data-step-button onClick={changeStep}>
+                {removed ? PUT_IT_BACK : REMOVE_THE_STEP}
+              </button>
+            ),
+          },
+        ])
+      : []
   const parts: Part[] = [
     ...keyed('Watch', [...rowPieces('Watch'), ...repoPiece, ...dayPieces, ...inputPieces('Watch'), ...(youRun ? [{ mark: 'ok' as const, body: <span className={styles['pnote']}>You run {youRun}</span> }] : [])]),
     ...keyed('When', [whenPiece]),
-    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || removed ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...stepRows,
     ...crosses,
   ]
   const asks = left.choices.length > 0

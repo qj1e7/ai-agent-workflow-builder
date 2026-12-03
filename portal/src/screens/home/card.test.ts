@@ -43,6 +43,8 @@ import {
   changeRow,
   checkedRows,
   createBody,
+  removeStep,
+  stepRemoved,
   defaultName,
   draftContent,
   draftWrites,
@@ -398,6 +400,7 @@ describe('step 4, turn it on', () => {
       agents: [{ card_id: 'crd_new', values: { 'Jira project': 'MOCK' } }],
       schedule: { day: 'weekdays', at: '15:00' },
       left_out: [],
+      ask_before_writes: true,
     })
     const named = createBody({ ...form, name: '' }, planView(CLEAN_DRAFT, form.rows), { 0: 'crd_new' })
     expect(named.name).toBe('Stale bug follow-up')
@@ -423,6 +426,35 @@ describe('pressing Set up', () => {
       },
     }
   }
+
+  it('keeps Remove the step in the form, and sends ask_before_writes false only while it is removed', () => {
+    const base = form()
+    expect(stepRemoved(base)).toBe(false)
+    const removed = removeStep(base, true)
+    expect(stepRemoved(removed)).toBe(true)
+    expect(stepRemoved(removeStep(removed, false)), 'Put it back').toBe(false)
+    expect(removeStep(removed, false).typed).toEqual(base.typed)
+    const plan = planView(CLEAN_DRAFT, base.rows)
+    expect(createBody(base, plan, { 0: 'crd_new' }).ask_before_writes).toBe(true)
+    expect(createBody(removed, plan, { 0: 'crd_new' }, false).ask_before_writes).toBe(false)
+  })
+
+  it('sends the Operator’s choice about the approval step with the workflow it creates', async () => {
+    const sent: boolean[] = []
+    const calls: SetUpCalls = {
+      savedCard: () => Promise.resolve('crd_saved'),
+      saveCard: () => Promise.resolve('crd_new'),
+      create: (body) => {
+        sent.push(body.ask_before_writes)
+        return Promise.resolve({ use_case_id: 'uc_new', version: 1 })
+      },
+      deleteDraft: () => Promise.resolve(undefined),
+    }
+    const plan = planView(CLEAN_DRAFT, form().rows)
+    await setUp(form(), plan, null, new Map(), calls)
+    await setUp(form(), plan, null, new Map(), calls, false)
+    expect(sent).toEqual([true, false])
+  })
 
   it('saves the new agent, then the workflow with it, and after a failure the next press reuses the saved agent', async () => {
     const { calls, seen } = fakeCalls(3)
