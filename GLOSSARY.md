@@ -77,7 +77,7 @@ An Approver's approval to set up one revision of a drafted workflow, bound to it
 _Avoid_: Approval (that is a run's approval of a write)
 
 **Workflow report**:
-The plain-words account that code builds of one version of any workflow: when it runs, each step, what it reads, writes and posts, every safety checker rule as flagged, fixed for you or passed, who approves each write, and its settings. A model never writes it. Strings from the workflow, such as a block's name, show in quotes, apart from code's own words (ADR 0051).
+The plain-words account that code builds of one version of any workflow: when it runs, each step, what it reads, writes and posts, every safety checker rule as flagged, added by the platform or passed, who approves each write, and its settings. A model never writes it. Strings from the workflow, such as a block's name, show in quotes, apart from code's own words (ADR 0051).
 _Avoid_: Summary, explanation
 
 **Set-up card**:
