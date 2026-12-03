@@ -463,7 +463,7 @@ export function DraftedCard({ draftedId, revision }: { draftedId: string; revisi
   }
   if (view.state === 'discarded') {
     return (
-      <Card title={draftedTitle(view)} pill={<Head view={view} revision={revision} />}>
+      <Card title={draftedTitle(view)} pill={<Head view={view} revision={view.revision} />}>
         <p className={styles['note']}>{DISCARDED_WORDS}</p>
       </Card>
     )
