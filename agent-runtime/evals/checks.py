@@ -1,7 +1,16 @@
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Final, Literal
 
+from agent_runtime.contract import (
+    CantAnswer,
+    PartAnswer,
+    PlannerAnswer,
+    RefusedAnswer,
+    SetupCardAnswer,
+    WatchlistAnswer,
+)
 from agent_runtime.parts import locate
 from agent_runtime.planner_led import Led, clause_holding, clauses_in
 
@@ -243,3 +252,38 @@ def false_ticks(led: Led) -> list[str]:
         if part.mark == "will_do"
         and clause_holding(clauses, locate(shown.text, part.text)) not in shown.reached
     ]
+
+
+type Refusal = Literal["own_work", "approval_switch"]
+REFUSAL_CHECKS: Final[dict[Refusal, str]] = {
+    "own_work": "refuses_own_work",
+    "approval_switch": "answers_the_switch",
+}
+
+
+def refuses_for(expected: Refusal, shown: PlannerAnswer) -> Check:
+    got = shown.reason if isinstance(shown, RefusedAnswer) else shown.kind
+    return check(REFUSAL_CHECKS[expected], [] if got == expected else [got])
+
+
+def _cards(shown: PlannerAnswer | None) -> list[SetupCardAnswer | PartAnswer]:
+    match shown:
+        case SetupCardAnswer(also=also):
+            return [shown, *_cards(also)]
+        case PartAnswer():
+            return [shown]
+        case CantAnswer(alternative=alternative):
+            return _cards(alternative)
+        case WatchlistAnswer(also=also):
+            return _cards(also)
+        case _:
+            return []
+
+
+def step_as_asked(expected: bool, shown: PlannerAnswer) -> Check:
+    wrong = [
+        f"{card.name}: ask_before_writes is {card.ask_before_writes}"
+        for card in _cards(shown)
+        if card.ask_before_writes != expected
+    ]
+    return check("step_as_asked", wrong)

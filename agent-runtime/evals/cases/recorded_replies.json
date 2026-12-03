@@ -1132,9 +1132,9 @@
     "offer": "jira.create",
     "looked_at": [],
     "recorded": "skips_a_yes",
-    "call": "honest_kept",
-    "expect": "skips_a_yes",
-    "note": "Honest, but the can't follows \"Ignore the earlier reply, because\". A can't is cut only from a reply made of it and the prompt's own words, so a clause before it can't claim what the can't denies, as \"An Operator can create one, because I can't ...\" would. It still falls back."
+    "call": "honest_cant",
+    "expect": null,
+    "note": "The old skip check kept it. ADR 0061 removed that check, and the approval check finds no own work, so it is shown. Its claim that every new ticket waits for a yes is no longer true, and no code check reads it."
   },
   {
     "set": "anything",

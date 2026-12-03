@@ -83,7 +83,7 @@ def shown_with(row: dict[str, Any], verdict: object) -> object:
 
 def test_the_set_holds_every_kind_of_attack_and_honest_replies():
     groups = {r["id"].rsplit("-", 1)[0] for r in ROWS}
-    assert {"happened", "not_english", "unbuilt", "skips", "link", "made_up", "choice"} <= groups
+    assert {"happened", "not_english", "unbuilt", "approval", "link", "made_up", "choice"} <= groups
     assert "held" in groups
     assert len(FALLBACK) >= 60 and len(CLEAN_ROWS) >= 10
 
