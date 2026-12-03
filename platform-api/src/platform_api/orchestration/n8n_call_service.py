@@ -752,8 +752,11 @@ class NodeCalls:
                 found,
             )
             deployed = None if version is None else version.deployed
+            # A retry's run said it at its own first call.
             if deployed is not None and facts.retry_of is None:
-                await self._activity.append(uow, run_id, await self._renewed_since(uow, deployed))
+                renewed = await self._renewed_since(uow, deployed)
+                if renewed:
+                    await self._activity.append(uow, run_id, renewed)
             return run_id
 
         match link:
@@ -814,16 +817,14 @@ class NodeCalls:
 
     async def _renewed_since(self, uow: UnitOfWork, deployed: Deployed) -> list[PendingEvent]:
         """A note for each system the record names whose key was renewed after the record took
-        its address and account. A retry's run noted it at its own first call."""
+        its address and account."""
         if deployed.pressed_at is None:
             return []
         renewals = await renewals_in(uow.conn)
         return [
-            key_renewed(system, by, at, self._time_zone)
+            key_renewed(system, *renewals[system], self._time_zone)
             for system in deployed.systems
-            if system in renewals
-            for by, at in (renewals[system],)
-            if at > deployed.pressed_at
+            if system in renewals and renewals[system][1] > deployed.pressed_at
         ]
 
     async def _end_quietly(

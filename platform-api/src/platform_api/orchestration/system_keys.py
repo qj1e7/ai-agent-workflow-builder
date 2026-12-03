@@ -9,7 +9,9 @@ or one n8n can't test, becomes the system's key (`PlatformKeys.put`). The key is
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
-runs stop at the first call until they are deployed again (builder/n8n_facts.py)."""
+runs stop at the first call until they are deployed again (builder/n8n_facts.py). A renewal that
+keeps both pauses nothing, so `renewals` says who renewed each key last and when, for the deploy
+card, each workflow that uses the system and its runs' logs (ADR 0061, section 4)."""
 
 import logging
 from collections.abc import Awaitable, Callable, Mapping
