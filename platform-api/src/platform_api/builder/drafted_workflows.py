@@ -154,6 +154,7 @@ from platform_api.orchestration import (
     attach_keys,
     block_id,
     grade,
+    set_up_ended,
     set_up_link,
     workflow_digest,
 )
@@ -246,6 +247,11 @@ FROM_NOTHING: Final = WorkflowPlan(
 """The smallest plan n8n holds, one Manual Trigger, which a person builds on in the sandbox n8n,
 or replaces (ADR 0058, point 6)."""
 OPEN_IN_N8N: Final = "Open in the sandbox editor, with practice keys only."
+DISCARDED: Final = "It was discarded."
+DISCARDED_NOT_SET_UP: Final = "It was discarded, so it isn't set up."
+DISCARDABLE: Final[frozenset[DraftedState]] = frozenset({"draft", "waiting", "declined"})
+"""Where a drafted workflow stands when its drafter may discard it: never while it is drafting,
+approved or set up."""
 REFINED: Final = "Refined on practice systems."
 """The words a refined revision keeps, as an answer's revision keeps the answer."""
 
@@ -256,6 +262,10 @@ def opened_by(name: str, since: datetime, zone: str) -> str:
 
 def only_the_opener(name: str) -> str:
     return f"Only {name}, who opened it in the sandbox, can press Done in the sandbox."
+
+
+def only_the_drafter(name: str) -> str:
+    return f"Only {name}, who drafted it, can discard it."
 
 
 def answer_first(needed: int) -> str:
@@ -341,6 +351,8 @@ class Kept:
     in_n8n: InN8n | None = None
     sandbox_sent_back: int | None = None
     """The revision whose refusal by the sandbox n8n went back to the drafter, once at most."""
+    discarded_at: datetime | None = None
+    """When its drafter discarded it. Nothing changes it, sets it up or lists it after that."""
 
     @property
     def newest(self) -> Revision:
@@ -617,6 +629,8 @@ class DraftedWorkflows:
                 return Refused(NEWER_BELOW)
             if kept.set_up_at is not None or kept.in_n8n is not None:
                 return Refused(NEWER_BELOW)
+            if kept.discarded_at is not None:
+                return Refused(DISCARDED)
             state = await self._approvals.latest(drafted_id)
             if state is not None and state.request.revision == number:
                 return Refused(NEWER_BELOW)
@@ -713,7 +727,7 @@ class DraftedWorkflows:
                         " ON r.drafted_id = d.drafted_id AND r.revision = 1"
                         " WHERE d.owner = %s AND (d.idempotency_key = %s"
                         " OR (%s::interval IS NOT NULL AND r.words = %s"
-                        " AND d.created_at > %s - %s::interval))"
+                        " AND d.discarded_at IS NULL AND d.created_at > %s - %s::interval))"
                         " ORDER BY d.created_at DESC LIMIT 1",
                         (
                             owner.user_id,
@@ -755,6 +769,8 @@ class DraftedWorkflows:
                 return NotFound()
             if kept.set_up_at is not None:
                 return Refused(SET_UP_ALREADY)
+            if kept.discarded_at is not None:
+                return Refused(DISCARDED)
             if revision != kept.newest.number:
                 return Refused(NEWER_BELOW)
             if self._drafting_now(kept.newest):
@@ -785,13 +801,13 @@ class DraftedWorkflows:
         first, so a draft can be found again once its chat is gone. With use_case_id, the one that
         becomes that workflow, whoever described it, as anyone may read a drafted workflow: its
         Sticky Note in n8n links there. One that couldn't be drafted has nothing to carry on, so
-        it is left out."""
+        it is left out, and so is one its drafter discarded."""
         which = "owner = %s" if use_case_id is None else "use_case_id = %s"
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
                     "SELECT drafted_id FROM builder.drafted_workflows"
-                    f" WHERE set_up_at IS NULL AND {which}",
+                    f" WHERE set_up_at IS NULL AND discarded_at IS NULL AND {which}",
                     (person.user_id if use_case_id is None else use_case_id,),
                 )
             ).fetchall()
@@ -829,10 +845,12 @@ class DraftedWorkflows:
 
     def _ensure_copy(self, kept: Kept) -> None:
         """Asks again for the newest revision's copy, which a restart may have lost (ADR 0058,
-        decision 2). Not once its drafted workflow is set up, as its copies went then, and never
-        while someone has it open for editing, which would lose what they changed."""
+        decision 2). Not once its drafted workflow is set up or discarded, as its copies went
+        then, and never while someone has it open for editing, which would lose what they
+        changed."""
         newest = kept.newest
-        if newest.document is not None and kept.set_up_at is None and kept.in_n8n is None:
+        gone = kept.set_up_at is not None or kept.discarded_at is not None
+        if newest.document is not None and not gone and kept.in_n8n is None:
             self._copies.ensure(kept.drafted_id, newest.number, newest.sandbox)
 
     async def send(
@@ -1112,6 +1130,47 @@ class DraftedWorkflows:
             log.info("%s stopped editing %s in the sandbox n8n", person.user_id, drafted_id)
         return await self._viewed(drafted_id, person)
 
+    async def discard(
+        self, drafted_id: str, person: Principal
+    ) -> DraftedWorkflowView | Refused | Forbidden | NotFound:
+        """Discard: only the Operator who drafted it may, and not while it is drafting, open in
+        the sandbox, approved or set up. A set-up approval still waiting is withdrawn first, under
+        the gate's own lock, so an Approver's yes either came first, and it isn't discarded, or is
+        refused. Its sandbox copies go in the background, the sweep trying again any that stay,
+        and it leaves every list. The record stays, with who discarded it and when. Discarding it
+        again answers it as it is."""
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+            kept = await _kept(uow.conn, drafted_id)
+            if kept is None:
+                return NotFound()
+            if kept.owner != person.user_id:
+                names = await self._approvals.names([kept.owner])
+                return Forbidden(only_the_drafter(names[kept.owner]))
+            if kept.discarded_at is not None:
+                return await self._view(kept, person)
+            if kept.set_up_at is not None:
+                return Refused(SET_UP_ALREADY)
+            if self._drafting_now(kept.newest):
+                return Refused(STILL_DRAFTING)
+            if (held := kept.in_n8n) is not None:
+                if held.by == person.user_id:
+                    return Refused(IN_N8N_NOW)
+                names = await self._approvals.names([held.by])
+                return Refused(opened_by(names[held.by], held.since, self._zone))
+            await self._approvals.withdraw_waiting(drafted_id)
+            state = await self._approvals.latest(drafted_id)
+            if state is not None and _holds(kept, state):
+                return Refused(SETTING_UP)
+            await uow.conn.execute(
+                "UPDATE builder.drafted_workflows SET discarded_at = %s, discarded_by = %s"
+                " WHERE drafted_id = %s",
+                (uow.now, person.user_id, drafted_id),
+            )
+        self._copies.remove(drafted_id)
+        log.info("%s discarded %s", person.user_id, drafted_id)
+        return await self._viewed(drafted_id, person)
+
     async def build_in_sandbox(
         self, person: Principal, idempotency_key: str | None = None
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
@@ -1229,7 +1288,7 @@ class DraftedWorkflows:
             return False
         if revision.number != kept.newest.number or kept.set_up_at is not None:
             return False
-        if kept.in_n8n is not None:
+        if kept.in_n8n is not None or kept.discarded_at is not None:
             return False
         state = await self._approvals.latest(kept.drafted_id)
         return (
@@ -1241,6 +1300,10 @@ class DraftedWorkflows:
     async def set_up_again(
         self, drafted_id: str, asker: Principal
     ) -> DraftedWorkflowView | Refused | NotFound:
+        async with self._db.connection("builder") as conn:
+            kept = await _kept(conn, drafted_id)
+        if kept is not None and kept.discarded_at is not None:
+            return Refused(DISCARDED)
         state = await self._approvals.latest(drafted_id)
         if state is None:
             return NotFound()
@@ -1351,6 +1414,8 @@ class DraftedWorkflows:
             kept = await _kept(uow.conn, approved.drafted_id)
             if kept is None or kept.set_up_at is not None:
                 return SetUpFinished()
+            if kept.discarded_at is not None:
+                return await _refused(uow.conn, kept, approved, DISCARDED_NOT_SET_UP)
             newest = kept.newest
             if (
                 approved.revision != newest.number
@@ -1684,12 +1749,15 @@ class DraftedWorkflows:
             in_n8n=await self._in_n8n_view(kept, viewer),
             can_edit_in_n8n=False,
             can_send=False,
+            can_discard=False,
             why_not_send=STILL_DRAFTING,
             replaced_waiting=replaced,
             approval=None if mine is None else _approval_view(mine),
             set_up=None if mine is None else _set_up_view(kept, mine),
             simulation=None,
         )
+        if kept.discarded_at is not None:
+            return base.model_copy(update={"state": "discarded", "why_not_send": DISCARDED})
         if newest.state == "drafting":
             if self._drafting_now(newest):
                 return base
@@ -1756,6 +1824,11 @@ class DraftedWorkflows:
                 "notes": list(newest.notes),
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
                 "can_send": editing and why is None,
+                "can_discard": lived in DISCARDABLE
+                and kept.in_n8n is None
+                and viewer is not None
+                and viewer.user_id == kept.owner
+                and Role.OPERATOR in viewer.roles,
                 "why_not_send": why if lived == "draft" else _not_now(lived),
                 "simulation": simulation,
                 "sandbox": sandbox,
@@ -1927,6 +2000,8 @@ def _not_now(state: DraftedState) -> str | None:
             return "Declined. Ask for a change to send it again."
         case "drafting":
             return STILL_DRAFTING
+        case "discarded":
+            return DISCARDED
         case _:
             return None
 
@@ -1952,14 +2027,14 @@ def _lived(
 def _approval_view(state: SetUpState) -> DraftedApprovalView:
     request, status = state.request, state.status
     decided = state.decisions[-1] if state.decisions else None
-    status_words: Literal["waiting", "approved", "declined", "expired", "replaced"]
+    status_words: Literal["waiting", "approved", "declined", "expired", "replaced", "withdrawn"]
     match status:
         case Approved():
             status_words = "approved"
         case Declined():
             status_words = "declined"
         case Closed(ended):
-            status_words = "expired" if ended is Ended.EXPIRED else "replaced"
+            status_words = set_up_ended(ended)
         case _:
             status_words = "waiting"
     return DraftedApprovalView(
@@ -2010,6 +2085,8 @@ def _set_up_view(kept: Kept, state: SetUpState) -> DraftedSetUpView | None:
         return None
     if kept.set_up_at is not None:
         return DraftedSetUpView(state="set_up", use_case_id=kept.use_case_id, words=None)
+    if kept.discarded_at is not None:
+        return DraftedSetUpView(state="refused", use_case_id=None, words=DISCARDED_NOT_SET_UP)
     problem = _problem_of(kept, state)
     if problem is not None:
         retry = problem == NOT_TAKEN
@@ -2205,7 +2282,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT drafted_id, owner, use_case_id, set_up_at, set_up_approval,"
             " set_up_trying_at, set_up_n8n_id, set_up_problem, in_n8n_id, in_n8n_by,"
-            " in_n8n_since, in_n8n_revision, sandbox_sent_back"
+            " in_n8n_since, in_n8n_revision, sandbox_sent_back, discarded_at"
             " FROM builder.drafted_workflows WHERE drafted_id = %s",
             (drafted_id,),
         )
@@ -2262,6 +2339,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         revisions,
         in_n8n,
         row["sandbox_sent_back"],
+        row["discarded_at"],
     )
 
 

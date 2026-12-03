@@ -25,14 +25,19 @@ from platform_api.orchestration import DrafterFacts, SetUpDeclineReason
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
-type DraftedState = Literal["drafting", "not_drafted", "draft", "waiting", "approved", "declined"]
+type DraftedState = Literal[
+    "drafting", "not_drafted", "draft", "waiting", "approved", "declined", "discarded"
+]
 type ListedState = Literal["drafting", "draft", "waiting", "approved", "declined"]
 
 
 class DraftedApprovalView(WireModel):
     approval_id: str
     link: str = Field(description="The set-up approval page, as the Teams card opens it.")
-    status: Literal["waiting", "approved", "declined", "expired", "replaced"]
+    status: Literal["waiting", "approved", "declined", "expired", "replaced", "withdrawn"] = Field(
+        description="expired when nobody answered in time, replaced by a newer revision, "
+        "withdrawn when the drafted workflow was discarded. None of the three was set up."
+    )
     sent_by: str
     sent_at: datetime
     expires_at: datetime | None
@@ -198,8 +203,8 @@ class DraftedWorkflowView(WireModel):
     name: str | None = Field(description="The plan's name. Null until the first plan.")
     state: DraftedState = Field(
         description="drafting while the drafter works; not_drafted with said; draft until it is "
-        "sent; waiting for approval; approved; declined. An approval that expired or was replaced "
-        "leaves it a draft."
+        "sent; waiting for approval; approved; declined; discarded by its drafter, which takes it "
+        "off every list for good. An approval that expired or was replaced leaves it a draft."
     )
     words: str = Field(description="The words this revision was drafted from.")
     said: str | None = Field(description="Why it wasn't drafted, in words to show.")
@@ -236,6 +241,11 @@ class DraftedWorkflowView(WireModel):
         "hidden, where there is no sandbox n8n."
     )
     can_send: bool
+    can_discard: bool = Field(
+        description="Whether Discard shows for this person now: only the Operator who drafted it, "
+        "while it is a draft, waits for approval or was declined, and nobody has it open in the "
+        "sandbox. Discarding withdraws an approval still waiting."
+    )
     why_not_send: str | None = Field(
         description="Why Turn on can't ask for the one-time check now, in words shown in its place."
     )

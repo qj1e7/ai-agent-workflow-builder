@@ -210,3 +210,15 @@ async def test_the_records_never_hold_a_drafted_workflow_both_discarded_and_set_
                 "UPDATE builder.drafted_workflows SET set_up_at = now() WHERE drafted_id = %s",
                 (view["drafted_id"],),
             )
+
+
+async def test_a_copy_the_sandbox_kept_at_discard_goes_on_the_next_sweep(lab: Lab):
+    view = await lab.mine((await lab.start())["drafted_id"])
+    lab.sandbox.keeps_copies = True
+
+    assert (await discard(lab, view["drafted_id"])).status_code == 200
+    assert lab.sandbox.n8n, "the sandbox didn't let it go"
+    lab.sandbox.keeps_copies = False
+    await lab.drafted.copies.sweep()
+
+    assert lab.sandbox.n8n == {}

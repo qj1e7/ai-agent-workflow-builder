@@ -12,8 +12,8 @@ pytestmark = pytest.mark.anyio
 def test_each_context_has_a_version_table_in_its_own_schema(postgres: PostgresUrls):
     with psycopg.connect(postgres.owner) as conn:
         for context, head in (
-            ("builder", "0034"),
-            ("orchestration", "0032"),
+            ("builder", "0035"),
+            ("orchestration", "0033"),
             ("monitoring", "0002"),
         ):
             table = sql.Identifier(context, "alembic_version")

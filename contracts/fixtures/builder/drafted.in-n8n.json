@@ -541,6 +541,7 @@
   },
   "can_edit_in_n8n": false,
   "can_send": false,
+  "can_discard": false,
   "why_not_send": "It's open in the sandbox. Press Done in the sandbox first.",
   "replaced_waiting": false,
   "approval": null,

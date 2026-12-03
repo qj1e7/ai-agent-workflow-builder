@@ -246,10 +246,12 @@ from platform_api.orchestration.setup_approvals import (
     SetUpApprovals,
     SetUpAsk,
     SetUpDeclineReason,
+    SetUpEnded,
     SetUpFinished,
     SetUps,
     SetUpState,
     TryAgain,
+    set_up_ended,
     set_up_link,
 )
 from platform_api.orchestration.setup_approvals import Decided as SetUpDecided
@@ -404,6 +406,8 @@ __all__ = [
     "DECLINE_REASONS",
     "ApprovedSetUp",
     "SetUpDeclineReason",
+    "SetUpEnded",
+    "set_up_ended",
     "NoSuchRequest",
     "SetUpApprovals",
     "SlackChannels",

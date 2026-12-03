@@ -535,6 +535,7 @@
   "in_n8n": null,
   "can_edit_in_n8n": false,
   "can_send": false,
+  "can_discard": false,
   "why_not_send": "Approved.",
   "replaced_waiting": false,
   "approval": {

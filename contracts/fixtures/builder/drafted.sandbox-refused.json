@@ -530,6 +530,7 @@
   "in_n8n": null,
   "can_edit_in_n8n": false,
   "can_send": false,
+  "can_discard": true,
   "why_not_send": "Answer 1 question first",
   "replaced_waiting": false,
   "approval": null,

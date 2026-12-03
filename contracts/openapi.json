@@ -5815,12 +5815,14 @@
             "type": "string"
           },
           "status": {
+            "description": "expired when nobody answered in time, replaced by a newer revision, withdrawn when the drafted workflow was discarded. None of the three was set up.",
             "enum": [
               "waiting",
               "approved",
               "declined",
               "expired",
-              "replaced"
+              "replaced",
+              "withdrawn"
             ],
             "title": "Status",
             "type": "string"
@@ -6067,7 +6069,8 @@
           "draft",
           "waiting",
           "approved",
-          "declined"
+          "declined",
+          "discarded"
         ],
         "type": "string"
       },
@@ -6092,6 +6095,11 @@
             },
             "title": "Blocks",
             "type": "array"
+          },
+          "can_discard": {
+            "description": "Whether Discard shows for this person now: only the Operator who drafted it, while it is a draft, waits for approval or was declined, and nobody has it open in the sandbox. Discarding withdraws an approval still waiting.",
+            "title": "Can Discard",
+            "type": "boolean"
           },
           "can_edit_in_n8n": {
             "description": "Whether Edit in n8n shows for this person now: an Operator with n8n access, where a sandbox n8n with its editor is linked, on the newest revision of a draft that nobody has open and no approval waits for, once its copy is built there. False, and hidden, where there is no sandbox n8n.",
@@ -6267,7 +6275,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/DraftedState",
-            "description": "drafting while the drafter works; not_drafted with said; draft until it is sent; waiting for approval; approved; declined. An approval that expired or was replaced leaves it a draft."
+            "description": "drafting while the drafter works; not_drafted with said; draft until it is sent; waiting for approval; approved; declined; discarded by its drafter, which takes it off every list for good. An approval that expired or was replaced leaves it a draft."
           },
           "why_not_send": {
             "anyOf": [
@@ -6307,6 +6315,7 @@
           "in_n8n",
           "can_edit_in_n8n",
           "can_send",
+          "can_discard",
           "why_not_send",
           "replaced_waiting",
           "approval",
@@ -21991,6 +22000,97 @@
           }
         ],
         "summary": "Change Drafted",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/drafted-workflows/{drafted_id}/discard": {
+      "post": {
+        "description": "Discard: the drafted workflow leaves Workflows and Home for good, and its copies in the sandbox n8n are removed. A set-up approval still waiting is withdrawn, so no Approver can approve it, and its Teams card says so. The record stays, with who discarded it and when. Only the Operator who drafted it can. 409, with words to show, while it is drafting, open in the sandbox, approved or set up. Discarding it again changes nothing.",
+        "operationId": "discard_drafted_api_v1_drafted_workflows__drafted_id__discard_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drafted_id",
+            "required": true,
+            "schema": {
+              "title": "Drafted Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftedWorkflowView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only the Operator who drafted it can discard it"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such drafted workflow"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Discard Drafted",
         "tags": [
           "builder"
         ]

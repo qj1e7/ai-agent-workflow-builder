@@ -70,8 +70,15 @@ NOTHING_SET_UP: Final = "Nothing was set up."
 LEASE: Final = timedelta(minutes=5)
 """Long enough for a set-up to create the workflow in n8n and read it back."""
 WORK_EVERY: Final = timedelta(seconds=5)
-ENDED_AS: Final[Mapping[str, Ended]] = {"expired": Ended.EXPIRED, "replaced": Ended.CANCELLED}
-STORED_AS: Final[Mapping[Ended, str]] = {Ended.EXPIRED: "expired", Ended.CANCELLED: "replaced"}
+type SetUpEnded = Literal["expired", "replaced", "withdrawn"]
+"""How a set-up approval nobody decided ended: nobody answered in time, a new revision replaced
+it, or its drafted workflow was discarded."""
+STORED_AS: Final[Mapping[Ended, SetUpEnded]] = {
+    Ended.EXPIRED: "expired",
+    Ended.CANCELLED: "replaced",
+    Ended.WITHDRAWN: "withdrawn",
+}
+ENDED_AS: Final[Mapping[str, Ended]] = {stored: ended for ended, stored in STORED_AS.items()}
 
 type JobKind = Literal["announce", "outcome", "set_up"]
 STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
@@ -85,6 +92,11 @@ STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
 
 def set_up_link(approval_id: ApprovalId) -> str:
     return SET_UP_LINK.format(approval_id=approval_id)
+
+
+def set_up_ended(ended: Ended) -> SetUpEnded:
+    """How a set-up approval nobody decided ended, in the word its page and its Teams card use."""
+    return STORED_AS[ended]
 
 
 @dataclass(frozen=True)
@@ -261,10 +273,18 @@ class SetUpApprovals:
 
     async def replace_waiting(self, drafted_id: str) -> None:
         """A new revision replaces any request for the drafted workflow that still waits."""
+        await self._end_waiting(drafted_id, Ended.CANCELLED)
+
+    async def withdraw_waiting(self, drafted_id: str) -> None:
+        """Its drafted workflow was discarded, so any request for it that still waits ends
+        withdrawn, and no Approver can decide it. One already decided is left as it is."""
+        await self._end_waiting(drafted_id, Ended.WITHDRAWN)
+
+    async def _end_waiting(self, drafted_id: str, ended: Ended) -> None:
         async with self._db.transaction("orchestration") as uow:
             for request in await _requests_of(uow, drafted_id, lock=True):
                 if request.ended is None and not await _decisions(uow, request.id):
-                    await self._end(uow, request, Ended.CANCELLED)
+                    await self._end(uow, request, ended)
         self.nudge()
 
     async def latest(self, drafted_id: str) -> SetUpState | None:
@@ -572,7 +592,8 @@ class SetUpApprovals:
                 verdict, by = "declined", (state.names[decider],)
                 reason = next((d.reason for d in state.decisions if d.by == decider), None)
             case _:
-                verdict = "expired" if request.ended is Ended.EXPIRED else "replaced"
+                assert request.ended is not None
+                verdict = set_up_ended(request.ended)
         return ApprovalOutcome(
             verdict=verdict,
             by=by,
