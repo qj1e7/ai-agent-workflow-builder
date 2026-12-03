@@ -204,6 +204,27 @@ class SandboxStaff:
         link = None if opened is None else at_editor(opened, self.editor_url)
         return MyN8n(True, "invited", link, False, SET_PASSWORD, None)
 
+    async def accounts(self) -> dict[UserId, AccountState]:
+        """The People list's view: each account of a person who may hold one, as the gateway last
+        answered, so it says what `mine` says. It asks the gateway nothing, so the list can read
+        it on every load."""
+        if not self.offered:
+            return {}
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT p.id, p.email, p.n8n_access, p.removed_at IS NULL AS on_list,"
+                    " p.is_operator, p.is_approver, a.sealed_link IS NOT NULL AS invited"
+                    " FROM orchestration.sandbox_accounts a"
+                    " JOIN orchestration.people p ON p.id = a.person_id"
+                )
+            ).fetchall()
+        return {
+            UserId(row["id"]): "invited" if row["invited"] else "ready"
+            for row in rows
+            if _person(row).may_hold
+        }
+
     async def may_edit(self, person: UserId) -> bool:
         """Whether the People list lets the person edit in the sandbox n8n, which is linked. It
         asks nothing of the gateway, so a card can say it on every read."""

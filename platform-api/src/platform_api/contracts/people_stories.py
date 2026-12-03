@@ -160,17 +160,19 @@ def people_fixtures() -> dict[str, WireModel]:
     return {
         "people/list.json": PeopleOut(
             people=[
-                person_out(PersonRow(ALICE, None)),
-                person_out(PersonRow(BOB, None)),
-                person_out(PersonRow(CAROL, None)),
-                person_out(PersonRow(DAVE, DAVE_ASKED)),
+                person_out(PersonRow(ALICE, None), "none"),
+                person_out(PersonRow(BOB, None), "none"),
+                person_out(PersonRow(CAROL, None), "none"),
+                person_out(PersonRow(DAVE, DAVE_ASKED), "none"),
             ]
         ),
         "people/add.in.json": AddPersonIn(
             email="dave@example.test", display="Dave", operator=True, approver=True
         ),
-        "people/person.pending.json": person_out(PersonRow(DAVE, DAVE_ASKED)),
-        "people/person.approver.json": person_out(PersonRow(replace(DAVE, is_approver=True), None)),
+        "people/person.pending.json": person_out(PersonRow(DAVE, DAVE_ASKED), "none"),
+        "people/person.approver.json": person_out(
+            PersonRow(replace(DAVE, is_approver=True), None), "none"
+        ),
         "people/refusal.two_approvers.json": PeopleRefusalOut(
             refusal=PeopleRefusal.TWO_APPROVERS,
             message="At least two people must stay Approvers, so nobody approves their own work.",

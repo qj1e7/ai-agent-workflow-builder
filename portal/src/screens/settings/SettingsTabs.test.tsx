@@ -472,6 +472,13 @@ describe('n8n access on People and permissions', () => {
     expect(checkboxes(html).filter((box) => box.includes('-n8n') && box.includes('disabled'))).toEqual([])
   })
 
+  it('says on the row why an Approver has no box', () => {
+    const html = render({ tab: 'people' })
+    for (const name of ['Alice', 'Bob', 'Dave']) expect(text(rowOf(html, name)), name).toContain('Approvers can’t have n8n access.')
+    expect(text(rowOf(html, 'Carol'))).not.toContain('Approvers can’t')
+    expect(text(rowOf(render({ me: BOB, tab: 'people' }), 'Alice'))).not.toContain('Approvers can’t')
+  })
+
   it('always lets an Operator end it, whatever else the person is waiting for', () => {
     const people = PEOPLE.map((person) => (person.id === DAVE_ID ? { ...person, n8n_access: true, n8n_account: 'ready' as const } : person))
     expect(boxFor(render({ tab: 'people', people }), DAVE_ID)).not.toContain('disabled')

@@ -114,7 +114,7 @@ function DecideHere({ approvalId, me }: { approvalId: string; me: Me }) {
   return <TeamsDecide approval={approval} decision={decision} />
 }
 
-function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
+export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; onOpen: () => void }) {
   return (
     <li className={styles['message']} data-approval-id={message.approval_id}>
       <span className={styles['app']}>
@@ -125,7 +125,8 @@ function Message({ message, me, onOpen }: { message: TeamsStubMessage; me: Me; o
           <b>{PRODUCT}</b> · {shortTime(message.ts)}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
-        <DecideHere approvalId={message.approval_id} me={me} />
+        {/* The Approvals API serves run approvals only. A set-up approval is decided on its own page. */}
+        {message.run_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
       </div>
     </li>
   )
