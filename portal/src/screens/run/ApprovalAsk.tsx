@@ -36,10 +36,7 @@ function Item({ item, number }: { item: ReadItemView; number: number }) {
         {item.fields.map((field, index) => (
           <div key={index}>
             <dt>{field.name}</dt>
-            <dd>
-              {field.value}
-              {field.hidden ? <span className={styles['hidden']}> Hidden</span> : null}
-            </dd>
+            <dd>{field.value}</dd>
           </div>
         ))}
       </dl>

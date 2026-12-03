@@ -129,14 +129,13 @@ from platform_api.orchestration.n8n_calls import (
     counted_for,
     decide_link,
     fail_by_report,
+    not_shown,
     read_answer,
     rejoin,
     release_compared,
     retry_refusal,
     run_stopped,
-    shows_in_full,
     step_of,
-    too_much_to_show,
     unknown,
     write_answer,
 )
@@ -1268,10 +1267,9 @@ class NodeCalls:
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
-        elif not shows_in_full(asked.items):
-            words = too_much_to_show(asked.items)
-            failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
-            result, moved = Refused(413, words), working.fail(failure)
+        elif (refused := not_shown(asked.items)) is not None:
+            failure = Failure(FailureReason.SAFETY_DENIED, refused.detail, False, call.node_name)
+            result, moved = refused, working.fail(failure)
         else:
             request = request_for(record, proposal, uow.now, self._time_zone, step.approvers)
             summary = await self._book.found(uow, record.run_id)

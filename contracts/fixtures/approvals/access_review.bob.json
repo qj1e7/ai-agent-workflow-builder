@@ -63,18 +63,15 @@
       "fields": [
         {
           "name": "id",
-          "value": "u-7f3a",
-          "hidden": false
+          "value": "u-7f3a"
         },
         {
           "name": "userPrincipalName",
-          "value": "alee@codesparks.example",
-          "hidden": false
+          "value": "alee@codesparks.example"
         },
         {
           "name": "displayName",
-          "value": "Ann Lee",
-          "hidden": false
+          "value": "Ann Lee"
         }
       ]
     },
@@ -82,23 +79,15 @@
       "fields": [
         {
           "name": "id",
-          "value": "u-91c2",
-          "hidden": false
+          "value": "u-91c2"
         },
         {
           "name": "userPrincipalName",
-          "value": "bko@codesparks.example",
-          "hidden": false
+          "value": "bko@codesparks.example"
         },
         {
           "name": "displayName",
-          "value": "Ben Ko",
-          "hidden": false
-        },
-        {
-          "name": "note",
-          "value": "(hidden, looks like a key)",
-          "hidden": true
+          "value": "Ben Ko"
         }
       ]
     }

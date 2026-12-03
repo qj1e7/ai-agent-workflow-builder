@@ -760,4 +760,4 @@ def test_an_ask_with_nothing_proposed_shows_what_it_guards_and_every_item_in_ful
     ]
     assert [g.block for g in erin.guards if g.changes] == ["Remove from group"]
     assert erin.you_can_decide and not bob.you_can_decide
-    assert any(f.hidden for item in erin.read for f in item.fields)
+    assert [len(item.fields) for item in erin.read] == [3, 3]

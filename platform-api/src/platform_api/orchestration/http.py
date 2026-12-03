@@ -117,9 +117,9 @@ class ReadFieldView(WireModel):
     name: str = Field(description="The field's name, as n8n holds it.")
     value: str = Field(
         description="The whole value, as text: a string as it is, anything else as compact JSON. "
-        'It is the run\'s data. A value shaped like a key reads "(hidden, looks like a key)".'
+        "It is the run's data. Nothing is hidden: an item with anything shaped like a key stops "
+        "the run before anyone is asked."
     )
-    hidden: bool = Field(description="The value is shaped like a key, so the page hides it.")
 
 
 class ReadItemView(WireModel):

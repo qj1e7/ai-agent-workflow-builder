@@ -29,7 +29,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.block_sources import source_stop
 from platform_api.orchestration.cards import TOOL_RULES
-from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
+from platform_api.orchestration.key_shapes import KEY_SHAPE, shaped_like_a_key
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -220,12 +220,11 @@ ITEM_ON_THE_CARD: Final = 300
 
 @dataclass(frozen=True)
 class ShownField:
-    """One field of an item the run read, as the approval page shows it: in full, unless its
-    value is shaped like a key, which shows as hidden and says so."""
+    """One field of an item the run read, as the approval page shows it: whole, since an item
+    with anything the page couldn't show stops the run before anyone is asked (`not_shown`)."""
 
     name: str
     value: str
-    hidden: bool
 
 
 @dataclass(frozen=True)
@@ -251,31 +250,60 @@ class Asked:
 def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
     """Each field by its name, with its whole value as text: a string as it is, anything else as
     compact JSON. The values are the run's data, so a reader shows them as data."""
-    fields: list[ShownField] = []
-    for name, value in item.items():
-        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-        hidden = KEY_SHAPE.search(text) is not None
-        fields.append(ShownField(name, HIDDEN if hidden else text, hidden))
-    return tuple(fields)
-
-
-def shows_in_full(items: Sequence[Mapping[str, Json]]) -> bool:
-    return (
-        len(items) <= ASKED_ITEMS_LIMIT
-        and len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
-        <= ASKED_BYTES_LIMIT
+    return tuple(
+        ShownField(name, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False))
+        for name, value in item.items()
     )
+
+
+def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
+    """Why an Ask an Approver step can't ask about the items the run brought it, or None when it
+    can. The Approvers see every item whole on the approval page, and Yes passes on exactly those
+    items, so nothing is ever hidden or cut: anything shaped like a key, and more than the page
+    shows in full, each stop the run before anyone is asked or anything is kept (the Fable review
+    of DG-ASK, major 1)."""
+    for number, item in enumerate(items, 1):
+        where = _key_in(item)
+        if where is not None:
+            return Refused(
+                422,
+                f"Item {number} holds something shaped like a key {where}. An Approver must see "
+                "every item in full, and a key is never shown, so the run stops here and nobody "
+                "is asked. Leave it out before the step.",
+            )
+    size = len(_written(items))
+    if len(items) > ASKED_ITEMS_LIMIT or size > ASKED_BYTES_LIMIT:
+        return Refused(413, too_much_to_show(items))
+    return None
 
 
 def too_much_to_show(items: Sequence[Mapping[str, Json]]) -> str:
     """Why an Ask an Approver step can't ask: the Approver must see every item in full."""
-    size = len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
+    size = len(_written(items))
     count = len(items)
     return (
         f"This run brings {count} item{'' if count == 1 else 's'} to the step, and an Approver "
         f"can be shown at most {ASKED_ITEMS_LIMIT} items and {ASKED_BYTES_LIMIT // 1024} KB in "
         f"full. These are {-(-size // 1024)} KB. Filter or split them before the step."
     )
+
+
+NAME_IN_WORDS: Final = 60
+
+
+def _key_in(item: Mapping[str, Json]) -> str | None:
+    """Where an item holds something shaped like a key, at any depth, in the words that say so,
+    without ever repeating it."""
+    for name, value in item.items():
+        if KEY_SHAPE.search(name):
+            return "in a field's name"
+        if shaped_like_a_key(value):
+            return f"in its field “{one_line(name, NAME_IN_WORDS)}”"
+    return None
+
+
+def _written(value: object) -> bytes:
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
 
 
 def _card_line(fields: Sequence[ShownField]) -> str:

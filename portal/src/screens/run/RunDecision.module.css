@@ -152,8 +152,3 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-.hidden {
-  color: var(--muted);
-  font-style: italic;
-}

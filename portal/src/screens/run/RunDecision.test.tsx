@@ -218,15 +218,14 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(html.match(/Changes something/g)).toHaveLength(1)
   })
 
-  it('shows the count, the pass-on line and every item with every field in full, a hidden one marked', () => {
+  it('shows the count, the pass-on line and every item with every field in full, none hidden', () => {
     expect(words).toContain('2 items. Approving passes these on to the next steps.')
     for (const value of ['u-7f3a', 'alee@codesparks.example', 'Ann Lee', 'u-91c2', 'bko@codesparks.example', 'Ben Ko']) expect(words).toContain(value)
-    expect(words).toMatch(/note \(hidden, looks like a key\) Hidden/)
-    expect(words.match(/Hidden/g)).toHaveLength(1)
+    expect(words).not.toMatch(/hidden/i)
   })
 
   it('draws values as plain text, never as links or markup', () => {
-    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', hidden: false }] }] }
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example' }] }] }
     const drawn = draw(odd, { found: null, me: 'erin' })
     expect(drawn).not.toContain('<a href')
     expect(drawn).toContain('&lt;a href=')

@@ -86,7 +86,6 @@ from platform_api.orchestration.http import (
     WriteDoneView,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
-from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, block_failure
 from platform_api.orchestration.questions import QuestionId
 from platform_api.orchestration.runs import Stage, failed_data
@@ -749,21 +748,12 @@ ACCESS_REVIEW_GUARDS = [
 
 
 def _read_item(**fields: str) -> ReadItemView:
-    return ReadItemView(
-        fields=[ReadFieldView(name=k, value=v, hidden=False) for k, v in fields.items()]
-    )
+    return ReadItemView(fields=[ReadFieldView(name=k, value=v) for k, v in fields.items()])
 
 
 ACCESS_REVIEW_READ = [
     _read_item(id="u-7f3a", userPrincipalName="alee@codesparks.example", displayName="Ann Lee"),
-    ReadItemView(
-        fields=[
-            ReadFieldView(name="id", value="u-91c2", hidden=False),
-            ReadFieldView(name="userPrincipalName", value="bko@codesparks.example", hidden=False),
-            ReadFieldView(name="displayName", value="Ben Ko", hidden=False),
-            ReadFieldView(name="note", value=HIDDEN, hidden=True),
-        ]
-    ),
+    _read_item(id="u-91c2", userPrincipalName="bko@codesparks.example", displayName="Ben Ko"),
 ]
 
 

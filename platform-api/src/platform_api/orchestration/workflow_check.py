@@ -33,7 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, Valid
 from platform_api.orchestration import n8n_blocks, n8n_schedule, node_classes, pack_defaults
 from platform_api.orchestration.agents import CardInput
 from platform_api.orchestration.block_sources import written_host
-from platform_api.orchestration.key_shapes import KEY_SHAPE
+from platform_api.orchestration.key_shapes import KEY_SHAPE, all_texts
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
     GITHUB_RELEASES,
@@ -682,7 +682,7 @@ def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
             continue
         called: set[Called | None] = {_called(v, addresses) for v in _address_values(block)}
         if not described and any(
-            addresses.mentioned(text) for text in _all_texts([block.parameters, block.options])
+            addresses.mentioned(text) for text in all_texts([block.parameters, block.options])
         ):
             called.add("platform")
         if "platform" in called or "unknown" in called:
@@ -1388,7 +1388,7 @@ def _key_shaped(flow: Flow) -> Iterable[Finding]:
     for block in flow.blocks.values():
         if any(
             KEY_SHAPE.search(text)
-            for text in _all_texts([block.name, block.parameters, block.options])
+            for text in all_texts([block.name, block.parameters, block.options])
         ):
             yield _found(
                 "key_shaped",
@@ -1406,7 +1406,7 @@ its triggers saved between runs."""
 def _key_shaped_beside(document: Mapping[str, Any]) -> Iterable[Finding]:
     """The same stop for what a version keeps beside its blocks (the Fable review of DG10, minor
     5)."""
-    if any(KEY_SHAPE.search(text) for text in _all_texts(_beside(document))):
+    if any(KEY_SHAPE.search(text) for text in all_texts(_beside(document))):
         yield _found(
             "key_shaped",
             None,
@@ -1424,23 +1424,7 @@ def holds_a_key(document: Mapping[str, Any]) -> bool:
     string anywhere in a block, its name and parameters, expressions and code included, and what
     the version keeps beside its blocks."""
     kept = [document.get("name"), document.get("nodes"), *_beside(document)]
-    return any(KEY_SHAPE.search(text) for text in _all_texts(kept))
-
-
-def _all_texts(value: object) -> Iterable[str]:
-    """Every string in a document, a key of a mapping included."""
-    match value:
-        case str():
-            yield value
-        case Mapping():
-            for key, inner in cast(Mapping[object, object], value).items():
-                yield from _all_texts(key)
-                yield from _all_texts(inner)
-        case list() | tuple():
-            for inner in cast(Sequence[object], value):
-                yield from _all_texts(inner)
-        case _:
-            return
+    return any(KEY_SHAPE.search(text) for text in all_texts(kept))
 
 
 @dataclass(frozen=True)
