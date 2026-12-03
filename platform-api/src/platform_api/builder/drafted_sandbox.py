@@ -10,11 +10,13 @@ drafted workflow or tries it again on practice systems, so a copy lost to a rest
 sandbox n8n is made again, and one the gateway lost track of is taken back.
 
 A person edits the newest revision's copy in their own space there (decision 3). While it is open
-for editing, nothing here makes it again or removes it. Their copy becomes the revision Done keeps:
-the gateway changes it in place to that revision, and it goes back to the gateway's own space. A
-copy that doesn't go back keeps a mark, and the sweep tries again each minute. Each drafted
-workflow keeps one live copy, so once a revision's copy is built or refused, every older revision's
-copy goes, removed by the id the builder kept, unless the newest revision shares it.
+for editing, nothing here makes it again or removes it. Done first moves it back to the gateway's
+own space, so what it reads is final, and moves it into their space again when it keeps nothing.
+Their copy becomes the revision Done keeps: the gateway changes it in place to that revision, and
+checks it is in the gateway's own space. A copy that isn't keeps a mark, and the sweep tries again
+each minute. Each drafted workflow keeps one live copy, so once a revision's copy is built or
+refused, every older revision's copy goes, removed by the id the builder kept, unless the newest
+revision shares it.
 
 Once a drafted workflow is set up, the platform's n8n holds the approved version, and every copy
 of it goes (decision 4). A copy that won't go is tried again by the sweep and never holds the
@@ -139,6 +141,32 @@ class Copying(Protocol):
     async def remove_draft_copy(
         self, owner: CopyOwner, digest: str, workflow_id: str | None = None
     ) -> SandboxDidntAnswer | None: ...
+
+
+type BackInSpace = str | SandboxRefused | NoSandboxAccount | SandboxDidntAnswer | None
+"""The copy's id once it is in the person's space, or why it isn't: None when the gateway holds no
+such copy for the owner."""
+
+
+async def back_in_space(
+    gateway: Copying, owner: CopyOwner, digest: str, held: HeldCopyOut, email: str
+) -> BackInSpace:
+    """Moves a copy Done took out of a person's space back into it, for them to change, unless it
+    sits there already. A gateway that lost track of the copy, as after it restarted, first takes
+    it back by its id as `held` read it, which changes nothing in it. One the sandbox n8n lost
+    since is made again from that, and answers its new id."""
+    if held.person == email.strip().lower():
+        return held.workflow_id
+    workflow_id = held.workflow_id
+    moved = await gateway.move_draft_copy(owner, digest, email, workflow_id)
+    if moved is None:
+        document = held.document.model_dump(mode="json")
+        taken = await gateway.make_draft_copy(owner, digest, document, workflow_id, adopt=True)
+        if not isinstance(taken, DraftCopyOut):
+            return taken
+        workflow_id = taken.workflow_id
+        moved = await gateway.move_draft_copy(owner, digest, email, workflow_id)
+    return workflow_id if isinstance(moved, DraftCopyOut) else moved
 
 
 def owner_of(drafted_id: str) -> CopyOwner:
@@ -411,6 +439,19 @@ class SandboxCopies:
         if self._gateway is None:
             return None
         return await self._gateway.draft_copy(owner_of(drafted_id), digest, workflow_id)
+
+    async def give_back(self, drafted_id: str, digest: str, workflow_id: str) -> bool:
+        """Moves the copy a person has open out of their space into the gateway's own, so what
+        Done reads next is final. False when the sandbox didn't answer."""
+        assert self._gateway is not None
+        owner = owner_of(drafted_id)
+        return await self._gateway.return_draft_copy(owner, digest, workflow_id) is None
+
+    async def back_in_space(
+        self, drafted_id: str, digest: str, held: HeldCopyOut, email: str
+    ) -> BackInSpace:
+        assert self._gateway is not None
+        return await back_in_space(self._gateway, owner_of(drafted_id), digest, held, email)
 
     def going(self) -> list[asyncio.Task[None]]:
         tasks = [*self._going.values(), *self._removing.values()]

@@ -666,23 +666,75 @@ async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_i
 
     await lab.done(view)
 
-    three = (await lab.revisions(view["drafted_id"]))[-1]
-    assert lab.sandbox.returns == [(three["digest"], workflow_id)], "only the kept id moves back"
+    _, two, three = await lab.revisions(view["drafted_id"])
+    assert lab.sandbox.returns[0] == (two["digest"], workflow_id), "before Done reads it"
+    assert {kept for _, kept in lab.sandbox.returns} == {workflow_id}, "only the kept id moves"
+    assert lab.sandbox.returns[-1] == (three["digest"], workflow_id)
     assert lab.sandbox.spaces == {}, "Alice can no longer edit a copy the platform doesn't track"
 
 
-async def test_a_copy_that_didn_t_move_back_on_done_is_moved_back_by_the_sweep(lab: Lab):
+async def test_done_keeps_nothing_while_the_copy_can_t_leave_the_person_s_space(lab: Lab):
+    """What Done reads is final: the copy leaves Alice's space first. While the sandbox won't
+    take it back, Done keeps no revision, so nothing she saves there goes unseen in what is
+    sent."""
     view = await lab.answer(await lab.start())
     workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
     lab.sandbox.keeps_in_spaces = True
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
 
-    await lab.done(view)
+    stuck = await lab.call("alice", "POST", path)
+
+    assert stuck.status_code == 503, "Done kept it while Alice could still change her copy"
+    assert stuck.json()["detail"] == NOT_READ
+    after = await lab.read(view["drafted_id"])
+    assert (after["revision"], after["can_send"]) == (view["revision"], False)
+    assert after["in_n8n"] is not None
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
+
+
+async def test_a_done_that_keeps_nothing_leaves_the_copy_in_the_person_s_space(lab: Lab):
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    for node in lab.sandbox.held[workflow_id]["nodes"]:
+        if node["name"] == "Read new releases":
+            node["onError"] = "continueRegularOutput"
+    lab.sandbox.index.clear()
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+
+    refused = await lab.call("alice", "POST", path)
+
+    assert refused.status_code == 409 and "onError" in refused.json()["detail"]
+    assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}, "even after a restart"
+    assert (await lab.read(view["drafted_id"]))["in_n8n"]["revision"] == view["revision"]
+
+
+async def left_in_her_space(lab: Lab, view: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """A drafted workflow Done kept while its copy stayed in Alice's space, marked to move back,
+    as Done kept one before it took the copy back first."""
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    after = await lab.done(view)
+    async with lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.drafted_revisions SET sandbox_move_back = true"
+            " WHERE drafted_id = %s AND revision = %s",
+            (view["drafted_id"], after["revision"]),
+        )
+    lab.sandbox.spaces[workflow_id] = "alice@example.test"
+    lab.sandbox.returns.clear()
+    return workflow_id, after
+
+
+async def test_a_copy_left_in_a_person_s_space_is_moved_back_by_the_sweep(lab: Lab):
+    view = await lab.answer(await lab.start())
+    workflow_id, _ = await left_in_her_space(lab, view)
+    lab.sandbox.keeps_in_spaces = True
+
     await lab.drafted.copies.sweep()
 
-    three = (await lab.revisions(view["drafted_id"]))[-1]
+    kept = (await lab.revisions(view["drafted_id"]))[-1]
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
-    assert await lab.moving_back(view["drafted_id"]) == [3]
-    assert lab.sandbox.returns == [(three["digest"], workflow_id)] * 2, "on Done, then the sweep"
+    assert await lab.moving_back(view["drafted_id"]) == [kept["revision"]]
+    assert lab.sandbox.returns == [(kept["digest"], workflow_id)]
 
     lab.sandbox.keeps_in_spaces = False
     await lab.drafted.copies.sweep()
@@ -690,20 +742,17 @@ async def test_a_copy_that_didn_t_move_back_on_done_is_moved_back_by_the_sweep(l
 
     assert lab.sandbox.spaces == {}
     assert await lab.moving_back(view["drafted_id"]) == []
-    assert len(lab.sandbox.returns) == 3, "once back, never moved again"
+    assert len(lab.sandbox.returns) == 2, "once back, never moved again"
 
 
 async def test_the_sweep_never_moves_back_a_copy_open_for_editing_again(lab: Lab):
     view = await lab.answer(await lab.start())
-    await lab.open(view)
-    lab.sandbox.keeps_in_spaces = True
-    after = await lab.done(view)
+    _, after = await left_in_her_space(lab, view)
     workflow_id = (await lab.open(after))["sandbox"]["workflow_id"]
-    lab.sandbox.keeps_in_spaces = False
 
     await lab.drafted.copies.sweep()
 
-    assert len(lab.sandbox.returns) == 1, "only Done's try, before it was opened again"
+    assert lab.sandbox.returns == [], "opening it again cleared the mark"
     assert lab.sandbox.spaces == {workflow_id: "alice@example.test"}
     assert await lab.moving_back(view["drafted_id"]) == []
     done = await lab.done(after)
