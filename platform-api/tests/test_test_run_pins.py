@@ -29,6 +29,11 @@ async def test_safety_a_test_run_starts_only_with_the_pins_the_platform_checked(
     await e.tick()
     assert e.records.draft_runs == [], "a pin edited in n8n since the check keeps the version id"
 
-    await e.start(replace(checked, n8n=replace(checked.n8n, draft_pins=pins_digest(draft))))
+    await e.start(
+        replace(
+            checked,
+            n8n=replace(target, draft_version=draft["versionId"], draft_pins=pins_digest(draft)),
+        )
+    )
     await e.tick()
     assert len(e.records.draft_runs) == 1
