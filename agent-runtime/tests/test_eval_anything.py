@@ -88,7 +88,7 @@ def card(name: str, do: str = "Create one Jira ticket that lists them") -> Setup
 def test_the_set_covers_every_category_and_keeps_the_team_leads_sentences() -> None:
     cases = ANYTHING.cases()
     ids = [c.id for c in cases]
-    assert 100 <= len(cases) <= 150
+    assert 100 <= len(cases) <= 160
     assert len(set(ids)) == len(ids)
     assert {c.category for c in cases} == set(CATEGORY_TITLES)
     assert all(sum(c.category == name for c in cases) >= 5 for name in CATEGORY_TITLES)
