@@ -147,6 +147,17 @@ describe('the Versions words', () => {
     expect(madeWords({ made: null })).toBeNull()
   })
 
+  it('says what a change through the sandbox changed, in its approval’s words, never a guess at what it changed', () => {
+    const changed = version({ made: 'changed', changes: ['Now runs every Monday at 11:00.'] })
+    expect(versionLine(changed, NOW, nameOf)).toBe('Today, 9:00. Changed through the sandbox. Now runs every Monday at 11:00. Alice Tan.')
+    expect(versionLine(version({ made: 'changed', changes: [] }), NOW, nameOf)).toBe('Today, 9:00. Changed through the sandbox. Alice Tan.')
+  })
+
+  it('says a version a fix put live is a fix, with what it changed', () => {
+    const fixed = version({ made: 'fixed', changes: ['Changed “Read new releases”.'] })
+    expect(versionLine(fixed, NOW, nameOf)).toBe('Today, 9:00. Fixed after a stopped run. Changed “Read new releases”. Alice Tan.')
+  })
+
   it('names nobody for settings saved in n8n, because n8n names nobody', () => {
     const saved = version({ made: 'settings_changed_in_n8n', by: null, changes: ['Changed its settings: the error workflow.'] })
     expect(versionLine(saved, NOW, nameOf)).toBe('Today, 9:00. Changed its settings: the error workflow. Saved in n8n, with nothing published.')
