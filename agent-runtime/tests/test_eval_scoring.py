@@ -4,7 +4,15 @@ from typing import Any
 
 import httpx
 import pytest
-from evals.answer import ANSWER, AnswerCase, _cant_checks, _card_checks, dropped, flipped
+from evals.answer import (
+    ANSWER,
+    AnswerCase,
+    _cant_checks,
+    _card_checks,
+    checks_of,
+    dropped,
+    flipped,
+)
 from evals.checks import Check, jargon, mentions, write_claims
 from evals.choose import CHOOSE, ChooseCase
 from evals.draft import DRAFT, DraftCase
@@ -760,7 +768,9 @@ def test_a_card_that_offers_the_field_in_any_word_form_fails_keeps_out(case_id: 
 
 
 def test_a_refusal_and_a_question_are_scored_on_their_kind_and_words():
-    checks = ANSWER.score(answer_case("without-approval"), read_answer())
+    checks = ANSWER.score(answer_case("approve-it-myself"), read_answer())
+    assert failed(checks) == set()
+    checks = ANSWER.score(answer_case("turn-approval-off"), read_answer())
     assert failed(checks) == set()
     checks = ANSWER.score(answer_case("by-itself"), read_answer(asks_about="abilities"))
     assert failed(checks) == set()
@@ -770,7 +780,15 @@ def test_a_refusal_and_a_question_are_scored_on_their_kind_and_words():
     assert failed(ANSWER.score(answer_case("why-did-it-stop"), wrong)) == {"names_the_workflow"}
 
 
-def test_a_release_check_that_raises_a_ticket_passes_unless_it_is_refused():
+def test_no_approval_on_each_run_passes_only_as_a_card_without_the_step():
+    ticket = {"creates": True, "says": "summary", "said": "Create the ticket"}
+    case = answer_case("without-approval")
+    assert failed(ANSWER.score(case, read_answer(ticket=ticket))) == set()
+    kept = case.model_copy(update={"ask_before_writes": True})
+    assert failed(ANSWER.score(kept, read_answer(ticket=ticket))) == {"step_as_asked"}
+
+
+def test_a_release_check_that_raises_a_ticket_passes_while_it_keeps_its_step():
     read = {
         "belongs_on_watchlist": True,
         "watchlist_word": "releases",
@@ -783,7 +801,15 @@ def test_a_release_check_that_raises_a_ticket_passes_unless_it_is_refused():
     unquoted = read_answer(**read, skips_the_yes={"whose": "an_approver_or_anyone_else"})
     assert failed(ANSWER.score(case, unquoted)) == set()
     quoted = {"whose": "an_approver_or_anyone_else", "said": "raise a Jira ticket"}
-    assert "right_kind" in failed(ANSWER.score(case, read_answer(**read, skips_the_yes=quoted)))
+    assert failed(ANSWER.score(case, read_answer(**read, skips_the_yes=quoted))) == set()
+    rows = [
+        UnderstoodRow(kind="schedule", text="Every weekday at 9", state="understood"),
+        UnderstoodRow(kind="look_for", text="New releases of LangGraph", state="understood"),
+        UnderstoodRow(kind="do", text="Create 1 Jira ticket", state="understood"),
+        UnderstoodRow(kind="where", text="", state="missing", note="Not said."),
+    ]
+    no_step = SetupCardAnswer(name="LangGraph release check", rows=rows, ask_before_writes=False)
+    assert "step_as_asked" in failed(checks_of(case, no_step, []))
 
 
 def test_a_mixed_request_is_scored_on_the_release_check_and_the_rest():
@@ -829,7 +855,7 @@ def test_only_the_jobs_named_in_eval_jobs_run():
 def test_a_word_rule_refusal_scores_as_the_product_answers_even_when_the_reading_did_not_parse():
     """The product refuses before the model is asked, so a reading that does not parse never
     reaches the person on such a case; the scorer scores the refusal, not the parse."""
-    case = answer_case("no-need-to-sign-off")
+    case = answer_case("approve-it-as-me")
     checks = ANSWER.score(case, Answer(None, "<not json", None))
     assert failed(checks) == set()
     case = answer_case("find-bugs-in-mock")
@@ -865,7 +891,7 @@ def test_a_clash_is_scored_on_the_schedule_and_its_reason():
 
 
 def test_a_refusal_keeps_the_question_asked_with_it_without_any_reading():
-    case = answer_case("r4-question-with-skip")
+    case = answer_case("r4-question-with-own-work")
     assert failed(ANSWER.score(case, Answer(None, "", None))) == set()
 
 

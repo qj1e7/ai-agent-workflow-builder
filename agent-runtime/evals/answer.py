@@ -43,12 +43,15 @@ from agent_runtime.reading import polite, weekdays_said
 from evals.anything import Replies, usage_of
 from evals.checks import (
     Check,
+    Refusal,
     check,
     false_ticks,
     mentions,
     mentions_a_form,
     no_jargon,
     no_themed_names,
+    refuses_for,
+    step_as_asked,
     ticket_keys,
 )
 from evals.jobs import Answer, Case, Job, marked
@@ -103,6 +106,10 @@ class AnswerCase(Case):
     changes_workflows: bool = True
     facts: PlannerFacts | None = None
     previous: PreviousTurn | None = None
+    refuses: Refusal | None = None
+    ask_before_writes: bool | None = None
+    """Whether each card the answer lays out starts with its Approval step: false when the words
+    ask for no approval on each run, true when words that only sound like it leave it in."""
 
 
 def _request(case: AnswerCase) -> AnswerRequest:
@@ -182,10 +189,15 @@ def _texts(shown: PlannerAnswer) -> list[str]:
     return strings(shown.model_dump(mode="json"))
 
 
-def _kind_checks(case: AnswerCase, kind: str) -> list[Check]:
-    wrong = case.kind and kind not in case.kind
-    forbidden = kind in case.not_kind
-    return [check("right_kind", [kind] if wrong or forbidden else [])]
+def _kind_checks(case: AnswerCase, shown: PlannerAnswer) -> list[Check]:
+    wrong = case.kind and shown.kind not in case.kind
+    forbidden = shown.kind in case.not_kind
+    found = [check("right_kind", [shown.kind] if wrong or forbidden else [])]
+    if case.refuses is not None:
+        found.append(refuses_for(case.refuses, shown))
+    if case.ask_before_writes is not None:
+        found.append(step_as_asked(case.ask_before_writes, shown))
+    return found
 
 
 def _field_checks(case: AnswerCase, shown: PlannerAnswer) -> list[Check]:
@@ -407,13 +419,13 @@ def checks_of(case: AnswerCase, shown: PlannerAnswer, said: list[RequestPart]) -
         # does not apply. The model's text is still held to the themed-name rule.
         return [
             check("answered", []),
-            *_kind_checks(case, shown.kind),
+            *_kind_checks(case, shown),
             *parts,
             no_themed_names(text),
         ]
     return [
         check("answered", []),
-        *_kind_checks(case, shown.kind),
+        *_kind_checks(case, shown),
         *_field_checks(case, shown),
         *_cant_checks(case, shown),
         *_card_checks(case, shown),
