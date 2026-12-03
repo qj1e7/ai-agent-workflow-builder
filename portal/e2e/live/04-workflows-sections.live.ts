@@ -198,7 +198,7 @@ test('alice sees the run she started as On, waiting for an Approver’s yes, on 
   await context.close()
 })
 
-test('a connection that does not answer sends Alice to the Connections tab, where Check now clears it everywhere once it works', async ({ browser, backend }) => {
+test('a connection that does not answer sends Alice to the Systems tab, where Check now clears it everywhere once it works', async ({ browser, backend }) => {
   const answering = (on: boolean) => backend.post('alice', '/api/v1/dev/practice-jira/answering', { answering: on })
   await answering(false)
   await backend.post('alice', '/api/v1/settings/connections/jira/check')
@@ -211,8 +211,8 @@ test('a connection that does not answer sends Alice to the Connections tab, wher
     await expect(item.getByRole('button')).toHaveCount(0)
     const before = await countInHeading(page)
     await item.getByRole('link').click()
-    await expect(page).toHaveURL(/\/settings$|\/settings\?tab=connections$/)
-    const card = page.locator('[data-connection="jira"]')
+    await expect(page).toHaveURL(/\/settings$|\/settings\?tab=systems$/)
+    const card = page.locator('[data-system="jira"]')
     await card.getByRole('button', { name: 'Check now for Jira' }).click()
     await expect(card.getByRole('status')).toContainText('Checked just now.')
     await expect(card.getByRole('status')).not.toContainText('answered')
