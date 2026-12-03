@@ -446,9 +446,7 @@ async def test_a_scenario_that_does_not_fit_the_version_is_refused_and_nothing_i
 @pytest.mark.anyio
 async def test_a_version_the_mock_setup_refuses_makes_nothing(stack: Stack) -> None:
     version = release_check()
-    version["nodes"].append(
-        {"name": "Call", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "parameters": {}}
-    )
+    version["nodes"].append({**version["nodes"][-1], "id": "twin"})
     assert isinstance(await stack.simulate(version), SetupRefused)
     assert stack.n8n.done == []
 
@@ -711,9 +709,8 @@ def test_a_plan_is_refused_without_the_start_secret_or_for_a_version_it_cannot_r
 ) -> None:
     assert post_plan(gw, {"version": release_check()}, secrets.token_hex(24)).status_code == 401
     version = release_check()
-    version["nodes"].append(
-        {"name": "Call", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "parameters": {}}
-    )
+    twin = {**version["nodes"][-1], "id": "twin"}
+    version["nodes"].append(twin)
     refused = post_plan(gw, {"version": version})
     assert refused.status_code == 422
-    assert [b["block"] for b in refused.json()["blocks"]] == ["Call"]
+    assert [b["block"] for b in refused.json()["blocks"]] == [twin["name"]]

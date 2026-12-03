@@ -19,7 +19,7 @@ from platform_api.orchestration.sandbox import sandbox_form
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
-from tests.test_mock_setup import REAL, FakeSimulationN8n, keys, version
+from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, keys, version
 
 pytestmark = pytest.mark.anyio
 
@@ -59,14 +59,18 @@ def test_a_draft_s_sandbox_form_takes_every_credential_off_its_blocks():
 
 
 async def test_a_copy_for_practice_systems_names_only_mock_keys_with_made_up_values():
+    """Every block runs or is pinned there, HTTP Request and Code included, and none keeps the
+    key the version gave it."""
     mocks = keys()
-    planned = plan_copy(version(), mocks, {})
+    given = version(http_request(), code())
+    assert "staff-header-key" in credential_refs(given)
+    planned = plan_copy(given, mocks, {})
     assert isinstance(planned, MockSetup), planned
     assert set(credential_refs(planned.document)) <= {key.id for key in mocks.values()}
     assert not any(real in json.dumps(planned.document) for real in REAL)
 
     n8n = FakeSimulationN8n()
-    await MockSetups(n8n, mocks).copy(version(), {})
+    await MockSetups(n8n, mocks).copy(given, {})
 
     assert n8n.keys, "the copy made its mock keys"
     for key_id, (_, _, data, _) in n8n.keys.items():

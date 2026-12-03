@@ -5,17 +5,23 @@ Each block of the version gets one mode, which the setup records, so the results
 simulation tried and what it did not:
 
 - `ours`: one of our blocks. It calls the simulation gateway, which answers it from the scenario.
-- `runs`: one of n8n's own blocks that starts a run, or moves or reshapes items. It runs as it is.
+- `runs`: one of n8n's own blocks that starts a run, or moves or reshapes items, or HTTP Request or
+  Code. It runs as it is.
 - `mock`: one of n8n's own blocks for an outside system with a mock here. It runs against the
   mock, with a mock key of a type the platform's own key for that system has.
-- `pinned`: one of n8n's own blocks for a system with no mock here. Its output is pinned, so it
-  never runs, and its "not found" and "timeout" are never tried (ADR 0054, Upkeep). The pin is the
-  scenario's own, or an item that says it was pinned. The version's own pinned output is never
-  used, since it may be what a real run read.
+- `pinned`: any other block, such as one for a system with no mock here, or one doing what no mock
+  answers. Its output is pinned, so it never runs, and its "not found" and "timeout" are never
+  tried (ADR 0054, Upkeep). The pin is the scenario's own, or an item that says it was pinned. The
+  version's own pinned output is never used, since it may be what a real run read.
 
-A block the class file turns off or does not know is refused, and the setup makes nothing: it
-never passes a block through. The copy names no key the version names. A block that runs against
-a mock names the mock key the setup made in the simulation n8n, and every other block names none.
+Every block n8n could load gets a mode, so no block is refused (ADR 0061, DG12). HTTP Request and
+Code run as they are because the simulation keeps them in, not this copy: its networks are
+internal, n8n's SSRF protection refuses every address but the gateway's and the mocks', and Code
+runs in the external task runner, which holds no secret (spike DG-S2). The setup refuses only a
+version it can't copy as it is: two blocks with one name, or pins for a block that runs.
+
+The copy names no key the version names. A block that runs against a mock names the mock key the
+setup made in the simulation n8n, and every other block names none.
 
 The setup reaches only the simulation n8n it is given, through that n8n's own API key. The
 simulation gateway gives it the one it holds, at an address only the simulation's network has.
@@ -34,10 +40,9 @@ from platform_api.orchestration.node_classes import (
     OURS,
     Mock,
     Mocked,
-    Off,
-    OffType,
     OnType,
     Pinned,
+    Runs,
 )
 from platform_api.orchestration.platform_keys import KEYS
 
@@ -52,6 +57,11 @@ SIMULATION_SETTINGS = {"saveManualExecutions": True, "saveExecutionProgress": Tr
 MOCK_EMAIL = "simulation@simulation.example"
 NOT_PINNABLE = "A scenario may pin only a block with no mock."
 NO_SUCH_BLOCK = "The version has no block by this name."
+NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
+NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
+RUN_AS_THEY_ARE = frozenset({"n8n-nodes-base.httpRequest", "n8n-nodes-base.code"})
+"""n8n's blocks a copy runs as written, though the class file can't describe what they do. The
+simulation keeps them in (spike DG-S2), and a simulation is worth little without them."""
 
 
 @dataclass(frozen=True)
@@ -165,11 +175,7 @@ def plan_copy(
         if any(block.block == name for block in blocks):
             refused.append(RefusedBlock(name, node_type, f'Two blocks share the name "{name}".'))
             continue
-        decided = _mode(name, node_type, node, keys)
-        if isinstance(decided, RefusedBlock):
-            refused.append(decided)
-            continue
-        mode, key = decided
+        mode, key = _mode(name, node_type, node, keys)
         blocks.append(mode)
         nodes.append(_copied(node, mode, key))
         if key is not None:
@@ -201,44 +207,30 @@ def plan_copy(
 
 def _mode(
     name: str, node_type: str, node: Mapping[str, Any], keys: Mapping[str, MockKey]
-) -> tuple[BlockMode, MockKey | None] | RefusedBlock:
+) -> tuple[BlockMode, MockKey | None]:
+    if node_type in RUN_AS_THEY_ARE:
+        return BlockMode(name, node_type, "runs"), None
     entry = NODE_CLASSES.entry(node_type)
+    if not isinstance(entry, OnType):
+        return BlockMode(name, node_type, "pinned", why=NO_MOCK), None
     parameters = cast(Mapping[str, object], node.get("parameters") or {})
-    verdict = NODE_CLASSES.verdict(node_type, node.get("typeVersion"), parameters)
-    if isinstance(verdict, Off) or not isinstance(entry, OnType):
-        off = verdict if isinstance(verdict, Off) else None
-        return RefusedBlock(name, node_type, _why_off(node_type, entry, off))
-    if node_type.startswith(OURS):
-        return BlockMode(name, node_type, "ours"), None
+    runs = isinstance(NODE_CLASSES.verdict(node_type, node.get("typeVersion"), parameters), Runs)
     match entry.simulated:
-        case None:
-            return BlockMode(name, node_type, "runs"), None
         case Pinned(why=why):
             return BlockMode(name, node_type, "pinned", why=why), None
+        case Mocked() if not runs:
+            return BlockMode(name, node_type, "pinned", why=NOT_ANSWERED), None
+        case None if not runs:
+            return BlockMode(name, node_type, "pinned", why=NO_MOCK), None
+        case None:
+            mode: Mode = "ours" if node_type.startswith(OURS) else "runs"
+            return BlockMode(name, node_type, mode), None
         case Mocked(mock=mock):
             key = _mock_key(mock, parameters, keys)
             if key is None:
                 why = f"No mock {KEYS[mock].said} runs in this simulation, so its output is pinned."
                 return BlockMode(name, node_type, "pinned", why=why), None
             return BlockMode(name, node_type, "mock", mock=mock), key
-
-
-def _why_off(node_type: str, entry: OnType | OffType | None, off: Off | None) -> str:
-    if isinstance(entry, OffType):
-        return entry.why
-    match None if off is None else (off.because, off.value):
-        case ("version", version):
-            return f"Its version {version} is not on the allow list."
-        case ("expression", _):
-            return "It picks what it does with an expression, which could pick anything."
-        case ("address", _):
-            return (
-                "It reads an address the run's data picks, so it could send what it read anywhere."
-            )
-        case ("operation", what):
-            return f"What it is set to do, {what}, is off."
-        case _:
-            return f"The class file does not know {node_type}, so nothing may run it."
 
 
 def _mock_key(

@@ -74,7 +74,7 @@ from platform_api.shared import ApprovalId, N8nExecutionId
 from tests import fake_n8n
 from tests.declared import FakeNodeCalls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD
-from tests.test_mock_setup import REAL, FakeSimulationN8n, http_request, version
+from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, version
 
 # Made up at run time. None is a real key.
 NODE_KEY = secrets.token_hex(24)
@@ -863,12 +863,24 @@ def test_a_copy_request_not_signed_with_the_start_secret_makes_nothing(gw: Gatew
     assert gw.simulation_n8n.done == []
 
 
-def test_a_version_with_a_block_that_is_off_is_refused_and_makes_nothing(gw: Gateway) -> None:
-    answer = ask_copy(gw, {"version": version(http_request())})
+def test_a_version_with_http_request_and_code_is_copied_and_both_run(gw: Gateway) -> None:
+    answer = ask_copy(gw, {"version": version(http_request(), code())})
+    assert answer.status_code == 201, answer.text
+    modes = {b["block"]: b["mode"] for b in answer.json()["blocks"]}
+    assert (modes["Call anything"], modes["Run code"]) == ("runs", "runs")
+    assert answer.json()["not_tried"] == ["Read issues", "Post in Teams"]
+    assert not any(real in json.dumps(gw.simulation_n8n.done[-1][1]) for real in REAL)
+
+
+def test_a_version_the_setup_cant_copy_as_it_is_is_refused_and_makes_nothing(
+    gw: Gateway,
+) -> None:
+    twin = {**version()["nodes"][-1], "id": "twin"}
+    answer = ask_copy(gw, {"version": version(twin)})
     assert answer.status_code == 422
     refused = answer.json()
-    assert [b["block"] for b in refused["blocks"]] == ["Call anything"]
-    assert "send what a run read" in refused["blocks"][0]["why"]
+    assert [b["block"] for b in refused["blocks"]] == [twin["name"]]
+    assert "Two blocks" in refused["blocks"][0]["why"]
     assert gw.simulation_n8n.done == []
 
 

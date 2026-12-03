@@ -1,7 +1,7 @@
 """The mock setup (ADR 0054, section 4): code builds the copy of a workflow version that the
 simulation n8n runs, from the class file. Each block gets one mode, recorded so the results can say
-what was not tried. A block the class file turns off or does not know is refused, and nothing is
-made. The copy names only mock keys, made in the simulation n8n with made-up values."""
+what was not tried. No block is refused: HTTP Request and Code run as they are, and a block with no
+mock is pinned. The copy names only mock keys, made in the simulation n8n with made-up values."""
 
 import json
 import secrets
@@ -35,7 +35,14 @@ REAL_GITHUB = {"githubApi": {"id": "wab-github-read", "name": "The platform's Gi
 REAL_JIRA = {"jiraSoftwareServerApi": {"id": "wab-jira-read", "name": "The platform's Jira key"}}
 REAL_SLACK = {"slackApi": {"id": "wab-slack-send", "name": "The platform's Slack key"}}
 REAL_TEAMS = {"microsoftOAuth2Api": {"id": "staff-teams-key", "name": "Someone's Teams key"}}
-REAL = ("wab-github-read", "wab-jira-read", "wab-slack-send", "staff-teams-key", "Someone's")
+REAL = (
+    "wab-github-read",
+    "wab-jira-read",
+    "wab-slack-send",
+    "staff-teams-key",
+    "staff-header-key",
+    "Someone's",
+)
 
 
 def node(
@@ -202,53 +209,98 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
                 pytest.fail(f"{name} says nothing of how a simulation stands in for it")
 
 
-# Unknown or unlisted blocks are refused, never passed through
+# Every block is copied: HTTP Request and Code run as they are, any other is pinned
+
+REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
+NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
+NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
 
 
 def http_request() -> dict[str, Any]:
-    return node("Call anything", "n8n-nodes-base.httpRequest", 4.2, {"url": "https://x.example"})
+    return node(
+        "Call anything",
+        "n8n-nodes-base.httpRequest",
+        4.2,
+        {"url": "http://mock-github:8200/repos/langchain-ai/langgraph/releases"},
+        REAL_HEADER,
+    )
+
+
+def code() -> dict[str, Any]:
+    return node("Run code", "n8n-nodes-base.code", 2, {"jsCode": "return $input.all();"})
+
+
+def test_http_request_and_code_run_as_they_are_with_no_key() -> None:
+    """The sandbox's networks, n8n's SSRF protection and its external task runner keep them in
+    (DG-S2), so the copy runs them as written and names no key on them."""
+    given = version(http_request(), code())
+    setup = planned(given)
+    assert modes(setup)["Call anything"] == ("runs", None)
+    assert modes(setup)["Run code"] == ("runs", None)
+    copy = nodes_of(setup)
+    for name, written in (("Call anything", http_request()), ("Run code", code())):
+        assert "credentials" not in copy[name], name
+        assert copy[name]["parameters"] == written["parameters"], name
+    assert setup.not_tried == ("Read issues", "Post in Teams")
 
 
 @pytest.mark.parametrize(
     ("extra", "why"),
     [
-        (http_request(), "send what a run read"),
-        (node("Run code", "n8n-nodes-base.code", 2), "runs code"),
-        (node("Something new", "n8n-nodes-base.somethingNew", 1), "does not know"),
-        (node("Old Slack", "n8n-nodes-base.slack", 1, {"text": "x"}), "version 1"),
+        (node("Something new", "n8n-nodes-base.somethingNew", 1), NO_MOCK),
+        (node("Wait a bit", "n8n-nodes-base.wait", 1.1, {"amount": 5}), NO_MOCK),
+        (
+            node("Call a query", "n8n-nodes-base.graphql", 1.1, {"endpoint": "https://x.example"}),
+            NO_MOCK,
+        ),
+        (node("Run another", "n8n-nodes-base.executeWorkflow", 1.2), NO_MOCK),
+        (node("Old Slack", "n8n-nodes-base.slack", 1, {"text": "x"}, REAL_SLACK), NOT_ANSWERED),
         (
             node("Make a release", "n8n-nodes-base.github", 1.1, {"resource": "release"}),
-            "release create",
+            NOT_ANSWERED,
         ),
         (
             node("Picked later", "n8n-nodes-base.github", 1.1, {"resource": "={{ $json.r }}"}),
-            "expression",
+            NOT_ANSWERED,
         ),
         (
             node("Read a feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
-            "address the run's data picks",
+            "no mock feed stands in for it yet",
         ),
-        (node(START, "n8n-nodes-base.noOp"), "Two blocks"),
+        (node("Ours, but new", "CUSTOM.wabRead", 99), NO_MOCK),
     ],
 )
-def test_a_block_the_class_file_does_not_turn_on_is_refused(extra: dict[str, Any], why: str):
-    refused = plan_copy(version(extra), keys(), {})
-    assert isinstance(refused, SetupRefused)
-    assert [b.block for b in refused.blocks] == [extra["name"]]
-    assert why in refused.blocks[0].why
+def test_any_other_block_is_pinned_and_shows_as_not_tried(extra: dict[str, Any], why: str):
+    setup = planned(version(extra))
+    assert modes(setup)[extra["name"]] == ("pinned", None)
+    assert why in str({b.block: b.why for b in setup.blocks}[extra["name"]])
+    assert extra["name"] in setup.not_tried
+    assert "credentials" not in nodes_of(setup)[extra["name"]]
+    assert setup.document["pinData"][extra["name"]] == [
+        {"json": {"pinned": {b.block: b.why for b in setup.blocks}[extra["name"]]}}
+    ]
 
 
-def test_every_refused_block_is_named_at_once() -> None:
-    refused = plan_copy(version(http_request(), node("Run code", "n8n-nodes-base.code", 2)), {}, {})
+def test_no_block_n8n_could_load_is_refused() -> None:
+    """Every type the class file names, on or off, and one it doesn't know, gets a mode."""
+    names = [*NODE_CLASSES.names(), "n8n-nodes-base.somethingNew"]
+    given = version(*(node(f"Block {i}", name, 1) for i, name in enumerate(names)))
+    setup = planned(given)
+    assert {b.block for b in setup.blocks} == {n["name"] for n in given["nodes"]}
+
+
+def test_two_blocks_with_one_name_are_refused_and_named_at_once() -> None:
+    refused = plan_copy(version(node(START, "n8n-nodes-base.noOp")), keys(), {"Nowhere": []})
     assert isinstance(refused, SetupRefused)
-    assert [b.block for b in refused.blocks] == ["Call anything", "Run code"]
+    assert [b.block for b in refused.blocks] == [START, "Nowhere"]
+    assert "Two blocks" in refused.blocks[0].why
 
 
 # Only mock keys, never a real one
 
 
 def test_the_copy_names_only_mock_keys_and_none_of_the_versions() -> None:
-    setup = planned(jira=JIRA)
+    setup = planned(version(http_request(), code()), jira=JIRA)
     made = {key.id for key in setup.keys}
     for each in setup.document["nodes"]:
         for kind, named in (each.get("credentials") or {}).items():
@@ -424,14 +476,14 @@ async def test_the_modes_of_a_version_are_read_without_making_anything() -> None
     n8n = FakeSimulationN8n()
     setups = MockSetups(n8n, keys())
     assert setups.modes(version()) == planned().blocks
-    assert isinstance(setups.modes(version(http_request())), SetupRefused)
+    assert isinstance(setups.modes(version(node(START, "n8n-nodes-base.noOp"))), SetupRefused)
     assert n8n.done == []
 
 
 @pytest.mark.anyio
 async def test_a_refused_version_makes_nothing() -> None:
     n8n = FakeSimulationN8n()
-    refused = await MockSetups(n8n, keys()).copy(version(http_request()), {})
+    refused = await MockSetups(n8n, keys()).copy(version(), {"Nowhere": []})
     assert isinstance(refused, SetupRefused)
     assert n8n.done == []
 

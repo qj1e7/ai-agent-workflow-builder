@@ -52,11 +52,15 @@ revision's digest, and acts only on that owner's copy, as two owners' revisions 
 - `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
   there, and `POST /simulation/v1/accounts/end` ends it.
 
-The simulation n8n's own environment holds the start secret, since Start from the Portal checks a
-start with it. A workflow under simulation can't read it, or call these routes: n8n blocks
-expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), Code runs in the
-external task runner, which holds none of n8n's settings, and the mock setup refuses HTTP Request
-and Code, as the class file turns both off. A draft's copy keeps them, but nothing runs it.
+The simulation n8n's own environment holds the start secret and the node key, since Start from
+the Portal checks a start with one and our blocks send the other. A workflow under simulation can't
+read either: n8n blocks expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), and
+Code runs in the external task runner, which holds none of n8n's settings. Every block runs in a
+simulation, HTTP Request and Code included (mock_setup.py). What keeps them in is the simulation,
+not the copy: its networks are internal, and n8n's SSRF protection refuses every address but this
+gateway's and the mocks' (spike DG-S2). That protection lets any block call this gateway by name,
+so every route here but /healthz refuses a call that is not signed with its routes' secret or does
+not send the node key.
 
 People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build and run there
 whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret
@@ -584,6 +588,7 @@ class Health(WireModel):
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
 SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
 SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
+CANT_COPY = "The simulation can't copy this version as it is."
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
 
@@ -625,7 +630,7 @@ async def simulate(
     match done:
         case SetupRefused(blocks=blocks):
             refused = CopyRefused(
-                detail="The simulation can't run every block of this version.",
+                detail=CANT_COPY,
                 blocks=[RefusedBlockOut(**asdict(block)) for block in blocks],
             )
             return JSONResponse(status_code=422, content=refused.model_dump())
@@ -732,7 +737,7 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
     match simulations.plan(version):
         case SetupRefused(blocks=blocks):
             refused = CopyRefused(
-                detail="The simulation can't run every block of this version.",
+                detail=CANT_COPY,
                 blocks=[RefusedBlockOut(**asdict(block)) for block in blocks],
             )
             return JSONResponse(status_code=422, content=refused.model_dump())
@@ -748,9 +753,12 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
     status_code=201,
     response_model=CopyOut,
     description="Makes a workflow version's copy in the simulation n8n, with only mock keys, and "
-    "pinned output for each block with no mock. A block the class file does not turn on is "
-    "refused, and nothing is made.",
-    responses={**REFUSED, 422: {"model": CopyRefused, "description": "A block is not on"}},
+    "pinned output for each block with no mock. A version it can't copy as it is, such as one "
+    "with two blocks of one name, is refused, and nothing is made.",
+    responses={
+        **REFUSED,
+        422: {"model": CopyRefused, "description": "The version can't be copied as it is"},
+    },
 )
 async def copy(body: SignedBody, setups: CurrentSetups) -> CopyOut | JSONResponse:
     try:
@@ -761,7 +769,7 @@ async def copy(body: SignedBody, setups: CurrentSetups) -> CopyOut | JSONRespons
     copied = await setups.copy(version, given.pins)
     if isinstance(copied, SetupRefused):
         refused = CopyRefused(
-            detail="The simulation can't run every block of this version.",
+            detail=CANT_COPY,
             blocks=[RefusedBlockOut(**asdict(block)) for block in copied.blocks],
         )
         return JSONResponse(status_code=422, content=refused.model_dump())
