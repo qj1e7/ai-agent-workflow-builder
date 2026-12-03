@@ -48,6 +48,7 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.write_actions import digest
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_access_review import access_review
@@ -477,3 +478,26 @@ async def test_a_retried_run_s_new_execution_gets_its_own_new_request(w: Writes)
         ("101", first),
         ("102", answer.request_id),
     ]
+
+
+async def test_a_request_with_nothing_proposed_binds_the_steps_and_items_its_approvers_saw(
+    w: Writes,
+):
+    """The Fable review of DG-ASK, minor 2: its digest was the empty proposal's, the same for
+    every such request, so a decision named nothing the Approver saw."""
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    await ask(w, "101")
+    first = await w.orchestrator.get_approval(await w.approval_id(), BOB)
+    assert first is not None and first.request.digest != digest(())
+    await w.decide(BOB, Verdict.DECLINE)
+    await w.tick()
+    w.started("102")
+    await w.call("102", RecordCall(), "Record the run")
+    answer = await w.call("102", AskCall(resume_url("102"), LEAVERS[:1]), ASK)
+    assert isinstance(answer, Waiting)
+    second = await w.orchestrator.get_approval(answer.request_id, BOB)
+    assert second is not None and second.request.digest != first.request.digest
+    stale = await w.orchestrator.decide(
+        answer.request_id, BOB, 0, Verdict.APPROVE, first.request.digest
+    )
+    assert stale == DecisionRefused(Refusal.STALE_DIGEST)
