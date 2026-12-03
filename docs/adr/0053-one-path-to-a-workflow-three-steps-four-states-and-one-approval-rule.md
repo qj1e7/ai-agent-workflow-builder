@@ -37,3 +37,15 @@ The team lead found the core flows "very messy and cannot be understood" (22 Nov
 - About 9 to 11 pull requests, in this order: steps, states and the rule (Portal), then one noun (backend), then one path (Planner and Portal).
 - #350's answer for watched software, "Check all 5 every day at 9:00", is replaced by item 4. Until then it stays.
 - Item 4 may move existing watchlist data. That waits for the team lead's OK before it runs.
+
+## Amended on 3 Dec 2026: a watch of software the watchlist already watches
+
+The second browser walkthrough asked Home's chip "Keep track of the LangGraph version" while LangGraph was on the Software watchlist. Item 4 gave a new "LangGraph release check" card with a guessed "Create 1 Jira ticket", and never said the watchlist already checks it. The team lead asked for the answer to say it is watched and point to the watchlist.
+
+So item 4 now has one exception. A request that only asks to watch software (watch, track, monitor, keep track of, keep an eye on, keep tabs on) gets the watchlist's answer, "LangGraph is already on the Software watchlist." with Open it, when all of these hold:
+
+- the watchlist holds that software,
+- the request names no time, or only the watchlist's own day and time,
+- it names no Jira project but the watchlist's own.
+
+Anything else keeps its own release check, as item 4 says: a request to check the software, as "Check n8n for new releases", watched software at a time of its own, a Jira project of its own, and software the watchlist doesn't hold. The rule is `one_software_check` in `agent_runtime/answers.py`. It needs the team lead's OK.
