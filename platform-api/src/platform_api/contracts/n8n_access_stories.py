@@ -11,7 +11,7 @@ from platform_api.builder.n8n_view import RunN8nView, UseCaseN8nView, graph
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
 from platform_api.contracts.lifecycle_stories import LAID_OUT, SET_UP_IN_N8N
 from platform_api.contracts.people_stories import ADDED, CAROL
-from platform_api.orchestration.people import N8nAccount, PeopleRefusal
+from platform_api.orchestration.people import PeopleRefusal
 from platform_api.orchestration.people_http import MyN8nOut, PeopleRefusalOut, person_out
 from platform_api.orchestration.people_store import PersonRow
 from platform_api.orchestration.sandbox_staff import SET_PASSWORD
@@ -21,7 +21,7 @@ from platform_api.wire import WireModel
 EDITOR = "https://n8n.example"
 assert SET_UP_IN_N8N.n8n_workflow_id is not None and isinstance(LAID_OUT, Checked)
 WORKFLOW: str = SET_UP_IN_N8N.n8n_workflow_id
-CAROL_IN_N8N = replace(CAROL, n8n_access=True, n8n_account=N8nAccount("n8n-user-carol", False))
+CAROL_IN_N8N = replace(CAROL, n8n_access=True)
 OLD_GATE = "Ask for a yes"
 """Carol's workflow was set up before 25 Nov 2026, so its gate keeps the name it had then. The
 platform knows the block by its type, and the Portal draws it as it draws Ask for approval."""
@@ -75,7 +75,7 @@ RUN_ENDED = RUN.model_copy(
 
 def n8n_access_fixtures() -> dict[str, WireModel | list[WireModel]]:
     return {
-        "people/person.n8n-access.json": person_out(PersonRow(CAROL_IN_N8N, None)),
+        "people/person.n8n-access.json": person_out(PersonRow(CAROL_IN_N8N, None), "ready"),
         "people/refusal.n8n_operators_only.json": PeopleRefusalOut(
             refusal=PeopleRefusal.N8N_OPERATORS_ONLY,
             message="Only Operators can have n8n access, and Approvers never can.",

@@ -23,7 +23,7 @@ from platform_api.orchestration.confirmations import (
     why_not,
 )
 from platform_api.orchestration.model_settings import close_address_asked_by
-from platform_api.orchestration.people import Changed, N8nAccount, Person, Refused
+from platform_api.orchestration.people import Changed, Person, Refused
 from platform_api.settings import FirstPeople
 from platform_api.shared import (
     DevIdentity,
@@ -43,7 +43,7 @@ A_COLLEAGUE = "a colleague"
 
 _COLUMNS = (
     "id, entra_oid, email, display, is_operator, is_approver, added_by, added_at, "
-    "bound_at, removed_at, n8n_access, n8n_user_id, n8n_invite IS NOT NULL AS n8n_pending"
+    "bound_at, removed_at, n8n_access"
 )
 
 
@@ -60,11 +60,6 @@ def _person(row: Mapping[str, Any]) -> Person:
         bound_at=row["bound_at"],
         removed_at=row["removed_at"],
         n8n_access=row["n8n_access"],
-        n8n_account=(
-            None
-            if row["n8n_user_id"] is None
-            else N8nAccount(row["n8n_user_id"], row["n8n_pending"])
-        ),
     )
 
 

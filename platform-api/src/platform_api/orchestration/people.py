@@ -21,16 +21,6 @@ def roles_from(is_operator: bool, is_approver: bool) -> frozenset[Role]:
 
 
 @dataclass(frozen=True)
-class N8nAccount:
-    """The n8n account the platform made for a person, by n8n's id for it, which every later
-    match uses: a member can change the email in their n8n profile (ENGINE-PLAN 2.9)."""
-
-    user_id: str
-    pending: bool
-    """The person has not set their n8n password yet."""
-
-
-@dataclass(frozen=True)
 class Person:
     id: UserId
     email: str
@@ -44,7 +34,6 @@ class Person:
     removed_at: datetime | None = None
     n8n_access: bool = False
     """Only an Operator who is no Approver holds it (ENGINE-PLAN 2.9)."""
-    n8n_account: N8nAccount | None = None
 
     @property
     def on_list(self) -> bool:

@@ -11771,7 +11771,7 @@
           },
           "n8n_account": {
             "$ref": "#/components/schemas/N8nAccountState",
-            "description": "The n8n account the platform made for this person. invited: they have not set their n8n password yet. none: there is none, as while n8n access is off, or before the platform has made it."
+            "description": "This person's account in the sandbox n8n, where people edit (ADR 0058), as the sandbox last answered. invited: they have not set its password yet. none: there is none, as without n8n access, where no sandbox n8n is linked, or before they first look at their n8n access."
           },
           "operator": {
             "title": "Operator",

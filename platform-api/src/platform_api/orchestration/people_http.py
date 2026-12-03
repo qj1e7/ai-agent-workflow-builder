@@ -40,7 +40,7 @@ from platform_api.orchestration.people_store import (
     People,
     PersonRow,
 )
-from platform_api.orchestration.sandbox_staff import SandboxStaff
+from platform_api.orchestration.sandbox_staff import AccountState, SandboxStaff
 from platform_api.orchestration.settings_http import CurrentModelSettings
 from platform_api.shared import Principal, UserId
 from platform_api.wire import ErrorBody, WireIn, WireModel, error_response
@@ -72,9 +72,10 @@ class PersonOut(WireModel):
         "who is no Approver holds it, and gaining the Approver role ends it."
     )
     n8n_account: N8nAccountState = Field(
-        description="The n8n account the platform made for this person. invited: they have not "
-        "set their n8n password yet. none: there is none, as while n8n access is off, or before "
-        "the platform has made it."
+        description="This person's account in the sandbox n8n, where people edit (ADR 0058), as "
+        "the sandbox last answered. invited: they have not set its password yet. none: there is "
+        "none, as without n8n access, where no sandbox n8n is linked, or before they first look "
+        "at their n8n access."
     )
     added_by: UserId
     added_at: datetime
@@ -185,12 +186,19 @@ def current_n8n_editing(request: Request) -> SandboxStaff:
     return editing
 
 
+def current_sandbox_staff(request: Request) -> SandboxStaff | None:
+    """None until the platform's services are wired, when nobody edits in n8n here."""
+    staff: SandboxStaff | None = getattr(request.app.state, "n8n_editing", None)
+    return staff
+
+
 def current_people(request: Request) -> People:
     people: People = request.app.state.people
     return people
 
 
 CurrentPeople = Annotated[People, Depends(current_people)]
+CurrentStaff = Annotated[SandboxStaff | None, Depends(current_sandbox_staff)]
 
 NO_SUCH_PERSON = error_response("No such person on the list")
 RULE_REFUSED = {
@@ -200,7 +208,7 @@ RULE_REFUSED = {
 DECIDE_REFUSED = {"model": DecideRefusalOut, "description": "This person cannot decide this"}
 
 
-def person_out(row: PersonRow) -> PersonOut:
+def person_out(row: PersonRow, account: N8nAccountState) -> PersonOut:
     p = row.person
     return PersonOut(
         id=p.id,
@@ -219,9 +227,7 @@ def person_out(row: PersonRow) -> PersonOut:
         ),
         signed_in=p.bound_at is not None,
         n8n_access=p.n8n_access,
-        n8n_account=(
-            "none" if p.n8n_account is None else "invited" if p.n8n_account.pending else "ready"
-        ),
+        n8n_account=account,
         added_by=p.added_by,
         added_at=p.added_at,
     )
@@ -276,14 +282,21 @@ def _refusal(outcome: Refused | NotFound) -> JSONResponse:
             return JSONResponse(status_code=409, content=body.model_dump(mode="json"))
 
 
-def _answer(outcome: Person | PersonRow | Refused | NotFound) -> PersonOut | JSONResponse:
+async def _accounts(staff: SandboxStaff | None) -> dict[UserId, AccountState]:
+    return {} if staff is None else await staff.accounts()
+
+
+async def _answer(
+    outcome: Person | PersonRow | Refused | NotFound, staff: SandboxStaff | None
+) -> PersonOut | JSONResponse:
     match outcome:
         case Person():
-            return person_out(PersonRow(outcome, None))
+            row = PersonRow(outcome, None)
         case PersonRow():
-            return person_out(outcome)
+            row = outcome
         case _:
             return _refusal(outcome)
+    return person_out(row, (await _accounts(staff)).get(row.person.id, "none"))
 
 
 @router.get(
@@ -313,8 +326,12 @@ async def my_n8n(
 
 
 @router.get("/api/v1/people", tags=["people"], responses=SIGNED_IN)
-async def list_people(principal: CurrentPrincipal, people: CurrentPeople) -> PeopleOut:
-    return PeopleOut(people=[person_out(row) for row in await people.list_people()])
+async def list_people(
+    principal: CurrentPrincipal, people: CurrentPeople, staff: CurrentStaff
+) -> PeopleOut:
+    rows = await people.list_people()
+    accounts = await _accounts(staff)
+    return PeopleOut(people=[person_out(row, accounts.get(row.person.id, "none")) for row in rows])
 
 
 @router.post(
@@ -325,10 +342,10 @@ async def list_people(principal: CurrentPrincipal, people: CurrentPeople) -> Peo
     responses={**OPERATORS_ONLY, 409: RULE_REFUSED},
 )
 async def add_person(
-    body: AddPersonIn, principal: Operator, people: CurrentPeople
+    body: AddPersonIn, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(
-        await people.add(principal, body.email, body.display, body.operator, body.approver)
+    return await _answer(
+        await people.add(principal, body.email, body.display, body.operator, body.approver), staff
     )
 
 
@@ -339,9 +356,13 @@ async def add_person(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_operator(
-    person_id: UserId, body: OperatorIn, principal: Operator, people: CurrentPeople
+    person_id: UserId,
+    body: OperatorIn,
+    principal: Operator,
+    people: CurrentPeople,
+    staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.set_operator(principal, person_id, body.operator))
+    return await _answer(await people.set_operator(principal, person_id, body.operator), staff)
 
 
 @router.put(
@@ -354,9 +375,13 @@ async def set_operator(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def set_n8n_access(
-    person_id: UserId, body: N8nAccessIn, principal: Operator, people: CurrentPeople
+    person_id: UserId,
+    body: N8nAccessIn,
+    principal: Operator,
+    people: CurrentPeople,
+    staff: CurrentStaff,
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.set_n8n_access(principal, person_id, body.n8n_access))
+    return await _answer(await people.set_n8n_access(principal, person_id, body.n8n_access), staff)
 
 
 @router.post(
@@ -368,9 +393,9 @@ async def set_n8n_access(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def ask_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople
+    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.ask_approver(principal, person_id))
+    return await _answer(await people.ask_approver(principal, person_id), staff)
 
 
 @router.delete(
@@ -380,9 +405,9 @@ async def ask_approver(
     responses={**OPERATORS_ONLY, 404: NO_SUCH_PERSON, 409: RULE_REFUSED},
 )
 async def remove_approver(
-    person_id: UserId, principal: Operator, people: CurrentPeople
+    person_id: UserId, principal: Operator, people: CurrentPeople, staff: CurrentStaff
 ) -> PersonOut | JSONResponse:
-    return _answer(await people.remove_approver(principal, person_id))
+    return await _answer(await people.remove_approver(principal, person_id), staff)
 
 
 @router.delete(
