@@ -75,7 +75,8 @@ export function RunDecision({ approval, found, tense, decision, facts, reasons, 
       {approval.actions.map((action, index) => (
         <Ticket key={index} action={action} />
       ))}
-      {approval.actions.length === 0 ? <AskDetails approval={approval} /> : null}
+      {/* Approving passes the items on with a proposal too, so the Approver sees them either way. */}
+      <AskDetails approval={approval} />
       <div className={styles['who']}>
         {turn ? <p>{turn}</p> : null}
         {record !== null ? (

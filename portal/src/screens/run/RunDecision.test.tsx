@@ -249,4 +249,13 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(text(draw(BOB))).toContain('This run wants to create 1 Jira ticket in MOCK:')
     expect(text(draw(BOB))).not.toContain('Next steps')
   })
+
+  it('shows the next steps and every item with a proposal too, since approving passes the items on either way', () => {
+    const both: ApprovalView = { ...BOB, guards: ERIN.guards, read: ERIN.read }
+    const words = text(draw(both))
+    expect(words).toContain('This run wants to create 1 Jira ticket in MOCK:')
+    expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
+    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+    expect(words).toContain('bko@codesparks.example')
+  })
 })

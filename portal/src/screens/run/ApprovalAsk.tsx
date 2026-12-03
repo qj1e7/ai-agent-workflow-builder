@@ -47,7 +47,7 @@ function Item({ item, number }: { item: ReadItemView; number: number }) {
   )
 }
 
-/** What the run read, in full, with the line that says a yes passes it on unchanged. */
+/** What the run read, in full, with the line that says approving passes it on unchanged. */
 export function WhatItRead({ items }: { items: readonly ReadItemView[] }) {
   if (items.length === 0) return null
   return (
@@ -65,7 +65,7 @@ export function WhatItRead({ items }: { items: readonly ReadItemView[] }) {
   )
 }
 
-/** The Approver's whole picture of a request that proposes nothing: the steps it guards, then what the run read. */
+/** What an Ask an Approver step shows beside any proposal: the steps it guards, then what the run read. Each is empty for a request without them. */
 export function AskDetails({ approval }: { approval: Pick<ApprovalView, 'guards' | 'read'> }) {
   return (
     <>
