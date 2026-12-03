@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from platform_api.builder.layout import (
     CRON_DAYS,
@@ -261,17 +261,24 @@ def _schedule_view(schedule: Schedule | None) -> VersionSchedule | None:
     return VersionSchedule(day=schedule.day, at=schedule.at, time_zone=schedule.time_zone)
 
 
+COMPARED: Final[frozenset[VersionMade]] = frozenset(
+    {"published_in_n8n", "settings_changed_in_n8n", "fixed", "changed"}
+)
+"""The versions that say what they changed from the one before."""
+
+
 def version_view(version: Version, running: int, before: Version | None = None) -> VersionView:
-    """`before` is the version before it, whose workflow a version published in n8n is compared
-    with."""
+    """`before` is the version before it, whose workflow a version made in n8n, or put live by a
+    fix or a change through the sandbox, is compared with, in the words a change's approval
+    leads with."""
     change, made, held, published = version.change, version.made, version.held, version.published
     published_there = made is not None and made.kind == "published_in_n8n"
-    in_n8n = made is not None and made.kind in ("published_in_n8n", "settings_changed_in_n8n")
+    compared = made is not None and made.kind in COMPARED
     by = change.by if change is not None else made.by if made is not None else None
     if published_there and published is not None:
         by = published.by
     changes: list[str] = []
-    if in_n8n and held is not None:
+    if compared and held is not None:
         changes = changes_between(None if before is None else _document(before), held.document)
     return VersionView(
         version=version.number,
