@@ -9,11 +9,12 @@ export const draftedKey = (user: string, draftedId: string) => ['drafted', user,
 export const setUpApprovalKey = (user: string, approvalId: string) => ['setup-approval', user, approvalId] as const
 
 /** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or n8n is taking it. */
-export function stillMoving(view: (Pick<DraftedWorkflowView, 'state' | 'set_up'> & Partial<Pick<DraftedWorkflowView, 'simulation' | 'refinement'>>) | undefined): boolean {
+export function stillMoving(view: (Pick<DraftedWorkflowView, 'state' | 'set_up'> & Partial<Pick<DraftedWorkflowView, 'simulation' | 'refinement' | 'sandbox'>>) | undefined): boolean {
   if (view === undefined) return false
   if (view.state === 'drafting' || view.state === 'waiting') return true
   if (view.simulation?.state === 'running') return true
   if (view.refinement?.state === 'refining') return true
+  if (view.sandbox?.state === 'building') return true
   return view.state === 'approved' && (view.set_up === null || view.set_up.state === 'setting_up')
 }
 

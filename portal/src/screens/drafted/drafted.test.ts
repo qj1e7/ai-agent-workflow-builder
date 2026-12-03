@@ -65,6 +65,12 @@ describe('drafted workflow words', () => {
     expect(stillMoving({ state: 'approved', set_up: { state: 'set_up', use_case_id: 'uc', words: null } })).toBe(false)
     expect(stillMoving({ state: 'draft', set_up: null })).toBe(false)
   })
+
+  it('keeps reading while the sandbox builds its copy, so Building turns to Built without a reload', () => {
+    const sandbox = (state: 'building' | 'built') => ({ state, workflow_id: null, findings: [], sent_back: false })
+    expect(stillMoving({ state: 'draft', set_up: null, sandbox: sandbox('building') })).toBe(true)
+    expect(stillMoving({ state: 'draft', set_up: null, sandbox: sandbox('built') })).toBe(false)
+  })
 })
 
 describe('asking for a change', () => {
