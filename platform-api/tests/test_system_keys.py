@@ -3,11 +3,14 @@ n8n 2.42.6 did in spike DG-S1: any Operator adds or renews a system with no appr
 decides, the platform's own addresses are refused before n8n is asked, every key reaches only
 its own host, and the sweep keeps System keys and deletes every other."""
 
+import base64
+import hashlib
 import json
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from ipaddress import ip_address
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -17,15 +20,18 @@ from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder.deploys import SystemPlace
 from platform_api.db import Database
+from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import (
     CANT_TEST_NOW,
     DATABASE_DIDNT_CONNECT,
     PlatformKeys,
+    Putting,
+    secrets_in,
 )
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
-from platform_api.orchestration.system_catalogue import CATALOGUE, held_in_settings
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form, held_in_settings
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
@@ -716,3 +722,86 @@ async def test_a_database_s_failed_test_says_one_fixed_sentence_never_n8n_s_word
     assert failed.status_code == 422, failed.text
     assert failed.json()["detail"] == DATABASE_DIDNT_CONNECT.format(name="Postgres")
     assert "alice" in caplog.text, "the failed try is logged with who"
+
+
+async def test_a_renewal_whose_record_can_t_be_written_leaves_n8n_s_key_as_it_was(
+    sk: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of DG9, minor 5: the record is written first, so n8n never holds a new
+    key under the fixed id while the record still names the old one."""
+    await sk.put("zendesk", ZENDESK)
+    [ours] = list(sk.n8n.credentials)
+
+    async def fails(*_: object, **__: object) -> None:
+        raise RuntimeError("the database went away")
+
+    monkeypatch.setattr(n8n_credentials._history, "record_change", fails)
+    with pytest.raises(RuntimeError):
+        await sk.keys.put(
+            Putting(
+                "zendesk",
+                "Zendesk",
+                "zendeskApi",
+                {**ZENDESK, "apiToken": "zen-new-5678"},
+                "https://acme.zendesk.com",
+                "ops@example.test",
+                True,
+                "carol",
+            )
+        )
+
+    assert sk.n8n.credentials[ours]["data"]["apiToken"] == "zen-token-1234"
+
+
+async def test_the_fingerprint_can_t_confirm_a_guessed_key_without_the_sealing_secret(sk: Lab):
+    """The Fable review of DG9, minor 7: a database reader who guesses a key can't check the
+    guess against the stored fingerprint without SETTINGS_ENCRYPTION_KEY."""
+    await sk.put("zendesk", ZENDESK)
+    async with sk.db.connection("orchestration") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT kind, fingerprint FROM orchestration.system_keys WHERE system = 'zendesk'"
+            )
+        ).fetchone()
+    assert row is not None
+    [key] = list(sk.n8n.credentials.values())
+    salt = row["fingerprint"].partition(":")[0]
+    body = json.dumps({"kind": row["kind"], "data": key["data"]}, sort_keys=True)
+    guessed = f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
+
+    assert row["fingerprint"] != guessed
+
+
+async def test_n8n_s_words_never_repeat_a_secret_however_it_is_written(sk: Lab):
+    """The Fable review of DG9, minor 8: n8n may repeat a secret URL-encoded or in base64."""
+    secret = "p@ss/word+1234"
+    encoded = base64.b64encode(secret.encode()).decode()
+    sk.n8n.test_answer = lambda _: ("Error", f"bad {quote(secret, safe='')} or {encoded}")
+
+    failed = await sk.put("zendesk", {**ZENDESK, "apiToken": secret})
+
+    assert failed.status_code == 422, failed.text
+    for form in (secret, quote(secret, safe=""), quote(secret), encoded):
+        assert form not in failed.json()["detail"], form
+
+
+async def test_every_field_a_form_draws_as_secret_is_one_the_scrubber_hides(sk: Lab):
+    """One list decides what is secret, for a save and for each test after (minor 8)."""
+    for system in [s for s in CATALOGUE.values() if isinstance(s.setup, Form)]:
+        drawn = await sk.call("bob", "GET", f"/api/v1/settings/systems/{system.id}/form")
+        if drawn.status_code != 200:
+            continue
+        for f in drawn.json()["fields"]:
+            if f["kind"] == "secret":
+                assert secrets_in({f["name"]: "a-secret-value"}), (system.id, f["name"])
+
+
+async def test_an_unexpected_answer_from_n8n_s_test_is_a_plain_refusal(sk: Lab):
+    """The Fable review of DG9, minor 11: a 4xx from n8n's test was raised as a 500."""
+    sk.n8n.test_answer = lambda _: 400
+
+    tried = await sk.put("zendesk", ZENDESK)
+
+    assert tried.status_code == 422, tried.text
+    assert "n8n said" not in tried.json()["detail"]
+    assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
