@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
-from platform_api.builder.deploys import HeldNow, SystemPlace
+from platform_api.builder.deploys import APPROVED_JIRA, HeldNow, SystemPlace
 from platform_api.builder.sweep import Drifted, VersionsSweep, strangers, systems_moved
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import platform_document
@@ -233,3 +233,18 @@ async def test_a_system_no_deployed_version_uses_changes_nothing(
 
     assert await sweep_of(v.builder.sweep).sweep() == []
     assert (await v.view(use_case_id))["state"] == "on"
+
+
+def test_the_words_for_a_moved_system_read_well_for_a_name_of_several_words():
+    """DG13: where approved Jira changes go is a system of its own in the record, and its name is
+    a phrase, which takes no 's."""
+    assert systems_moved(["Jira"]) == (
+        "Jira's address or account changed. Deploy to live again to turn it back on."
+    )
+    assert systems_moved([APPROVED_JIRA]) == (
+        "The address or account of Jira, for approved changes, changed. Deploy to live again to "
+        "turn it back on."
+    )
+    assert systems_moved(["Teams and email"]).startswith(
+        "The address or account of Teams and email changed."
+    )
