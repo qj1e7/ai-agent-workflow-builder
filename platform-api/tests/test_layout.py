@@ -46,7 +46,7 @@ from platform_api.orchestration import (
     Schedule,
     add_yes,
     grade,
-    unpinned_notices,
+    unpinned_for_tests,
 )
 from tests.support import TEAM_ZONE
 
@@ -286,11 +286,11 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
         ("note", 'A test run skips "Tell Slack", so it posts nothing.'),
     )
     assert checked.document["pinData"] == {
-        "Tell Slack": [{"json": {"skipped": "Slack notice skipped in the test run."}}]
+        "Tell Slack": [{"json": {"skipped": "Tell Slack skipped in the test run."}}]
     }, "n8n uses the pinned output in a run by hand, a test run, and ignores it in every other run"
-    assert unpinned_notices(checked.document) == []
+    assert unpinned_for_tests(checked.document) == []
     del checked.document["pinData"]
-    assert unpinned_notices(checked.document) == ["Tell Slack"]
+    assert unpinned_for_tests(checked.document) == ["Tell Slack"]
 
 
 def test_without_the_platform_s_key_the_slack_notice_is_never_saved() -> None:

@@ -21,6 +21,8 @@ from platform_api.orchestration import (
     asked_before_writes,
     fed_by,
     grade,
+    pin_for_tests,
+    unpinned_for_tests,
 )
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
@@ -1581,3 +1583,160 @@ def test_a_deploy_record_names_the_blocks_that_feed_each_write() -> None:
     assert fed_by(two) == {"Create ticket": ("Compare",), "Write 2": ("Propose B",)}
     both = link(with_second_write(release_check()), "Compare", "Write 2")
     assert fed_by(both)["Write 2"] == ("Compare", "Propose B")
+
+
+# Pins for test runs (DG-PIN). A test run is a run by hand, the only run in which n8n uses a
+# block's pinned output in place of running it.
+
+RUN_FOR_REAL = {
+    "HTTP Request POST": (
+        "n8n-nodes-base.httpRequest",
+        4.2,
+        {"method": "POST", "url": "https://hooks.example/new-release"},
+    ),
+    "Code": ("n8n-nodes-base.code", 2, {"jsCode": "return items"}),
+    "Wait": ("n8n-nodes-base.wait", 1.1, {"amount": 10}),
+    "Jira create": (
+        "n8n-nodes-base.jira",
+        1,
+        {"resource": "issue", "operation": "create", "summary": "Upgrade"},
+    ),
+    "Slack post": (
+        "n8n-nodes-base.slack",
+        2.7,
+        {"select": "channel", "channelId": {"__rl": True, "value": "C0123", "mode": "id"}},
+    ),
+    "Google Sheets append": (
+        "n8n-nodes-base.googleSheets",
+        4.7,
+        {"resource": "sheet", "operation": "append"},
+    ),
+    "Run another workflow": ("n8n-nodes-base.executeWorkflow", 1.2, {}),
+    "Jira read picked by an expression": (
+        "n8n-nodes-base.jira",
+        1,
+        {"resource": "issue", "operation": "={{ $json.what }}"},
+    ),
+    "Data block in a version nobody classed": ("n8n-nodes-base.set", 99, {}),
+    "Feed inside": ("n8n-nodes-base.rssFeedRead", 1.2, {"url": "http://10.0.0.7/feed"}),
+    "Something new": ("n8n-nodes-base.someBlockNobodyClassed", 1, {}),
+    "AI Agent": (AI_AGENT, 2, {}),
+}
+"""n8n's own blocks a test run would run for real: each that writes, posts, calls out, waits or
+runs something else, and each the class file doesn't let run as it is, or doesn't know."""
+
+RUN_AS_THEY_ARE = {
+    "Edit Fields": ("n8n-nodes-base.set", 3.5, {}),
+    "Find issues": ("n8n-nodes-base.jira", 1, {"resource": "issue", "operation": "getAll"}),
+    "Read the sheet": (
+        "n8n-nodes-base.googleSheets",
+        4.7,
+        {"resource": "sheet", "operation": "read"},
+    ),
+    "Feed": ("n8n-nodes-base.rssFeedRead", 1.2, {"url": "https://example.com/feed.xml"}),
+    "By hand": ("n8n-nodes-base.manualTrigger", 1, {}),
+    "On failure": ("n8n-nodes-base.errorTrigger", 1, {}),
+}
+"""A data block, a read the class file names at a public address it writes out, and n8n's
+triggers."""
+
+
+def with_blocks(blocks: dict[str, tuple[str, float, dict[str, Any]]]) -> Doc:
+    document = release_check()
+    for name, (block_type, version, parameters) in blocks.items():
+        with_block(document, block_type, name, version=version, parameters=parameters)
+    return document
+
+
+@pytest.mark.parametrize("name", list(RUN_FOR_REAL))
+def test_each_block_a_test_run_would_run_for_real_is_pinned_as_skipped(name: str) -> None:
+    document = with_blocks({name: RUN_FOR_REAL[name]})
+    assert unpinned_for_tests(document) == [name]
+
+    pinned = pin_for_tests(document)
+
+    assert pinned["pinData"] == {name: [{"json": {"skipped": f"{name} skipped in the test run."}}]}
+    assert unpinned_for_tests(pinned) == []
+    assert "pinData" not in document, "the document it was given is left as it was"
+
+
+def test_ours_n8n_s_triggers_data_blocks_and_named_reads_run_as_they_are() -> None:
+    """The release check's own blocks, its Schedule Trigger, IF, No Op and Sticky Note too."""
+    document = with_blocks(RUN_AS_THEY_ARE)
+    for name in ("By hand", "On failure"):
+        document["connections"].pop(name, None)
+    assert unpinned_for_tests(document) == []
+    assert pin_for_tests(document) == document
+
+
+def test_a_pin_already_there_is_kept_and_only_the_missing_ones_are_added() -> None:
+    document = with_blocks({"Code": RUN_FOR_REAL["Code"], "Wait": RUN_FOR_REAL["Wait"]})
+    document["pinData"] = {"Code": [{"json": {"made": "up"}}]}
+    assert unpinned_for_tests(document) == ["Wait"]
+
+    assert pin_for_tests(document)["pinData"] == {
+        "Code": [{"json": {"made": "up"}}],
+        "Wait": [{"json": {"skipped": "Wait skipped in the test run."}}],
+    }
+
+
+def test_an_empty_pin_is_no_pin() -> None:
+    document = with_blocks({"Code": RUN_FOR_REAL["Code"]})
+    document["pinData"] = {"Code": []}
+    assert unpinned_for_tests(document) == ["Code"]
+    assert pin_for_tests(document)["pinData"]["Code"] != []
+
+
+def test_a_block_turned_off_runs_nothing_so_needs_no_pin() -> None:
+    document = with_blocks({"Code": RUN_FOR_REAL["Code"]})
+    node(document, "Code")["disabled"] = True
+    assert unpinned_for_tests(document) == []
+
+
+def with_an_agent(document: Doc, tool: str = "Write tool") -> Doc:
+    """An AI Agent after Compare, with a model and a Jira tool that writes. n8n links each to the
+    agent by a link of its own kind out of it, and runs them only when the agent asks."""
+    with_block(document, AI_AGENT, "AI Agent", version=2)
+    for name, block_type, kind in (
+        ("Model", "@n8n/n8n-nodes-langchain.lmChatOpenAi", "ai_languageModel"),
+        (tool, "n8n-nodes-base.jiraTool", "ai_tool"),
+    ):
+        document["nodes"].append(
+            {"id": name, "name": name, "type": block_type, "typeVersion": 1, "parameters": {}}
+        )
+        document["connections"][name] = {kind: [[{"node": "AI Agent", "type": kind, "index": 0}]]}
+    return document
+
+
+def test_an_ai_agent_is_pinned_as_a_whole_since_a_pin_on_its_tool_does_nothing() -> None:
+    """Spike DG-S1, R1: n8n keeps a pin on a tool and never reads it, so the tool wrote. A pin on
+    the agent stops the agent, its model and its tools."""
+    document = with_an_agent(release_check())
+    assert unpinned_for_tests(document) == ["AI Agent"]
+
+    document["pinData"] = {name: [{"json": {"skipped": "x"}}] for name in ("Model", "Write tool")}
+    assert unpinned_for_tests(document) == ["AI Agent"], "a pin on what it runs is no pin"
+
+    assert list(pin_for_tests(document)["pinData"]) == ["Model", "Write tool", "AI Agent"]
+
+
+def test_a_block_with_a_tool_is_pinned_whatever_it_is() -> None:
+    """A tool linked to a block the class file lets run, here IF, still runs inside it."""
+    document = release_check()
+    document["nodes"].append(
+        {"id": "t", "name": "Tool", "type": "n8n-nodes-base.jiraTool", "typeVersion": 1}
+    )
+    document["connections"]["Tool"] = {"ai_tool": [[{"node": "Newer?", "type": "ai_tool"}]]}
+    assert unpinned_for_tests(document) == ["Newer?"]
+
+
+def test_a_tool_a_main_link_also_leads_to_runs_as_a_step_and_needs_its_own_pin() -> None:
+    document = with_an_agent(release_check())
+    link(document, "Read release", "Write tool")
+    assert unpinned_for_tests(document) == ["AI Agent", "Write tool"]
+
+
+def test_a_link_in_a_shape_n8n_doesn_t_write_never_makes_a_block_one_that_runs_inside() -> None:
+    document = with_an_agent(release_check())
+    document["connections"]["Write tool"] = {"ai_tool": [{"node": "AI Agent"}]}
+    assert unpinned_for_tests(document) == ["AI Agent", "Write tool"]

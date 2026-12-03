@@ -90,6 +90,7 @@ from tests.test_n8n_wait import (
 )
 from tests.test_n8n_write import Flaky, Writes
 from tests.test_orchestrator import PUBLIC_BASE_URL, mint, open_harness
+from tests.test_workflow_check import RUN_FOR_REAL
 
 pytestmark = pytest.mark.anyio
 
@@ -346,23 +347,30 @@ async def test_run_now_goes_from_the_trigger_to_bob_s_yes_and_one_ticket(e: Engi
     assert isinstance(done, Succeeded) and done.outcome is Outcome.WRITTEN
 
 
-async def test_safety_a_test_run_never_starts_while_a_notice_block_would_post(e: Engine):
-    """n8n runs a block whose output is pinned only in a run by hand, a test run, and uses the
-    pinned output there instead (ADR 0045, as amended). A notice with none would post."""
-    slack = {
-        "name": "Tell Slack",
-        "type": "n8n-nodes-base.slack",
-        "typeVersion": 2.7,
-        "parameters": {"channelId": {"__rl": True, "value": "C1", "mode": "id"}},
+def nodes_of(blocks: Mapping[str, tuple[str, float, dict[str, Any]]]) -> list[dict[str, Any]]:
+    return [
+        {"name": name, "type": block_type, "typeVersion": version, "parameters": parameters}
+        for name, (block_type, version, parameters) in blocks.items()
+    ]
+
+
+async def test_safety_a_pin_on_a_tool_is_no_pin_so_its_agent_s_test_run_never_starts(e: Engine):
+    """Spike DG-S1, R1: n8n keeps a pin on a block an AI Agent runs inside it, and never reads
+    it, so the tool wrote. Only a pin on the agent stops its model and its tools."""
+    e.records.workflows[WORKFLOW]["nodes"] = [
+        *nodes_of({"AI Agent": RUN_FOR_REAL["AI Agent"]}),
+        {"name": "Write tool", "type": "n8n-nodes-base.jiraTool", "typeVersion": 1},
+    ]
+    e.records.workflows[WORKFLOW]["connections"] = {
+        "Write tool": {"ai_tool": [[{"node": "AI Agent", "type": "ai_tool", "index": 0}]]}
     }
-    e.records.workflows[WORKFLOW]["nodes"] = [slack]
-    await e.start(replace(OWN, stops_at_gate=True))
+    e.records.workflows[WORKFLOW]["pinData"] = {"Write tool": [{"json": {"made": "up"}}]}
+    run_id = await e.start(replace(OWN, stops_at_gate=True))
     await e.tick()
-    assert e.records.draft_runs == [], "not started, so nothing posted"
-    e.records.workflows[WORKFLOW]["pinData"] = {
-        "Tell Slack": [{"json": {"skipped": "Slack notice skipped in the test run."}}]
-    }
-    assert await e.api.unpinned(WORKFLOW) == []
+
+    assert e.records.draft_runs == []
+    failed = await e.state(run_id)
+    assert isinstance(failed, Failed) and '"AI Agent"' in failed.failure.message
 
 
 async def test_safety_a_test_run_runs_the_draft_by_hand_asks_nobody_and_writes_nothing(

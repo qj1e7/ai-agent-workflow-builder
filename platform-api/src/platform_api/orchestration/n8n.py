@@ -28,7 +28,7 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, unpinned_notices
+from platform_api.orchestration.workflow_check import ERROR_WORKFLOW
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -1279,14 +1279,11 @@ class N8nApi:
         found: dict[str, Any] = _expect(response).json()
         return found
 
-    async def unpinned(self, workflow_id: str) -> list[str]:
-        """The draft's notice blocks whose output is not pinned, so a test run would post."""
-        return unpinned_notices(await self.draft(workflow_id) or {})
-
     async def run_draft(self, workflow_id: str, item: Mapping[str, Any]) -> str:
         """/rest: runs the draft by hand from Start from the Portal with this item as its output,
         and answers the execution's id at once (P7 Q3, body B). n8n runs the stored draft, with
-        the output pinned for each notice block, so a test run posts nothing."""
+        the workflow's pinned output in place of each block that has one, so a test run runs
+        none of them (`workflow_check.unpinned_for_tests`)."""
         body: dict[str, Any] = {
             "triggerToStartFrom": {
                 "name": START_NAME,

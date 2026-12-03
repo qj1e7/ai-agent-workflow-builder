@@ -23,9 +23,7 @@ from platform_api.orchestration import (
     ASK_EXITS,
     CALLS,
     GITHUB_RELEASES,
-    KEY_FOR_TYPE,
     KEYS,
-    NODE_CLASSES,
     NODE_TYPES,
     NOTHING_TO_CHANGE_BLOCK,
     REPO_INPUT,
@@ -39,15 +37,14 @@ from platform_api.orchestration import (
     Document,
     KeySpec,
     PlanBlock,
-    Runs,
     Schedule,
     Unreadable,
     WorkflowPlan,
     block_id,
     face,
     free_name,
+    pin_for_tests,
     read_flow,
-    skipped_in_tests,
     zone_words,
 )
 
@@ -167,9 +164,6 @@ class _Canvas:
         self.key = key
         self.nodes: list[dict[str, Any]] = []
         self.connections: dict[str, dict[str, list[list[dict[str, Any]]]]] = {}
-        self.pins: dict[str, list[dict[str, Any]]] = {}
-        """Each notice block's output in a test run, which n8n uses in place of running it, so a
-        test run posts nothing. n8n ignores it in every other run."""
 
     def node(
         self,
@@ -211,16 +205,13 @@ class _Canvas:
                 "credentials": {block.slot: {"id": block.key.id, "name": block.key.name}},
             }
         )
-        if seen.notice:
-            self.pins[block.name] = [{"json": {"skipped": skipped_in_tests(block.key.said)}}]
         return block.name
 
     def drafted(
         self, block: PlanBlock, column: int, row: int, parameters: Mapping[str, Any]
     ) -> str:
         """One block of a drafted plan, as the drafter chose it. Our blocks get the retries every
-        layout gives them, and each of n8n's own blocks that could change or send something gets
-        pinned output, so a test run changes and sends nothing (ADR 0051, section 4)."""
+        layout gives them."""
         version = int(block.version) if block.version.is_integer() else block.version
         node: dict[str, Any] = {
             "id": block_id(self.key, block.name),
@@ -234,8 +225,6 @@ class _Canvas:
         if spec is not None and spec.retried:
             node.update(RETRY)
         self.nodes.append(node)
-        if _could_change_or_send(block.type, version, parameters):
-            self.pins[block.name] = [{"json": {"skipped": _skipped(block)}}]
         return block.name
 
     def link(self, source: str, target: str, exit_index: int = 0, input_index: int = 0) -> None:
@@ -245,6 +234,9 @@ class _Canvas:
         outputs[exit_index].append({"node": target, "type": "main", "index": input_index})
 
     def document(self, plan: LayoutPlan | DraftedLayout) -> Document:
+        """With pinned output for each block a test run would run for real, so it runs none of
+        them (ADR 0051, section 4), and Deploy to live writes the pins with the version. The
+        pins are in the version before any approval binds its digest."""
         laid: Document = {
             "name": plan.name,
             "nodes": self.nodes,
@@ -254,9 +246,8 @@ class _Canvas:
                 **SETTINGS,
                 "errorWorkflow": plan.error_workflow,
             },
-            **({"pinData": self.pins} if self.pins else {}),
         }
-        return record_runs(laid, self.key)
+        return pin_for_tests(record_runs(laid, self.key))
 
 
 def _starts(canvas: _Canvas, plan: LayoutPlan) -> list[str]:
@@ -575,24 +566,6 @@ def _is_trigger(node_type: str) -> bool:
     if spec is not None:
         return spec.starts
     return node_type.endswith("Trigger")
-
-
-def _could_change_or_send(node_type: str, version: Any, parameters: Mapping[str, Any]) -> bool:
-    """One of n8n's own blocks that isn't classed to read, or that the class file doesn't know."""
-    if node_type.startswith("CUSTOM."):
-        return False
-    spec = NODE_TYPES.get(node_type)
-    if spec is not None and spec.kind != "system":
-        return False
-    verdict = NODE_CLASSES.verdict(node_type, version, parameters)
-    return not (isinstance(verdict, Runs) and verdict.on == "read")
-
-
-def _skipped(block: PlanBlock) -> str:
-    key = KEY_FOR_TYPE.get(block.type)
-    return (
-        skipped_in_tests(key.said) if key is not None else f"{block.name} skipped in the test run."
-    )
 
 
 def record_runs(document: Document, key: str) -> Document:

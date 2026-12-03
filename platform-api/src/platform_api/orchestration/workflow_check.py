@@ -695,24 +695,146 @@ def face(node_type: str, version: JsonValue, parameters: Mapping[str, JsonValue]
     return Face(spec.kind, ours, tag, verdict.on == "notice")
 
 
-def skipped_in_tests(said: str) -> str:
-    """What a notice block's pinned output says, in place of a post, in a test run."""
-    return f"{said} notice skipped in the test run."
+QUIET_IN_TESTS: Final[frozenset[BlockKind]] = frozenset(
+    {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
+)
+"""n8n's own blocks a test run may run as they are, when the class file lets them run: its
+triggers, which a run by hand from Start from the Portal never starts, and its blocks that only
+route or reshape items."""
 
 
-def unpinned_notices(document: Mapping[str, Any]) -> list[str]:
-    """Each of n8n's own notice blocks whose output is not pinned, which a test run, a manual run
-    by hand, would post from. n8n ignores pinned output in every run that is not by hand."""
-    pinned = cast(Mapping[str, Any], document.get("pinData") or {})
-    return [
-        str(node.get("name"))
-        for node in cast(list[dict[str, Any]], document.get("nodes") or [])
-        if not node.get("disabled")
-        and face(
-            str(node.get("type")), node.get("typeVersion"), node.get("parameters") or {}
-        ).notice
-        and not pinned.get(str(node.get("name")))
-    ]
+def skipped_in_tests(block: str) -> str:
+    """What a block's pinned output says, in place of what it would do, in a test run."""
+    return f"{block} skipped in the test run."
+
+
+def unpinned_for_tests(document: Mapping[str, Any]) -> list[str]:
+    """Each block a test run, a run by hand, would run for real, as it has no pinned output. That
+    is any block but one of ours, one of n8n's triggers or data blocks, or a read the class file
+    names, so a block nobody classed is one too. n8n uses a block's pinned output in place of
+    running it only in a run by hand, so a pin changes no other run. A block that runs others
+    inside it, as an AI Agent runs its model and tools, needs a pin whatever it is, and the
+    blocks it runs need none, since n8n never reads their pins (spike DG-S1, R1)."""
+    pins = _pins(document)
+    return [name for name in _run_for_real(document) if not _pinned(pins.get(name))]
+
+
+def pin_for_tests(document: Mapping[str, Any]) -> dict[str, Any]:
+    """The document with pinned output, saying it was skipped, for each block
+    `unpinned_for_tests` names, so a test run runs none of them. A pin already there is kept, and
+    a document that needs none comes back as it was."""
+    unpinned = unpinned_for_tests(document)
+    if not unpinned:
+        return dict(document)
+    skipped = {name: [{"json": {"skipped": skipped_in_tests(name)}}] for name in unpinned}
+    return {**document, "pinData": {**_pins(document), **skipped}}
+
+
+def _run_for_real(document: Mapping[str, Any]) -> Iterable[str]:
+    links = _links(document.get("connections"))
+    nodes = document.get("nodes")
+    for node in cast(list[object], nodes if isinstance(nodes, list) else []):
+        if not isinstance(node, Mapping):
+            continue
+        block = cast(Mapping[str, Any], node)
+        name, node_type = str(block.get("name")), str(block.get("type"))
+        if block.get("disabled") is True or name in links.inside or _ours(node_type):
+            continue
+        if name in links.served or not _quiet(block):
+            yield name
+
+
+def _ours(node_type: str) -> bool:
+    return node_type.startswith(OURS) and node_type in NODE_TYPES
+
+
+def _quiet(block: Mapping[str, Any]) -> bool:
+    """One of n8n's own blocks a test run may run as it is: a trigger, a data block or a read,
+    as the class file lets it run with its version and parameters, and a read that calls an
+    address written in it only when that is a public web address, as the checker holds it."""
+    node_type = str(block.get("type"))
+    spec = NODE_TYPES.get(node_type)
+    parameters = block.get("parameters", {})
+    if spec is None or not isinstance(parameters, Mapping):
+        return False
+    given = cast(Mapping[str, JsonValue], parameters)
+    verdict = NODE_CLASSES.verdict(node_type, block.get("typeVersion"), given)
+    if not isinstance(verdict, Runs):
+        return False
+    if spec.kind in QUIET_IN_TESTS:
+        return True
+    addresses = () if verdict.use is None else verdict.use.address
+    return (
+        spec.kind == "system"
+        and verdict.on == "read"
+        and all(public_address(_at_path(given, path)) for path in addresses)
+    )
+
+
+@dataclass(frozen=True)
+class _Links:
+    inside: frozenset[str]
+    """Blocks n8n runs only from inside another, as an AI Agent runs its model and tools: every
+    link out of them is another kind than main, and no main link leads to them."""
+    served: frozenset[str]
+    """Blocks a link of another kind than main leads to, which run other blocks inside them."""
+
+
+def _links(connections: object) -> _Links:
+    """How the blocks link, read so that a link in a shape this can't read never makes a block
+    one that runs only inside another."""
+    if not isinstance(connections, Mapping):
+        return _Links(frozenset(), frozenset())
+    fed: set[str] = set()
+    steps: set[str] = set()
+    serving: set[str] = set()
+    served: set[str] = set()
+    for source, outputs in cast(Mapping[str, object], connections).items():
+        if not isinstance(outputs, Mapping):
+            steps.add(source)
+            continue
+        for kind, exits in cast(Mapping[str, object], outputs).items():
+            for target in _targets(exits):
+                if target is None:
+                    steps.add(source)
+                    continue
+                name, of_kind = str(target["node"]), target.get("type", "main")
+                if kind == "main":
+                    steps.add(source)
+                    fed.add(name)
+                else:
+                    serving.add(source)
+                if kind != "main" or of_kind != "main":
+                    served.add(name)
+    return _Links(frozenset(serving - steps - fed), frozenset(served))
+
+
+def _targets(exits: object) -> Iterable[Mapping[str, Any] | None]:
+    """Each block a link leads to, or None for a link in a shape this can't read."""
+    if not isinstance(exits, list):
+        yield None
+        return
+    for targets in cast(list[object], exits):
+        if targets is None:
+            continue
+        if not isinstance(targets, list):
+            yield None
+            continue
+        for target in cast(list[object], targets):
+            readable = isinstance(target, Mapping) and isinstance(
+                cast(Mapping[str, object], target).get("node"), str
+            )
+            yield cast(Mapping[str, Any], target) if readable else None
+
+
+def _pins(document: Mapping[str, Any]) -> dict[str, Any]:
+    pins = document.get("pinData")
+    return dict(cast(Mapping[str, Any], pins)) if isinstance(pins, Mapping) else {}
+
+
+def _pinned(pin: object) -> bool:
+    """n8n's pinned output is a list of items. An empty one is taken as none."""
+    return isinstance(pin, list) and len(cast(list[object], pin)) > 0
 
 
 def _runs_anyway(block: Block) -> bool:
