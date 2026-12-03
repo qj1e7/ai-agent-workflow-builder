@@ -228,3 +228,38 @@ A drafted workflow that isn't set up has Discard, last among its card's buttons,
 The approval page reads "Withdrawn" with "Withdrawn, because the draft was discarded. Nothing was set up.", and has no Approve. The Teams card reads "Withdrawn before an answer". Discard isn't offered while the draft is drafting, open in the sandbox (Stop editing comes first), approved or set up.
 
 New words for the team lead to confirm: "Discard", "Discard this draft? You can’t get it back.", "Discard this draft? Its waiting approval is withdrawn, and you can’t get it back.", "Yes, discard it", "Discarded. Nothing was set up.", "Withdrawn", "Withdrawn, because the draft was discarded. Nothing was set up." and "Withdrawn before an answer". "Keep the draft" is the words of a saved card's Discard.
+
+## Connections, team defaults, picks and checks, 3 Dec 2026 (designed, not built)
+
+Status: **designed, not built** (principle 5). None of these screens exists in the Portal. Each shows in the sketch only, and the app must not claim any of it until it ships.
+
+An n8n block needs a connection, some choices and IDs that are hard to find. These screens take that work off the person. Two sketch switches above the window drive them: "Connection setup" (Option A or Option B) and "Test connection" (Passes or Fails). "View as" has a new Carol, Admin.
+
+- **Connections, set up once and never per workflow.** Settings, Connections lists Jira, GitHub, Teams, GitLab, Slack and Confluence with one status each: Working, Needs setup or Not working, with the reason. Each has a short guided setup: paste the address, sign in or paste a key, Test connection, done. The key is never shown back. Operators never see it.
+  - **Option A.** The setup opens inside the system's card in Settings, Connections. From a draft, "Open Connections" leads there with the setup already open.
+  - **Option B.** A draft that needs a system that isn't connected says "Slack isn't connected yet." with "Connect Slack". It opens the same steps as a card in the chat. Settings lists the result, and has "Connect in chat" for a system that still needs setup.
+  - **Who may connect.** Only an admin does. Anyone else sees "Ask an admin". **To confirm** with the team lead and the sponsor.
+- **Team defaults.** A second tab in Settings holds the Jira project, the Teams channel, the time zone and who approves. Each is chosen from chips, or set to "Ask each time". The drafter fills them in, and the draft card shows them in one "Defaults" row as grey guesses with a change. A run time is never guessed. **To confirm:** who may change the defaults (the sketch lets Operators and admins).
+- **Pick instead of type.** A question about a place (project, channel, page, repository) shows chips with names from the real system, and "Paste a link". A pasted link becomes the named choice, such as "Confluence page: Release notes", marked "From your link". A link that names nothing the system holds is refused in words. The one-question-at-a-time flow stays.
+- **Checks before sending.** One line per check against the real systems, such as "Jira project OPS found", or "Slack channel #access-review not found. Pick one of these." with chips. A system that isn't connected or isn't working reads "Slack isn't connected yet, so I can't check #eng-housekeeping." with its fix. Send shows only when every check passes, and until then the footer says "Fix 1 check first".
+
+Where to click:
+
+1. Option A: View as Carol, Admin, then Settings. Press "Set up Slack", fill the steps, Test connection, Done. Press "Fix Confluence" with "Test connection" on Fails to see the failure.
+2. Option B: Carol, Admin, then type the "Close stale GitLab issues" request from the Draft a workflow task. Press "Connect Slack" in the Checks.
+3. Team defaults is the second tab in Settings. As Bob, Approver, it is read only.
+4. For picks and checks, ask for "Remove leavers from GitLab", answer the time, then use "Paste a link" on the page question.
+
+Other changes made while here:
+
+- The draft card's footer words now match the Portal: "Answer 1 question first", or "Answer this question, then N more".
+- A connection that isn't set up reads "Needs setup", not "Not set up", as the capability registry's states do.
+- The "Draft a workflow" task starts with Slack connected, so it still plays end to end.
+
+Open questions for the team lead:
+
+- The key row on a draft still says "An Operator adds them in Settings." That is a write key for a block. Does it join Connections, so an admin adds it?
+- Should "Paste a link" cover Slack? A Slack link holds an ID, not a name, so the sketch leaves it out.
+- The Teams channel for approvals is a new question on the stale-issues draft. Does an approval go to a channel, or to each Approver?
+
+New words for the team lead to confirm (switch "New words" to Show to see them in place): Needs setup, Not working, Ask an admin, Only an admin can connect a system, Open Connections, Connect Slack, Fix Confluence, Set up Slack, Connect in chat, Address, Sign in or paste a key, Test connection, "The key goes straight to the platform's vault. Nobody sees it again, not even you.", Team defaults, Defaults, "Filled in from your team's defaults. Change any of them.", Paste a link, Use link, From your link, Checks before sending, "Pick one of these.", "Fix N checks first".

@@ -710,6 +710,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .hdots { display: flex; gap: 4px; }
 .hdots i { width: 10px; height: 10px; border-radius: 50%; background: var(--ok); }
 .hdots i.wait { background: var(--wait); }
+.hdots i.bad { background: var(--stop); }
 .hdots i.off { background: transparent; border: 2px dashed var(--off); }
 .conn-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .conn { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow-2); }
@@ -924,6 +925,33 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
 .read h2 { font-size: var(--fs-head); font-weight: 700; }
 .read ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 
+/* Connections, team defaults, picks and checks (designed, not built) */
+.conn.open { grid-column: 1 / -1; }
+.act-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.cset { display: grid; gap: 14px; padding: 16px 18px; border-radius: var(--r-md); background: var(--subtle); border: 1px solid var(--line); animation: rise var(--t-panel) var(--ease-out) both; }
+.cs-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 16px; }
+.cs-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px 12px; align-items: start; }
+.cs-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--sunk); color: var(--ink); font-weight: 700; font-size: var(--fs-small); transition: background var(--t-small), color var(--t-small); }
+.cs-step[data-done] .cs-n { background: var(--ok-bg); color: var(--ok-text); }
+.cs-body { display: grid; gap: 8px; min-width: 0; justify-items: start; }
+.cs-body label, .cs-l { font-weight: 600; line-height: 28px; }
+.cs-body input { width: 100%; max-width: 440px; border: 1.5px solid var(--line-strong); border-radius: var(--r-sm); padding: 7px 12px; min-height: 38px; background: var(--surface); font-size: var(--fs-body); }
+.cs-body input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgb(15 26 43 / .14); }
+.cs-body .s, .act-row .s, .chk .s, .conn-foot .s { font-size: var(--fs-small); color: var(--text-2); }
+.cs-test { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cs-run { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.cs-foot { border-top: 0; padding-top: 0; }
+.chk { display: grid; gap: 2px; margin-top: 4px; }
+.chk-h { font-size: var(--fs-small); font-weight: 600; color: var(--text-2); }
+.chk .pt { padding: 8px 0; }
+.dchips button { background: var(--sunk); border-color: transparent; }
+.dchips button[aria-expanded="true"] { border-color: var(--ink); }
+.dchips .dk { color: var(--text-2); font-weight: 400; margin-inline-end: 4px; }
+.rows.defs li { grid-template-columns: minmax(0, 1fr) auto auto; }
+.rows.defs .pick { grid-column: 1 / -1; padding-bottom: 4px; }
+.rows.defs .defv { justify-self: end; }
+@media (hover: hover) and (pointer: fine) { .dchips button:hover { background: var(--n-200); } }
+
 /* Reduced motion: every animation stops and the final state shows at once */
 @media (prefers-reduced-motion: reduce) {
   #app *, #app *::before, #app *::after { animation: none !important; transition: none !important; }
@@ -937,11 +965,13 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     <p class="lead">Version 3, drawn in the Mission control look, light (ADR 0052, 22 Nov 2026). Home is the Planner’s box, Needs you and a board of workflows. After a question it becomes a chat, with a slim list of workflows docked beside it. A run opens on a light stage. Sample data only.</p>
   </header>
   <div class="demo">
-    <div class="ctl"><span class="lbl" id="who-l">View as</span><div class="seg" id="whoSeg" role="group" aria-labelledby="who-l"><button type="button" data-u="alice">Alice</button><button type="button" data-u="maint">Alice, with n8n access</button><button type="button" data-u="bob">Bob, Approver</button></div></div>
+    <div class="ctl"><span class="lbl" id="who-l">View as</span><div class="seg" id="whoSeg" role="group" aria-labelledby="who-l"><button type="button" data-u="alice">Alice</button><button type="button" data-u="maint">Alice, with n8n access</button><button type="button" data-u="bob">Bob, Approver</button><button type="button" data-u="carol">Carol, Admin</button></div></div>
     <div class="ctl"><span class="lbl" id="speed-l">Speed</span><div class="seg" id="speed" role="group" aria-labelledby="speed-l"><button type="button" data-k="1">1x</button><button type="button" data-k="0.5">2x</button><button type="button" data-k="0">Instant</button></div></div>
     <div class="ctl"><span class="lbl" id="trace-l">Tracing</span><div class="seg" id="trace" role="group" aria-labelledby="trace-l"><button type="button" data-tr="on">On</button><button type="button" data-tr="off">Off</button></div></div>
     <div class="ctl"><span class="lbl" id="sbx-l">Sandbox</span><div class="seg" id="sbxSeg" role="group" aria-labelledby="sbx-l"><button type="button" data-sbx="built">Built</button><button type="button" data-sbx="building">Building</button><button type="button" data-sbx="refused">Refused</button><button type="button" data-sbx="silent">No answer</button><button type="button" data-sbx="none">None here</button></div></div>
     <div class="ctl"><span class="lbl" id="drift-l">Changed outside</span><div class="seg" id="driftSeg" role="group" aria-labelledby="drift-l"><button type="button" data-drift="off">No</button><button type="button" data-drift="on">Yes</button></div></div>
+    <div class="ctl"><span class="lbl" id="conn-l">Connection setup</span><div class="seg" id="connSeg" role="group" aria-labelledby="conn-l"><button type="button" data-copt="a">Option A: in Settings</button><button type="button" data-copt="b">Option B: from the chat</button></div></div>
+    <div class="ctl"><span class="lbl" id="test-l">Test connection</span><div class="seg" id="testSeg" role="group" aria-labelledby="test-l"><button type="button" data-test="pass">Passes</button><button type="button" data-test="fail">Fails</button></div></div>
     <div class="ctl"><span class="lbl" id="nw-l">New words</span><div class="seg" id="nwSeg" role="group" aria-labelledby="nw-l"><button type="button" data-nwv="on">Show</button><button type="button" data-nwv="off">Hide</button></div><span class="nw-count" id="nwCount" aria-live="polite"></span></div>
   </div>
   <div class="demo">
@@ -998,6 +1028,17 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
     </div>
   </div>
 
+  <section class="read" aria-labelledby="h-conn">
+    <h2 id="h-conn">Connections, defaults, picks and checks, 3 Dec 2026 (designed, not built)</h2>
+    <ul>
+      <li>Switch “Connection setup” between Option A and Option B. A sets a system up in Settings, Connections. B starts from the chat when a draft needs a system that isn’t connected. Both use the same steps: address, sign in or paste a key, Test connection, done. “Test connection” set to Fails shows the failed state.</li>
+      <li>View as Carol, Admin to connect. Only an admin connects a system. Anyone else sees “Ask an admin”. This rule is to confirm.</li>
+      <li>Connections shows each system as Working, Needs setup or Not working, with the reason. Slack needs setup and Confluence is not working, to show both.</li>
+      <li>Team defaults, the second tab in Settings, holds the Jira project, Teams channel, time zone and who approves. A new draft fills them in and shows them as grey guesses you can change. A run time is never guessed.</li>
+      <li>On a draft, a question about a place shows names from the real system as chips, and “Paste a link”. A link becomes the named choice. Draft “Remove leavers from GitLab” to see it.</li>
+      <li>Before Send, “Checks before sending” has one line per check, with chips to fix a miss. Send shows only when every check passes.</li>
+    </ul>
+  </section>
   <section class="read" aria-labelledby="h-sync">
     <h2 id="h-sync">Matched to the app on 27 Nov 2026</h2>
     <ul>
@@ -1259,7 +1300,7 @@ const wl9 = { day: 'mon', time: '9:00' };
 /* The Software watchlist's last check, which a package's "Open the last check" opens. */
 const SWL_MON = { wf: 'swl', kind: 'Monday’s run, 9:00', state: 'done', log: [['9:00:00', 'Started on schedule.'], ['9:00:01', 'Version checker asked GitHub, Maven Central and npm for the newest version of 6 software.'], ['9:00:03', 'Couldn’t read LangServe on GitHub: GitHub answered 404 Not Found.', 'bad'], ['9:00:04', 'Log4j core: OSV lists no known vulnerabilities in 2.24.1.'], ['9:00:05', 'Found nothing new, so nothing was written.']] };
 const WORLD = {
-  user: 'alice', maint: false, stage: 'stopped', run: { when: 'done', read: 'err', compare: '', yes: '', write: '' },
+  user: 'alice', maint: false, admin: false, stage: 'stopped', run: { when: 'done', read: 'err', compare: '', yes: '', write: '' },
   appr: 'none', apprUI: null, fix: 'none', cause: 'quiet', reason: '', asked: '', paused: {}, focus: null, key: true, gone: {}, histOpen: {}, runs: { swlMon: SWL_MON }, schedEdit: null, sd: null, pendingEdit: '',
   wf: {
     fastapi: { name: 'FastAPI release check', soft: 'fastapi', sched: d8, then: 'jira', ver: 3, yes: true, by: 'Alice', on: '2 Nov' },
@@ -2339,7 +2380,9 @@ function refresh() {
   set('n-wf', String(W.order.length + dwListed().length));
   set('n-watch', String(softIds().length));
   set('n-needs', needs().length ? String(needs().length) : '');
-  set('conns', connHTML());
+  patchHtml('conns', connHTML());
+  patchHtml('defs', defsHTML());
+  $$('[data-live="cset"]').forEach(patchCset);
   $$('[data-live="soft-act"]').forEach((el) => { el.innerHTML = softActs(el.dataset.soft); });
   $$('[data-live="soft-hist"]').forEach((el) => { el.hidden = !W.histOpen[el.dataset.soft]; el.innerHTML = W.histOpen[el.dataset.soft] ? softHist(el.dataset.soft) : ''; });
   set('key-act', W.key ? '<button class="btn" type="button" data-keyask>Ask the admin to renew it</button>' : `<span class="okline">${ICON.check}Asked the admin in Teams.</span>`);
@@ -2442,12 +2485,12 @@ function goHome() {
 function setUser() {
   const bob = W.user === 'bob';
   app.dataset.user = W.user;
-  $('#av').textContent = bob ? 'B' : 'A';
-  $('#who').textContent = bob ? 'Bob, Approver' : W.maint ? 'Alice, Operator, n8n access' : 'Alice, Operator';
+  $('#av').textContent = bob ? 'B' : W.admin ? 'C' : 'A';
+  $('#who').textContent = bob ? 'Bob, Approver' : W.admin ? 'Carol, Admin' : W.maint ? 'Alice, Operator, n8n access' : 'Alice, Operator';
   $('#me').title = $('#who').textContent;
-  $('#hi').textContent = bob ? 'Good morning, Bob' : 'Good morning, Alice';
+  $('#hi').textContent = bob ? 'Good morning, Bob' : W.admin ? 'Good morning, Carol' : 'Good morning, Alice';
   $('#heroH').textContent = bob ? needsHead() : 'What can I help you with today?';
-  press($('#whoSeg'), 'data-u', bob ? 'bob' : W.maint ? 'maint' : 'alice');
+  press($('#whoSeg'), 'data-u', bob ? 'bob' : W.admin ? 'carol' : W.maint ? 'maint' : 'alice');
 }
 function scene(over, fresh) {
   stopAll();
@@ -2511,27 +2554,7 @@ const watchRowsFull = () => [...softIds()].sort((a, b) => RANK[softState(a)[0]] 
 const pageList = () => `<div class="pv"><div class="pg-head"><h3 class="page-title">Workflows</h3><div class="filters" role="group" aria-label="Show" data-live="wf-filters"></div></div>
     ${needs().length ? '<section class="pv-sec"><h4 class="sec-title">Needs you</h4><div class="needs" data-live="needs"></div></section>' : ''}
     <section class="pv-sec"><h4 class="sec-title">All workflows <span class="n" data-live="n-wf"></span></h4><div class="tbl-wrap"><table class="wf-table"><thead><tr><th scope="col">${nw('State')}</th><th scope="col">Workflow</th><th scope="col">Last run</th><th scope="col" class="c-when">When</th><th scope="col">Next run</th></tr></thead><tbody data-live="list-full"></tbody></table></div></section></div>`;
-/* Settings carries the Portal's own words (ConnectionsTab), all new to this sketch. The sketch draws the Connections tab and ties the Jira key to Needs you. */
-const STABS = () => ['Connections', 'People and permissions', 'AI model', ...(canEdit() ? ['How it works'] : [])];
-function connHTML() {
-  const conns = [
-    { name: 'Jira', icon: ICON.write, practice: true, pill: ['Working', 'ok'], uses: [nw('Read Jira tickets'), nw('Create a Jira ticket after approval')], note: '<p class="callout">' + ICON.alert + '<span><b>Jira key</b> expires Friday</span></p>', act: '<span class="c-act" data-live="key-act"></span>' },
-    { name: 'GitHub', icon: ICON.code, pill: ['Working', 'ok'], uses: [nw('Check software for new releases on GitHub')] },
-    { name: 'Teams', icon: ICON.msg, practice: true, pill: ['Working', 'ok'], uses: [nw('Ask Approvers for approval in Teams')] },
-    { name: 'Confluence', icon: ICON.book, off: true, pill: ['Not set up', 'idle'], uses: [nw('Read the Confluence pages the team allows')] },
-  ];
-  const ok = conns.filter((c) => c.pill[1] === 'ok').length;
-  return `<p class="health"><span class="hdots" aria-hidden="true">${conns.map((c) => `<i class="${c.off ? 'off' : c.pill[1] === 'wait' ? 'wait' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${conns.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span></p>
-  <div class="conn-grid">${conns.map((c) => `<article class="conn${c.off ? ' off' : ''}" aria-label="${c.name}"><div class="conn-top"><span class="sys" aria-hidden="true">${c.icon}</span><div><h4 class="conn-name">${c.name}</h4><p class="conn-when">${nw(c.off ? 'Never checked' : 'Checked today, 8:02')}</p></div><span class="conn-tags">${c.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${c.pill[1]}">${nw(c.pill[0])}</span></span></div>
-    <dl class="uses"><dt>${nw(c.off ? 'What would use it' : 'What uses it')}</dt><dd><ul>${c.uses.map((u) => `<li>${u}</li>`).join('')}</ul></dd></dl>${c.note || ''}
-    <div class="conn-foot">${c.off ? `<p>${nw('Ask whoever set up the platform to connect Confluence.')}</p>` : `<button class="btn ghost sm" type="button" data-toast="Checked just now. ${c.name} answered.">${nw('Check now')}</button>${c.act || ''}`}</div></article>`).join('')}</div>`;
-}
-function settingsView() {
-  const tab = W.stab || 0;
-  return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
-  <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((t, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(t)}</button>`).join('')}</div>
-  <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv"${tab === 0 ? ' data-live="conns"' : ''}>${tab === 0 ? '' : `<p class="muted">${nw('In the app, this tab stays as it is today.')}</p>`}</div></div>`;
-}
+/* Settings carries the Portal's own words (ConnectionsTab), all new to this sketch. The Connections and Team defaults tabs are drawn further down, with the draft card's picks and checks. */
 const RAIL_PAGES = { wf: 'list:wf', jira: 'jira', settings: 'settings' };
 function viewHTML(spec, full = false) {
   const [v, id] = spec.split(':');
@@ -3258,14 +3281,16 @@ const DT = {
     ],
     settings: [
       { id: 'time', k: 'When', label: 'Run time', q: 'Mondays, at what time?', opts: ['8:00', '9:00', '13:00', '17:00'], typed: true, ans: '9:00', nw: 'time needed' },
-      { id: 'repo', k: 'GitLab', label: 'GitLab project', guess: 'codesparks/portal', opts: ['codesparks/portal', 'codesparks/agent-hub', 'codesparks/infra'] },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'repo', k: 'GitLab', label: 'GitLab project', place: 'gitlab', guess: 'codesparks/portal', opts: ['codesparks/portal', 'codesparks/agent-hub', 'codesparks/infra'] },
       { id: 'days', k: 'Quiet', label: 'No activity for', said: '90 days' },
-      { id: 'channel', k: 'Slack', label: 'Slack channel', said: '#eng-housekeeping', block: 'post' },
-      { id: 'jira', k: 'Jira', label: 'Jira project', q: 'Which Jira project should the ticket go in?', opts: ['MOCK', 'SUP', 'OPS'], ans: 'OPS', nw: 'project needed' },
+      { id: 'channel', k: 'Slack', label: 'Slack channel', place: 'slack', said: '#eng-housekeeping', block: 'post' },
+      { id: 'jira', k: 'Jira', label: 'Jira project', short: 'Jira project', place: 'jira', def: 'jira', q: 'Which Jira project should the ticket go in?', opts: ['MOCK', 'SUP', 'OPS'], ans: 'OPS', nw: 'project needed' },
+      { id: 'teams', k: 'Teams', label: 'Teams channel for approvals', short: 'Teams channel', place: 'teams', def: 'teams', block: 'yes', q: 'Which Teams channel gets the approval request?', opts: ['Approvals', 'Releases', 'General'], ans: 'Approvals', nw: 'channel needed' },
       { id: 'key', k: 'Key', label: 'Key for “Close issues”', q: 'Which key should “Close issues” use?', opts: ['GitLab ops'], sub: { 'GitLab ops': 'added by Carol' }, op: 'GitLab', ans: 'GitLab ops', nw: 'key needed' },
-      { id: 'appr', k: 'Approval from', label: 'Who approves the ticket', q: 'Who approves the ticket on each run?', opts: ['Any Approver on the team', 'Bob', 'Dan'], ans: 'Any Approver on the team', nw: 'Approver needed' },
+      { id: 'appr', k: 'Approval from', label: 'Who approves the ticket', short: 'Approver', def: 'appr', q: 'Who approves the ticket on each run?', opts: ['Any Approver on the team', 'Bob', 'Dan'], ans: 'Any Approver on the team', nw: 'Approver needed' },
     ],
-    inShort: (v, has) => `Every Monday at ${v('time')}, it finds GitLab issues in ${v('repo')} with no activity for ${v('days')} and closes them.${has('post') ? ` It posts the list in Slack ${v('channel')}.` : ''} It creates 1 ticket in Jira project ${v('jira')} after approval. It changes nothing else.`,
+    inShort: (v, has) => `Every Monday at ${v('time')} ${v('tz')}, it finds GitLab issues in ${v('repo')} with no activity for ${v('days')} and closes them.${has('post') ? ` It posts the list in Slack ${v('channel')}.` : ''} It creates 1 ticket in Jira project ${v('jira')} after approval. It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `GitLab, project ${v('repo')}`, `Issues with no activity for ${v('days', true)}, with the platform’s GitLab key.`],
       ['Writes', `GitLab, project ${v('repo')}`, `Closes those issues with the write key ${v('key')}. No approval on each run.`],
@@ -3273,7 +3298,7 @@ const DT = {
       ...(has('post') ? [['Posts', `Slack ${v('channel')}`, 'The words “Closed today:”, then the titles that “Close issues” returns.']] : []),
     ],
     who: (v, has) => [
-      ['Create the ticket', `Waits for approval in Teams on each run, from ${v('appr', true)}.`, 'yes'],
+      ['Create the ticket', `Waits for approval in the Teams channel ${v('teams')} on each run, from ${v('appr', true)}.`, 'yes'],
       ['Close issues', 'Runs on the set-up approval, with no approval on each run.', 'setup'],
       ...(has('post') ? [['Post the list', 'Posts on the set-up approval, with no approval on each run.', 'setup']] : []),
     ],
@@ -3301,11 +3326,12 @@ const DT = {
     ],
     settings: [
       { id: 'time', k: 'When', label: 'Run time', q: 'On the 1st of each quarter, at what time?', opts: ['8:00', '9:00', '13:00'], typed: true, ans: '9:00', nw: 'time needed' },
-      { id: 'page', k: 'Page', label: 'Confluence page', q: 'Which Confluence page lists the leavers?', opts: ['Team leavers', 'HR exits'], ans: 'Team leavers', nw: 'page needed' },
-      { id: 'channel', k: 'Slack', label: 'Slack channel', said: '#access-review', block: 'post' },
+      { id: 'tz', k: 'Zone', label: 'Time zone', short: 'Time zone', q: 'Which time zone?', opts: ['Singapore time', 'UTC', 'London time'], def: 'tz', ans: 'Singapore time', nw: 'time zone needed' },
+      { id: 'page', k: 'Page', label: 'Confluence page', place: 'confluence', q: 'Which Confluence page lists the leavers?', opts: ['Team leavers', 'HR exits'], ans: 'Team leavers', nw: 'page needed' },
+      { id: 'channel', k: 'Slack', label: 'Slack channel', place: 'slack', said: '#access-review', block: 'post' },
       { id: 'key', k: 'Key', label: 'Key for “Remove from GitLab”', q: 'Which key should “Remove from GitLab” use?', opts: ['GitLab admin'], sub: { 'GitLab admin': 'added by Carol' }, op: 'GitLab', ans: 'GitLab admin', nw: 'key needed' },
     ],
-    inShort: (v, has) => `On the 1st of each quarter at ${v('time')}, it reads the leavers on the Confluence page ${v('page')} and removes them from GitLab.${has('post') ? ` It posts who was removed in Slack ${v('channel')}.` : ''} It changes nothing else.`,
+    inShort: (v, has) => `On the 1st of each quarter at ${v('time')} ${v('tz')}, it reads the leavers on the Confluence page ${v('page')} and removes them from GitLab.${has('post') ? ` It posts who was removed in Slack ${v('channel')}.` : ''} It changes nothing else.`,
     rwp: (v, has) => [
       ['Reads', `Confluence, page ${v('page')}`, 'The names of people who left, with the platform’s Confluence key.'],
       ['Reads', 'GitLab', 'The accounts of those people, with the platform’s GitLab key.'],
@@ -3331,6 +3357,7 @@ const REQ_DRAFT = DT.stale.ask;
 const SIM_KINDS = ['Happy path', 'Nothing new', 'Source not found', 'Timeout', 'Approver says no', 'Odd data'];
 const SIM_RUNNING = 'Trying it on practice systems. Each case can take up to 2 minutes.';
 const SIM_WAITING = 'It will be tried on practice systems once every setting is filled.';
+const SIM_CHECKS = 'It will be tried on practice systems once every check passes.';
 const simDone = () => `<section class="sim" aria-label="Practice systems"><p><b>Tried 6 cases on practice systems: 6 passed.</b></p><ul class="sim-cases">${SIM_KINDS.map((k) => `<li>${ICON.check}<b>Passed</b> ${k}</li>`).join('')}</ul><p class="small muted">Turn on still runs the real test, which writes nothing.</p></section>`;
 const DSTEPS = ['Reading what you asked', 'Choosing n8n blocks', 'Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
 const RESTEPS = ['Checking each block is in our n8n', 'Laying it out', 'Safety checker is checking it', 'Writing the report'];
@@ -3345,6 +3372,7 @@ function dVal(d, s) {
   const a = d.vals[s.id];
   if (a) return { value: a.value, mark: 'filled', src: a.src };
   if (s.said) return { value: s.said, mark: 'filled', src: 'From your words' };
+  if (s.def && DEF[s.def]) return { value: DEF[s.def], mark: 'guessed', src: 'From team defaults' };
   if (s.guess) return { value: s.guess, mark: 'guessed', src: 'I guessed' };
   return { value: '', mark: 'needed', src: 'Needed' };
 }
@@ -3423,7 +3451,7 @@ function dFacts(d) {
 const MK = { filled: ICON.check, needed: '?', guessed: ICON.pen, set: '' };
 /* A string from the plan, such as a block's name, shows in quotes, apart from code's own words. */
 const qn = (s) => `“${s}”`;
-const pickFor = (d, s) => `<span class="pick">${s.opts.map((o) => `<button type="button" data-dq="${d.key}|${s.id}|${o}" aria-pressed="${dVal(d, s).value === o}">${o}${s.sub?.[o] ? `, ${s.sub[o]}` : ''}</button>`).join('')}</span>`;
+const pickFor = (d, s, extra = '') => `<span class="pick" role="group" aria-label="${s.label}">${s.opts.map((o) => `<button type="button" data-dq="${d.key}|${s.id}|${o}" aria-pressed="${dVal(d, s).value === o}">${o}${subOf(s, o) ? `, ${subOf(s, o)}` : ''}</button>`).join('')}${extra}</span>`;
 function rwpGist(F) {
   const g = {};
   F.rwp.forEach(([k, p, , sys]) => { const n = sys || p.replace(/<[^>]+>/g, '').split(/[ ,]/)[0]; g[k] = g[k] || []; if (!g[k].includes(n)) g[k].push(n); });
@@ -3463,12 +3491,14 @@ const RSEC = {
 /* ---------- The draft card: the steps as they go, then the line, In short, one question at a time ---------- */
 const dCardShell = (d) => `<div class="card" data-live="dcard" data-k="${d.key}" data-rev="${d.rev}"><div class="c-head"><b>${dT(d).name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="run">Drafting</span></span></div><ul class="dprog" data-dprog></ul><div class="dl-scroll" data-dline hidden></div><p class="c-note" data-dnote hidden></p></div>`;
 function dQRow(d, s) {
-  const extra = (s.typed ? `<button type="button" data-dtype="${d.key}">Type a time</button>` : '') + (s.op ? `<button type="button" data-dop="${d.key}">Ask an Operator to add one</button>` : '');
+  const P = s.place && PLACE[s.place];
+  if (P && sysDown(P.sys)) return `<li class="pt" data-s="ask"><span class="ic" role="img" aria-label="Question">?</span><span class="k">${s.k}</span><span class="v"><span>${s.q}</span><span class="s">${nw(sysWhy(P.sys, `list ${P.plural}`))}</span>${connAct(P.sys)}</span></li>`;
+  const extra = (s.typed ? `<button type="button" data-dtype="${d.key}">Type a time</button>` : '') + (s.op ? `<button type="button" data-dop="${d.key}">Ask an Operator to add one</button>` : '') + pasteBtn(d, s);
   const typing = s.typed && d.typing ? `<form class="askf" data-dtf="${d.key}"><input type="text" autocomplete="off" placeholder="Like 7:45 or 6pm" aria-label="Type a time"><button class="btn sm" type="submit">Set</button></form>${d.typeMiss ? '<span class="s">I couldn’t read a time in that.</span>' : ''}` : '';
-  return `<li class="pt" data-s="ask"><span class="ic" role="img" aria-label="Question">?</span><span class="k">${s.k}</span><span class="v"><span>${s.q}</span>${pickFor(d, s).replace(/ aria-pressed="false"/g, '').replace('</span>', `${extra}</span>`)}${typing}${s.op ? '<span class="s">Keys are never typed here. An Operator adds them in Settings.</span>' : ''}</span></li>`;
+  return `<li class="pt" data-s="ask"><span class="ic" role="img" aria-label="Question">?</span><span class="k">${s.k}</span><span class="v"><span>${s.q}</span>${pickFor(d, s, extra).replace(/ aria-pressed="false"/g, '')}${typing}${pasteForm(d, s)}${s.op ? '<span class="s">Keys are never typed here. An Operator adds them in Settings.</span>' : ''}</span></li>`;
 }
 const dOpRow = (d, s) => `<li class="pt" data-s="ask"><span class="ic" role="img" aria-label="Waiting">?</span><span class="k">${s.k}</span><span class="v"><span>Asked the Operators for a ${s.op} write key.</span><span class="s">It waits until one adds it in Settings. You can still pick a key you have.</span>${pickFor(d, s)}</span></li>`;
-const dGuessRow = (d, s) => `<li class="pt" data-s="guess"><span class="ic" role="img" aria-label="Guess">${ICON.pen}</span><span class="k">${s.k}</span><span class="v"><span><span class="chip">${esc(dVal(d, s).value)}</span> <span class="s">I guessed.</span> <button class="linkbtn" type="button" data-dchg="${d.key}|${s.id}">Change</button></span>${d.picking === s.id ? pickFor(d, s) : ''}</span></li>`;
+const dGuessRow = (d, s) => `<li class="pt" data-s="guess"><span class="ic" role="img" aria-label="Guess">${ICON.pen}</span><span class="k">${s.k}</span><span class="v"><span><span class="chip">${esc(dVal(d, s).value)}</span> <span class="s">I guessed.</span> <button class="linkbtn" type="button" data-dchg="${d.key}|${s.id}">Change</button></span>${d.picking === s.id ? pickBox(d, s) : ''}</span></li>`;
 /* Where the draft stands in the sandbox n8n (ADR 0058). Nothing shows where there is no sandbox. */
 function sbxLine() {
   if (SBX === 'building') return `<p class="small muted">${nw('Building it in the sandbox.')}</p>`;
@@ -3487,8 +3517,10 @@ function dFoot(d) {
   if (d.status === 'declined') return [`Declined by Bob: ${lower(d.declWhy)}. Nothing was set up.`, ''];
   const n = dNeeded(d).length;
   const asked = d.opAsked && dNeeded(d).some((s) => s.op) ? 1 : 0;
-  const wait = n - asked ? `Answer ${n - asked} ${n - asked === 1 ? 'question' : 'questions'} first` : 'Waiting for an Operator to add a key';
-  return [d.cancelled ? 'This revision cancelled the waiting approval.' : '', `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">Send for approval</button>`}`];
+  const left = n - asked;
+  const fails = chkFails(d);
+  const wait = left ? (left === 1 ? 'Answer 1 question first' : `Answer this question, then ${left - 1} more`) : n ? 'Waiting for an Operator to add a key' : nw(`Fix ${fails} ${fails === 1 ? 'check' : 'checks'} first`);
+  return [d.cancelled ? 'This revision cancelled the waiting approval.' : '', `<button class="btn ghost sm" type="button" data-dask="${k}">Ask for a change</button>${W.maint && SBX === 'built' ? `<button class="btn ghost sm" type="button" data-dn8n="${k}">${nw('Edit in the sandbox')}</button>` : ''}${n || fails ? `<span class="waiting dwait">${wait}</span>` : SBX === 'building' ? `<span class="waiting dwait">${nw('Waiting for the sandbox')}</span>` : SBX === 'refused' ? `<span class="waiting dwait">${nw('Ask for a change first')}</span>` : SBX === 'silent' ? `<button class="btn sm" type="button" data-sbxagain>${nw('Try again')}</button>` : `<button class="btn sm" type="button" data-dsend="${k}">Send for approval</button>`}`];
 }
 /* Discard sits last on a draft its drafter can still drop, and asks first. It withdraws an approval still waiting, removes the sandbox copy, and the draft leaves every list. The record stays. Not while it is drafting, open in the sandbox, approved or set up. */
 const dCanDiscard = (d) => W.user === 'alice' && ['draft', 'sent', 'declined'].includes(d.status);
@@ -3508,7 +3540,7 @@ function dCardInner(d) {
   const q = editing ? dQ(d) : null;
   const opS = editing && d.opAsked ? dNeeded(d).find((s) => s.op) : null;
   const fl = dFlags(d).length;
-  const rows = editing ? [q ? dQRow(d, q) : '', opS ? dOpRow(d, opS) : '', ...dSets(d).filter((s) => dVal(d, s).mark === 'guessed').map((s) => dGuessRow(d, s)),
+  const rows = editing ? [q ? dQRow(d, q) : '', opS ? dOpRow(d, opS) : '', dDefs(d).length ? dDefRow(d, dDefs(d)) : '', ...dSets(d).filter((s) => dVal(d, s).mark === 'guessed' && dVal(d, s).src !== 'From team defaults').map((s) => dGuessRow(d, s)), ...dSets(d).filter((s) => dVal(d, s).src === 'From your link').map((s) => dLinkRow(d, s)),
     fl ? `<li class="pt wide" data-s="flag"><span class="ic" aria-hidden="true">!</span><span class="v"><span>${fl} ${fl === 1 ? 'flag' : 'flags'} for an Approver to accept.</span>${dFlagList(d)}</span></li>` : ''].join('') : '';
   const [left, act] = dFootAll(d);
   const ok = left.startsWith('ok:');
@@ -3516,10 +3548,11 @@ function dCardInner(d) {
   return `<div class="c-head"><b>${T.name}</b><span class="c-hr"><span class="small muted">Revision ${d.rev}</span><span class="pill" data-s="${ps}">${pt}</span></span></div>
   <div class="dl-scroll">${dLine(d)}</div>
   <p class="c-sent">${dFacts(d).short}</p>
-  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : simDone()}
+  ${d.status === 'drafting' ? '' : dNeeded(d).length ? `<p class="small muted">${SIM_WAITING}</p>` : editing && chkFails(d) ? `<p class="small muted">${nw(SIM_CHECKS)}</p>` : simDone()}
   ${sb}
   ${editing ? `<p class="c-note">${fw('safety', 20, 'success')}<span>${dNote(d)}</span></p>` : ''}
   ${rows ? `<ul class="parts">${rows}</ul>` : ''}
+  ${editing ? chkHTML(d, q) : ''}
   <div class="c-foot"><span class="c-left${ok ? ' okline' : ''}">${ok ? left.slice(3) : left}</span><span class="c-act">${act}</span></div>`;
 }
 /* An older revision's card settles into one line, so only the newest asks anything. */
@@ -3784,6 +3817,256 @@ function vote(b) {
 }
 function fbSend(form) { const v = $('input', form).value.trim(); form.outerHTML = v ? '<span>Added your note.</span>' : ''; }
 
+/* ---------- Connections, team defaults, pick instead of type, checks before sending (designed, not built) ----------
+   Two options are open for where a connection is set up: A, in Settings, Connections, or B, from the chat when a draft needs a system that isn't connected. Both use the same steps. */
+let CONNOPT = 'a';
+let TESTRES = 'pass';
+const SYS = {
+  jira: { name: 'Jira', ic: 'write', practice: true, addr: 'codesparks.atlassian.net', uses: ['Read Jira tickets', 'Create a Jira ticket after approval'] },
+  github: { name: 'GitHub', ic: 'code', addr: 'github.com', uses: ['Check software for new releases on GitHub'] },
+  teams: { name: 'Teams', ic: 'msg', practice: true, addr: 'codesparks.sharepoint.com', uses: ['Ask Approvers for approval in Teams'] },
+  gitlab: { name: 'GitLab', ic: 'code', addr: 'gitlab.codesparks.example', uses: ['Read GitLab projects and issues'] },
+  slack: { name: 'Slack', ic: 'msg', addr: 'codesparks.slack.com', uses: ['Post a list in a Slack channel'] },
+  confluence: { name: 'Confluence', ic: 'book', addr: 'codesparks.atlassian.net/wiki', uses: ['Read the Confluence pages the team allows'] },
+};
+const CONN0 = { jira: { st: 'ok' }, github: { st: 'ok' }, teams: { st: 'ok' }, gitlab: { st: 'ok' }, slack: { st: 'setup' }, confluence: { st: 'bad', why: 'Confluence didn’t accept the key.', last: 'Last worked on 1 Dec.' } };
+const ST = { ok: ['Working', 'ok'], setup: ['Needs setup', 'idle'], bad: ['Not working', 'err'] };
+let CONN = clone(CONN0);
+let CSET = null;
+const isAdmin = () => !!W.admin;
+const DEF0 = { jira: 'OPS', teams: 'Approvals', tz: 'Singapore time', appr: 'Any Approver on the team' };
+let DEF = clone(DEF0);
+let DEFED = null;
+function resetConn() { CONN = clone(CONN0); CSET = null; DEF = clone(DEF0); DEFED = null; }
+
+/* Places a question can be about, with the names the real system holds. A name that isn't here is "not found". */
+const PLACE = {
+  jira: { sys: 'jira', noun: 'Jira project', plural: 'projects', link: true, eg: 'https://codesparks.atlassian.net/jira/software/projects/SUP/boards/1', items: { MOCK: 'Practice board', SUP: 'Support', OPS: 'Operations' } },
+  gitlab: { sys: 'gitlab', noun: 'GitLab project', plural: 'projects', link: true, eg: 'https://gitlab.codesparks.example/codesparks/infra', items: { 'codesparks/portal': 'Portal', 'codesparks/agent-hub': 'Agent hub', 'codesparks/infra': 'Infrastructure' } },
+  teams: { sys: 'teams', noun: 'Teams channel', plural: 'channels', link: true, eg: 'https://teams.microsoft.com/l/channel/19%3Aabc/Releases', items: { Approvals: 'CODESparks Support', Releases: 'CODESparks Support', General: 'CODESparks Support' } },
+  slack: { sys: 'slack', noun: 'Slack channel', plural: 'channels', link: false, items: { '#eng-housekeeping': '', '#eng-releases': '', '#general': '' } },
+  confluence: { sys: 'confluence', noun: 'Confluence page', plural: 'pages', link: true, eg: 'https://codesparks.atlassian.net/wiki/spaces/SUP/pages/4821/Release+notes', items: { 'Team leavers': 'Space People', 'HR exits': 'Space People', 'Release notes': 'Space SUP' } },
+};
+const subOf = (s, o) => s.sub?.[o] || (s.place && PLACE[s.place].items[o]) || '';
+function readLink(place, url) {
+  const u = url.trim();
+  let m;
+  if (place === 'confluence' && (m = u.match(/\/pages\/\d+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
+  if (place === 'jira' && (m = u.match(/\/(?:projects|browse)\/([A-Z][A-Z0-9]+)/))) return m[1];
+  if (place === 'gitlab' && (m = u.match(/^(?:https?:\/\/)?[^/]+\/([\w.-]+\/[\w.-]+)/))) return m[1];
+  if (place === 'teams' && (m = u.match(/\/channel\/[^/]+\/([^/?#]+)/))) return decodeURIComponent(m[1]).replace(/\+/g, ' ');
+  return null;
+}
+
+/* ----- What a person who can't connect sees, and what an admin sees ----- */
+const sysDown = (id) => CONN[id].st !== 'ok';
+const sysWhy = (id, what) => `${SYS[id].name} ${CONN[id].st === 'bad' ? 'isn’t working' : 'isn’t connected yet'}, so I can’t ${what}.`;
+function connAct(id) {
+  const n = SYS[id].name;
+  if (!isAdmin()) return `<span class="act-row"><button class="btn ghost sm" type="button" data-csask="${id}">${nw('Ask an admin')}</button><span class="s">${nw('Only an admin can connect a system.')}</span></span>`;
+  if (CONNOPT === 'a') return `<span class="act-row"><button class="btn sm" type="button" data-csgo="${id}">${nw('Open Connections')}</button></span>`;
+  return `<span class="act-row"><button class="btn sm" type="button" data-csopen="${id}|chat">${nw(CONN[id].st === 'bad' ? `Fix ${n}` : `Connect ${n}`)}</button></span>`;
+}
+
+/* ----- The guided setup: address, sign in or a key, Test connection, done. The key is never shown back. ----- */
+const csReady = (c) => !!c.addr.trim() && (c.how === 'signin' ? c.signed : c.how === 'key' && !!c.key.trim());
+function csMissing(c) {
+  const n = SYS[c.id].name;
+  return !c.addr.trim() ? 'Add the address first' : !c.how ? 'Sign in or paste a key first' : c.how === 'signin' ? `Sign in to ${n} first` : 'Paste the key first';
+}
+function csTestHTML(c) {
+  const n = SYS[c.id].name;
+  const test = csReady(c) ? `<button class="btn sm" type="button" data-cstest>${nw('Test connection')}</button>` : `<span class="waiting dwait">${nw(csMissing(c))}</span>`;
+  if (c.phase === 'testing') return `<span class="cs-run">${fw('safety', 20, 'working')}<span>${nw(`Asking ${n}…`)}</span></span>`;
+  if (c.phase === 'pass') return `<span class="okline">${ICON.check}${nw(`${n} answered. It is Working.`)}</span><button class="btn sm" type="button" data-csdone>${nw('Done')}</button>`;
+  if (c.phase === 'fail') return `<p class="callout">${ICON.alert}<span>${nw(`${n} didn’t accept it. Check the address and the key, then test again.`)}</span></p>${test}`;
+  return test;
+}
+function csHTML(c) {
+  const n = SYS[c.id].name;
+  const how = (k, t) => `<button type="button" data-cshow="${k}" aria-pressed="${c.how === k}">${nw(t)}</button>`;
+  const two = !c.how ? '' : c.how === 'signin'
+    ? (c.signed ? `<span class="okline">${ICON.check}${nw('Signed in as carol@codesparks.example.')}</span>` : `<button class="btn ghost sm" type="button" data-cssign>${nw(`Sign in with ${n}`)}</button><span class="s">${nw(`A sign-in window opens. Use an account that can read ${n}.`)}</span>`)
+    : `<input type="password" data-cskey autocomplete="new-password" spellcheck="false" aria-label="${n} key" placeholder="Paste the key" value="${c.phase === 'pass' ? '' : esc(c.key)}"><span class="s">${nw('The key goes straight to the platform’s vault. Nobody sees it again, not even you.')}</span>`;
+  const done = c.phase === 'pass';
+  return `<div class="cset" aria-label="Connect ${n}"><ol class="cs-steps">
+    <li class="cs-step"${c.addr.trim() ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">1</span><div class="cs-body"><label for="csAddr">${nw('Address')}</label><input id="csAddr" data-csaddr type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="${SYS[c.id].addr}" value="${esc(c.addr)}"></div></li>
+    <li class="cs-step"${csReady(c) ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">2</span><div class="cs-body"><span class="cs-l" id="csHowL">${nw('Sign in or paste a key')}</span><span class="pick" role="group" aria-labelledby="csHowL">${how('signin', 'Sign in')}${how('key', 'Paste a key')}</span>${two}</div></li>
+    <li class="cs-step"${done ? ' data-done' : ''}><span class="cs-n" aria-hidden="true">3</span><div class="cs-body"><span class="cs-l">${nw('Test connection')}</span><div class="cs-test" data-cstestbox aria-live="polite">${csTestHTML(c)}</div></div></li>
+  </ol></div>`;
+}
+const csSig = (c) => (c ? [c.id, c.where, c.how, c.signed, c.phase].join('|') : '');
+function patchCset(el) {
+  const id = el.dataset.id;
+  const sig = `${csSig(CSET && CSET.id === id ? CSET : null)}|${CONN[id].st}|${CONNOPT}`;
+  if (el.dataset.sig === sig) return;
+  el.dataset.sig = sig;
+  const n = SYS[id].name;
+  if (CSET && CSET.id === id) {
+    const head = el.dataset.where === 'chat' ? `<div class="c-head"><b>${nw(CONN[id].st === 'bad' ? `Fix ${n}` : `Connect ${n}`)}</b><span class="c-hr"><span class="pill" data-s="${ST[CONN[id].st][1]}">${nw(ST[CONN[id].st][0])}</span></span></div>` : '';
+    el.innerHTML = `${head}${csHTML(CSET)}<div class="c-foot cs-foot"><span class="c-left">${nw('You can stop at any step. Nothing changes until the test passes.')}</span><span class="c-act"><button class="btn ghost sm" type="button" data-cscancel>${nw('Cancel')}</button></span></div>`;
+  } else if (el.dataset.where === 'chat') {
+    el.innerHTML = CONN[id].st === 'ok' ? `<div class="c-head"><b>${nw(`${n} is connected`)}</b><span class="pill" data-s="ok">${nw('Working')}</span></div><p class="small muted">${nw('Everyone can use it now. Nobody can see the key.')}</p>`
+      : `<div class="c-head"><b>${nw(`Connect ${n}`)}</b><span class="pill" data-s="${ST[CONN[id].st][1]}">${nw(ST[CONN[id].st][0])}</span></div><p class="small muted">${nw('Stopped. Nothing changed.')}</p>`;
+  } else el.innerHTML = '';
+}
+const csCard = (id) => `<div class="card" data-live="cset" data-id="${id}" data-where="chat"></div>`;
+function csOpen(id, where) {
+  CSET = { id, where, addr: CONN[id].st === 'bad' ? SYS[id].addr : '', how: '', signed: false, key: '', phase: 'edit' };
+}
+async function csStart(id, where) {
+  csOpen(id, where);
+  if (where === 'chat') {
+    await showChat();
+    await fold();
+    pushCard(csCard(id), 'lead', CONN[id].st === 'bad' ? `${SYS[id].name} isn’t working. Let’s fix it.` : `${SYS[id].name} isn’t connected yet. Let’s connect it.`);
+    vis('#msgs #csAddr')?.focus();
+  } else {
+    refresh();
+    vis('#csAddr')?.focus();
+  }
+}
+async function csGo(id) {
+  csOpen(id, 'settings');
+  W.stab = 0;
+  await showPage('settings', false, 'chat');
+  vis('#csAddr')?.focus();
+}
+async function csTest() {
+  const c = CSET;
+  if (!c || !csReady(c) || c.phase === 'testing') return;
+  c.phase = 'testing';
+  refresh();
+  await new Promise((r) => setTimeout(r, 1300 * K));
+  if (CSET !== c) return;
+  if (TESTRES === 'pass') { c.phase = 'pass'; c.key = ''; } else c.phase = 'fail';
+  refresh();
+  vis('[data-csdone], [data-cstest]')?.focus();
+}
+function csDone() {
+  const c = CSET;
+  if (!c || c.phase !== 'pass') return;
+  CONN[c.id] = { st: 'ok' };
+  CSET = null;
+  refresh();
+  toast(`${SYS[c.id].name} is connected. It is Working.`);
+}
+const patchCsTest = () => { if (CSET) $$('[data-cstestbox]').forEach((el) => { el.innerHTML = csTestHTML(CSET); }); };
+
+/* ----- Settings: Connections, and Team defaults ----- */
+const STABS = () => ['Connections', 'Team defaults', 'People and permissions', 'AI model', ...(canEdit() ? ['How it works'] : [])];
+function connCard(id) {
+  const S = SYS[id];
+  const c = CONN[id];
+  const n = S.name;
+  const jira = id === 'jira';
+  const open = CSET && CSET.id === id && CSET.where === 'settings';
+  const when = c.st === 'ok' ? 'Checked today, 8:02' : c.st === 'bad' ? c.last : 'Never connected';
+  const note = jira ? '<p class="callout">' + ICON.alert + '<span><b>Jira key</b> expires Friday</span></p>'
+    : c.st === 'bad' ? `<p class="callout">${ICON.alert}<span>${nw(c.why)}</span></p>` : '';
+  const check = `<button class="btn ghost sm" type="button" data-toast="Checked just now. ${n} answered.">${nw('Check now')}</button>`;
+  let foot;
+  if (c.st === 'ok') foot = `${check}${jira ? '<span class="c-act" data-live="key-act"></span>' : ''}`;
+  else if (!isAdmin()) foot = `<button class="btn ghost sm" type="button" data-csask="${id}">${nw('Ask an admin')}</button>`;
+  else if (open) foot = '';
+  else foot = CONNOPT === 'a' ? `<button class="btn sm" type="button" data-csopen="${id}|settings">${nw(c.st === 'bad' ? `Fix ${n}` : `Set up ${n}`)}</button>`
+    : `<button class="btn sm" type="button" data-csopen="${id}|chat">${nw('Connect in chat')}</button><span class="s">${nw('It opens in the chat, with the same steps.')}</span>`;
+  const wait = c.st !== 'ok' && !isAdmin() ? `<p class="small muted">${nw('Only an admin can connect a system.')}</p>` : '';
+  return `<article class="conn${c.st === 'ok' ? '' : c.st === 'setup' ? ' off' : ''}${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
+    <dl class="uses"><dt>${nw(c.st === 'setup' ? 'What would use it' : 'What uses it')}</dt><dd><ul>${S.uses.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></dl>${note}${wait}
+    ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
+    ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
+}
+function connHTML() {
+  const ids = Object.keys(SYS);
+  const ok = ids.filter((i) => CONN[i].st === 'ok').length;
+  return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'setup' ? 'off' : CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span></p>
+  <p class="small muted">${nw(isAdmin() ? 'You are an admin, so you can connect a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Only an admin connects or changes one.')}</p>
+  <div class="conn-grid">${ids.map(connCard).join('')}</div>`;
+}
+const DEFROWS = [
+  { id: 'jira', label: 'Jira project', place: 'jira' },
+  { id: 'teams', label: 'Teams channel', place: 'teams' },
+  { id: 'tz', label: 'Time zone', opts: ['Singapore time', 'UTC', 'London time'] },
+  { id: 'appr', label: 'Who approves', opts: ['Any Approver on the team', 'Bob', 'Dan'] },
+];
+function defsHTML() {
+  const can = canEdit();
+  const rows = DEFROWS.map((r) => {
+    const P = r.place && PLACE[r.place];
+    const down = P && sysDown(P.sys);
+    const v = DEF[r.id];
+    const ed = DEFED === r.id;
+    const names = P ? Object.keys(P.items) : r.opts;
+    const sub = down ? sysWhy(P.sys, `list ${P.plural}`) : v ? (P && P.items[v] ? P.items[v] : 'Filled in on every new draft.') : 'The Planner asks each time.';
+    const chips = `<span class="pick defpick" role="group" aria-label="${r.label}">${names.map((o) => `<button type="button" data-defset="${r.id}|${esc(o)}" aria-pressed="${v === o}">${o}${P && P.items[o] ? `, ${P.items[o]}` : ''}</button>`).join('')}<button type="button" data-defset="${r.id}|" aria-pressed="${!v}">Ask each time</button></span>`;
+    return `<li><span><b>${nw(r.label)}</b><span class="s">${nw(sub)}</span></span><span class="defv">${v ? `<span class="chip">${esc(v)}</span>` : '<span class="chip ask">Ask each time</span>'}</span><span class="act">${can && !down ? `<button class="linkbtn" type="button" data-defchg="${r.id}" aria-expanded="${ed}">${nw('Change')}</button>` : ''}</span>${ed ? chips : ''}</li>`;
+  }).join('');
+  return `<p>${nw('The Planner fills these in when it drafts a workflow. Each one shows on the draft as a guess you can change. It never guesses a time to run.')}</p>
+  ${can ? '' : `<p class="small muted">${nw('Operators and admins change these.')}</p>`}
+  <ul class="rows defs">${rows}</ul>`;
+}
+function settingsView() {
+  const tab = W.stab || 0;
+  const t = STABS()[tab];
+  return `<div class="pv"><div class="pg-head"><h3 class="page-title">Settings</h3></div>
+  <div class="tabs" role="tablist" aria-label="Settings">${STABS().map((x, i) => `<button type="button" role="tab" id="stab${i}" aria-selected="${tab === i}" aria-controls="stabp" tabindex="${tab === i ? 0 : -1}" data-stab="${i}">${nw(x)}</button>`).join('')}</div>
+  <div role="tabpanel" id="stabp" aria-labelledby="stab${tab}" class="pv"${t === 'Connections' ? ' data-live="conns"' : t === 'Team defaults' ? ' data-live="defs"' : ''}>${t === 'Connections' || t === 'Team defaults' ? '' : `<p class="muted">${nw('In the app, this tab stays as it is today.')}</p>`}</div></div>`;
+}
+function patchHtml(k, html) { $$(`[data-live="${k}"]`).forEach((el) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } }); }
+
+/* ----- The draft card: pick instead of type, and checks before sending ----- */
+function pasteForm(d, s) {
+  const P = s.place && PLACE[s.place];
+  if (!P || d.pasting !== s.id) return '';
+  return `<form class="askf" data-dlf="${d.key}|${s.id}"><input type="text" autocomplete="off" spellcheck="false" placeholder="${P.eg}" aria-label="Paste a link to the ${P.noun.toLowerCase()}"><button class="btn sm" type="submit">${nw('Use link')}</button></form>${d.pasteMiss ? `<span class="s" role="status">${nw(d.pasteMiss)}</span>` : ''}`;
+}
+const pasteBtn = (d, s) => (s.place && PLACE[s.place].link ? `<button type="button" data-dpaste="${d.key}|${s.id}" aria-expanded="${d.pasting === s.id}">${nw('Paste a link')}</button>` : '');
+function dLinked(form) {
+  const [k, id] = form.dataset.dlf.split('|');
+  const d = W.dw[k];
+  const s = dT(d).settings.find((x) => x.id === id);
+  const P = PLACE[s.place];
+  const name = readLink(s.place, $('input', form).value);
+  const miss = !name ? `I couldn’t find a ${P.noun.toLowerCase()} in that link.` : !(name in P.items) ? `${SYS[P.sys].name} has no ${P.noun.toLowerCase()} called ${name}.` : '';
+  if (miss) { d.pasteMiss = miss; refresh(); vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
+  d.vals[id] = { value: name, src: 'From your link' };
+  Object.assign(d, { pasting: null, pasteMiss: '', picking: null });
+  refresh();
+}
+function dChecks(d) {
+  const q = dQ(d);
+  return dSets(d).filter((s) => s.place && (dVal(d, s).mark !== 'needed' || (sysDown(PLACE[s.place].sys) && s !== q))).map((s) => {
+    const P = PLACE[s.place];
+    const v = dVal(d, s).value;
+    if (!v) return { s, state: 'conn', sys: P.sys, text: sysWhy(P.sys, `list ${P.plural} for the ${s.k.toLowerCase()} question`) };
+    if (sysDown(P.sys)) return { s, state: 'conn', sys: P.sys, text: `${sysWhy(P.sys, `check ${v}`)}` };
+    if (!(v in P.items)) return { s, state: 'miss', text: `${P.noun} ${v} not found.` };
+    return { s, state: 'ok', text: `${P.noun} ${v} found` };
+  });
+}
+const chkFails = (d) => dChecks(d).filter((c) => c.state !== 'ok').length;
+function chkRow(d, c) {
+  const s = c.s;
+  const P = PLACE[s.place];
+  if (c.state === 'ok') return `<li class="pt wide" data-s="ok"><span class="ic" role="img" aria-label="Found">${ICON.check}</span><span class="v"><span>${nw(c.text)}</span></span></li>`;
+  if (c.state === 'miss') return `<li class="pt wide" data-s="no"><span class="ic" role="img" aria-label="Not found">${ICON.x}</span><span class="v"><span><b>${nw(c.text)}</b> ${nw('Pick one of these.')}</span>${pickFor(d, { ...s, opts: Object.keys(P.items) }, pasteBtn(d, s))}${pasteForm(d, s)}</span></li>`;
+  return `<li class="pt wide" data-s="no"><span class="ic" role="img" aria-label="Not checked">${ICON.x}</span><span class="v"><span><b>${nw(c.text)}</b></span>${connAct(c.sys)}</span></li>`;
+}
+function chkHTML(d, q) {
+  const cs = dChecks(d);
+  const show = cs.filter((c) => c.state !== 'ok' || !q);
+  if (!show.length) return '';
+  return `<div class="chk"><p class="chk-h">${nw('Checks before sending')}</p><ul class="parts" aria-label="Checks before sending">${show.map((c) => chkRow(d, c)).join('')}</ul></div>`;
+}
+const dDefs = (d) => dSets(d).filter((s) => dVal(d, s).src === 'From team defaults');
+function dDefRow(d, list) {
+  const open = list.find((s) => d.picking === s.id);
+  return `<li class="pt" data-s="guess"><span class="ic" role="img" aria-label="Guess">${ICON.pen}</span><span class="k">${nw('Defaults')}</span><span class="v"><span class="s">${nw('Filled in from your team’s defaults. Change any of them.')}</span><span class="pick dchips">${list.map((s) => `<button type="button" data-dchg="${d.key}|${s.id}" aria-expanded="${d.picking === s.id}"><span class="dk">${s.short || s.label}</span> ${esc(dVal(d, s).value)}</button>`).join('')}</span>${open ? pickBox(d, open) : ''}</span></li>`;
+}
+const dLinkRow = (d, s) => `<li class="pt" data-s="ok"><span class="ic" role="img" aria-label="Filled in">${ICON.check}</span><span class="k">${s.k}</span><span class="v"><span><span class="chip">${PLACE[s.place].noun}: ${esc(dVal(d, s).value)}</span> <span class="s">${nw('From your link.')}</span> <button class="linkbtn" type="button" data-dchg="${d.key}|${s.id}">Change</button></span>${d.picking === s.id ? pickBox(d, s) : ''}</span></li>`;
+const pickBox = (d, s) => `${pickFor(d, s, pasteBtn(d, s))}${pasteForm(d, s)}`;
+
 function refreshDrafts() {
   $$('[data-live="dcard"]').forEach(patchDCard);
   $$('[data-live="setup"], [data-live="scard"]').forEach(patchSetup);
@@ -3919,11 +4202,11 @@ async function openSetup(k) {
 }
 Object.assign(TASKS, {
   draft: {
-    start: () => scene({}, true),
+    start: () => { resetConn(); CONN.slack = { st: 'ok' }; scene({}, true); },
     async run() {
       await wait(400);
       await typeIn(REQ_DRAFT);
-      for (const v of ['9:00', 'OPS', 'GitLab ops', 'Any Approver on the team']) {
+      for (const v of ['9:00', 'GitLab ops']) {
         await wait(900);
         const b = dqBtn(v);
         await tap(b);
@@ -3999,8 +4282,8 @@ function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', 
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
 const whoWorld = (u, keepFix = false) => {
-  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
-  return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
+  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', admin: u === 'carol', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
+  return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint', admin: u === 'carol' };
 };
 const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
 $('#speed').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSpeed(parseFloat(b.dataset.k)); });
@@ -4013,7 +4296,7 @@ press($('#causeSeg'), 'data-cause', 'quiet');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { press($('#tasks'), 'data-t', ''); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -4022,12 +4305,17 @@ $('#composer').addEventListener('submit', (e) => {
 });
 app.addEventListener('submit', (e) => {
   const f = e.target;
-  const act = f.matches('[data-ptf]') ? typedPart : f.matches('[data-askf]') ? askSend : f.matches('[data-dtf]') ? dTyped : f.matches('[data-fbf]') ? fbSend : f.matches('[data-addf]') ? addSoft : null;
+  const act = f.matches('[data-ptf]') ? typedPart : f.matches('[data-askf]') ? askSend : f.matches('[data-dtf]') ? dTyped : f.matches('[data-dlf]') ? dLinked : f.matches('[data-fbf]') ? fbSend : f.matches('[data-addf]') ? addSoft : null;
   if (!act) return;
   e.preventDefault();
   if (!playing) act(f);
 });
-app.addEventListener('input', (e) => { if (!playing && e.target.matches('[data-fwhy]')) fWhy(e.target); });
+app.addEventListener('input', (e) => {
+  if (playing) return;
+  if (e.target.matches('[data-fwhy]')) fWhy(e.target);
+  if (CSET && e.target.matches('[data-csaddr]')) { CSET.addr = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
+  if (CSET && e.target.matches('[data-cskey]')) { CSET.key = e.target.value; if (CSET.phase === 'fail') CSET.phase = 'edit'; patchCsTest(); }
+});
 $('#trace').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setTrace(b.dataset.tr === 'on'); });
 app.addEventListener('click', (e) => {
   if (playing || !e.isTrusted) return;
@@ -4068,6 +4356,17 @@ app.addEventListener('click', (e) => {
   if (pick('[data-setup]')) { quiet(setupDraft(pick('[data-parts]'))); return; }
   if (pick('[data-drop]')) { dropDraft(pick('[data-parts]')); return; }
   if (pick('[data-dq]')) { dAnswer(pick('[data-dq]')); return; }
+  if (pick('[data-dpaste]')) { const [k, id] = pick('[data-dpaste]').dataset.dpaste.split('|'); const d = W.dw[k]; d.pasting = d.pasting === id ? null : id; d.pasteMiss = ''; refresh(); if (d.pasting) vis(`[data-dlf="${k}|${id}"] input`)?.focus(); return; }
+  if (pick('[data-csgo]')) { quiet(csGo(pick('[data-csgo]').dataset.csgo)); return; }
+  if (pick('[data-csopen]')) { const [id, where] = pick('[data-csopen]').dataset.csopen.split('|'); quiet(csStart(id, where)); return; }
+  if (pick('[data-cshow]')) { CSET.how = pick('[data-cshow]').dataset.cshow; if (CSET.how === 'key') CSET.signed = false; refresh(); vis('[data-cskey], [data-cssign]')?.focus(); return; }
+  if (pick('[data-cssign]')) { CSET.signed = true; refresh(); vis('[data-cstest]')?.focus(); return; }
+  if (pick('[data-cstest]')) { quiet(csTest()); return; }
+  if (pick('[data-csdone]')) { csDone(); return; }
+  if (pick('[data-cscancel]')) { CSET = null; refresh(); return; }
+  if (pick('[data-csask]')) { const id = pick('[data-csask]').dataset.csask; toast(`Asked the admins in Teams to connect ${SYS[id].name}. Their answer will show here.`); return; }
+  if (pick('[data-defchg]')) { const id = pick('[data-defchg]').dataset.defchg; DEFED = DEFED === id ? null : id; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
+  if (pick('[data-defset]')) { const [id, v] = pick('[data-defset]').dataset.defset.split('|'); DEF[id] = v; DEFED = null; refresh(); vis(`[data-defchg="${id}"]`)?.focus(); return; }
   if (pick('[data-dtype]')) { const d = W.dw[pick('[data-dtype]').dataset.dtype]; d.typing = true; refresh(); vis(`[data-dtf="${d.key}"] input`)?.focus(); return; }
   if (pick('[data-dop]')) { W.dw[pick('[data-dop]').dataset.dop].opAsked = true; refresh(); toast('Asked the Operators. Their answer will show here.'); return; }
   if (pick('[data-dchg]')) { const [k, id] = pick('[data-dchg]').dataset.dchg.split('|'); const d = W.dw[k]; d.picking = d.picking === id ? null : id; refresh(); return; }
@@ -4166,6 +4465,7 @@ app.addEventListener('change', (e) => {
   if (t.dataset.then) { W.drafts[t.dataset.then].then = t.value; patchParts(t.closest('[data-parts]')); $(`[data-then="${t.dataset.then}"]`)?.focus(); }
 });
 app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && CSET && e.target.matches && e.target.matches('[data-csaddr], [data-cskey]')) { e.preventDefault(); if (csReady(CSET)) quiet(csTest()); return; }
   if (e.key === 'Escape' && $('.menu:not([hidden])')) { const m = $('.menu:not([hidden])'); closeMenus(); m.previousElementSibling.focus(); return; }
   const g = e.target.closest && e.target.closest('.cv.edit [data-node]');
   if (g && !playing && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); selectNode(g.dataset.node); }
@@ -4196,6 +4496,10 @@ function setSbx(v) { SBX = v; press($('#sbxSeg'), 'data-sbx', v); if (paging) re
 function setDrift(on) { DRIFT = on; press($('#driftSeg'), 'data-drift', on ? 'on' : 'off'); if (paging) renderPage(); refresh(); }
 $('#sbxSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setSbx(b.dataset.sbx); });
 $('#driftSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setDrift(b.dataset.drift === 'on'); });
+$('#connSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; CONNOPT = b.dataset.copt; press($('#connSeg'), 'data-copt', CONNOPT); if (CSET) CSET = null; if (paging) renderPage(); refresh(); });
+$('#testSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; TESTRES = b.dataset.test; press($('#testSeg'), 'data-test', TESTRES); });
+press($('#connSeg'), 'data-copt', CONNOPT);
+press($('#testSeg'), 'data-test', TESTRES);
 press($('#sbxSeg'), 'data-sbx', SBX);
 press($('#driftSeg'), 'data-drift', DRIFT ? 'on' : 'off');
 setSpeed(K);
