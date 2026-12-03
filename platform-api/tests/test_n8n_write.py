@@ -838,3 +838,69 @@ async def test_safety_a_retry_runs_under_its_run_s_record_or_not_at_all(
 
     assert again == VERSION_FAILED
     assert await w.tickets() == []
+
+
+def carried_from_carol_s_press(postgres: PostgresUrls) -> None:
+    """Carol pressed Deploy to live on version 1, n8n's v0, and Bob approved it. Alice's Save
+    schedule then carried it to version 2, n8n's v1, whose Make the approved changes some path
+    reaches with no Ask an Approver step."""
+    unasked = [{"block": MAKE, "asked": False, "from": ["Propose a change"]}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES ('uc_kept', 'carol', %s, 2, '{}',"
+            " false, 'own', %s)",
+            (NOW, WORKFLOW),
+        )
+        for number in (1, 2):
+            conn.execute(
+                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+                " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+                " published_by, published_in) VALUES ('uc_kept', %s, 'agent_cards', 'n', 'i',"
+                " '{}', %s, %s, 'safe', %s, %s, 'carol', 'portal')",
+                (number, NOW, f"v{number - 1}", json({"settings": HERE}), f"digest{number}"),
+            )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings,"
+            " run_digest, systems, writes) VALUES ('dep_pressed', 'uc_kept', 'on', 'carol', %s,"
+            " 'asked', 'bob', 1, %s, 'v0', %s, 'digest1', '[]', %s)",
+            (NOW, WORKFLOW, json(HERE), json(unasked)),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings,"
+            " run_digest, systems, writes, carried_path, carried_from) VALUES ('dep_carried',"
+            " 'uc_kept', 'carried', 'alice', %s, 'asked', 'bob', 2, %s, 'v1', %s, 'digest2',"
+            " '[]', %s, 'save_schedule', 'dep_pressed')",
+            (NOW + timedelta(minutes=1), WORKFLOW, json(HERE), json(unasked)),
+        )
+
+
+async def test_a_write_under_a_carried_record_names_who_deployed_and_approved_its_source(
+    w: Writes, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 8. A write with no request on this run is logged under the deploy
+    that let it go: the press Carol made and Bob approved, never Alice, who only saved a new
+    schedule on it."""
+    carried_from_carol_s_press(postgres)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    run = await w.run()
+    assert isinstance(run.state, Succeeded)
+    [written] = run.state.written
+    assert (written.deployed_by, written.approved_by) == ("carol", ("bob",))
+    events = await w.h.log.read_after(run.run_id, 0)
+    done = next(e for e in events if e.kind == "write_action_done")
+    assert done.summary == (
+        "jira create_ticket done: MOCK-1, with no approval on this run, deployed to live by carol,"
+        " approved by bob."
+    )
