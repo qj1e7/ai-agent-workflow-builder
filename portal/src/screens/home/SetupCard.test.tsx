@@ -156,12 +156,23 @@ describe('the set-up card before Set up', () => {
       </CardLive.Provider>
     )
     expect(text(render(offered))).toBe('You didn’t pick this, so it wasn’t saved.')
-    const picked: CardKept = { form, draft: 'drf-1', phase: { kind: 'open' }, keeps: true }
+    const picked: CardKept = { form, draft: 'drf-1', phase: { kind: 'open' }, keeping: 'keeps' }
     expect(text(render(offered, { kept: picked }))).toBe('Saved as a draft. Open it from Workflows to carry on.')
   })
 
+  it('keeps nothing once Build it with any n8n block handed its request to the drafter, whatever it was', () => {
+    const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
+    const replaced = (offered: boolean) => (
+      <CardLive.Provider value={false}>
+        <SetupCard start={{ form, plan: null, draftId: null, similar: null, offered }} />
+      </CardLive.Provider>
+    )
+    const handedOver: CardKept = { form, draft: null, phase: { kind: 'open' }, keeping: 'handed_over' }
+    for (const offered of [false, true]) expect(text(render(replaced(offered), { kept: handedOver }))).toBe('Building it with any n8n block instead, so this card isn’t saved.')
+  })
+
   it('is Dropped after Never mind, saying nothing was set up, with no button', () => {
-    const html = render(card(SETUP), { kept: { form: cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts), draft: null, phase: { kind: 'dropped' }, keeps: true } })
+    const html = render(card(SETUP), { kept: { form: cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts), draft: null, phase: { kind: 'dropped' }, keeping: 'keeps' } })
     expect(pill(html)).toBe('Dropped')
     expect(text(html)).toContain('Nothing was set up.')
     expect(buttons(html)).toEqual([])
@@ -169,10 +180,10 @@ describe('the set-up card before Set up', () => {
 
   it('settles a card drawn again while it was being set up: built from what Set up made, or open with why it was refused', () => {
     const form = cardFrom(SETUP.name, SETUP.rows, TYPED, SETUP.parts)
-    const built = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_1' }, keeps: true }, made: { key: 'press_1', made: { kind: 'built', useCaseId: CREATED.use_case_id, draftKept: false, newAgents: [] } } })
+    const built = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_1' }, keeping: 'keeps' }, made: { key: 'press_1', made: { kind: 'built', useCaseId: CREATED.use_case_id, draftKept: false, newAgents: [] } } })
     expect(pill(built)).not.toBe('Draft')
     expect(text(built)).not.toContain('Starting…')
-    const refused = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_2' }, keeps: true }, made: { key: 'press_2', made: { kind: 'refused', said: ['Give the workflow a name.'] } } })
+    const refused = render(card(SETUP), { kept: { form, draft: null, phase: { kind: 'creating', key: 'press_2' }, keeping: 'keeps' }, made: { key: 'press_2', made: { kind: 'refused', said: ['Give the workflow a name.'] } } })
     expect(pill(refused)).toBe('Draft')
     expect(text(refused)).toContain('Give the workflow a name.')
     expect(text(refused)).toMatch(/Pick \d more to finish/)

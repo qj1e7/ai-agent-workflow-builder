@@ -13,13 +13,20 @@ const world = vi.hoisted(() => ({
   asker: 'operator',
   sent: [] as { vars: StartDrafting; outcome: Outcome<DraftedWorkflowView> }[],
   shown: [] as string[],
+  said: [] as string[],
 }))
 
 vi.mock('../../api/draftedQueries', () => ({
   useStartDrafting: () => ({ isPending: false, mutate: (vars: StartDrafting, outcome: Outcome<DraftedWorkflowView>) => world.sent.push({ vars, outcome }) }),
 }))
 vi.mock('../home/asker', () => ({ useAsker: () => world.asker }))
-vi.mock('../home/ChatProvider', () => ({ useShowDraft: () => (draftedId: string) => world.shown.push(draftedId) }))
+vi.mock('../home/ChatProvider', () => ({
+  useShowDraft: () => (draftedId: string) => {
+    world.shown.push(draftedId)
+    world.said.push(`shown ${draftedId}`)
+  },
+}))
+vi.mock('../home/handOver', () => ({ useHandOver: () => ({ join: () => () => undefined, handOver: () => world.said.push('handed over') }) }))
 vi.mock('../../api/context', () => ({ useErrorWords: () => () => 'I couldn’t reach the platform.' }))
 
 type Drawn = ReactElement<{ children: ReactNode[] }>
@@ -35,9 +42,10 @@ describe('pressing Build it with any n8n block', () => {
     world.asker = 'operator'
     world.sent.length = 0
     world.shown.length = 0
+    world.said.length = 0
   })
 
-  it('sends the words unchanged, once for two quick presses, and shows the drafted card it started', () => {
+  it('sends the words unchanged, once for two quick presses, and shows the drafted card it started once the answer’s cards gave way', () => {
     const link = linkOf(draw(WORDS))
     expect(link.props.children).toBe(ANY_BLOCK)
     link.props.onClick()
@@ -46,11 +54,13 @@ describe('pressing Build it with any n8n block', () => {
     expect(world.sent[0]?.vars.idempotencyKey).toEqual(expect.any(String))
     world.sent[0]?.outcome.onSuccess?.({ drafted_id: 'dw_1' } as DraftedWorkflowView)
     expect(world.shown).toEqual(['dw_1'])
+    expect(world.said, 'the answer’s cards give way before the drafted card makes them older').toEqual(['handed over', 'shown dw_1'])
   })
 
   it('says why when the platform refuses, and draws nothing without words or for an Approver', () => {
     linkOf(draw(WORDS)).props.onClick()
     world.sent[0]?.outcome.onError?.(new Error('down'))
+    expect(world.said, 'a refused start hands nothing over').toEqual([])
     expect(JSON.stringify(draw(WORDS))).toContain('I couldn’t reach the platform.')
     expect(draw(null)).toBeNull()
     world.asker = 'approver'
