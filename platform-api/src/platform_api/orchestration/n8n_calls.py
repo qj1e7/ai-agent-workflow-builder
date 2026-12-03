@@ -259,10 +259,16 @@ def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
 def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
     """Why an Ask an Approver step can't ask about the items the run brought it, or None when it
     can. The Approvers see every item whole on the approval page, and Yes passes on exactly those
-    items, so nothing is ever hidden or cut: anything shaped like a key, and more than the page
-    shows in full, each stop the run before anyone is asked or anything is kept (the Fable review
-    of DG-ASK, major 1)."""
+    items, so nothing is ever hidden or cut: broken text, anything shaped like a key, and more than
+    the page shows in full each stop the run before anyone is asked or anything is kept (the Fable
+    review of DG-ASK, major 1)."""
     for number, item in enumerate(items, 1):
+        if _written(item) is None:
+            return Refused(
+                422,
+                f"Item {number} holds broken text that can't be shown, so the run stops here and "
+                "nobody is asked. Fix or leave out that field before the step.",
+            )
         where = _key_in(item)
         if where is not None:
             return Refused(
@@ -271,7 +277,7 @@ def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
                 "every item in full, and a key is never shown, so the run stops here and nobody "
                 "is asked. Leave it out before the step.",
             )
-    size = len(_written(items))
+    size = len(_written(items) or b"")
     if len(items) > ASKED_ITEMS_LIMIT or size > ASKED_BYTES_LIMIT:
         return Refused(413, too_much_to_show(items))
     return None
@@ -279,7 +285,7 @@ def not_shown(items: Sequence[Mapping[str, Json]]) -> Refused | None:
 
 def too_much_to_show(items: Sequence[Mapping[str, Json]]) -> str:
     """Why an Ask an Approver step can't ask: the Approver must see every item in full."""
-    size = len(_written(items))
+    size = len(_written(items) or b"")
     count = len(items)
     return (
         f"This run brings {count} item{'' if count == 1 else 's'} to the step, and an Approver "
@@ -302,8 +308,13 @@ def _key_in(item: Mapping[str, Json]) -> str | None:
     return None
 
 
-def _written(value: object) -> bytes:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+def _written(value: object) -> bytes | None:
+    """The value as compact JSON in UTF-8, or None when it holds text UTF-8 can't write, as a
+    lone surrogate."""
+    try:
+        return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return None
 
 
 def _card_line(fields: Sequence[ShownField]) -> str:

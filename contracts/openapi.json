@@ -2407,7 +2407,7 @@
             "type": "string"
           },
           "items": {
-            "description": "What the run brings to the step, each item's data as n8n holds it. The approval page shows every field in full and an approval passes them on, so a step with more than 100 items or 128 KB, or with anything shaped like a key, stops the run, saying why.",
+            "description": "What the run brings to the step, each item's data as n8n holds it. The approval page shows every field in full and an approval passes them on, so a step with more than 100 items or 128 KB, or with anything shaped like a key or broken text, stops the run, saying why.",
             "items": {
               "additionalProperties": {
                 "$ref": "#/components/schemas/JsonValue"

@@ -159,7 +159,7 @@ class AskIn(_From):
         description="What the run brings to the step, each item's data as n8n holds it. The "
         "approval page shows every field in full and an approval passes them on, so a step with "
         f"more than {ASKED_ITEMS_LIMIT} items or {ASKED_BYTES_LIMIT // 1024} KB, or with anything "
-        "shaped like a key, stops the run, saying why.",
+        "shaped like a key or broken text, stops the run, saying why.",
     )
 
     @model_validator(mode="after")
