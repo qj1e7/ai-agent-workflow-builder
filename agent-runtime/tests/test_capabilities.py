@@ -151,12 +151,18 @@ def test_a_cant_offers_only_ready_capabilities_of_the_workflows_own():
         assert BY_ID[capability].state == "ready" and not BY_ID[capability].platform, capability
 
 
-def test_only_the_software_versioning_capabilities_are_marked_focus():
+def test_what_the_platform_can_do_is_marked_focus_since_the_drafter_builds_any_task():
+    """ADR 0057: How it works, Home's lists and the Planner's "I can" name every read our blocks
+    make, the one write, the yes in Teams and the drafter, never only software versioning."""
     assert {c.id for c in CAPABILITIES if c.focus} == {
+        "jira.read",
+        "summarise",
         "github.releases",
+        "confluence.read",
         "packages.versions",
         "jira.create",
         "teams.ask",
+        "workflows.draft",
     }
     assert all(c.state == "ready" for c in CAPABILITIES if c.focus)
 
@@ -230,7 +236,7 @@ def test_a_refusal_says_yet_for_what_is_planned_and_not_for_what_the_registry_wi
     )
     for wont in ("Email the list to the team", "Delete every closed ticket"):
         said = why_not("do", wont) or ""
-        assert said.startswith("I can't") and " yet." not in said.split(". I can only")[0]
+        assert said.startswith("I can't") and " yet." not in said.split(". I can ")[0]
     assert {c.id for c in CAPABILITIES if c.state == "unsupported"} == set(UNSUPPORTED_WORDS)
 
 
@@ -249,7 +255,7 @@ def test_reading_confluence_is_ready_only_through_the_confluence_connection():
         True,
     )
     assert entry.tools == ["confluence.read_page"]
-    assert (entry.focus, entry.short) == (False, None)
+    assert (entry.focus, entry.short) == (True, None)
     assert BY_ID["confluence.change"].state == "planned"
 
 

@@ -29,9 +29,10 @@ from agent_runtime.jira import JiraTicket
 from agent_runtime.planner import why_no_tool
 
 CAN = (
-    "I can only check software for new releases on GitHub, check Maven Central and npm packages "
-    "for new versions, create a Jira ticket after approval, and ask Approvers for approval in "
-    "Teams."
+    "I can read Jira tickets, sum up what I find, check software for new releases on GitHub, "
+    "read the Confluence pages the team allows, check Maven Central and npm packages for new "
+    "versions, create a Jira ticket after approval, ask Approvers for approval in Teams, and "
+    "draft an n8n workflow from your words, for an Approver to check."
 )
 WONT = ("close", "delete", "edit", "move", "update", "change", "reassign", "assign")
 
@@ -998,8 +999,11 @@ def test_a_jira_change_that_uses_a_release_word_still_asks_for_a_change():
     assert commands_a_change("update the status of MOCK-12")
 
 
-def test_the_reactive_can_lists_only_the_focus_abilities():
-    assert "read Jira tickets" not in CAN
+def test_the_reactive_can_lists_what_the_platform_can_do_and_never_a_teams_post():
+    """Since ADR 0057 the drafter builds any task, reading Jira and the rest, with a yes before
+    any write, so the list names the drafter and every read, and still no post in Teams."""
+    assert "read Jira tickets" in CAN and "draft an n8n workflow" in CAN
+    assert "post in Teams" not in CAN and "email" not in CAN
     assert why_not("do", "Delete them") == f"I can't delete them. {CAN}"
 
 
