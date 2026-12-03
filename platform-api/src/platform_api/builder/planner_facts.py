@@ -130,7 +130,7 @@ NEEDS_SOMEONE: Final[frozenset[RunState]] = frozenset(
 def _needs_someone(u: UseCaseView) -> bool:
     stuck = u.last_run is not None and u.last_run.state in NEEDS_SOMEONE
     off = u.state in OFF
-    return stuck or off or u.grade not in (None, "safe")
+    return stuck or off or u.grade not in (None, "can_run")
 
 
 def workflows_facts(use_cases: Sequence[UseCaseView], request: str) -> PlannerFacts:

@@ -40,7 +40,8 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
-from platform_api.builder.n8n_draft import blocks_of
+from platform_api.builder.models import ApprovalStepView
+from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.simulation_views import (
     SimulatedCaseView,
     SimulationState,
@@ -53,7 +54,6 @@ from platform_api.orchestration import (
     DrafterFacts,
     KnownOptions,
     WorkflowPlan,
-    add_yes,
     attach_keys,
     deploy_link,
     workflow_digest,
@@ -187,7 +187,7 @@ def drafted_release_check(run_time: str | None) -> tuple[WorkflowPlan, dict[str,
         ),
         {s.id: s.value for s in plan.settings if s.value is not None},
     )
-    return plan, attach_keys(add_yes(laid, USE_CASE_ID).document, KNOWN.keys)
+    return plan, attach_keys(laid, KNOWN.keys)
 
 
 def simulation(state: SimulationState, **changes: object) -> SimulationView:
@@ -289,13 +289,17 @@ def _view(
         blocks=blocks_of(document),
         report=view_of(report, USE_CASE_ID, plan.name),
         needed=needed,
-        flags=len(report.flags),
+        risky=len(report.notes),
+        approval_steps=[
+            ApprovalStepView(write=step.write, kept=step.kept, words=step.words)
+            for step in approval_steps(document)
+        ],
         settings=setting_views(settings, OPTIONS, CAROL, NAMES),
         question=None if question is None else question.id,
         notes=[],
         in_n8n=None,
         can_edit_in_n8n=True,
-        can_deploy=needed == 0 and not report.flags,
+        can_deploy=needed == 0 and not report.stops,
         can_discard=True,
         why_not_deploy=answer_first(needed) if needed else None,
         replaced_waiting=False,
@@ -404,7 +408,8 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "blocks": [],
                 "report": None,
                 "needed": 0,
-                "flags": 0,
+                "risky": 0,
+                "approval_steps": [],
                 "settings": [],
                 "question": None,
                 "can_edit_in_n8n": False,

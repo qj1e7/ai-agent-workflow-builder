@@ -10,11 +10,9 @@ from pydantic import Field
 
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
-from platform_api.builder.models import N8nBlockView
+from platform_api.builder.models import ApprovalStepView, N8nBlockView
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.workflow_report import (
-    HIDDEN,
-    KEY_SHAPE,
     DraftSetting,
     Filled,
     Guessed,
@@ -22,7 +20,7 @@ from platform_api.builder.workflow_report import (
     Words,
     quoted,
 )
-from platform_api.orchestration import DeployDeclineReason, DrafterFacts
+from platform_api.orchestration import HIDDEN, KEY_SHAPE, DeployDeclineReason, DrafterFacts
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
@@ -280,9 +278,14 @@ class DraftedWorkflowView(WireModel):
         "drafted."
     )
     needed: int = Field(description="The settings still needed, write keys included.")
-    flags: int = Field(
-        description="The flags the check found, leaving out what a setting still needed causes, "
-        "which its question covers."
+    risky: int = Field(
+        description="How many things look risky: the report's risk notes, which never stop it "
+        '(ADR 0061, section 5). The card reads "3 things look risky." or "Nothing looks '
+        'risky."'
+    )
+    approval_steps: list[ApprovalStepView] = Field(
+        description="One for each write, ours and n8n's own, in the revision's order, with whether "
+        "an Ask an Approver step stands before it on every path. Empty when it writes nothing."
     )
     settings: list[DraftSettingView] = Field(
         description="Every setting, in the plan's order, then the write keys and the Approvers."
@@ -307,8 +310,8 @@ class DraftedWorkflowView(WireModel):
     )
     can_deploy: bool = Field(
         description="Whether Deploy to live shows for this person now: on a draft with nothing "
-        "needed and nothing flagged, or, with approval off, on one still waiting for an Approver, "
-        "which the press withdraws."
+        "needed and no stop, risk notes or not, or, with approval off, on one still waiting for an "
+        "Approver, which the press withdraws."
     )
     can_discard: bool = Field(
         description="Whether Discard shows for this person now: only the Operator who drafted it, "

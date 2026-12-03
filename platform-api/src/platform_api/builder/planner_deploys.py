@@ -280,7 +280,7 @@ class PlannerDeploys:
             if rules.error_workflow is None:
                 return TryAgain("n8n's error workflow is not loaded")
             graded = grade(layout.document, rules.error_workflow, rules.time_zone, rules.known)
-            if graded.grade != "safe":
+            if graded.grade != "can_run":
                 return Stop(NOT_SAFE_NOW)
             try:
                 held = await self._held(n8n, layout)
@@ -394,7 +394,7 @@ class PlannerApprovals:
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:
             graded = grade(layout.document, rules.error_workflow, rules.time_zone, rules.known)
-            if graded.grade != "safe":
+            if graded.grade != "can_run":
                 return NOT_SAFE_NOW
         return None
 

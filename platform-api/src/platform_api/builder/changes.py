@@ -160,11 +160,12 @@ ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
 NOTHING_CHANGED: Final = "Nothing changed in the copy, so there's nothing to deploy."
 FLAGGED: Final = (
-    "It has a flag under today's rules, so it can't be deployed. Change it in the sandbox first."
+    "It can't run on this platform under today's rules, so it can't be deployed. Change it in "
+    "the sandbox first."
 )
 FLAGGED_NOW: Final = (
-    "It has a flag under today's rules, so it can't be approved now. Ask whoever deployed it to "
-    "change it in the sandbox again."
+    "It can't run on this platform under today's rules, so it can't be approved now. Ask "
+    "whoever deployed it to change it in the sandbox again."
 )
 DECIDED: Final = "It's being deployed to live, so it can't be discarded now."
 COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can't be changed there."
@@ -1044,7 +1045,7 @@ class Changes:
                 return DONE_FIRST
             case "read_back":
                 return SIMULATING
-            case "checked" if row.grade != "safe":
+            case "checked" if row.grade != "can_run":
                 return FLAGGED
             case "checked":
                 return None
@@ -1059,7 +1060,7 @@ class Changes:
         state = change_state(row, False)
         if state in OVER:
             return await self._said(row, state)
-        if report.flags:
+        if report.stops:
             return FLAGGED_NOW
         return None
 
@@ -1098,7 +1099,7 @@ class Changes:
         names = await self._approvals.names([row.opened_by])
         checks = [
             ("every_scenario_passed", _all_passed(simulation)),
-            ("safety_check", report.grade == "safe"),
+            ("safety_check", report.grade == "can_run"),
         ]
         return ChangeEvidenceView(
             change_id=row.change_id,

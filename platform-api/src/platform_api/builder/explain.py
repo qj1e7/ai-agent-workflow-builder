@@ -11,18 +11,16 @@ from platform_api.builder.workflow_report import (
     NOTHING_STARTS,
     SOMEONE_STARTS,
     UNSHOWN_SCHEDULE,
-    AtSetUp,
     CantRunYet,
     EachRun,
     Quoted,
-    Refused,
     Touch,
+    Unasked,
     Words,
     WorkflowReport,
     WriteApproval,
 )
 from platform_api.orchestration import (
-    ApproverMayAccept,
     CantRun,
     Clears,
     CodeWording,
@@ -33,6 +31,7 @@ from platform_api.orchestration import (
     NeedsAnAnswer,
     NeedsASetting,
     NoModel,
+    Note,
     RuntimeDown,
 )
 from platform_api.wire import WireModel
@@ -66,9 +65,7 @@ class ExplainTouch(WireModel):
     )
 
 
-type ClearedBy = Literal[
-    "fixed_for_you", "needs_an_answer", "needs_a_setting", "cant_run", "approver_may_accept"
-]
+type ClearedBy = Literal["fixed_for_you", "needs_an_answer", "needs_a_setting", "cant_run", "note"]
 
 
 class ExplainFlag(WireModel):
@@ -80,9 +77,10 @@ class ExplainFlag(WireModel):
         description="fixed_for_you: code puts it right whenever it lays a workflow out. "
         "needs_an_answer: the person setting it up answers it. needs_a_setting: someone allows "
         "it outside the workflow, where takes says. cant_run: nobody can clear it in the app. "
-        "approver_may_accept: an Approver may accept it at set-up."
+        "note: a risk note, which never stops the workflow: the Approver reads it under What "
+        "looks risky. Every other kind stops it (ADR 0061, section 5)."
     )
-    takes: str = Field(description="Who can clear it, in words to show.")
+    takes: str = Field(description="Who can clear it, in words to show. Empty for a note.")
 
 
 class ExplainCleared(WireModel):
@@ -92,11 +90,11 @@ class ExplainCleared(WireModel):
 
 class ExplainWrite(WireModel):
     block: str
-    decides: Literal["each_run", "set_up", "refused", "cant_run_yet"] = Field(
-        description="each_run: Approvers approve it on each run. set_up: it runs on the set-up "
-        "approval, with no approval on each run. refused: nothing asks for approval before it, "
-        "so the platform refuses the write. cant_run_yet: no approval lets it run on this "
-        "platform yet."
+    decides: Literal["each_run", "unasked", "cant_run"] = Field(
+        description="each_run: Approvers approve it on each run. unasked: it runs once deployed, "
+        "with no approval on each run, as some path to it skips the Ask an Approver step or it "
+        "is one of n8n's own blocks. cant_run: the workflow has a stop on it, so it can't run on "
+        "this platform."
     )
     approvers: int | None = Field(
         description="How many Approvers approve on each run, one after the other. Null unless "
@@ -216,8 +214,8 @@ def _cleared_by(clears: Clears) -> ClearedBy:
             return "needs_a_setting"
         case CantRun():
             return "cant_run"
-        case ApproverMayAccept():
-            return "approver_may_accept"
+        case Note():
+            return "note"
 
 
 def _write(write: WriteApproval) -> ExplainWrite:
@@ -225,12 +223,10 @@ def _write(write: WriteApproval) -> ExplainWrite:
     match write.decides:
         case EachRun(approvers):
             decides, count = "each_run", approvers
-        case AtSetUp():
-            decides = "set_up"
-        case Refused():
-            decides = "refused"
+        case Unasked():
+            decides = "unasked"
         case CantRunYet():
-            decides = "cant_run_yet"
+            decides = "cant_run"
     return ExplainWrite(block=write.block.text, decides=decides, approvers=count, words=write.words)
 
 

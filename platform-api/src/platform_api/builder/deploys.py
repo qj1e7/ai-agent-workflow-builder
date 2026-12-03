@@ -48,7 +48,6 @@ from platform_api.orchestration import (
     SettingsCheck,
     SwitchState,
     TryAgain,
-    add_yes,
     asked_before_writes,
     fed_by,
 )
@@ -72,11 +71,13 @@ type DeployState = Literal[
     "expired",
 ]
 type Approval = Literal["asked", "off", "before_adr_0061"]
-type CarryPath = Literal["save_schedule", "add_the_yes_back", "engine_move"]
+type CarryPath = Literal["save_schedule", "engine_move"]
 """save_schedule: Save schedule, the workflow's and the Software watchlist's, which change only
-when a run starts. add_the_yes_back: Ask an Approver put back before each write (until DG10).
-engine_move: a workflow moved off the shared run workflow onto its own n8n workflow, laid out by
-code from its version in use."""
+when a run starts. engine_move: a workflow moved off the shared run workflow onto its own n8n
+workflow, laid out by code from its version in use."""
+type KeptPath = CarryPath | Literal["add_the_yes_back"]
+"""A carried record's path as the record keeps it: add_the_yes_back is Add the yes back's, which
+put Ask an Approver back before each write until DG10. Such a record still counts."""
 """asked: an Approver decides, or decided. off: the switch was off at the press. before_adr_0061:
 a version that went live before Deploy to live, with no Approver on record."""
 
@@ -154,6 +155,10 @@ class AskedWrite:
     fed_by: tuple[str, ...] = ()
     """Our blocks that add to a run's proposal on some path to it (DG7). A record from before
     keeps none, so a write it doesn't ask for makes nothing."""
+    ours: bool = True
+    """Our Make the approved changes, whose writes the gateway checks by this record. One of
+    n8n's own write blocks never calls our API, so the record names it for people only (DG10). A
+    record from before DG10 names only ours."""
 
 
 @dataclass(frozen=True)
@@ -194,7 +199,7 @@ class Deploy:
     held_for_a_press: bool
     """Its next step waits for someone to press Deploy to live, as a fix an Approver approved
     before Deploy to live waits (builder 0039)."""
-    carried_path: CarryPath | None = None
+    carried_path: KeptPath | None = None
     carried_from: str | None = None
     """The record a carry path made this one from. None for a move off the shared run workflow,
     which had none."""
@@ -981,7 +986,7 @@ def may_carry(
 ) -> bool:
     """Whether `document` differs from `source` only as `path` may make it differ, each as n8n
     runs it, and reports its failures to `error_workflow`, the platform's, and no other. For
-    save_schedule and add_the_yes_back, `source` is the deployed version it came from. For
+    save_schedule, `source` is the deployed version it came from. For
     engine_move it is code's own layout of the version in use, as nothing deployed it on the
     shared run workflow, and no Approver saw it: it may never have a write some path reaches
     with no Ask an Approver step."""
@@ -990,10 +995,8 @@ def may_carry(
     match path:
         case "save_schedule":
             return _when_aside(document) == _when_aside(source)
-        case "add_the_yes_back":
-            return run_digest(document) == run_digest(add_yes(source, use_case_id).document)
         case "engine_move":
-            asked = all(asked_before_writes(document).values())
+            asked = all(write.asked for write in asked_before_writes(document))
             return asked and run_digest(document) == run_digest(source)
 
 
@@ -1052,7 +1055,6 @@ async def carry_from(
 
 CARRY_WORDS: Final[Mapping[CarryPath, str]] = {
     "save_schedule": "a new schedule",
-    "add_the_yes_back": "putting Ask an Approver back",
     "engine_move": "the move to its own n8n workflow",
 }
 
@@ -1243,13 +1245,18 @@ def _systems_json(systems: Sequence[SystemPlace]) -> object:
 def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
     feeds = fed_by(document)
     return tuple(
-        AskedWrite(block, asked, feeds.get(block, ()))
-        for block, asked in asked_before_writes(document).items()
+        AskedWrite(w.block, w.asked, feeds.get(w.block, ()), w.ours)
+        for w in asked_before_writes(document)
     )
 
 
 def _writes_json(writes: Sequence[AskedWrite]) -> object:
-    return json([{"block": w.block, "asked": w.asked, "from": list(w.fed_by)} for w in writes])
+    return json(
+        [
+            {"block": w.block, "asked": w.asked, "from": list(w.fed_by), "ours": w.ours}
+            for w in writes
+        ]
+    )
 
 
 def _deploy(row: Mapping[str, Any]) -> Deploy:
@@ -1258,7 +1265,9 @@ def _deploy(row: Mapping[str, Any]) -> Deploy:
         described = Described(
             tuple(SystemPlace(s["system"], s["address"], s["account"]) for s in row["systems"]),
             tuple(
-                AskedWrite(w["block"], bool(w["asked"]), tuple(w.get("from", ())))
+                AskedWrite(
+                    w["block"], bool(w["asked"]), tuple(w.get("from", ())), w.get("ours", True)
+                )
                 for w in row["writes"]
             ),
         )

@@ -66,7 +66,6 @@ from platform_api.orchestration.n8n_calls import (
     VERSION_FAILED,
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
-    WRITES_REFUSED,
     ActAsDeployed,
     AgentCall,
     AgentToRun,
@@ -128,7 +127,6 @@ from platform_api.orchestration.n8n_calls import (
     decide_link,
     fail_by_report,
     read_answer,
-    refuses_writes,
     rejoin,
     release_compared,
     retry_refusal,
@@ -622,8 +620,8 @@ class NodeCalls:
     ) -> RanVersion | Refused:
         """The version a linked execution runs, as it may ask for a yes or write now, or why it
         may not: its workflow was deleted, it is no longer deployed, as when a system its record
-        names moved since the run began, or it did not grade safe, as the sweep graded it. Only
-        a test run runs a version no record makes deployed."""
+        names moved since the run began, or the sweep graded it with a stop since. Only a test run
+        runs a version no record makes deployed."""
         ran = await self._book.ran(uow, execution)
         assert ran is not None, "only a linked execution asks or writes"
         if await self._workflows.deleted(ran.workflow_id):
@@ -632,9 +630,9 @@ class NodeCalls:
         if ran.version_id is not None:
             version = await self._workflows.version(ran.workflow_id, ran.version_id, ran.record)
         version = counted_for(version, test)
-        if version is None:
+        if version is None or version.grade != "can_run":
             return VERSION_FAILED
-        return WRITES_REFUSED if refuses_writes(version) else version
+        return version
 
     async def _stop_writes(
         self, uow: UnitOfWork, call: NodeCall, record: RunRecord, problem: Refused

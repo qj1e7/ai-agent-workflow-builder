@@ -4,11 +4,11 @@ and set up as a Draft once an Approver approves that exact revision.
 
 Not the set-up card drafts in drafts.py, which an Operator saves to come back to.
 
-The drafter only plans. Code lays each plan out, adds what every layout adds, puts an Ask for a
-yes before each write by our blocks, puts the keys on and grades the result (`layout.py`,
-`add_yes`, `attach_keys`, `grade`). Code writes the report. In this step a revision is sent only
-when no setting is still needed and the check found nothing: approving a flagged workflow, and the
-second Approver of a workflow that changes someone's access, come with build step 10.
+The drafter only plans. Code lays each plan out, adds what every layout adds, puts the keys on
+and grades the result (`layout.py`, `attach_keys`, `grade`). It keeps the Ask an Approver steps
+the plan has and adds none (ADR 0061, section 6). Code writes the report. A revision goes to
+Deploy to live when no setting is still needed and the check found no stop: its risk notes are
+for the Approver to read.
 
 Edit in n8n opens the newest revision's copy in the sandbox n8n, in the person's own space there,
 and Done in n8n reads it back as a new revision (ADR 0058, decision 3). Build it in the sandbox
@@ -20,7 +20,7 @@ before anything is kept or sent."""
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -93,7 +93,8 @@ from platform_api.builder.drafted_views import (
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
-from platform_api.builder.n8n_draft import blocks_of
+from platform_api.builder.models import ApprovalStepView
+from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
@@ -108,7 +109,6 @@ from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Publication, authors_json, run_digest
 from platform_api.builder.workflow_report import (
-    KEY_SHAPE,
     Drafted,
     EachRun,
     Team,
@@ -121,6 +121,7 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
     JIRA_TICKETS,
+    KEY_SHAPE,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     WATCHLIST_PLACE,
@@ -165,11 +166,11 @@ from platform_api.orchestration import (
     WorkflowDraftResult,
     WorkflowNotDrafted,
     WorkflowPlan,
-    add_yes,
     attach_keys,
     block_id,
     deploy_link,
     grade,
+    holds_a_key,
     set_up_ended,
     workflow_digest,
 )
@@ -214,8 +215,8 @@ NEWER_BELOW: Final = "A newer revision is below."
 SET_UP_ALREADY: Final = "It's on Workflows now. Change it from there."
 SETTING_UP: Final = "It's being deployed to live now."
 FLAGGED_NOW: Final = (
-    "It has a flag under today's rules, so it can't be approved now. Ask the person who pressed "
-    "Deploy to live to draft it again."
+    "It can't run on this platform under today's rules, so it can't be approved now. Ask the "
+    "person who pressed Deploy to live to draft it again."
 )
 NEEDED_NOW: Final = "A setting is still needed, so it can't be approved now."
 SAME_WORDS_WITHIN: Final = timedelta(minutes=2)
@@ -296,11 +297,9 @@ def answer_first(needed: int) -> str:
     )
 
 
-def flags_later(flags: int) -> str:
-    return (
-        f"It has {flags} {'flag' if flags == 1 else 'flags'}. Sending a workflow with flags for "
-        "approval comes in a later step."
-    )
+def cant_run(what: str) -> str:
+    """Why a revision with a stop can't be deployed, naming the first."""
+    return f"Can't run on this platform as it is: {what[:1].lower()}{what[1:]}."
 
 
 @dataclass(frozen=True)
@@ -672,7 +671,7 @@ class DraftedWorkflows:
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
             laid = await self._laid(kept.use_case_id, plan, error_workflow)
-            if laid.grade != "safe":
+            if laid.grade != "can_run":
                 return Refused(NO_LONGER_PASSES)
             newest = kept.newest
             made = Made(
@@ -1559,7 +1558,7 @@ class DraftedWorkflows:
                 return TryAgain("n8n's error workflow is not loaded")
             known = await self._known(newest.plan)
             graded = grade(newest.document, error_workflow, self._zone, known)
-            if graded.findings:
+            if graded.stops:
                 return Stop(NO_LONGER_PASSES)
             try:
                 held = await _left_by_an_earlier_try(n8n, kept, deploy.digest)
@@ -1745,9 +1744,8 @@ class DraftedWorkflows:
     async def _check(
         self, use_case_id: str, plan: WorkflowPlan, error_workflow: str
     ) -> dict[str, Any]:
-        """Laid out with what every layout adds, then the yes before each write by our blocks,
-        then the platform's keys, as Made in n8n's set-up does. Record the run comes with build
-        step 10, in lay_out_drafted."""
+        """Laid out with what every layout adds and the Ask an Approver steps the plan has, then
+        the platform's keys, as Made in n8n's set-up does."""
         laid = lay_out_drafted(
             DraftedLayout(
                 use_case_id,
@@ -1759,7 +1757,7 @@ class DraftedWorkflows:
             {s.id: s.value for s in plan.settings if s.value is not None},
         )
         known = await self._known(plan)
-        return attach_keys(add_yes(laid, use_case_id).document, known.keys)
+        return attach_keys(laid, known.keys)
 
     async def _checked(
         self,
@@ -1885,7 +1883,8 @@ class DraftedWorkflows:
             blocks=[],
             report=None,
             needed=0,
-            flags=0,
+            risky=0,
+            approval_steps=[],
             settings=[],
             question=None,
             notes=[],
@@ -1925,14 +1924,14 @@ class DraftedWorkflows:
         needed = sum(s.mark == "needed" for s, _ in asked) + len(loose)
         answerable = sum(s.mark == "needed" and q.waits is None for s, q in asked)
         waiting = [(s, q) for s, q in asked if s.mark == "needed" and q.waits is not None]
-        flags = len(report.flags)
+        stops = report.stops
         why = (
             answer_first(answerable)
             if answerable
             else stray_words(loose[0][0])
             if loose
-            else flags_later(flags)
-            if flags
+            else cant_run(stops[0].what)
+            if stops
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
             else None
@@ -1967,7 +1966,11 @@ class DraftedWorkflows:
                 "blocks": blocks_of(newest.document),
                 "report": view_of(report, kept.use_case_id, newest.plan.name),
                 "needed": needed,
-                "flags": flags,
+                "risky": len(report.notes),
+                "approval_steps": [
+                    ApprovalStepView(write=s.write, kept=s.kept, words=s.words)
+                    for s in approval_steps(newest.document)
+                ],
                 "settings": setting_views(
                     checked.settings, options, viewer and viewer.user_id, checked.names, listed_at
                 ),
@@ -2080,29 +2083,6 @@ def _answered_words(setting: SettingNow, read: Answered) -> str:
     """The answer, as the revision's words: code's label and the value, never a key's."""
     label = setting.label if setting.block is None else f"{setting.label} {setting.block}"
     return f"{label}: {read.value}"
-
-
-def holds_a_key(document: Mapping[str, Any]) -> bool:
-    """Whether anything a read-back could keep is shaped like a key: the workflow's name, or any
-    string anywhere in a block, its name and parameters, expressions and code included."""
-    return any(
-        PASTED_KEY.search(text) for text in _strings([document.get("name"), document.get("nodes")])
-    )
-
-
-def _strings(value: object) -> Iterable[str]:
-    match value:
-        case str():
-            yield value
-        case dict():
-            for key, inner in cast(dict[object, object], value).items():
-                yield from _strings(key)
-                yield from _strings(inner)
-        case list() | tuple():
-            for inner in cast(Sequence[object], value):
-                yield from _strings(inner)
-        case _:
-            return
 
 
 def cant_edit(
@@ -2272,7 +2252,7 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
 def _held_by_today(checked: Checked) -> str | None:
     """Why the revision can't be approved under today's rules, which the set-up grades it by."""
     report = checked.report
-    if report.flags:
+    if report.stops:
         return FLAGGED_NOW
     if report.needs_an_answer:
         return NEEDED_NOW

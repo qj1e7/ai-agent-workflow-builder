@@ -128,6 +128,6 @@ async def _current(conn: Connection, use_case_id: str) -> _Current | None:
         row["template"] == AGENT_CARDS.key
         and row["made_in_n8n_by"] is None
         and row["document"] is not None
-        and row["grade"] == "safe"
+        and row["grade"] == "can_run"
     )
     return _Current(row["version"], row["document"] if tried else None)

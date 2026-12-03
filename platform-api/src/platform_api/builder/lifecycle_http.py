@@ -461,30 +461,6 @@ async def rollback_version(
 
 
 @router.post(
-    "/use-cases/{use_case_id}/add-the-yes-back",
-    description="Puts Ask an Approver back before each write that can run without one, in the "
-    "version in use, and publishes that as a new version under the version compare, as a roll "
-    "back does. When every write already waits for approval, nothing changes. When the version "
-    "still would not pass the safety check, nothing changes and the answer says why: undo it "
-    "instead. The caller is its publisher, and whoever published the version it changes joins "
-    "every run of it.",
-    responses={
-        **OPERATORS_ONLY,
-        404: NOT_FOUND,
-        409: REPUBLISH_REFUSED,
-        503: N8N_NOT_READY,
-    },
-)
-async def add_the_yes_back(
-    use_case_id: str,
-    principal: WorkflowOperator,
-    builder: CurrentBuilder,
-    body: Annotated[RepublishIn, Body()] = NO_REPUBLISH_BODY,
-) -> UseCaseView:
-    return _republished(await builder.add_the_yes_back(use_case_id, principal, body))
-
-
-@router.post(
     "/n8n/sweep",
     description="Looks in n8n now for versions published in its editor, as the sweep does every "
     "minute: for one workflow, or for all when use_case_id is left out. The Portal asks when its "

@@ -42,9 +42,9 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.kept_keys import KeptPlace, keys_kept_out
 from platform_api.builder.n8n_draft import BRANCH_EXITS
 from platform_api.builder.versions import schedule_of
-from platform_api.builder.workflow_report import KEY_SHAPE
 from platform_api.orchestration import (
     ASK_EXITS,
+    KEY_SHAPE,
     OURS,
     TYPE_OF,
     DrafterFacts,

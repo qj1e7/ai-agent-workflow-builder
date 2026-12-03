@@ -35,10 +35,11 @@ from datetime import datetime, timedelta
 from typing import Any, Final, Protocol, cast
 
 from platform_api.builder.drafted_views import DraftedSandboxView
-from platform_api.builder.workflow_report import HIDDEN, KEY_SHAPE
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     DRAFT_SECONDS,
+    HIDDEN,
+    KEY_SHAPE,
     CopyOwner,
     DraftCopyOut,
     HeldCopyOut,

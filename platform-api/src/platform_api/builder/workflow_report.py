@@ -23,10 +23,11 @@ from platform_api.builder.n8n_draft import blocks_of
 from platform_api.builder.versions import schedule_of, schedule_words
 from platform_api.orchestration import (
     FLAG_RULES,
+    HIDDEN,
     KEY_FOR_TYPE,
+    KEY_SHAPE,
     NODE_CLASSES,
     RULES,
-    ApproverMayAccept,
     Block,
     BlockKind,
     CantRun,
@@ -39,6 +40,7 @@ from platform_api.orchestration import (
     KnownOptions,
     NeedsAnAnswer,
     NeedsASetting,
+    Note,
     RuleId,
     Runs,
     ToolId,
@@ -49,6 +51,7 @@ from platform_api.orchestration import (
     face,
     grade,
     read_flow,
+    some_paths_skip,
     write_tools_used,
 )
 
@@ -70,9 +73,6 @@ class Team:
     error_workflow: str | None
     time_zone: str
     known: KnownOptions
-    override_built: bool = False
-    """Whether an Approver can approve a flagged version at set-up (ADR 0051, build step 10).
-    Until then the report says nothing can run on that approval."""
     tell_flow: bool = field(kw_only=True)
     """Whether the team's Tell flow is set, as Settings shows it. Without it a Tell sends
     nothing, so the report never says it tells the team."""
@@ -159,13 +159,15 @@ class Touch:
 
 @dataclass(frozen=True)
 class Flag:
+    """A stop, or a risk note when `clears` is a Note (ADR 0061, section 5)."""
+
     rule: RuleId
     block: Quoted | None
     what: str
     why: str
     clears: Clears
     takes: str
-    """Who can clear it."""
+    """Who can clear it. Empty for a risk note, which nobody needs to."""
 
 
 @dataclass(frozen=True)
@@ -183,24 +185,21 @@ class EachRun:
 
 
 @dataclass(frozen=True)
-class AtSetUp:
-    """It runs on the set-up approval, with no approval on each run."""
-
-
-@dataclass(frozen=True)
-class Refused:
-    """Nothing asks for approval before it, so our platform refuses the write."""
+class Unasked:
+    """It runs once the version is deployed, with no approval on each run (ADR 0061, section 4):
+    some path to it skips the Ask an Approver step, or it is one of n8n's own blocks, which never
+    ask."""
 
 
 @dataclass(frozen=True)
 class CantRunYet:
-    """No approval lets it run on this platform yet."""
+    """The version has a stop on it, so it can't run on this platform."""
 
 
 @dataclass(frozen=True)
 class WriteApproval:
     block: Quoted
-    decides: EachRun | AtSetUp | Refused | CantRunYet
+    decides: EachRun | Unasked | CantRunYet
     words: str
 
 
@@ -233,59 +232,17 @@ class WorkflowReport:
     """The questions left: a drafted workflow's settings still needed, or a set-up workflow's
     flags that need an answer."""
 
+    @property
+    def stops(self) -> tuple[Flag, ...]:
+        """What it can't run with on this platform, fixed for you or not."""
+        return tuple(f for f in self.flags if not isinstance(f.clears, Note))
 
-RUNTIME_KEY_SHAPES = (
-    r"sk-ant-[A-Za-z0-9_\-]{8,}",
-    r"sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{40,}",
-    r"sk-lf-[0-9a-f\-]{36}",
-    r"sk-or-v1-[0-9a-f]{64}",
-    r"(?=sk-)(?:(?<=\\[bfnrt])|(?<=\\u[0-9A-Fa-f]{4})|(?<=[%=][0-9A-Fa-f]{2})|(?<![A-Za-z]))"
-    r"sk-[A-Za-z0-9_\-]{16,}",
-    r"[sr]k_(?:live|test)_[A-Za-z0-9]{20,}",
-    r"gh[pousr]_[A-Za-z0-9]{16,}",
-    r"github_pat_[A-Za-z0-9_]{16,}",
-    r"gl(?:pat|rt|dt|ptt|soat)-[A-Za-z0-9_\-]{16,}",
-    r"(?:AKIA|ASIA)[0-9A-Z]{16}",
-    r"xox[abcdeprs]-[A-Za-z0-9%\-]{10,}",
-    r"xapp-[0-9]-[A-Za-z0-9\-]{10,}",
-    r"npm_[A-Za-z0-9]{36}",
-    r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_\-]{50,}",
-    r"hf_[A-Za-z0-9]{34}",
-    r"sq[upa]_[0-9a-f]{40}",
-    r"[A-Za-z0-9_~.]{3}\dQ~[A-Za-z0-9_~.\-]{31,34}",
-    r"hooks\.slack\.com/(?:services|triggers|workflows)/[A-Za-z0-9_/\-]+",
-    r"webhook\.office\.com/[A-Za-z0-9@_/\-]+",
-    r"ATATT[A-Za-z0-9_=\-]{16,}",
-    r"AIza[A-Za-z0-9_\-]{35}",
-    r"(?i:accountkey|sharedaccesskey)=[A-Za-z0-9+/=]{32,}",
-    r"sig=[A-Za-z0-9%+/=_\-]{40,}",
-    r"(?i:token|key|secret|password|pat|auth)\b\W{1,10}[0-9a-f]{40}\b",
-    r":\\?/\\?/[^\s:/@]*:[^\s/@]+@",
-    r"(?:(?<=\\)(?![bfnrt]|u[0-9A-Fa-f]{4})|(?<=\\[bfnrt])|(?<=\\u[0-9A-Fa-f]{4})"
-    r"|(?<![A-Za-z0-9_\-\\]))"
-    r"(?=[A-Za-z0-9_\-]*?eyJ)[A-Za-z0-9_\-]++\.eyJ[A-Za-z0-9_\-]++\.[A-Za-z0-9_\-]+",
-    r'-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^"\\-]|\\(?!")|-(?!----END))*+'
-    r"(?:-----END [A-Z ]*PRIVATE KEY-----"
-    r'|(?:(?:\\[nr]|[\s",+])++[A-Za-z0-9+/=]{16,}+(?!\\?"\s*:))*+)',
-    r"(?i:bearer)\s+(?=[A-Za-z._~\-]*[0-9+/=]|[A-Za-z]{24})[A-Za-z0-9._~+/=\-]{8,}",
-    r"(?i:basic)\s+(?=[A-Za-z]*[0-9+/=])[A-Za-z0-9+/=]{8,}",
-)
-"""The agent runtime's masker's shapes, each as it writes it in
-contracts/fixtures/agent/key-shapes.json. A test holds the two lists together."""
-KEY_SHAPE_SOURCES = (
-    *RUNTIME_KEY_SHAPES,
-    r"\b(?i:token|key|secret|sig|password|api[_-]?key)=(?!\s*\{\{)[^&\s\"']{8,}",
-    r"(?i:api[_-]?key|token|secret|password|passwd)\s*[:=]\s*(?!\{\{)[^&\s\"']{16,}",
-    r"(?i:authorization)\s*[:=]\s*[A-Za-z]+\s+(?!\{\{)[^&\s\"']{16,}",
-)
-"""Every shape of a key or token platform-api knows: the runtime's, a key or password in a query,
-and one in a header such as Azure OpenAI's "api-key: ..." or "Authorization: token ...". The
-masker leaves the last two out, as a model's own words in a trace often read like them. An n8n
-expression, which starts with {{, is never a key. Nor is a git commit's 40 hex letters on its own,
-so a person may paste one."""
-KEY_SHAPE = re.compile("|".join(KEY_SHAPE_SOURCES))
-"""Refused in a person's words, an answer and a read-back from n8n, and hidden in a report."""
-HIDDEN = "(hidden, looks like a key)"
+    @property
+    def notes(self) -> tuple[Flag, ...]:
+        """What looks risky, which never stops it (ADR 0061, section 5)."""
+        return tuple(f for f in self.flags if isinstance(f.clears, Note))
+
+
 CHOOSERS = frozenset({"select"})
 """Target parameters that only pick which other one applies, as Slack's select picks a channel
 or a user."""
@@ -335,7 +292,7 @@ OUR_TAGS: Mapping[BlockKind, str] = {
     "merge": SHAPES,
     "end": "Ends the run",
 }
-UNCLASSED = "Does something the platform hasn't classed"
+UNCLASSED = "Does something the checker can't describe"
 UNREAD = "The checker can't read this workflow, so nothing more can be said of it."
 UNSHOWN_SCHEDULE = "On a schedule the Portal can't show"
 RUN_TIME_NEEDED = "At a run time still needed"
@@ -343,20 +300,19 @@ SOMEONE_STARTS = "When someone starts it"
 NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
-ON_SET_UP = "Writes on the set-up approval"
-NOT_YET = "Can't run on this platform yet"
-NOT_YET_TAKES = "This can't run on this platform yet."
+NOT_YET = "Can't run on this platform"
 WAITS = {
     1: "Waits for an Approver in Teams on each run. Nobody who started the run or made the "
     "workflow can approve it.",
     2: "Waits for two Approvers in Teams on each run, one after the other. Nobody who started "
     "the run or made the workflow can approve it.",
 }
-REFUSED = "Can't write. Nothing asks for approval before it, so our platform refuses the write."
-WRITES_ON_SET_UP = "Runs on the set-up approval, with no approval on each run."
-POSTS_ON_SET_UP = "Posts on the set-up approval, with no approval on each run."
+UNASKED_WRITE = "Makes its changes with no approval on each run."
+SOME_PATHS = "Some paths skip the Ask an Approver step."
+WRITES_UNASKED = "Runs with no approval on each run."
+POSTS_UNASKED = "Posts with no approval on each run."
 NO_YES_EACH_RUN = ", with no approval on each run"
-HELD = ", but it can't run on this platform yet"
+HELD = ", but it can't run on this platform"
 TELL_RULE: frozenset[RuleId] = frozenset(
     {
         "notice_place_expression",
@@ -366,10 +322,9 @@ TELL_RULE: frozenset[RuleId] = frozenset(
     }
 )
 APPROVAL = {
-    "planner": "None needed. The Planner laid it out, and each write through our blocks waits "
-    "for approval.",
+    "planner": "It goes live only through Deploy to live. The Planner laid it out.",
     "n8n": "None needed. An Operator with n8n access set it up.",
-    "drafter": "It is set up only after an Approver approves it.",
+    "drafter": "It goes live only through Deploy to live.",
 }
 SAID = {"planner": "Set in the Portal", "n8n": "Set in n8n"}
 DRAFT_SAID = {"filled": "Filled", "guessed": "Guessed, and can be changed", "needed": "Needed"}
@@ -417,9 +372,8 @@ def _report(
             f
             for f in graded.findings
             if not (f.block in awaiting and f.rule in AWAITS)
-            and not (f.block in unnamed and f.rule == "address_not_public")
-        ],
-        team.override_built,
+            and not (f.block in unnamed and f.rule == "platform_address")
+        ]
     )
     asked = sum(isinstance(f.clears, NeedsAnAnswer) for f in flags)
     try:
@@ -441,15 +395,17 @@ def _report(
         )
     fixed, passed = _cleared(graded.findings, flow, laid_by != "n8n")
     order = [view.name for view in blocks_of(document)]
-    held = {f.block for f in flags if not isinstance(f.clears, ApproverMayAccept | FixedForYou)}
+    held = {f.block for f in flags if not isinstance(f.clears, Note | FixedForYou)}
+    unasked = [f for f in graded.findings if f.block and f.rule == "no_yes_before_write"]
     version = _Version(
         flow,
         order,
         cards,
-        frozenset(f.block for f in graded.findings if f.block and f.rule == "no_yes_before_write"),
+        frozenset(f.block for f in unasked if f.block),
+        some_paths_skip(flow),
         frozenset(f.block for f in graded.findings if f.block and f.rule in TELL_RULE),
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
-        frozenset(n for n in order if team.override_built and _quote(n) not in held),
+        frozenset(n for n in order if _quote(n) in held),
         team.tell_flow,
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
@@ -486,14 +442,16 @@ class _Version:
     flow: Flow
     order: Sequence[str]
     cards: Mapping[str, CardView]
-    refused: frozenset[str]
-    """Writes with nothing asking for approval before them."""
+    unasked: frozenset[str]
+    """Our writes some path reaches with no Ask an Approver step before them."""
+    some_paths: frozenset[str]
+    """Those of them that other paths reach after the step."""
     told: frozenset[str]
     """n8n's notices that break the Tell rule."""
     changes: frozenset[str]
-    """n8n's blocks set to do something off, such as a write."""
-    on_approval: frozenset[str]
-    """The blocks that would run on a set-up approval."""
+    """n8n's blocks the checker can't describe, such as a write."""
+    held: frozenset[str]
+    """The blocks with a stop on them, which can't run on this platform as they are."""
     tell_flow: bool
 
 
@@ -505,20 +463,16 @@ def quoted(text: str) -> Quoted:
 _quote = quoted
 
 
-def _flags(findings: Sequence[Finding], override_built: bool) -> tuple[Flag, ...]:
-    """Each finding in FLAG_RULES order. Until an Approver can accept a flag at set-up, it can't
-    run on this platform."""
+def _flags(findings: Sequence[Finding]) -> tuple[Flag, ...]:
+    """Each finding in FLAG_RULES order, the stops and the risk notes."""
     flags: list[Flag] = []
     for rule, row in FLAG_RULES.items():
         for f in findings:
             if f.rule != rule:
                 continue
             clears = f.clears or row.clears
-            takes = _takes(clears)
-            if isinstance(clears, ApproverMayAccept) and not override_built:
-                clears, takes = CantRun(), NOT_YET_TAKES
             block = None if f.block is None else _quote(f.block)
-            flags.append(Flag(rule, block, row.what, row.why, clears, takes))
+            flags.append(Flag(rule, block, row.what, row.why, clears, _takes(clears)))
     return tuple(flags)
 
 
@@ -532,8 +486,8 @@ def _takes(clears: Clears) -> str:
             return f"{where} No approval clears it."
         case CantRun():
             return "Nobody can clear it in the app. The platform itself would have to change."
-        case ApproverMayAccept():
-            return "An Approver may accept it at set-up."
+        case Note():
+            return ""
 
 
 def _cleared(
@@ -558,8 +512,6 @@ def _cleared(
 def _applies(rule: RuleId, flow: Flow) -> bool:
     """Whether the workflow has anything for code to have made sure of."""
     match rule:
-        case "no_yes_before_write":
-            return bool(flow.of_kind("write"))
         case "not_platform_key" | "key_not_made" | "key_for_other_block":
             return bool(flow.of_kind("system"))
         case "runs_before_ours":
@@ -576,14 +528,14 @@ def _kind(flow: Flow, name: str) -> BlockKind | None:
 def _step(version: _Version, name: str) -> Step:
     block = version.flow.blocks[name]
     ours = face(block.type, block.version, block.parameters).ours
-    return Step(_quote(name), ours, _tag(block, name in version.on_approval))
+    return Step(_quote(name), ours, _tag(block, name in version.held))
 
 
-def _tag(block: Block, on_approval: bool) -> str:
+def _tag(block: Block, held: bool) -> str:
     seen = face(block.type, block.version, block.parameters)
     match seen.kind:
         case None:
-            return UNCLASSED if seen.ours else ON_SET_UP if on_approval else NOT_YET
+            return NOT_YET if held and not seen.ours else UNCLASSED
         case "read":
             return f"Reads {_read_system(block.parameters)}"
         case "shape" | "system":
@@ -613,7 +565,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
         BlockView(
             key=f"step_{number}",
             name=block.name,
-            description=_tag(flow.blocks[block.name], on_approval=False),
+            description=_tag(flow.blocks[block.name], held=False),
             kind=LINE_KINDS.get(block.kind, "step"),
         )
         for number, block in enumerate(on_line, start=1)
@@ -687,7 +639,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return [Touch("posts", system, None, quoted, (said,))]
         case "system":
             told = name in version.told
-            return _n8n_touches(flow, name, told, told and name not in version.on_approval)
+            return _n8n_touches(flow, name, told, name in version.held)
         case None if not seen.ours:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
@@ -696,7 +648,7 @@ def _touches(version: _Version, name: str) -> list[Touch]:
                 if system is not None and name in version.changes
                 else "could change or send data through "
             )
-            then = NO_YES_EACH_RUN if name in version.on_approval else HELD
+            then = HELD if name in version.held else NO_YES_EACH_RUN
             return [Touch("writes", system, None, quoted, (does, quoted, then))]
         case _:
             return []
@@ -728,7 +680,7 @@ def _count(parameters: Mapping[str, JsonValue]) -> int | None:
 def _writes(version: _Version, name: str) -> list[Touch]:
     """What a Make the approved changes block writes: each change proposed before it, by an
     agent's write tool or a Propose a change block."""
-    flow, cards, refused = version.flow, version.cards, name in version.refused
+    flow, cards, unasked = version.flow, version.cards, name in version.unasked
     before = _before(flow, name)
     proposed: dict[tuple[str, Quoted | None, str], None] = {}
     for earlier in (n for n in version.order if n in before):
@@ -753,23 +705,17 @@ def _writes(version: _Version, name: str) -> list[Touch]:
                 continue
     quoted = _quote(name)
     if not proposed:
-        phrase = _write_phrase("make the changes approved in the run", None, refused)
+        phrase = _write_phrase("make the changes proposed in the run", None, unasked)
         return [Touch("writes", None, None, quoted, phrase)]
     return [
-        Touch("writes", system, at, quoted, _write_phrase(verb, at, refused))
+        Touch("writes", system, at, quoted, _write_phrase(verb, at, unasked))
         for system, at, verb in proposed
     ]
 
 
-def _write_phrase(verb: str, at: Quoted | None, refused: bool) -> Words:
+def _write_phrase(verb: str, at: Quoted | None, unasked: bool) -> Words:
     where: Words = () if at is None else (" in ", at)
-    if refused:
-        return (
-            f"would {verb}",
-            *where,
-            ", but our platform refuses it, as nothing asks for approval before it",
-        )
-    return (f"can {verb}", *where, ", each after approval")
+    return (f"can {verb}", *where, NO_YES_EACH_RUN if unasked else ", each after approval")
 
 
 def _verb(rule: ToolRule) -> str:
@@ -791,9 +737,8 @@ def _before(flow: Flow, name: str) -> set[str]:
 
 
 def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
-    """What one of n8n's blocks for a system reads or posts, as its class row says. A notice that
-    breaks the Tell rule posts with no approval on each run, or can't run at all while it is
-    held."""
+    """What one of n8n's blocks for a system reads or posts, as its class row says. A notice
+    posts with no approval on each run, or can't run at all while it is held."""
     block = flow.blocks[name]
     row = _n8n_row(block)
     if row is None:
@@ -813,7 +758,7 @@ def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
         else (f" in {system} ", at)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
-    then = HELD if held else NO_YES_EACH_RUN if told else ""
+    then = HELD if held else NO_YES_EACH_RUN
     does = "would post " if held else "posts "
     return [Touch("posts", system, at, quoted, (does, *said, *where, then), key)]
 
@@ -903,19 +848,25 @@ def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
         block = version.flow.blocks[name]
         seen = face(block.type, block.version, block.parameters)
         quoted = _quote(name)
-        on_approval = name in version.on_approval
         if seen.kind == "write":
-            if name in version.refused:
-                yield WriteApproval(quoted, Refused(), REFUSED)
+            if name in version.some_paths:
+                yield WriteApproval(quoted, Unasked(), SOME_PATHS)
+            elif name in version.unasked:
+                yield WriteApproval(quoted, Unasked(), UNASKED_WRITE)
             else:
                 yield WriteApproval(quoted, EachRun(approvers), WAITS[approvers])
-        elif (seen.kind is None and not seen.ours) or name in version.told:
-            if not on_approval:
+        elif (seen.kind is None and not seen.ours) or (seen.kind == "system" and _posts(block)):
+            if name in version.held:
                 yield WriteApproval(quoted, CantRunYet(), f"{NOT_YET}.")
-            elif name in version.told:
-                yield WriteApproval(quoted, AtSetUp(), POSTS_ON_SET_UP)
+            elif seen.kind == "system":
+                yield WriteApproval(quoted, Unasked(), POSTS_UNASKED)
             else:
-                yield WriteApproval(quoted, AtSetUp(), WRITES_ON_SET_UP)
+                yield WriteApproval(quoted, Unasked(), WRITES_UNASKED)
+
+
+def _posts(block: Block) -> bool:
+    row = _n8n_row(block)
+    return row is not None and row[0] == "notice"
 
 
 def _when(

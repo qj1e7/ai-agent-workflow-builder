@@ -397,7 +397,7 @@
     ]
   },
 
-  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5)."},
+  "n8n-nodes-base.httpRequest": {"off": "It can send what a run read to any address (P6 Q5).", "address": ["url"]},
   "n8n-nodes-base.code": {"off": "It runs code a person writes."},
   "n8n-nodes-base.webhook": {"off": "It opens an address anyone can call. Start from the Portal starts runs instead (D6)."},
   "n8n-nodes-base.wait": {"off": "It opens addresses of its own and takes credentials (P7 Q10)."},

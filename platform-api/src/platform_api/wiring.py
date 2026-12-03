@@ -732,7 +732,11 @@ async def build(settings: Settings) -> Services:
     )
     gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
     n8n = n8n_parts(settings, db, n8n_api)
-    key_sweep = None if n8n.drafts is None or keys is None else KeySweep(db, keys, n8n.drafts)
+    key_sweep = (
+        None
+        if n8n.drafts is None or keys is None
+        else KeySweep(db, keys, n8n.drafts, platform_addresses(settings))
+    )
     starts = (
         None
         if n8n.api is None
@@ -800,6 +804,7 @@ async def build(settings: Settings) -> Services:
         tell_flow=settings.teams_tell_webhook_url is not None,
         reads=read_sources(settings, jira, confluence),
         systems=systems,
+        addresses=platform_addresses(settings),
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -1007,7 +1012,14 @@ async def build(settings: Settings) -> Services:
         legacy_drain=(
             None
             if n8n_api is None or n8n.drafts is None or keys is None
-            else LegacyN8nDrain(db, n8n_api, n8n.drafts, keys, settings.team_time_zone.key)
+            else LegacyN8nDrain(
+                db,
+                n8n_api,
+                n8n.drafts,
+                keys,
+                settings.team_time_zone.key,
+                platform_addresses(settings),
+            )
         ),
     )
 

@@ -64,10 +64,6 @@ VERSION_FAILED_CHECK = "This version failed the check."
 UNKNOWN_PUBLISHER_WORDS = "Published by someone we don't know."
 """Why a version may not run (D5), refused at the first call of its run's execution, which
 stops the run as it starts. Neither is about a write."""
-WRITES_REFUSED_WORDS = (
-    "Writes refused: this version can make a change without approval. Add the approval step "
-    "back, or undo the change, in the Portal."
-)
 DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
 CANNOT_SEAL = (
     "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "

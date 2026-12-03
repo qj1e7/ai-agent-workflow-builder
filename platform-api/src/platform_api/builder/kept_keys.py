@@ -32,8 +32,7 @@ from typing import Any, Final, cast
 from urllib.parse import parse_qsl, urlsplit
 
 from platform_api.builder.drafted_settings import PLACEHOLDER
-from platform_api.builder.workflow_report import KEY_SHAPE
-from platform_api.orchestration import PlanBlock, PlanSetting, WorkflowPlan
+from platform_api.orchestration import KEY_SHAPE, PlanBlock, PlanSetting, WorkflowPlan
 
 KEPT: Final = "<<kept by the platform>>"
 SECRET_NAME_ENDS: Final = (

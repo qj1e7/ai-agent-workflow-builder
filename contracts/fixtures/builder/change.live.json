@@ -12,7 +12,7 @@
   "changes": [
     "Now runs every Monday at 17:00."
   ],
-  "grade": "safe",
+  "grade": "can_run",
   "findings": [],
   "simulation": {
     "state": "done",

@@ -16,7 +16,6 @@ from platform_api.shared import (
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
     WRITE_STOP_ADVICE,
-    WRITES_REFUSED_WORDS,
     RunId,
 )
 from platform_api.wire import FailureReason, WireModel
@@ -202,15 +201,6 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to check who "
         "published this version, then start a new run.",
-    ),
-    WRITES_REFUSED_WORDS: Advice(
-        explanation="The run stopped before it asked for approval, because this version of the "
-        "workflow can make a change without approval.",
-        likely_cause="The workflow was changed so that a write can run without the approval "
-        "step, so the safety checker refuses this version's writes.",
-        suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_WRITTEN} Put the approval step back, or undo the change, in "
-        "the Portal, then start a new run.",
     ),
     DELETED_BEFORE_WORDS: Advice(
         explanation="The run stopped before it asked for approval, because the workflow was "

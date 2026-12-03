@@ -1,7 +1,7 @@
 {
   "use_case_id": "uc_01JD0",
   "version": 1,
-  "grade": "safe",
+  "grade": "can_run",
   "build_log": [
     {
       "at": "2026-11-02T01:00:00Z",

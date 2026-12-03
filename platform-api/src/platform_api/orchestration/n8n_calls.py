@@ -76,7 +76,6 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
-    WRITES_REFUSED_WORDS,
     ApprovalId,
     N8nExecutionId,
     RunId,
@@ -87,7 +86,9 @@ from platform_api.wire import Trigger
 type NodeKind = Literal["record", "read", "agent", "propose", "ask", "write", "tell"]
 type StartKind = Literal["run_now", "test", "retry"]
 type OptionKind = Literal["places", "agents", "agent_inputs", "write_actions"]
-type Grade = Literal["safe", "writes_refused", "needs_a_fix"]
+type Grade = Literal["can_run", "cant_run"]
+"""The safety checker's grade of a version (ADR 0061, section 5): `cant_run` when it has a stop.
+Neither makes a version deployed."""
 
 START_LIFETIME = timedelta(seconds=240)
 """The node allows 60 s of clock skew and at most 300 s, so a start our API signs lives 240 s."""
@@ -587,9 +588,6 @@ SELF_TEST_FAILS = Refused(
 BY_HAND = Refused(403, "Nobody runs a workflow by hand in the platform's n8n.")
 VERSION_FAILED = Refused(403, VERSION_FAILED_CHECK)
 UNKNOWN_PUBLISHER = Refused(403, UNKNOWN_PUBLISHER_WORDS)
-WRITES_REFUSED = Refused(403, WRITES_REFUSED_WORDS)
-"""A version the safety checker graded anything but safe never asks for a yes and never writes
-(ENGINE-PLAN 2.3.11): its ask and its writes are refused, and the run stops."""
 DELETED_BEFORE = Refused(403, DELETED_BEFORE_WORDS)
 """A run of a deleted workflow never asks and never writes, whatever n8n still does (D7)."""
 NOT_ON = Refused(409, "This workflow is not on, so its schedule does not run it.")
@@ -687,19 +685,14 @@ def counted_for(version: RanVersion | None, test: bool) -> RanVersion | None:
 
 
 def version_problem(version: RanVersion | None) -> Refused | None:
-    """A version the sweep has not graded yet counts as failed. A version published by someone we
-    can't match stops every run of it, however it started (D5). Writes refused is not a stop:
-    the run reads, and its ask and its writes are refused (ENGINE-PLAN 2.3.11)."""
-    if version is None or version.grade == "needs_a_fix":
+    """A version the sweep has not graded yet, or graded with a stop, counts as failed: only a
+    version that can run runs (ADR 0061, section 5). A risk note never stops it. A version
+    published by someone we can't match stops every run of it, however it started (D5)."""
+    if version is None or version.grade != "can_run":
         return VERSION_FAILED
     if version.unknown:
         return UNKNOWN_PUBLISHER
     return None
-
-
-def refuses_writes(version: RanVersion | None) -> bool:
-    """Only a version graded safe may ask for a yes and write."""
-    return version is None or version.grade != "safe"
 
 
 @dataclass(frozen=True)

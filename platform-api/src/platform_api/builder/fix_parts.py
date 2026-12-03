@@ -49,7 +49,6 @@ from platform_api.orchestration import (
     ScenarioSpec,
     SimulationOut,
     WorkflowPlan,
-    add_yes,
     attach_keys,
     grade,
     version_of,
@@ -267,9 +266,7 @@ class FixLayouts:
         values = {s.id: s.value for s in plan.settings if s.value is not None}
         layout = DraftedLayout(fix_id, self._link, plan, error_workflow, self.time_zone)
         try:
-            document = attach_keys(
-                add_yes(lay_out_drafted(layout, values), fix_id).document, known.keys
-            )
+            document = attach_keys(lay_out_drafted(layout, values), known.keys)
         except (ValueError, KeyError, TypeError) as error:
             log.warning("fix %s: a plan the layout can't read: %s", fix_id, type(error).__name__)
             return None
@@ -367,8 +364,8 @@ class FixParts:
         if laid is None:
             return FixCheckOut(passes=False, findings=["unreadable"])
         graded = grade(laid.document, laid.error_workflow, self._layouts.time_zone, laid.known)
-        findings = list(dict.fromkeys(str(f.rule) for f in graded.findings))
-        return FixCheckOut(passes=graded.grade == "safe", findings=findings)
+        findings = list(dict.fromkeys(str(f.rule) for f in graded.stops))
+        return FixCheckOut(passes=graded.grade == "can_run", findings=findings)
 
     async def note(self, run_id: RunId, data: FixData) -> str | None:
         """Writes one event of the fix on the stopped run, or gives the log's refusal."""

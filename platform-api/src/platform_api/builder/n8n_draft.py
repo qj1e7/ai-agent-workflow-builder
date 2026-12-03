@@ -25,6 +25,7 @@ from platform_api.orchestration import (
     face,
     grade,
     read_flow,
+    skipped_in_tests,
     writes,
 )
 
@@ -89,15 +90,7 @@ class DraftRefused:
 
 
 def test_run_skips(name: str) -> str:
-    return f'A test run skips "{name}", so it posts nothing.'
-
-
-def notices_in(document: Mapping[str, Any]) -> list[str]:
-    try:
-        flow = read_flow(document)
-    except Unreadable:
-        return []
-    return [b.name for b in flow.blocks.values() if face(b.type, b.version, b.parameters).notice]
+    return f'A test run skips "{name}", so it changes and posts nothing.'
 
 
 def added_line(write: str) -> str:
@@ -109,21 +102,26 @@ def added_line(write: str) -> str:
 
 
 def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
-    """One step for each of our writes, in the document's order. None for a layout that writes
-    nothing."""
+    """One step for each write, ours and n8n's own, in the document's order, with whether an Ask
+    an Approver step stands before it on every path. None for a layout that writes nothing."""
     try:
         asked = asked_before_writes(document)
     except Unreadable:
         return ()
     return tuple(
         ApprovalStep(
-            write,
-            kept,
-            "It waits for an Approver on each run, "
-            f"before {WHAT_IS_WRITTEN.get(write, 'each change')} is made.",
+            write.block,
+            write.asked,
+            f"It waits for an Approver on each run, before {_made(write.block)} is made."
+            if write.asked
+            else f"Nothing waits for an Approver on each run before {_made(write.block)} is made.",
         )
-        for write, kept in asked.items()
+        for write in asked
     )
+
+
+def _made(write: str) -> str:
+    return WHAT_IS_WRITTEN.get(write, "each change")
 
 
 def check_draft(
@@ -138,15 +136,15 @@ def check_draft(
         changes = bool(writes(laid))
         steps = approval_steps(laid)
     except Unreadable as unreadable:
-        return DraftRefused((Finding("unreadable", "needs_a_fix", None, str(unreadable)),))
+        return DraftRefused((Finding("unreadable", None, str(unreadable)),))
     graded = grade(laid, error_workflow, time_zone, known)
-    if graded.grade != "safe":
-        return DraftRefused(graded.findings)
+    if graded.grade != "can_run":
+        return DraftRefused(graded.stops)
     lines: list[tuple[LineKind, str]] = [("check", FIT)]
     if changes:
         lines.append(("status", CHECKING))
     lines.extend(("note", added_line(step.write)) for step in steps if step.kept)
-    lines.extend(("note", test_run_skips(name)) for name in notices_in(laid))
+    lines.extend(("note", test_run_skips(name)) for name in skipped_in_tests(laid))
     return Checked(dict(laid), graded, tuple(lines))
 
 
