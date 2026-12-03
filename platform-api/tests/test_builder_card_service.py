@@ -180,6 +180,18 @@ async def test_a_starter_cannot_be_edited_and_an_unknown_card_is_missing(builder
     assert type(await builder.update_card(ALICE, "crd_nope", reader())).__name__ == "NoSuchCard"
 
 
+async def test_a_new_agent_use_case_never_takes_a_name_another_workflow_has(builder: Builder):
+    """Walk 3 of 3 Dec 2026, E-03: two workflows of one name make Needs you ambiguous."""
+    made = [await use_case(builder, ("crd_version_checker", RELEASES)) for _ in range(3)]
+
+    named = [await builder.get_use_case(m.use_case_id) for m in made]
+    assert [view.name if view else None for view in named] == [
+        "Releases",
+        "Releases 2",
+        "Releases 3",
+    ]
+
+
 async def test_an_agent_use_case_shows_its_agents_and_the_line_a_run_draws(builder: Builder):
     made = await use_case(builder, ("crd_version_checker", RELEASES))
     view = await builder.get_use_case(made.use_case_id)

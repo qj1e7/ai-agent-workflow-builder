@@ -82,6 +82,7 @@ from platform_api.builder.drafted_views import (
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.layout import DraftedLayout, lay_out_drafted
 from platform_api.builder.n8n_draft import blocks_of
+from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
     NO_SIMULATION,
@@ -1633,7 +1634,9 @@ class DraftedWorkflows:
         if not drafts_for(catalogue, await self._n8n.n8n_version()):
             await _finish(self._db, kept.drafted_id, number, said=PAUSED)
             return
-        plan = never_guessed(plan)
+        async with self._db.connection("builder") as conn:
+            taken = await names_in_use(conn, kept.use_case_id)
+        plan = never_guessed(plan).model_copy(update={"name": free_name(plan.name, taken)})
         laid = await self._laid(kept.use_case_id, plan, error_workflow)
         before = _drafted_before(kept, number)
         sources = carried(

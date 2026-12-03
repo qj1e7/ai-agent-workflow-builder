@@ -8,7 +8,9 @@ a note that says what the platform can't do yet. A new tool is one more line."""
 
 import re
 import unicodedata
-from collections.abc import Collection
+from collections.abc import Collection, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from itertools import pairwise
@@ -279,6 +281,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain a stopped run, and retry it",
     ),
     _ready(
@@ -289,6 +292,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Change or pause your workflows",
     ),
     _ready(
@@ -311,6 +315,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain any workflow",
     ),
     # Simulation mode (ADR 0054). Planned here, since most places have no simulation n8n. It is
@@ -823,7 +828,7 @@ class _Reader:
 
     def can(self) -> str:
         if self.abilities is ABILITIES:
-            return f"I can {ready_list()}."
+            return can_sentence()
         return f"I can only {_listed(list(dict.fromkeys(a.plain for a in self.abilities)))}."
 
 
@@ -843,12 +848,39 @@ and the drafter, which builds any other task (ADR 0057). A can't's note holds 30
 the sentence leaves the rest of the `focus` lines to Home and Settings' How it works."""
 
 
+_NOT_READY_HERE: ContextVar[frozenset[str]] = ContextVar("not_ready_here", default=frozenset())
+
+
+@contextmanager
+def not_ready_here(ids: Collection[str]) -> Generator[None]:
+    """Inside, the Ready lines `ids` names are not ready where the platform runs, as Settings' How
+    it works shows them, so the Planner's "I can" leaves them out."""
+    token = _NOT_READY_HERE.set(frozenset(ids))
+    try:
+        yield
+    finally:
+        _NOT_READY_HERE.reset(token)
+
+
 def ready_list() -> str:
-    """What the platform can do, in the registry's words, as "a, b, and c". The drafter is one of
-    them, so the list is never "only"."""
-    return _listed(
-        [_lower_first(c.plain) for c in CAPABILITIES if c.id in IN_ONE_SENTENCE and c.focus]
-    )
+    """What the platform can do here, in the registry's words, as "a, b, and c", or nothing when
+    none of it is ready. The drafter is one of them, so the list is never "only"."""
+    off = _NOT_READY_HERE.get()
+    said = [
+        _lower_first(c.plain)
+        for c in CAPABILITIES
+        if c.id in IN_ONE_SENTENCE and c.focus and c.id not in off
+    ]
+    return _listed(said) if said else ""
+
+
+NOTHING_READY: Final = "Nothing I can do is set up here yet."
+
+
+def can_sentence() -> str:
+    """The Planner's "I can" sentence, of what is ready here."""
+    said = ready_list()
+    return f"I can {said}." if said else NOTHING_READY
 
 
 APP_FOR: Final = "This app runs repetitive work for you."

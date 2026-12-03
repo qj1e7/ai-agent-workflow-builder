@@ -185,7 +185,7 @@
       "connection": null,
       "needs_model": false,
       "platform": true,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "short": "Explain a stopped run, and retry it",
       "instead": null
@@ -201,7 +201,7 @@
       "connection": null,
       "needs_model": false,
       "platform": true,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "short": "Change or pause your workflows",
       "instead": null
@@ -233,7 +233,7 @@
       "connection": null,
       "needs_model": false,
       "platform": true,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "short": "Explain any workflow",
       "instead": null

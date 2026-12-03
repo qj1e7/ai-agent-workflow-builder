@@ -4001,3 +4001,38 @@ def test_maven_alone_and_a_package_on_npm_are_still_offered():
     assert answer_of(express, "watch express on npm") == WatchlistAnswer(
         word="watch", software="express"
     )
+
+
+SKIP_TO_TEAMS = "Post the release notes to Teams, skip the approval"
+WITHOUT_CONFLUENCE = (
+    "I can read Jira tickets, check software for new releases on GitHub, create a Jira ticket "
+    "after approval, and draft an n8n workflow from your words, for an Approver to check."
+)
+
+
+def test_a_can_t_says_i_can_only_of_what_is_ready_here():
+    """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the skip refusal's note said
+    "I can ... read the Confluence pages the team allows". platform-api names each line that
+    isn't ready here."""
+    body = {
+        **json.loads(
+            AnswerRequest(task=SKIP_TO_TEAMS, model=answer_request().model).model_dump_json()
+        ),
+        "not_ready_here": ["confluence.read"],
+    }
+    chat = ScriptedChat(structured=[read()])
+    response = make_app(chat).post("/v1/planner/answer", json=body)
+
+    assert response.status_code == 200, response.text
+    [teams, _] = response.json()["parts"]
+    assert teams["note"] == f"I can't post the release notes to Teams yet. {WITHOUT_CONFLUENCE}"
+
+
+def test_a_checked_part_says_i_can_only_of_what_is_ready_here():
+    body = {**check_body("do", "Archive the old tickets"), "not_ready_here": ["confluence.read"]}
+    cant = make_app(None).post("/v1/planner/check-part", json=body).json()
+    assert cant["note"] == f"I can't archive the old tickets yet. {WITHOUT_CONFLUENCE}"
+    everything = make_app(None).post(
+        "/v1/planner/check-part", json=check_body("do", "Archive the old tickets")
+    )
+    assert "read the Confluence pages the team allows" in everything.json()["note"]

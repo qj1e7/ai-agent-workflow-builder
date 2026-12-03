@@ -9,7 +9,7 @@ name is data: an explanation of a workflow keeps its answer whatever the name sa
 import re
 from typing import Final
 
-from agent_runtime.abilities import EXAMPLES, ready_list
+from agent_runtime.abilities import EXAMPLES, can_sentence
 from agent_runtime.contract import AnswerRequest, DidntFollowAnswer, FreeReplyAnswer
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
@@ -95,7 +95,7 @@ def what_the_planner_is(sets_up: bool) -> str:
         )
     return (
         "I'm the Planner. You tell me a task your team does again and again, and I draft it as a "
-        f"workflow that runs on a schedule. I can {ready_list()}. To start, type what you want "
+        f"workflow that runs on a schedule. {can_sentence()} To start, type what you want "
         f"done in the box, such as {EXAMPLES[0].text}."
     )
 

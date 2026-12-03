@@ -156,8 +156,10 @@ def test_a_cant_offers_only_ready_capabilities_of_the_workflows_own():
 
 
 def test_what_the_platform_can_do_is_marked_focus_since_the_drafter_builds_any_task():
-    """ADR 0057: How it works, Home's lists and the Planner's "I can" name every read our blocks
-    make, the one write, the yes in Teams and the drafter, never only software versioning."""
+    """ADR 0057: How it works, Home's lists, the chat's What I can do and the Planner's "I can"
+    name every read our blocks make, the one write, the yes in Teams and the drafter, never only
+    software versioning. Walk 3 of 3 Dec 2026: the chat's own work, explaining and changing,
+    joins them, so every list names the same lines."""
     assert {c.id for c in CAPABILITIES if c.focus} == {
         "jira.read",
         "summarise",
@@ -166,7 +168,10 @@ def test_what_the_platform_can_do_is_marked_focus_since_the_drafter_builds_any_t
         "packages.versions",
         "jira.create",
         "teams.ask",
+        "runs.explain",
+        "workflows.change",
         "workflows.draft",
+        "workflows.explain",
     }
     assert all(c.state == "ready" for c in CAPABILITIES if c.focus)
     assert BY_ID["workflows.draft"].needs_model, "the drafter is a model, so no model is setup"

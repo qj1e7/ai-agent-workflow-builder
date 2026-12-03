@@ -7,6 +7,7 @@ fixtures first when its registry changes.
 """
 
 import asyncio
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -177,10 +178,13 @@ class _Answers:
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> NoModel:
         return NoModel()
 
-    async def check_part(self, kind: str, text: str) -> CheckPartResult | RuntimeDown:
+    async def check_part(
+        self, kind: str, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown:
         return RuntimeDown("not asked")
 
 

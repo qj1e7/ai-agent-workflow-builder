@@ -78,10 +78,10 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
   const REGISTRY = capabilities as CapabilitiesView
   const asked = (text: string, mark: PartView['mark'], reason: PartView['reason'] = null): PartView => ({ text, mark, reason, note: null, choices: [] })
 
-  it('lists what I can do in the registry’s short words, with what isn’t built yet in one Not yet line', () => {
+  it('lists what How it works lists, in the registry’s short words where it has them, with what isn’t built yet in one Not yet line', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [asked('What can you do', 'will_do')] }
     expect(text(draw(reply, { registry: REGISTRY }))).toBe(
-      'What I can do Watch software for new releases Watch Maven and npm packages Create Jira tickets, after approval Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words, for an Approver to check Explain any workflow Not yet: Teams channels, email, Confluence.',
+      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read the Confluence pages the team allows Watch Maven and npm packages Create Jira tickets, after approval Ask Approvers for approval in Teams Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words, for an Approver to check Explain any workflow Not yet: Teams channels, email, Confluence.',
     )
     expect(sayOf(reply)).toBeNull()
   })
