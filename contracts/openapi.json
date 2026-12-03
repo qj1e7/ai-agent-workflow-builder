@@ -33126,7 +33126,7 @@
     },
     "/internal/v1/runs/{run_id}/confluence/pages/{page}": {
       "get": {
-        "description": "One page by its id or its title, from the pages the platform may read. Anything else is\nrefused before Confluence is asked.",
+        "description": "One page by its id, or a listed page by its title. A title nobody listed is refused\nbefore Confluence is asked.",
         "operationId": "read_page_internal_v1_runs__run_id__confluence_pages__page__get",
         "parameters": [
           {
@@ -33195,7 +33195,7 @@
                 }
               }
             },
-            "description": "The run does not read Confluence, or the page is not allowed"
+            "description": "The run does not read Confluence, or names a page by a title nobody listed"
           },
           "404": {
             "content": {
