@@ -157,6 +157,10 @@ class BlocksApi:
     url: str
     host: str
     port: int
+    own_network: bool = False
+    """WAB_API_OWN_NETWORK=true, as compose sets it: the host is platform-api's own name on a
+    network it shares with n8n alone, so it must resolve to an address of platform-api's own.
+    Unset on Container Apps, where the host is the environment's name for platform-api."""
 
 
 @dataclass(frozen=True)
@@ -645,7 +649,10 @@ def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
             f"{PLATFORM_API_PORT}, and nothing after it, such as http://blocks-api:8001, "
             f"not {raw!r}."
         )
-    return BlocksApi(raw.rstrip("/"), parts.hostname, port)
+    own = env.get("WAB_API_OWN_NETWORK", "").strip()
+    if own not in ("", "true"):
+        raise ConfigError(f"WAB_API_OWN_NETWORK takes true or nothing, not {own!r}.")
+    return BlocksApi(raw.rstrip("/"), parts.hostname, port, own_network=own == "true")
 
 
 def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | None:

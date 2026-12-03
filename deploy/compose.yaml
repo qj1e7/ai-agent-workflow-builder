@@ -365,8 +365,13 @@ services:
       # The same two values n8n has: our API checks the node pack's key and signs each start.
       WAB_NODE_KEY: ${WAB_NODE_KEY:?run deploy/make-env.sh}
       WAB_START_SECRET: ${WAB_START_SECRET:?run deploy/make-env.sh}
-      # n8n's door, the same address n8n has. platform-api also listens on its port.
+      # n8n's door, the same address n8n has. platform-api also listens on its port, and its host
+      # must be platform-api's own address on the blocks network, or platform-api doesn't start.
       WAB_API_URL: http://blocks-api:8001
+      WAB_API_OWN_NETWORK: "true"
+      # The services that share a network with n8n and that no setting here names, so the
+      # platform's own addresses hold them too (DG-NET). scripts/n8n-guards.sh checks the list.
+      PLATFORM_SERVICES: azurite,bootstrap,clickhouse,langfuse-db,langfuse-web,langfuse-worker,n8n-runners,portal,valkey
       # Optional: without it the Portal's AI model settings are off (ADR 0022).
       SETTINGS_ENCRYPTION_KEY: ${SETTINGS_ENCRYPTION_KEY:-}
       # The Teams channel the approval card names. With TEAMS_WEBHOOK_URL set, the card goes to

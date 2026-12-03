@@ -1,6 +1,6 @@
 import asyncio
 import socket
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 
 import httpx
@@ -10,7 +10,9 @@ from starlette.types import Receive, Scope, Send
 
 from platform_api import serve
 from platform_api.auth import ConfigError
-from platform_api.n8n_door import N8nDoor, OnlyN8nRoutes, door_for
+from platform_api.n8n_door import N8N_ROUTES, N8nDoor, OnlyN8nRoutes, door_for
+from platform_api.orchestration import n8n_calls_http
+from platform_api.practice_jira import http as practice_jira_http
 from platform_api.settings import BlocksApi, blocks_api_from_env, settings_from_env
 from platform_api.wiring import n8n_keys
 from tests.support import LOCAL_ENV
@@ -23,6 +25,12 @@ def test_wab_api_url_names_the_door_n8n_calls():
         "http://blocks-api:8001", "blocks-api", 8001
     )
     assert blocks_api_from_env(LOCAL_ENV) is None
+    on_compose = {**AT_THE_DOOR, "WAB_API_OWN_NETWORK": "true"}
+    assert blocks_api_from_env(on_compose) == BlocksApi(
+        "http://blocks-api:8001", "blocks-api", 8001, own_network=True
+    )
+    with pytest.raises(ConfigError, match="WAB_API_OWN_NETWORK"):
+        blocks_api_from_env({**AT_THE_DOOR, "WAB_API_OWN_NETWORK": "yes"})
 
 
 @pytest.mark.parametrize(
@@ -63,16 +71,41 @@ def test_the_door_s_address_is_platform_api_s_own_and_never_loopback():
     def own(address: str) -> bool:
         return address in {"172.20.0.5", "127.0.0.1", "::1"}
 
-    door = door_for(BlocksApi("http://blocks-api:8001", "blocks-api", 8001), lookup, own)
+    door = door_for(COMPOSE, lookup, own)
     assert door == N8nDoor(8001, frozenset({"172.20.0.5"}))
 
 
-def test_a_door_host_that_does_not_resolve_leaves_the_port_alone():
-    def nowhere(host: str) -> list[str]:
-        raise socket.gaierror("no such name")
+COMPOSE = BlocksApi("http://blocks-api:8001", "blocks-api", 8001, own_network=True)
 
-    door = door_for(BlocksApi("http://platform-api:8001", "platform-api", 8001), nowhere)
+
+def nowhere(host: str) -> list[str]:
+    raise socket.gaierror("no such name")
+
+
+def test_on_container_apps_the_port_alone_is_the_door_and_no_name_is_looked_up():
+    def never(host: str) -> list[str]:
+        raise AssertionError("Container Apps' name for platform-api is not an address of its own")
+
+    door = door_for(BlocksApi("http://platform-api:8001", "platform-api", 8001), never)
     assert door == N8nDoor(8001, frozenset())
+
+
+@pytest.mark.parametrize(
+    ("lookup", "own"),
+    [(nowhere, lambda address: True), (lambda host: ["172.20.0.5"], lambda address: False)],
+)
+def test_on_a_network_of_its_own_a_door_host_with_no_address_of_ours_stops_the_start(
+    lookup: Callable[[str], list[str]], own: Callable[[str], bool]
+):
+    with pytest.raises(ConfigError, match="blocks-api"):
+        door_for(COMPOSE, lookup, own)
+
+
+def test_the_door_lets_in_the_prefixes_of_the_routers_n8n_calls():
+    assert (
+        n8n_calls_http.router.prefix + "/",
+        practice_jira_http.API.split("api/")[0],
+    ) == N8N_ROUTES
 
 
 async def echo(scope: Scope, receive: Receive, send: Send) -> None:

@@ -15,9 +15,12 @@
 # - n8n's SSRF protection (ADR 0059, amended 3 Dec 2026) is on, with one blocked list, in this file,
 #   with deploy/compose.e2e.yaml laid over it, in deploy/compose.simulation.yaml and in Terraform,
 #   and each n8n allows by name only the host its blocks' API is at and that stack's mocks, and
-#   none of the platform's own host names;
+#   none of the platform's own host names (compose only: on Container Apps the allowed name is
+#   platform-api's, and infra/envs/dev/tests/n8n.tftest.hcl checks every app refuses a caller
+#   without its key);
 # - n8n calls platform-api at the door platform-api reads from the same WAB_API_URL, an alias on
-#   a network that n8n and platform-api alone sit on, with no way out (DG-NET).
+#   a network that n8n and platform-api alone sit on, with no way out, and the platform's own
+#   addresses hold every service that shares a network with n8n (DG-NET).
 # infra/envs/dev/tests/n8n.tftest.hcl checks the same of Terraform. Needs Docker, jq and python3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -183,6 +186,7 @@ for stack in config e2e; do
     | [$s | to_entries[] | select([.value.networks // {} | .[]? | .aliases? // [] | .[]] | index($host)) | .key] as $holders
     | [$s["platform-api"].networks // {} | to_entries[] | select(.value.aliases? // [] | index($host)) | .key] as $doors
     | [ (if $s["platform-api"].environment.WAB_API_URL == $url then empty else "platform-api reads WAB_API_URL as \($s["platform-api"].environment.WAB_API_URL // "unset"), not n8n'"'"'s \($url)" end),
+        (if $s["platform-api"].environment.WAB_API_OWN_NETWORK == "true" then empty else "platform-api doesn'"'"'t set WAB_API_OWN_NETWORK=true, so a door host with no address of its own would not stop its start" end),
         (if $holders == ["platform-api"] then empty else "\($host) is an alias of [\($holders | join(","))], not of platform-api alone" end),
         (if ($doors | length) == 1 then empty else "platform-api holds \($host) on \($doors | length) networks, not one" end),
         ($doors[] as $net | [$s | to_entries[] | select(.value.networks // {} | has($net)) | .key] | sort | if . == ["n8n", "platform-api"] then empty else "the \($net) network holds \(join(","))" end),
@@ -203,6 +207,24 @@ if [ "$terraform_on" = true ] && [ "$terraform_blocked" = "$blocked" ] && [ "$me
   pass "Terraform's 2 n8n apps get the same SSRF protection, each with its own allowed hosts."
 else
   fail "Terraform's SSRF protection is ${terraform_on:-unset} with ${terraform_blocked:-no list}, merged into $merged and given allowed hosts in $allowed of its 2 n8n apps."
+fi
+
+# The platform's own addresses (DG-NET) hold every service that shares a network with n8n, with
+# every profile on: a URL platform-api's settings name, or a name on its PLATFORM_SERVICES.
+docker compose --env-file "$work/env" -f deploy/compose.yaml --profile langfuse --profile knowledge config --format json >"$work/full.json"
+unlisted=$(jq -c '
+  .services as $s
+  | ($s.n8n.networks // {} | keys) as $nets
+  | [$s | to_entries[] | select(.key != "n8n" and (.key | startswith("mock-") | not))
+      | select(.value.networks // {} | keys | any(. as $k | $nets | index($k)))
+      | .key, (.value.networks // {} | to_entries[] | select(.key as $k | $nets | index($k)) | .value.aliases? // [] | .[])] as $neighbours
+  | [$s["platform-api"].environment | to_entries[] | .value | strings | capture("://([^/@]*@)?(?<h>[^/:?,]+)").h?] as $named
+  | ($s["platform-api"].environment.PLATFORM_SERVICES // "" | split(",")) as $listed
+  | $neighbours - $named - $listed | unique' "$work/full.json")
+if [ "$unlisted" = "[]" ]; then
+  pass "The platform's own addresses hold every service that shares a network with n8n."
+else
+  fail "platform-api's settings and PLATFORM_SERVICES leave out $unlisted, which share a network with n8n."
 fi
 
 # Terraform's n8n and platform-api read the one door, which infra/envs/dev/tests/n8n.tftest.hcl

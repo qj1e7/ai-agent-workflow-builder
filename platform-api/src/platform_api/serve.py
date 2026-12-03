@@ -16,7 +16,9 @@ def ports(env: Mapping[str, str]) -> list[int]:
 
 
 def main() -> None:
-    listeners = [socket.create_server(("0.0.0.0", port)) for port in ports(os.environ)]
+    listeners = [
+        socket.create_server(("0.0.0.0", port), backlog=2048) for port in ports(os.environ)
+    ]
     config = uvicorn.Config("platform_api.app:create_app", factory=True)
     uvicorn.Server(config).run(sockets=listeners)
 

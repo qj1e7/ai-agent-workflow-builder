@@ -3,11 +3,16 @@
 platform-api also listens on WAB_API_URL's port, and a request that comes in on it is n8n's. On a
 compose stack WAB_API_URL's host is platform-api's name on a network it shares with n8n alone, so
 a request to platform-api's address there is n8n's on any port too. At the door a request gets
-only the routes n8n calls, and Not Found for any other.
+only the routes n8n calls, and Not Found for any other. The practice Jira's own gate refuses a
+write there, as its key only browses.
 
 n8n's SSRF protection lets a block call that host by name and checks the address the block calls,
 never the Host header it writes. So the door goes by the address and port the connection reached,
-which uvicorn reads from the socket, and a block can't name its way past it."""
+which uvicorn reads from the socket, and a block can't name its way past it.
+
+On Container Apps the door is the port alone. A block can still reach the public listener through
+the environment's ingress, as anyone on the internet can, and Entra sign-in guards every person's
+route there (infra/envs/dev/main.tf, callers_need_a_key)."""
 
 import socket
 from collections.abc import Callable, Sequence
@@ -18,6 +23,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
+from platform_api.auth import ConfigError
 from platform_api.settings import BlocksApi
 
 N8N_ROUTES = ("/internal/v1/n8n/", "/practice-jira/rest/")
@@ -62,13 +68,19 @@ def door_for(
     lookup: Callable[[str], list[str]] = _lookup,
     own: Callable[[str], bool] = _own,
 ) -> N8nDoor:
-    """On Container Apps WAB_API_URL's host is the environment's name for platform-api, which
-    isn't an address of platform-api's own, so the port alone is the door there."""
+    if not api.own_network:
+        return N8nDoor(api.port, frozenset())
     try:
         found = lookup(api.host)
     except OSError:
         found = []
     mine = {address for address in found if not ip_address(address).is_loopback and own(address)}
+    if not mine:
+        raise ConfigError(
+            f"WAB_API_URL's host {api.host} names no address of platform-api's own, so a block "
+            "could reach every route at it. Put platform-api on a network it shares with n8n "
+            "alone, under that name."
+        )
     return N8nDoor(api.port, frozenset(mine))
 
 

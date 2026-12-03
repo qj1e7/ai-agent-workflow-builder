@@ -146,7 +146,7 @@ locals {
   callers_need_a_key = {
     platform-api  = "Entra sign-in on every person's route, and the node key on n8n's routes."
     agent-runtime = "X-Agent-Key on every route but /healthz and the static /v1/agents (agent-runtime/tests/test_api.py)."
-    n8n           = "Its owner's session or an API key. A Webhook trigger answers anyone who reaches n8n (ADR 0051), and Start from the Portal checks the start secret."
+    n8n           = "Its owner's session or an API key, and the runners' token on its broker's port. A Webhook trigger answers anyone who reaches n8n (ADR 0051), and Start from the Portal checks the start secret."
     portal        = "None needed: it serves the Portal's own files, and sends every API call to platform-api's public address."
   }
 
