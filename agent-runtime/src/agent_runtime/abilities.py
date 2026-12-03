@@ -281,6 +281,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain a stopped run, and retry it",
     ),
     _ready(
@@ -291,6 +292,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Change or pause your workflows",
     ),
     _ready(
@@ -313,6 +315,7 @@ CAPABILITIES: Final = (
         None,
         [],
         platform=True,
+        focus=True,
         short="Explain any workflow",
     ),
     # Simulation mode (ADR 0054). Planned here, since most places have no simulation n8n. It is

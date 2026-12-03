@@ -649,16 +649,16 @@ class CapabilitySpec(WireModel):
     )
     focus: bool = Field(
         description="True for what the lists of what the platform can do show: Home's lists, "
-        "Settings' How it works and the Planner's \"I can\". Every read our blocks make, summing "
-        "up, the one write, approval in Teams, and the drafter, which builds any other task "
-        "(ADR 0057)."
+        "Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every "
+        "read our blocks make, summing up, the one write, approval in Teams, the drafter, which "
+        "builds any other task (ADR 0057), and explaining and changing workflows."
     )
     tools: list[ToolId] = Field(description="The tools that do it. Empty unless it is ready.")
     short: str | None = Field(
         default=None,
-        description="The capability in a few words, as the chat's capabilities card names it: one "
-        "of its lines when it is ready, a name in its Not yet note when it isn't. None for one the "
-        "card leaves out.",
+        description="The capability in a few words, as the chat's capabilities card names it: a "
+        "focus line's words there, or a name in its Not yet note when it isn't built. None where "
+        "the card uses the plain words or leaves it out.",
     )
     instead: str | None = Field(
         default=None,
