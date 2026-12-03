@@ -1,0 +1,22 @@
+📊 Summary:
+   Total nodes: 569
+   Successful: 839
+   Failed: 0
+   AI Tools: 540
+   Tool Variants: 270
+   Version rows: 639
+   Triggers: 112
+   Webhooks: 84
+   With Properties: 837
+   With Operations: 557
+   With Documentation: 0
+
+🧹 Checking for templates to sanitize...
+   Found 2352 templates, sanitizing...
+📦 Loading package: n8n-nodes-base from n8n-nodes-base
+  Found 444 nodes in package.json
+📦 Loading package: @n8n/n8n-nodes-langchain from @n8n/n8n-nodes-langchain
+  Found 125 nodes in package.json
+📦 Loaded 569 nodes from packages
+✅ All canonical core nodes present
+   Database size: 73.7 MiB

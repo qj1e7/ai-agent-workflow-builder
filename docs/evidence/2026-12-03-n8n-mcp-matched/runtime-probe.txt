@@ -1,0 +1,3 @@
+--- matched wab/n8n-mcp: matches = True
+ERROR agent_runtime.drafter_knowledge: n8n-mcp describes another n8n than n8nio/n8n:2.42.6@sha256:526daa38b68e923cc00c5280d18b4da5d489f115a73bdbf3b8e452b184197a9a, so the drafter's knowledge tools are off. It gives n8n-nodes-base.if at 1, 2, 2.1, 2.2, 2.3, 2.4, where our n8n has 1, 2, 2.1, 2.2, 2.3. n8n-nodes-base.filter at 1, 2, 2.1, 2.2, 2.3, 2.4, where our n8n has 1, 2, 2.1, 2.2, 2.3. n8n-nodes-base.extractFromFile at 1, 1.1, 1.2, where our n8n has 1, 1.1. n8n-nodes-base.switch at 1, 2, 3, 3.1, 3.2, 3.3, 3.4, 3.5, where our n8n has 1, 2, 3, 3.1, 3.2, 3.3, 3.4.
+--- stock n8n-mcp 2.104.2: matches = False

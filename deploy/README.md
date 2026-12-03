@@ -160,8 +160,9 @@ docker compose -f deploy/compose.yaml --profile knowledge up --build --wait
 ```
 
 - The drafter keeps its own three tools until `DRAFTER_KNOWLEDGE_URL` is set. The token follows it, so the agent runtime gets both or neither.
-- `n8n-mcp` runs the pinned image in HTTP mode with telemetry off, no n8n address and no key. `DISABLED_TOOLS` turns off every tool but the seven knowledge tools, and it answers only with the token.
+- `n8n-mcp` runs our image, `wab/n8n-mcp`, in HTTP mode with telemetry off, no n8n address and no key. `DISABLED_TOOLS` turns off every tool but the seven knowledge tools, and it answers only with the token.
+- `deploy/n8n-mcp/Dockerfile` rebuilds n8n-mcp's database from the blocks of our pinned n8n, so it gives the drafter the block versions our n8n runs. `scripts/check-n8n-mcp-matches.sh` fails when the two disagree, and CI runs it. The agent runtime also keeps the knowledge tools off when n8n-mcp gives other versions of a few blocks than its catalogue.
 - It sits on the `knowledge` network alone with the agent runtime. The network is internal, so it has no way out, and nothing publishes its port.
-- Its file system is read-only. The image's start script copies its database of about 82 MB into a memory-backed folder at each start.
+- Its file system is read-only. The image's start script copies its database of about 45 MB into a memory-backed folder at each start.
 - A knowledge call that fails or takes over 10 seconds comes back to the drafter as "Not used", and the draft goes on with our catalogue.
 - Azure doesn't run it yet.
