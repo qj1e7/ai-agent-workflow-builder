@@ -223,8 +223,10 @@ async def troubleshoot(
     return TroubleshootingOut(
         run_id=run_id,
         failure=failure.data,
-        advice=explain_failure(failure.data),
-        answers=answers(failure.data, failure.ts.astimezone(settings.team_time_zone)),
+        advice=explain_failure(failure.data, principal.n8n_access),
+        answers=answers(
+            failure.data, failure.ts.astimezone(settings.team_time_zone), principal.n8n_access
+        ),
         found=found,
     )
 

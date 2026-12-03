@@ -250,6 +250,23 @@ MISSING_START = Advice(
 )
 
 
+YOURS_IN_N8N: Final[Mapping[str, str]] = {
+    SAFETY_STOPS[VERSION_FAILED_CHECK].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look at this "
+    "version in n8n, then start a new run once it passes the check.",
+    SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion: f"{NOTHING_READ_OR_WRITTEN} Check in n8n "
+    "who published this version, then start a new run.",
+    MISSING_START.suggestion: "Add Start from the Portal to it in n8n, then start a new run.",
+}
+"""Each suggestion that asks for someone with n8n access, as said to someone who has it."""
+
+
+def for_reader(advice: Advice, n8n_access: bool) -> Advice:
+    """The advice as the person reading it can act on it: someone with n8n access takes a step in
+    n8n themselves."""
+    own = YOURS_IN_N8N.get(advice.suggestion) if n8n_access else None
+    return advice if own is None else advice.model_copy(update={"suggestion": own})
+
+
 def inside_the_workflow(failure: RunFailedData) -> bool:
     """Whether the stop's cause can be in the workflow itself (ADR 0055, section 1): a block that
     failed in n8n, and not an outage of a source it read. It is an allow-list, so any other stop
@@ -298,7 +315,11 @@ def source_advice(stop: SourceStop) -> Advice:
     )
 
 
-def explain_failure(failure: RunFailedData) -> Advice:
+def explain_failure(failure: RunFailedData, n8n_access: bool = False) -> Advice:
+    return for_reader(_advice_for(failure), n8n_access)
+
+
+def _advice_for(failure: RunFailedData) -> Advice:
     stop = _source_stop(failure)
     if stop is not None:
         return source_advice(stop)
@@ -513,10 +534,11 @@ def _wait_first(advice: Advice) -> str:
     return ""
 
 
-def _safe_to_retry(failure: RunFailedData, retry: RetryAnswer) -> str:
+def _safe_to_retry(failure: RunFailedData, retry: RetryAnswer, n8n_access: bool) -> str:
     """The answer to "Safe to retry?". It starts with Yes or No, then says why."""
     if not retry.possible:
-        return f"No. This kind of stop can't be retried. {explain_failure(failure).suggestion}"
+        advice = explain_failure(failure, n8n_access)
+        return f"No. This kind of stop can't be retried. {advice.suggestion}"
     if not retry.asks_again:
         return (
             "Yes. A retry carries on from the write that was already approved, so nobody has to "
@@ -549,8 +571,11 @@ def what_happened(failure: RunFailedData, at: datetime | None = None) -> str:
     return explain_failure(failure).explanation
 
 
-def answers(failure: RunFailedData, at: datetime | None = None) -> Answers:
-    """The three answers to a stop. `at` is when it stopped, in the team's time zone."""
+def answers(
+    failure: RunFailedData, at: datetime | None = None, n8n_access: bool = False
+) -> Answers:
+    """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
+    `n8n_access` whether the person reading them has n8n access."""
     at_the_write = failure.stage == "acting"
     retry = RetryAnswer(
         possible=failure.retryable, asks_again=failure.retryable and not at_the_write
@@ -558,7 +583,7 @@ def answers(failure: RunFailedData, at: datetime | None = None) -> Answers:
     return Answers(
         what_happened=what_happened(failure, at),
         what_affected=MAYBE_WRITTEN if at_the_write else NOTHING_WRITTEN,
-        safe_to_retry=_safe_to_retry(failure, retry),
+        safe_to_retry=_safe_to_retry(failure, retry, n8n_access),
         retry=retry,
         next="retry" if retry.possible else "report",
     )
