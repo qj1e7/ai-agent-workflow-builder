@@ -319,15 +319,19 @@ class Store:
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
-        the viewer's own test run and was declined."""
+        the viewer's own test run and was declined. A new version's test run beside the one in
+        use is not the workflow's run: it is never one of them, and it is newer only once it
+        passed."""
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs r "
                 "WHERE r.state = 'AwaitingApproval' OR ((r.state = 'Failed' OR (r.state = "
                 "'Rejected' AND r.started_by = %s AND COALESCE((r.spec ->> 'test')::boolean, "
-                "false))) AND NOT EXISTS ("
+                "false))) AND NOT COALESCE((r.spec ->> 'beside')::boolean, false) AND NOT EXISTS ("
                 "SELECT 1 FROM orchestration.runs newer WHERE newer.use_case_id = r.use_case_id "
-                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id))) "
+                "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
+                "AND (newer.state = 'Succeeded' "
+                "OR NOT COALESCE((newer.spec ->> 'beside')::boolean, false)))) "
                 "ORDER BY r.started_at DESC, r.run_id DESC",
                 (viewer,),
             )

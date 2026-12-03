@@ -1876,7 +1876,11 @@ class Builder:
         if isinstance(tried, NoTestRun):
             return tried.words
         trial = replace(
-            spec, test=True, stops_at_gate=True, n8n=replace(spec.n8n, draft_version=tried)
+            spec,
+            test=True,
+            stops_at_gate=True,
+            beside=True,
+            n8n=replace(spec.n8n, draft_version=tried),
         )
         started = await self._runs.start_run(trial, by, f"fix-test:{tried}")
         return Trying(started.run_id, tried)

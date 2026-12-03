@@ -54,7 +54,7 @@ from platform_api.orchestration import (
 )
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
-from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
@@ -313,6 +313,12 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     tried = await c.change(sent["change_id"])
     assert tried["state"] == "tried"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "still the old one live"
+    test_run = await c.v.own.row(
+        "SELECT test_run_id FROM builder.changes WHERE change_id = %s", sent["change_id"]
+    )
+    assert test_run is not None
+    run = await c.v.own.lab.h.orchestrator.get_run(RunId(test_run["test_run_id"]))
+    assert run is not None and (run.record.spec.test, run.record.spec.beside) == (True, True)
     assert (await c.v.view(use_case_id))["version"] == 1
     await c.changes.work_once()
     assert (await c.change(sent["change_id"]))["state"] == "tried", "its test run hasn't ended"
