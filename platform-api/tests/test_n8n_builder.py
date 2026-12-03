@@ -30,9 +30,7 @@ from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import (
-    AgentRejected,
     AgentToRun,
-    AgentUnavailable,
     ApprovalOff,
     CannotRun,
     Linked,
@@ -42,21 +40,17 @@ from platform_api.orchestration import (
     Publisher,
     RanVersion,
     ReadFailed,
-    ReadReleasesRequest,
-    ReadReleasesResult,
-    ReleasesNotFound,
-    ReleasesNotRead,
-    ReleasesRead,
     TryAgain,
     WriteEntry,
     grade,
     next_run,
 )
-from platform_api.orchestration.agents import ReleaseRead
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.keys_in_use import SettingsKeys
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_calls import SourceReads
+from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
 from platform_api.wiring import BuilderTrials
@@ -96,14 +90,11 @@ class Drafts(N8nWorkflows):
         return self._error_workflow
 
 
-@dataclass
-class Releases:
-    answer: ReadReleasesResult | AgentUnavailable | AgentRejected
-
-    async def read_releases(
-        self, request: ReadReleasesRequest
-    ) -> ReadReleasesResult | AgentUnavailable | AgentRejected:
-        return self.answer
+def github_answering(status: int, body: object) -> SystemGitHub:
+    """GitHub's public API, read with no key, answering every read the same."""
+    answer = httpx.MockTransport(lambda request: httpx.Response(status, json=body))
+    client = httpx.AsyncClient(transport=answer)
+    return SystemGitHub(SettingsKeys({}), client, client)
 
 
 @dataclass
@@ -252,13 +243,12 @@ class N8nLab:
         return None if found is None else dict(found)
 
     def facts(
-        self, releases: Releases | None = None, reads: Mapping[str, SourceReads] | None = None
+        self, github: SystemGitHub | None = None, reads: Mapping[str, SourceReads] | None = None
     ) -> BuilderWorkflowFacts:
-        reader = releases or Releases(ReleasesRead(releases=[]))
         return BuilderWorkflowFacts(
             self.lab.h.db,
             self.lab.builder,
-            reader,
+            github or github_answering(200, []),
             WRITES,
             reads=reads or {},
             systems=HeldNow(HELD),
@@ -552,27 +542,41 @@ async def test_a_watched_package_is_never_a_github_place(n8n_lab: N8nLab):
     assert "express" not in places
 
 
-async def test_a_read_block_gets_the_releases_newest_first_or_github_s_trouble(n8n_lab: N8nLab):
-    read = ReleasesRead(
-        releases=[
-            ReleaseRead(tag="1.2.16", name="1.2.16", published_at="2026-11-12T08:00:00Z"),
-            ReleaseRead(tag="1.2.15", name=None, published_at=None),
-        ]
-    )
-    items = await n8n_lab.facts(Releases(read)).read("github_releases", REPO, None)
-    assert [item["id"] for item in items] == ["1.2.16", "1.2.15"]  # type: ignore[index]
-    trouble = ReleasesNotRead(message="GitHub returned 503 Service Unavailable.", retryable=True)
-    failed = await n8n_lab.facts(Releases(trouble)).read("github_releases", REPO, None)
-    assert failed == ReadFailed("GitHub returned 503 Service Unavailable.")
-    down = await n8n_lab.facts(Releases(AgentUnavailable("down"))).read(
-        "github_releases", REPO, None
-    )
-    assert down == ReadFailed("down")
+async def test_a_read_block_gets_the_counted_releases_newest_first_or_github_s_trouble(
+    n8n_lab: N8nLab,
+):
+    """Only stable releases whose tag the tag rule takes count, as the Version checker counts."""
+    releases = [
+        {"tag_name": "1.2.17rc1", "prerelease": True},
+        {"tag_name": "cli==0.4.37"},
+        {"tag_name": "1.2.16", "name": "1.2.16", "published_at": "2026-11-12T08:00:00Z"},
+        {"tag_name": "1.2.15", "draft": True},
+        {"tag_name": "v1.2.14", "body": "Notes."},
+    ]
+    items = await n8n_lab.facts(github_answering(200, releases)).read("github_releases", REPO, None)
+    assert items == [
+        {
+            "kind": "release",
+            "id": "1.2.16",
+            "name": "1.2.16",
+            "published_at": "2026-11-12T08:00:00Z",
+        },
+        {"kind": "release", "id": "v1.2.14", "name": None, "published_at": None},
+    ]
+    down = await n8n_lab.facts(github_answering(503, {})).read("github_releases", REPO, None)
+    assert down == ReadFailed("GitHub returned 503 Service Unavailable.")
+    limited = github_answering(403, {"message": "API rate limit exceeded for 203.0.113.7."})
+    told = await n8n_lab.facts(limited).read("github_releases", REPO, None)
+    assert told == ReadFailed("GitHub is limiting how often we can ask it. Try again later.")
+    refused = await n8n_lab.facts(github_answering(401, {})).read("github_releases", REPO, None)
+    assert refused == ReadFailed("GitHub answered 401 Unauthorized.")
 
 
 async def test_a_repository_github_does_not_have_is_not_found_at_the_source(n8n_lab: N8nLab):
     """25 Nov walk-through: zzfake-owner/no-such-repo-xyz was read as GitHub trouble to try
     again, so the Read block stopped with only "Our platform could not do this step (HTTP 503)"."""
     gone = "zzfake-owner/no-such-repo-xyz"
-    read = await n8n_lab.facts(Releases(ReleasesNotFound())).read("github_releases", gone, None)
+    read = await n8n_lab.facts(github_answering(404, {"message": "Not Found"})).read(
+        "github_releases", gone, None
+    )
     assert read == NotFoundAtSource("GitHub", gone)

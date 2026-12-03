@@ -60,7 +60,7 @@ from platform_api.monitoring import (
     TraceScores,
     callback_for,
 )
-from platform_api.orchestration import KEYS, RunStarted, TryAgain, self_test
+from platform_api.orchestration import KEYS, RunStarted, SystemGitHub, TryAgain, self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
@@ -194,6 +194,7 @@ class Services:
     connections: Connections
     people: People
     confluence: ConfluencePages
+    github: SystemGitHub
     sandbox_staff: SandboxStaff
     sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
@@ -347,6 +348,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
     app.state.confluence = services.confluence
+    app.state.github = services.github
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
     app.state.fix_parts = services.fix_parts
@@ -593,6 +595,24 @@ def node_writes(settings: Settings) -> list[WriteEntry]:
     return [replace(write, places=places) for write in NODE_WRITES]
 
 
+GITHUB_TIMEOUT_SECONDS = 10.0
+
+
+def system_github(
+    settings: Settings, keys: PlatformKeys | None, addresses: PlatformAddresses
+) -> SystemGitHub:
+    """The GitHub our Read block and the agents read (DG13): GitHub's System key, or with no
+    n8n, the settings' key, or none. Nothing writes to GitHub, so it is the key n8n's GitHub
+    block holds too."""
+    client = httpx.AsyncClient(timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=GITHUB_TIMEOUT_SECONDS, follow_redirects=False
+    )
+    given = settings.n8n_keys.get("github")
+    found = keys or SettingsKeys({} if given is None else {"github": key_in_use("github", given)})
+    return SystemGitHub(found, client, vetted)
+
+
 def read_sources(
     settings: Settings, jira: JqlSearch, confluence: ConfluencePages
 ) -> dict[str, SourceReads]:
@@ -817,6 +837,7 @@ async def build(settings: Settings) -> Services:
         if system_keys is None
         else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
     )
+    github = system_github(settings, keys, platform_addresses(settings))
     builder = Builder(
         db,
         orchestrator,
@@ -826,7 +847,7 @@ async def build(settings: Settings) -> Services:
         schedules,
         orchestrator,
         n8n=n8n.drafts,
-        releases=agents,
+        github=github,
         writes=node_writes(settings),
         requests=orchestrator,
         open_runs=watch_facts,
@@ -1026,6 +1047,7 @@ async def build(settings: Settings) -> Services:
         connections=connections,
         people=people,
         confluence=confluence,
+        github=github,
         sandbox_staff=sandbox_staff,
         sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
@@ -1136,4 +1158,5 @@ class Runner:
         await self._services.confluence.close()
         if self._services.cosmos is not None:
             await self._services.cosmos.close()
+        await self._services.github.close()
         await self._services.db.close()

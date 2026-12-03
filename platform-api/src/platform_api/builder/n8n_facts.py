@@ -32,14 +32,14 @@ from platform_api.orchestration import (
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
-    AgentRejected,
     AgentToRun,
-    AgentUnavailable,
     CannotRun,
     CardInput,
     CardRun,
     CardSpec,
     Deployed,
+    GitHubNotRead,
+    GitHubReleases,
     KnownOptions,
     MadeKey,
     NodeOption,
@@ -50,18 +50,16 @@ from platform_api.orchestration import (
     Publisher,
     RanVersion,
     ReadFailed,
-    ReadReleasesRequest,
-    ReadReleasesResult,
     ReadSources,
-    ReleasesNotFound,
-    ReleasesNotRead,
     RunSpec,
     SettingsCheck,
     SourceRead,
     SourceReads,
     WriteEntry,
     card_bindings,
+    counted,
     known_options,
+    not_read_words,
     release_of,
 )
 from platform_api.shared import UseCaseId, UserId
@@ -113,10 +111,10 @@ class Specs(Protocol):
     async def run_spec_for(self, use_case_id: UseCaseId) -> object: ...
 
 
-class ReleaseReader(Protocol):
-    async def read_releases(
-        self, request: ReadReleasesRequest
-    ) -> ReadReleasesResult | AgentUnavailable | AgentRejected: ...
+class GitHubReads(Protocol):
+    async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
+        """A repository's newest releases, with GitHub's System key now (system_github)."""
+        ...
 
 
 def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[str, str]) -> str:
@@ -159,7 +157,7 @@ class BuilderWorkflowFacts:
         self,
         db: Database,
         specs: Specs,
-        releases: ReleaseReader | None,
+        github: GitHubReads | None,
         writes: Sequence[WriteEntry],
         keys: MadeKeys | None = None,
         reads: Mapping[str, SourceReads] | None = None,
@@ -173,7 +171,7 @@ class BuilderWorkflowFacts:
         """Where each system a deploy record names is now. With none given, no record's systems
         are in place, so no version runs."""
         self._specs = specs
-        self._releases = releases
+        self._github = github
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
@@ -356,21 +354,17 @@ class BuilderWorkflowFacts:
         return [NodeOption(repo, name) for repo, name in sorted(named.items())]
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
-        """A repository's counted releases, newest first, through the agent runtime, which holds
-        GitHub's key. A repository GitHub doesn't have is not found at the source."""
-        if source != GITHUB_RELEASES or self._releases is None:
+        """A repository's counted releases, newest first: its stable releases that the tag rule
+        takes, read with GitHub's System key, the place every deploy record names. A repository
+        GitHub doesn't have is not found at the source."""
+        if source != GITHUB_RELEASES or self._github is None:
             return ReadFailed("Our platform does not read this source yet.")
-        answer = await self._releases.read_releases(
-            ReadReleasesRequest(repo=place, tag_pattern=TAG_PATTERN)
-        )
-        match answer:
-            case AgentUnavailable(detail) | AgentRejected(detail):
-                return ReadFailed(detail)
-            case ReleasesNotRead(message=message):
-                return ReadFailed(message)
-            case ReleasesNotFound():
+        match await self._github.releases(place):
+            case GitHubNotRead(failure="not_found"):
                 return NotFoundAtSource("GitHub", place)
-            case _:
+            case GitHubNotRead() as failed:
+                return ReadFailed(not_read_words(failed))
+            case GitHubReleases(releases=found):
                 return [
                     {
                         "kind": "release",
@@ -378,5 +372,5 @@ class BuilderWorkflowFacts:
                         "name": release.name,
                         "published_at": release.published_at,
                     }
-                    for release in answer.releases
+                    for release in counted(found, TAG_PATTERN)
                 ]
