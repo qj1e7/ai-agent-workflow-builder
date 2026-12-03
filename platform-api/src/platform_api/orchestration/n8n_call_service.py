@@ -635,10 +635,12 @@ class NodeCalls:
         self, uow: UnitOfWork, record: RunRecord, execution: N8nExecutionId
     ) -> RunRecord:
         """The run works again when the execution that waited for its approved request to carry
-        on calls, even before our record of the wake (DG-ASK)."""
-        if not isinstance(record.state, AwaitingApproval | Lost):
+        on calls, even before our record of the wake (DG-ASK). Only a run that carries on by Yes
+        reads its request here: one whose Yes makes a proposal takes it at its write."""
+        state = record.state
+        if not isinstance(state, AwaitingApproval | Lost) or state.on_yes != "carry_on":
             return record
-        held = await self._the_request(uow, record.state)
+        held = await self._the_request(uow, state)
         moved = carries_on(record.state, execution, held, uow.now)
         return record if moved is None else await self._commit(uow, record, moved)
 
