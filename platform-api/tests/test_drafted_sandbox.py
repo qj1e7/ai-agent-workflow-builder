@@ -60,6 +60,7 @@ from tests.test_drafted_workflows import (
     Sandbox,
     drafted,
 )
+from tests.test_n8n_versions import saved_in_n8ns_editor
 from tests.test_setup_approvals import Channel
 from tests.test_simulation_gateway import SANDBOX_SECRET, START_SECRET, Gateway, sandbox_of
 
@@ -656,6 +657,31 @@ async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     assert schedule_hour(held) == 17
     assert all(n["position"] != [123, 456] for n in held["nodes"]), "changed to the revision"
     assert after["sandbox"]["state"] == "built" and after["can_edit_in_n8n"] is False, "Bob reads"
+
+
+async def test_done_reads_a_copy_n8ns_editor_saved_with_its_defaults_left_out(lab: Lab):
+    """n8n's editor leaves the Read's source out as it saves, since it is at its default. Done
+    still finds the repository where a repository goes (walkthrough 3 Dec, blocker 1)."""
+    view = await lab.answer(await lab.start())
+    workflow_id = (await lab.open(view))["sandbox"]["workflow_id"]
+    saved_in_n8ns_editor(lab.sandbox.held[workflow_id])
+
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n/done"
+    done = await lab.call("alice", "POST", path)
+
+    assert done.status_code == 200, done.text
+    assert (done.json()["revision"], done.json()["in_n8n"]) == (3, None)
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.drafted_revisions"
+                " WHERE drafted_id = %s AND revision = 3",
+                (view["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None
+    [read] = [n for n in row["document"]["nodes"] if n["type"] == "CUSTOM.wabRead"]
+    assert read["parameters"] == {"source": "github_releases", "place": "langchain-ai/langgraph"}
 
 
 async def test_done_moves_the_edited_copy_back_to_the_gateways_space_by_the_id_it_kept(lab: Lab):

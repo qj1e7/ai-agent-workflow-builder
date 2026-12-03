@@ -6,11 +6,13 @@ workflow a version puts back joins its runs; a delete cancels the open request, 
 and deletes in n8n; a workflow deleted in n8n keeps its runs and versions."""
 
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -1017,17 +1019,27 @@ RULE_DEFAULTS: tuple[tuple[str, object], ...] = (
 )
 
 
+LEFT_OUT_AT: dict[str, dict[str, Any]] = {
+    "CUSTOM.wabRead": {"source": "github_releases", "place": "", "query": ""},
+    "CUSTOM.wabTell": {"where": "channel", "what": "result"},
+    "CUSTOM.wabAgent": {"agent": "", "inputs": {}},
+    "CUSTOM.wabProposeChange": {"action": "", "place": "", "title": "", "body": "", "subject": ""},
+}
+"""Each parameter of our blocks that n8n's editor leaves out at this value as it saves, as n8n's
+own code does in tests/golden/pack_saves.json."""
+
+
 def saved_in_n8ns_editor(workflow: dict[str, Any]) -> None:
     """What n8n 2.42.6's editor writes as it saves a workflow the platform laid out, with no block
     touched, as docs/evidence/n8n-editor-save/editor_save.txt shows for every layout: a
-    parameter at its default is left out, IF's condition options gain its leftValue, and the
-    settings gain its binary mode."""
+    parameter at its default is left out, in an Agent's inputs too, and so is a Read's query
+    where n8n doesn't show it. IF's condition options gain its leftValue, and the settings gain
+    its binary mode."""
     editors_own = {"executionOrder": "v1", "binaryMode": "separate"}
     workflow["settings"] = {**editors_own, **workflow["settings"]}
     for node in workflow["nodes"]:
+        saved_as_n8ns_editor_saves(node)
         parameters = node["parameters"]
-        if node["type"] == "CUSTOM.wabRead" and parameters.get("source") == "github_releases":
-            del parameters["source"]
         if node["type"] == "n8n-nodes-base.if":
             parameters["conditions"]["options"]["leftValue"] = ""
         if node["type"] == "n8n-nodes-base.scheduleTrigger":
@@ -1035,6 +1047,31 @@ def saved_in_n8ns_editor(workflow: dict[str, Any]) -> None:
                 for key, default in RULE_DEFAULTS:
                     if interval.get(key) == default:
                         del interval[key]
+
+
+def saved_as_n8ns_editor_saves(node: dict[str, Any]) -> None:
+    """One of our blocks as n8n's editor saves it: each parameter at its default left out."""
+    parameters = node["parameters"]
+    if node["type"] == "CUSTOM.wabRead" and parameters.get("source") != "jira_tickets":
+        parameters.pop("query", None)
+    for key, default in LEFT_OUT_AT.get(node["type"], {}).items():
+        if parameters.get(key) == default:
+            del parameters[key]
+    for row in (parameters.get("inputs") or {}).get("input", []):
+        for key in ("name", "value"):
+            if row.get(key) == "":
+                del row[key]
+
+
+PACK_SAVES = Path(__file__).parent / "golden" / "pack_saves.json"
+"""Our blocks as n8n 2.42.6's own code runs and saves them: docs/evidence/n8n-editor-save."""
+
+
+def test_our_blocks_are_saved_here_as_n8ns_editor_saves_them():
+    for case in json.loads(PACK_SAVES.read_text())["cases"]:
+        node = {"type": case["type"], "parameters": deepcopy(case["parameters"])}
+        saved_as_n8ns_editor_saves(node)
+        assert node["parameters"] == case["saved"], case
 
 
 def adding_a_schedule_at_three(workflow: dict[str, Any]) -> None:
@@ -1094,6 +1131,72 @@ def test_a_layout_n8ns_editor_saved_untouched_has_no_change(schedule: Schedule):
     saved = deepcopy(laid_out)
     saved_in_n8ns_editor(saved)
     assert changes_between(laid_out, saved) == ["Published again, with no change to its blocks."]
+
+
+def ours(name: str, node_type: str, **parameters: Any) -> dict[str, Any]:
+    return {"name": name, "type": node_type, "typeVersion": 1, "parameters": parameters}
+
+
+AT_DEFAULTS: dict[str, Any] = {
+    "nodes": [
+        ours("Read releases", "CUSTOM.wabRead", source="github_releases", place="a/b"),
+        ours(
+            "Check",
+            "CUSTOM.wabAgent",
+            agent="card-1",
+            inputs={"input": [{"name": "Project", "value": ""}]},
+        ),
+        ours(
+            "Propose",
+            "CUSTOM.wabProposeChange",
+            action="jira.create_ticket",
+            place="MOCK",
+            title="",
+            body="",
+            subject="",
+        ),
+        ours("Tell Teams channel", "CUSTOM.wabTell", where="channel", what="result"),
+    ],
+    "connections": {},
+    "settings": {},
+}
+"""Our blocks with parameters at the defaults the pack declares, written out as a layout writes
+them."""
+
+
+def test_our_blocks_saved_in_n8ns_editor_without_their_defaults_are_no_change():
+    """The approval page, the drift check and its banner compare a version with what n8n holds,
+    which n8n's editor saved with every default left out (walkthrough 3 Dec, finding 6)."""
+    saved = deepcopy(AT_DEFAULTS)
+    for node in saved["nodes"]:
+        saved_as_n8ns_editor_saves(node)
+    assert saved["nodes"][-1]["parameters"] == {}, "n8n saves Tell at its defaults as {}"
+
+    assert changes_between(AT_DEFAULTS, saved) == ["Published again, with no change to its blocks."]
+    assert changes_between(saved, AT_DEFAULTS) == ["Published again, with no change to its blocks."]
+    assert run_digest(saved) == run_digest(AT_DEFAULTS)
+
+
+@pytest.mark.parametrize(
+    ("block", "parameter", "value"),
+    [
+        ("Tell Teams channel", "where", "email"),
+        ("Tell Teams channel", "what", "only_when_something_to_report"),
+        ("Read releases", "source", "confluence_page"),
+        ("Propose", "subject", "langgraph 1.2.0"),
+    ],
+)
+def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
+    block: str, parameter: str, value: str
+):
+    changed = deepcopy(AT_DEFAULTS)
+    for node in changed["nodes"]:
+        if node["name"] == block:
+            node["parameters"][parameter] = value
+        saved_as_n8ns_editor_saves(node)
+
+    assert changes_between(AT_DEFAULTS, changed) == [f"Changed “{block}”."]
+    assert run_digest(changed) != run_digest(AT_DEFAULTS)
 
 
 async def test_settings_saved_in_another_order_are_no_change(v: Versions):
