@@ -55,12 +55,12 @@ revision's digest, and acts only on that owner's copy, as two owners' revisions 
 The simulation n8n's own environment holds the start secret and the node key, since Start from
 the Portal checks a start with one and our blocks send the other. A workflow under simulation can't
 read either: n8n blocks expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), and
-Code runs in the external task runner, which holds none of n8n's settings. Every block runs in a
-simulation, HTTP Request and Code included (mock_setup.py). What keeps them in is the simulation,
-not the copy: its networks are internal, and n8n's SSRF protection refuses every address but this
-gateway's and the mocks' (spike DG-S2). That protection lets any block call this gateway by name,
-so every route here but /healthz refuses a call that is not signed with its routes' secret or does
-not send the node key.
+Code runs in the external task runner, which holds none of n8n's settings. Code runs in a
+simulation, and HTTP Request runs when it is written out to a mock (mock_setup.py). n8n's SSRF
+protection refuses a list of address ranges, every private one included, and lets past the host
+names it is given, this gateway's among them (spike DG-S2). So any block can call this gateway by
+name, and every route here but /healthz refuses a call that is not signed with its routes' secret
+or does not send the node key.
 
 People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build and run there
 whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret

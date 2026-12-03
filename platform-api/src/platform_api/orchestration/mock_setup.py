@@ -14,26 +14,38 @@ simulation tried and what it did not:
   tried (ADR 0054, Upkeep). The pin is the scenario's own, or an item that says it was pinned. The
   version's own pinned output is never used, since it may be what a real run read.
 
-Every block n8n could load gets a mode, so no block is refused (ADR 0061, DG12). HTTP Request and
-Code run as they are because the simulation keeps them in, not this copy: its networks are
-internal, n8n's SSRF protection refuses every address but the gateway's and the mocks', and Code
-runs in the external task runner, which holds no secret (spike DG-S2). The setup refuses only a
-version it can't copy as it is: two blocks with one name, or pins for a block that runs.
+Every block n8n could load gets a mode, so no block is refused (ADR 0061, DG12). The setup refuses
+only a version it can't copy as it is: two blocks with one name, or pins for a block that runs.
+
+HTTP Request runs only when its address is written out and its host is one of the simulation's
+mocks, with no proxy and no pagination to send it on, so it can't call out even where the
+simulation n8n has a way out. Any other is pinned. Code runs: it has no fetch, environment or files
+in the external task runner, which holds no secret, and its one way out is n8n's request helper.
+That rests on the runner and on the simulation's internal networks, which
+scripts/simulation_isolation.py checks have no route out, beside n8n's SSRF protection, which
+refuses a list of address ranges and lets the mocks' and the gateway's host names past (spike
+DG-S2).
 
 The copy names no key the version names. A block that runs against a mock names the mock key the
-setup made in the simulation n8n, and every other block names none.
+setup made in the simulation n8n, and every other block names none. A value under a name for a
+key, in a header, a query, a body or a field of one of n8n's blocks, and anything shaped like a key
+in any block, is hidden in the copy, whatever the block's mode (P2).
 
 The setup reaches only the simulation n8n it is given, through that n8n's own API key. The
 simulation gateway gives it the one it holds, at an address only the simulation's network has.
 """
 
 import asyncio
+import json
+import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
+from urllib.parse import urlsplit
 
+from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.n8n import N8nCredential, N8nWorkflow
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
@@ -59,9 +71,23 @@ NOT_PINNABLE = "A scenario may pin only a block with no mock."
 NO_SUCH_BLOCK = "The version has no block by this name."
 NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
 NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
-RUN_AS_THEY_ARE = frozenset({"n8n-nodes-base.httpRequest", "n8n-nodes-base.code"})
-"""n8n's blocks a copy runs as written, though the class file can't describe what they do. The
-simulation keeps them in (spike DG-S2), and a simulation is worth little without them."""
+CALLS_OUT = (
+    "It calls an address that isn't written out to one of the simulation's mocks, so its output "
+    "is pinned."
+)
+HTTP_REQUEST = "n8n-nodes-base.httpRequest"
+CODE = "n8n-nodes-base.code"
+WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)
+"""An address written out in full, with nothing in it that could read as another host to n8n."""
+SENT_ON = ("proxy", "pagination")
+"""HTTP Request's options that send it to an address other than the one written out."""
+SLACK_HOST = "slack.com"
+NAMED_LIKE_A_KEY = re.compile(
+    r"token|secret|passw|pwd|api[-_]?key|authori[sz]ation|cookie|credential|signature|private"
+    r"|(?:^|[-_.\s])(?:auth|key|sig|session|bearer)(?:$|[-_.\s])",
+    re.IGNORECASE,
+)
+"""A header, query, body or field name whose value is a key, after camelCase is split."""
 
 
 @dataclass(frozen=True)
@@ -74,6 +100,8 @@ class MockKey:
     """At most 16 characters, as n8n's public API takes one."""
     name: str
     data: Mapping[str, str] = field(repr=False)
+    host: str
+    """The host name its mock answers at in the simulation's network."""
 
 
 @dataclass(frozen=True)
@@ -148,16 +176,22 @@ def mock_keys(
     keys: list[MockKey] = []
     if github_url:
         github = {"server": github_url, "accessToken": made_up()}
-        keys.append(MockKey("githubApi", "sim-mock-github", "Mock GitHub", github))
+        host = _host(github_url)
+        keys.append(MockKey("githubApi", "sim-mock-github", "Mock GitHub", github, host))
     if jira_url:
         cloud = {"domain": jira_url, "email": MOCK_EMAIL, "apiToken": made_up()}
-        keys.append(MockKey("jiraSoftwareCloudApi", "sim-mock-jira", "Mock Jira", cloud))
+        host = _host(jira_url)
+        keys.append(MockKey("jiraSoftwareCloudApi", "sim-mock-jira", "Mock Jira", cloud, host))
         pat = {"domain": jira_url, "personalAccessToken": made_up()}
-        keys.append(MockKey("jiraSoftwareServerPatApi", "sim-mock-jirapat", "Mock Jira", pat))
+        keys.append(MockKey("jiraSoftwareServerPatApi", "sim-mock-jirapat", "Mock Jira", pat, host))
     if slack_token:
         slack = {"accessToken": slack_token}
-        keys.append(MockKey("slackApi", "sim-mock-slack", "Mock Slack", slack))
+        keys.append(MockKey("slackApi", "sim-mock-slack", "Mock Slack", slack, SLACK_HOST))
     return {key.kind: key for key in keys}
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower()
 
 
 def plan_copy(
@@ -170,12 +204,13 @@ def plan_copy(
     nodes: list[dict[str, Any]] = []
     refused: list[RefusedBlock] = []
     used: dict[str, MockKey] = {}
+    hosts = frozenset(key.host for key in keys.values())
     for node in cast(list[Mapping[str, Any]], version.get("nodes") or []):
         name, node_type = str(node.get("name")), str(node.get("type"))
         if any(block.block == name for block in blocks):
             refused.append(RefusedBlock(name, node_type, f'Two blocks share the name "{name}".'))
             continue
-        mode, key = _mode(name, node_type, node, keys)
+        mode, key = _mode(name, node_type, node, keys, hosts)
         blocks.append(mode)
         nodes.append(_copied(node, mode, key))
         if key is not None:
@@ -191,7 +226,7 @@ def plan_copy(
         return SetupRefused(tuple(refused))
     settings = cast(Mapping[str, Any], version.get("settings") or {})
     document: dict[str, Any] = {
-        "name": version.get("name"),
+        "name": _hidden(version.get("name"), by_name=False),
         "nodes": nodes,
         "connections": deepcopy(cast(Mapping[str, Any], version.get("connections") or {})),
         "settings": {
@@ -206,14 +241,22 @@ def plan_copy(
 
 
 def _mode(
-    name: str, node_type: str, node: Mapping[str, Any], keys: Mapping[str, MockKey]
+    name: str,
+    node_type: str,
+    node: Mapping[str, Any],
+    keys: Mapping[str, MockKey],
+    hosts: frozenset[str],
 ) -> tuple[BlockMode, MockKey | None]:
-    if node_type in RUN_AS_THEY_ARE:
+    parameters = cast(Mapping[str, object], node.get("parameters") or {})
+    if node_type == CODE:
         return BlockMode(name, node_type, "runs"), None
+    if node_type == HTTP_REQUEST:
+        if _calls_a_mock(parameters, hosts):
+            return BlockMode(name, node_type, "runs"), None
+        return BlockMode(name, node_type, "pinned", why=CALLS_OUT), None
     entry = NODE_CLASSES.entry(node_type)
     if not isinstance(entry, OnType):
         return BlockMode(name, node_type, "pinned", why=NO_MOCK), None
-    parameters = cast(Mapping[str, object], node.get("parameters") or {})
     runs = isinstance(NODE_CLASSES.verdict(node_type, node.get("typeVersion"), parameters), Runs)
     match entry.simulated:
         case Pinned(why=why):
@@ -233,6 +276,14 @@ def _mode(
             return BlockMode(name, node_type, "mock", mock=mock), key
 
 
+def _calls_a_mock(parameters: Mapping[str, object], hosts: frozenset[str]) -> bool:
+    url = parameters.get("url")
+    written = WRITTEN_OUT.fullmatch(url) if isinstance(url, str) else None
+    options = parameters.get("options")
+    sent_on = isinstance(options, Mapping) and any(o in options for o in SENT_ON)
+    return written is not None and written.group(1).lower() in hosts and not sent_on
+
+
 def _mock_key(
     mock: Mock, parameters: Mapping[str, object], keys: Mapping[str, MockKey]
 ) -> MockKey | None:
@@ -250,6 +301,9 @@ def _mock_key(
 def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> dict[str, Any]:
     copied = deepcopy(dict(node))
     copied.pop("credentials", None)
+    if "parameters" in copied:
+        ours = mode.node_type.startswith(OURS)
+        copied["parameters"] = _hidden(copied["parameters"], by_name=not ours)
     if key is None or mode.mock is None:
         return copied
     spec = KEYS[mode.mock]
@@ -260,6 +314,52 @@ def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> di
     if parameters.get(spec.picks, spec.picked) != spec.by_kind[key.kind]:
         parameters[spec.picks] = spec.by_kind[key.kind]
     return copied
+
+
+def _hidden(value: object, *, by_name: bool, in_json: bool = False) -> Any:
+    """The value with every key in it hidden: anything shaped like a key, and with `by_name`, the
+    value of each name and value pair, or field of a JSON object written in a string, whose name
+    is one for a key. Our blocks' own names, such as an Agent's inputs, are left as they are."""
+    match value:
+        case str() if by_name and (inner := _json(value)) is not None:
+            return json.dumps(_hidden(inner, by_name=True, in_json=True))
+        case str():
+            return KEY_SHAPE.sub(HIDDEN, value)
+        case Mapping():
+            pairs = cast(Mapping[object, object], value)
+            hidden = {k: _hidden(v, by_name=by_name, in_json=in_json) for k, v in pairs.items()}
+            if not by_name:
+                return hidden
+            name = hidden.get("name")
+            if isinstance(name, str) and "value" in hidden and _named_like_a_key(name):
+                hidden["value"] = HIDDEN
+            if in_json:
+                for field_name in [k for k in hidden if isinstance(k, str)]:
+                    plain = not isinstance(hidden[field_name], Mapping | list)
+                    if plain and _named_like_a_key(field_name):
+                        hidden[field_name] = HIDDEN
+            return hidden
+        case list():
+            items = cast(list[object], value)
+            return [_hidden(v, by_name=by_name, in_json=in_json) for v in items]
+        case _:
+            return value
+
+
+def _named_like_a_key(name: str) -> bool:
+    return NAMED_LIKE_A_KEY.search(re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)) is not None
+
+
+def _json(text: str) -> object | None:
+    """A JSON object or list written in a string, as HTTP Request's JSON headers, query and body
+    hold one. None for anything else, an expression included."""
+    if not text.lstrip().startswith(("{", "[")):
+        return None
+    try:
+        parsed: object = json.loads(text)
+    except ValueError:
+        return None
+    return cast(object, parsed) if isinstance(parsed, Mapping | list) else None
 
 
 def _pins(blocks: Sequence[BlockMode], scenario: Mapping[str, Items]) -> dict[str, Any]:
