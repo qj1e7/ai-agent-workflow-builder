@@ -95,7 +95,7 @@ def test_safety_a_turned_off_step_asks_nobody_and_guards_nothing():
     assert ask_steps(document) == {}
 
 
-@pytest.mark.parametrize("count", [2, "2", "={{ 1 }}", 3, None], ids=str)
+@pytest.mark.parametrize("count", [2, "2", "={{ 1 }}", 3, True, False, 1.5, None], ids=str)
 def test_safety_a_count_the_checker_can_t_read_asks_two_approvers(count: object):
     document = access_review()
     node(document, ASK)["parameters"] = {} if count is None else {"approvers": count}
