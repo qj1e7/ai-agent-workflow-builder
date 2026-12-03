@@ -709,6 +709,18 @@ def write_words(write: AskedWrite) -> str:
     return ASKED_WORDS if write.asked else SKIPPED_WORDS
 
 
+async def turning_on(conn: Connection, use_case_id: str) -> bool:
+    """Its deploy passed its test run, so the deploy's last step may turn it on: the one way a
+    Draft the platform carries in n8n goes on."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys WHERE use_case_id = %s AND state = 'tested'",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return row is not None
+
+
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
     row = await (
         await conn.execute(
