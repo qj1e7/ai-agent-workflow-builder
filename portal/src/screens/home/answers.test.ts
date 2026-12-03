@@ -176,10 +176,10 @@ describe('the lists Home shows without being asked', () => {
     expect(groups).not.toHaveProperty('notYet')
   })
 
-  it('hold only what software versioning uses, and every one of those', () => {
+  it('hold what the platform can do, the drafter too, and every one of those', () => {
     const groups = capabilityGroups(CAPS)
     const focus = CAPS.capabilities.filter((entry) => entry.focus)
-    expect(focus.map((entry) => entry.id).sort()).toEqual(['github.releases', 'jira.create', 'packages.versions', 'teams.ask'])
+    expect(focus.map((entry) => entry.id).sort()).toEqual(['confluence.read', 'github.releases', 'jira.create', 'jira.read', 'packages.versions', 'summarise', 'teams.ask', 'workflows.draft'])
     expect(groups.can.map((entry) => entry.id).sort()).toEqual(focus.map((entry) => entry.id).sort())
   })
 

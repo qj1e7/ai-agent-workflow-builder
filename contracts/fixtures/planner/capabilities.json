@@ -15,7 +15,7 @@
       "last_ok_at": "2026-11-09T01:00:00Z",
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [
         "jira.search",
         "jira.read_ticket"
@@ -100,7 +100,7 @@
       "last_ok_at": null,
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "agents": []
     },
@@ -142,7 +142,7 @@
       "last_ok_at": "2026-11-09T01:00:00Z",
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [
         "confluence.read_page"
       ],
@@ -263,9 +263,9 @@
       "fix": null,
       "connection": null,
       "last_ok_at": null,
-      "needs_model": false,
+      "needs_model": true,
       "platform": true,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "agents": []
     },

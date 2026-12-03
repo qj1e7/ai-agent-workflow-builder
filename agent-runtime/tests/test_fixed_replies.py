@@ -214,9 +214,9 @@ def test_a_cant_with_nothing_close_adds_what_the_app_is_for_and_what_it_can_do()
         form="cant", text=f"I can't book meeting rooms. {nothing_close()}"
     )
     assert nothing_close() == (
-        "This app runs repetitive work for you. I can only check software for new releases on "
-        "GitHub, check Maven Central and npm packages for new versions, create a Jira ticket "
-        "after approval, and ask Approvers for approval in Teams."
+        "This app runs repetitive work for you. I can read Jira tickets, check software for new "
+        "releases on GitHub, read the Confluence pages the team allows, create a Jira ticket "
+        "after approval, and draft an n8n workflow from your words, for an Approver to check."
     )
 
 

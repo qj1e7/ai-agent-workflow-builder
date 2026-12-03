@@ -1728,12 +1728,13 @@ def test_the_route_says_when_the_reading_found_a_task_and_leaves_it_out_otherwis
 
 
 def test_a_question_about_sending_emails_gets_the_registry_s_words_for_email():
-    """Not "the only change I can make is one new Jira ticket": the plural names email too."""
+    """Not "the only change I can make is one new Jira ticket": the plural names email too. What
+    she has instead is where the platform does reach people, not where run results show."""
     answer = answer_of(read(asks_about="abilities"), "Can you send emails?")
 
     assert isinstance(answer, CantAnswer)
     assert [(r.note, r.system, r.instead) for r in answer.cant] == [
-        ("I can't send email yet.", "email", "Run results show here, in the chat.")
+        ("I can't send email yet.", "email", "Approval requests go to Approvers in Teams.")
     ]
 
 

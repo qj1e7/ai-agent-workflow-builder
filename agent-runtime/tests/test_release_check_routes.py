@@ -46,7 +46,6 @@ def rows(card: SetupCardAnswer) -> dict[str, tuple[str, str]]:
         "please check n8n for new versions",
         "Kindly check n8n for new releases",
         "Pls check n8n for new releases",
-        "Track n8n releases",
         "Can you check n8n for new releases?",
         "Could you check n8n for new releases?",
         "Would you check n8n for new releases?",
@@ -61,6 +60,20 @@ def test_a_bare_order_to_check_one_software_is_its_own_card(task: str, watched: 
     assert answer.name == "n8n release check"
     assert rows(answer)["look_for"] == ("New releases of n8n", "understood")
     assert rows(answer)["schedule"][1] == "missing", "a time is never guessed"
+
+
+def test_a_bare_watch_of_software_the_watchlist_doesn_t_hold_is_its_own_card():
+    answer = answer_of(read(watchlist_word="Track"), "Track n8n releases", facts())
+    assert isinstance(answer, SetupCardAnswer), answer
+    assert answer.name == "n8n release check"
+
+
+def test_a_bare_watch_of_software_the_watchlist_holds_is_the_watchlist_s_answer():
+    """The watchlist already watches it, so nothing new is offered (3 Dec amendment to ADR 0053
+    item 4). "Check" asks for a check, which stays a workflow of its own."""
+    answer = answer_of(read(watchlist_word="Track"), "Track n8n releases", facts("n8n"))
+    assert isinstance(answer, WatchlistAnswer), answer
+    assert answer.software == "n8n"
 
 
 @pytest.mark.parametrize(
@@ -83,10 +96,18 @@ def test_a_question_about_the_newest_version_keeps_its_answer(task: str):
 
 def test_a_change_beside_a_release_check_is_crossed_beside_its_own_card():
     task = "Watch Redis releases, and update Redis to 9.0.0"
-    answer = answer_of(read(software="Redis"), task, facts("Redis"))
+    answer = answer_of(read(software="Redis"), task, facts())
     assert isinstance(answer, CantAnswer), answer
     assert isinstance(answer.alternative, SetupCardAnswer), "never the watchlist instead"
     assert answer.alternative.name == "Redis release check"
+    assert [row.text for row in answer.cant] == ["update Redis to 9.0.0"]
+
+
+def test_a_change_beside_a_watch_of_watched_software_is_crossed_beside_the_watchlist():
+    task = "Watch Redis releases, and update Redis to 9.0.0"
+    answer = answer_of(read(software="Redis"), task, facts("Redis"))
+    assert isinstance(answer, CantAnswer), answer
+    assert isinstance(answer.alternative, WatchlistAnswer), answer
     assert [row.text for row in answer.cant] == ["update Redis to 9.0.0"]
 
 

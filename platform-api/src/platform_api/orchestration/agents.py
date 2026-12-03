@@ -1304,6 +1304,7 @@ class WorkflowNotDrafted(WireModel):
     status: Literal["not_drafted"] = "not_drafted"
     why: Literal["gave_up", "no_tool_call", "too_long", "failed"]
     message: str
+    instead: str | None = None
     catalogue: str
     sent_back: list[SentBack]
     turns: int

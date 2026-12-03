@@ -187,6 +187,7 @@ CAPABILITIES: Final = (
         "jira",
         ["jira.search", "jira.read_ticket"],
         needs_model=True,
+        focus=True,
     ),
     _ready(
         "jira.find_by_update",
@@ -215,7 +216,7 @@ CAPABILITIES: Final = (
         "look past the 50 newest tickets",
         "A search stops there.",
     ),
-    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True),
+    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True, focus=True),
     _ready(
         "github.releases",
         "Check software for new releases on GitHub",
@@ -234,6 +235,7 @@ CAPABILITIES: Final = (
         "confluence",
         ["confluence.read_page"],
         needs_model=True,
+        focus=True,
     ),
     # ADR 0025, first part. The Version checker reads these on the watchlist only, so no agent
     # card or model can use its two tools. The words leave out known vulnerabilities: the reply
@@ -296,7 +298,9 @@ CAPABILITIES: Final = (
         None,
         None,
         [],
+        needs_model=True,
         platform=True,
+        focus=True,
         short="Draft an n8n workflow from your words, for an Approver to check",
     ),
     _ready(
@@ -819,7 +823,7 @@ class _Reader:
 
     def can(self) -> str:
         if self.abilities is ABILITIES:
-            return f"I can only {ready_list()}."
+            return f"I can {ready_list()}."
         return f"I can only {_listed(list(dict.fromkeys(a.plain for a in self.abilities)))}."
 
 
@@ -827,10 +831,24 @@ def _listed(plain: list[str]) -> str:
     return plain[0] if len(plain) == 1 else f"{', '.join(plain[:-1])}, and {plain[-1]}"
 
 
+IN_ONE_SENTENCE: Final = (
+    "jira.read",
+    "github.releases",
+    "confluence.read",
+    "jira.create",
+    "workflows.draft",
+)
+"""The Ready lines the Planner's "I can" sentence names: the reads and the write our blocks make,
+and the drafter, which builds any other task (ADR 0057). A can't's note holds 300 characters, so
+the sentence leaves the rest of the `focus` lines to Home and Settings' How it works."""
+
+
 def ready_list() -> str:
-    """What the platform can do, in the registry's words: each Ready capability Home shows (its
-    `focus` mark), as "a, b, and c"."""
-    return _listed([_lower_first(c.plain) for c in CAPABILITIES if c.state == "ready" and c.focus])
+    """What the platform can do, in the registry's words, as "a, b, and c". The drafter is one of
+    them, so the list is never "only"."""
+    return _listed(
+        [_lower_first(c.plain) for c in CAPABILITIES if c.id in IN_ONE_SENTENCE and c.focus]
+    )
 
 
 APP_FOR: Final = "This app runs repetitive work for you."
@@ -1499,13 +1517,18 @@ def _past_the_newest(text: str) -> str | None:
     return next(c.cant for c in CAPABILITIES if c.id == "jira.find_older")
 
 
-SAID_FOR: Final = {
-    "Teams": ("teams.post", "post in Teams channels"),
-    "email": ("teams.post", "send email"),
-    "Confluence": ("confluence.change", None),
+SAID_FOR: Final[dict[str, tuple[str, dict[str, str]]]] = {
+    "Teams": ("teams.post", {"cant": "post in Teams channels"}),
+    "email": (
+        "teams.post",
+        {"cant": "send email", "instead": "Approval requests go to Approvers in Teams."},
+    ),
+    "Confluence": ("confluence.change", {}),
 }
 """The registry entry whose one-line can't stands for a part that sends to or changes the system
-it names, by that system's plain name, with the words for that system when the entry covers two."""
+it names, by that system's plain name, with the words for that system when the entry covers two:
+email's instead is where the platform does reach people, since run results showing in the chat
+is no answer to "Can you send emails?"."""
 
 
 def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
@@ -1524,9 +1547,9 @@ def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
     named = SAID_FOR.get(system or "")
     if named is None or (verb is not None and verb not in WRITES):
         return None
-    named_id, cant = named
+    named_id, words_for_it = named
     entry = next(c for c in CAPABILITIES if c.id == named_id)
-    return entry if cant is None else entry.model_copy(update={"cant": cant})
+    return entry.model_copy(update=words_for_it)
 
 
 def one_line_cant(entry: CapabilitySpec) -> str:

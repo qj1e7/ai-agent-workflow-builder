@@ -6135,6 +6135,18 @@
             ],
             "description": "Who has its copy open in their own space in the sandbox n8n, without the platform's keys. Done in n8n reads it back as a new revision."
           },
+          "instead": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it wasn't drafted, a task the drafter could draft in its place, in the person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
+            "title": "Instead"
+          },
           "made_by": {
             "description": "How the newest revision was made: by the drafter, by code from an answer, by a person in the sandbox n8n (read back by Done, or the start of Build it in the sandbox), or refined on practice systems.",
             "enum": [

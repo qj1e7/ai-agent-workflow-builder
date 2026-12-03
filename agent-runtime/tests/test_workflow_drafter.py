@@ -190,6 +190,68 @@ def test_a_draft_it_can_t_make_says_what_the_drafter_needs_to_know(catalogue: Ca
     assert result.message == f"{COULDNT_DRAFT} {needs}"
 
 
+CLEAN_UP = (
+    "I couldn't draft this because the only Jira change I can make is creating a ticket. I can't "
+    "close, delete or edit old tickets, so I'd need to know whether you want something else, such "
+    "as a list or report of old tickets."
+)
+"""The drafter's own reply to "Clean up old tickets" in the second browser walkthrough (B4-02)."""
+
+
+def test_a_draft_it_can_t_make_says_it_couldn_t_once(catalogue: Catalogue):
+    chat = scripted(AIMessage(content=CLEAN_UP))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message.casefold().count("couldn't draft") == 1, result.message
+    assert result.message == (
+        f"{COULDNT_DRAFT} The only Jira change I can make is creating a ticket. I can't close, "
+        "delete or edit old tickets, so I'd need to know whether you want something else, such "
+        "as a list or report of old tickets."
+    )
+
+
+def test_a_task_the_drafter_could_draft_instead_comes_apart_from_why(catalogue: Catalogue):
+    """The card offers it as a chip that sends it, so it is the task alone, on one line."""
+    said = (
+        "I can't close or delete tickets, only create one after approval.\n"
+        "Instead: Every Monday at 9am, list the tickets not updated for 90 days in a new ticket"
+    )
+    chat = scripted(AIMessage(content=said))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.message == (
+        f"{COULDNT_DRAFT} I can't close or delete tickets, only create one after approval."
+    )
+    assert result.instead == (
+        "Every Monday at 9am, list the tickets not updated for 90 days in a new ticket"
+    )
+
+
+@pytest.mark.parametrize(
+    "offered", ["Close the tickets older than a year", "Post the old tickets in Teams"]
+)
+def test_a_task_instead_that_asks_for_a_change_no_block_makes_is_never_offered(
+    catalogue: Catalogue, offered: str
+):
+    chat = scripted(AIMessage(content=f"I can't close tickets.\nInstead: {offered}"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.instead is None
+
+
+def test_no_task_instead_when_the_drafter_names_none(catalogue: Catalogue):
+    chat = scripted(AIMessage(content="Which tickets count as old?"))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue)
+
+    assert isinstance(result, WorkflowNotDrafted) and result.instead is None
+
+
 def test_a_reason_with_the_shape_of_a_key_is_never_shown(catalogue: Catalogue):
     chat = scripted(
         AIMessage(content="I can't use the key sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789.")

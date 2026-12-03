@@ -2,7 +2,7 @@ import type { CapabilitiesView } from '../../api/types'
 import { capabilityGroups, stateWords, whyNot } from './answers'
 import styles from './Planner.module.css'
 
-/** What the Planner can do for software versioning, straight from the platform's registry. Every entry's state is the platform's. */
+/** What the platform can do, straight from the platform's registry (its `focus` lines). Every entry's state is the platform's. */
 export function CapabilityLists({ view }: { view: CapabilitiesView }) {
   const { can, setup } = capabilityGroups(view)
   return (

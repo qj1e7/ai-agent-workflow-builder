@@ -7,6 +7,7 @@
   "state": "approved",
   "words": "Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new release and raises a ticket in MOCK",
   "said": null,
+  "instead": null,
   "started_at": "2026-11-17T01:00:00Z",
   "blocks": [
     {

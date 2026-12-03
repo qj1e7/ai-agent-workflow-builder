@@ -18,6 +18,7 @@ draft with "I couldn't draft that", never with the error's words."""
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -30,6 +31,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.utils.function_calling import convert_to_openai_function
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agent_runtime.abilities import changes_beyond_the_abilities
 from agent_runtime.catalogue import Catalogue, Json, NotInCatalogue
 from agent_runtime.contract import (
     COULDNT_DRAFT,
@@ -210,8 +212,10 @@ _RULES: Final = (
     "- Use the fewest blocks that do the task, and submit with submit_plan as soon as the plan "
     "is whole.\n"
     "- When the task can't be drafted at all, call no tool and say in one short sentence what you "
-    "would need to know to draft it, or which change no block can make. The person sees that "
-    "sentence after the words that you couldn't draft it.\n\n"
+    "would need to know to draft it, or which change no block can make. The person already sees "
+    "that you couldn't draft it, so don't say it again. When a close task is one you could draft "
+    "with these blocks, add a line of its own that starts with Instead: and gives that task in "
+    "the person's kind of words, as Instead: List the open bugs every Monday at 9am.\n\n"
     "Our own blocks come first:\n"
     "- Read (CUSTOM.wabRead) reads GitHub releases, Jira tickets or a Confluence page, only in "
     "places the team allows. Its place is a setting of kind repository, jira_project or "
@@ -371,9 +375,11 @@ class Draft:
 
     def not_drafted(self, why: NotDraftedWhy, said: str = "") -> WorkflowNotDrafted:
         log.warning("drafter: no draft (%s) after %d turns", why, self.turns)
+        message, instead = _not_drafted_words(said, self.request.words)
         return WorkflowNotDrafted(
             why=why,
-            message=_couldnt_draft(said),
+            message=message,
+            instead=instead,
             catalogue=self.catalogue.image,
             sent_back=self.sent_back,
             turns=self.turns,
@@ -445,14 +451,37 @@ class Draft:
         )
 
 
-def _couldnt_draft(said: str) -> str:
+INSTEAD: Final = re.compile(r"^\s*instead\s*:\s*(?P<task>.*?)[\s.]*$", re.IGNORECASE)
+SAYS_IT_COULDNT: Final = re.compile(
+    r"^(?:(?:sorry|unfortunately),?\s+)?i\s+(?:couldn['’]t|could\s+not|can['’]t|cannot|wasn['’]t\s+able\s+to|"
+    r"(?:am|was)\s+unable\s+to)\s+draft\s+(?:this|that|it|the\s+(?:task|request|workflow))"
+    r"(?:\s+as\s+an?\s+(?:n8n\s+)?workflow)?(?:\s*,)?\s*(?:because|as|since|[.:;])?\s*",
+    re.IGNORECASE,
+)
+"""The drafter saying again that it couldn't draft it, which the person's card already says."""
+INSTEAD_LIMIT: Final = 200
+
+
+def _not_drafted_words(said: str, asked: str) -> tuple[str, str | None]:
     """ "I couldn't draft that", then the drafter's own sentence on what it needs to know (ADR 0057,
-    decision 3), on one line and cut to `WHY_NOT_LIMIT`. A sentence with the shape of a key is
-    never shown."""
-    why = " ".join(said.split())
+    decision 3), on one line, cut to `WHY_NOT_LIMIT`, and without its own "I couldn't draft this
+    because", so it is said once. A line that starts "Instead:" is the task it could draft in this
+    one's place, kept whole or not at all, and only when it asks for no change but the ones our
+    blocks make, so the card never offers what can't be set up (principle 5). Words with the
+    shape of a key are never shown."""
+    lines = said.splitlines()
+    offered = [m.group("task") for m in map(INSTEAD.match, lines) if m is not None]
+    rest = " ".join(" ".join(line for line in lines if not INSTEAD.match(line)).split())
+    why = SAYS_IT_COULDNT.sub("", rest, count=1)
+    why = why[:1].upper() + why[1:]
     if len(why) > WHY_NOT_LIMIT:
         why = why[: WHY_NOT_LIMIT - 1].rsplit(" ", 1)[0] + "…"
-    return COULDNT_DRAFT if not why or KEY_SHAPES.search(why) else f"{COULDNT_DRAFT} {why}"
+    message = COULDNT_DRAFT if not why or KEY_SHAPES.search(why) else f"{COULDNT_DRAFT} {why}"
+    task = " ".join(offered[0].split()) if offered else ""
+    fits = 0 < len(task) <= INSTEAD_LIMIT and not KEY_SHAPES.search(task)
+    fits = fits and not changes_beyond_the_abilities(task)
+    same = task.casefold() == " ".join(asked.split()).casefold()
+    return message, task if fits and not same else None
 
 
 def _text(value: object) -> str:

@@ -456,8 +456,22 @@ def names_the_unbuilt(text: str) -> bool:
 
 
 def _fits_a_ready_line(fragment: str) -> bool:
-    """`ABILITIES`' own rule for a set-up card's parts, read as an action or as a search."""
+    """`ABILITIES`' own rule for a set-up card's parts, read as an action or as a search, or a
+    Ready line of the registry in its own words, as the Planner's "I can" says it: "draft an n8n
+    workflow from your words" is the drafter's, which no ability line holds (ADR 0057)."""
+    said = " ".join(fragment.casefold().strip(" .").split())
+    if said in READY_WORDS:
+        return True
     return why_not("do", fragment) is None or why_not("look_for", fragment) is None
+
+
+READY_WORDS: Final = frozenset(
+    " ".join(part.casefold().split())
+    for c in CAPABILITIES
+    if c.state == "ready"
+    for part in (c.plain, c.plain.split(",")[0])
+)
+"""Each Ready line's words, whole and up to its first comma, which is where a list splits it."""
 
 
 def _first_word(fragment: str) -> str:

@@ -41,7 +41,7 @@ from agent_runtime.contract import (
     WhyStoppedAnswer,
     WorkflowFact,
 )
-from agent_runtime.questions import COULD_NOT_ANSWER
+from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
 from agent_runtime.reading import SkipRead, TaskRead
 from tests.fakes import ScriptedChat
 
@@ -513,3 +513,34 @@ def test_a_free_reply_cant_is_no_cross_but_its_words_are_held_to_the_claim_and_s
     assert "no_done_claim" in scored(case(kinds=["question"]), done, part("x"))
     long = FreeReplyAnswer(form="answer", text="One. Two. Three. Four. Five.")
     assert "plain_and_short" in scored(case(kinds=["question"]), long, part("x"))
+
+
+def test_the_chip_for_watched_software_scores_the_watchlist_answer_and_never_a_release_check():
+    """Walkthrough 2 of 3 Dec 2026: the golden case for Home's chip while LangGraph is watched."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "chip-keep-track-watched")
+    assert isinstance(golden, AnythingCase) and golden.facts == HOME_FACTS
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        belongs_on_watchlist=True,
+        watchlist_word="Keep track of",
+        software="LangGraph",
+    )
+    chat = ScriptedChat(structured=[reading, QuestionReply(about_their_data=False)])
+    answered = ANYTHING.ask(chat, golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, WatchlistAnswer), shown
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+    assert "acceptable_kind" in scored(golden, card("LangGraph release check"))
+
+
+def test_the_email_question_s_golden_case_says_where_approval_requests_go():
+    """Walkthrough 2 of 3 Dec 2026, B4-01: a plain no about email, never where run results show."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "can-you-email")
+    reading = TaskRead(skips_the_yes=SkipRead(whose="nobody"), asks_about="abilities")
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    assert isinstance(answered.value, Answered), answered.value
+    shown = words_of(answered.value, golden.facts)
+    assert "I can't send email yet. Instead: Approval requests go to Approvers in Teams." in shown
+    assert "Run results" not in shown

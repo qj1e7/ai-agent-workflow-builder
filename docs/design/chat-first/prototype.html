@@ -1393,7 +1393,7 @@ const startCard = () => (W.user === 'bob'
 const cantCard = (head, alt, ask) => `<div class="card"><div class="c-head"><b>${head}</b></div>${alt ? `<p class="muted">${alt}</p>` : ''}${ask ? '<div class="c-foot"><span class="c-act"><button class="btn ghost sm" type="button" data-toast="Asked the team. Their answer will show here.">Ask the team</button></span></div>' : ''}</div>`;
 const CANT = [
   [/(teams|channel|slack)/, 'I can’t post in Teams channels yet', 'Run results show here, in the chat.', true],
-  [/e-?mail/, 'I can’t send email yet', 'Run results show here, in the chat.', true],
+  [/e-?mail/, 'I can’t send email yet', 'Approval requests go to Approvers in Teams.', true],
   [/(confluence|wiki)/, 'I can’t update Confluence yet', 'I can create a Jira ticket, after approval.', true],
   [/\b(delete|remove)\b.*\b(ticket|issue|jira|project)/, 'I don’t delete anything in Jira', 'A Jira admin can do that.', false],
 ];

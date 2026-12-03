@@ -171,6 +171,7 @@ from agent_runtime.tools import tools_text
 from agent_runtime.watch_words import (
     A_WATCH_OF_IT,
     WATCH_VERBS,
+    asks_to_watch,
     watch_verb_in,
     watches_it,
     watches_them,
@@ -852,8 +853,31 @@ _CHECK_VERBS: Final = r"(?:check|watch|monitor|track|follow|keep|add)\b"
 
 def one_software_check(read: TaskRead, request: str, facts: PlannerFacts | None) -> str | None:
     """The software a request asks to check on its own: a release check of one software, or
-    watched software asked at a time of its own (ADR 0053)."""
-    return release_check_of(read, request) or _watched_with_a_time(read, request, facts)
+    watched software asked at a time of its own (ADR 0053). A watch of software the watchlist
+    holds that asks for nothing it doesn't already do is no check of its own: the watchlist's
+    answer says it is watched."""
+    software = release_check_of(read, request)
+    if software is not None and _watchlist_does_it(read, request, facts, software):
+        return None
+    return software or _watched_with_a_time(read, request, facts)
+
+
+def _watchlist_does_it(
+    read: TaskRead, request: str, facts: PlannerFacts | None, software: str
+) -> bool:
+    """Whether the Software watchlist holds the software and already does all a request that only
+    asks to watch it asks for: no time but the watchlist's own, and no Jira project but its own."""
+    if facts is None or not asks_to_watch(request):
+        return False
+    if name_key(software) not in {name_key(w.name) for w in facts.watchlist or []}:
+        return False
+    stretch = schedule_stretch(read.schedule, request)
+    if stretch is not None and not _its_schedule(
+        request[stretch[0] : stretch[1]], facts.watchlist_schedule
+    ):
+        return False
+    ticket = _stretches(WATCHLISTS_OWN_TICKET, request)
+    return not _goes_elsewhere(read.place, request, ticket, facts.watchlist_project)
 
 
 def _watched_with_a_time(read: TaskRead, request: str, facts: PlannerFacts | None) -> str | None:

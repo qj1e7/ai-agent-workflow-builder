@@ -216,6 +216,14 @@ def test_a_lane_no_on_a_watched_software_keeps_the_watchlist_offer():
     assert isinstance(out.answer, WatchlistAnswer) and out.answer.software == "LangGraph"
 
 
+def test_home_s_chip_for_watched_software_keeps_the_watchlist_answer_past_the_lane():
+    """Not a second release check with a guessed ticket: the watchlist's answer, which says
+    LangGraph is already on it and opens it (3 Dec amendment to ADR 0053 item 4)."""
+    task = "Keep track of the LangGraph version"
+    out, _ = ask(QuestionReply(about_their_data=False), task=task, first=watch_reading("LangGraph"))
+    assert isinstance(out.answer, WatchlistAnswer) and out.answer.software == "LangGraph"
+
+
 def test_decide_leaves_which_software_cants_and_tasks_alone():
     request = AnswerRequest(
         task="Tell me when there's a new version", model=answer_request().model, facts=FACTS

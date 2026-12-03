@@ -9,7 +9,7 @@
         "note": "I can't send email yet.",
         "needs": "new_system",
         "system": "email",
-        "instead": "Run results show here, in the chat.",
+        "instead": "Approval requests go to Approvers in Teams.",
         "unsupported": false
       }
     ],

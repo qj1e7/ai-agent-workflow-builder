@@ -648,8 +648,10 @@ class CapabilitySpec(WireModel):
         description="True for what the platform does by itself, which Home leaves out of its lists."
     )
     focus: bool = Field(
-        description="True for what software versioning uses: checking releases, asking for "
-        "approval, creating the upgrade ticket. Home's lists show only these."
+        description="True for what the lists of what the platform can do show: Home's lists, "
+        "Settings' How it works and the Planner's \"I can\". Every read our blocks make, summing "
+        "up, the one write, the yes in Teams, and the drafter, which builds any other task "
+        "(ADR 0057)."
     )
     tools: list[ToolId] = Field(description="The tools that do it. Empty unless it is ready.")
     short: str | None = Field(
@@ -2367,6 +2369,11 @@ class WorkflowNotDrafted(WireModel):
         "failed: the platform's own code failed while it answered a tool, so it stopped."
     )
     message: str = COULDNT_DRAFT
+    instead: str | None = Field(
+        default=None,
+        description="One task, in the person's kind of words, that the drafter could draft in "
+        "this one's place, for the card's chip to send to the Planner. None when it named none.",
+    )
     catalogue: str
     sent_back: list[SentBack]
     turns: int = Field(ge=0)
