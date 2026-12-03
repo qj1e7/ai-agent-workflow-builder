@@ -1427,7 +1427,7 @@ class NodeCalls:
         proposed = await self._book.proposed_by(uow, record.run_id)
         own = [action for block, action in proposed if block in makes]
         held_back = tuple(
-            f"Left out, it needs an Approver's yes: {describe(action).line}."
+            f"Left out, it needs an Approver to approve it: {describe(action).line}."
             for block, action in proposed
             if block not in makes
         )

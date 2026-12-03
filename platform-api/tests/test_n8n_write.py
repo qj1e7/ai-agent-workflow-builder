@@ -699,7 +699,7 @@ async def test_a_test_run_counts_only_what_its_write_would_make_with_no_request(
     events = await w.h.log.read_after(run_id, 0)
     assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
     proposed = next(e for e in events if e.kind == "write_action_proposed")
-    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: B." in (
+    assert "Left out, it needs an Approver to approve it: Create Jira ticket in MOCK: B." in (
         proposed.summary
     )
 
@@ -731,7 +731,7 @@ async def test_safety_a_write_with_no_ask_never_makes_what_an_asked_write_s_bloc
     assert [t.title for t in await w.h.jira.tickets()] == ["B"], "A waits for an Approver"
     events = await w.h.log.read_after((await w.run()).run_id, 0)
     proposed = next(e for e in events if e.kind == "write_action_proposed")
-    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: A." in (
+    assert "Left out, it needs an Approver to approve it: Create Jira ticket in MOCK: A." in (
         proposed.summary
     )
 

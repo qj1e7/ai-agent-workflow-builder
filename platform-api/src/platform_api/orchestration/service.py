@@ -1017,7 +1017,9 @@ class Orchestrator:
             await self._store.record_leg_attempt(uow, run_id, Leg.ACT, acting.attempt, execution)
             record = await self._commit(uow, record, moved)
             proposal = await self._store.load_proposal(uow, acting.proposal_id)
-            assert acting.approval_id is not None, "the shared run workflow writes on a yes only"
+            assert acting.approval_id is not None, (
+                "the shared run workflow writes only with an approval"
+            )
             request = await self._store.load_approval(uow, acting.approval_id)
             assert proposal is not None and request is not None
             decisions = await self._store.load_decisions(uow, request.id)

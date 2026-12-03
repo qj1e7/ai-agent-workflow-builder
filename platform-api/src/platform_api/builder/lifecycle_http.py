@@ -234,7 +234,7 @@ async def get_planner_deploy(
     "/use-cases/{use_case_id}/deploy",
     description="Deploy to live, for a workflow the Planner laid out (ADR 0061, section 1). With "
     "the approval switch on, an Approver who didn't set it up or press it approves first. With "
-    "it off, it goes at once, and a press while an Approver's yes is awaited withdraws that "
+    "it off, it goes at once, and a press while an Approver's approval is awaited withdraws that "
     "request. Then the platform moves the version into its n8n, runs the real test run, which "
     "writes nothing, and turns it on in the presser's name if the test passes. Pressing again "
     "while a deploy is on its way answers the same. 409 when it can't be pressed now, with the "
