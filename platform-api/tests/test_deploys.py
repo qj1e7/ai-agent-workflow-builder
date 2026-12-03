@@ -1077,3 +1077,36 @@ async def test_a_run_finds_the_record_whose_settings_it_runs_with(lab: Lab, post
 
     assert ran is not None and ran.deployed is not None
     assert ran.deployed.record == source_id
+
+
+async def test_a_deploy_approval_finds_its_press_never_a_record_carried_from_it(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 7. A carried record keeps its source's approval, so the
+    approval's page and its decision must find the press it was asked for, never a version
+    carried from it since, whose writes the Approver never saw."""
+    laid = lay_out(RELEASE_CHECK)
+    later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc_a", ERROR_WORKFLOW)
+    assert later is not None
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_a", laid)
+        conn.execute(
+            "UPDATE builder.deploys SET approval_id = 'apr_a' WHERE deploy_id = %s", (source_id,)
+        )
+        _stored(conn, "uc_a", 2, "v2", later)
+    async with lab.db.transaction("builder") as uow:
+        source = await counted(uow.conn, "uc_a", run_digest(laid))
+        saved = Carrying(
+            "save_schedule", "uc_a", 2, "wf_uc_a", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
+        await carry(uow, saved, source, laid)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        # As the deploys' worker writes a record again, which puts its row after the carried one.
+        conn.execute(
+            "UPDATE builder.deploys SET systems = systems WHERE deploy_id = %s", (source_id,)
+        )
+    assert lab.deploys is not None
+
+    found = await lab.deploys.of_approval(ApprovalId("apr_a"))
+
+    assert found is not None and found.deploy_id == source_id
