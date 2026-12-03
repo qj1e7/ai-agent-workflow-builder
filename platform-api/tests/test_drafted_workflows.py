@@ -511,13 +511,15 @@ async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_
 
 
 async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab: Lab):
+    """The card asks one question at a time, so the words say this one and how many follow
+    (walkthrough 3, C2-02: "Answer 2 questions first" beside one question)."""
     lab.drafter.answers = [drafted(release_check(run_time=None))]
     view = await lab.start()
 
     assert (view["needed"], view["can_send"], view["question"]) == (2, False, "run_time")
-    assert view["why_not_send"] == "Answer 2 questions first"
+    assert view["why_not_send"] == "Answer this question, then 1 more"
     r = await lab.send(view["drafted_id"], view["revision"])
-    assert (r.status_code, r.json()["detail"]) == (409, "Answer 2 questions first")
+    assert (r.status_code, r.json()["detail"]) == (409, "Answer this question, then 1 more")
     assert lab.channel.posted == []
 
 
