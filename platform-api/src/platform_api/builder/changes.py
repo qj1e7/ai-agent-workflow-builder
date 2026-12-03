@@ -631,6 +631,7 @@ class Changes:
                 return live
             current = await _open_change(uow.conn, use_case_id, lock=True)
             if current is not None:
+                current = await self._with_deploy(current)
                 refused = await self._not_yours(current, person)
                 if refused is not None:
                     return refused
