@@ -125,7 +125,8 @@ export function Message({ message, me, onOpen }: { message: TeamsStubMessage; me
           <b>{PRODUCT}</b> · {shortTime(message.ts)}
         </p>
         <MessageBody message={message} onOpen={onOpen} />
-        <DecideHere approvalId={message.approval_id} me={me} />
+        {/* The Approvals API serves run approvals only. A set-up approval is decided on its own page. */}
+        {message.run_id === null ? null : <DecideHere approvalId={message.approval_id} me={me} />}
       </div>
     </li>
   )
