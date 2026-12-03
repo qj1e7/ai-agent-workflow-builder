@@ -899,6 +899,37 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
     return None if row is None else _deploy(row)
 
 
+_LIVE: Final = """
+    SELECT DISTINCT ON (use_case_id) * FROM builder.deploys
+    WHERE use_case_id = ANY(%s) AND state IN ('on', 'carried')
+    ORDER BY use_case_id, pressed_at DESC, deploy_id DESC
+"""
+
+
+async def keys_renewed(
+    conn: Connection, use_case_ids: Sequence[str], renewals: Mapping[str, Renewal]
+) -> dict[str, list[tuple[str, Renewal]]]:
+    """For each workflow, the systems its newest record that counts names whose key was renewed
+    after Deploy to live was pressed on what that record deploys, when the record took each
+    system's address and account. A renewal pauses nothing (ADR 0061, section 4), so the
+    workflow says it instead."""
+    if not renewals:
+        return {}
+    renewed: dict[str, list[tuple[str, Renewal]]] = {}
+    for row in await (await conn.execute(_LIVE, (list(use_case_ids),))).fetchall():
+        record = _deploy(row)
+        since = (await pressed_for(conn, record)).pressed_at
+        systems = () if record.described is None else record.described.systems
+        found = [
+            (place.system, renewal)
+            for place in systems
+            if (renewal := renewals.get(place.system)) is not None and renewal.at > since
+        ]
+        if found:
+            renewed[record.use_case_id] = found
+    return renewed
+
+
 async def moved_for_its_test(
     conn: Connection, n8n_workflow_id: str, n8n_version_id: str
 ) -> Deploy | None:
