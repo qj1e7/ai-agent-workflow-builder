@@ -20,6 +20,7 @@ from platform_api.orchestration.confluence_rest import (
     ConfluenceRefused,
     ConfluenceUnavailable,
 )
+from platform_api.orchestration.run_reads_http import still_deployed
 from platform_api.orchestration.spec import CardsTask
 from platform_api.orchestration.store import Store
 from platform_api.settings import Settings
@@ -59,6 +60,7 @@ async def _admit(request: Request, run_id: RunId, task: str, token: str) -> None
         record = await Store().load_run(uow, run_id)
     if record is None:
         raise HTTPException(status_code=404, detail="No such run")
+    await still_deployed(request, run_id)
     if not isinstance(record.spec.task, CardsTask):
         raise HTTPException(status_code=403, detail="This run does not read Confluence")
 

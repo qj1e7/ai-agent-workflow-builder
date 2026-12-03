@@ -164,6 +164,7 @@ async def _client(
     app.state.github = SystemGitHub(SettingsKeys({"github": GITHUB_KEY}), api, api)
     app.state.db = db
     app.state.node_calls = records or Records()
+    app.state.jira = app.state.confluence = None  # Reads nothing here.
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as http:

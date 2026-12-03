@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
@@ -643,6 +643,23 @@ class NodeCalls:
         moved = carries_on(record.state, execution, held, uow.now)
         return record if moved is None else await self._commit(uow, record, moved)
 
+    async def still_deployed(self, run_id: RunId) -> Refused | None:
+        """Why a run may not read now, or None. A system's key is read at each call, so each read
+        asks again whether the record the run's first call linked it to still makes its version
+        deployed, with each system it names at that place: a run in flight never reads a place
+        an Operator moved since, under its old record (the Fable review of DG13, minor 2). A run
+        no execution of ours is linked to is judged as before."""
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+            if record is None or not isinstance(record.state, Working):
+                return None
+            execution = record.state.execution
+            if await self._book.ran(uow, execution) is None:
+                return None
+            test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
+            found = await self._ran_version(uow, execution, test)
+        return found if isinstance(found, Refused) else None
+
     async def _ran_version(
         self, uow: UnitOfWork, execution: N8nExecutionId, test: bool
     ) -> RanVersion | Refused:
@@ -947,6 +964,11 @@ class NodeCalls:
         return await self._store.save_run(uow, record, record.state.touch(uow.now))
 
     async def _work(self, admitted: Admitted, call: NodeCall) -> Work:
+        moved = await self.still_deployed(admitted.run_id) if call.kind in READS else None
+        if moved is not None:
+            return Stopped(
+                Failure(FailureReason.SAFETY_DENIED, moved.detail, False, call.node_name)
+            )
         match call.work:
             case RecordCall():
                 return Done(Recorded(goes_on=True))
@@ -1547,6 +1569,11 @@ class NodeCalls:
         await self._activity.append(uow, record.run_id, moved.events)
         await self._watch.run_moved(uow, record, moved.state)
         return saved
+
+
+READS: Final[frozenset[NodeKind]] = frozenset({"read", "agent"})
+"""The calls that read a system with its key: our Read block, and an agent, which reads through
+our API while its block works."""
 
 
 def _one(person: UserId | None) -> tuple[UserId, ...]:
