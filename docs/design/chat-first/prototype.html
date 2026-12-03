@@ -3478,7 +3478,8 @@ function sbxLine() {
 }
 function dFoot(d) {
   const k = d.key;
-  if (d.status === 'inn8n') return [nw('Open in the sandbox editor, with practice keys only.'), `<button class="btn sm" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button>`];
+  if (d.status === 'inn8n' && d.stopAsk) return [nw('Stop editing? What you changed in the sandbox isn’t kept.'), `<button class="btn ghost sm" type="button" data-dkeep="${k}">${nw('Keep editing')}</button><button class="btn danger sm" type="button" data-dstopyes="${k}">${nw('Yes, stop editing')}</button>`];
+  if (d.status === 'inn8n') return [nw('Open in the sandbox editor, with practice keys only.'), `<button class="btn sm" type="button" data-ddone="${k}">${nw('Done in the sandbox')}</button><button class="btn ghost sm" type="button" data-dstop="${k}">${nw('Stop editing')}</button>`];
   if (d.status === 'sent') return ['Waiting for an Approver. You can’t approve your own draft.', ''];
   if (d.status === 'half') return ['1 of 2 approved, waiting for a second Approver.', ''];
   if (d.status === 'approved') return [`ok:${ICON.check}${dAcceptLine(d)}. Set up as a draft.`, `<button class="btn ghost sm" type="button" data-open="dw:${k}">Open it</button>`];
@@ -4065,6 +4066,9 @@ app.addEventListener('click', (e) => {
   if (pick('[data-sbxagain]')) { SBX = 'building'; refresh(); quiet(wait(1500).then(() => { if (SBX === 'building') { SBX = 'built'; refresh(); } })); return; }
   if (pick('[data-chgok]')) { chgDecide(true); return; }
   if (pick('[data-chgno]')) { chgDecide(false); return; }
+  if (pick('[data-dstop]')) { W.dw[pick('[data-dstop]').dataset.dstop].stopAsk = true; refresh(); return; }
+  if (pick('[data-dkeep]')) { W.dw[pick('[data-dkeep]').dataset.dkeep].stopAsk = false; refresh(); return; }
+  if (pick('[data-dstopyes]')) { const d = W.dw[pick('[data-dstopyes]').dataset.dstopyes]; d.stopAsk = false; d.status = 'draft'; refresh(); toast('Stopped editing. What you changed in the sandbox isn’t kept.'); return; }
   if (pick('[data-ddone]')) { quiet(dDone(pick('[data-ddone]').dataset.ddone)); return; }
   if (pick('[data-ftick]')) { const b = pick('[data-ftick]'); fTick(b); if (b.getAttribute('aria-checked') === 'true') $('.fl-why input', b.closest('.fl'))?.focus(); return; }
   if (pick('.sapprove')) { sApprove(pick('.sapprove').dataset.k); return; }
