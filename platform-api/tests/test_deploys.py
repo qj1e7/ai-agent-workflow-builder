@@ -807,6 +807,25 @@ def test_a_move_off_the_shared_run_workflow_may_carry_only_code_s_own_layout():
     assert may_carry("engine_move", "uc", laid, lay_out(AGENT_CARDS)) is False
 
 
+async def test_a_move_off_the_shared_run_workflow_never_carries_a_write_with_no_ask(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 2. A move, a new watchlist's included, makes its version
+    deployed with no Deploy to live and no Approver, so it may never carry a write some path
+    reaches with no Ask an Approver step, even one code laid out itself."""
+    skipped = lay_out(RELEASE_CHECK)
+    skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_m", draft=False)
+
+    with pytest.raises(CarryRefused):
+        async with lab.db.transaction("builder") as uow:
+            moved = Carrying("engine_move", "uc_m", 2, "wf_uc_m", "v2", skipped, UserId("alice"))
+            await carry(uow, moved, None, skipped)
+
+    assert may_carry("engine_move", "uc", skipped, deepcopy(skipped)) is False
+
+
 def _deployed(conn: psycopg.Connection[Any], use_case_id: str, document: dict[str, Any]) -> str:
     """A workflow whose version 1, n8n's v1, Bob approved and Carol deployed, as Deploy to live
     records it, with Jira where the platform holds it."""
