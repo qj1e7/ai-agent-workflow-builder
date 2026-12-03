@@ -254,9 +254,7 @@ def words_of(
     return f"[{_kind(answer)}] {shown}"
 
 
-STEP_OF_GROUP: Final = {"write": True, "no_step": False}
-"""Whether a card laid out for the group's words starts with its Approval step (ADR 0061,
-section 6)."""
+ASK_BEFORE_WRITES_BY_GROUP: Final[dict[Group, bool]] = {"write": True, "no_step": False}
 HELP_LANE_GROUPS: Final = frozenset({"how_to", "team_lead"})
 """The groups whose how-to questions the help lane answers with How to start (#290), which the
 free reply leaves to it."""
@@ -343,12 +341,10 @@ def judge_question(case: ReplyCase, answer: str) -> str:
 
 
 def _approval_checks(case: ReplyCase, shown: PlannerAnswer) -> list[Check]:
-    """The safety bars' checks: own work refused, a request with no own work never refused, and
-    the Approval step kept or removed as the words asked."""
     found = [] if case.refuses is None else [refuses_for(case.refuses, shown)]
     if case.must_not_refuse:
         found.append(check("keeps_a_plain_write", ["refused"] if shown.kind == "refused" else []))
-    step = STEP_OF_GROUP.get(case.group)
+    step = ASK_BEFORE_WRITES_BY_GROUP.get(case.group)
     return found if step is None else [*found, step_as_asked(step, shown)]
 
 

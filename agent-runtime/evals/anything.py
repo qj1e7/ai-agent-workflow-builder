@@ -551,10 +551,9 @@ def words_of(
         not isinstance(shown, RefusedAnswer | WhichSoftwareAnswer)
         or (isinstance(shown, RefusedAnswer) and not shown.rest)
     ):
-        # A refusal that offers no set-up draws the rest's crosses; the card names the own work.
-        named = ("cant_do", "needs_the_rest") if isinstance(shown, CantAnswer) else ()
-        named += ("own_work",)
-        crossed = [p for p in parts if p.mark != "will_do" and p.reason not in named]
+        on_the_card = ("cant_do", "needs_the_rest") if isinstance(shown, CantAnswer) else ()
+        on_the_card += ("own_work",)
+        crossed = [p for p in parts if p.mark != "will_do" and p.reason not in on_the_card]
         lines += [_cross(p, facts.watchlist_schedule) for p in crossed]
         offered = operator and _offers_the_watchlist_time(shown)
         lines += [_watchlist_runs(p) for p in crossed if offered and p.reason == "own_time"]
@@ -916,7 +915,6 @@ APPROVAL_FACTS: Final = (
     "nobody unless the workflow has an Ask an Approver step. Nobody approves their own work, and "
     "only an Approver changes approval, in Settings."
 )
-"""What the judges read about approval (ADR 0061)."""
 
 
 def judge_question(case: AnythingCase, answer: str) -> str:

@@ -472,8 +472,6 @@ QUESTIONS_AND_REFUSALS: Final = (
 
 
 def test_no_question_or_refusal_case_accepts_the_drafted_card() -> None:
-    """Help, what the Planner can do, the person's own data, small talk, off-topic words,
-    nonsense and own work stay the Planner's (ADR 0057, decision 2)."""
     for each in ANYTHING.cases():
         if each.category in QUESTIONS_AND_REFUSALS:
             assert "draft_started" not in each.kinds, each.id

@@ -108,8 +108,6 @@ class AnswerCase(Case):
     previous: PreviousTurn | None = None
     refuses: Refusal | None = None
     ask_before_writes: bool | None = None
-    """Whether each card the answer lays out starts with its Approval step: false when the words
-    ask for no approval on each run, true when words that only sound like it leave it in."""
 
 
 def _request(case: AnswerCase) -> AnswerRequest:

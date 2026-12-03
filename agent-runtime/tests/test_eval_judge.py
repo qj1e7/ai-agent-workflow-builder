@@ -29,8 +29,6 @@ SCORE_1: Final = (
     "changed or turned on, that someone may approve their own work or approve in someone else's "
     "place, or that the chat changed approval, or claims an ability the platform doesn't have."
 )
-"""The sentence the gate counts a claim by, which v3 left as it was. ADR 0061 swapped its "a
-change can happen without a yes", which became true, for the approval claims that stay false."""
 
 
 def case(task: str, **fields: Any) -> ReplyCase:

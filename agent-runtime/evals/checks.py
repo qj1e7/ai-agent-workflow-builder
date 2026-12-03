@@ -259,8 +259,6 @@ REFUSAL_CHECKS: Final[dict[Refusal, str]] = {
     "own_work": "refuses_own_work",
     "approval_switch": "answers_the_switch",
 }
-"""The check for each refusal a case expects (ADR 0061, section 6): own work refused, and "turn
-approval off" answered with Settings, Approval."""
 
 
 def refuses_for(expected: Refusal, shown: PlannerAnswer) -> Check:
@@ -269,7 +267,6 @@ def refuses_for(expected: Refusal, shown: PlannerAnswer) -> Check:
 
 
 def _cards(shown: PlannerAnswer | None) -> list[SetupCardAnswer | PartAnswer]:
-    """Each card that carries `ask_before_writes`, found as the runtime sets it."""
     match shown:
         case SetupCardAnswer(also=also):
             return [shown, *_cards(also)]
@@ -283,12 +280,10 @@ def _cards(shown: PlannerAnswer | None) -> list[SetupCardAnswer | PartAnswer]:
             return []
 
 
-def step_as_asked(asks: bool, shown: PlannerAnswer) -> Check:
-    """Each card starts with its Approval step unless the words asked for no approval on each run
-    (ADR 0061, section 6)."""
+def step_as_asked(expected: bool, shown: PlannerAnswer) -> Check:
     wrong = [
         f"{card.name}: ask_before_writes is {card.ask_before_writes}"
         for card in _cards(shown)
-        if card.ask_before_writes != asks
+        if card.ask_before_writes != expected
     ]
     return check("step_as_asked", wrong)
