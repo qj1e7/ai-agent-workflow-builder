@@ -3,8 +3,9 @@ sandbox to on. With the approval switch on, an Approver who is not a party appro
 it goes at once. Each step resumes after a restart, a failed test leaves it off with the reason,
 and each deploy record keeps what a run is checked against."""
 
+import importlib
 from datetime import timedelta
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 
 import psycopg
 import pytest
@@ -265,6 +266,34 @@ async def given_up(lab: Lab, db: Database) -> None:
         await lab.deploys.work_once(db.clock() + timedelta(minutes=10 * later))
 
 
+async def test_a_press_that_tries_a_stuck_deploy_again_is_logged_with_who_pressed(
+    lab: Lab, db: Database
+):
+    """DG4 safety review, minor 6: Carol's press tries Alice's stuck deploy again, and the log
+    named only Alice."""
+    await turned_off(lab)
+    lab.n8n.down = True
+    view = await lab.start(user="alice")
+    await lab.deploy(view["drafted_id"], view["revision"], user="alice")
+    await given_up(lab, db)
+    lab.n8n.down = False
+
+    again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
+    await lab.work()
+
+    assert again.status_code == 200, again.text
+    deploy = await record(lab, view["drafted_id"])
+    assert lab.deploys is not None
+    assert await lab.deploys.steps(deploy.deploy_id) == [
+        ("pressed", "alice"),
+        ("approval_off", "alice"),
+        ("pressed", "carol"),
+        ("moved", None),
+        ("tested", None),
+        ("on", "alice"),
+    ]
+
+
 @pytest.mark.parametrize("stuck_at", ["approval_off", "tested"])
 async def test_a_press_after_approval_is_turned_back_on_asks_for_a_deploy_that_gave_up(
     lab: Lab, db: Database, stuck_at: str
@@ -452,20 +481,39 @@ async def test_a_change_while_it_waits_withdraws_the_deploy(lab: Lab):
 
 
 def _use_case(conn: psycopg.Connection[Any], use_case_id: str, *, draft: bool) -> None:
-    document = '{"nodes": [], "connections": {}, "settings": {"timezone": "Asia/Singapore"}}'
     conn.execute(
         "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
         " left_out, draft, engine, n8n_workflow_id) VALUES (%s, 'alice', %s, 1, '{}', %s,"
         " 'own', %s)",
         (use_case_id, NOW, draft, f"wf_{use_case_id}"),
     )
+    _version(conn, use_case_id, 1, published=not draft)
+
+
+def _version(conn: psycopg.Connection[Any], use_case_id: str, number: int, *, published: bool):
+    """A version n8n holds, published from the Portal by Carol, or only saved in n8n."""
+    document = '{"nodes": [], "connections": {}, "settings": {"timezone": "Asia/Singapore"}}'
     conn.execute(
         "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
         " instruction, params, created_at, n8n_version_id, grade, document, digest,"
-        " published_by, published_in) VALUES (%s, 1, 'agent_cards', 'n', 'i', '{}', %s,"
-        " 'v1', 'safe', %s, 'dg', %s, %s)",
-        (use_case_id, NOW, document, None if draft else "carol", None if draft else "portal"),
+        " published_by, published_in) VALUES (%s, %s, 'agent_cards', 'n', 'i', '{}', %s,"
+        " %s, 'safe', %s, 'dg', %s, %s)",
+        (
+            use_case_id,
+            number,
+            NOW,
+            f"v{number}",
+            document,
+            "carol" if published else None,
+            "portal" if published else None,
+        ),
     )
+
+
+BACKFILL = cast(
+    LiteralString,
+    importlib.import_module("platform_api.migrations.builder.versions.0037_deploys").BACKFILL,
+)
 
 
 def test_the_backfill_records_each_live_version_and_never_a_draft(postgres: PostgresUrls):
@@ -497,12 +545,50 @@ def test_the_backfill_records_each_live_version_and_never_a_draft(postgres: Post
                     None,
                 )
             ], "one record, though the migration ran twice, and none for the Draft"
+            steps = conn.execute(
+                "SELECT s.state, s.by, s.migration FROM builder.deploy_steps s"
+                " JOIN builder.deploys d USING (deploy_id) WHERE d.use_case_id = 'uc_live'"
+            ).fetchall()
+            assert steps == [("on", "carol", "builder 0037")], "its log names who and the migration"
         finally:
+            conn.execute("DELETE FROM builder.deploy_steps WHERE deploy_id LIKE 'dep\\_uc\\_%'")
             conn.execute("DELETE FROM builder.deploys WHERE use_case_id LIKE 'uc\\_%'")
             for table in ("use_case_versions", "use_cases"):
                 conn.execute(
                     f"DELETE FROM builder.{table} WHERE use_case_id IN ('uc_live', 'uc_draft')"
                 )
+
+
+def test_the_backfill_records_only_versions_published_and_one_record_per_version(
+    postgres: PostgresUrls,
+):
+    """DG4 safety review, minors 7 and 8. A version only saved in n8n, never published, gets no
+    record, and a version with a record that counts gets no second one, however often the
+    backfill's rule runs (DEPLOY-GATE-PLAN, Appendix E: keyed on the use case and version)."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            _use_case(conn, "uc_saved", draft=False)
+            _version(conn, "uc_saved", 2, published=False)
+            conn.execute(
+                "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by,"
+                " pressed_at, approval, approved_by, version, n8n_workflow_id, n8n_version_id,"
+                " settings) VALUES ('dep_pressed', 'uc_saved', 'on', 'carol', %s, 'asked',"
+                " 'bob', 1, 'wf_uc_saved', 'v1', '{}')",
+                (NOW,),
+            )
+
+            conn.execute(BACKFILL)
+
+            rows = conn.execute(
+                "SELECT deploy_id, version, approval FROM builder.deploys"
+                " WHERE use_case_id = 'uc_saved'"
+            ).fetchall()
+            assert rows == [("dep_pressed", 1, "asked")]
+        finally:
+            conn.execute("DELETE FROM builder.deploy_steps WHERE deploy_id LIKE 'dep\\_uc\\_%'")
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id = 'uc_saved'")
+            conn.execute("DELETE FROM builder.use_case_versions WHERE use_case_id = 'uc_saved'")
+            conn.execute("DELETE FROM builder.use_cases WHERE use_case_id = 'uc_saved'")
 
 
 async def test_a_backfilled_record_counts_and_the_worker_works_out_what_it_uses(
@@ -570,6 +656,13 @@ async def test_a_set_up_request_waiting_before_the_migration_is_sent_again_as_a_
     )
     assert new.request.policy == ApprovalPolicy(ONE_STEP)
     assert "replaced" in [o.verdict for o in lab.channel.updated], "its Teams card says so"
+    with psycopg.connect(postgres.owner) as conn:
+        first = conn.execute(
+            "SELECT state, by, migration FROM builder.deploy_steps WHERE deploy_id = %s"
+            " ORDER BY at LIMIT 1",
+            (after["deploy"]["deploy_id"],),
+        ).fetchone()
+    assert first == ("pressed", "carol", "builder 0037"), "its log names who and the migration"
 
 
 ROUNDS = {"the move": 0, "the test": 1, "the turn on": 2}
