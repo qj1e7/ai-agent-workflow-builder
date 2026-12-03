@@ -518,9 +518,15 @@ def _secret(env: Mapping[str, str], name: str) -> str | None:
 def n8n_keys_from_env(env: Mapping[str, str], jira: JiraSettings) -> dict[KeySystem, N8nKey]:
     """Each N8N_KEY_ secret comes from Key Vault on Azure, and from deploy/.env or the e2e
     overlay elsewhere. The Jira key reads the platform's Jira unless N8N_KEY_JIRA_URL names
-    another, as the same flavor."""
+    another, as the same flavor. Every Jira block in n8n can use it, so it is never the JIRA_
+    writer's token, which only the write connector holds (the Fable review of DG13, minor 1)."""
     keys: dict[KeySystem, N8nKey] = {}
     if (token := _secret(env, "N8N_KEY_JIRA_TOKEN")) is not None:
+        if token == jira.token:
+            raise ConfigError(
+                "N8N_KEY_JIRA_TOKEN is JIRA_API_TOKEN, the account that makes approved changes. "
+                "Give n8n a Jira account that can only read, or leave N8N_KEY_JIRA_TOKEN empty."
+            )
         raw = env.get("N8N_KEY_JIRA_URL", "").strip() or jira.base_url
         if raw is None:
             raise ConfigError("N8N_KEY_JIRA_TOKEN is set, so set N8N_KEY_JIRA_URL too.")
