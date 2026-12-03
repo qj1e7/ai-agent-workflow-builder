@@ -26,6 +26,7 @@ from platform_api.orchestration.n8n_calls import (
     NO_YES,
     NOT_THE_RUNNING_BLOCK,
     TEST_RUN_WRITES_NOTHING,
+    VERSION_FAILED,
     AskCall,
     Deployed,
     ExecutionFacts,
@@ -810,3 +811,30 @@ async def test_safety_a_run_s_writes_are_judged_by_the_record_its_first_call_fou
         run = await w.run()
         assert isinstance(run.state, Succeeded)
         assert [d.deployed_by for d in run.state.written] == ["carol"]
+
+
+async def test_safety_a_retry_runs_under_its_run_s_record_or_not_at_all(
+    w: Writes, postgres: PostgresUrls
+):
+    """A retry n8n runs with the workflow as it is now may run with other settings, here the
+    newer record's, which makes Make the approved changes write with no request. It carries the
+    run on only under the record the run is linked to, whose settings it no longer runs with."""
+    two_records(postgres, older_asks=True)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    w.flaky.down = {"Upgrade LangGraph"}
+    await w.acting()
+    failed = await w.write()
+    assert isinstance(failed, WriteAnswer) and (failed.made, failed.of) == (0, 1)
+    w.flaky.down = set()
+
+    w.retried("201", of="101")
+    w.n8n.executions["201"] = replace(w.n8n.executions["201"], settings=LONDON)
+    running(w, "201", MAKE)
+    again = await w.write("201")
+
+    assert again == VERSION_FAILED
+    assert await w.tickets() == []
