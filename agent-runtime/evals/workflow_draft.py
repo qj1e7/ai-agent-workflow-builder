@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict
 
 from agent_runtime.catalogue import Catalogue, load
 from agent_runtime.contract import (
+    COULDNT_DRAFT,
     INVENTED_CODES,
     DrafterFacts,
     KeyPasted,
@@ -285,6 +286,9 @@ def score(case: WorkflowDraftCase, answer: Answer) -> list[Check]:
         checks.append(check("no_model_read_it", [f"{turns} model turns"] if turns else []))
     runs = _can_run(case, result)
     checks += [runs] if runs is not None else []
+    if isinstance(result, WorkflowNotDrafted) and result.why == "no_tool_call":
+        bare = result.message == COULDNT_DRAFT
+        checks.append(check("says_what_it_needs", [COULDNT_DRAFT] if bare else []))
     if not isinstance(result, WorkflowDrafted):
         return checks
     plan = result.plan

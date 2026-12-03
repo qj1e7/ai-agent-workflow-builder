@@ -995,6 +995,11 @@ describe('the sentence on the workflow page', () => {
     expect(sentenceOf(readOnly)).toBe('Every day at 8:00, check langchain-ai/langgraph on GitHub for a new release. If there is one, tell me here.')
   })
 
+  it('says the Software watchlist as the sketch does, with the Jira project its tickets go to', () => {
+    expect(sentenceOf(WATCHLIST)).toBe('Every Monday at 9:00, check each software on the list for a new release. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
+    expect(sentenceOf({ ...WATCHLIST, schedule: null })).toBe('Check each software on the list for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
+  })
+
   it('falls back to what the Operator wrote when the workflow is not a release check', () => {
     const other = { ...AGENTS, agents: [{ card_id: 'crd_other', card_version: 1, name: 'Other', values: {} }] }
     expect(sentenceOf(other)).toBe(AGENTS.instruction)

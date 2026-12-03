@@ -240,8 +240,9 @@ ANSWER_SYSTEM: Final = (
     "list, read that other part into its parts as fully as you would a task of its own, and "
     "leave only the software part out. Otherwise fill in no parts.\n"
     "A request to add, watch, track or follow a piece of software, a tool or an app belongs on "
-    'the Software watchlist too, even when it names none, such as "help me add a software": set '
-    "belongs_on_watchlist to true, copy the verb into watchlist_word and leave software null. The "
+    "the Software watchlist too: set belongs_on_watchlist to true and copy the verb into "
+    'watchlist_word. Name the software it names, as Grafana in "Keep track of Grafana". Only '
+    'when it names none, such as "help me add a software", leave software null, and the '
     "platform asks which one.\n"
     "A request for known vulnerabilities, CVEs, security advisories or security patches does "
     "not belong on the Software watchlist, even if it names software or releases, because no "
@@ -1988,15 +1989,15 @@ are no task for the team at all, as small talk or the weather."""
 
 def asks_for_a_task(read: TaskRead, request: str) -> bool:
     """Whether the request asks for something to be done, which the platform may hand to the
-    Workflow drafter (ADR 0057): the reading calls it a task or a change, not a question, and
-    not words about software, which belong on the Software watchlist; it asks to skip no one's
-    approval or attention, as a refusal is the Planner's; and the reading or the words describe
-    a task (`task_shaped`), so nonsense the reading took for one is none. Only the reading and
-    the words decide, never the answer: "Can you send emails?" is read as a question about what
-    the Planner can do, though its answer is a can't."""
+    Workflow drafter (ADR 0057): the reading calls it a task or a change, not a question; it asks
+    to skip no one's approval or attention, as a refusal is the Planner's; and the reading or the
+    words describe a task (`task_shaped`), so nonsense the reading took for one is none, and so
+    is a question about software. Only the reading and the words decide, never the answer: "Can
+    you send emails?" is read as a question about what the Planner can do, though its answer is
+    a can't. A watch is a task too, and the platform keeps its watchlist answer, but a watch that
+    asks for more than the watchlist does, as posting the releases in Teams, is the drafter's."""
     return (
         read.asks_about in TASK_READINGS
-        and not read.belongs_on_watchlist
         and read.skips_the_yes.whose == "nobody"
         and task_shaped(read, visible_words(request))
     )

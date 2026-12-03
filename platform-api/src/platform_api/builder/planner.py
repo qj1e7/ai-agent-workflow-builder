@@ -1127,17 +1127,12 @@ class PlannerFront:
                 return DraftStartedReply(drafted_id=started.drafted_id, refused=None)
 
     def _offer_draft(self, reply: PlannerReply, text: str | None) -> PlannerReply:
-        """A card from our blocks gains Build it with any n8n block, and so does a can't when a
-        part it can't do is one the drafter might reach. A part the platform refuses outright
-        offers nothing."""
-        if self._drafted is None or text is None:
+        """A card from our blocks gains Build it with any n8n block (ADR 0057, item 4). A can't
+        here answers words that ask for nothing to be built, as "Can you send emails?", because
+        a task's can't went to the drafter, so it offers nothing to build."""
+        if self._drafted is None or text is None or not isinstance(reply, SetupCardReply):
             return reply
-        if isinstance(reply, SetupCardReply) or (
-            isinstance(reply, CantReply | PartReply)
-            and not all(row.unsupported for row in reply.cant)
-        ):
-            return reply.model_copy(update={"draft_words": text})
-        return reply
+        return reply.model_copy(update={"draft_words": text})
 
     async def _intent(
         self, intent: Intent, use_case_id: str | None

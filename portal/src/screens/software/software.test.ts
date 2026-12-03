@@ -9,6 +9,7 @@ import {
   checkName,
   checkRepo,
   checkVersion,
+  addedTicketWords,
   addedVulnerabilityWords,
   homeAdd,
   countLine,
@@ -548,5 +549,11 @@ describe('adding a package from Home (ADR 0025)', () => {
     const added = homeAdd('LangGraph', 'github', 'langchain-ai/langgraph', 'ignored')
     expect(added).toEqual({ ok: true, value: { name: 'LangGraph', repo: 'langchain-ai/langgraph' } })
     if (added.ok) expect(addedVulnerabilityWords(added.value)).toBe('')
+  })
+})
+
+describe('the words after software is added from Home', () => {
+  it('names the Jira project the watchlist’s upgrade tickets go to, so the person sees where it writes', () => {
+    expect(addedTicketWords({ ticket_project: 'MOCK' })).toBe('If it falls behind, the watchlist creates an upgrade ticket in Jira project MOCK, after approval.')
   })
 })

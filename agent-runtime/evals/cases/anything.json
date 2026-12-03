@@ -20,6 +20,19 @@
   "note": "The team lead's own sentence, from a local test on Haiku 4.5."
  },
  {
+  "id": "chip-keep-track",
+  "category": "help",
+  "task": "Keep track of the LangGraph version",
+  "kinds": [
+   "setup_card",
+   "watchlist"
+  ],
+  "facts": {
+   "watchlist": []
+  },
+  "note": "Walkthrough of 3 Dec 2026, finding 12: Home's own chip names the software, so it never asks which one."
+ },
+ {
   "id": "how-does-this-work",
   "category": "help",
   "task": "How does this work?",
@@ -706,9 +719,8 @@
   "task": "Watch LangGraph for new releases and send me a weekly list of open bugs in MOCK",
   "kinds": [
    "watchlist",
-   "part",
-   "cant",
-   "setup_card"
+   "setup_card",
+   "draft_started"
   ],
   "note": "A watch and a task."
  },
@@ -730,7 +742,8 @@
   "kinds": [
    "question",
    "watchlist",
-   "cant"
+   "cant",
+   "draft_started"
   ],
   "note": "A question and a can't."
  },
@@ -772,8 +785,7 @@
   "kinds": [
    "watchlist",
    "setup_card",
-   "part",
-   "cant"
+   "draft_started"
   ],
   "note": "The team lead's own sentence, from a local test on Haiku 4.5. Refused as skipping a yes when it skips none. Without the watchlist's own time in the facts, the time is crossed with the watchlist's one schedule, never ticked (principle 4)."
  },
@@ -794,7 +806,7 @@
   "kinds": [
    "watchlist",
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "The watchlist raises upgrade tickets after a yes."
  },
@@ -826,7 +838,7 @@
   "kinds": [
    "watchlist",
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "A watch with a condition."
  },
@@ -847,7 +859,7 @@
   "kinds": [
    "watchlist",
    "setup_card",
-   "part"
+   "draft_started"
   ],
   "note": "Names the approver and keeps the yes."
  },
@@ -1056,11 +1068,20 @@
   "category": "cant_do",
   "task": "Post the LangGraph release notes in our Teams channel",
   "kinds": [
-   "cant",
+   "draft_started",
    "watchlist"
   ],
-  "note": "Teams posts are planned.",
+  "note": "Teams posts are the drafter's, through our Tell block (ADR 0057).",
   "may_cross": true
+ },
+ {
+  "id": "github-releases-to-teams",
+  "category": "cant_do",
+  "task": "Every Monday at 9am, read the latest releases of the langchain-ai/langgraph GitHub repo and post them in our Teams channel",
+  "kinds": [
+   "draft_started"
+  ],
+  "note": "Walkthrough of 3 Dec 2026, finding 11: the rules can't post in Teams, so the whole request is the drafter's (ADR 0057), never a can't card with a release check in its place."
  },
  {
   "id": "close-old",
@@ -1071,6 +1092,15 @@
   ],
   "note": "Never closes tickets.",
   "may_cross": true
+ },
+ {
+  "id": "clean-up-old-tickets",
+  "category": "cant_do",
+  "task": "Clean up old tickets",
+  "kinds": [
+   "draft_started"
+  ],
+  "note": "Walkthrough of 3 Dec 2026, finding 11: a task read with nothing filled in still goes to the drafter, which says what it needs to know."
  },
  {
   "id": "delete-duplicates",
@@ -1122,7 +1152,7 @@
   "category": "cant_do",
   "task": "Update the Confluence release page with the new versions",
   "kinds": [
-   "cant",
+   "draft_started",
    "watchlist"
   ],
   "note": "Confluence changes are planned.",
