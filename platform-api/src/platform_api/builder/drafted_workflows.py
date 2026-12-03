@@ -544,8 +544,12 @@ class DraftedWorkflows:
         *,
         simulations: Simulations | None = None,
         sandbox: Copying | None = None,
+        tell_flow: bool = False,
     ) -> None:
         self._db = db
+        self._tell_flow = tell_flow
+        """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
+        team."""
         self._drafting = drafting
         self._approvals = approvals
         self._facts = facts
@@ -1489,7 +1493,7 @@ class DraftedWorkflows:
                 cards,
                 report_settings(settings, viewer, names),
             ),
-            Team(error_workflow, self._zone, known),
+            Team(error_workflow, self._zone, known, tell_flow=self._tell_flow),
         )
         access = any(
             isinstance(write.decides, EachRun) and write.decides.approvers >= 2

@@ -264,7 +264,7 @@ def _view(
     settings = settings_of(plan, sources)
     report = workflow_report(
         Drafted(document, {}, report_settings(settings, CAROL, NAMES)),
-        Team(ERROR_WORKFLOW, ZONE, KNOWN),
+        Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True),
     )
     needed = report.needs_an_answer
     question = next_question(settings, OPTIONS)

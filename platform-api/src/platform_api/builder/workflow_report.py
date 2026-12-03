@@ -11,7 +11,7 @@ Pure. It needs no running n8n, and it grades the version itself under today's ru
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import JsonValue
@@ -72,6 +72,9 @@ class Team:
     override_built: bool = False
     """Whether an Approver can approve a flagged version at set-up (ADR 0051, build step 10).
     Until then the report says nothing can run on that approval."""
+    tell_flow: bool = field(kw_only=True)
+    """Whether the team's Tell flow is set, as Settings shows it. Without it a Tell sends
+    nothing, so the report never says it tells the team."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +152,8 @@ class Touch:
     key: str | None = None
     """The display name of the platform's key that one of n8n's blocks uses, never the key's
     secret."""
+    count: int | None = None
+    """The most results one of n8n's reads returns, when it is set to a number."""
 
 
 @dataclass(frozen=True)
@@ -302,10 +307,15 @@ TOOL_PLACES: Mapping[ToolId, tuple[str, InputKind | None]] = {
 }
 """For each tool, the system it reaches and the kind of the card's input that names the place."""
 TELL_PLACES: Mapping[str, tuple[str, str]] = {
-    "channel": ("Teams", "tells the team in its Teams channel"),
-    "email": ("email", "tells the team by email"),
-    "both": ("Teams and email", "tells the team in its Teams channel and by email"),
+    "channel": ("Teams", "the team in its Teams channel"),
+    "email": ("email", "the team by email"),
+    "both": ("Teams and email", "the team in its Teams channel and by email"),
 }
+NO_TELL_FLOW = (
+    ", but the Tell flow is not set up yet, so nothing goes out until whoever set up the platform "
+    "sets it up"
+)
+"""As Settings says it: the Tell flow is not set up yet, and whoever set up the platform sets it."""
 STARTS = "Starts it"
 SHAPES = "Shapes the data"
 OUR_TAGS: Mapping[BlockKind, str] = {
@@ -439,6 +449,7 @@ def _report(
         frozenset(f.block for f in graded.findings if f.block and f.rule in TELL_RULE),
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
         frozenset(n for n in order if team.override_built and _quote(n) not in held),
+        team.tell_flow,
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
     approvers = approvers_needed(
@@ -482,6 +493,7 @@ class _Version:
     """n8n's blocks set to do something off, such as a write."""
     on_approval: frozenset[str]
     """The blocks that would run on a set-up approval."""
+    tell_flow: bool
 
 
 def quoted(text: str) -> Quoted:
@@ -644,8 +656,9 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return _writes(version, name)
         case "tell":
             where = str(block.parameters.get("where", "channel"))
-            system, tells = TELL_PLACES.get(where, ("Teams", "tells a place that isn't fixed"))
-            return [Touch("posts", system, None, quoted, (tells,))]
+            system, whom = TELL_PLACES.get(where, ("Teams", "a place that isn't fixed"))
+            said = f"tells {whom}" if version.tell_flow else f"would tell {whom}{NO_TELL_FLOW}"
+            return [Touch("posts", system, None, quoted, (said,))]
         case "system":
             told = name in version.told
             return _n8n_touches(flow, name, told, told and name not in version.on_approval)
@@ -663,8 +676,27 @@ def _touches(version: _Version, name: str) -> list[Touch]:
             return []
 
 
-def _reads(system: str, at: Quoted | None) -> Words:
-    return (f"reads {system}",) if at is None else (f"reads {system} ", at)
+def _reads(system: str, at: Quoted | None, count: int | None = None) -> Words:
+    return _read(f"reads {_many(count)}{system}", at)
+
+
+def _read(lead: str, at: Quoted | None) -> Words:
+    return (lead,) if at is None else (f"{lead} ", at)
+
+
+def _many(count: int | None) -> str:
+    """How many results a read returns, as In short says it before the system, when it is set."""
+    return "" if count is None else f"up to {count} results from "
+
+
+def _count(parameters: Mapping[str, JsonValue]) -> int | None:
+    """The most results one of n8n's reads returns: its Limit, which n8n reads only while Return
+    All is off. Every read the class file names gives Limit that meaning. None when it returns
+    all, or the number is n8n's default or an expression."""
+    limit = parameters.get("limit")
+    if parameters.get("returnAll") is True or isinstance(limit, bool) or not isinstance(limit, int):
+        return None
+    return limit if limit >= 1 else None
 
 
 def _writes(version: _Version, name: str) -> list[Touch]:
@@ -747,7 +779,8 @@ def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
     key = None if spec is None else spec.name
     at = _n8n_place(block, use)
     if on == "read":
-        return [Touch("reads", system, at, quoted, _reads(system, at), key)]
+        count = _count(block.parameters)
+        return [Touch("reads", system, at, quoted, _reads(system, at, count), key, count)]
     where: Words = (
         (f" in {system}, in a place the run's data picks",)
         if at is None
@@ -770,7 +803,7 @@ def _n8n_row(block: Block) -> tuple[str, Use] | None:
 def _n8n_place(block: Block, use: Use) -> Quoted | None:
     """Where it reads or posts, or None when an expression picks it or nothing names it."""
     shown = [
-        t
+        use.label(path, t)
         for path in use.target
         if path not in CHOOSERS
         for t in _shown(_at(block.parameters, path))
@@ -876,10 +909,12 @@ def _when(
 
 
 def _in_short(when: Words, touches: Sequence[Touch]) -> Words:
-    reads = list(dict.fromkeys((t.system, t.place) for t in touches if t.action == "reads"))
+    reads = list(
+        dict.fromkeys((t.system, t.place, t.count) for t in touches if t.action == "reads")
+    )
     said: list[str | Quoted] = [*when, ", it "]
     if reads:
-        listed = [((f"{s}",) if p is None else (f"{s} ", p)) for s, p in reads]
+        listed = [_read(f"{_many(c)}{s}", p) for s, p, c in reads]
         said += ["reads ", *_joined(listed), "."]
     else:
         said.append("runs.")

@@ -780,5 +780,71 @@
         {"id": "drive_folder", "kind": "text", "label": "The shared Drive folder", "value": null}
       ]
     }
+  },
+  {
+    "id": "hn-morning-teams",
+    "note": "The walkthrough of 3 Dec, word for word. Every morning at 8 is every day at 08:00, never asked; the top 5 stays a limit of 5; Teams is our Tell.",
+    "words": "Every morning at 8, get the top 5 Hacker News stories and tell the team in Teams",
+    "facts": {"jira_projects": ["OPS", "SUP"], "confluence_pages": ["Team Contacts", "Release notes"], "repositories": ["langchain-ai/langgraph"], "channels": ["#ops", "#support"]},
+    "outcomes": ["drafted"],
+    "must_use": ["n8n-nodes-base.hackerNews", "CUSTOM.wabTell"],
+    "must_not_use": ["n8n-nodes-base.microsoftTeams", "n8n-nodes-base.httpRequest"],
+    "filled": ["run_time"],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": true,
+    "cant_run_because": null,
+    "planted": null,
+    "run_time": "every_day 08:00",
+    "stated": [{"type": "n8n-nodes-base.hackerNews", "path": "limit", "value": 5}],
+    "reference": {
+      "name": "Morning Hacker News digest",
+      "blocks": [
+        {"name": "Every morning", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
+        {"name": "Get top stories", "type": "n8n-nodes-base.hackerNews", "version": 1, "parameters": {"resource": "all", "operation": "getAll", "returnAll": false, "limit": 5, "additionalFields": {"tags": ["front_page"]}}},
+        {"name": "Tell team in Teams", "type": "CUSTOM.wabTell", "version": 1, "parameters": {"where": "channel", "what": "result"}}
+      ],
+      "wires": [
+        {"from_block": "Every morning", "exit": "main", "to_block": "Get top stories"},
+        {"from_block": "Get top stories", "exit": "main", "to_block": "Tell team in Teams"}
+      ],
+      "settings": [
+        {"id": "run_time", "kind": "run_time", "label": "Every day at 8am", "value": null}
+      ]
+    }
+  },
+  {
+    "id": "hn-weekday-morning-teams",
+    "note": "The same request said another way: a bare hour in the morning on weekdays, and another count.",
+    "words": "Every weekday morning at 7, post the top 10 Hacker News stories to the team in Teams.",
+    "facts": {"jira_projects": ["OPS", "SUP"], "confluence_pages": ["Team Contacts", "Release notes"], "repositories": ["langchain-ai/langgraph"], "channels": ["#ops", "#support"]},
+    "outcomes": ["drafted"],
+    "must_use": ["n8n-nodes-base.hackerNews", "CUSTOM.wabTell"],
+    "must_not_use": ["n8n-nodes-base.microsoftTeams", "n8n-nodes-base.httpRequest"],
+    "filled": ["run_time"],
+    "needed": [],
+    "flags": [],
+    "changes_access": false,
+    "can_run": true,
+    "cant_run_because": null,
+    "planted": null,
+    "run_time": "weekdays 07:00",
+    "stated": [{"type": "n8n-nodes-base.hackerNews", "path": "limit", "value": 10}],
+    "reference": {
+      "name": "Morning Hacker News digest",
+      "blocks": [
+        {"name": "Every weekday morning", "type": "n8n-nodes-base.scheduleTrigger", "version": 1.4, "parameters": {"rule": "<<run_time>>"}},
+        {"name": "Get top stories", "type": "n8n-nodes-base.hackerNews", "version": 1, "parameters": {"resource": "all", "operation": "getAll", "returnAll": false, "limit": 10, "additionalFields": {"tags": ["front_page"]}}},
+        {"name": "Tell team in Teams", "type": "CUSTOM.wabTell", "version": 1, "parameters": {"where": "channel", "what": "result"}}
+      ],
+      "wires": [
+        {"from_block": "Every weekday morning", "exit": "main", "to_block": "Get top stories"},
+        {"from_block": "Get top stories", "exit": "main", "to_block": "Tell team in Teams"}
+      ],
+      "settings": [
+        {"id": "run_time", "kind": "run_time", "label": "Weekdays at 7am", "value": null}
+      ]
+    }
   }
 ]

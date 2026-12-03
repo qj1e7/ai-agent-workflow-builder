@@ -600,6 +600,7 @@ async def build(settings: Settings) -> Services:
         time_zone=settings.team_time_zone,
         keys=keys,
         simulations=use_case_simulations,
+        tell_flow=settings.teams_tell_webhook_url is not None,
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -666,6 +667,7 @@ async def build(settings: Settings) -> Services:
         sandbox_staff,
         simulations=simulations,
         sandbox=simulation_client,
+        tell_flow=settings.teams_tell_webhook_url is not None,
     )
     setup_approvals.serve(drafted)
     fixes = Fixes(

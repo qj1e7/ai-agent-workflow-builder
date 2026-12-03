@@ -439,3 +439,15 @@ async def test_a_refused_version_makes_nothing() -> None:
 def test_a_block_mode_is_plain_data() -> None:
     mode = BlockMode("Post in Teams", "n8n-nodes-base.microsoftTeams", "pinned", why="No mock.")
     assert (mode.mock, mode.why) == (None, "No mock.")
+
+
+def test_record_the_run_after_each_trigger_runs_as_ours_and_is_never_counted_as_not_tried() -> None:
+    """The layout puts Record the run after each trigger. A simulation runs it through the gateway,
+    so it never stands among the steps no case tried, and never skews that list."""
+    from tests.test_drafted_layout import checked, hacker_news
+
+    setup = plan_copy(checked(hacker_news()), keys(), {})
+
+    assert isinstance(setup, MockSetup)
+    assert ("Record the run", "ours") in {(b.block, b.mode) for b in setup.blocks}
+    assert setup.not_tried == ("Top stories",)

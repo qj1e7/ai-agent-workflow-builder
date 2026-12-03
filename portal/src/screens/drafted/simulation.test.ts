@@ -15,6 +15,15 @@ describe('simulation words (ADR 0054, PR 7)', () => {
     expect(simulationLead({ ...done, tried: 1, passed: 1 })).toBe('Tried 1 case on practice systems: 1 passed.')
   })
 
+  it('counts only the steps a case tried: a step no case tried is named in the lead', () => {
+    // The Hacker News draft of 3 Dec read "Tried 2 cases on practice systems: 2 passed." while no case tried "Get top stories".
+    const why = 'Hacker News is read at a fixed address with no key, and no mock stands in for it yet.'
+    const hackerNews = { ...done, tried: 2, passed: 2, not_tried: [{ block: 'Get top stories', why }] }
+    expect(simulationLead(hackerNews)).toBe('Tried 2 cases on practice systems: 2 passed, but no case tried “Get top stories”.')
+    const two = { ...hackerNews, not_tried: [...hackerNews.not_tried, { block: 'Tell the team', why: 'After a write.' }] }
+    expect(simulationLead(two)).toBe('Tried 2 cases on practice systems: 2 passed, but no case tried “Get top stories” or “Tell the team”.')
+  })
+
   it('never counts a case no block could play: with none tried, it says so', () => {
     expect(simulationLead({ ...done, tried: 0, passed: 0, cases: [one('timeout', 'not_tried')] })).toBe('No case could be tried on practice systems.')
   })

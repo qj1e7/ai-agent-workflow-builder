@@ -102,6 +102,7 @@ class _Row(BaseModel):
     tag: str | None = Field(default=None, min_length=1)
     says: str | None = Field(default=None, min_length=1)
     target: tuple[str, ...] = ()
+    labels: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
     text: tuple[str, ...] = ()
     encoded: tuple[str, ...] = ()
     quiet: tuple[str, ...] = ()
@@ -138,6 +139,8 @@ class _Row(BaseModel):
             return None
         if None in described:
             raise ValueError("a row that says what it does has a tag, says and approvers_min")
+        if unnamed := self.labels.keys() - set(self.target):
+            raise ValueError(f"labels name {', '.join(sorted(unnamed))}, which is no target")
         assert self.tag is not None and self.says is not None and self.approvers_min is not None
         return Use(
             self.tag,
@@ -149,6 +152,11 @@ class _Row(BaseModel):
             self.quiet,
             self.address,
             self.insecure,
+            tuple(
+                (path, value, label)
+                for path, named in self.labels.items()
+                for value, label in named.items()
+            ),
         )
 
 
@@ -231,6 +239,14 @@ class Use:
     """Switches that turn off a check the block makes, such as RSS Read's ignoreSSL, which reads
     a feed without checking its certificate. The block is off when one is on or an expression sets
     it (ADR 0059)."""
+    labels: tuple[tuple[str, str, str], ...] = ()
+    """For a target that picks from n8n's options, each option's name as n8n's editor shows it,
+    as Front Page for Hacker News's tag front_page: (target, value, name). The pin check holds
+    each to the image."""
+
+    def label(self, path: str, value: str) -> str:
+        """The value of a target as n8n's editor names it, or the value as written."""
+        return next((n for p, v, n in self.labels if (p, v) == (path, value)), value)
 
     @property
     def system(self) -> str:
@@ -409,6 +425,9 @@ class NodeClasses:
                     problems.append(f"{name} version {version} is not classed.")
                 elif classed != "off":
                     problems += _choices(f"{name} version {version}", classed, properties)
+                    problems += _labels(
+                        f"{name} version {version}", entry.uses.get(version), properties
+                    )
         problems += [
             f"The class file names {name}, which n8n does not load."
             for name, entry in self._types.items()
@@ -572,6 +591,31 @@ def _check_n8ns_own(name: str, entry: OnType) -> None:
                 "and what their row names as its text, until the write proxy (ADR 0045, E18) "
                 "exists"
             )
+
+
+def _labels(what: str, use: Use | None, properties: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Each label the row gives that is not the name n8n's editor shows for that option."""
+    labels = () if use is None else use.labels
+    return [
+        f"{what} names {value} in {path} {label}, which is not how n8n names it."
+        for path, value, label in labels
+        if (value, label) not in _options_at(properties, path)
+    ]
+
+
+def _options_at(properties: Sequence[Mapping[str, Any]], path: str) -> set[tuple[str, str]]:
+    """Every option, as (value, name), of the parameters at a dotted path, through collections."""
+    first, _, rest = path.partition(".")
+    found: set[tuple[str, str]] = set()
+    for prop in properties:
+        if prop.get("name") != first:
+            continue
+        options = cast(Sequence[Mapping[str, Any]], prop.get("options") or [])
+        if rest:
+            found |= _options_at(options, rest)
+        else:
+            found |= {(str(o.get("value")), str(o.get("name"))) for o in options}
+    return found
 
 
 def _served_versions(version: object) -> list[str]:

@@ -698,6 +698,37 @@ def test_a_run_time_is_code_s_reading_and_never_a_guessed_hour(
     assert run_time_in(words) == read
 
 
+HACKER_NEWS = "Every morning at 8, get the top 5 Hacker News stories and tell the team in Teams"
+
+
+@pytest.mark.parametrize(
+    ("words", "read"),
+    [
+        (HACKER_NEWS, ("every_day 08:00", True)),
+        ("Each morning at 8am, check langgraph", ("every_day 08:00", True)),
+        ("every Monday morning at 9", ("monday 09:00", True)),
+        ("every day at 7 in the morning", ("every_day 07:00", True)),
+        ("every morning at 12", (None, True)),
+        ("every evening at 8", (None, True)),
+    ],
+)
+def test_a_bare_hour_in_the_morning_is_that_hour_and_every_morning_is_every_day(
+    words: str, read: tuple[str | None, bool]
+):
+    """Before, "Every morning at 8" asked how often, then what time. "Morning" says which 8 it
+    is, so it is no guess. A bare hour that could be either, as "at 12" or one in the evening,
+    is still asked."""
+    assert run_time_in(words) == read
+
+
+def test_every_morning_with_no_time_keeps_every_day_so_only_the_time_is_asked(
+    catalogue: Catalogue,
+):
+    words = "Every morning, check langchain-ai/langgraph and open a ticket in MOCK."
+
+    assert marks(catalogue, RELEASE_SETTINGS, words)["run_time"] == ("every_day", "needed")
+
+
 @pytest.mark.parametrize(
     ("words", "kept"),
     [
@@ -932,7 +963,7 @@ def test_weekdays_beside_another_day_or_exception_are_asked(words: str):
         ("make it half past nine", ("monday", "needed")),
         ("make it 10 o'clock", ("monday", "needed")),
         ("make it 10", ("monday", "needed")),
-        ("make it every morning", (None, "needed")),
+        ("make it every morning", ("every_day", "needed")),
         ("make it nightly", (None, "needed")),
         ("make it Mon-Fri 9-5", (None, "needed")),
     ],

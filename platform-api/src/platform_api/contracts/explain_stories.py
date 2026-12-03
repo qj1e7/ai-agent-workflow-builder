@@ -23,7 +23,7 @@ KNOWN = KnownOptions(
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
     {SLACK_KEY: "slackApi", JIRA_KEY: PAT},
 )
-TODAY = Team(ERROR_WORKFLOW, ZONE, KNOWN)
+TODAY = Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
 
 
 def explain_fixtures() -> dict[str, WireModel]:

@@ -64,8 +64,9 @@ KNOWN = KnownOptions(
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
     {SLACK_KEY: "slackApi", JIRA_KEY: PAT},
 )
-TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN)
-OVERRIDES = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, override_built=True)
+TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=True)
+NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)
+OVERRIDES = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, override_built=True, tell_flow=True)
 """Once set-up approvals of flagged workflows exist (ADR 0051, build step 10)."""
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 FAKE_KEY = "_".join(("ghp", "Fak3" * 9))
@@ -586,7 +587,7 @@ def test_a_place_still_needed_is_one_question_and_not_a_flag_too() -> None:
     plan = release_check(run_time=None).model_dump()
     plan["settings"][2].update({"value": None, "mark": "needed"})
     document = checked(WorkflowPlan.model_validate(plan))
-    team = Team(LAID_ERROR, TEAM_ZONE, LAID_KNOWN)
+    team = Team(LAID_ERROR, TEAM_ZONE, LAID_KNOWN, tell_flow=True)
     report = workflow_report(
         Drafted(
             document,
@@ -948,7 +949,9 @@ def test_a_place_still_needed_never_shows_as_its_placeholder_in_short() -> None:
         setting.update({"value": None, "mark": "needed"})
     document = checked(WorkflowPlan.model_validate(plan))
     assert "<<" in json.dumps(document)
-    report = workflow_report(Drafted(document, {}, ()), Team(LAID_ERROR, TEAM_ZONE, LAID_KNOWN))
+    report = workflow_report(
+        Drafted(document, {}, ()), Team(LAID_ERROR, TEAM_ZONE, LAID_KNOWN, tell_flow=True)
+    )
 
     assert "<<" not in text(report.in_short)
     assert not any("<<" in text(touch.phrase) for touch in report.touches)
@@ -972,3 +975,53 @@ def test_a_run_time_is_always_called_run_time_not_by_the_drafter_s_words() -> No
         mark="filled",
     )
     assert _from_plan(setting, None).label == "Run time"
+
+
+def top_five_from_the_front_page() -> Doc:
+    """The Hacker News draft of 3 Dec: "Every morning at 8, get the top 5 Hacker News stories and
+    tell the team in Teams"."""
+    document = checked(hacker_news())
+    node(document, "Top stories")["parameters"].update(
+        limit=5, returnAll=False, additionalFields={"tags": ["front_page"]}
+    )
+    return document
+
+
+def test_a_read_says_how_many_it_reads_and_names_a_tag_as_n8n_shows_it() -> None:
+    """Before, In short said it reads Hacker News “front_page”, n8n's value for the tag, and
+    left out the 5 stories the person asked for."""
+    report = report_of(top_five_from_the_front_page())
+
+    assert text(report.in_short) == (
+        "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
+        "It tells the team in its Teams channel. It changes nothing."
+    )
+    [read] = [t for t in report.touches if t.action == "reads"]
+    assert text(read.phrase) == "reads up to 5 results from Hacker News “Front Page”"
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"returnAll": True, "limit": 5}, {"limit": "={{ 5 }}"}, {}],
+    ids=["all", "expression", "default"],
+)
+def test_a_read_that_returns_all_or_sets_no_number_claims_no_count(parameters: Doc) -> None:
+    document = checked(hacker_news())
+    node(document, "Top stories")["parameters"].update(parameters)
+
+    assert text(report_of(document).in_short).startswith(
+        "Every Monday at 9:00, it reads Hacker News."
+    )
+
+
+def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_it_needs() -> None:
+    """Before, the draft said it tells the team in its Teams channel while Settings said the Tell
+    flow was not set up yet, so nothing would reach the team."""
+    report = report_of(top_five_from_the_front_page(), team=NO_TELL_FLOW)
+
+    assert text(report.in_short) == (
+        "Every Monday at 9:00, it reads up to 5 results from Hacker News “Front Page”. "
+        "It would tell the team in its Teams channel, but the Tell flow is not set up yet, so "
+        "nothing goes out until whoever set up the platform sets it up. It changes nothing."
+    )
+    assert "tells the team" not in text(report.in_short)
