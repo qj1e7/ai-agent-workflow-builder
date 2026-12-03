@@ -3,7 +3,7 @@
   "drafted_id": "dw_01JDRAFTRELEASE",
   "revision": 2,
   "name": "Release check",
-  "digest": "00db7ad2838e389c4d59eda566ff2d9409a5b99d64cd701a5d7e8d1812ec0f94",
+  "digest": "f8397c7061931f05bae26684e57336cacf25f88194c85b534b9a58a30a3c80e8",
   "approval": {
     "approval_id": "apr_01JDRAFTRELEASE",
     "link": "/setup-approvals/apr_01JDRAFTRELEASE",
@@ -97,7 +97,7 @@
         "tag": "Shapes the change"
       },
       {
-        "name": "Ask for approval",
+        "name": "Ask an Approver",
         "ours": true,
         "tag": "Waits for approval"
       },

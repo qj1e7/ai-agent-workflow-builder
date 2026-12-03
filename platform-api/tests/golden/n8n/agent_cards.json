@@ -106,7 +106,7 @@
     },
     {
       "id": "8f45249b-1dd3-5b24-83b5-2ed9bf014534",
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "type": "CUSTOM.wabAskForYes",
       "typeVersion": 1,
       "position": [
@@ -179,14 +179,14 @@
       "main": [
         [
           {
-            "node": "Ask for approval",
+            "node": "Ask an Approver",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Ask for approval": {
+    "Ask an Approver": {
       "main": [
         [],
         [

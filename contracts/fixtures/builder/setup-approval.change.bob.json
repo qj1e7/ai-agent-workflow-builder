@@ -3,7 +3,7 @@
   "drafted_id": "chg_01JCHANGERELEASE",
   "revision": 2,
   "name": "Release check",
-  "digest": "5609c1adae49bb0eb60bdd18d1269b6f494476bd796d29432bbde8bf96ea3a56",
+  "digest": "3010042a2cf17c598896001b47b5e9580996550f78a6f016112274133ad35314",
   "approval": {
     "approval_id": "apr_01JCHANGERELEASE",
     "link": "/setup-approvals/apr_01JCHANGERELEASE",
@@ -97,7 +97,7 @@
         "tag": "Shapes the change"
       },
       {
-        "name": "Ask for approval",
+        "name": "Ask an Approver",
         "ours": true,
         "tag": "Waits for approval"
       },

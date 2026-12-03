@@ -164,14 +164,14 @@ async def v(lab: Lab) -> AsyncIterator[Versions]:
 
 
 def without_yes(workflow: dict[str, Any]) -> None:
-    """Deletes Ask for approval in n8n's editor and joins the block before it to the write."""
+    """Deletes Ask an Approver in n8n's editor and joins the block before it to the write."""
     connections: dict[str, Any] = workflow["connections"]
-    write = connections.pop("Ask for approval")["main"][1][0]["node"]
-    workflow["nodes"] = [n for n in workflow["nodes"] if n["name"] != "Ask for approval"]
+    write = connections.pop("Ask an Approver")["main"][1][0]["node"]
+    workflow["nodes"] = [n for n in workflow["nodes"] if n["name"] != "Ask an Approver"]
     for outputs in connections.values():
         for targets in outputs["main"]:
             for target in targets:
-                if target["node"] == "Ask for approval":
+                if target["node"] == "Ask an Approver":
                     target["node"] = write
 
 
@@ -297,13 +297,13 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
         "type": "n8n-nodes-base.scheduleTrigger",
         "parameters": schedule_rule(Schedule("every_day", "08:00", TEAM_ZONE)),
     }
-    ask = {"name": "Ask for approval", "type": "CUSTOM.wabAskForYes", "parameters": {}}
+    ask = {"name": "Ask an Approver", "type": "CUSTOM.wabAskForYes", "parameters": {}}
     make = {"name": "Create ticket", "type": "CUSTOM.wabMakeApprovedChanges", "parameters": {}}
     before = {
         "nodes": [trigger, ask, make],
         "connections": {
-            "Daily 8:00": {"main": [[{"node": "Ask for approval"}]]},
-            "Ask for approval": {"main": [[], [{"node": "Create ticket"}]]},
+            "Daily 8:00": {"main": [[{"node": "Ask an Approver"}]]},
+            "Ask an Approver": {"main": [[], [{"node": "Create ticket"}]]},
         },
         "settings": {"timezone": "Asia/Singapore"},
     }
@@ -315,7 +315,7 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     }
     assert changes_between(before, after) == [
         "Now runs every Monday at 7:30.",
-        "Deleted “Ask for approval”.",
+        "Deleted “Ask an Approver”.",
         "Added “Tell you”.",
         "Changed its settings: keeping its test runs.",
     ]
@@ -326,7 +326,7 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
 
 def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():
     """Each of these changes what n8n runs, though the block's type and parameters stay."""
-    ask = {"name": "Ask for approval", "type": "CUSTOM.wabAskForYes", "parameters": {}}
+    ask = {"name": "Ask an Approver", "type": "CUSTOM.wabAskForYes", "parameters": {}}
     read = {
         "name": "Read tickets",
         "type": "n8n-nodes-base.jira",
@@ -336,8 +336,8 @@ def test_the_changes_name_a_block_turned_off_or_on_its_key_and_its_version():
     }
     before = {"nodes": [ask, read], "connections": {}, "settings": {}}
     off = {**before, "nodes": [{**ask, "disabled": True}, read]}
-    assert changes_between(before, off) == ["Turned off “Ask for approval”."]
-    assert changes_between(off, before) == ["Turned on “Ask for approval”."]
+    assert changes_between(before, off) == ["Turned off “Ask an Approver”."]
+    assert changes_between(off, before) == ["Turned on “Ask an Approver”."]
     assert changes_between(before, {**before, "nodes": [{**ask, "disabled": False}, read]}) == [
         "Published again, with no change to its blocks."
     ], "n8n runs a block with disabled false as one with none"
@@ -362,7 +362,7 @@ async def test_safety_a_workflow_changed_in_n8n_is_turned_off_marked_and_never_k
     v: Versions, caplog: pytest.LogCaptureFixture
 ):
     use_case_id, workflow_id, drifted = await changed_in_n8n(v)
-    changes = ("Deleted “Ask for approval”.",)
+    changes = ("Deleted “Ask an Approver”.",)
     assert drifted == Drifted(use_case_id, changes)
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "off in n8n"
     view = await v.view(use_case_id)
@@ -425,9 +425,9 @@ async def test_safety_a_version_through_the_platform_puts_back_the_pause_a_chang
 
 
 def yes_turned_off(workflow: dict[str, Any]) -> None:
-    """Ticks Deactivate on Ask for approval in n8n's editor, which leaves it on the canvas."""
+    """Ticks Deactivate on Ask an Approver in n8n's editor, which leaves it on the canvas."""
     for node in workflow["nodes"]:
-        if node["name"] == "Ask for approval":
+        if node["name"] == "Ask an Approver":
             node["disabled"] = True
 
 
@@ -441,7 +441,7 @@ def errors_carry_on(workflow: dict[str, Any]) -> None:
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (yes_turned_off, ["Turned off “Ask for approval”."]),
+        (yes_turned_off, ["Turned off “Ask an Approver”."]),
         (at_seven_thirty, ["Now runs every day at 7:30."]),
         (adding("n8n-nodes-base.httpRequest"), ["Added “Added in n8n”."]),
         (errors_carry_on, ["Changed On Error on “Create ticket”."]),
@@ -565,7 +565,7 @@ def settings_saved_in_n8n(n8n: FakeN8n, workflow_id: str) -> None:
 @pytest.mark.parametrize(
     ("change", "said"),
     [
-        (published_without_yes, ("Deleted “Ask for approval”.",)),
+        (published_without_yes, ("Deleted “Ask an Approver”.",)),
         (settings_saved_in_n8n, ("Changed its settings: keeping its test runs.",)),
     ],
 )
@@ -605,7 +605,7 @@ async def test_a_version_kept_before_digests_that_n8n_runs_as_written_takes_the_
     v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
     assert v.builder.sweep is not None
     [drifted] = await v.builder.sweep.sweep()
-    assert drifted == Drifted(use_case_id, ("Deleted “Ask for approval”.",))
+    assert drifted == Drifted(use_case_id, ("Deleted “Ask an Approver”.",))
 
 
 async def test_with_no_record_to_read_the_digest_is_n8n_s_only_while_it_runs_the_version_written(
@@ -708,7 +708,7 @@ async def test_safety_add_the_yes_back_puts_a_yes_before_the_write_and_publishes
     held = v.n8n.workflows[workflow_id]
     third = await version_row(v.own, use_case_id, 3)
     assert held["activeVersionId"] == third["n8n_version_id"]
-    asks = held["connections"]["Ask for approval"]["main"]
+    asks = held["connections"]["Ask an Approver"]["main"]
     assert asks[1] == [{"node": "Create ticket", "type": "main", "index": 0}]
     again = await v.add_yes("carol", use_case_id, in_use=2)
     assert (again.status_code, again.json()["version"]) == (200, 3)

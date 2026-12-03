@@ -13,7 +13,7 @@ import platform_api
 YES_NOUN = re.compile(
     r"\b(?i:a|an|your|the|their|its|no|one|any|second) yes\b|['’]s yes\b|\byeses\b"
 )
-"""Lower-case yes only: Yes is the name of a button and of Ask for approval's exit."""
+"""Lower-case yes only: Yes is the name of a button and of Ask an Approver's exit."""
 PACKAGE = Path(platform_api.__file__).parent
 STORED_BEFORE_THE_RULE = ("Too risky without a yes", "Ask for a yes")
 """Words stored before 25 Nov: a decline reason, which the platform reads back in today's words,

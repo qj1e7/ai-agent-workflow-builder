@@ -73,7 +73,7 @@ CANNOT_SEAL = (
     "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
     "set."
 )
-"""Why a run stops at its Ask for approval, before it asks anyone and before any write."""
+"""Why a run stops at its Ask an Approver, before it asks anyone and before any write."""
 BEFORE_WRITE_STOP_ADVICE = "Start a new run."
 """What to do after a stop before the write step that retrying cannot fix: nothing was written."""
 

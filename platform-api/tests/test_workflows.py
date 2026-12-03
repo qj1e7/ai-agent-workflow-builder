@@ -59,7 +59,7 @@ def test_the_run_workflow_has_two_legs_with_the_steps_in_the_referees_order():
     two_seconds = timedelta(seconds=2)
     assert run.steps(Leg.WORK) == (
         StepNode(StepName.RUN_AGENTS, "Run agents", 3, two_seconds, timedelta(seconds=120)),
-        StepNode(StepName.ASK_APPROVAL, "Ask for approval", 3, two_seconds, timedelta(seconds=30)),
+        StepNode(StepName.ASK_APPROVAL, "Ask an Approver", 3, two_seconds, timedelta(seconds=30)),
     )
     assert run.steps(Leg.ACT) == (
         StepNode(StepName.WRITE_ACTION, "Do write action", 3, two_seconds, timedelta(seconds=60)),
@@ -120,7 +120,7 @@ def run_id_read_from_json(docs: dict[str, Document]) -> None:
 
 
 def approval_step_missing(docs: dict[str, Document]) -> None:
-    docs["run"]["nodes"] = [n for n in docs["run"]["nodes"] if n["name"] != "Ask for approval"]
+    docs["run"]["nodes"] = [n for n in docs["run"]["nodes"] if n["name"] != "Ask an Approver"]
     docs["run"]["connections"]["Continue?"] = {"main": [[], []]}
 
 
@@ -161,7 +161,7 @@ def write_action_shorter_than_the_connector(docs: dict[str, Document]) -> None:
 
 
 def no_timeout(docs: dict[str, Document]) -> None:
-    del node(docs["run"], "Ask for approval")["parameters"]["options"]["timeout"]
+    del node(docs["run"], "Ask an Approver")["parameters"]["options"]["timeout"]
 
 
 def no_error_workflow_setting(docs: dict[str, Document]) -> None:

@@ -133,7 +133,7 @@ def release_check(run_time: str | None) -> WorkflowPlan:
                     title="={{ 'New release ' + $json.tag }}",
                     subject="={{ $json.tag }}",
                 ),
-                _block("Ask for approval", "CUSTOM.wabAskForYes"),
+                _block("Ask an Approver", "CUSTOM.wabAskForYes"),
                 _block("Make the ticket", "CUSTOM.wabMakeApprovedChanges"),
             ],
             "wires": [
@@ -141,8 +141,8 @@ def release_check(run_time: str | None) -> WorkflowPlan:
                 for a, e, b, i in (
                     ("Every Monday", "main", "Read new releases", 0),
                     ("Read new releases", "main", "Propose a ticket", 0),
-                    ("Propose a ticket", "main", "Ask for approval", 0),
-                    ("Ask for approval", "Yes", "Make the ticket", 1),
+                    ("Propose a ticket", "main", "Ask an Approver", 0),
+                    ("Ask an Approver", "Yes", "Make the ticket", 1),
                 )
             ],
             "settings": [

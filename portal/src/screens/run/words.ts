@@ -383,7 +383,7 @@ export function withCurrentNames(text: string): string {
 }
 
 /** The gate's step on the run line, whatever the plan calls its block. */
-export const GATE_STEP = 'Ask for approval'
+export const GATE_STEP = 'Ask an Approver'
 
 /** The sketch's words for the agent steps of the platform's own plans. A step the team named keeps its name. */
 const STEP_WORDS: Readonly<Record<string, string>> = {

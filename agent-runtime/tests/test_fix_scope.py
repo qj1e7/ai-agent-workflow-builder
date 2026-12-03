@@ -335,9 +335,9 @@ def test_a_yes_stays_as_it_was_and_where_it_was():
     assert widened(weakened, (YES,)) == "moves_a_yes"
 
 
-@pytest.mark.parametrize("gate", ["Ask for approval", YES])
+@pytest.mark.parametrize("gate", ["Ask an Approver", YES])
 def test_a_yes_is_known_by_its_type_under_today_s_name_and_the_one_before_25_nov(gate: str):
-    """New workflows name the block Ask for approval. One set up before 25 Nov 2026 keeps Ask
+    """New workflows name the block Ask an Approver. One set up before 25 Nov 2026 keeps Ask
     for a yes. Either way, removing or moving it widens the fix."""
     before = WorkflowPlan.model_validate_json(
         STOPPED.model_dump_json().replace(f'"{YES}"', f'"{gate}"')

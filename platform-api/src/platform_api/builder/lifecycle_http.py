@@ -382,7 +382,7 @@ async def rollback_version(
 
 @router.post(
     "/use-cases/{use_case_id}/add-the-yes-back",
-    description="Puts Ask for approval back before each write that can run without one, in the "
+    description="Puts Ask an Approver back before each write that can run without one, in the "
     "version in use, and publishes that as a new version under the version compare, as a roll "
     "back does. When every write already waits for approval, nothing changes. When the version "
     "still would not pass the safety check, nothing changes and the answer says why: undo it "

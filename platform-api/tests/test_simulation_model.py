@@ -195,7 +195,7 @@ NOTHING_NEW = ResultOut(
     verdict="failed",
     expected="It ends as Nothing new and proposes nothing.",
     happened="It reached the approval step with 1 change proposed.",
-    ran=[START, READ, "Compare", "Propose a change", "Ask for approval"],
+    ran=[START, READ, "Compare", "Propose a change", "Ask an Approver"],
     not_tried=[],
     ending="reached_yes",
     stopped_at=None,
@@ -251,7 +251,7 @@ async def test_nothing_is_asked_without_a_model_or_without_a_failure() -> None:
     "picked",
     [
         note(scenario="happy_path", block="Compare", kind="stopped"),
-        note(scenario="odd_data", block="Ask for approval", kind="stopped"),
+        note(scenario="odd_data", block="Ask an Approver", kind="stopped"),
         note(scenario="odd_data", block="Compare", kind="stopped", source="Compare"),
         note(scenario="odd_data", block="Compare", kind="stopped", detail="langchain-ai/langgraph"),
         note(scenario="odd_data", block="Compare", kind="stopped", detail="tag"),

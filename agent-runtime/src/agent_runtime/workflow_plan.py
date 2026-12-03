@@ -41,7 +41,7 @@ PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 """A setting's placeholder, which stands as a whole value: <<channel>>."""
 MOST_BLOCKS: Final = 40
 MOST_WIRES: Final = 80
-USE_OURS: Final = "Use our Propose a change, Ask for approval and Make the approved changes blocks"
+USE_OURS: Final = "Use our Propose a change, Ask an Approver and Make the approved changes blocks"
 THEMED: Final = re.compile(
     r"\b(Flint|Forge|Striker|Spark\s+Map|Scout|Analyst|Messenger|Clerk|Fixer|Kindling|"
     r"Firebreak|Ember)\b",

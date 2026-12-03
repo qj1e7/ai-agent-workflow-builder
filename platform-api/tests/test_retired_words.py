@@ -42,21 +42,12 @@ STILL_HERE: dict[str, set[str]] = {
     "builder/fix_http.py": {"Set-up approval"},
     "builder/fixes.py": {"Set-up approval"},
     "builder/home.py": {"Set-up approval"},
-    "builder/lifecycle_http.py": {"Ask for approval"},
-    "builder/models.py": {"Ask for approval"},
     "builder/n8n_draft.py": {"Every write waits"},
     "builder/workflow_report.py": {"Set-up approval"},
-    "contracts/drafted_stories.py": {"Ask for approval"},
-    "contracts/lifecycle_stories.py": {"Ask for approval"},
-    "contracts/n8n_access_stories.py": {"Ask for approval"},
     "monitoring/fix_events.py": {"Turn back on"},
     "orchestration/http.py": {"Set-up approval"},
-    "orchestration/scenarios.py": {"Ask for approval"},
     "orchestration/setup_approvals.py": {"Set-up approval"},
-    "orchestration/simulated_calls.py": {"Ask for approval"},
-    "orchestration/simulation_gateway.py": {"Ask for approval"},
-    "orchestration/workflow_check.py": {"Every write waits", "Ask for approval"},
-    "orchestration/workflows/run.n8n.json": {"Ask for approval"},
+    "orchestration/workflow_check.py": {"Every write waits"},
 }
 
 

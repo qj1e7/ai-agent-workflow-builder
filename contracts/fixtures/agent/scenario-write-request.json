@@ -48,7 +48,7 @@
       "varies": []
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "role": "ask",
       "answer": null,
       "plays": [],

@@ -13,14 +13,14 @@ describe('the pack', () => {
       ['CUSTOM.wabRead', 'Read'],
       ['CUSTOM.wabAgent', 'Agent'],
       ['CUSTOM.wabProposeChange', 'Propose a change'],
-      ['CUSTOM.wabAskForYes', 'Ask for approval'],
+      ['CUSTOM.wabAskForYes', 'Ask an Approver'],
       ['CUSTOM.wabMakeApprovedChanges', 'Make the approved changes'],
       ['CUSTOM.wabTell', 'Tell'],
       ['CUSTOM.wabReportFailure', 'Report a failure'],
     ]);
   });
 
-  it('retries each calling block after a short delay, and never retries Ask for approval', () => {
+  it('retries each calling block after a short delay, and never retries Ask an Approver', () => {
     const settings = Object.fromEntries(manifest().nodes.map((n) => [n.displayName, n.settings]));
     expect(settings).toEqual({
       'Start from the Portal': {},
@@ -28,7 +28,7 @@ describe('the pack', () => {
       Read: RETRIED,
       Agent: RETRIED,
       'Propose a change': RETRIED,
-      'Ask for approval': {},
+      'Ask an Approver': {},
       'Make the approved changes': RETRIED,
       Tell: RETRIED,
       'Report a failure': {},

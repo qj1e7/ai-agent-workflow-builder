@@ -53,7 +53,7 @@ DROPPED = (
     "The connection to the server was closed unexpectedly, perhaps it is offline. You can retry "
     "the request immediately or wait and retry later."
 )
-UP_TO_ASK = (START, "Read releases", "Compare", "Propose a change", "Ask for approval")
+UP_TO_ASK = (START, "Read releases", "Compare", "Propose a change", "Ask an Approver")
 FACTS = ExecutionFacts("copy-1", "manual", None, None, "v1")
 
 
@@ -398,7 +398,7 @@ def test_odd_data_passes_on_a_stop_the_troubleshooter_names() -> None:
 def test_a_pinned_block_never_counts_as_run() -> None:
     plan = planned(release_check([jira_read(), our_read()]))
     ran = (START, "Read the issue", "Read releases", "Compare", "Propose a change")
-    ended = execution("error", (*ran, "Ask for approval", WRITE), WRITE, NEVER_WRITES)
+    ended = execution("error", (*ran, "Ask an Approver", WRITE), WRITE, NEVER_WRITES)
     graded = grade(plan, staged(plan)["happy_path"], reached_the_yes(), ended)
     assert graded.verdict == "passed"
     assert "Read the issue" not in graded.ran

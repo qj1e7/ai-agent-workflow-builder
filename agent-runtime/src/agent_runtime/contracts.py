@@ -1160,7 +1160,7 @@ def scenario_write_request() -> ScenarioWriteRequest:
             ),
             ScenarioBlock(name="Compare", role="agent", plays=["recorded", "too_slow"]),
             ScenarioBlock(name="Propose a change", role="propose"),
-            ScenarioBlock(name="Ask for approval", role="ask"),
+            ScenarioBlock(name="Ask an Approver", role="ask"),
             ScenarioBlock(name="Make the approved changes", role="write"),
         ],
         kinds=[
@@ -1249,7 +1249,7 @@ def cause_request() -> CauseRequest:
             "Read releases",
             "Newer?",
             "Propose a change",
-            "Ask for approval",
+            "Ask an Approver",
             "Make the approved changes",
         ],
         stopped_at=["Read releases"],
@@ -1328,7 +1328,7 @@ def refine_start_request() -> RefineStart:
 def scenario_write_cover_request() -> ScenarioWriteRequest:
     """The writer aimed at a block no scenario reached yet, with the block that leads to it."""
     return scenario_write_request().model_copy(
-        update={"cover": [CoverBlock(name="Ask for approval", after=["Propose a change"])]}
+        update={"cover": [CoverBlock(name="Ask an Approver", after=["Propose a change"])]}
     )
 
 

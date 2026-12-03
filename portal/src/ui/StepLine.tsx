@@ -32,7 +32,7 @@ export interface StepDraw {
 
 interface StepLineProps {
   readonly steps: readonly StepDraw[]
-  /** What the line is, such as "Last run". The line's name adds each step and its state: "Last run: Done: Compare, Waiting for approval: Ask for approval". */
+  /** What the line is, such as "Last run". The line's name adds each step and its state: "Last run: Done: Compare, Waiting for approval: Ask an Approver". */
   readonly label: string
   /** The sketch's two sizes: 28 px circles on a board tile and the Workflows table, and 22 px circles beside a name in a card. */
   readonly size?: 'md' | 'sm'

@@ -1116,7 +1116,7 @@ def add_yes(document: Mapping[str, Any], key: str) -> WithYes:
     ends_quietly = quiet is not None and quiet.spec is not None and quiet.spec.kind == "end"
     taken = set(flow.blocks)
     for write in ordered:
-        ask = free_name("Ask for approval", taken)
+        ask = free_name("Ask an Approver", taken)
         taken.add(ask)
         node = next(n for n in nodes if n["name"] == write)
         x, y = cast(list[float], node.get("position") or [0, 0])

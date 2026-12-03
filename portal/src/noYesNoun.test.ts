@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
  * approves, and a run waits for approval. This reads every string and JSX text the Portal's
  * source holds, comments left out, the run page and its side panel included.
  */
-// Lower-case yes only: Yes is the name of a button and of Ask for approval's exit.
+// Lower-case yes only: Yes is the name of a button and of Ask an Approver's exit.
 const YES_NOUN = /\b(?:[Aa]n?|[Yy]our|[Tt]he|[Tt]heir|[Ii]ts|[Nn]o|[Oo]ne|[Aa]ny|[Ss]econd) yes\b|['’]s yes\b|\byeses\b/
 
 function sources(folder: string): string[] {

@@ -123,17 +123,17 @@ def test_the_release_check_is_the_sketch_s_blocks_with_the_yes_the_checker_added
         "Read release",
         "Compare",
         "Newer?",
-        "Ask for approval",
+        "Ask an Approver",
         "Create ticket",
         "Nothing to change",
     ]
     yes = ASK_EXITS.index("Yes")
     quiet = ASK_EXITS.index("Nothing to change")
     assert {
-        (NEWER, 0, "Ask for approval"),
+        (NEWER, 0, "Ask an Approver"),
         (NEWER, 1, "Nothing to change"),
-        ("Ask for approval", yes, CREATE_TICKET),
-        ("Ask for approval", quiet, "Nothing to change"),
+        ("Ask an Approver", yes, CREATE_TICKET),
+        ("Ask an Approver", quiet, "Nothing to change"),
     } <= edges(checked.document)
     assert checked.graded.grade == "safe"
 
@@ -157,7 +157,7 @@ def test_agent_cards_run_in_order_and_end_with_the_yes_and_the_write() -> None:
     checked = drafted(laid, AGENT_CARDS)
     matches_golden("agent_cards", checked.document)
     assert ("Sprint digest", 0, "Version checker") in edges(checked.document)
-    assert ("Version checker", 0, "Ask for approval") in edges(checked.document)
+    assert ("Version checker", 0, "Ask an Approver") in edges(checked.document)
 
 
 def test_agent_cards_that_only_read_have_no_yes_and_no_write() -> None:
@@ -215,7 +215,7 @@ def test_a_write_the_checker_cannot_put_behind_one_yes_is_never_saved() -> None:
     one path need a fix."""
     laid = drafted(lay_out(RELEASE_CHECK), RELEASE_CHECK).document
     no = ASK_EXITS.index("No")
-    laid["connections"]["Ask for approval"]["main"][no] = [
+    laid["connections"]["Ask an Approver"]["main"][no] = [
         {"node": CREATE_TICKET, "type": "main", "index": 0}
     ]
     refused = check_draft(laid, RELEASE_CHECK.use_case_id, ERROR_WORKFLOW, TEAM_ZONE)
@@ -472,18 +472,18 @@ def test_a_workflow_with_no_agent_lists_each_block_a_run_meets_by_its_own_name()
 
 
 def test_a_workflow_with_no_agent_keeps_its_approval_step_and_its_write_in_run_order() -> None:
-    ask = {"id": "a1", "name": "Ask for approval", "type": TYPE_OF["ask"], "parameters": {}}
+    ask = {"id": "a1", "name": "Ask an Approver", "type": TYPE_OF["ask"], "parameters": {}}
     write = {"id": "w1", "name": "Create the ticket", "type": TYPE_OF["write"], "parameters": {}}
     made = made_in_the_editor(ask, write)
     made["connections"]["Read"] = {
-        "main": [[{"node": "Ask for approval", "type": "main", "index": 0}]]
+        "main": [[{"node": "Ask an Approver", "type": "main", "index": 0}]]
     }
-    made["connections"]["Ask for approval"] = {
+    made["connections"]["Ask an Approver"] = {
         "main": [[], [{"node": "Create the ticket", "type": "main", "index": 0}]]
     }
     assert [(step.name, step.kind) for step in block_steps(made)] == [
         ("Read", "step"),
-        ("Ask for approval", "approval"),
+        ("Ask an Approver", "approval"),
         ("Create the ticket", "write_action"),
     ]
 

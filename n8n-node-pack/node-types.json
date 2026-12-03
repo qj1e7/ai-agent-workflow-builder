@@ -43,7 +43,7 @@
     },
     {
       "type": "CUSTOM.wabAskForYes",
-      "displayName": "Ask for approval",
+      "displayName": "Ask an Approver",
       "settings": {}
     },
     {

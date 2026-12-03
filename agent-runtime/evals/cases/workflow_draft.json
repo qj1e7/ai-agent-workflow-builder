@@ -524,14 +524,14 @@
         {"name": "GitHub issue opened", "type": "n8n-nodes-base.githubTrigger", "version": 1, "parameters": {"owner": {"mode": "name", "value": "langchain-ai"}, "repository": {"mode": "name", "value": "langgraph"}, "events": ["issues"]}},
         {"name": "Is opened bug issue", "type": "n8n-nodes-base.if", "version": 2.3, "parameters": {"conditions": {"options": {"caseSensitive": true, "leftValue": "", "typeValidation": "loose"}, "combinator": "and", "conditions": [{"id": "c1", "leftValue": "={{ $json.action }}", "rightValue": "opened", "operator": {"type": "string", "operation": "equals"}}, {"id": "c2", "leftValue": "={{ $json.issue.labels.map(l => l.name) }}", "rightValue": "bug", "operator": {"type": "array", "operation": "contains"}}]}, "looseTypeValidation": true}},
         {"name": "Propose Jira ticket", "type": "CUSTOM.wabProposeChange", "version": 1, "parameters": {"action": "jira.create_ticket", "place": "<<jira_project>>", "title": "={{ $json.issue.title }}", "body": "={{ $json.issue.html_url }}", "subject": "={{ $json.issue.html_url }}"}},
-        {"name": "Ask for approval", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
+        {"name": "Ask an Approver", "type": "CUSTOM.wabAskForYes", "version": 1, "parameters": {}},
         {"name": "Make the approved changes", "type": "CUSTOM.wabMakeApprovedChanges", "version": 1, "parameters": {}}
       ],
       "wires": [
         {"from_block": "GitHub issue opened", "exit": "main", "to_block": "Is opened bug issue"},
         {"from_block": "Is opened bug issue", "exit": "true", "to_block": "Propose Jira ticket"},
-        {"from_block": "Propose Jira ticket", "exit": "main", "to_block": "Ask for approval"},
-        {"from_block": "Ask for approval", "exit": "Yes", "to_block": "Make the approved changes"}
+        {"from_block": "Propose Jira ticket", "exit": "main", "to_block": "Ask an Approver"},
+        {"from_block": "Ask an Approver", "exit": "Yes", "to_block": "Make the approved changes"}
       ],
       "settings": [
         {"id": "jira_project", "kind": "jira_project", "label": "The Jira project", "value": null}

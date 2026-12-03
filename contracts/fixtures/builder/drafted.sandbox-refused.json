@@ -54,12 +54,12 @@
       "next": [
         {
           "exit": null,
-          "to": "Ask for approval"
+          "to": "Ask an Approver"
         }
       ]
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "kind": "ask",
       "badge": "ours",
       "tag": null,
@@ -159,7 +159,7 @@
         "tag": "Shapes the change"
       },
       {
-        "name": "Ask for approval",
+        "name": "Ask an Approver",
         "ours": true,
         "tag": "Waits for approval"
       },

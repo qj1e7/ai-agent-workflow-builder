@@ -77,7 +77,7 @@ const CASES: Record<string, Case> = {
     },
     answer: {},
   },
-  'Ask for approval': {
+  'Ask an Approver': {
     node: new AskForYes(),
     path: 'calls/ask',
     params: {},
