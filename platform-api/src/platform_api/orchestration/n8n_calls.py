@@ -199,6 +199,10 @@ class RanVersion:
     test run: one Deploy to live moved into the platform's n8n and is testing, or one tried
     beside the version in use. The version check counts it for a test run only
     (`counted_for`)."""
+    trial: Deployed | None = None
+    """For a version that runs only as its deploy's test run, that deploy read as its record will
+    be once it is on: what a write would make with no request, which the test counts. It never
+    lets anything run or write."""
 
     @property
     def parties(self) -> tuple[UserId, ...]:

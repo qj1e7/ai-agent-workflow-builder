@@ -476,9 +476,11 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft) == RanVersion("safe", None), (
+    ran = await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft)
+    assert ran is not None and (ran.grade, ran.publisher, ran.deployed) == ("safe", None, None), (
         "moved by its deploy and not yet on, so it runs only as that deploy's test run"
     )
+    assert ran.trial is not None, "whose deploy says what a write would make"
     assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", "v-unknown") is None
 
 
@@ -494,7 +496,8 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
         )
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
     ran = await as_linked(n8n_lab.lab.h.db, n8n_lab.facts(), "wf1", draft)
-    assert ran == RanVersion("safe", Publisher(UserId("bob")))
+    assert ran is not None
+    assert (ran.grade, ran.publisher, ran.deployed) == ("safe", Publisher(UserId("bob")), None)
 
 
 async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):

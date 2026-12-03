@@ -258,8 +258,9 @@ class BuilderWorkflowFacts:
                 return None
         elif tried is None:
             return None
+        trial = None if testing is None else _deployed(testing, testing)
         if not rows:
-            return RanVersion("safe", None)
+            return RanVersion("safe", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),
@@ -267,7 +268,7 @@ class BuilderWorkflowFacts:
         ]
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
         publisher = _publisher(newest["published_by"], newest["published_in"])
-        return RanVersion(newest["grade"], publisher, also, _deployed(record, pressed))
+        return RanVersion(newest["grade"], publisher, also, _deployed(record, pressed), trial)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]

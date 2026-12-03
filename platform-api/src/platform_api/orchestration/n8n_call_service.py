@@ -1294,7 +1294,9 @@ class NodeCalls:
                 await self._book.keep(uow, call, run_id, answer)
                 return answer
             case EndTest(working):
-                return await self._end_test(uow, call, record, working)
+                trial = None if version is None else version.deployed or version.trial
+                makes = WritingAs(call.node_name, test, trial).makes
+                return await self._end_test(uow, call, record, working, makes)
             case ActAsDeployed(working, by, makes):
                 acting_now = await self._act_as_deployed(uow, call, record, working, by, makes)
                 if not isinstance(acting_now, tuple):
@@ -1331,11 +1333,17 @@ class NodeCalls:
                 return Writing(run_id, await self._book.claim(uow, call, run_id), write)
 
     async def _end_test(
-        self, uow: UnitOfWork, call: NodeCall, record: RunRecord, working: Working
+        self,
+        uow: UnitOfWork,
+        call: NodeCall,
+        record: RunRecord,
+        working: Working,
+        makes: frozenset[str],
     ) -> CallResult:
-        """A test run's first write ends it, passed, with what it would make, and makes nothing
-        (spike DG-S2). The block keeps the answer, so n8n's retries of it get the same."""
-        actions, left_out = await self._still_to_make(uow, record)
+        """A test run's first write ends it, passed, with what the write would make live with no
+        request, the proposals of the blocks `makes` names, and makes nothing (spike DG-S2). The
+        block keeps the answer, so n8n's retries of it get the same."""
+        actions, left_out = await self._made_with_no_request(uow, record, makes)
         unread = await self._watch.unread(uow, record)
         proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
@@ -1375,21 +1383,9 @@ class NodeCalls:
         by: UserId,
         makes: frozenset[str],
     ) -> tuple[RunRecord, Acting] | CallResult:
-        """The run's proposal, made at the write: what the blocks `makes` names proposed, less
-        each change whose subject a run of the workflow made already, so a rerun makes nothing
-        twice. A change any other block proposed waits for an Approver's yes and is never made
-        here. With nothing left to make the run succeeds with nothing to change."""
-        proposed = await self._book.proposed_by(uow, record.run_id)
-        own = [action for block, action in proposed if block in makes]
-        held_back = tuple(
-            f"Left out, it needs an Approver's yes: {describe(action).line}."
-            for block, action in proposed
-            if block not in makes
-        )
-        use_case = record.spec.use_case_id
-        subjects = {subject_key(use_case, a.subject) for a in own if a.subject is not None}
-        actions, left_out = still_to_make(use_case, own, await made_subjects(uow, subjects))
-        left_out = (*left_out, *held_back)
+        """The run's proposal, made at the write (`_made_with_no_request`). With nothing left to
+        make the run succeeds with nothing to change."""
+        actions, left_out = await self._made_with_no_request(uow, record, makes)
         if not actions:
             nothing = WriteAnswer(0, 0, ())
             await self._book.keep(uow, call, record.run_id, nothing)
@@ -1400,6 +1396,24 @@ class NodeCalls:
         await self._store.insert_proposal(uow, proposal)
         moved = working.act_as_deployed(shown, by, uow.now, left_out)
         return await self._commit(uow, record, moved), moved.state
+
+    async def _made_with_no_request(
+        self, uow: UnitOfWork, record: RunRecord, makes: frozenset[str]
+    ) -> tuple[tuple[WriteAction, ...], tuple[str, ...]]:
+        """What a write makes with no request: what the blocks `makes` names proposed, less each
+        change whose subject a run of the workflow made already, so a rerun makes nothing twice.
+        A change any other block proposed waits for an Approver's yes and is left out."""
+        proposed = await self._book.proposed_by(uow, record.run_id)
+        own = [action for block, action in proposed if block in makes]
+        held_back = tuple(
+            f"Left out, it needs an Approver's yes: {describe(action).line}."
+            for block, action in proposed
+            if block not in makes
+        )
+        use_case = record.spec.use_case_id
+        subjects = {subject_key(use_case, a.subject) for a in own if a.subject is not None}
+        actions, left_out = still_to_make(use_case, own, await made_subjects(uow, subjects))
+        return actions, (*left_out, *held_back)
 
     async def _the_request(self, uow: UnitOfWork, state: RunState) -> TheRequest | None:
         match state:
