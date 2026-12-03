@@ -77,6 +77,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     services = await wiring.build(settings)
     wiring.install(app, services)
     runner = wiring.Runner(services)
+    await runner.grade_first()
     runner.start()
     try:
         yield
