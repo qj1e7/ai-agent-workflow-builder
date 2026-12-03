@@ -9,6 +9,7 @@ from typing import Any
 from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back
 from platform_api.builder.drafted_settings import Source
 from platform_api.orchestration import DrafterFacts, PlanBlock, WorkflowPlan
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.shared import UserId
 from tests.test_drafted_layout import (
     ZONE,
@@ -51,12 +52,12 @@ def settings(read: ReadBack) -> dict[str, tuple[str | None, str]]:
 
 
 def as_n8n_runs(plan: WorkflowPlan) -> list[PlanBlock]:
-    """The plan's blocks as n8n runs them: the drafter wrote no details on the ticket, and n8n
-    runs Propose a change with none."""
+    """The plan's blocks as n8n runs them, each of ours with every parameter n8n shows at its
+    default where the plan left it out, as every reader of our blocks reads them: the drafter
+    wrote no details on the ticket and no Approver count, and n8n runs Propose a change with
+    none and Ask an Approver with one."""
     return [
-        b.model_copy(update={"parameters": {**b.parameters, "body": ""}})
-        if b.type == "CUSTOM.wabProposeChange"
-        else b
+        b.model_copy(update={"parameters": parameters_as_n8n_runs(b.type, b.parameters)})
         for b in plan.blocks
     ]
 
