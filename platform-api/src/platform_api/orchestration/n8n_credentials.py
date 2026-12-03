@@ -39,7 +39,12 @@ import httpx
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
-from platform_api.orchestration.system_catalogue import CATALOGUE, host_in, platform_fields
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    host_in,
+    outside_ssrf,
+    platform_fields,
+)
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.shared import UserId
 
@@ -62,6 +67,11 @@ TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
 CANT_TEST_NOW: Final = "n8n couldn't test it just now. Try again in a minute."
+DATABASE_DIDNT_CONNECT: Final = (
+    "{name} didn't take these details, or couldn't be reached with them, so check each one."
+)
+"""What a failed test of a system n8n reaches outside its SSRF protection says, whatever n8n said,
+so no answer tells whether a port is open or a password works (the Fable review of DG9, M2)."""
 
 
 class Vault(Protocol):
@@ -347,17 +357,19 @@ class PlatformKeys:
         try:
             if not putting.tested:
                 return NoTest()
-            return await self._tested(trial, putting.name, putting.secrets)
+            return await self._tested(trial, putting.system, putting.secrets)
         finally:
             try:
                 await self._api.delete_credential(trial)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not delete the key tried for %s: %s", putting.name, error)
 
-    async def _tested(self, key: str, name: str, hidden: Sequence[str]) -> Tested:
+    async def _tested(self, key: str, system_id: str, hidden: Sequence[str]) -> Tested:
         """n8n's connection test. A 500, n8n's 5-second limit and a lookup that failed for now
         are n8n's own trouble, not the key's (spike DG-S1, change 6)."""
         assert self._api is not None
+        system = CATALOGUE.get(cast(Any, system_id))
+        name = system_id if system is None else system.name
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
@@ -372,13 +384,13 @@ class PlatformKeys:
             return TryLater(CANT_TEST_NOW)
         if "No testing function found" in said:
             return NoTest()
+        if outside_ssrf(system_id):
+            return NotPassed(DATABASE_DIDNT_CONNECT.format(name=name))
         return NotPassed(_scrubbed(f"{name} didn't accept it. n8n said: {said}", hidden))
 
     async def _test_again(self, row: Mapping[str, Any]) -> Tested:
-        system = CATALOGUE.get(row["system"])
-        name = row["system"] if system is None else system.name
         try:
-            tested = await self._tested(row["id"], name, self._secrets_of(row))
+            tested = await self._tested(row["id"], row["system"], self._secrets_of(row))
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)

@@ -19,8 +19,8 @@ import re
 import socket
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
-from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address
-from typing import cast
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
+from typing import Final, cast
 from urllib.parse import parse_qsl, urlsplit
 
 import httpcore
@@ -47,6 +47,37 @@ MACHINE = frozenset(
 )
 """Names for the machine the stack runs on, whose published ports reach the platform's services."""
 NAT64 = IPv6Network("64:ff9b::/96")
+N8N_BLOCKED: Final = (
+    "default,100.64.0.0/10,168.63.129.16/32,224.0.0.0/4,240.0.0.0/4,::/128,ff00::/8,64:ff9b::/96,"
+    "2002::/16"
+)
+"""N8N_SSRF_BLOCKED_IP_RANGES, as every stack and Terraform give n8n (ADR 0059, amended 3 Dec
+2026). tests/test_platform_addresses.py holds deploy/compose.yaml to it."""
+N8N_DEFAULT: Final = (
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "0.0.0.0/8",
+    "192.0.0.0/24",
+    "198.18.0.0/15",
+    "192.0.2.0/24",
+    "198.51.100.0/24",
+    "203.0.113.0/24",
+    "::1/128",
+    "fe80::/10",
+    "fc00::/7",
+)
+"""n8n's own list, which `default` stands for in N8N_BLOCKED (ADR 0059)."""
+BLOCKED: Final = tuple(
+    ip_network(cidr)
+    for part in N8N_BLOCKED.split(",")
+    for cidr in (N8N_DEFAULT if part == "default" else (part,))
+)
+"""Private, shared, reserved and the platform's cloud ranges: what n8n's SSRF protection refuses
+for a web address. The platform refuses them for a system n8n reaches outside that protection,
+such as a database, unless PRIVATE_SYSTEM_HOSTS names its host (the Fable review of DG9, M2)."""
 SCHEMES = frozenset({"http", "https", "postgres", "postgresql"})
 """The only URL schemes whose host this module can vouch for. Others, such as mongodb+srv, redis
 or kafka, name one host and connect to others that DNS or the server announces."""
@@ -80,6 +111,14 @@ class PlatformAddresses:
     services: frozenset[str] = frozenset()
     """PLATFORM_SERVICES. One whose profile is off resolves to nothing, which is fine."""
     resolve: Resolve = resolve
+    private_hosts: frozenset[str] = frozenset()
+    """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
+    team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+
+    def private_unnamed(self, host: str, found: Iterable[IpAddress]) -> bool:
+        """True when `host` resolves into a range n8n's SSRF protection refuses, and no setting
+        names it."""
+        return host not in self.private_hosts and any(in_blocked_range(ip) for ip in found)
 
     def named(self, address: str) -> bool:
         """True when `address` names one of the platform's own addresses, or has no single host
@@ -209,7 +248,11 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
     if settings.blocks_api is not None:
         urls.append(settings.blocks_api.url)
     hosts = frozenset(host for url in urls for host in _setting_hosts(url))
-    return PlatformAddresses(hosts, frozenset(settings.platform_services))
+    return PlatformAddresses(
+        hosts,
+        frozenset(settings.platform_services),
+        private_hosts=frozenset(settings.private_system_hosts),
+    )
 
 
 def _setting_hosts(url: str) -> list[str]:
@@ -277,6 +320,10 @@ def carried(ip: IpAddress) -> IpAddress:
         if inside is not None:
             return inside
     return ip
+
+
+def in_blocked_range(ip: IpAddress) -> bool:
+    return any(address in network for address in {ip, carried(ip)} for network in BLOCKED)
 
 
 def _canonical(host: str) -> str:

@@ -11,6 +11,7 @@ or one n8n can't test, becomes the system's key (`PlatformKeys.put`). The key is
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
 runs stop at the first call until they are deployed again (builder/n8n_facts.py)."""
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -52,6 +53,8 @@ from platform_api.orchestration.system_catalogue import (
 )
 from platform_api.shared import Principal, Role, UserId
 
+log = logging.getLogger(__name__)
+
 OWN_ADDRESS: Final = (
     "That address is one of the platform's own, so no workflow may use it. Use the system's own "
     "address."
@@ -59,6 +62,10 @@ OWN_ADDRESS: Final = (
 NOT_FOUND: Final = (
     "The platform can't find {host}, or it leads to one of the platform's own addresses. Check "
     "the address."
+)
+PRIVATE_ADDRESS: Final = (
+    "{host} is on a private network, which n8n reaches for a database only once the team names "
+    "the host in the platform's settings, PRIVATE_SYSTEM_HOSTS."
 )
 ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
 NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
@@ -202,7 +209,22 @@ class SystemKeys:
 
     async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         """The key a person filled in becomes the system's, once n8n's test passes. A person
-        who is no Operator now, by the People list, is refused (ADR 0029)."""
+        who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
+        nothing is logged with who made it."""
+        saving = await self._save(system_id, given, person)
+        match saving:
+            case Saved() | None:
+                pass
+            case not_saved:
+                log.warning(
+                    "%s tried to save %s's key, and nothing changed: %s",
+                    person.user_id,
+                    system_id,
+                    not_saved.words,
+                )
+        return saving
+
+    async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
         if roles is None or Role.OPERATOR not in roles:
@@ -223,6 +245,9 @@ class SystemKeys:
         found = await self._addresses.vetted(place.host)
         if not found:
             return Refused(NOT_FOUND.format(host=place.host))
+        outside_ssrf = isinstance(drawn.form.address, DatabaseAddress)
+        if outside_ssrf and self._addresses.private_unnamed(place.host, found):
+            return Refused(PRIVATE_ADDRESS.format(host=place.host))
         data: dict[str, Any] = dict(values)
         if isinstance(drawn.form.address, UrlField):
             data[drawn.form.address.name] = place.address

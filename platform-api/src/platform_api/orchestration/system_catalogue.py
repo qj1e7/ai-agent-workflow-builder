@@ -234,6 +234,13 @@ moves them onto System keys. A key there would make the deploy record and the ap
 a place those blocks never use (the Fable review of DG9, M1)."""
 
 
+def outside_ssrf(system_id: str) -> bool:
+    """n8n reaches the system by no web address, outside its SSRF protection, as a database."""
+    system = CATALOGUE.get(cast(SystemId, system_id))
+    form = None if system is None else system.setup
+    return isinstance(form, Form) and isinstance(form.address, Database)
+
+
 def held_in_settings(settings_hold: Collection[str]) -> dict[SystemId, str]:
     """Each system our own blocks use from the platform's settings now, with why it can't be
     added on Systems. `settings_hold` is every name the settings hold a place for."""
