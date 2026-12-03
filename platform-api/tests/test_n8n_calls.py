@@ -61,6 +61,7 @@ from platform_api.orchestration.n8n_calls import (
     WorkflowFacts,
     WriteEntry,
     check_start,
+    run_stopped,
     start_signature,
 )
 from platform_api.orchestration.n8n_starts import issue_start
@@ -568,6 +569,44 @@ async def test_a_retry_carries_no_version_of_its_own_and_runs_on_its_originals(t
     await stopped_on_timeout(t)
     t.started("102", "retry", retry_of="101", version=None)
     assert await t.call("102") == Answer((RELEASE,), replayed=True)
+
+
+@pytest.mark.parametrize(
+    "work",
+    [ReadCall("jira_tickets", "OPS", None), AgentCall(CARD.id, {"Project": "MOCK"})],
+    ids=["read", "agent"],
+)
+async def test_a_read_after_a_system_the_record_names_moved_stops_the_run_and_reads_nothing(
+    t: Calls, work: Work
+):
+    """The Fable review of DG13, minor 2. A system's key is read at each call, so each read checks
+    the record again, not only the run's first call: a run in flight never reads a place an
+    Operator moved since, under its old record."""
+    t.started("101")
+    assert await t.call("101") == Answer((RELEASE,))
+    del t.workflows.versions["v1"]  # Jira's key was renewed at another Jira: no longer deployed.
+
+    assert await t.call("101", work, node="Read again") == run_stopped(VERSION_FAILED.detail)
+
+    assert t.sources.reads == [("github_releases", REPO, None)], "only the first read"
+    assert isinstance((await t.only_run()).state, Failed)
+
+
+@pytest.mark.parametrize("state", ["moved", "kept"])
+async def test_an_agent_reads_through_our_api_only_while_its_record_is_in_place(
+    t: Calls, state: str
+):
+    """The agents read Jira, Confluence and GitHub through our API while their block works, so
+    those reads check the record too."""
+    t.started("101")
+    assert await t.call("101") == Answer((RELEASE,))
+    run = await t.only_run()
+    if state == "moved":
+        del t.workflows.versions["v1"]
+
+    found = await t.calls.still_deployed(run.run_id)
+
+    assert found == (VERSION_FAILED if state == "moved" else None)
 
 
 async def test_a_retry_of_a_version_since_graded_failed_is_refused(t: Calls):
