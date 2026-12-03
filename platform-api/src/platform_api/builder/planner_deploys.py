@@ -42,6 +42,7 @@ from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import Draft, lifecycle_of
 from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps
+from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.versions import run_digest
 from platform_api.builder.workflow_report import SetUp, workflow_report
@@ -304,10 +305,21 @@ class PlannerDeploys:
                 "UPDATE builder.use_cases SET n8n_workflow_id = %s WHERE use_case_id = %s",
                 (held.id, layout.use_case_id),
             )
+            # The grade made just now, so the turn on never reads one made under other rules,
+            # as builder 0042 leaves it (the Fable review of DG10, minor 4).
             await uow.conn.execute(
-                "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s"
+                "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s,"
+                " grade = %s, findings = %s, graded_by = %s"
                 " WHERE use_case_id = %s AND version = %s",
-                (held.version_id, json(held.document), layout.use_case_id, layout.version),
+                (
+                    held.version_id,
+                    json(held.document),
+                    graded.grade,
+                    json([f.text for f in graded.findings]),
+                    grading_mark(rules.error_workflow, rules.time_zone),
+                    layout.use_case_id,
+                    layout.version,
+                ),
             )
         log.info(
             "moved %s into n8n as %s, a draft, for deploy %s",
