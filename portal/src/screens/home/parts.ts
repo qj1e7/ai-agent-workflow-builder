@@ -25,7 +25,7 @@ const REASON_WORDS: Readonly<Record<PartReason, string>> = {
   one_time: 'I can only set one time.',
   one_frequency: 'I can only set one schedule.',
   own_time: 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.',
-  skip_approval: 'Anything that changes data waits for approval, every time.',
+  own_work: 'You can’t approve your own work.',
   with_a_yes: 'This waits until it’s set up with approval.',
   needs_the_rest: 'It can’t run without the part I can’t do.',
   how_many_days: 'Your words don’t say how many days.',
@@ -125,7 +125,7 @@ export function askOfCross(part: PartView): string | null {
     case 'one_day':
     case 'one_time':
     case 'one_frequency':
-    case 'skip_approval':
+    case 'own_work':
     case 'with_a_yes':
     case 'needs_the_rest':
     case 'how_many_days':
@@ -210,7 +210,7 @@ export function leftoverParts(reply: PlannerReply): PartView[] {
       return reply.alternative?.answer === 'setup_card' ? [] : above(reply.parts.filter((part) => here(part) && part.reason !== 'needs_the_rest'))
     }
     case 'refused':
-      return reply.rest.trim() === '' ? above(reply.parts.filter((part) => part.reason !== 'skip_approval')) : []
+      return reply.rest.trim() === '' ? above(reply.parts.filter((part) => part.reason !== 'own_work')) : []
     case 'operators':
       // The answer’s sentence already says who makes the changes, so only a question beside them is marked.
       return above(reply.parts.filter((part) => part.reason !== 'operators'))

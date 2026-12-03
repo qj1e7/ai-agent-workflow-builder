@@ -129,7 +129,7 @@ describe('the sentence for each answer', () => {
     expect(sayOf({ ...CANT, alternative: null }), 'its one-line card says it').toBeNull()
     const own = { ...CANT, alternative: null, cant: CANT.cant.map((row) => ({ ...row, instead: null })) }
     expect(sayOf(own)).toBe('I can’t do that yet.')
-    expect(sayOf(answers['refused']!)).toBe('I can’t set that up. Anything that changes data waits for approval, every time.')
+    expect(sayOf(answers['refused']!)).toBe('I can’t do that part.')
   })
 
   it('says a question answer in the Planner’s own words, not in fixed text', () => {

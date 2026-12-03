@@ -11,7 +11,9 @@ import offline from '../../../../contracts/fixtures/planner/answer.offline.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
+import refusedSwitch from '../../../../contracts/fixtures/planner/answer.refused.switch.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
+import setupNoStep from '../../../../contracts/fixtures/planner/answer.setup_card.no_step.json'
 import setupClash from '../../../../contracts/fixtures/planner/answer.setup_card.clash.json'
 import setupCross from '../../../../contracts/fixtures/planner/answer.setup_card.cross.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
@@ -41,7 +43,8 @@ import { OpensInPanel } from '../../ui/sidePanel'
 import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
-import { Answer, RefusedCard, type Page } from './AnswerCards'
+import { removeStep, stepRemoved } from './card'
+import { Answer, RefusedCard, startOf, type Page } from './AnswerCards'
 import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
 import { newCardMemory, type CardMemory } from './cardMemory'
@@ -81,14 +84,14 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
   it('lists what How it works lists, in the registry’s short words where it has them, with what isn’t built yet in one Not yet line', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [asked('What can you do', 'will_do')] }
     expect(text(draw(reply, { registry: REGISTRY }))).toBe(
-      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read the Confluence pages the team allows Watch Maven and npm packages Create Jira tickets, after approval Ask Approvers for approval in Teams Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words, for an Approver to check Explain any workflow Not yet: Teams channels, email, Confluence.',
+      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read the Confluence pages the team allows Watch Maven and npm packages Create Jira tickets Ask an Approver in Teams at an Ask an Approver step Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Teams channels, email, Confluence.',
     )
     expect(sayOf(reply)).toBeNull()
   })
 
   it('never shows a line as working while its connection needs setting up', () => {
     const jiraOff: CapabilitiesView = { ...REGISTRY, capabilities: REGISTRY.capabilities.map((c) => (c.id === 'jira.create' ? { ...c, state: 'needs_setup' as const } : c)) }
-    expect(text(draw({ trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }, { registry: jiraOff }))).toContain('Create Jira tickets, after approval Needs setup')
+    expect(text(draw({ trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }, { registry: jiraOff }))).toContain('Create Jira tickets Needs setup')
   })
 
   it('answers how to start with what the app is for, the steps, and the registry’s example as a chip, with no cross on their question', () => {
@@ -482,6 +485,7 @@ describe('a release check with the rest of the request', () => {
       similar: null,
       parts: [watched, days],
       draft_words: null,
+      ask_before_writes: true,
       rows: [
         { kind: 'schedule', text: '', state: 'missing', note: notSaid },
         { kind: 'look_for', text: 'New releases of React', state: 'understood', note: 'Read from your words "React".' },
@@ -496,6 +500,7 @@ describe('a release check with the rest of the request', () => {
         parts: [],
         also: null,
         draft_words: null,
+        ask_before_writes: true,
         rows: [
           { kind: 'schedule', text: 'Every Friday', state: 'understood', note: null },
           { kind: 'look_for', text: 'Bug tickets', state: 'missing', note: 'Your words said "stale" but not how many days. Please say how many.' },
@@ -577,18 +582,36 @@ describe('an answer that is partly a can’t', () => {
   })
 })
 
-describe('a refusal', () => {
-  it('states the rule, offers the rest back to the Planner and a way to say it another way', () => {
-    const html = draw(refused as PlannerReply)
-    expect(text(html)).toContain('Nobody approves their own work')
-    expect(text(html)).toContain('If you only meant that you don’t need to look at it yourself, say it another way.')
-    expect(buttons(html)).toEqual(['Set it up with approval', 'Say it another way'])
+describe('the card’s starting Approval step', () => {
+  it('starts removed when the words asked for no approval on each run, and Put it back still works', () => {
+    const start = startOf(setupNoStep as SetupCardReply, 'create a ticket without approval')
+    expect(stepRemoved(start.form)).toBe(true)
+    expect(stepRemoved(removeStep(start.form, false))).toBe(false)
   })
 
-  it('quotes the person’s words once, without saying skip approval twice when they wrote it', () => {
-    const html = draw({ ...(refused as PlannerReply), said: 'skip the approval' } as PlannerReply)
-    expect(html).toContain('<p>I can’t skip approval. You wrote <q>skip the approval</q>.</p>')
-    expect(text(html)).not.toContain('asked me to skip approval')
+  it('starts with the step when the reply says to ask before writes', () => {
+    expect(stepRemoved(startOf(setupCard as SetupCardReply, 'create a ticket').form)).toBe(false)
+  })
+})
+
+describe('a refusal', () => {
+  it('says you can’t approve your own work, offers the rest back to the Planner and a way to say it another way', () => {
+    const html = draw(refused as PlannerReply)
+    expect(text(html)).toContain('You can’t approve your own work.')
+    expect(text(html)).not.toContain('Any Approver on your team except you decides')
+    expect(text(html)).toContain('If you meant something else, say it another way.')
+    expect(buttons(html)).toEqual(['Set up the rest', 'Say it another way'])
+  })
+
+  it('quotes the person’s words once', () => {
+    const html = draw({ ...(refused as PlannerReply), said: 'approve it myself' } as PlannerReply)
+    expect(html).toContain('<p>You can’t approve your own work. You wrote <q>approve it myself</q>.</p>')
+  })
+
+  it('sends the person to Settings for the approval switch, with no button', () => {
+    const html = draw(refusedSwitch as PlannerReply)
+    expect(text(html)).toContain('Only an Approver can change this in Settings, Approval.')
+    expect(buttons(html)).toEqual([])
   })
 
   it('has only the way to say it another way when nothing was left after the refused part', () => {
@@ -606,7 +629,7 @@ describe('a refusal', () => {
       </QueryClientProvider>,
     )
     expect(buttons(used)).toEqual([])
-    expect(text(used)).toContain('Nobody approves their own work')
+    expect(text(used)).toContain('You can’t approve your own work.')
   })
 
   it('never links straight to a set-up, because the rest can hold more than the person meant', () => {
@@ -802,7 +825,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
   it('gives a refusal with no set-up offered, and their request to open where they decide', () => {
     const html = ask(refused as PlannerReply)
     expect(buttons(html)).toEqual(['Say it another way', 'Review and decide'])
-    expect(answerOf(html)).toContain('Nobody approves their own work')
+    expect(answerOf(html)).toContain('You can’t approve your own work.')
     expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? [], 'one main button, on the request').toHaveLength(1)
   })
 
