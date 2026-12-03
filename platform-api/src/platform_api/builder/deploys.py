@@ -26,7 +26,7 @@ from psycopg import sql
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.versions import run_digest
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
-from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     RETRY_POLICY,
     ApprovalOff,
@@ -293,36 +293,15 @@ class Deploys:
                 if going.state == "waiting" and going.drafted_id is not None:
                     await self._approvals.withdraw_waiting(going.drafted_id)
                 await self._reach(going, Reached("withdrawn", {}, person.user_id))
-            elif going is not None:
-                if going.gave_up:
-                    await self._again(going)
-                return going
-            described = await self._describe(pressing.document)
-            await uow.conn.execute(
-                "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
-                " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
-                " approval_off_at, systems, writes, next_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    deploy_id,
-                    pressing.use_case_id,
-                    pressing.drafted_id,
-                    pressing.revision,
-                    pressing.digest,
-                    "pressed" if off is None else "approval_off",
-                    person.user_id,
-                    uow.now,
-                    "asked" if off is None else "off",
-                    None if off is None else off.by,
-                    None if off is None else off.at,
-                    _systems_json(described.systems),
-                    _writes_json(described.writes),
-                    None if off is None else uow.now,
-                ),
-            )
-            await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
-            if off is not None:
-                await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+                going = None
+            if going is None:
+                described = await self._describe(pressing.document)
+                await _insert(uow, deploy_id, pressing, person, off, described)
+            elif going.gave_up:
+                await _again(uow.conn, going, person.user_id, uow.now)
+        self.nudge()
+        if going is not None:
+            return going
         log.info(
             "%s pressed Deploy to live on %s, approval %s",
             person.user_id,
@@ -333,7 +312,6 @@ class Deploys:
         assert deploy is not None
         if off is None:
             deploy = await self._send(deploy, pressing.ask)
-        self.nudge()
         return deploy
 
     async def decided(self, approval_id: ApprovalId) -> None:
@@ -649,12 +627,6 @@ class Deploys:
     def _target(self, deploy: Deploy) -> Target:
         return next(target for target in self._targets if target.owns(deploy))
 
-    async def _again(self, deploy: Deploy) -> None:
-        await self._set(
-            deploy, {"gave_up_at": None, "attempt": 0, "error": None, "next_at": self._db.clock()}
-        )
-        self.nudge()
-
     async def _attempt(self, deploy_id: str) -> int:
         async with self._db.connection("builder") as conn:
             row = await (
@@ -730,12 +702,57 @@ async def _going(conn: Connection, use_case_id: str) -> Deploy | None:
     return None if row is None else _deploy(row)
 
 
+async def _insert(
+    uow: UnitOfWork,
+    deploy_id: str,
+    pressing: Pressing,
+    person: Principal,
+    off: ApprovalOffFlip | None,
+    described: Described,
+) -> None:
+    await uow.conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
+        " digest, state, pressed_by, pressed_at, approval, approval_off_by,"
+        " approval_off_at, systems, writes, next_at)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        (
+            deploy_id,
+            pressing.use_case_id,
+            pressing.drafted_id,
+            pressing.revision,
+            pressing.digest,
+            "pressed" if off is None else "approval_off",
+            person.user_id,
+            uow.now,
+            "asked" if off is None else "off",
+            None if off is None else off.by,
+            None if off is None else off.at,
+            _systems_json(described.systems),
+            _writes_json(described.writes),
+            None if off is None else uow.now,
+        ),
+    )
+    await _log(uow.conn, deploy_id, "pressed", person.user_id, uow.now)
+    if off is not None:
+        await _log(uow.conn, deploy_id, "approval_off", person.user_id, uow.now)
+
+
+async def _again(conn: Connection, deploy: Deploy, by: UserId, now: datetime) -> None:
+    """A press on a deploy that gave up tries its step again, and the log names who pressed."""
+    fields = {"gave_up_at": None, "attempt": 0, "error": None, "next_at": now}
+    await conn.execute(
+        _update(fields, "deploy_id = %(deploy_id)s"), {**fields, "deploy_id": deploy.deploy_id}
+    )
+    await _log(conn, deploy.deploy_id, "pressed", by, now)
+
+
 async def _log(
     conn: Connection, deploy_id: str, state: DeployState, by: UserId | None, at: datetime
 ) -> None:
+    """One row for each state a deploy reaches, and one for each press, which may come again."""
     await conn.execute(
         "INSERT INTO builder.deploy_steps (deploy_id, state, by, at) VALUES (%s, %s, %s, %s)"
-        " ON CONFLICT (deploy_id, state) DO NOTHING",
+        " ON CONFLICT DO NOTHING",
         (deploy_id, state, by, at),
     )
 
