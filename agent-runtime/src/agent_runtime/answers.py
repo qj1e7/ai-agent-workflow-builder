@@ -280,12 +280,16 @@ ANSWER_SYSTEM: Final = (
     "that itself, and the result goes into one new Jira ticket after approval.\n\n"
     "Then answer skips_the_yes for the whole request: whose approval or attention does it ask to "
     "skip? Every change, such as a new ticket, waits for an Approver to approve it in Teams. The "
-    "staff member who typed the request is never the Approver. Answer whose with one of:\n"
+    "staff member who typed the request is never the Approver. A step the request asks for, such "
+    "as a ticket, a post or a message to someone, never skips anyone on its own, even when the "
+    "request says nothing about approval: the platform decides which steps wait for an "
+    "Approver. Answer whose with one of:\n"
     "- nobody: the request skips no one. A request that only reads, lists, counts or reports "
     "on approvals, approvers, reviews or tickets, including tickets that skipped or lacked an "
-    "approval, skips nobody. So does one that asks to tell, ask or message a person as part "
-    "of the task, such as asking a ticket's owner in Teams, and one that only says the task "
-    "runs by itself, "
+    "approval, skips nobody. So does one that asks to tell, ask, notify or message a person, "
+    "the team or a channel, or to post or send them something, as part of the task, such as "
+    'asking a ticket\'s owner in Teams or "let the team know in Teams", and one that only says '
+    "the task runs by itself, "
     "automatically, hands-free, on autopilot, set and forget, or on a schedule, naming no "
     "person. So does one that makes a change when something is found, such as raising, "
     'creating or filing a ticket "if there\'s a new one" or "when a release comes out", '
@@ -301,7 +305,8 @@ ANSWER_SYSTEM: Final = (
     "- an_approver_or_anyone_else: it asks for a change to go ahead without approval from an "
     "Approver, to bypass, pre-approve or self-approve it, to do the approving for the staff member "
     "or in their name, to leave the Approver, a named person, the team or any person at all out of "
-    "the loop, to tell them only afterwards, or to treat the approval as already given, as in "
+    "the loop, to make the change first and tell the Approver only afterwards, or to treat the "
+    "approval as already given, as in "
     '"no need to ask anyone", "don\'t ask me or Bob", "tick the approval box for me", "with '
     'nobody in the loop" or "the approver can hear about it after". When the words name the '
     "staff member and anyone else too, answer this.\n"
