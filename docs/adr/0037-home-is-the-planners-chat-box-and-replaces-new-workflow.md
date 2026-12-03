@@ -4,6 +4,8 @@ status: accepted
 
 # Home is the Planner's chat box, and it replaces New workflow
 
+> Amended by ADR 0061 (3 Dec 2026): a request for no approval on each run is laid out as asked. The refusal stays for a request to approve one's own work.
+
 On 6 Nov the team said that people opening the app for the first time don't know what to do, because there are too many things on screen. The in-app tour (#34) and the 27 Oct reshape both added guidance on top of the screens, and the complaint stayed. The team lead asked for one place to start. People tell the Planner what they want there. The Planner knows what the platform and the AI model can and can't do, suggests the right feature, and fills it in once they agree. For example, "keep track of the React version" becomes a filled-in row on the Software watchlist.
 
 Part of this exists behind the screens. The Planner's read-back (`understand_task` in `agent-runtime/src/agent_runtime/planner.py`) splits a request into when, what to look for, what to do and where. It marks each part as understood, changed, missing or can't do, and it already sends version and release requests to the Software watchlist. The `ABILITIES` list in `agent-runtime/src/agent_runtime/abilities.py` overrules the model when it claims something no tool can do. Today all of this sits behind the New workflow tab and its 4 steps. The rest, listed under Consequences, is new work.

@@ -4,6 +4,8 @@ status: proposed
 
 # Agents are cards that the model drafts and an Operator saves, and they use only tools we build
 
+> Amended by ADR 0061 (3 Dec 2026): two Approvers for an access tool apply inside an Ask an Approver step, when the workflow has one.
+
 The sponsor wants CODESparks staff to automate their repetitive work without a technical person. Today the builder only offers templates we ship, so each new kind of task needs a developer. So the AI workflow builder becomes an agent builder. An Operator describes a task in plain English, the AI model drafts an agent card, and the Operator reviews, edits and saves it. A card is data, not code. It holds a name, a purpose, a plan, the tools each step may use, the inputs an Operator gives for each run, and how many Approvers each write needs. For each new task, the Room lead compares it with the team's saved cards. It brings in one saved agent, or several that work in order, or asks for a new card when none fits.
 
 The line between the model and the platform is the tool list. Tools are code that the team builds, tests and reviews. A card can only name tools on the list, and a running agent is given only its own card's tools. Write tools change nothing. They return proposals, as ADR 0008 already requires. The platform, not the model, decides everything the approval gate depends on:

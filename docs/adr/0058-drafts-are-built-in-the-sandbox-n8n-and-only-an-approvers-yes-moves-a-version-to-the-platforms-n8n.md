@@ -4,6 +4,8 @@ status: accepted
 
 # Drafts are built in the sandbox n8n, and only an Approver's yes moves a version to the platform's n8n
 
+> Partly superseded by ADR 0061 (3 Dec 2026): only Deploy to live moves a version, and with the approval switch on it waits for one Approver who is not a party. The two Approvers for a change to someone's access go. Everything else stays.
+
 On 2 Dec 2026 the team lead decided that every draft is built in a sandbox first: "once everything is ok, an approval will be needed to shift it to the actual n8n". The same day they decided a live workflow changes the same way: "no work directly from open in n8n. must go through sandbox". The sandbox is the simulation n8n of ADR 0054, renamed the **sandbox n8n** in `GLOSSARY.md` because it now holds drafts too.
 
 This changes how the approval gate and the platform's n8n are reached, so `AGENTS.md` asks for this ADR. It builds on ADR 0051 (drafted workflows and the set-up approval), ADR 0054 (Simulation mode) and ADR 0057 (every task goes to the drafter). It amends ADR 0051's Edit in n8n (section 1, step 6), ADR 0053's Open in n8n on every workflow page (item 5), ADR 0045's Open in n8n, which lends a workflow to a person in the platform's n8n, and ADR 0054's rule that nothing in the sandbox stack publishes a port. n8n-mcp is a separate decision (ADR 0060).

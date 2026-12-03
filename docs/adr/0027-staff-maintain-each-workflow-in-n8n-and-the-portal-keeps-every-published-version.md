@@ -5,6 +5,7 @@ status: accepted
 # Staff maintain each workflow in n8n, and the Portal keeps every published version
 
 > Amended by ADR 0045 (14 Nov 2026): the allow list is no longer the fixed list below. It is our node pack, n8n's triggers and flow nodes, and every n8n node and operation classed in `node_classes.json`, with unknown meaning off. HTTP Request, Code and Webhook stay off.
+> Amended by ADR 0061 (3 Dec 2026): our Read block is no longer limited to the team's allowed places. The key on Settings, Systems decides what it reads.
 
 > Amended by ADR 0046 (15 Nov 2026): "Singapore time" below means the team time zone, the `TEAM_TIME_ZONE` setting, which is Singapore unless a deploy names another. The Planner lays each workflow out on it, the check flags a workflow whose own zone differs from it, and our deploy sets n8n's `GENERIC_TIMEZONE` to it.
 

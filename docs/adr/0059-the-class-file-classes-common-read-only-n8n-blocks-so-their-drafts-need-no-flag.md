@@ -4,6 +4,8 @@ status: accepted
 
 # The class file classes common read-only n8n blocks, so their drafts need no flag
 
+> Amended by ADR 0061 (3 Dec 2026): flags go, so these rows stay only as labels that say what a block reads, for the explanation and the risk notes.
+
 On 2 Dec 2026 the team lead asked for the drafter's workflows to actually run. The spike (`docs/evidence/2026-12-02-drafter-anything-spike/`) found that 6 of 8 drafts held an n8n block the class file (`orchestration/node_classes.json`) doesn't class, so each got the `operation_off` flag. That flag needs two Approvers to accept it (ADR 0051), and accepting flags waits for ADR 0051's build step 10, so today such a draft can't be set up at all. This ADR classes the blocks whose operations only read, so the safety checker grades them as reads, with no flag, and adds two rules for a read that calls an address written in it. It changes the safety checker, so `AGENTS.md` asks for this ADR. It amends ADR 0045's allow list.
 
 ## Decision

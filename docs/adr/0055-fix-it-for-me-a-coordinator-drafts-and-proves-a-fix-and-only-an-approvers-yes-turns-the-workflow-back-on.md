@@ -4,6 +4,8 @@ status: accepted
 
 # Fix it for me: a coordinator drafts and proves a fix, and only an Approver's yes turns the workflow back on
 
+> Amended by ADR 0061 (3 Dec 2026): a fix goes live through Deploy to live and follows the approval switch, with one Approver. Turn back on is part of Deploy to live.
+
 On 23 Nov 2026 the team lead asked for "Fix it for me" in the AI troubleshooter, with this ADR first. When a run stops, the troubleshooter explains the cause, a fix is drafted and proven in a simulation, and the workflow turns back on only after an Approver's yes. The same day they made it our first coordinated multi-agent flow: a coordinator hands work to sub-agents, and a person decides at the end. On 24 Nov they added iterative refinement, and then decided that the coordinator does the refining.
 
 It builds on ADR 0032 (the troubleshooter's model version), ADR 0044 (the test run), ADR 0047 (evals and caps), ADR 0050 (tracing), ADR 0051 (the drafter and set-up approvals), ADR 0053 (four states, one approval rule) and ADR 0054 (Simulation mode). It amends ADR 0051 in one place: a set-up approval also approves an AI-drafted fix to any workflow (section 7). It says what the "Fix it" button that ADR 0037 named on Needs you does. It leaves ADR 0030 as it is: the troubleshooter and the new coordinator stay platform agents that only a code change can alter, and only Operators ask for a fix, as only they set workflows up. It leaves ADR 0040 as it is: a fault in the platform's own code still goes to support and, later, to a coding agent's pull request.

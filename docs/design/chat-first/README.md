@@ -12,7 +12,7 @@
   - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Bob turns approval off, and Explain.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
-  - "Approval switch" turns the approval of each deploy to live on or off, as Settings, Approval does for an Approver (ADR 0061, proposed).
+  - "Approval switch" turns the approval of each deploy to live on or off, as Settings, Approval does for an Approver (ADR 0061).
   - "New words" set to Show marks every label or sentence that is new against the sketch of 13 Nov, in place, and counts them. The team lead approves or changes them there.
 - The lists under the window say what each flow is meant to show. The first, "Redrawn on 22 Nov 2026", covers the new look. "What's new in version 3" covers the flows, and its second part covers the workflow drafter screens from ADR 0051, added on 16 Nov 2026.
 - The sketch uses sample data only. The demo bar, Play, Speed, Tracing and New words are for the sketch, not the app.
@@ -246,8 +246,8 @@ An n8n block needs a system it can reach, and a few choices and IDs that are har
   - Other systems ask for what n8n says they need, for example Slack a bot token, Postgres a host, database, user name and password.
 - **One flow, two doors.** Settings keeps the full list. The chat opens the same form as a card when a draft needs a system that isn't added: "Slack isn’t added yet, so I can’t check #eng-housekeeping." with "Add Slack". Both end the same way, and the draft's checks update at once.
 - **No Admin.** The product has two roles, Operator and Approver. Any Operator adds, updates or fixes a system. Each row says who did it, for example "Added by Carol, today 10:02", and "Updated by Alice, today 10:07" after a change. Bob, Approver, only reads.
-- **What workflows can do with it.** Each row says so in plain words, in two groups: Reads (for example "Read Zendesk tickets") and Changes (for example "Update a ticket", or "Post a list in a Slack channel"). Since ADR 0061 (proposed), nothing there mentions an approval on each run, and nothing is listed as one workflows can’t use.
-- **Limits relaxed.** Adding or updating a system, changing team defaults and picking places need no approval, and the sketch has no approval wording there. Since ADR 0061 (proposed), the only approval is at Deploy to live.
+- **What workflows can do with it.** Each row says so in plain words, in two groups: Reads (for example "Read Zendesk tickets") and Changes (for example "Update a ticket", or "Post a list in a Slack channel"). Since ADR 0061, nothing there mentions an approval on each run, and nothing is listed as one workflows can’t use.
+- **Limits relaxed.** Adding or updating a system, changing team defaults and picking places need no approval, and the sketch has no approval wording there. Since ADR 0061, the only approval is at Deploy to live.
 - **Team defaults** (kept from round 1). A second tab in Settings holds the Jira project, the Teams channel, the time zone and who approves. Each is chosen from chips, or set to "Ask each time". The draft card shows them in one "Defaults" row as grey guesses with a change. A run time is never guessed. Operators change them.
 - **Pick instead of type** (kept). A question about a place shows chips with names from the real system, and "Paste a link". A pasted link becomes the named choice, such as "Confluence page: Release notes", marked "From your link". A link that names nothing the system holds is refused in words.
 - **Checks before sending** (kept). One line per check against the real systems. A system that isn't added or isn't working reads "Slack isn’t added yet, so I can’t check #eng-housekeeping." with "Add Slack" or "Fix Confluence". Send shows only when every check passes, and until then the footer says "Fix 1 check first".
@@ -277,9 +277,9 @@ Open questions for the team lead:
 
 New words for the team lead to confirm (switch "New words" to Show to see them in place): Systems, Add a system, Find a system, "Pick the one you want workflows to use. n8n tells us what it needs.", Added, Pick another system, "Fill in what Jira needs", "n8n says Jira needs 3 things.", "Sign in with Microsoft", "Sign in with Microsoft first", "Fill in Address first", Test connection, Update, Renew, "Added by Carol, today 10:02.", "Updated by Alice, today 10:07.", Reads, Posts messages, "Changes data, each change asked to an Approver first", Not available yet, "Not labelled yet, so workflows can’t use it.", "Any Operator can add, update or fix a system.", "Operators add, update and fix systems.", "Nothing called “x” in n8n’s list.", "isn’t added yet", Add Slack, Fix Confluence, Team defaults, Defaults, "Filled in from your team’s defaults. Change any of them.", Paste a link, Use link, From your link, Checks before sending, "Pick one of these.", "Fix N checks first".
 
-## Deploy to live and the approval switch, 3 Dec 2026 (proposed)
+## Deploy to live and the approval switch, 3 Dec 2026
 
-Status: **proposed** (ADR 0061). The team lead decided it on 3 Dec 2026 and hasn't accepted the ADR yet. None of it is built. The sketch shows the proposal, and where it differs from an earlier section of this README, this section wins until the team lead accepts or declines ADR 0061.
+Status: **accepted, not built** (ADR 0061, accepted 3 Dec 2026). Where it differs from an earlier section of this README, this section wins. Two answers of the team lead aren't drawn yet: the block is renamed "Ask an Approver", and the Planner's set-up card goes through Deploy to live in place of Turn on. `DEPLOY-GATE-PLAN.md` redraws both before they are built.
 
 The decision: Operators build any workflow, with the AI's help. The one approval is when a version goes from the sandbox n8n to the platform's n8n, and a switch in Settings can turn it off.
 

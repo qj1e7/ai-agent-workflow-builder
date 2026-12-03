@@ -4,6 +4,8 @@ status: proposed
 
 # A draft is tried with a test run that stops at the yes, then turned on
 
+> Amended by ADR 0061 (3 Dec 2026): a Planner layout goes through Deploy to live, which runs the test that writes nothing and turns the workflow on if it passes, in one press.
+
 From the chat-first build plan (13 Nov 2026), item E2 and risk 3.5. The design target is the chat-first sketch, `docs/design/chat-first/prototype.html`.
 
 This changes what a run does at the approval gate, so `AGENTS.md` requires an ADR.

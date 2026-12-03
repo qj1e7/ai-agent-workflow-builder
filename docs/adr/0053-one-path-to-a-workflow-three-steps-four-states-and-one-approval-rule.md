@@ -4,6 +4,8 @@ status: accepted
 
 # One path to a workflow: three steps, four states and one approval rule
 
+> Amended by ADR 0061 (3 Dec 2026): item 3's approval rule is replaced by the approval switch and the deploy approval, and item 1's Turn on becomes Deploy to live.
+
 On 23 Nov 2026 the team lead chose a simpler core flow and approved its words as written. The prototype is `docs/design/simple-flow/prototype.html` and the sketch with the reasons is `docs/design/simple-flow/sketch.html`. For the core flow (how a request becomes a workflow, the states a workflow shows, and how approval is worded), they win where the chat-first sketch differs. The chat-first sketch stays the source of truth for everything else.
 
 It amends ADR 0043 and how ADR 0051's drafter is reached. It doesn't change the approval gate, the safety checker or ADR 0052, whose look is paused.

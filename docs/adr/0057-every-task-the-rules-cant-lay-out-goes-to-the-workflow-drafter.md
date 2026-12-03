@@ -4,6 +4,8 @@ status: accepted
 
 # Every task the rules can't lay out goes to the workflow drafter
 
+> Amended by ADR 0061 (3 Dec 2026): item 5 no longer keeps the flags or the set-up approval. Drafts with n8n's own write blocks run once deployed to live.
+
 On 2 Dec 2026 the team lead decided that the app should build a workflow for anything a person asks, not only for what the capability registry's word lists name. This ADR removes the word-list gate in front of the workflow drafter. It amends ADR 0053, item 5, and the rule that #358 built on it. It keeps ADR 0051's drafter, checks and set-up approval as they are.
 
 ## Context

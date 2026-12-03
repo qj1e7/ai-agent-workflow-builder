@@ -4,6 +4,8 @@ status: accepted
 
 # n8n's own nodes join the allow list, classed by operation, and a write still needs a yes our API checked
 
+> Partly superseded by ADR 0061 (3 Dec 2026): a write no longer needs a yes on each run, the class file labels operations instead of allowing them, keys on Settings, Systems may write, and the write proxy's token proves a deployed version, not an approval.
+
 **Accepted on 14 Nov 2026, as "reads and notices now".** The team lead chose: n8n's own nodes may read and post notices now, with credentials the platform owns. Writes to Jira and Confluence stay with our "Make the approved changes" block (option B). The `write` class starts empty and stays empty until the team lead names a system and E18 builds the write proxy (option C, designed below, deferred). No unproxied write (option A) and no licence (option D) for now. One condition comes with "now": a node type that also has write operations (Jira, GitHub, Slack) joins the list only when the platform's credential for it is a key the system scopes to reading or sending, and the credential sweep (section 2, E17) runs from the same release, because the checker cannot stop a member from running a draft by hand with another operation and their own key.
 
 On 14 Nov 2026 the team lead said "I can create any workflows, as long as n8n is capable to do it", and chose: the Planner may use n8n's built-in nodes too; our checker puts Ask for a yes before every node that changes data; HTTP Request, Code and Webhook stay off. ADR 0027 had limited every n8n workflow to our node pack plus IF, Merge, No Op, Sticky Note and the three triggers. This widens the allow list and so touches the approval gate and the safety checker, which `AGENTS.md` says needs an ADR.
