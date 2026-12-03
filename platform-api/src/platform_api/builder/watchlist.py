@@ -42,8 +42,13 @@ from platform_api.builder.models import (
     WatchedSoftwareView,
     WatchlistView,
 )
+from platform_api.builder.n8n_draft import (
+    NO_ERROR_WORKFLOW,
+    DraftRefused,
+    N8nNotReady,
+    check_draft,
+)
 from platform_api.builder.n8n_draft import Checked as Laid
-from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, check_draft
 from platform_api.builder.templates import (
     SOFTWARE_WATCHLIST,
     WATCHLIST_INSTRUCTION,
@@ -821,8 +826,10 @@ class Watchlist:
         in_use, deployed = n8n.version_id, n8n.document
         if in_use is None or deployed is None:
             return N8nNotReady("This version is not saved in n8n, so it cannot be changed there.")
+        if (error_workflow := await self._n8n.drafts.error_workflow_id()) is None:
+            return N8nNotReady(NO_ERROR_WORKFLOW)
         source = await carry_from(
-            uow.conn, "save_schedule", record.use_case_id, deployed, laid.document
+            uow.conn, "save_schedule", record.use_case_id, deployed, laid.document, error_workflow
         )
         if isinstance(source, NotCarried):
             return source
@@ -845,6 +852,7 @@ class Watchlist:
             written.version_id,
             written.document,
             principal.user_id,
+            error_workflow,
         )
         await carry(uow, carrying, source, deployed)
         return None
@@ -876,6 +884,8 @@ class Watchlist:
             laid = await self._laid_out(on, record.use_case_id, schedule)
             if not isinstance(laid, Laid):
                 return laid
+            if (error_workflow := await on.drafts.error_workflow_id()) is None:
+                return N8nNotReady(NO_ERROR_WORKFLOW)
             try:
                 draft = await on.drafts.save_draft(laid.document)
             except (N8nError, httpx.HTTPError) as error:
@@ -912,6 +922,7 @@ class Watchlist:
                 draft.version_id,
                 draft.document,
                 owner,
+                error_workflow,
             )
             await carry(uow, carrying, None, laid.document)
             await uow.conn.execute(
@@ -940,7 +951,7 @@ class Watchlist:
     ) -> Laid | DraftRefused | N8nNotReady:
         error_workflow = await on.drafts.error_workflow_id()
         if error_workflow is None:
-            return N8nNotReady("n8n is not ready yet: its error workflow is not loaded.")
+            return N8nNotReady(NO_ERROR_WORKFLOW)
         plan = layout.LayoutPlan(
             use_case_id, WATCHLIST_NAME, on.software_page, schedule, (), error_workflow, self._zone
         )

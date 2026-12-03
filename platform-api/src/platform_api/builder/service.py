@@ -89,6 +89,7 @@ from platform_api.builder.models import (
 from platform_api.builder.moves import NOT_MOVED_YET, Moves
 from platform_api.builder.n8n_draft import (
     ADDING,
+    NO_ERROR_WORKFLOW,
     READY,
     Checked,
     DraftRefused,
@@ -588,7 +589,6 @@ def _planned(card: CardView, values: Mapping[str, str]) -> PlannedAgent:
 NOT_TAKEN = "n8n did not take the change. Nothing changed. Try again."
 NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
-NO_ERROR_WORKFLOW = "n8n is not ready yet: its error workflow is not loaded."
 NOT_KEPT_BEFORE = "The version before isn't kept in n8n's form, so Undo can't put it back."
 NOT_ONE_SCHEDULE = (
     "This workflow doesn't run on one schedule the Portal can change. Change it through the"
@@ -1029,6 +1029,7 @@ class Builder:
             versions = [] if draft else await versions_of(uow.conn, use_case_id)
             decided = decide(versions, _set_up_approved(row))
             source: Deploy | None = None
+            error_workflow: str | None = None
             if not isinstance(decided, Publish):
                 return decided
             in_n8n = None
@@ -1048,8 +1049,16 @@ class Builder:
                     if await counted(uow.conn, use_case_id, run_digest(target)) is None:
                         return NotApproved()
                 elif target != row["document"]:
+                    assert self._n8n is not None
+                    if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                        return N8nNotReady(NO_ERROR_WORKFLOW)
                     carried = await carry_from(
-                        uow.conn, "save_schedule", use_case_id, row["document"], target
+                        uow.conn,
+                        "save_schedule",
+                        use_case_id,
+                        row["document"],
+                        target,
+                        error_workflow,
                     )
                     if isinstance(carried, NotCarried):
                         return carried
@@ -1076,7 +1085,7 @@ class Builder:
                         await _carry_n8n(uow, use_case_id, newest)
                     if in_n8n is not None:
                         await _store_in_n8n(uow, use_case_id, newest + 1, in_n8n)
-                        if source is not None:
+                        if source is not None and error_workflow is not None:
                             carrying = Carrying(
                                 "save_schedule",
                                 use_case_id,
@@ -1085,6 +1094,7 @@ class Builder:
                                 in_n8n.version_id,
                                 in_n8n.document,
                                 principal.user_id,
+                                error_workflow,
                             )
                             await carry(uow, carrying, source, row["document"])
                         if is_on(state):
@@ -1200,14 +1210,21 @@ class Builder:
             if stale and not done_already(current):
                 return InUseChanged()
             if not stale and held != current.held:
-                carried_from = None
+                carried_from, error_workflow = None, None
                 if carries is None:
                     if await counted(uow.conn, use_case_id, run_digest(held.document)) is None:
                         return NotApproved()
                 else:
-                    assert current.held is not None
+                    assert current.held is not None and self._n8n is not None
+                    if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                        return N8nNotReady(NO_ERROR_WORKFLOW)
                     carried_from = await carry_from(
-                        uow.conn, carries, use_case_id, current.held.document, held.document
+                        uow.conn,
+                        carries,
+                        use_case_id,
+                        current.held.document,
+                        held.document,
+                        error_workflow,
                     )
                     if isinstance(carried_from, NotCarried):
                         return carried_from
@@ -1226,7 +1243,7 @@ class Builder:
                     authors_of(source),
                     put.draft,
                 )
-                if carries is not None and carried_from is not None:
+                if carries is not None and carried_from is not None and error_workflow is not None:
                     assert current.held is not None
                     carrying = Carrying(
                         carries,
@@ -1236,6 +1253,7 @@ class Builder:
                         put.held.version_id,
                         put.held.document,
                         principal.user_id,
+                        error_workflow,
                     )
                     await carry(uow, carrying, carried_from, current.held.document)
                 claimed = await self.simulations.claim(uow.conn, use_case_id, uow.now)

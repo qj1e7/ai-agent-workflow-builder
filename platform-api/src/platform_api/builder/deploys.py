@@ -885,6 +885,9 @@ class Carrying:
     by: UserId
     """Who made it, whose version it is now: who saved the schedule or put the yes back, or for
     a move off the shared run workflow, whoever its scheduled runs ran for there (D5)."""
+    error_workflow: str
+    """The platform's error workflow, the only one a carried version may report its failures
+    to."""
 
 
 @dataclass(frozen=True)
@@ -896,13 +899,20 @@ class NotCarried:
 
 
 def may_carry(
-    path: CarryPath, use_case_id: str, source: Mapping[str, Any], document: Mapping[str, Any]
+    path: CarryPath,
+    use_case_id: str,
+    source: Mapping[str, Any],
+    document: Mapping[str, Any],
+    error_workflow: str,
 ) -> bool:
     """Whether `document` differs from `source` only as `path` may make it differ, each as n8n
-    runs it. For save_schedule and add_the_yes_back, `source` is the deployed version it came
-    from. For engine_move it is code's own layout of the version in use, as nothing deployed it
-    on the shared run workflow, and no Approver saw it: it may never have a write some path
-    reaches with no Ask an Approver step."""
+    runs it, and reports its failures to `error_workflow`, the platform's, and no other. For
+    save_schedule and add_the_yes_back, `source` is the deployed version it came from. For
+    engine_move it is code's own layout of the version in use, as nothing deployed it on the
+    shared run workflow, and no Approver saw it: it may never have a write some path reaches
+    with no Ask an Approver step."""
+    if _object(document.get("settings")).get("errorWorkflow") != error_workflow:
+        return False
     match path:
         case "save_schedule":
             return _when_aside(document) == _when_aside(source)
@@ -915,7 +925,8 @@ def may_carry(
 
 WHEN_SETTINGS: Final = frozenset({"timezone", "errorWorkflow"})
 """The settings Save schedule writes, as `versions.with_schedule` does: the time zone the
-schedule runs on, and the platform's error workflow, which the safety check holds."""
+schedule runs on, and the platform's error workflow, which `may_carry` holds to the one it
+expects."""
 
 
 def _when_aside(document: Mapping[str, Any]) -> str:
@@ -953,13 +964,14 @@ async def carry_from(
     use_case_id: str,
     source: Mapping[str, Any],
     target: Mapping[str, Any],
+    error_workflow: str,
 ) -> Deploy | NotCarried:
     """The record a carry path would carry from, asked before it writes to n8n: the record that
     counts for the version in use, `source`, when `target` is only what the path may change."""
     record = await counted(conn, use_case_id, run_digest(source))
     if record is None:
         return NotCarried(NOT_DEPLOYED_IN_USE)
-    if not may_carry(path, use_case_id, source, target):
+    if not may_carry(path, use_case_id, source, target, error_workflow):
         return NotCarried(f"It changes more than {CARRY_WORDS[path]} may change.")
     return record
 
@@ -985,7 +997,9 @@ async def carry(
     out again from the new version, as the yes put back changes them. A move off the shared run
     workflow had no record: its systems are worked out by the worker, as a backfilled record's
     are, and until then its runs stop at their first call."""
-    if not may_carry(carrying.path, carrying.use_case_id, laid_out, carrying.document):
+    if not may_carry(
+        carrying.path, carrying.use_case_id, laid_out, carrying.document, carrying.error_workflow
+    ):
         raise CarryRefused(carrying.path, carrying.use_case_id)
     if (source is None) != (carrying.path == "engine_move"):
         raise CarryRefused(carrying.path, carrying.use_case_id)

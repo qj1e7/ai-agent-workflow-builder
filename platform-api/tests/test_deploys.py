@@ -782,16 +782,16 @@ def test_save_schedule_may_carry_a_new_time_and_nothing_else():
     laid = lay_out(RELEASE_CHECK)
     later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc", ERROR_WORKFLOW)
     assert later is not None and later != laid
-    assert may_carry("save_schedule", "uc", laid, later) is True
+    assert may_carry("save_schedule", "uc", laid, later, ERROR_WORKFLOW) is True
 
     edited = deepcopy(later)
     edited["nodes"][-1]["parameters"] = {"changed": True}
-    assert may_carry("save_schedule", "uc", laid, edited) is False
+    assert may_carry("save_schedule", "uc", laid, edited, ERROR_WORKFLOW) is False
 
     rewired = deepcopy(later)
     trigger = _schedule_trigger(rewired)["name"]
     rewired["connections"][trigger] = {"main": [[{"node": CREATE_TICKET, "type": "main"}]]}
-    assert may_carry("save_schedule", "uc", laid, rewired) is False
+    assert may_carry("save_schedule", "uc", laid, rewired, ERROR_WORKFLOW) is False
 
 
 def test_a_carried_version_reports_its_failures_only_to_the_platform_s_error_workflow():
@@ -816,14 +816,14 @@ def test_putting_the_yes_back_may_carry_only_the_ask_before_each_write():
     skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
     asked = add_yes(skipped, "uc").document
 
-    assert may_carry("add_the_yes_back", "uc", skipped, asked) is True
-    assert may_carry("add_the_yes_back", "uc", skipped, skipped) is False
+    assert may_carry("add_the_yes_back", "uc", skipped, asked, ERROR_WORKFLOW) is True
+    assert may_carry("add_the_yes_back", "uc", skipped, skipped, ERROR_WORKFLOW) is False
 
 
 def test_a_move_off_the_shared_run_workflow_may_carry_only_code_s_own_layout():
     laid = lay_out(RELEASE_CHECK)
-    assert may_carry("engine_move", "uc", laid, deepcopy(laid)) is True
-    assert may_carry("engine_move", "uc", laid, lay_out(AGENT_CARDS)) is False
+    assert may_carry("engine_move", "uc", laid, deepcopy(laid), ERROR_WORKFLOW) is True
+    assert may_carry("engine_move", "uc", laid, lay_out(AGENT_CARDS), ERROR_WORKFLOW) is False
 
 
 async def test_a_move_off_the_shared_run_workflow_never_carries_a_write_with_no_ask(
@@ -839,10 +839,12 @@ async def test_a_move_off_the_shared_run_workflow_never_carries_a_write_with_no_
 
     with pytest.raises(CarryRefused):
         async with lab.db.transaction("builder") as uow:
-            moved = Carrying("engine_move", "uc_m", 2, "wf_uc_m", "v2", skipped, UserId("alice"))
+            moved = Carrying(
+                "engine_move", "uc_m", 2, "wf_uc_m", "v2", skipped, UserId("alice"), ERROR_WORKFLOW
+            )
             await carry(uow, moved, None, skipped)
 
-    assert may_carry("engine_move", "uc", skipped, deepcopy(skipped)) is False
+    assert may_carry("engine_move", "uc", skipped, deepcopy(skipped), ERROR_WORKFLOW) is False
 
 
 def _deployed(conn: psycopg.Connection[Any], use_case_id: str, document: dict[str, Any]) -> str:
@@ -904,9 +906,11 @@ async def test_a_carried_record_counts_keeps_its_source_s_approval_and_systems(
     assert await lab.deploys.record_of("wf_uc_c", "v2") is None, "a stored version isn't deployed"
 
     async with lab.db.transaction("builder") as uow:
-        source = await carry_from(uow.conn, "save_schedule", "uc_c", laid, later)
+        source = await carry_from(uow.conn, "save_schedule", "uc_c", laid, later, ERROR_WORKFLOW)
         assert not isinstance(source, NotCarried)
-        carrying = Carrying("save_schedule", "uc_c", 2, "wf_uc_c", "v2", later, UserId("alice"))
+        carrying = Carrying(
+            "save_schedule", "uc_c", 2, "wf_uc_c", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
         await carry(uow, carrying, source, laid)
 
     carried = await lab.deploys.record_of("wf_uc_c", "v2")
@@ -934,13 +938,13 @@ async def test_a_carry_that_changes_more_than_its_path_may_records_nothing(
         _stored(conn, "uc_e", 2, "v2", edited)
 
     async with lab.db.transaction("builder") as uow:
-        refused = await carry_from(uow.conn, "save_schedule", "uc_e", laid, edited)
+        refused = await carry_from(uow.conn, "save_schedule", "uc_e", laid, edited, ERROR_WORKFLOW)
         source = await counted(uow.conn, "uc_e", run_digest(laid))
     assert isinstance(refused, NotCarried)
     with pytest.raises(CarryRefused):
         async with lab.db.transaction("builder") as uow:
             carrying = Carrying(
-                "save_schedule", "uc_e", 2, "wf_uc_e", "v2", edited, UserId("alice")
+                "save_schedule", "uc_e", 2, "wf_uc_e", "v2", edited, UserId("alice"), ERROR_WORKFLOW
             )
             await carry(uow, carrying, source, laid)
 
@@ -973,7 +977,9 @@ async def test_a_version_has_one_record_that_counts(lab: Lab, postgres: Postgres
         _stored(conn, "uc_o", 2, "v2", later)
     async with lab.db.transaction("builder") as uow:
         source = await counted(uow.conn, "uc_o", run_digest(laid))
-        carrying = Carrying("save_schedule", "uc_o", 2, "wf_uc_o", "v2", later, UserId("alice"))
+        carrying = Carrying(
+            "save_schedule", "uc_o", 2, "wf_uc_o", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
         await carry(uow, carrying, source, laid)
 
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -1055,7 +1061,9 @@ async def test_a_run_finds_the_record_whose_settings_it_runs_with(lab: Lab, post
         _stored(conn, "uc_t", 2, "v1", elsewhere)
     async with lab.db.transaction("builder") as uow:
         source = await counted(uow.conn, "uc_t", run_digest(laid))
-        saved = Carrying("save_schedule", "uc_t", 2, "wf_uc_t", "v1", elsewhere, UserId("alice"))
+        saved = Carrying(
+            "save_schedule", "uc_t", 2, "wf_uc_t", "v1", elsewhere, UserId("alice"), ERROR_WORKFLOW
+        )
         await carry(uow, saved, source, laid)
     with psycopg.connect(postgres.owner, autocommit=True) as conn:
         conn.execute(
