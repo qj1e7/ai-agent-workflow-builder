@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain } from '../../api/draftedQueries'
+import { useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, SimulationView, UseCaseState } from '../../api/types'
 import { useHoldTurnOn, useSetUp } from '../../api/workflowQueries'
 import { Button, ButtonAnchor, ButtonLink } from '../../ui/Button'
 import { Card, CardFold } from '../../ui/Card'
+import { ConfirmLine } from '../../ui/ConfirmLine'
 import { AskTheTeam } from '../home/AskTheTeam'
 import { Building, DraftPill } from '../home/Building'
 import { useAskForChange, useShowRevision } from '../home/ChatProvider'
@@ -34,6 +35,8 @@ import {
   setUpLine,
   settledWords,
   stationsOf,
+  STOP_EDITING,
+  SURE_STOP_EDITING,
   TURN_ON_NOW,
   WAITING_FOR_CHECK,
 } from './drafted'
@@ -119,7 +122,7 @@ function SetUpLines({ view, life }: { view: DraftedWorkflowView; life?: UseCaseS
   )
 }
 
-/** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor and Done in the sandbox. Anyone else has the words in the status. */
+/** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor, Done in the sandbox and, last, Stop editing, the way out when Done can't read it back. Anyone else has the words in the status. */
 function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const main = useMainButton()
   const words = useErrorWords()
@@ -149,7 +152,36 @@ function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProble
       >
         {DONE_IN_SANDBOX}
       </Button>
+      <StopEditing key="stop" view={view} onProblem={onProblem} />
     </>
+  )
+}
+
+/** Stop editing asks first, since what was changed in the sandbox isn't kept. */
+function StopEditing({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
+  const [confirming, setConfirming] = useState(false)
+  const words = useErrorWords()
+  const stop = useStopInN8n(view.drafted_id)
+  const latch = useLatch()
+  if (!confirming) return <Button onClick={() => setConfirming(true)}>{STOP_EDITING}</Button>
+  return (
+    <ConfirmLine
+      groupName={STOP_EDITING}
+      question={SURE_STOP_EDITING}
+      keep="Keep editing"
+      yes="Yes, stop editing"
+      busy={stop.isPending}
+      onKeep={() => setConfirming(false)}
+      onYes={() =>
+        pressOnce<DraftedWorkflowView>(latch, (outcome) => stop.mutate(undefined, outcome), {
+          onSuccess: () => onProblem(null),
+          onError: (error) => {
+            setConfirming(false)
+            onProblem(words(error))
+          },
+        })
+      }
+    />
   )
 }
 

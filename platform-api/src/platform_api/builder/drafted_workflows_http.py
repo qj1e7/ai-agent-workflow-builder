@@ -198,7 +198,8 @@ async def answer_drafted(
     "space there, without the platform's keys, and answers where it is in the sandbox n8n's "
     "editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should "
     "anyone have changed it since. Only an Operator with n8n access and a ready account in the "
-    "sandbox n8n can. Nothing else changes it until Done in n8n reads it back. Opening it again "
+    "sandbox n8n can. Nothing else changes it until Done in n8n reads it back or you stop "
+    "editing. Opening it again "
     "changes nothing. 403 without n8n access, 409 while it isn't a draft, the sandbox refused "
     "it, your account there isn't ready, or there is no sandbox n8n here, 503 when the sandbox "
     "n8n didn't answer. The platform's own n8n never takes a draft.",
@@ -236,6 +237,23 @@ async def done_drafted_in_n8n(
     drafted_id: str, principal: Drafter, drafted: CurrentDrafted
 ) -> DraftedWorkflowView:
     answer = await drafted.done_in_n8n(drafted_id, principal)
+    _refused(answer)
+    assert isinstance(answer, DraftedWorkflowView)
+    return answer
+
+
+@router.post(
+    "/drafted-workflows/{drafted_id}/n8n/stop",
+    description="Stop editing in n8n: what you changed in the sandbox n8n is not kept. Your copy "
+    "is changed back to the revision and leaves your space there, and the drafted workflow can "
+    "be changed, opened again or turned on. Only the person who opened it can. Stopping one "
+    "nobody has open changes nothing.",
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+)
+async def stop_drafted_in_n8n(
+    drafted_id: str, principal: Drafter, drafted: CurrentDrafted
+) -> DraftedWorkflowView:
+    answer = await drafted.stop_in_n8n(drafted_id, principal)
     _refused(answer)
     assert isinstance(answer, DraftedWorkflowView)
     return answer

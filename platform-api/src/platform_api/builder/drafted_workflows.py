@@ -876,7 +876,7 @@ class DraftedWorkflows:
         changed back in place to the revision should anyone have changed it since, then moved
         into their space. Only an Operator with n8n access and a ready account there may. Nothing
         else changes the drafted workflow, and nothing makes its copy again or removes it, until
-        Done in n8n reads it back."""
+        Done in n8n reads it back or its opener stops editing."""
         if self._editors is None or not self._editors.offered or not self._copies.available:
             return Refused(NO_EDITING)
         editing = await self._editors.editing(person.user_id)
@@ -992,6 +992,30 @@ class DraftedWorkflows:
             await _out_of_n8n(uow.conn, drafted_id)
         log.info("%s read %s back from the sandbox n8n", person.user_id, drafted_id)
         await self._started(drafted_id, new, adopt=held.workflow_id)
+        return await self._viewed(drafted_id, person)
+
+    async def stop_in_n8n(
+        self, drafted_id: str, person: Principal
+    ) -> DraftedWorkflowView | Forbidden | NotFound:
+        """Stop editing in n8n, the way out when Done can't read the copy back: nothing changed in
+        the sandbox is kept. The copy is changed back to the revision in place and goes back to
+        the gateway's own space, in the background as after Done. The drafted workflow is a draft
+        again, to change, open again or turn on. Only the person who opened it may, as for Done.
+        Stopping one nobody has open changes nothing."""
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+            kept = await _kept(uow.conn, drafted_id)
+            if kept is None:
+                return NotFound()
+            held = kept.in_n8n
+            if held is not None and held.by != person.user_id:
+                names = await self._approvals.names([held.by])
+                return Forbidden(only_the_opener(names[held.by]))
+            if held is not None:
+                await _out_of_n8n(uow.conn, drafted_id)
+        if held is not None:
+            self._copies.start(drafted_id, held.revision, adopt=held.workflow_id)
+            log.info("%s stopped editing %s in the sandbox n8n", person.user_id, drafted_id)
         return await self._viewed(drafted_id, person)
 
     async def build_in_sandbox(

@@ -136,6 +136,18 @@ export function useDoneInN8n(draftedId: string) {
   })
 }
 
+/** Stops editing in n8n: nothing changed in the sandbox is kept, and the draft has its ways out again. */
+export function useStopInN8n(draftedId: string) {
+  const client = useApiClient()
+  const reread = useRereadDrafted()
+  const keep = useKeepDrafted()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/stop', { params: { path: { drafted_id: draftedId } } })),
+    onSuccess: keep,
+    onSettled: reread,
+  })
+}
+
 /** Tries the newest revision on practice systems again, once its last try wasn't run or didn't finish (ADR 0054). */
 export function useSimulateAgain(draftedId: string) {
   const client = useApiClient()
