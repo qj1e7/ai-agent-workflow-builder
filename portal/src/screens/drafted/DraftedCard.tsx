@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
+import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { isOperator } from '../../api/me'
 import { useMe, useUseCase } from '../../api/queries'
@@ -14,6 +14,8 @@ import { DraftPill } from '../home/Building'
 import { useAskForChange, useShowRevision } from '../home/ChatProvider'
 import { offerLabel } from '../home/answers'
 import { useAsker } from '../home/asker'
+import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP } from '../home/approvalStep'
+import { PartsList } from '../home/PartsList'
 import { AskPlanner, useMainButton } from '../home/primary'
 import { Flag, Words } from '../explain/Report'
 import { ADD_SYSTEM_PATH } from '../settings/systems'
@@ -30,13 +32,14 @@ import {
   DISCARDED_WORDS,
   draftedPill,
   draftedTitle,
-  flagsWords,
   notDraftedWords,
   DONE_IN_SANDBOX,
   EDIT_IN_SANDBOX,
   inN8nWords,
   KEEP_THE_DRAFT,
   revisionWords,
+  riskNotes,
+  riskyWords,
   sandboxLine,
   sandboxTryAgain,
   settledWords,
@@ -324,19 +327,9 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       ) : null}
       {view.refinement ? <Refinement view={view} refinement={view.refinement} /> : null}
       {added ? <p className={styles['note']}>{added}</p> : null}
-      {view.flags > 0 ? (
-        report && report.flags.length > 0 ? (
-          <CardFold summary={`${flagsWords(view.flags)} ${view.flags === 1 ? 'See it' : 'See them'}`}>
-            <ul className={styles['rows']}>
-              {report.flags.map((flag, index) => (
-                <FlagRow key={index} flag={flag} />
-              ))}
-            </ul>
-          </CardFold>
-        ) : (
-          <p className={styles['said']}>{flagsWords(view.flags)}</p>
-        )
-      ) : null}
+      <ApprovalSteps view={view} onProblem={setProblem} />
+      <RiskNotes view={view} />
+      <WayOut view={view} />
       {view.replaced_waiting ? <p className={styles['note']}>{CANCELLED_WAITING_WORDS}</p> : null}
       <DeployLines view={view} />
       {view.state === 'draft' && view.notes.length > 0 ? (
@@ -389,7 +382,77 @@ function NotDrafted({ view, revision }: { view: DraftedWorkflowView; revision: n
  * exists, an older card settles into one line, so only the newest asks anything. `pressed` is when the person sent the words the
  * Planner started it from, so its working time counts the Planner's own time too.
  */
-/** A flag for a key the platform doesn't hold has one way out for an Operator: add the system. */
+/**
+ * One Approval step row for each write, from the platform's own account of the layout. Remove the step and Put it back ask for the
+ * change in words, as a typed change does, so a new revision comes back for the Approver to read. They show only where the card
+ * already lets this person ask for a change (principle 9).
+ */
+function ApprovalSteps({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
+  const askForChange = useAskForChange()
+  const showRevision = useShowRevision()
+  const change = useChangeDrafted()
+  const latch = useLatch()
+  const words = useErrorWords()
+  if (view.approval_steps.length === 0) return null
+  const may = view.state === 'draft' && view.in_n8n === null && askForChange !== null
+  const ask = (said: string) =>
+    pressOnce<DraftedWorkflowView>(latch, (outcome) => whenAnswered(change.mutateAsync({ draftedId: view.drafted_id, words: said, revision: view.revision }), outcome), {
+      onSuccess: (next) => {
+        onProblem(null)
+        showRevision?.(next.drafted_id, next.card_revision)
+      },
+      onError: (error) => onProblem(words(error)),
+    })
+  const rows = view.approval_steps.map((step, index) => ({
+    key: String(index),
+    kept: step.kept,
+    words: step.words,
+    action: may ? (
+      <button
+        type="button"
+        className={styles['linkButton']}
+        disabled={change.isPending}
+        onClick={() => ask(step.kept ? `Remove the approval step before “${step.write}”.` : `Put the approval step back before “${step.write}”.`)}
+      >
+        {step.kept ? REMOVE_THE_STEP : PUT_IT_BACK}
+        <span className="visually-hidden"> before “{step.write}”</span>
+      </button>
+    ) : null,
+  }))
+  return <PartsList parts={approvalStepParts(rows)} short label="Approval steps" />
+}
+
+/** How many things look risky, from the one count the platform sends, with the report's risk notes under See them. A risk note never stops it. */
+function RiskNotes({ view }: { view: DraftedWorkflowView }) {
+  const report = view.report
+  const notes = report ? riskNotes(report.flags) : []
+  if (view.risky === 0) return report ? <p className={styles['said']}>{riskyWords(0)}</p> : null
+  if (notes.length === 0) return <p className={styles['said']}>{riskyWords(view.risky)}</p>
+  return (
+    <CardFold summary={`${riskyWords(view.risky)} ${view.risky === 1 ? 'See it' : 'See them'}`}>
+      <ul className={styles['rows']}>
+        {notes.map((flag, index) => (
+          <FlagRow key={index} flag={flag} />
+        ))}
+      </ul>
+    </CardFold>
+  )
+}
+
+/** A stop the Operator can clear in the app is the one way out the card offers. The others are said once, by why it can't deploy. */
+function WayOut({ view }: { view: DraftedWorkflowView }) {
+  const stops = (view.report?.flags ?? []).filter((flag) => flag.rule === 'no_platform_key')
+  if (stops.length === 0 || view.state !== 'draft') return null
+  return (
+    <ul className={styles['rows']}>
+      {stops.map((flag, index) => (
+        <FlagRow key={index} flag={flag} />
+      ))}
+    </ul>
+  )
+}
+
+/** A stop for a key the platform doesn't hold has one way out for an Operator: add the system. */
 function FlagRow({ flag }: { flag: ExplainFlag }) {
   const operator = isOperator(useMe().data)
   return (

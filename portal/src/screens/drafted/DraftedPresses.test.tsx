@@ -32,6 +32,7 @@ const world = vi.hoisted(() => ({
   asked: [] as Asked[],
   tab: [] as string[],
   shown: [] as string[],
+  changes: [] as { draftedId: string; words: string; revision: number }[],
 }))
 
 vi.mock('../../api/draftedQueries', () => {
@@ -44,6 +45,16 @@ vi.mock('../../api/draftedQueries', () => {
     }
   }
   return {
+    useChangeDrafted: () => {
+      world.drawn.add('change')
+      return {
+        isPending: false,
+        mutateAsync: (input: { draftedId: string; words: string; revision: number }) => {
+          world.changes.push(input)
+          return new Promise<DraftedWorkflowView>((resolve, reject) => world.asked.push({ hook: 'change', answer: { resolve, reject } }))
+        },
+      }
+    },
     useDrafted: () => ({ data: world.view, isError: false, refetch: () => undefined }),
     useEditInN8n: mutation('edit'),
     useDoneInN8n: mutation('done'),
@@ -63,7 +74,7 @@ vi.mock('../home/ChatProvider', () => ({
 vi.mock('../../ui/newTab', () => ({ openPendingTab: () => ({ go: (url: string) => world.tab.push(`go ${url}`), close: () => world.tab.push('close') }) }))
 
 /** The card's own parts are not exported, so they are drawn out by name, with the shared chrome, as React would draw them. */
-const PARTS = new Set(['Revision', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted'])
+const PARTS = new Set(['Revision', 'ApprovalSteps', 'PartsList', 'Foot', 'InN8nActions', 'EditInN8n', 'StopEditing', 'DiscardDrafted'])
 const SHARED: readonly unknown[] = [Card, Button, ConfirmLine]
 
 function elementsOf(node: ReactNode): Drawn[] {
@@ -120,6 +131,7 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     world.asked.length = 0
     world.tab.length = 0
     world.shown.length = 0
+    world.changes.length = 0
   })
 
   it('Edit in the sandbox sends the tab opened by the press to the editor, though the answer swaps the button for the sandbox ones', async () => {
@@ -156,5 +168,21 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_deploy: true, can_discard: true })
     expect(world.drawn.has('stop'), 'the answer took Stop editing away').toBe(false)
     expect(alerts(draw())).toEqual([])
+  })
+
+  it('Remove the step asks for the change in words, as a typed change does, and puts the new revision in the chat', async () => {
+    world.view = READY
+    press(buttonIn(draw(), 'Remove the step before “Make the ticket”'))
+    expect(world.changes).toEqual([{ draftedId: READY.drafted_id, words: 'Remove the approval step before “Make the ticket”.', revision: READY.revision }])
+    await answer(READ_BACK)
+    expect(world.shown).toEqual([`${READ_BACK.drafted_id} revision ${String(READ_BACK.card_revision)}`])
+  })
+
+  it('Put it back asks for the step to stand again, and says so when the platform refuses', async () => {
+    world.view = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.' }] }
+    press(buttonIn(draw(), 'Put it back before “Make the ticket”'))
+    expect(world.changes.map((change) => change.words)).toEqual(['Put the approval step back before “Make the ticket”.'])
+    await refuse(new Error('A newer revision is already drafting.'))
+    expect(alerts(draw())).toEqual(['A newer revision is already drafting.'])
   })
 })

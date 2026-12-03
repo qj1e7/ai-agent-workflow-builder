@@ -14,7 +14,7 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
-import { APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, NEEDS_YOUR_APPROVAL, type PillWords } from './drafted'
+import { APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import styles from './Drafted.module.css'
@@ -249,6 +249,7 @@ const kindOf = (view: DeployApprovalView): string =>
  */
 export function DeployApproval({ view, now = new Date() }: { view: DeployApprovalView; now?: Date }) {
   const { report } = view
+  const notes = riskNotes(report.flags)
   const pill = deployApprovalPill(view)
   const waiting = view.approval.status === 'waiting'
   return (
@@ -273,15 +274,14 @@ export function DeployApproval({ view, now = new Date() }: { view: DeployApprova
       </section>
       <section className={styles['more']} aria-label="What looks risky">
         <h2 className={styles['kind']}>What looks risky</h2>
-        {report.flags.length > 0 ? (
+        <p>{riskyWords(notes.length)}</p>
+        {notes.length > 0 ? (
           <ul className={styles['rows']}>
-            {report.flags.map((flag, index) => (
+            {notes.map((flag, index) => (
               <Flag key={index} flag={flag} />
             ))}
           </ul>
-        ) : (
-          <p>Nothing looks risky.</p>
-        )}
+        ) : null}
       </section>
       {waiting ? (
         view.you_can_decide ? (
