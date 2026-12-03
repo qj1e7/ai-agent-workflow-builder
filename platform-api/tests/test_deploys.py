@@ -40,7 +40,9 @@ from platform_api.orchestration import (
     ALREADY_COMPARED,
     ApprovalPolicy,
     Ended,
+    RanWith,
     Schedule,
+    SettingsCheck,
     TryAgain,
     add_yes,
 )
@@ -1000,3 +1002,25 @@ async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(
 
     assert ran is not None and ran.deployed is not None
     assert ran.deployed.unasked == {"Write 2": frozenset({"Propose B"})}
+
+
+@pytest.mark.parametrize(
+    "check",
+    [RanWith({}), ALREADY_COMPARED],
+    ids=["first call", "ask and write checks"],
+)
+async def test_a_record_that_keeps_no_settings_never_matches(
+    lab: Lab, postgres: PostgresUrls, check: SettingsCheck
+):
+    """DG7 safety review, minor 5. A record with no settings says nothing about what its
+    version runs with, so it matches no execution, not even one with n8n's defaults."""
+    laid = lay_out(RELEASE_CHECK)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_n", laid)
+        conn.execute("UPDATE builder.deploys SET settings = '{}' WHERE use_case_id = 'uc_n'")
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+    assert await facts.version("wf_uc_n", "v1", check) is not None, "n8n's defaults match {}"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE builder.deploys SET settings = NULL WHERE use_case_id = 'uc_n'")
+
+    assert await facts.version("wf_uc_n", "v1", check) is None
