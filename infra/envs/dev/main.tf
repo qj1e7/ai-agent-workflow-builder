@@ -139,6 +139,17 @@ locals {
     name => "https://${name}.${ingress.external ? "" : "internal."}${module.container_env.default_domain}"
   }
 
+  # How each app with ingress refuses a caller without its own key. The environment's ingress
+  # picks the app by the Host header, so a block in n8n that reaches it by any allowed name can
+  # name another app there. Being in the environment must grant nothing, and
+  # tests/n8n.tftest.hcl fails until a new app with ingress is listed here (DG-NET).
+  callers_need_a_key = {
+    platform-api  = "Entra sign-in on every person's route, and the node key on n8n's routes."
+    agent-runtime = "X-Agent-Key on every route but /healthz and the static /v1/agents (agent-runtime/tests/test_api.py)."
+    n8n           = "Its owner's session or an API key. A Webhook trigger answers anyone who reaches n8n (ADR 0051), and Start from the Portal checks the start secret."
+    portal        = "None needed: it serves the Portal's own files, and sends every API call to platform-api's public address."
+  }
+
   postgres_admin_login = "wabadmin"
   platform_roles = {
     owner         = "wab_owner"

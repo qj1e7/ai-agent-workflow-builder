@@ -208,6 +208,11 @@ run "n8n_and_bootstrap_get_the_same_guards_and_n8n_has_no_allow_list" {
     )
     error_message = "platform-api must read n8n's WAB_API_URL and open its port inside the environment alone, so n8n's blocks reach it only at that door, and the public ingress stays on 8000 (DG-NET)."
   }
+
+  assert {
+    condition     = sort(keys(local.ingress)) == sort(keys(local.callers_need_a_key))
+    error_message = "Every app with ingress must say in local.callers_need_a_key how it refuses a caller without its own key. A block in n8n reaches any of them through the environment's shared ingress by writing its name in a Host header (DG-NET)."
+  }
 }
 
 run "the_task_runner_holds_none_of_n8n_s_secrets_and_no_identity" {
