@@ -355,6 +355,12 @@ async def test_the_test_run_of_an_approved_change_passes_the_version_check(c: Ch
 
     assert answer == Recorded(goes_on=True)
     assert (await c.v.view(use_case_id))["version"] == 1, "the live version still runs"
+    kept = await c.v.own.row(
+        "SELECT document, digest FROM builder.tried_versions WHERE n8n_version_id = %s",
+        tried["test_draft"],
+    )
+    approved = (await c.page(sent["approval_id"], "bob"))["digest"]
+    assert kept == {"document": tried["document"], "digest": approved}, "exactly the approved one"
 
 
 async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c: ChangeLab):
