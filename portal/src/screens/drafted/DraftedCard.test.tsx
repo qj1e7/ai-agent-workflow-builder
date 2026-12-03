@@ -6,13 +6,19 @@ import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.js
 import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
-import setUp from '../../../../contracts/fixtures/builder/drafted.set-up.json'
+import approvalOff from '../../../../contracts/fixtures/builder/drafted.approval-off.json'
+import declined from '../../../../contracts/fixtures/builder/drafted.declined.json'
+import deployed from '../../../../contracts/fixtures/builder/drafted.deployed.json'
+import deployedOff from '../../../../contracts/fixtures/builder/drafted.deployed-off.json'
+import deploying from '../../../../contracts/fixtures/builder/drafted.deploying.json'
+import testFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
+import waitingOff from '../../../../contracts/fixtures/builder/drafted.waiting-approval-off.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import simulating from '../../../../contracts/fixtures/builder/drafted.simulating.json'
 import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
 import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
-import bobSetUp from '../../../../contracts/fixtures/builder/setup-approval.bob.json'
-import carolSetUp from '../../../../contracts/fixtures/builder/setup-approval.carol.json'
+import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
+import carolSetUp from '../../../../contracts/fixtures/builder/deploy-approval.carol.json'
 import cant from '../../../../contracts/fixtures/planner/answer.cant.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
 import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.json'
@@ -20,27 +26,24 @@ import { ApiProvider } from '../../api/context'
 import { draftedKey, stillMoving } from '../../api/draftedQueries'
 import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
-import type { CantReply, DraftedWorkflowView, ExplainSetting, Me, PartReply, PlannerReply, RefinementView, SetupCardReply, SetUpApprovalView, UseCaseView } from '../../api/types'
-import { holdTurnOn } from '../../api/workflowQueries'
+import type { CantReply, DraftedWorkflowView, ExplainSetting, Me, PartReply, PlannerReply, RefinementView, SetupCardReply, DeployApprovalView, UseCaseView } from '../../api/types'
 import { Answer, type Page } from '../home/AnswerCards'
 import { ChatProvider } from '../home/ChatProvider'
 import { AskPlanner, CardLive } from '../home/primary'
 import { DraftedCard } from './DraftedCard'
-import { CHANGED_SINCE_CHECK } from './drafted'
 import { REFINE_IT, REFINE_NEVER, roundWords } from './Refinement'
-import { SetUpApproval } from './SetUpApprovalPage'
+import { DeployApproval } from './DeployApprovalPage'
 
 const PAGE: Page = { ask: () => undefined, edit: () => undefined, box: () => undefined }
 const WORDS = 'Draft an n8n workflow that every Monday at 9:00 checks langchain-ai/langgraph for a new release and raises a ticket in MOCK'
 const scope = createDevSession(null).cacheScope()
 const BOB: Me = { id: 'u_bob', display: 'Bob', roles: ['approver'] }
 
-function render(node: React.ReactNode, { me, view, useCase, pressed = false }: { me?: Me; view?: DraftedWorkflowView; useCase?: UseCaseView; pressed?: boolean } = {}): string {
+function render(node: React.ReactNode, { me, view, useCase }: { me?: Me; view?: DraftedWorkflowView; useCase?: UseCaseView } = {}): string {
   const queryClient = new QueryClient()
   if (me) queryClient.setQueryData(['me', scope], me)
   if (view) queryClient.setQueryData(draftedKey(scope, view.drafted_id), view)
   if (useCase) queryClient.setQueryData(keys.useCase(scope, useCase.use_case_id), useCase)
-  if (useCase && pressed) holdTurnOn(queryClient, scope, useCase.use_case_id, Date.now(), 'k1')
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
@@ -55,12 +58,11 @@ function render(node: React.ReactNode, { me, view, useCase, pressed = false }: {
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
 const card = (view: DraftedWorkflowView, revision = view.card_revision) => render(<DraftedCard draftedId={view.drafted_id} revision={revision} />, { view })
-const SET_UP = setUp as DraftedWorkflowView
-/** The workflow the approved revision was set up as, still a Draft. */
-const SET_UP_DRAFT: UseCaseView = { ...(draftUseCase as UseCaseView), use_case_id: 'uc_01JDRAFTRELEASE', name: 'Release check' }
-const setUpCard = (useCase: UseCaseView, pressed = false) => render(<DraftedCard draftedId={SET_UP.drafted_id} revision={SET_UP.card_revision} />, { view: SET_UP, useCase, pressed })
-const CHECK = 'An Approver checks it once before it first runs.'
-const TURN_ON_NOW = 'Press Turn on. I do a test run, which writes nothing, and turn it on if the test passes.'
+const DEPLOYED = deployed as DraftedWorkflowView
+/** The workflow the deploy went live as. */
+const LIVE: UseCaseView = { ...(draftUseCase as UseCaseView), use_case_id: 'uc_01JDRAFTRELEASE', name: 'Release check', state: 'on' }
+const WAITING_WORDS = 'Waiting for an Approver. You can’t approve your own draft.'
+const OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
 
 describe('the drafted workflow card', () => {
   it('shows Drafting with time going while the drafter works, and no steps the platform did not report', () => {
@@ -71,7 +73,7 @@ describe('the drafted workflow card', () => {
     expect(buttons(html)).toEqual([])
   })
 
-  it('reads like any set-up card: its steps, In short, what was added, one line for the one-time check, and Turn on, leaving Start from the Portal out', () => {
+  it('reads like any draft: its steps, In short, what was added, and one main button, Deploy to live, leaving Start from the Portal out', () => {
     const html = card(ready as DraftedWorkflowView)
     const words = text(html)
     expect(words).toContain('Release check')
@@ -80,46 +82,23 @@ describe('the drafted workflow card', () => {
     expect(words).not.toContain('Start from the Portal')
     expect(html).toContain('data-in-short')
     expect(words).toMatch(/Added \d+ things? every workflow needs\./)
-    expect(html).toContain('data-check')
-    expect(words.split(CHECK)).toHaveLength(2)
-    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Turn on', 'Discard'])
-    expect(words).not.toContain('Send for approval')
+    expect(buttons(html)).toEqual(['Ask for a change', 'Edit in the sandbox', 'Deploy to live', 'Discard'])
+    for (const retired of ['Turn on', 'Send for approval', 'Try again', 'An Approver checks it once']) expect(words, retired).not.toContain(retired)
   })
 
-  it('puts the reason where Turn on would be when the check cannot be asked for, never a dead button', () => {
+  it('puts the reason where Deploy to live would be when it cannot be pressed, never a dead button', () => {
     const html = card(question as DraftedWorkflowView)
     expect(text(html)).toContain('Answer this question, then 1 more')
-    expect(text(html)).toContain(CHECK)
-    expect(buttons(html)).toEqual(expect.not.arrayContaining(['Turn on', 'Send for approval']))
+    expect(buttons(html)).not.toContain('Deploy to live')
     expect(buttons(html).slice(-2)).toEqual(['Edit in the sandbox', 'Discard'])
     expect(html).not.toContain('disabled')
   })
 
-  it('after a refused set-up, it is a draft again: it says why, and offers Turn on and Ask for a change', () => {
-    const refused = {
-      ...(setUp as DraftedWorkflowView),
-      state: 'draft',
-      can_send: true,
-      why_not_send: null,
-      set_up: { state: 'refused', use_case_id: null, words: CHANGED_SINCE_CHECK },
-    } as DraftedWorkflowView
-    const html = card(refused)
-    expect(text(html)).toContain('Revision 2 Draft')
-    expect(text(html)).toContain('Changed since it was approved. Press Turn on to ask for the check again.')
-    expect(buttons(html)).toEqual(['Ask for a change', 'Turn on'])
-  })
-
-  it('after n8n did not take it, it says so and offers Try again beside Turn on and Ask for a change', () => {
-    const failed = {
-      ...(setUp as DraftedWorkflowView),
-      state: 'draft',
-      can_send: true,
-      why_not_send: null,
-      set_up: { state: 'failed', use_case_id: null, words: 'n8n didn’t take it, so it isn’t set up yet. Try again.' },
-    } as DraftedWorkflowView
-    const html = card(failed)
-    expect(text(html)).toContain('n8n didn’t take it, so it isn’t set up yet. Try again.')
-    expect(buttons(html)).toEqual(['Try again', 'Ask for a change', 'Turn on'])
+  it('says the approval is off beside Deploy to live while the switch is off', () => {
+    const html = card(approvalOff as DraftedWorkflowView)
+    expect(text(html)).toContain(OFF_WORDS)
+    expect(buttons(html)).toContain('Deploy to live')
+    expect(text(card(ready as DraftedWorkflowView))).not.toContain(OFF_WORDS)
   })
 
   it('lists its flags under a disclosure, with no See the report and no Explain', () => {
@@ -136,64 +115,70 @@ describe('the drafted workflow card', () => {
     expect(text(html)).not.toMatch(/\bExplain\b/)
   })
 
-  it('once Turn on asked for the check, it waits for an Approver to check it, with no button its author could press', () => {
+  it('once Deploy to live is pressed with approval on, it waits for an Approver, with no button its author could press but Discard', () => {
     const html = card(waiting as DraftedWorkflowView)
     expect(text(html)).toContain('Revision 2 Waiting for approval')
-    expect(text(html)).toContain('Waiting for an Approver to check it.')
-    expect(text(html)).toContain(CHECK)
-    expect(buttons(html), 'nothing for its author to press but Discard, which withdraws it').toEqual(['Discard'])
+    expect(text(html)).toContain(WAITING_WORDS)
+    expect(text(html), 'the platform’s own reason is not said a second time').not.toContain('You can\'t approve your own draft')
+    expect(buttons(html)).toEqual(['Discard'])
   })
 
-  it('after the yes, it says who checked it and offers Turn on again, beside Open it', () => {
-    const html = setUpCard(SET_UP_DRAFT)
+  it('keeps Deploy to live on a waiting deploy once approval is off, since a second press goes at once', () => {
+    const html = card(waitingOff as DraftedWorkflowView)
+    expect(text(html)).toContain(WAITING_WORDS)
+    expect(text(html)).toContain(OFF_WORDS)
+    expect(buttons(html)).toContain('Deploy to live')
+  })
+
+  it('says a deploy on its way is being deployed, with nothing to press but Discard', () => {
+    const html = card(deploying as DraftedWorkflowView)
+    expect(text(html)).toContain('Revision 2 Deploying')
+    expect(text(html)).toContain('being deployed to live now.')
+    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(html).not.toContain('disabled')
+  })
+
+  it('after the yes and a passing test run, it says who approved it, reads On, and offers Open it', () => {
+    const html = render(<DraftedCard draftedId={DEPLOYED.drafted_id} revision={DEPLOYED.card_revision} />, { view: DEPLOYED, useCase: LIVE })
     const words = text(html)
-    expect(words).toContain('Revision 2 Draft')
-    expect(words).toContain('Bob checked it once.')
-    expect(words).not.toContain(CHECK)
-    expect(words).toContain(TURN_ON_NOW)
-    expect(buttons(html)).toEqual(['Turn on', 'Open it'])
+    expect(words).toContain('Revision 2 On')
+    expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(buttons(html)).toEqual(['Open it'])
     expect(html).toContain('href="/workflows/uc_01JDRAFTRELEASE"')
   })
 
-  it('once Turn on is pressed after the yes, the card is the set-up card: the test run, then on', () => {
-    const html = setUpCard(SET_UP_DRAFT, true)
-    expect(text(html)).toContain('Release check')
-    expect(text(html)).toContain('Building')
-    expect(text(html)).not.toContain('Revision 2')
-    expect(buttons(html)).not.toContain('Turn on')
+  it('reads Paused once the workflow it went live as is paused since', () => {
+    const html = render(<DraftedCard draftedId={DEPLOYED.drafted_id} revision={DEPLOYED.card_revision} />, { view: DEPLOYED, useCase: { ...LIVE, state: 'paused' } })
+    expect(text(html)).toContain('Revision 2 Paused')
   })
 
-  it('offers Turn on only once the platform says the workflow it was set up as is a Draft, never while unread or gone', () => {
-    const html = render(<DraftedCard draftedId={SET_UP.drafted_id} revision={SET_UP.card_revision} />, { view: SET_UP })
-    expect(text(html)).toContain('Bob checked it once.')
-    expect(text(html)).not.toContain(TURN_ON_NOW)
-    expect(buttons(html)).toEqual(['Open it'])
+  it('says it went live with approval off, and names no Approver', () => {
+    const view = deployedOff as DraftedWorkflowView
+    const words = text(render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} />, { view, useCase: LIVE }))
+    expect(words).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+    expect(words).not.toContain('Approved by')
   })
 
-  it('reads On once the workflow is on, with nothing left to press but Open it', () => {
-    const html = setUpCard({ ...SET_UP_DRAFT, state: 'on' })
-    expect(text(html)).toContain('Revision 2 On')
-    expect(text(html)).toContain('Bob checked it once.')
-    expect(text(html)).not.toContain(TURN_ON_NOW)
-    expect(buttons(html)).toEqual(['Open it'])
+  it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
+    const html = card(testFailed as DraftedWorkflowView)
+    expect(text(html)).toContain("The test run didn't pass, so it stays off. Nothing went live.")
+    expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
   })
 
-  it('says it is setting it up while n8n has not taken it, and shows the failure with Try again', () => {
-    const base = setUp as DraftedWorkflowView
-    expect(text(card({ ...base, set_up: { state: 'setting_up', use_case_id: null, words: null } }))).toContain('Setting it up in n8n.')
-    const failed = card({ ...base, set_up: { state: 'failed', use_case_id: null, words: 'n8n did not answer.' } })
-    expect(text(failed)).toContain('n8n did not answer.')
-    expect(buttons(failed)).toContain('Try again')
-    const refused = card({ ...base, set_up: { state: 'refused', use_case_id: null, words: 'It changed after it was approved.' } })
-    expect(text(refused)).toContain('It changed after it was approved.')
-    expect(buttons(refused)).not.toContain('Try again')
+  it('after n8n did not take it, it says so and the same button tries it again', () => {
+    const base = deploying as DraftedWorkflowView
+    const stuck = { ...base, state: 'draft', can_deploy: true, why_not_deploy: null, deploy: { ...base.deploy!, stuck: true, words: 'n8n didn’t take it. Press Deploy to live to try again.' } } as DraftedWorkflowView
+    const html = card(stuck)
+    expect(text(html)).toContain('n8n didn’t take it. Press Deploy to live to try again.')
+    expect(buttons(html)).toContain('Deploy to live')
+    expect(buttons(html)).not.toContain('Try again')
   })
 
-  it('says it was declined, by whom and why, and that nothing was set up', () => {
-    const base = waiting as DraftedWorkflowView
-    const html = card({ ...base, state: 'declined', approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
+  it('says it was declined, by whom and why, and that nothing went live', () => {
+    const base = declined as DraftedWorkflowView
+    const html = card({ ...base, approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
     expect(text(html)).toContain('Revision 2 Declined')
-    expect(text(html)).toContain('Declined by Bob: wrong project or channel. Nothing was set up.')
+    expect(text(html)).toContain('Declined by Bob: wrong project or channel. Nothing went live.')
   })
 
   it('says a new revision cancelled the waiting approval', () => {
@@ -233,7 +218,7 @@ describe('the drafted workflow card', () => {
 })
 
 describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
-  const STILL_TESTS = 'Turn on still runs the real test, which writes nothing.'
+  const STILL_TESTS = 'Deploy to live still runs the real test, which writes nothing.'
 
   it('leads with the result, then what failed: code’s grade first and the AI’s note after it, as help', () => {
     const view = simulated as DraftedWorkflowView
@@ -246,13 +231,13 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(at('Failed Source not found')).toBeLessThan(at(`Expected: ${failed.expected}`))
     expect(at(`Expected: ${failed.expected}`)).toBeLessThan(at(`What happened: ${failed.happened}`))
     expect(at(`What happened: ${failed.happened}`)).toBeLessThan(at(`The AI’s note: ${failed.note!}`))
-    expect(words).toContain('A failed case doesn’t stop Turn on. You decide.')
+    expect(words).toContain('A failed case doesn’t stop Deploy to live. You decide.')
     expect(words).toContain(STILL_TESTS)
   })
 
-  it('keeps the Turn on words off a card with no Turn on button, and the step line says nothing ran', () => {
-    const html = card({ ...(ready as DraftedWorkflowView), can_send: false })
-    expect(buttons(html)).not.toContain('Turn on')
+  it('keeps the Deploy to live words off a card with no Deploy to live button, and the step line says nothing ran', () => {
+    const html = card({ ...(ready as DraftedWorkflowView), can_deploy: false })
+    expect(buttons(html)).not.toContain('Deploy to live')
     expect(text(html)).not.toContain(STILL_TESTS)
     expect(html).not.toContain('Not reached yet')
   })
@@ -264,9 +249,9 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain('Passed Happy path')
   })
 
-  it('never blocks Turn on: a failed case leaves the same buttons as no simulation at all', () => {
+  it('never blocks Deploy to live: a failed case leaves the same buttons as no simulation at all', () => {
     expect(buttons(card(simulated as DraftedWorkflowView))).toEqual(buttons(card(ready as DraftedWorkflowView)))
-    expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Turn on', 'Discard'])
+    expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Deploy to live', 'Discard'])
   })
 
   it('names the blocks no case could try', () => {
@@ -343,7 +328,7 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
     expect(words.indexOf('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(words.indexOf('A case failed on practice systems.'))
     expect(words).toContain(REFINE_NEVER)
     expect(buttons(html)).toContain(REFINE_IT)
-    expect(buttons(html).slice(-2)).toEqual(['Turn on', 'Discard'])
+    expect(buttons(html).slice(-2)).toEqual(['Deploy to live', 'Discard'])
   })
 
   it('never shows a dead button: no Refine it for someone who can’t start it', () => {
@@ -426,74 +411,73 @@ describe('Build it with any n8n block', () => {
   })
 })
 
-describe('the set-up approval page', () => {
-  it('hides the Settings and Safety checks headings when the report has nothing for them', () => {
-    const base = bobSetUp as SetUpApprovalView
-    const empty: SetUpApprovalView = { ...base, report: { ...base.report, settings: [], fixed: [], passed: [] } }
-    const shown = text(render(<SetUpApproval view={empty} />))
+describe('the deploy approval page', () => {
+  it('hides the Settings and checks headings when the report has nothing for them', () => {
+    const base = bobSetUp as DeployApprovalView
+    const empty: DeployApprovalView = { ...base, report: { ...base.report, settings: [], fixed: [], passed: [] } }
+    const shown = text(render(<DeployApproval view={empty} />))
     expect(shown).not.toContain('Settings')
-    expect(shown).not.toContain('Safety checks')
-    const one: SetUpApprovalView = { ...empty, report: { ...empty.report, passed: [{ rule: 'r', words: 'No write runs without approval.' }] } }
-    const some = text(render(<SetUpApproval view={one} />))
-    expect(some).toContain('Safety checks')
+    expect(shown).not.toContain('What the platform added and checked')
+    const one: DeployApprovalView = { ...empty, report: { ...empty.report, passed: [{ rule: 'r', words: 'No write runs without approval.' }] } }
+    const some = text(render(<DeployApproval view={one} />))
+    expect(some).toContain('What the platform added and checked')
     expect(some).not.toContain('Settings')
   })
 
   it('lets an Approver who may decide approve or decline, with the report’s words', () => {
-    const html = render(<SetUpApproval view={bobSetUp as SetUpApprovalView} />)
-    expect(text(html)).toContain('Set-up approval, from Carol’s draft')
+    const html = render(<DeployApproval view={bobSetUp as DeployApprovalView} />)
+    expect(text(html)).toContain('Deploy to live, from Carol’s draft')
     expect(text(html)).toContain('Release check')
     expect(text(html)).toContain('Needs your approval')
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Approve', 'Decline']))
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Approve and deploy', 'Decline']))
   })
 
-  it('shows what the workflow reads and writes and who approves each write, in view, and no Explain or More details', () => {
-    const view = bobSetUp as SetUpApprovalView
-    const html = render(<SetUpApproval view={view} />)
+  it('shows what the workflow reads and changes and what looks risky, in view, and no Explain or More details', () => {
+    const view = bobSetUp as DeployApprovalView
+    const html = render(<DeployApproval view={view} />)
     const shown = text(html)
-    expect(shown).toContain('What it reads, writes and posts')
-    for (const touch of view.report.touches) expect(shown).toContain(`By “${touch.block}”`)
-    expect(shown).toContain('Who approves each write')
-    for (const write of view.report.approves) expect(shown).toContain(`“${write.block}” ${write.words}`)
-    expect(html, 'both are in view, never behind a disclosure').not.toMatch(/<details/)
+    expect(shown).toContain('What it reads and changes')
+    for (const system of view.systems) expect(shown).toContain(system.address)
+    for (const write of view.writes) expect(shown).toContain(`${write.block} ${write.words}`)
+    expect(shown).toContain('What looks risky')
+    expect(html, 'all in view, never behind a disclosure').not.toMatch(/<details/)
     expect(shown).not.toMatch(/More details|\bExplain\b|Step by step/)
   })
 
   it('shows each setting with where it came from, the key for each write block, a guess marked as guessed, and code’s checks, in view', () => {
-    const base = bobSetUp as SetUpApprovalView
+    const base = bobSetUp as DeployApprovalView
     const key: ExplainSetting = { label: [{ text: 'Write key for ', quoted: false }, { text: 'Close it', quoted: true }], value: [{ text: 'GitLab ops', quoted: true }], mark: 'filled', said: 'Chosen by Alice' }
     const guess: ExplainSetting = { label: [{ text: 'The Jira project', quoted: true }], value: [{ text: 'MOCK', quoted: true }], mark: 'guessed', said: 'Guessed, and can be changed' }
-    const view: SetUpApprovalView = { ...base, report: { ...base.report, settings: [key, guess] } }
-    const html = render(<SetUpApproval view={view} />)
+    const view: DeployApprovalView = { ...base, report: { ...base.report, settings: [key, guess] } }
+    const html = render(<DeployApproval view={view} />)
     const shown = text(html)
     expect(shown).toContain('Settings')
     expect(shown, 'the key the write block uses, and who chose it').toContain('Write key for “Close it” “GitLab ops” Chosen by Alice')
     expect(shown).toContain('The Jira project” “MOCK” Guessed, and can be changed')
     expect(html, 'a guess is marked, never shown as given').toMatch(/data-mark="guessed"[^>]*>Guessed, and can be changed</)
-    expect(shown).toContain('Safety checks')
+    expect(shown).toContain('What the platform added and checked')
     expect(shown).toContain('Added by the platform')
     for (const fixed of base.report.fixed) expect(shown).toContain(fixed.words)
     expect(shown).toContain('Passed')
     for (const passed of base.report.passed) expect(shown).toContain(passed.words)
     expect(html, 'all in view, never behind a disclosure').not.toMatch(/<details/)
-    expect(shown.indexOf('Who approves each write')).toBeLessThan(shown.indexOf('Settings'))
-    expect(shown.indexOf('Settings')).toBeLessThan(shown.indexOf('Safety checks'))
+    expect(shown.indexOf('What looks risky')).toBeLessThan(shown.indexOf('Settings'))
+    expect(shown.indexOf('Settings')).toBeLessThan(shown.indexOf('What the platform added and checked'))
   })
 
-  it('gives the person who asked for it the reason in place of Approve and Decline', () => {
-    const html = render(<SetUpApproval view={carolSetUp as SetUpApprovalView} />)
+  it('gives the person who asked for it the reason in place of Approve and deploy and Decline', () => {
+    const html = render(<DeployApproval view={carolSetUp as DeployApprovalView} />)
     expect(text(html)).toContain('You can\'t approve it. You asked for it, changed it, answered its questions or sent it.')
     expect(text(html)).toContain('Waiting for approval')
-    expect(buttons(html)).not.toContain('Approve')
+    expect(buttons(html)).not.toContain('Approve and deploy')
     expect(buttons(html)).not.toContain('Decline')
   })
 
-  it('shows the outcome and the set-up once it is decided', () => {
-    const base = bobSetUp as SetUpApprovalView
-    const done: SetUpApprovalView = { ...base, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: { state: 'set_up', use_case_id: 'uc_01JDRAFTRELEASE', words: null } }
-    const html = render(<SetUpApproval view={done} />)
-    expect(text(html)).toContain('Approved by Bob.')
-    expect(text(html)).toContain('Set up as a draft.')
+  it('shows the outcome and where the deploy stands once it is decided', () => {
+    const base = bobSetUp as DeployApprovalView
+    const done: DeployApprovalView = { ...base, approval: { ...base.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, deploy: { ...base.deploy!, state: 'on', approved_by: 'Bob', use_case_id: 'uc_01JDRAFTRELEASE' } }
+    const html = render(<DeployApproval view={done} />)
+    expect(text(html)).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
     expect(buttons(html)).toContain('Open it')
   })
 })

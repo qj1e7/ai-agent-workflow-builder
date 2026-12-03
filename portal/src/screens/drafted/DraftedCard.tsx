@@ -1,15 +1,14 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useSendDrafted, useSetUpAgain, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
+import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { useUseCase } from '../../api/queries'
 import type { DraftedWorkflowView, SimulationView, UseCaseState } from '../../api/types'
-import { useHoldTurnOn, useSetUp } from '../../api/workflowQueries'
 import { Button, ButtonAnchor, ButtonLink } from '../../ui/Button'
 import { Card, CardFold } from '../../ui/Card'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { AskTheTeam } from '../home/AskTheTeam'
-import { Building, DraftPill } from '../home/Building'
+import { DraftPill } from '../home/Building'
 import { useAskForChange, useShowRevision } from '../home/ChatProvider'
 import { offerLabel } from '../home/answers'
 import { useAsker } from '../home/asker'
@@ -21,10 +20,9 @@ import { WithN8nLogin } from '../workflows/N8nLoginHint'
 import { workingWords } from '../run/words'
 import {
   addedWords,
-  approvedWords,
   CANCELLED_WAITING_WORDS,
-  checkedOnceWords,
-  declinedWords,
+  DEPLOY_TO_LIVE,
+  deployLines,
   DISCARD,
   DISCARDED_WORDS,
   draftedPill,
@@ -35,18 +33,14 @@ import {
   EDIT_IN_SANDBOX,
   inN8nWords,
   KEEP_THE_DRAFT,
-  ONE_TIME_CHECK,
   revisionWords,
   sandboxLine,
   sandboxTryAgain,
-  setUpLine,
   settledWords,
   stationsOf,
   STOP_EDITING,
   sureDiscard,
   SURE_STOP_EDITING,
-  TURN_ON_NOW,
-  WAITING_FOR_CHECK,
   YES_DISCARD,
 } from './drafted'
 import { DraftedSettings } from './DraftedSettings'
@@ -84,56 +78,21 @@ function Head({ view, revision, life }: { view: Pick<DraftedWorkflowView, 'state
   )
 }
 
-/** The workflow an approved revision was set up as, once n8n holds it, or null. */
-const setUpAs = (view: DraftedWorkflowView): string | null => (view.state === 'approved' && view.set_up?.state === 'set_up' ? view.set_up.use_case_id : null)
-
-/** Turn on works as on any set-up card once the platform says the workflow it was set up as is a Draft: never while unread or gone. */
-const turnsOnNow = (view: DraftedWorkflowView, life: UseCaseState | undefined): boolean => setUpAs(view) !== null && life === 'draft'
-
-/** The one-time check, one line on the card (ADR 0053, item 3): that it comes before the first run, then who gave it. */
-function CheckLine({ view }: { view: DraftedWorkflowView }) {
-  if (view.state !== 'approved') {
-    return (
-      <p className={styles['said']} data-check>
-        {ONE_TIME_CHECK}
-      </p>
-    )
-  }
-  const by = view.approval?.decided_by ?? null
-  return (
-    <p className={styles['ok']} data-check>
-      {by === null ? approvedWords(view.approval) : checkedOnceWords(by)}
-    </p>
-  )
-}
-
-/** Where an approved set-up stands. A set-up refused or given up leaves a draft, which says why. Once set up, Turn on is next. */
-function SetUpLines({ view, life }: { view: DraftedWorkflowView; life?: UseCaseState | undefined }) {
-  const words = useErrorWords()
-  const again = useSetUpAgain(view.drafted_id)
-  const latch = useLatch()
-  const [problem, setProblem] = useState<string | null>(null)
-  if (view.set_up === null) return null
-  const line = setUpLine(view.set_up)
-  if (line.kind === 'set_up') return turnsOnNow(view, life) ? <p className={styles['said']}>{TURN_ON_NOW}</p> : null
+/** Where the deploy stands, in the lines `deployLines` gives: the stage, then the approval-off line beside Deploy to live. */
+function DeployLines({ view }: { view: DraftedWorkflowView }) {
   return (
     <>
-      <p className={styles['said']}>{line.words}</p>
-      {line.kind === 'failed' ? (
-        <p>
-          <Button loading={again.isPending} onClick={() => pressOnce(latch, (outcome) => again.mutate(undefined, outcome), { onError: (error) => setProblem(words(error)) })}>
-            Try again
-          </Button>
+      {deployLines(view).map((line) => (
+        <p key={line.words} className={styles[line.tone === 'ok' ? 'ok' : line.tone === 'note' ? 'note' : 'said']} data-deploy>
+          {line.words}
         </p>
-      ) : null}
-      {problem ? (
-        <p className={styles['problem']} role="alert">
-          {problem}
-        </p>
-      ) : null}
+      ))}
     </>
   )
 }
+
+/** The workflow a deploy went live as, once it is on. */
+const liveAs = (view: DraftedWorkflowView): string | null => (view.state === 'deployed' && view.deploy?.state === 'on' ? view.deploy.use_case_id : null)
 
 /** The buttons while the draft is open in the sandbox: for the person who opened it, a link to its editor, Done in the sandbox and, last, Stop editing, the way out when Done can't read it back. Anyone else has the words in the status. */
 function InN8nActions({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
@@ -264,59 +223,52 @@ function SandboxTryAgain({ draftedId }: { draftedId: string }) {
   )
 }
 
-function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseCaseState | undefined; onProblem: (words: string | null) => void }) {
+function Foot({ view, onProblem }: { view: DraftedWorkflowView; onProblem: (words: string | null) => void }) {
   const main = useMainButton()
   const words = useErrorWords()
-  const send = useSendDrafted(view.drafted_id)
-  const holdTurnOn = useHoldTurnOn()
+  const deploy = useDeployDrafted(view.drafted_id)
   const latch = useLatch()
   const askForChange = useAskForChange()
-  const open = setUpAs(view)
+  const open = liveAs(view)
   const actions: ReactNode[] = []
   const inN8n = view.state === 'draft' && view.in_n8n !== null
   if (inN8n) {
     actions.push(<InN8nActions key="in-n8n" view={view} onProblem={onProblem} />)
-  } else if (view.state === 'draft') {
-    if (askForChange) {
-      actions.push(
-        <Button
-          key="change"
-          onClick={() => {
-            askForChange({ draftedId: view.drafted_id, name: view.name ?? 'the workflow', revision: view.revision })
-            setTimeout(() => document.getElementById('planner-box')?.focus(), 0)
-          }}
-        >
-          Ask for a change
-        </Button>,
-      )
+  } else {
+    if (view.state === 'draft') {
+      if (askForChange) {
+        actions.push(
+          <Button
+            key="change"
+            onClick={() => {
+              askForChange({ draftedId: view.drafted_id, name: view.name ?? 'the workflow', revision: view.revision })
+              setTimeout(() => document.getElementById('planner-box')?.focus(), 0)
+            }}
+          >
+            Ask for a change
+          </Button>,
+        )
+      }
+      if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
     }
-    if (view.can_edit_in_n8n) actions.push(<EditInN8n key="edit" view={view} onProblem={onProblem} />)
-    // Before the one-time check, Turn on sends the revision for its set-up approval (ADR 0051). The platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, amended 3 Dec 2026).
+    // One press. An Approver's yes comes after it when approval is on, and the platform says why it can't, with the sandbox's hold after every other reason (ADR 0058, ADR 0061).
     actions.push(
-      view.can_send ? (
+      view.can_deploy ? (
         <Button
-          key="send"
+          key="deploy"
           variant={main}
-          loading={send.isPending}
-          onClick={() => pressOnce(latch, (outcome) => send.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
+          loading={deploy.isPending}
+          onClick={() => pressOnce(latch, (outcome) => deploy.mutate(view.revision, outcome), { onSuccess: () => onProblem(null), onError: (error) => onProblem(words(error)) })}
         >
-          Turn on
+          {DEPLOY_TO_LIVE}
         </Button>
-      ) : sandboxTryAgain(view) ? (
+      ) : view.state === 'draft' && sandboxTryAgain(view) ? (
         <SandboxTryAgain key="sandbox-again" draftedId={view.drafted_id} />
-      ) : view.why_not_send ? (
+      ) : view.state === 'draft' && view.why_not_deploy ? (
         <span key="why" className={styles['stand']}>
-          {view.why_not_send}
+          {view.why_not_deploy}
         </span>
       ) : null,
-    )
-  }
-  const setUpId = setUpAs(view)
-  if (setUpId !== null && turnsOnNow(view, life)) {
-    actions.push(
-      <Button key="turn-on" variant={main} onClick={() => holdTurnOn(setUpId)}>
-        Turn on
-      </Button>,
     )
   }
   if (open !== null) {
@@ -330,24 +282,20 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
   return <>{actions}</>
 }
 
-/** Whether the foot shows a Turn on button, as the buttons there decide. The words about what Turn on does stand only with it. */
-function turnOnShown(view: DraftedWorkflowView, life: UseCaseState | undefined): boolean {
-  return (view.state === 'draft' && view.in_n8n === null && view.can_send) || turnsOnNow(view, life)
-}
+/** Whether the foot shows a Deploy to live button, as the buttons there decide. The words about what it does stand only with it. */
+const deployShown = (view: DraftedWorkflowView): boolean => view.can_deploy && view.in_n8n === null
 
 /** The newest revision tried on practice systems. Try again asks for this revision, so a newer one is never tried by it. */
-function DraftedSimulation({ view, simulation, turnOn }: { view: DraftedWorkflowView; simulation: SimulationView; turnOn: boolean }) {
+function DraftedSimulation({ view, simulation, deploy }: { view: DraftedWorkflowView; simulation: SimulationView; deploy: boolean }) {
   const again = useSimulateAgain(view.drafted_id)
-  return <SimulationResult simulation={simulation} {...(turnOn ? {} : { closing: 'none' as const })} fold tryAgain={{ pending: again.isPending, press: (outcome) => again.mutate(view.revision, outcome) }} />
+  return <SimulationResult simulation={simulation} closing={deploy ? 'deploy' : 'none'} fold tryAgain={{ pending: again.isPending, press: (outcome) => again.mutate(view.revision, outcome) }} />
 }
 
 /** A revision that has been read: the step line, In short, what was added, the flags, and where it stands. */
 function Revision({ view }: { view: DraftedWorkflowView }) {
   const [problem, setProblem] = useState<string | null>(null)
-  const setUpId = setUpAs(view)
-  const life = useUseCase(setUpId ?? '', setUpId !== null).data?.state
-  const pressed = useSetUp(setUpId ?? '') !== undefined
-  if (setUpId !== null && pressed) return <Building useCaseId={setUpId} title={draftedTitle(view)} parts={[]} newAgents={[]} draftKept={false} />
+  const liveId = liveAs(view)
+  const life = useUseCase(liveId ?? '', liveId !== null).data?.state
   const report = view.report
   const stations = stationsOf(view.blocks)
   const sandbox = sandboxLine(view)
@@ -357,7 +305,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
       title={draftedTitle(view)}
       pill={<Head view={view} revision={view.revision} life={life} />}
       status={inN8nWords(view) ?? undefined}
-      actions={<Foot view={view} life={life} onProblem={setProblem} />}
+      actions={<Foot view={view} onProblem={setProblem} />}
     >
       {stations.length > 0 ? <RunLine stations={stations} arrivedLive={null} settled={null} small noRun /> : null}
       {report ? (
@@ -365,7 +313,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           <Words segments={report.in_short} />
         </p>
       ) : null}
-      {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} turnOn={turnOnShown(view, life)} /> : null}
+      {view.simulation ? <DraftedSimulation view={view} simulation={view.simulation} deploy={deployShown(view)} /> : null}
       {sandbox ? (
         <p className={sandbox.refused ? styles['said'] : styles['note']} data-sandbox>
           {sandbox.words}
@@ -386,11 +334,8 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           <p className={styles['said']}>{flagsWords(view.flags)}</p>
         )
       ) : null}
-      <CheckLine view={view} />
       {view.replaced_waiting ? <p className={styles['note']}>{CANCELLED_WAITING_WORDS}</p> : null}
-      {view.state === 'waiting' ? <p className={styles['note']}>{WAITING_FOR_CHECK}</p> : null}
-      {view.state === 'approved' ? <SetUpLines view={view} life={life} /> : null}
-      {view.state === 'draft' && view.set_up !== null ? <SetUpLines view={view} /> : null}
+      <DeployLines view={view} />
       {view.state === 'draft' && view.notes.length > 0 ? (
         <ul className={styles['notes']} data-n8n-notes>
           {view.notes.map((note) => (
@@ -401,7 +346,6 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
         </ul>
       ) : null}
       <DraftedSettings view={view} />
-      {view.state === 'declined' ? <p className={styles['said']}>{declinedWords(view.approval)}</p> : null}
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}

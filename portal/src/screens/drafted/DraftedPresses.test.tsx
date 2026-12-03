@@ -49,14 +49,12 @@ vi.mock('../../api/draftedQueries', () => {
     useDoneInN8n: mutation('done'),
     useStopInN8n: mutation('stop'),
     useDiscardDrafted: mutation('discard'),
-    useSendDrafted: mutation('send'),
-    useSetUpAgain: mutation('set up again'),
+    useDeployDrafted: mutation('deploy'),
     useSimulateAgain: mutation('simulate again'),
   }
 })
 vi.mock('../../api/context', () => ({ useErrorWords: () => (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.') }))
 vi.mock('../../api/queries', () => ({ useUseCase: () => ({ data: undefined }) }))
-vi.mock('../../api/workflowQueries', () => ({ useHoldTurnOn: () => () => undefined, useSetUp: () => undefined }))
 vi.mock('../home/primary', () => ({ useMainButton: () => 'primary' }))
 vi.mock('../home/ChatProvider', () => ({
   useAskForChange: () => () => undefined,
@@ -155,7 +153,7 @@ describe('a press on the drafted card whose answer draws its button away', () =>
     expect(alerts(draw())).toEqual(['I couldn’t read it back from the sandbox.'])
     press(buttonIn(draw(), STOP_EDITING))
     press(buttonIn(draw(), 'Yes, stop editing'))
-    await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_send: true, can_discard: true })
+    await answer({ ...OPEN, in_n8n: null, can_edit_in_n8n: true, can_deploy: true, can_discard: true })
     expect(world.drawn.has('stop'), 'the answer took Stop editing away').toBe(false)
     expect(alerts(draw())).toEqual([])
   })

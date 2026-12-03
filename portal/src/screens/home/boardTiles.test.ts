@@ -91,12 +91,12 @@ describe('what the board reads', () => {
 
 describe('drafted workflows on the Home board, as the sketch draws them', () => {
   const [unsent, sent] = (draftedList as { drafted: DraftedItemView[] }).drafted as [DraftedItemView, DraftedItemView]
-  const setUp: DraftedItemView = { ...sent, drafted_id: 'dw_setting_up', state: 'approved' }
+  const setUp: DraftedItemView = { ...sent, drafted_id: 'dw_deploying', state: 'deploying' }
 
   it('lists the ones sent for approval after the workflows, counts them, and leaves out one not sent yet', () => {
     const { tiles, drafted, total } = boardOf([made('a')], NOW, [unsent, sent, setUp])
     expect(tiles.map((tile) => tile.useCase.use_case_id)).toEqual(['a'])
-    expect(drafted.map((item) => item.drafted_id)).toEqual([sent.drafted_id, 'dw_setting_up'])
+    expect(drafted.map((item) => item.drafted_id)).toEqual([sent.drafted_id, 'dw_deploying'])
     expect(total).toBe(3)
   })
 

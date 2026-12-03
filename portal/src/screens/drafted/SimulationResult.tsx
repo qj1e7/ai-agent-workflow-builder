@@ -5,7 +5,7 @@ import type { SimulatedCaseView, SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { CardFold } from '../../ui/Card'
 import { IconCheck, IconX } from '../../ui/icons'
-import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_STARTED, NOT_TRIED_ANYWHERE, SIMULATING, simulationLead, STILL_TESTS, VERDICT_WORDS, WAITING, YOU_DECIDE } from './simulation'
+import { AI_NOTE, caseLimitWords, casesInOrder, EXPECTED, HAPPENED, KIND_WORDS, NOT_AVAILABLE, NOT_FINISHED, NOT_STARTED, NOT_TRIED_ANYWHERE, SIMULATING, simulationLead, STILL_TESTS, STILL_TESTS_DEPLOY, VERDICT_WORDS, WAITING, YOU_DECIDE, YOU_DECIDE_DEPLOY } from './simulation'
 import styles from './Drafted.module.css'
 
 function Mark({ verdict }: { verdict: SimulatedCaseView['verdict'] }) {
@@ -97,16 +97,16 @@ function TryAgainButton({ tryAgain, label }: { tryAgain: TryAgain; label: string
 /**
  * A version tried on practice systems (ADR 0054): a drafted revision, or a workflow the Planner built from our blocks. The result
  * leads, then what failed and why. A failed case never blocks Turn on, and a pass never stands in for the real test run Turn on
- * starts. `closing: 'none'` leaves that last line out, for a page where Turn on is not the next step. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
+ * starts. `closing: 'none'` leaves that last line out, for a page where Turn on is not the next step, and `closing: 'deploy'` says it for Deploy to live, a drafted workflow's one button. It never claims a result it doesn't have. On a workflow's page, and on the draft's card in the chat, the cases that passed fold under the result, a failed one
  * stays in view, and the draft's own line already says a test run still comes first, so this one does not say it again.
  */
-export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' }) {
+export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false, fold = onWorkflowPage, testLineShown = false, closing }: { simulation: SimulationView; tryAgain: TryAgain; onWorkflowPage?: boolean; fold?: boolean; testLineShown?: boolean; closing?: 'none' | 'deploy' }) {
   const again = (label: string) => (simulation.can_try_again ? <TryAgainButton tryAgain={tryAgain} label={label} /> : null)
   switch (simulation.state) {
     case 'unavailable':
       return (
         <p className={styles['note']} data-simulation>
-          {closing === 'none' ? NOT_AVAILABLE : `${NOT_AVAILABLE} ${STILL_TESTS}`}
+          {closing === 'none' ? NOT_AVAILABLE : `${NOT_AVAILABLE} ${closing === 'deploy' ? STILL_TESTS_DEPLOY : STILL_TESTS}`}
         </p>
       )
     case 'waiting':
@@ -151,8 +151,8 @@ export function SimulationResult({ simulation, tryAgain, onWorkflowPage = false,
           ))}
           {closing === 'none' ? null : (
             <p className={styles['note']}>
-              {failed ? `${YOU_DECIDE} ` : ''}
-              {testLineShown ? '' : STILL_TESTS}
+              {failed ? `${closing === 'deploy' ? YOU_DECIDE_DEPLOY : YOU_DECIDE} ` : ''}
+              {testLineShown ? '' : closing === 'deploy' ? STILL_TESTS_DEPLOY : STILL_TESTS}
             </p>
           )}
         </section>

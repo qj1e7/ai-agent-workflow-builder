@@ -1,0 +1,127 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+import { describe, expect, it } from 'vitest'
+import bobSetUp from '../../../../contracts/fixtures/builder/deploy-approval.bob.json'
+import bobChange from '../../../../contracts/fixtures/builder/deploy-approval.change.bob.json'
+import draftUseCase from '../../../../contracts/fixtures/builder/use-case.draft.json'
+import { ApiProvider } from '../../api/context'
+import { keys } from '../../api/queries'
+import { createDevSession } from '../../api/session'
+import type { DeployApprovalView, UseCaseView } from '../../api/types'
+import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
+
+/**
+ * Walkthrough 2, E-13 and G-04: after the yes, Bob's set-up approval said "Set up as a draft." once the workflow was on, and his
+ * change approval's pill said "Back on" while the workflow was paused. The page keeps what the approval decided, and says where the
+ * workflow stands now from the workflow itself.
+ */
+const scope = createDevSession(null).cacheScope()
+const WORKFLOW = 'uc_01JDRAFTRELEASE'
+const workflow = (state: UseCaseView['state']): UseCaseView => ({ ...(draftUseCase as UseCaseView), use_case_id: WORKFLOW, name: 'Release check', state, needs_you: null })
+
+function draw(view: DeployApprovalView, now: UseCaseView | null): string {
+  const queryClient = new QueryClient()
+  if (now) queryClient.setQueryData(keys.useCase(scope, now.use_case_id), now)
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+        <MemoryRouter>
+          <DeployApproval view={view} />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
+
+const deployAt = (state: NonNullable<DeployApprovalView['deploy']>['state'], over: Partial<NonNullable<DeployApprovalView['deploy']>> = {}): DeployApprovalView => ({
+  ...(bobSetUp as DeployApprovalView),
+  approval: { ...(bobSetUp as DeployApprovalView).approval, status: 'approved', decided_by: 'Bob' },
+  you_can_decide: false,
+  deploy: { ...(bobSetUp as DeployApprovalView).deploy!, state, approved_by: 'Bob', use_case_id: WORKFLOW, ...over },
+})
+const SET_UP = deployAt('on')
+const CHANGE_LIVE: DeployApprovalView = {
+  ...(bobChange as DeployApprovalView),
+  approval: { ...(bobChange as DeployApprovalView).approval, status: 'approved', decided_by: 'Bob' },
+  you_can_decide: false,
+  after_yes: { state: 'live', words: 'Version 2 is live.' },
+}
+
+describe('a deploy approval after the yes', () => {
+  it('says who approved it and that it is on, then where the workflow stands now, from the workflow itself', () => {
+    const words = text(draw(SET_UP, workflow('on')))
+    expect(words).toContain('Approved by Bob, and deployed to live. The test run passed, so it’s on.')
+    expect(words).toContain('Now On')
+  })
+
+  it('says where it is paused when it was paused since', () => {
+    expect(text(draw(SET_UP, workflow('paused')))).toContain('Now Paused')
+  })
+
+  it('says it is being deployed while the platform moves it, with no way to a workflow yet', () => {
+    const words = text(draw(deployAt('moved', { use_case_id: null }), null))
+    expect(words).toContain('It’s being deployed to live now.')
+    expect(words).not.toContain('Open it')
+  })
+
+  it('says why a test run that failed left it off, and that nothing went live', () => {
+    const words = text(draw(deployAt('test_failed', { words: 'The test run didn’t pass, so it stays off.', use_case_id: null }), null))
+    expect(words).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+  })
+
+  it('says when it went live with approval off', () => {
+    const view = deployAt('on', { approval: 'off', approved_by: null, approval_off_by: 'Bob' })
+    expect(text(draw(view, workflow('on')))).toContain('Deployed to live with approval off. The test run passed, so it’s on.')
+  })
+})
+
+describe('the deploy approval page an Approver reads', () => {
+  const view = bobSetUp as DeployApprovalView
+  const shown = text(draw(view, null))
+
+  it('is headed by whose draft it is, and says it needs the Approver’s yes to go live', () => {
+    expect(shown).toContain('Deploy to live, from Carol’s draft')
+    expect(shown).toContain('This needs your approval to go live.')
+  })
+
+  it('leads with In short, then what it reads and changes with each system’s address and account, and each write’s words', () => {
+    expect(shown.indexOf('What it reads and changes')).toBeGreaterThan(shown.indexOf('This needs your approval'))
+    expect(shown).toContain('GitHub https://api.github.com')
+    expect(shown).toContain('Jira https://jira.example.test, as bot@example.test')
+    expect(shown).toContain('Make the ticket Waits for an Approver')
+    expect(shown.indexOf('What looks risky')).toBeGreaterThan(shown.indexOf('What it reads and changes'))
+  })
+
+  it('says when some paths skip the Ask an Approver step', () => {
+    const skipping: DeployApprovalView = { ...view, writes: [{ block: 'Make the ticket', asked: false, words: 'Some paths skip the Ask an Approver step' }] }
+    expect(text(draw(skipping, null))).toContain('Make the ticket Some paths skip the Ask an Approver step')
+  })
+
+  it('offers one primary action, Approve and deploy, and Decline, with the reasons the platform lists', () => {
+    const html = draw(view, null)
+    expect(html).toContain('Approve and deploy')
+    expect(html).toContain('Decline')
+    expect(html).not.toMatch(/>Approve</)
+  })
+
+  it('says Nothing went live in every gone state', () => {
+    for (const status of ['expired', 'withdrawn', 'replaced'] as const) {
+      expect(text(draw({ ...view, approval: { ...view.approval, status }, you_can_decide: false, deploy: null }, null)), status).toContain('Nothing went live.')
+    }
+  })
+})
+
+describe('a change’s approval after the yes', () => {
+  it('never says the workflow is back on while it is paused', () => {
+    const words = text(draw(CHANGE_LIVE, workflow('paused')))
+    expect(words).not.toContain('Back on')
+    expect(words).toContain('Approved by Bob. Version 2 is live.')
+    expect(words).toContain('Now Paused')
+  })
+
+  it('wears the approval’s own pill once its version is live, never a state the workflow may have left', () => {
+    expect(deployApprovalPill(CHANGE_LIVE)).toEqual({ label: 'Approved', tone: 'ok' })
+  })
+})

@@ -1,6 +1,7 @@
 import { andList, crossedWords, upperFirst, type Left } from './card'
 import { connectorLabel, starterName } from '../../api/labels'
-import type { AddressItem, CapabilitiesView, FixItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, SetUpApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
+import type { AddressItem, CapabilitiesView, FixItem, PlannerAnswerIn, ApprovalItem, ConfirmationItem, ConnectionItem, DeclinedItem, DraftItem, FollowingUpItem, HomeOut, QuestionItem, DeployApprovalItem, StoppedItem, WaitingItem } from '../../api/types'
+import { deployFrom } from '../drafted/drafted'
 import { count, declineTail, factsOf, stageWords, withCurrentNames } from '../run/words'
 import { requestKindWords, requestPath } from '../workflows/requests'
 import { movedHeadline, notFoundHeadline, softwarePath } from '../software/software'
@@ -19,7 +20,7 @@ export type Need =
   | { readonly kind: 'address'; readonly key: string; readonly at: string; readonly item: AddressItem }
   | { readonly kind: 'fix'; readonly key: string; readonly at: string; readonly item: FixItem }
   | { readonly kind: 'confirmation'; readonly key: string; readonly at: string; readonly item: ConfirmationItem }
-  | { readonly kind: 'setup'; readonly key: string; readonly at: string; readonly item: SetUpApprovalItem }
+  | { readonly kind: 'deploy'; readonly key: string; readonly at: string; readonly item: DeployApprovalItem }
   | { readonly kind: 'stopped'; readonly key: string; readonly at: string; readonly item: StoppedItem }
   | { readonly kind: 'declined'; readonly key: string; readonly at: string; readonly item: DeclinedItem }
   | { readonly kind: 'question'; readonly key: string; readonly at: string; readonly item: QuestionItem }
@@ -30,7 +31,7 @@ export interface Needs {
   readonly total: number
 }
 
-const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, setup: 1, question: 2, fix: 2, declined: 3, connection: 4, address: 5, confirmation: 6, reply: 7 }
+const KIND_ORDER: Record<Need['kind'], number> = { stopped: 0, approval: 1, deploy: 1, question: 2, fix: 2, declined: 3, connection: 4, address: 5, confirmation: 6, reply: 7 }
 
 /** Needs you is grouped wherever it is listed in full (spec 3.5): what to do now, then what to set up. */
 export type NeedGroup = 'now' | 'set'
@@ -48,7 +49,7 @@ export function groupOf(need: Need): NeedGroup {
   switch (need.kind) {
     case 'stopped':
     case 'approval':
-    case 'setup':
+    case 'deploy':
     case 'declined':
     case 'question':
     case 'fix':
@@ -76,7 +77,7 @@ const urgentFirst = (a: Need, b: Need) =>
 export const needsTotal = (home: HomeOut) =>
   home.approvals_total +
   home.confirmations.length +
-  home.setup_approvals.length +
+  home.deploy_approvals.length +
   home.stopped_total +
   home.fixes.length +
   home.declined_total +
@@ -97,7 +98,7 @@ export function needsOf(home: HomeOut, limit = Infinity): Needs {
     ...home.fixes.map((item): Need => ({ kind: 'fix', key: `fix:${item.use_case_id}`, at: '', item })),
     ...home.addresses.map((item): Need => ({ kind: 'address', key: `address:${item.software_id}`, at: item.checked_at ?? '', item })),
     ...home.confirmations.map((item): Need => ({ kind: 'confirmation', key: `confirmation:${item.confirmation_id}`, at: item.asked_at, item })),
-    ...home.setup_approvals.map((item): Need => ({ kind: 'setup', key: `setup:${item.approval_id}`, at: item.sent_at, item })),
+    ...home.deploy_approvals.map((item): Need => ({ kind: 'deploy', key: `deploy:${item.approval_id}`, at: item.sent_at, item })),
     ...home.stopped.map((item): Need => ({ kind: 'stopped', key: `stopped:${item.run_id}`, at: item.stopped_at, item })),
     ...home.declined.map((item): Need => ({ kind: 'declined', key: `declined:${item.run_id}`, at: item.declined_at, item })),
     ...home.questions_for_me.map((item): Need => ({ kind: 'question', key: `question:${item.question_id}`, at: item.asked_at, item })),
@@ -189,11 +190,11 @@ function approvalWords(item: ApprovalItem, now: Date): ItemWords {
   }
 }
 
-/** A drafted workflow's set-up request, in the words its Teams message uses ("asks to set up"), as the Approvers who can say yes read it. */
-const ASKS_TO_SET_UP = 'asks to set up'
+/** A drafted workflow's deploy approval, in the page's own words, as the Approvers who can say yes read it. */
+const NEEDS_YOUR_YES_TO_GO_LIVE = 'needs your approval to go live'
 
-function setupWords(item: SetUpApprovalItem): ItemWords {
-  return { tone: 'wait', title: item.name, meta: `${item.sent_by_name} ${ASKS_TO_SET_UP} this workflow.`, lines: [], note: null, why: null }
+function deployWords(item: DeployApprovalItem): ItemWords {
+  return { tone: 'wait', title: item.name, meta: deployFrom(item.sent_by_name), lines: [], note: null, why: null }
 }
 
 function confirmationWords(item: ConfirmationItem, now: Date): ItemWords {
@@ -320,8 +321,8 @@ export function wordsOf(need: Need, now: Date, modelOff = false): ItemWords {
       return fixWords(need.item)
     case 'confirmation':
       return confirmationWords(need.item, now)
-    case 'setup':
-      return setupWords(need.item)
+    case 'deploy':
+      return deployWords(need.item)
     case 'stopped':
       return stoppedWords(need.item, now, modelOff)
     case 'declined':
@@ -379,8 +380,8 @@ export function lineOf(need: Need, now: Date): NeedLine {
     }
     case 'approval':
       return line('wait', need.item.use_case_name, 'needs your approval')
-    case 'setup':
-      return line('wait', need.item.sent_by_name, `${ASKS_TO_SET_UP} ${need.item.name}`, ASKS_TO_SET_UP)
+    case 'deploy':
+      return line('wait', need.item.name, NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':
@@ -415,8 +416,8 @@ export function actionsOf(need: Need, modelOff = false): readonly Action[] {
   switch (need.kind) {
     case 'approval':
       return [{ kind: 'open', label: 'Review and decide', to: `/runs/${need.item.run_id}`, item: approvalItem(need.item.run_id) }]
-    case 'setup':
-      return [{ kind: 'open', label: 'Check it', to: need.item.link }]
+    case 'deploy':
+      return [{ kind: 'open', label: 'Review and decide', to: need.item.link }]
     case 'connection':
       return noModel(need.item)
         ? [{ kind: 'open', label: 'Connect a model', to: '/settings?tab=model' }]
@@ -462,7 +463,7 @@ export function panelItemOf(need: Need): PanelItem | null {
       return noModel(need.item) ? null : { kind: 'connection', id: need.item.id }
     case 'confirmation':
     case 'fix':
-    case 'setup':
+    case 'deploy':
     case 'reply':
       return null
   }

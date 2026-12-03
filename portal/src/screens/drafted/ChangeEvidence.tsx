@@ -4,7 +4,6 @@ import styles from './Drafted.module.css'
 
 export const WHAT_CHANGED = 'What changed'
 export const WHAT_THE_PLATFORM_CHECKED = 'What the platform checked'
-export const TWO_APPROVERS = 'Two Approvers, one after the other, who are not part of this workflow.'
 export const keepsRunning = (version: number): string => `Version ${version} keeps running until an Approver says yes.`
 export const approvalOfAChange = (madeBy: string): string => `Approval of a change, from ${madeBy}’s sandbox copy`
 
@@ -27,7 +26,6 @@ export function ChangeEvidence({ change }: { change: ChangeEvidenceView }) {
           </ul>
         ) : null}
         <p className={styles['note']}>{keepsRunning(change.base_version)}</p>
-        {change.approvers === 2 ? <p className={styles['said']}>{TWO_APPROVERS}</p> : null}
       </section>
       <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
         <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
