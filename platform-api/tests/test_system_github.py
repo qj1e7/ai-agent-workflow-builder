@@ -262,6 +262,23 @@ async def test_a_redirect_to_another_origin_never_carries_the_key():
     assert settings.seen[0][1] == "Bearer settings-token"
 
 
+@pytest.mark.parametrize("key", [SETTINGS_KEY, None], ids=["the settings' key", "no key"])
+async def test_a_redirect_from_the_settings_github_or_the_public_api_is_vetted_after_its_first_hop(
+    key: KeyInUse | None,
+):
+    """The Fable review of DG13, minor 4. The platform team chose the first address, never the
+    one GitHub sends the read on to, so every hop after it goes through the vetted transport."""
+    settings = GitHub(renamed("http://n8n:5678/rest/credentials"))
+    network = Network()
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+
+    read = await reader(Row(key), settings, vetted).releases("old/name")
+
+    assert read == GitHubNotRead(failure="unavailable", code=None)
+    assert len(settings.seen) == 1, "only the first hop went out unvetted"
+    assert network.connected == [], "n8n was never connected to"
+
+
 async def test_a_key_the_platform_can_t_use_reads_nothing_rather_than_read_elsewhere():
     settings, operators = GitHub(), GitHub()
 
