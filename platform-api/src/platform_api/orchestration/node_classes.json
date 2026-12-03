@@ -298,6 +298,16 @@
         "tag": "Reads Hacker News",
         "says": "Reads Hacker News",
         "target": ["articleId", "username", "additionalFields.keyword", "additionalFields.tags"],
+        "labels": {
+          "additionalFields.tags": {
+            "ask_hn": "Ask HN",
+            "comment": "Comment",
+            "front_page": "Front Page",
+            "poll": "Poll",
+            "show_hn": "Show HN",
+            "story": "Story"
+          }
+        },
         "approvers_min": 1
       }
     ]

@@ -326,6 +326,12 @@ def change_a_resource_default(raw: Raw) -> None:
     raw["n8n-nodes-base.slack"]["rows"][0]["resources"]["message"]["default"] = "delete"
 
 
+def rename_a_label(raw: Raw) -> None:
+    raw["n8n-nodes-base.hackerNews"]["rows"][0]["labels"]["additionalFields.tags"]["front_page"] = (
+        "Front page"
+    )
+
+
 def by_operation_only(raw: Raw) -> None:
     row = raw["n8n-nodes-base.gmail"]["rows"][0]
     message = row.pop("resources")["message"]
@@ -349,6 +355,11 @@ def by_operation_only(raw: Raw) -> None:
         (drop_a_resource, "n8n-nodes-base.slack version 2.7 can star, which the class"),
         (change_a_resource_default, "n8n's default for n8n-nodes-base.slack version 2 message"),
         (by_operation_only, "n8n-nodes-base.gmail version 2.2 picks what it does by resource"),
+        (
+            rename_a_label,
+            "n8n-nodes-base.hackerNews version 1 names front_page in additionalFields.tags Front "
+            "page, which is not how n8n names it.",
+        ),
     ],
     ids=[
         "an-operation",
@@ -362,6 +373,7 @@ def by_operation_only(raw: Raw) -> None:
         "a-resource",
         "a-resource-s-default",
         "an-operation-without-its-resource",
+        "a-label",
     ],
 )
 def test_the_pin_check_fails_when_the_file_and_the_image_disagree(
