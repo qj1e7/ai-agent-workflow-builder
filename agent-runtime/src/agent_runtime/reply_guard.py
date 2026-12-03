@@ -385,6 +385,13 @@ NOT_READY: Final[dict[str, Callable[[str], bool]]] = {
     "workflows.simulate": _found(
         re.compile(r"\bsimulat\w*|\bpractice\s+systems?\b|\bmock\s+systems?\b", re.IGNORECASE)
     ),
+    "approval.switch": _found(
+        re.compile(
+            r"\bapproval\s+switch\b|\bturn\w*\s+(?:the\s+)?approvals?\s+(?:off|on)\b"
+            r"|\bturn\w*\s+(?:off|on)\s+(?:the\s+)?approvals?\b",
+            re.IGNORECASE,
+        )
+    ),
     "github.issues": _found(
         re.compile(
             r"\bgithub\s+issues?\b|\bissues?\s+(?:on|in|from)\s+github\b|\bpull\s+requests?\b",

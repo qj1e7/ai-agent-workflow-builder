@@ -25,6 +25,7 @@ from platform_api.builder.watchlist import Watchlist
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
 from platform_api.monitoring.events import ActivityEvent
+from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confirmations import Area
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.runs import Failed
@@ -181,6 +182,13 @@ async def model_saved_by_alice(lab: Lab) -> str:
     return "alice"
 
 
+async def approval_turned_off_by_bob(lab: Lab) -> str:
+    body = {"on": False, "confirmed": True}
+    off = await lab.call("bob", "PUT", "/api/v1/settings/approval", body)
+    assert off.status_code == 200, off.text
+    return "bob"
+
+
 PLATFORM = "the platform's own step, named by its actor"
 OLD_ENGINE = "a step of the shared run workflow, which runs no workflow since ENGINE-PLAN E10"
 AGENT = "an agent's report from inside a run, named by the agent"
@@ -198,6 +206,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "fix_tried": ByPerson("fix_lab", fix_turned_back_on_by_carol, data("pressed_by")),
     "settings.people": ByPerson("settings", person_added_by_alice, changed_by),
     "settings.model": ByPerson("settings", model_saved_by_alice, changed_by),
+    "settings.approval": ByPerson("settings", approval_turned_off_by_bob, changed_by),
     "leg_dispatched": ByThePlatform(OLD_ENGINE),
     "step_started": ByThePlatform(OLD_ENGINE),
     "step_finished": ByThePlatform(OLD_ENGINE),
@@ -309,6 +318,7 @@ async def settings(db: Database) -> AsyncIterator[Lab]:
     app = create_app(LOCAL_ENV)
     app.state.people = people
     app.state.model_settings = model_settings_for(db, people)
+    app.state.approval_switch = ApprovalSwitch(db, people)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         yield Lab(db, client)

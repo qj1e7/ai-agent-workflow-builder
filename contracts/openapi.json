@@ -2232,6 +2232,84 @@
         "title": "ApprovalStepView",
         "type": "object"
       },
+      "ApprovalSwitchChange": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "by_name": {
+            "title": "By Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "by_name",
+          "at"
+        ],
+        "title": "ApprovalSwitchChange",
+        "type": "object"
+      },
+      "ApprovalSwitchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed": {
+            "default": false,
+            "description": "Turning approval off needs true, sent once the person confirmed. Turning it on needs nothing.",
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "title": "ApprovalSwitchIn",
+        "type": "object"
+      },
+      "ApprovalSwitchView": {
+        "additionalProperties": false,
+        "properties": {
+          "last_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalSwitchChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who last turned it off or on, and when. Null while it is on as the platform was set up."
+          },
+          "on": {
+            "description": "Whether Deploy to live waits for an Approver.",
+            "title": "On",
+            "type": "boolean"
+          },
+          "you_can_change": {
+            "description": "True for an Approver.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on",
+          "last_change",
+          "you_can_change"
+        ],
+        "title": "ApprovalSwitchView",
+        "type": "object"
+      },
       "ApprovalView": {
         "additionalProperties": false,
         "properties": {
@@ -10066,6 +10144,17 @@
       "Me": {
         "additionalProperties": false,
         "properties": {
+          "approval_off": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalSwitchChange"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who turned the approval switch off and when, while it is off, so every screen can say so. Null while it is on."
+          },
           "display": {
             "title": "Display",
             "type": "string"
@@ -15483,7 +15572,8 @@
       "SettingsArea": {
         "enum": [
           "people",
-          "model"
+          "model",
+          "approval"
         ],
         "type": "string"
       },
@@ -25531,6 +25621,154 @@
         ]
       }
     },
+    "/api/v1/settings/approval": {
+      "get": {
+        "description": "The approval switch (ADR 0061): whether Deploy to live waits for an Approver.",
+        "operationId": "get_approval_api_v1_settings_approval_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSwitchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get Approval",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Turns the approval switch off or on. Only an Approver may, alone. Turning it off needs `confirmed`. Each flip is in the settings history with who made it, and a repeat changes nothing.",
+        "operationId": "set_approval_api_v1_settings_approval_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalSwitchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalSwitchView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not an Approver, or not on the People list"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Turning approval off without the confirm"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Set Approval",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/v1/settings/connections": {
       "get": {
         "operationId": "get_connections_api_v1_settings_connections_get",
@@ -25683,7 +25921,7 @@
     },
     "/api/v1/settings/history": {
       "get": {
-        "description": "Every change to people, roles and the AI model: who asked, and who confirmed.",
+        "description": "Every change to people, roles, the AI model and the approval switch: who asked, and who confirmed.",
         "operationId": "settings_history_api_v1_settings_history_get",
         "responses": {
           "200": {

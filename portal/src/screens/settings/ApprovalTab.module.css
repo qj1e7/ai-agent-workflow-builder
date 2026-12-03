@@ -1,0 +1,90 @@
+.set {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 760px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 20px;
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+}
+
+.row > div {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 6px;
+}
+
+.row h3,
+.row p {
+  margin: 0;
+}
+
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px 0 6px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: var(--fw-semi);
+  cursor: pointer;
+}
+
+.switch i {
+  position: relative;
+  width: 40px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--line-strong);
+  transition: background-color var(--dur-small) ease;
+}
+
+.switch i::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: var(--shadow-1);
+  transition: translate var(--dur-small) var(--ease-out);
+}
+
+.switch[aria-checked='true'] i {
+  background: var(--ok-text);
+}
+
+.switch[aria-checked='true'] i::after {
+  translate: 16px 0;
+}
+
+.switch:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.ask {
+  display: grid;
+  gap: var(--space-3);
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.ask p {
+  margin: 0;
+}

@@ -2,8 +2,9 @@ import { useSearchParams } from 'react-router'
 import { isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
 import { useConnections } from '../../api/capabilityQueries'
-import { useConfirmations } from '../../api/settingsQueries'
+import { useApprovalSwitchReady, useConfirmations } from '../../api/settingsQueries'
 import { HowItWorksTab } from '../agents/HowItWorksTab'
+import { ApprovalTab } from './ApprovalTab'
 import { ConnectionsTab } from './ConnectionsTab'
 import { connectionNeedsYou } from './connections'
 import { ModelTab } from './ModelTab'
@@ -18,6 +19,7 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   const connections = useConnections().data
   return {
     connections: connectionNeedsYou(connections?.connections),
+    approval: false,
     model: modelNeedsYou(model, me),
     people: needsYou(confirmations, 'approver'),
     how: false,
@@ -28,12 +30,13 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const [params, setParams] = useSearchParams()
   const me = useMe().data
   const operator = isOperator(me)
-  const tab = tabFrom(params.get('tab'), operator)
+  const approvalReady = useApprovalSwitchReady()
+  const tab = tabFrom(params.get('tab'), operator, approvalReady)
   const attention = useNeedsAttention()
   return (
     <>
       <div className={styles['tabs']} role="group" aria-label="Settings sections">
-        {settingsTabsFor(operator).map(({ id, label }) => (
+        {settingsTabsFor(operator, approvalReady).map(({ id, label }) => (
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}>
             {label}
             {attention[id] ? (
@@ -45,7 +48,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
           </button>
         ))}
       </div>
-      {tab === 'connections' ? <ConnectionsTab now={now} /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
+      {tab === 'connections' ? <ConnectionsTab now={now} /> : tab === 'approval' ? <ApprovalTab /> : tab === 'model' ? <ModelTab /> : tab === 'how' ? <HowItWorksTab now={now} /> : <PeopleTab me={me} />}
     </>
   )
 }

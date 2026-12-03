@@ -303,6 +303,22 @@
       "instead": "I can create a Jira ticket, after approval."
     },
     {
+      "id": "approval.switch",
+      "plain": "Turn approval off or on for Deploy to live",
+      "kind": "none",
+      "system": null,
+      "state": "planned",
+      "cant": "turn approval off or on",
+      "why": "The approval switch isn't in Settings yet.",
+      "connection": null,
+      "needs_model": false,
+      "platform": false,
+      "focus": false,
+      "tools": [],
+      "short": null,
+      "instead": null
+    },
+    {
       "id": "github.issues",
       "plain": "Read GitHub issues",
       "kind": "read",

@@ -5,7 +5,7 @@ from typing import Any, Literal, TypeAliasType, get_args
 import pytest
 from pydantic import TypeAdapter
 
-from platform_api.auth import DevUsers
+from platform_api.auth import DevUsers, Me
 from platform_api.builder import TEMPLATES
 from platform_api.builder.changes import ChangeView, WorkflowChangeOut
 from platform_api.builder.drafted_views import DraftedListView
@@ -111,6 +111,8 @@ from platform_api.orchestration.people_http import (
 )
 from platform_api.orchestration.runs import FailureReason, Leg, Stage, StepName
 from platform_api.orchestration.settings_http import (
+    ApprovalSwitchIn,
+    ApprovalSwitchView,
     ConnectionOut,
     ConnectionsView,
     ModelSettingsView,
@@ -335,6 +337,13 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "settings/save.saved.json": TypeAdapter(SaveOut),
     "settings/save.awaiting_confirmation.json": TypeAdapter(SaveOut),
     "settings/save.too_slow.json": TypeAdapter(SaveOut),
+    "settings/approval.on.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.bob.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.carol.json": TypeAdapter(ApprovalSwitchView),
+    "settings/approval.off.in.json": TypeAdapter(ApprovalSwitchIn),
+    "settings/approval.on.in.json": TypeAdapter(ApprovalSwitchIn),
+    "settings/history.approval.json": TypeAdapter(SettingsHistoryOut),
+    "settings/me.approval_off.json": TypeAdapter(Me),
     "watchlist/none.json": TypeAdapter(WatchlistOut),
     "watchlist/empty.json": TypeAdapter(WatchlistView),
     "watchlist/statuses.json": TypeAdapter(WatchlistView),

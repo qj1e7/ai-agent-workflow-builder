@@ -1,0 +1,59 @@
+.bare {
+  display: contents;
+}
+
+/* The banner and the page share the column beside the rail. The page still fills the rest of the window, so Home's hero adds no scroll. */
+.column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100dvh;
+}
+
+.column > main {
+  flex: 1;
+  min-height: 0;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px var(--space-3);
+  margin: 0;
+  padding: var(--space-2) max(var(--space-4), env(safe-area-inset-right, 0px)) var(--space-2) max(var(--space-4), env(safe-area-inset-left, 0px));
+  border-bottom: 1px solid var(--hair);
+  background: var(--sunk);
+  color: var(--muted);
+  font-size: var(--fs-small);
+}
+
+.banner b {
+  color: var(--ink);
+  font-weight: var(--fw-semi);
+}
+
+.banner svg {
+  flex: none;
+}
+
+.go {
+  margin-inline-start: auto;
+  color: var(--link);
+  font-weight: var(--fw-semi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.go:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* At 860 px and narrower the rail is a bar on top, and the column takes the rest of the window. */
+@media (max-width: 860px) {
+  .column {
+    flex: 1;
+    min-height: 0;
+  }
+}

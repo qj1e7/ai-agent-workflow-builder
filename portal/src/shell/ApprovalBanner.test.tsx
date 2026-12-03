@@ -1,0 +1,87 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import capabilities from '../../../contracts/fixtures/planner/capabilities.json'
+import meApprovalOff from '../../../contracts/fixtures/settings/me.approval_off.json'
+import { ApiProvider } from '../api/context'
+import { createDevSession } from '../api/session'
+import type { Me } from '../api/types'
+import { setTeamZone } from '../screens/workflows/times'
+import { ApprovalBanner } from './ApprovalBanner'
+
+const asked: boolean[] = []
+vi.mock('../api/plannerQueries', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../api/plannerQueries')>()
+  return {
+    ...real,
+    useCapabilities: (options?: { enabled?: boolean }) => {
+      asked.push(options?.enabled ?? true)
+      return real.useCapabilities(options)
+    },
+  }
+})
+
+const NOW = new Date('2026-12-03T03:00:00Z')
+const ALICE = meApprovalOff as Me
+const CAROL: Me = { ...ALICE, id: 'carol', display: 'Carol', roles: ['operator'] }
+const ALICE_ON: Me = { ...ALICE, approval_off: null }
+
+const registry = (state: 'planned' | 'ready') => ({
+  ...capabilities,
+  capabilities: capabilities.capabilities.map((capability) => (capability.id === 'approval.switch' ? { ...capability, state } : capability)),
+})
+
+function render(me: Me, state: 'planned' | 'ready' = 'ready'): string {
+  const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
+  const user = session.cacheScope()
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+  queryClient.setQueryData(['me', user], me)
+  queryClient.setQueryData(['capabilities', user], registry(state))
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+        <MemoryRouter>
+          <ApprovalBanner now={NOW} />
+        </MemoryRouter>
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+
+const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').replace(/ ([,.])/g, '$1').trim()
+
+describe('the approval-off banner', () => {
+  beforeEach(() => {
+    asked.length = 0
+    setTeamZone('Asia/Singapore')
+  })
+
+  it('shows nothing while approval is on, and does not ask the registry', () => {
+    expect(render(ALICE_ON)).toBe('')
+    expect(asked.every((enabled) => !enabled)).toBe(true)
+  })
+
+  it('shows nothing while approval is off but the switch is still planned', () => {
+    expect(render(ALICE, 'planned')).toBe('')
+  })
+
+  it('says who turned it off and when, once the switch is ready', () => {
+    const html = render(ALICE)
+    expect(html).toContain('role="status"')
+    expect(text(html)).toContain('Approval is off. Workflows go live without an Approver. Bob turned it off today, 10:12.')
+    expect(html).toContain('<b>Approval is off.</b>')
+  })
+
+  it('gives an Approver the link to the Approval tab', () => {
+    const html = render(ALICE)
+    expect(html).toMatch(/<a [^>]*href="\/settings\?tab=approval"[^>]*>Change it in Settings<\/a>/)
+  })
+
+  it('gives anyone else the line and no link', () => {
+    const html = render(CAROL)
+    expect(text(html)).toContain('Approval is off.')
+    expect(html).not.toContain('Change it in Settings')
+    expect(html).not.toContain('<button')
+  })
+})

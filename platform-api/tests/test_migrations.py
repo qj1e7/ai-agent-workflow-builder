@@ -1550,3 +1550,36 @@ def test_builder_migration_0025_copies_one_try_for_each_digest_and_keeps_the_dra
                 "DELETE FROM builder.drafted_simulations WHERE drafted_id LIKE 'dw_copy_%'"
             )
             conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id LIKE 'dw_copy_%'")
+
+
+def test_orchestration_migration_0034_adds_the_approval_switch_on_and_its_history_area(
+    postgres: PostgresUrls,
+):
+    change = (
+        "INSERT INTO orchestration.settings_changes (changed_at, area, changed_by, summary)"
+        " VALUES (%s, 'approval', 'bob', 'Bob turned approval off.')"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("orchestration", postgres.owner, "0033")
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(change, (NOW,))
+            upgrade("orchestration", postgres.owner)
+            assert conn.execute(
+                "SELECT is_on, changed_by FROM orchestration.approval_switch"
+            ).fetchall() == [(True, None)]
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute("UPDATE orchestration.approval_switch SET is_on = false")
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                conn.execute("INSERT INTO orchestration.approval_switch (is_on) VALUES (true)")
+            conn.execute(change, (NOW,))
+            downgrade("orchestration", postgres.owner, "0033")
+            assert conn.execute(
+                "SELECT to_regclass('orchestration.approval_switch')"
+            ).fetchone() == (None,)
+            assert conn.execute(
+                "SELECT count(*) FROM orchestration.settings_changes WHERE area = 'approval'"
+            ).fetchone() == (0,)
+        finally:
+            upgrade("orchestration", postgres.owner)
+            conn.execute("DELETE FROM orchestration.settings_changes WHERE area = 'approval'")

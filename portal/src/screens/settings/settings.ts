@@ -16,28 +16,31 @@ import type {
 } from '../../api/types'
 import { inTeamZone } from '../workflows/times'
 
-export type SettingsTab = 'connections' | 'people' | 'model' | 'how'
+export type SettingsTab = 'connections' | 'approval' | 'people' | 'model' | 'how'
 
 interface SettingsTabEntry {
   readonly id: SettingsTab
   readonly label: string
   readonly operatorOnly?: true
+  readonly needsApprovalSwitch?: true
 }
 
 const SETTINGS_TAB_LIST: readonly SettingsTabEntry[] = [
   { id: 'connections', label: 'Connections' },
+  { id: 'approval', label: 'Approval', needsApprovalSwitch: true },
   { id: 'people', label: 'People and permissions' },
   { id: 'model', label: 'AI model' },
   { id: 'how', label: 'How it works', operatorOnly: true },
 ]
 
-/** How it works is for Operators. Nobody else is offered it. */
-export function settingsTabsFor(operator: boolean): readonly SettingsTabEntry[] {
-  return SETTINGS_TAB_LIST.filter((tab) => operator || tab.operatorOnly !== true)
+/** How it works is for Operators. Approval waits until the registry says the switch is built. Nobody is offered a tab they can't use. */
+export function settingsTabsFor(operator: boolean, approvalSwitchReady = false): readonly SettingsTabEntry[] {
+  return SETTINGS_TAB_LIST.filter((tab) => (operator || tab.operatorOnly !== true) && (approvalSwitchReady || tab.needsApprovalSwitch !== true))
 }
 
-export function tabFrom(param: string | null, operator: boolean): SettingsTab {
+export function tabFrom(param: string | null, operator: boolean, approvalSwitchReady = false): SettingsTab {
   if (param === 'people' || param === 'model') return param
+  if (param === 'approval' && approvalSwitchReady) return 'approval'
   return param === 'how' && operator ? 'how' : 'connections'
 }
 

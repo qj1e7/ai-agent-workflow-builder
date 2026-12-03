@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../contracts/fixtures/builder/home.bob.json'
+import capabilities from '../../../contracts/fixtures/planner/capabilities.json'
 import { App } from '../App'
 import { ApiError } from '../api/client'
 import { ApiProvider } from '../api/context'
@@ -43,15 +44,20 @@ interface Setup {
   readonly home?: HomeOut
   readonly watchlist?: WatchlistView
   readonly now?: Date
+  readonly approvalReady?: boolean
 }
 
-function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING }: Setup = {}): string {
+function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = null, home, watchlist, now = MORNING, approvalReady = false }: Setup = {}): string {
   const session = oidc ? oidcSession : createDevSession(null)
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   const key = ['me', session.cacheScope()]
   if (meError === undefined) queryClient.setQueryData(key, me)
   else queryClient.getQueryCache().build(queryClient, { queryKey: key }).setState({ status: 'error', error: meError, fetchStatus: 'idle' })
   queryClient.setQueryData(['dev-users'], [ALICE, BOB])
+  if (approvalReady) {
+    const ready = capabilities.capabilities.map((capability) => (capability.id === 'approval.switch' ? { ...capability, state: 'ready' } : capability))
+    queryClient.setQueryData(['capabilities', session.cacheScope()], { ...capabilities, capabilities: ready })
+  }
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
   return renderToStaticMarkup(
@@ -418,5 +424,28 @@ describe('the way in to the practice Jira', () => {
     const html = render({ path: '/jira/OPS-1' })
     expect(headings(html)).toEqual(['Practice Jira'])
     expect(text(mainOf(html))).toContain('Loading')
+  })
+})
+
+describe('the approval-off banner', () => {
+  const OFF: Me = { ...ALICE, approval_off: { by: 'bob', by_name: 'Bob', at: '2026-10-29T02:12:00Z' } }
+
+  it('sits across the top of the column, outside main, so main keeps its one primary button', () => {
+    const html = render({ me: OFF, approvalReady: true })
+    const banner = /<p[^>]*role="status"[^>]*>[\s\S]*?Approval is off\.[\s\S]*?<\/p>/.exec(html)
+    expect(banner).not.toBeNull()
+    expect(mainOf(html)).not.toContain('Approval is off.')
+    expect(html.indexOf('Approval is off.')).toBeLessThan(html.indexOf('<main'))
+    expect(html.indexOf('Approval is off.')).toBeGreaterThan(html.indexOf('aria-label="Browse"'))
+  })
+
+  it('is not drawn while the switch is planned or approval is on', () => {
+    expect(render({ me: OFF })).not.toContain('Approval is off.')
+    expect(render({ approvalReady: true })).not.toContain('Approval is off.')
+  })
+
+  it('leaves the page laid out as before while it is hidden, with a column that draws no box', () => {
+    expect(render({ me: OFF })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
+    expect(render({ me: OFF, approvalReady: true })).toMatch(/<div class="[^"]*column[^"]*"><p /)
   })
 })

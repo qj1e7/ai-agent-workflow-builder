@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { AddPersonIn, ConfirmationDecisionIn } from './types'
+import { useCapabilities } from './plannerQueries'
+import type { AddPersonIn, ApprovalSwitchIn, ConfirmationDecisionIn } from './types'
 
 const settingsKeys = {
   people: (user: string) => ['people', user] as const,
@@ -9,6 +10,7 @@ const settingsKeys = {
   myN8n: (user: string) => ['my-n8n', user] as const,
   n8nLogin: (user: string) => ['n8n-login', user] as const,
   history: (user: string) => ['settings-history', user] as const,
+  approval: (user: string) => ['approval-switch', user] as const,
 }
 
 export function usePeopleList(options?: { readonly staleTime?: number }) {
@@ -161,5 +163,37 @@ export function useDecideConfirmation() {
         }),
       ),
     onSettled: () => refreshPeople(queryClient),
+  })
+}
+
+/** The registry's one answer on whether the approval switch is built. The tab and the banner both ask it, so neither shows what is not there. */
+export const approvalSwitchReady = (capabilities: readonly { readonly id: string; readonly state: string }[] | undefined) =>
+  capabilities?.some((capability) => capability.id === 'approval.switch' && capability.state === 'ready') === true
+
+export function useApprovalSwitchReady({ enabled = true }: { enabled?: boolean } = {}): boolean {
+  return approvalSwitchReady(useCapabilities({ enabled }).data?.capabilities)
+}
+
+export function useApprovalSwitch() {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: settingsKeys.approval(user),
+    queryFn: async () => unwrap(await client.GET('/api/v1/settings/approval')),
+    staleTime: 0,
+  })
+}
+
+export async function sendApproval(client: ApiClient, body: ApprovalSwitchIn) {
+  return unwrap(await client.PUT('/api/v1/settings/approval', { body }))
+}
+
+export function useSetApproval() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ApprovalSwitchIn) => sendApproval(client, body),
+    onSuccess: () =>
+      Promise.all(['approval-switch', 'settings-history', 'me'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }

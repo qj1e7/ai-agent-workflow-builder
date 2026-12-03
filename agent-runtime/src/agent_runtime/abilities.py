@@ -364,6 +364,18 @@ CAPABILITIES: Final = (
         short="Confluence",
         instead="I can create a Jira ticket, after approval.",
     ),
+    # The approval switch (ADR 0061). platform-api keeps it and logs each flip from DG3, but the
+    # Portal shows its tab and banner only once DG6 sends changes and fixes through Deploy to
+    # live and marks it ready. No short words, so the chat's What I can do card is unchanged.
+    _not_yet(
+        "approval.switch",
+        "Turn approval off or on for Deploy to live",
+        "none",
+        None,
+        None,
+        "turn approval off or on",
+        "The approval switch isn't in Settings yet.",
+    ),
     _not_yet(
         "github.issues",
         "Read GitHub issues",
