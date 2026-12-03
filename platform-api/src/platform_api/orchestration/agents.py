@@ -653,6 +653,8 @@ class AnswerRequest(WireModel):
     previous: PreviousTurn | None = None
     changes_workflows: bool = True
     ready_here: list[PlatformReady] = Field(default_factory=list[PlatformReady])
+    not_ready_here: list[str] = Field(default_factory=list[str], max_length=40)
+    """The registry's Ready lines that aren't ready here, as How it works shows them."""
 
 
 type CantNeed = Literal["new_tool", "new_system"]
@@ -937,6 +939,7 @@ answer_result_adapter: TypeAdapter[AnswerResult] = TypeAdapter(AnswerResult)
 class CheckPartRequest(WireModel):
     kind: RowKind
     text: str = Field(min_length=1, max_length=200)
+    not_ready_here: list[str] = Field(default_factory=list[str], max_length=40)
 
 
 class PartFits(WireModel):
