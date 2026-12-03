@@ -43,7 +43,7 @@ New to the Portal? Press the flag at the top right. A guided tour walks you thro
 
 There is no sign-in yet. In the Portal, pick the user from the menu at the top right. For plain API calls, send the header `X-Dev-User` with one of the dev users: `alice` (Operator and Approver), `bob` (Approver) or `carol` (Operator). An Approver can never approve a run they started, so start runs as `alice` and approve them as `bob`.
 
-The agent runtime reads the real GitHub API. Put a `GITHUB_TOKEN` in `deploy/.env` if you hit GitHub's rate limit.
+The Planner's software search reads the real public GitHub API with no token. Workflows read GitHub through platform-api with GitHub's key on Settings, Systems.
 
 To stop everything and delete its data:
 

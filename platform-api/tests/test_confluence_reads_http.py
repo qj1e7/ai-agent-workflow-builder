@@ -15,6 +15,7 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import RunId
 from tests.support import ALICE, LOCAL_ENV, NOW, SPEC
 from tests.test_confluence import INVENTORY, FakeWiki
+from tests.test_github_reads_http import Records
 from tests.test_jira_reads_http import CARD_RUN, OTHER_RUN, TASK, card_spec, header, token_for
 
 pytestmark = pytest.mark.anyio
@@ -38,6 +39,7 @@ async def app_and_client(
     app = create_app(LOCAL_ENV)
     app.state.db = db
     app.state.confluence = wiki.pages_allowed()
+    app.state.node_calls = Records()
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:

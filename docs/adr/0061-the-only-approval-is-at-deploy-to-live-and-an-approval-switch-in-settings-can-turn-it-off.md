@@ -23,6 +23,12 @@ status: accepted
 
 **Amended on 4 Dec 2026, in DG13,** after the security reviews of DG13. Our own blocks read a system with the System key it has on Settings, Systems, read at each call, so a deploy record, n8n's key and our reads name one place. A key the platform's settings give n8n is a read identity: for Jira, N8N_KEY_JIRA_ or the practice Jira's browse-only account, never the JIRA_ account approved changes are made with, which only platform-api's write connector holds. So a record names Jira, where reads and n8n's Jira block go, apart from "Jira, for approved changes", where Make the approved changes writes. On a stack with no Jira read key, our reads use that JIRA_ account inside platform-api, where they always ran, and the record names that account for Jira. It never reaches n8n or an agent. The agents read GitHub through platform-api, each card only the repositories it names. Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.
 
+**Upgrade note for DG13 (builder 0044).** A record from before named one Jira, so the upgrade describes only Jira again, with the places the platform holds at the first start, and keeps every other system as recorded. A workflow that is off for a change keeps its record, and a deploy still waiting for an Approver, or approved and not yet moved, goes no further until someone presses Deploy to live again. So:
+
+- Don't change Jira's settings or any key's settings (`JIRA_`, `N8N_KEY_`) in the same restart as this upgrade. Upgrade first, check that workflows run, then change them, so the change pauses the workflows that use it as usual.
+- Before the upgrade, list the keys an Operator added for Jira or GitHub: `SELECT system, address FROM orchestration.system_keys WHERE source = 'operator' AND system IN ('jira', 'github')`. Since DG13 such a row is the key our reads use, and the upgrade describes Jira at its place. Remove each row you don't want, or accept it.
+- Upgrade one revision at a time. The worker describes again a record that an older revision wrote with one Jira, but until it does, that record counts as the older revision wrote it.
+
 On 3 Dec 2026 the team lead decided:
 
 - Operators get complete freedom to build any workflow they want, as creative as they like, with no limits. The app's AI helps them.

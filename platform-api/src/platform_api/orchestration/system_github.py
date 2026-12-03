@@ -9,8 +9,9 @@ through the vetted transport (platform_addresses.VettedTransport), so a name tha
 one of the platform's own addresses reaches nothing.
 
 There are two reads: a repository, and its newest releases. GitHub answers a renamed repository
-with a redirect, which is followed through the same client, so each hop goes through the same
-transport, and httpx sends the key to no other origin. The answer says the read moved."""
+with a redirect. The platform team chose only the first address, so every hop after it goes
+through the vetted transport, whatever the key (the Fable review of DG13, minor 4), and httpx
+sends the key to no other origin. The answer says the read moved."""
 
 import re
 from collections.abc import Mapping, Sequence
@@ -159,12 +160,15 @@ class SystemGitHub:
         owner, name = (quote(part, safe="") for part in repo.split("/"))
         headers = dict(HEADERS) | ({} if token is None else {"Authorization": f"Bearer {token}"})
         try:
-            response = await client.get(
+            first = await client.get(
                 f"{address.rstrip('/')}/repos/{owner}/{name}{tail}",
                 params=dict(params),
                 headers=headers,
-                follow_redirects=True,
             )
+            response = first
+            if first.next_request is not None:
+                response = await self._vetted.send(first.next_request, follow_redirects=True)
+                response.history = [first, *response.history]
         except httpx.HTTPError:
             return GitHubNotRead(failure="unavailable", code=None)
         return _refused(response) or response

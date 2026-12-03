@@ -224,16 +224,6 @@ def _planner_mode(env: Mapping[str, str]) -> PlannerMode:
     raise SettingsError(f"PLANNER_MODE must be one of {', '.join(PLANNER_MODES)}")
 
 
-def _github_token(env: Mapping[str, str]) -> str | None:
-    token = env.get("GITHUB_TOKEN", "").strip()
-    if not all(33 <= ord(character) < 127 for character in token):
-        raise SettingsError(
-            "GITHUB_TOKEN holds a space, a line break or a character that is not a plain "
-            "letter, digit or symbol. Paste the token again."
-        )
-    return token or None
-
-
 def _drafter_knowledge(env: Mapping[str, str]) -> KnowledgeAt | None:
     try:
         return knowledge_at(env)
@@ -278,10 +268,10 @@ class Settings:
     agent_api_key: str
     callback_allowed_origins: frozenset[Origin]
     github_api_base: str
-    """GITHUB_API_BASE. With github_token, only the Planner's software search and the GitHub
-    connection check read GitHub here, and neither reads a workflow's place. A workflow's agents
-    read GitHub through the platform, with GitHub's System key (platform_github, DG13)."""
-    github_token: str | None
+    """GITHUB_API_BASE. Only the Planner's software search and the GitHub connection check read
+    GitHub here, with no token, so only public repositories (the Fable review of DG13, minor 5).
+    A workflow's agents read GitHub through the platform, with GitHub's System key
+    (platform_github, DG13)."""
     summary_model: str | None
     model_base_url: str | None
     model_api_key: str | None
@@ -322,7 +312,6 @@ class Settings:
             agent_api_key=api_key,
             callback_allowed_origins=origins,
             github_api_base=env.get("GITHUB_API_BASE") or DEFAULT_GITHUB_API_BASE,
-            github_token=_github_token(env),
             summary_model=env.get("AGENT_SUMMARY_MODEL") or None,
             model_base_url=env.get("AGENT_MODEL_BASE_URL") or None,
             model_api_key=env.get("AGENT_MODEL_API_KEY") or None,
@@ -478,10 +467,8 @@ def build_runtime(settings: Settings) -> Runtime:
         summarizer_for=summarizer_under_policy,
         cards=CardRunner(github_for, jira_for, sleep=time.sleep, confluence_for=confluence_for),
         chat_source=chat_source,
-        github=GitHubConnection(settings.github_api_base, token=settings.github_token),
-        finder=SoftwareFinder(
-            GitHubReleaseSource(settings.github_api_base, token=settings.github_token), registries
-        ),
+        github=GitHubConnection(settings.github_api_base),
+        finder=SoftwareFinder(GitHubReleaseSource(settings.github_api_base), registries),
         knowledge=N8nMcp(settings.drafter_knowledge) if settings.drafter_knowledge else None,
     )
 

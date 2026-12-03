@@ -4,6 +4,7 @@ and only a repository and its newest releases. A card that names none reads none
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -18,6 +19,7 @@ from platform_api.orchestration import AnyApprover, ApprovalPolicy, ApprovalStep
 from platform_api.orchestration.agents import CardBlock, CardInput, CardSpec, CardToolId
 from platform_api.orchestration.cards import card_bindings
 from platform_api.orchestration.keys_in_use import KeyInUse, SettingsKeys
+from platform_api.orchestration.n8n_calls import VERSION_FAILED, Refused
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.spec import RunSpec, Task
 from platform_api.orchestration.store import RunRecord, Store
@@ -119,19 +121,38 @@ class GitHubApi:
         return httpx.Response(200, json={"full_name": REPO})
 
 
+@dataclass
+class Records:
+    """Whether each run's record still makes its version deployed, as the node calls say it."""
+
+    moved: set[RunId] = field(default_factory=set[RunId])
+
+    async def still_deployed(self, run_id: RunId) -> Refused | None:
+        return VERSION_FAILED if run_id in self.moved else None
+
+
 @pytest.fixture
 def github() -> GitHubApi:
     return GitHubApi()
 
 
 @pytest.fixture
-async def client(db: Database, github: GitHubApi) -> AsyncIterator[httpx.AsyncClient]:
-    async with _client(db, github) as http:
+def records() -> Records:
+    return Records()
+
+
+@pytest.fixture
+async def client(
+    db: Database, github: GitHubApi, records: Records
+) -> AsyncIterator[httpx.AsyncClient]:
+    async with _client(db, github, records) as http:
         yield http
 
 
 @asynccontextmanager
-async def _client(db: Database, github: GitHubApi) -> AsyncIterator[httpx.AsyncClient]:
+async def _client(
+    db: Database, github: GitHubApi, records: Records | None = None
+) -> AsyncIterator[httpx.AsyncClient]:
     async with db.transaction("orchestration") as uow:
         for index, (run_id, spec) in enumerate(RUNS.items()):
             record = RunRecord(
@@ -142,6 +163,8 @@ async def _client(db: Database, github: GitHubApi) -> AsyncIterator[httpx.AsyncC
     api = httpx.AsyncClient(transport=httpx.MockTransport(github.answer))
     app.state.github = SystemGitHub(SettingsKeys({"github": GITHUB_KEY}), api, api)
     app.state.db = db
+    app.state.node_calls = records or Records()
+    app.state.jira = app.state.confluence = None  # Reads nothing here.
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as http:
@@ -295,4 +318,30 @@ async def test_github_s_search_is_not_read_through_the_platform(
     )
 
     assert answer.status_code == 404
+    assert github.asked == []
+
+
+@pytest.mark.parametrize(
+    ("run_id", "tail"),
+    [
+        (VERSION_CHECKER, f"github/repos/{REPO}/releases"),
+        (JIRA_ONLY, "jira/tickets/MOCK-1"),
+        (VERSION_CHECKER, "confluence/pages/123456"),
+    ],
+    ids=["GitHub", "Jira", "Confluence"],
+)
+async def test_an_agent_reads_nothing_once_a_system_its_run_s_record_names_moved(
+    client: httpx.AsyncClient, github: GitHubApi, records: Records, run_id: RunId, tail: str
+):
+    """The Fable review of DG13, minor 2. Each read the agents make checks the run's record again,
+    so a run in flight never reads a place an Operator moved since, under its old record."""
+    records.moved.add(run_id)
+
+    answer = await client.get(
+        f"/internal/v1/runs/{run_id}/{tail}",
+        params={"task": "work/1", "card": VERSION_CHECKER_ID},
+        headers={"X-Callback-Token": token_for(run_id)},
+    )
+
+    assert (answer.status_code, answer.json()) == (403, {"detail": VERSION_FAILED.detail})
     assert github.asked == []

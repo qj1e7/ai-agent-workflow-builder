@@ -37,6 +37,20 @@ The copier checks the copy every 5 seconds, even when nothing new is logged. If 
 
 At each start, the emulator's own start script upgrades its packages from packages.microsoft.com (`tdnf distro-sync`). That needs the internet, which DevNet does not have. It also writes about 585 MB into the container, and it means the image digest no longer pins what runs. So compose points packages.microsoft.com at 127.0.0.1 for the `cosmos` service (`extra_hosts`). The upgrade then finds nothing to do, and the emulator runs exactly the pinned image. CI's emulator gets the same mapping.
 
+## Upgrading to DG13 (builder 0044)
+
+Builder migration 0044 describes Jira again on every deploy record that names it, now that Jira has two identities: Jira, where our reads and n8n's Jira blocks go, and "Jira, for approved changes", the `JIRA_` account. It keeps every other system at the place the record named. [ADR 0061](../docs/adr/0061-the-only-approval-is-at-deploy-to-live-and-an-approval-switch-in-settings-can-turn-it-off.md) has the full note.
+
+- Don't change `JIRA_` or `N8N_KEY_` settings in the same restart as this upgrade.
+- First check the keys an Operator added for Jira or GitHub, which our reads use since DG13. Remove or accept each row:
+
+  ```sh
+  docker compose -f deploy/compose.yaml exec postgres psql -U postgres -d platform -c \
+    "SELECT system, address FROM orchestration.system_keys WHERE source = 'operator' AND system IN ('jira', 'github')"
+  ```
+
+- A deploy that waited for an Approver at the upgrade stays off. Press Deploy to live again.
+
 ## The simulation n8n
 
 The simulation n8n (ADR 0054) is a second n8n where a workflow version will be tried against mock systems before its test run. `compose.simulation.yaml` runs it as a stack of its own, never as part of the platform's:

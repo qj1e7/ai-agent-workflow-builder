@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 
 from platform_api.db import Database
 from platform_api.monitoring import verify_callback
+from platform_api.orchestration.run_reads_http import still_deployed
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import Store
 from platform_api.orchestration.system_github import (
@@ -83,6 +84,7 @@ async def _admit(
         record = await Store().load_run(uow, run_id)
     if record is None:
         raise HTTPException(status_code=404, detail="No such run")
+    await still_deployed(request, run_id)
     if repo.casefold() not in repositories_read(record.spec.task, card):
         raise HTTPException(
             status_code=403,

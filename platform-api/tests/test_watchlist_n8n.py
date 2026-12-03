@@ -4,11 +4,12 @@ drafts store runs on a fake n8n."""
 
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 
 import pytest
 
 from platform_api.builder import Builder, Watchlist
+from platform_api.builder.deploys import APPROVED_JIRA, Deploys, HeldNow
 from platform_api.builder.models import AddSoftware, ScheduleSaveIn, WatchlistView
 from platform_api.builder.versions import ChangedSince
 from platform_api.builder.watchlist import (
@@ -29,6 +30,7 @@ from platform_api.orchestration import (
 from platform_api.shared import Principal, RunId, UseCaseId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, schedule_owners_listed
+from tests.test_drafted_workflows import HELD, Rules
 from tests.test_n8n_builder import Drafts
 from tests.test_watchlist_builder import FakeFacts
 
@@ -158,6 +160,21 @@ async def carried(world: World) -> list[tuple[int, str, str, bool]]:
         " FROM builder.deploys WHERE state = 'carried' ORDER BY version"
     )
     return [(r["version"], r["carried_path"], r["pressed_by"], r["sourced"]) for r in rows]
+
+
+async def test_the_watchlist_s_record_names_where_its_approved_changes_go(world: World):
+    """The Fable review of DG13, minor 3. The watchlist's checker is no card in the library, so
+    code can't name what its write writes. Every write of ours goes through the write connector,
+    as the JIRA_ writer, so its record names "Jira, for approved changes", and a change to the
+    writer turns the watchlist off."""
+    await watchlist_before_the_move(world)
+    await world.on_n8n.move_to_n8n()
+    unused = cast(Any, None)
+
+    await Deploys(world.db, unused, unused, unused, unused, Rules(), HeldNow(HELD)).work_once()
+
+    [row] = await world.rows("SELECT systems FROM builder.deploys WHERE state = 'carried'")
+    assert APPROVED_JIRA in {s["system"] for s in row["systems"]}
 
 
 async def test_a_second_move_changes_nothing(world: World):
