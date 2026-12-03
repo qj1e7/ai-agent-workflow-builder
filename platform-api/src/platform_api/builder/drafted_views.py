@@ -394,12 +394,12 @@ class SetUpApprovalView(WireModel):
     why_not: str | None = Field(description="Why this person can't decide it now.")
     decline_reasons: list[str]
     set_up: DraftedSetUpView | None = Field(
-        description="A drafted workflow's set-up once approved. Null until it is approved, and for a fix "
-        "or a change, which after_yes says."
+        description="A drafted workflow's set-up once approved. Null until it is approved, and "
+        "for a fix or a change, which after_yes says."
     )
     after_yes: AfterYesView | None = Field(
-        description="A fix's or a change's state once approved. Null until it is approved, and for a "
-        "drafted workflow."
+        description="A fix's or a change's state once approved. Null until it is approved, and "
+        "for a drafted workflow."
     )
     fix: FixEvidenceView | None = Field(
         default=None,
