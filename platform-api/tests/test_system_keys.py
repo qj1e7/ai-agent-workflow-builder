@@ -21,7 +21,7 @@ from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import CANT_TEST_NOW, PlatformKeys
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
-from platform_api.orchestration.system_catalogue import CATALOGUE
+from platform_api.orchestration.system_catalogue import CATALOGUE, held_in_settings
 from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
@@ -43,6 +43,7 @@ NAMES: Mapping[str, str] = {
     "gitlab.example.test": "203.0.113.14",
     "db.devnet.example": "10.20.0.8",
     "sneaky.example.test": "172.18.0.4",
+    "jira-b.example.test": "203.0.113.15",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -503,29 +504,44 @@ async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: 
     assert not [c for c in sk.n8n.calls if c.endswith("/test")], "n8n tested nothing"
 
 
-OUR_BLOCKS_USE = frozenset({"Jira", "Confluence", "GitHub", "Teams", "email"})
-"""The names the platform's settings hold a place for our own blocks (wiring.deploy_systems)."""
+OUR_BLOCKS_USE = held_in_settings({"Jira", "Confluence", "GitHub", "Teams", "email"})
+"""The systems our own blocks use from the platform's settings, from the names the settings hold
+a place for (wiring.deploy_systems)."""
+SETTINGS_JIRA = N8nKey(
+    "jiraSoftwareCloudApi",
+    {"domain": "https://jira.example.test", "email": "bot@a", "apiToken": "settings-jira-token"},
+    "https://jira.example.test",
+)
+JIRA_PLACE = ("https://jira.example.test", "bot@a")
 
 
-def as_wired(sk: Lab) -> SystemKeys:
+def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
     """Settings, Systems as wiring builds it, knowing the systems our own blocks use from the
     platform's settings."""
-    people = People(sk.db)
 
     async def pin() -> str:
         return "2.42.6"
 
     systems = SystemKeys(
         sk.db,
-        sk.keys,
+        keys,
         api_for(sk.n8n),
         PlatformAddresses(frozenset({"platform-api", "n8n", "postgres"}), resolve=resolve),
-        people,
+        People(sk.db),
         pin,
         OUR_BLOCKS_USE,
     )
     sk.app.state.system_keys = systems
     return systems
+
+
+def platform_keys(sk: Lab, given: Mapping[KeySystem, N8nKey]) -> PlatformKeys:
+    """platform-api's keys after a restart, with what the settings give then."""
+
+    async def home() -> str:
+        return PLATFORM_PROJECT
+
+    return PlatformKeys(sk.db, api_for(sk.n8n), given, KeyBox("a-test-sealing-secret"), home)
 
 
 @pytest.mark.parametrize(
@@ -541,7 +557,7 @@ async def test_a_system_our_own_blocks_use_from_the_settings_is_refused_with_whe
     """The Fable review of DG9, M1: our own blocks still write to the settings' Jira and read
     GitHub from the settings, so a key on Systems would make the deploy record and the approval
     card name a Jira those blocks never use (until DG13)."""
-    as_wired(sk)
+    wired(sk, sk.keys)
 
     put = await sk.put(system, fields)
     form = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
@@ -554,20 +570,55 @@ async def test_a_system_our_own_blocks_use_from_the_settings_is_refused_with_whe
     assert sk.creates() == [], "n8n was never asked"
 
 
-async def test_a_leftover_operator_jira_key_never_hides_the_settings_jira(sk: Lab):
-    """A Jira key an Operator added before this fix must not stand in for the Jira our blocks
-    write to, and a JIRA_BASE_URL changed at a restart must still change where Jira is held, so
-    the workflows that use it pause."""
+async def test_an_operator_s_key_for_a_system_the_settings_hold_gives_way_at_startup(
+    sk: Lab, caplog: pytest.LogCaptureFixture
+):
+    """The lead's review of the M1 fix: a Jira key an Operator renewed before the refusal must
+    give way to the settings' key under the fixed id, and at no moment may the record name a
+    place n8n doesn't hold. Startup is the seed, then the first key sweep."""
+    given = {**GIVEN, "jira": SETTINGS_JIRA}
+    first = platform_keys(sk, given)
+    await first.adopt({"jira": JIRA_PLACE})
+    await first.sweep()
+    renewed = {"domain": "jira-b.example.test", "email": "carol@b", "apiToken": "operator-jira"}
+    assert (await sk.put("jira", renewed)).status_code == 200
+    assert sk.n8n.credentials["wab-jira-read"]["data"]["apiToken"] == "operator-jira"
+
+    restarted = platform_keys(sk, given)
+    await restarted.adopt({"jira": JIRA_PLACE}, frozenset(OUR_BLOCKS_USE))
+    systems = wired(sk, restarted)
+    held_while_n8n_has_the_operator_s = (await systems.places())["Jira"]
+    await restarted.sweep()
+
+    assert held_while_n8n_has_the_operator_s == ("https://jira-b.example.test", "carol@b")
+    key = sk.n8n.credentials["wab-jira-read"]
+    assert (key["data"]["apiToken"], key["data"]["allowedDomains"]) == (
+        "settings-jira-token",
+        "jira.example.test",
+    )
+    assert (await systems.places())["Jira"] == JIRA_PLACE
+    row = await sk.row("jira")
+    assert row is not None and row["from_settings"] is True
+    assert "alice" in caplog.text and "settings" in caplog.text, "who, and why"
+
+
+async def test_an_operator_s_key_the_settings_give_none_for_goes_and_the_settings_place_stands(
+    sk: Lab,
+):
+    """With no Jira key in the settings, our blocks still write to the settings' Jira, so the
+    Operator's key goes from n8n and the Systems port falls back to the settings' place."""
     jira = {"domain": "jira.example.test", "email": "c@b", "apiToken": "jt-12"}
-    added = await sk.put("jira", jira)
-    assert added.status_code == 200, added.text
-    systems = as_wired(sk)
+    assert (await sk.put("jira", jira)).status_code == 200
+    [made] = [k for k, c in sk.n8n.credentials.items() if c["type"] == "jiraSoftwareCloudApi"]
 
-    before = SystemsHeld(systems, {"Jira": SystemPlace("Jira", "https://a.example", "bot@a")})
-    restarted = SystemsHeld(systems, {"Jira": SystemPlace("Jira", "https://c.example", "bot@a")})
+    restarted = platform_keys(sk, GIVEN)
+    await restarted.adopt({}, frozenset(OUR_BLOCKS_USE))
+    await restarted.sweep()
+    held = SystemsHeld(wired(sk, restarted), {"Jira": SystemPlace("Jira", *JIRA_PLACE)})
 
-    assert (await before.held())["Jira"] == SystemPlace("Jira", "https://a.example", "bot@a")
-    assert (await restarted.held())["Jira"].address == "https://c.example"
+    assert made not in sk.n8n.credentials
+    assert (await held.held())["Jira"] == SystemPlace("Jira", *JIRA_PLACE)
+    assert await sk.row("jira") is None
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
