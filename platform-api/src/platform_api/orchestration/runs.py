@@ -86,6 +86,7 @@ class Outcome(Enum):
 
 
 TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
+NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} deployed it to live."
 SKIPPED = "An earlier run is still waiting for approval."
 NO_ANSWER = "No answer. Nothing was written."
 DELETED_BEFORE_AN_ANSWER = "Deleted before an answer. Nothing was written."
@@ -118,6 +119,9 @@ class WriteDone:
     approved_by: tuple[UserId, ...]
     url: str | None = None
     """Where people open what was written, such as the ticket's page in Jira (ADR 0035)."""
+    deployed_by: UserId | None = None
+    """Who deployed the version that made it with no approval on this run (ADR 0061). None for
+    a change an Approver approved on this run."""
 
 
 @dataclass(frozen=True)
@@ -144,9 +148,10 @@ class ResumeWork:
 @dataclass(frozen=True)
 class ResumeAct:
     proposal_id: ProposalId
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
     attempt: int
     unread: tuple[str, ...] = ()
+    deployed_by: UserId | None = None
 
 
 def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
@@ -159,18 +164,24 @@ def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
 
 
 def write_done(written: WriteDone) -> PendingEvent:
-    """One change made, with who approved it (AGENTS.md: log every agent action)."""
+    """One change made, with who approved it, or with no approval on this run who deployed the
+    version that made it (AGENTS.md: log every agent action)."""
+    who = (
+        f"approved by {', '.join(written.approved_by)}"
+        if written.deployed_by is None
+        else f"with no approval on this run, deployed to live by {written.deployed_by}"
+    )
     return PendingEvent(
         PLATFORM,
         "write_action_done",
-        f"{written.connector} {written.operation} done: {written.external_reference}, approved "
-        f"by {', '.join(written.approved_by)}.",
+        f"{written.connector} {written.operation} done: {written.external_reference}, {who}.",
         WriteActionDoneData(
             connector=written.connector,
             operation=written.operation,
             external_reference=written.external_reference,
             approved_by=list(written.approved_by),
             url=written.url,
+            deployed_by=written.deployed_by,
         ),
     )
 
@@ -280,7 +291,7 @@ class Failed:
             case ResumeWork(attempt):
                 pending = Pending(self.run_id, attempt, None, deadline(Pending, now))
                 return Moved(pending, _retried(by, Leg.WORK, attempt))
-            case ResumeAct(proposal_id, approval_id, attempt, unread):
+            case ResumeAct(proposal_id, approval_id, attempt, unread, deployed_by):
                 acting = Acting(
                     self.run_id,
                     proposal_id,
@@ -289,6 +300,7 @@ class Failed:
                     None,
                     deadline(Acting, now),
                     unread,
+                    deployed_by,
                 )
                 return Moved(acting, _retried(by, Leg.ACT, attempt))
 
@@ -395,13 +407,22 @@ class Rejected:
 
 @dataclass(frozen=True)
 class Acting:
+    """Making the run's proposal: under an Approver's yes to its request, or with no request,
+    under the deploy of the version it runs (ADR 0061), never both."""
+
     run_id: RunId
     proposal_id: ProposalId
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
     attempt: int
     claimant: N8nExecutionId | None
     deadline_at: datetime
     unread: tuple[str, ...] = ()
+    deployed_by: UserId | None = None
+    """Who deployed the version, when no request stands behind the proposal."""
+
+    def __post_init__(self) -> None:
+        if (self.approval_id is None) == (self.deployed_by is None):
+            raise ValueError("a run acts under its request's yes, or its deploy, never both")
 
     def claim(self, execution: N8nExecutionId) -> Acting:
         return replace(self, claimant=execution)
@@ -443,7 +464,9 @@ class Acting:
         )
 
     def fail(self, failure: Failure) -> Moved[Failed]:
-        resume = ResumeAct(self.proposal_id, self.approval_id, self.attempt + 1, self.unread)
+        resume = ResumeAct(
+            self.proposal_id, self.approval_id, self.attempt + 1, self.unread, self.deployed_by
+        )
         return Moved(
             Failed(self.run_id, Stage.ACTING, failure, resume),
             (run_failed(Stage.ACTING, failure),),
@@ -695,6 +718,48 @@ class Working:
             (_workflow_proposed(*proposal, left_out), _test_passed()),
         )
 
+    def would_make(
+        self,
+        proposal: tuple[ProposalId, Digest, tuple[ActionLine, ...]],
+        left_out: tuple[str, ...] = (),
+        unread: tuple[str, ...] = (),
+    ) -> Moved[Succeeded]:
+        """A test run that reaches a write with no Ask an Approver step before it ends there,
+        passed, and says what it would make. Nothing was written (spike DG-S2)."""
+        count = len(proposal[2])
+        passed = PendingEvent(
+            PLATFORM,
+            "run_succeeded",
+            would_make_words(count),
+            RunSucceededData(outcome=Outcome.TEST_PASSED.value),
+        )
+        return Moved(
+            Succeeded(self.run_id, Outcome.TEST_PASSED, (), unread),
+            (_workflow_proposed(*proposal, left_out), passed),
+        )
+
+    def act_as_deployed(
+        self,
+        proposal: tuple[ProposalId, Digest, tuple[ActionLine, ...]],
+        deployed_by: UserId,
+        now: datetime,
+        left_out: tuple[str, ...] = (),
+    ) -> Moved[Acting]:
+        """A write with no Ask an Approver step before it, in a run of a deployed version, makes
+        the run's proposal now and makes it under that version's deploy (ADR 0061)."""
+        acting = Acting(
+            self.run_id,
+            proposal[0],
+            None,
+            1,
+            self.execution,
+            deadline(Acting, now),
+            (),
+            deployed_by,
+        )
+        said = NO_APPROVAL_ON_THIS_RUN.format(who=deployed_by)
+        return Moved(acting, (_workflow_proposed(*proposal, (*left_out, said)),))
+
     def skip(self, waiting: RunId) -> Moved[Skipped]:
         """Another run of the workflow already waits for a yes (ADR 0026)."""
         return Moved(Skipped(self.run_id, waiting), (run_skipped(waiting),))
@@ -931,6 +996,13 @@ def _workflow_proposed(
         "write_action_proposed",
         " ".join((proposed, *left_out)),
         WriteActionProposedData(proposal_id=proposal_id, digest=digest, actions=list(lines)),
+    )
+
+
+def would_make_words(count: int) -> str:
+    return (
+        f"Test run passed. It would make {count} change{'' if count == 1 else 's'}. "
+        "Nothing was written."
     )
 
 

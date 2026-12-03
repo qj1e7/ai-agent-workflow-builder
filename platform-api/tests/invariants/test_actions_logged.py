@@ -103,6 +103,13 @@ def data(field: str) -> Callable[[dict[str, Any]], set[str]]:
     return named
 
 
+def approved_or_deployed_by(row: dict[str, Any]) -> set[str]:
+    """A change names who approved it on its run, or with no approval on the run, who deployed
+    the version that made it (DG7). tests/test_n8n_write.py drives the second."""
+    deployed = row["data"].get("deployed_by")
+    return set(row["data"]["approved_by"]) | ({deployed} if deployed else set())
+
+
 def changed_by(row: dict[str, Any]) -> set[str]:
     return {row["changed_by"]}
 
@@ -259,7 +266,7 @@ DEPLOY_STEP = "a step of Deploy to live, which its deploy's press and approval n
 ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "run_created": ByPerson("runs", run_started, actor),
     "approval_decided": ByPerson("runs", approved_by_bob, actor),
-    "write_action_done": ByPerson("runs", approved_by_bob, data("approved_by")),
+    "write_action_done": ByPerson("runs", approved_by_bob, approved_or_deployed_by),
     "run_rejected": ByPerson("runs", declined_by_bob, data("by")),
     "run_retried": ByPerson("runs", retried_by_carol, actor),
     "support_reported": ByPerson("team", reported_by_alice, actor),

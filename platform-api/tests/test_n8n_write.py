@@ -21,10 +21,12 @@ from platform_api.orchestration.n8n_calls import (
     NO_YES,
     TEST_RUN_WRITES_NOTHING,
     AskCall,
+    Deployed,
     ExecutionFacts,
     NodeCatalog,
     NothingToChange,
     Refused,
+    WouldMake,
     WriteAnswer,
     WriteCall,
 )
@@ -52,8 +54,8 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.practice import PracticeKit
-from tests.support import BOB, NOW, SPEC
-from tests.test_n8n_calls import JIRA, WORKFLOW, FakeN8n, FakeSources
+from tests.support import ALICE, BOB, NOW, SPEC
+from tests.test_n8n_calls import JIRA, SAFE_BY_ALICE, WORKFLOW, FakeN8n, FakeSources
 from tests.test_n8n_wait import (
     ERIN,
     N8N,
@@ -527,4 +529,121 @@ async def test_safety_a_lost_run_past_its_requests_expiry_never_carries_on(w: Wr
     refused = await w.write()
     assert isinstance(refused, Refused) and refused.status == 409
     assert isinstance((await w.run()).state, Lost)
+    assert await w.tickets() == []
+
+
+def deployed_with_no_ask(w: Writes) -> None:
+    """The version's deploy record names Make the approved changes as a write some path reaches
+    with no Ask an Approver step, as DG10 lets one be deployed. Alice deployed it."""
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, frozenset({MAKE}))
+    )
+
+
+async def read_and_propose(w: Writes, execution: str) -> None:
+    if execution not in w.n8n.executions:
+        w.started(execution)
+    await w.call(execution, READ, "Read release")
+    await w.call(execution, PROPOSE, "Propose a change")
+
+
+async def test_a_deployed_version_with_no_ask_writes_once_in_the_deployer_s_name(w: Writes):
+    """DG7: a write the deploy record doesn't ask an Approver for makes its proposal at the
+    write and makes it under the deploy, with no request. The log names who deployed it."""
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    assert await w.write() == answer, "n8n's retryOnFail gets the first answer"
+    run = await w.run()
+    assert isinstance(run.state, Succeeded) and run.state.outcome is Outcome.WRITTEN
+    [written] = run.state.written
+    assert (written.approved_by, written.deployed_by) == ((), ALICE.user_id)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    events = await w.h.log.read_after(run.run_id, 0)
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "It writes with no approval on this run, as alice deployed it to live." in (
+        proposed.summary
+    )
+    done = next(e for e in events if e.kind == "write_action_done")
+    assert done.summary == (
+        "jira create_ticket done: MOCK-1, with no approval on this run, deployed to live by alice."
+    )
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_a_rerun_of_a_deployed_version_makes_nothing_its_subject_already_has(w: Writes):
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+    await w.write("101")
+    await read_and_propose(w, "102")
+
+    again = await w.write("102")
+
+    assert again == WriteAnswer(0, 0, ())
+    second = await w.run_of("102")
+    assert isinstance(second.state, Succeeded)
+    assert second.state.outcome is Outcome.NOTHING_TO_WRITE
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_safety_a_write_the_record_asks_for_stops_the_run_reached_with_no_request(
+    w: Writes,
+):
+    """Another write of the version may go with no request, but this one has an Ask before it
+    on every path: a run reaching it without asking, as by an error output, writes nothing."""
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, frozenset({"Another write"}))
+    )
+    await read_and_propose(w, "101")
+
+    assert await w.write() == NO_YES
+
+    run = await w.run()
+    assert isinstance(run.state, Failed)
+    assert await w.tickets() == []
+
+
+async def test_a_failed_write_under_a_deploy_is_retried_and_makes_the_ticket_once(w: Writes):
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+    w.flaky.down = {"Upgrade LangGraph"}
+    failed = await w.write()
+    assert isinstance(failed, WriteAnswer) and (failed.made, failed.of) == (0, 1)
+    assert isinstance((await w.run()).state, Failed)
+
+    w.flaky.down = set()
+    w.retried("201", of="101")
+    again = await w.write("201")
+
+    assert isinstance(again, WriteAnswer) and (again.made, again.of) == (1, 1)
+    done = await w.run()
+    assert isinstance(done.state, Succeeded)
+    assert [d.deployed_by for d in done.state.written] == [ALICE.user_id]
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_a_test_run_ends_at_its_first_write_passed_with_what_it_would_make(w: Writes):
+    """Spike DG-S2's design: the gateway answers would make N, kept as the block's answer, so
+    n8n's retries of the block get it again, and the test passed with nothing written."""
+    deployed_with_no_ask(w)
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, BOB.user_id, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert answer == WouldMake(1)
+    assert await w.write() == WouldMake(1), "n8n's retries get the same answer"
+    run = await w.run()
+    assert isinstance(run.state, Succeeded) and run.state.outcome is Outcome.TEST_PASSED
+    events = await w.h.log.read_after(run_id, 0)
+    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
     assert await w.tickets() == []

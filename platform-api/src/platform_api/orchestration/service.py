@@ -180,6 +180,7 @@ from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Deny,
     DenyReason,
+    OnTheSharedEngine,
     Proposal,
     ProposedIntent,
     Sites,
@@ -615,6 +616,7 @@ DENIED_ON_THE_WIRE: Mapping[DenyReason, DeniedReason] = {
     DenyReason.TARGET_CHANGED: "target_changed",
     DenyReason.EXPIRED: "expired",
     DenyReason.TEST_RUN: "test_run",
+    DenyReason.NOT_DEPLOYED: "not_deployed",
 }
 
 
@@ -1010,12 +1012,13 @@ class Orchestrator:
             await self._store.record_leg_attempt(uow, run_id, Leg.ACT, acting.attempt, execution)
             record = await self._commit(uow, record, moved)
             proposal = await self._store.load_proposal(uow, acting.proposal_id)
+            assert acting.approval_id is not None, "the shared run workflow writes on a yes only"
             request = await self._store.load_approval(uow, acting.approval_id)
             assert proposal is not None and request is not None
             decisions = await self._store.load_decisions(uow, request.id)
             verdict = check(
                 acting,
-                WritingRun(record.spec.use_case_id, record.spec.stops_at_gate),
+                WritingRun(record.spec.use_case_id, record.spec.stops_at_gate, OnTheSharedEngine()),
                 proposal,
                 request,
                 decisions,

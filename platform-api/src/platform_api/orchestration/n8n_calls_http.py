@@ -37,6 +37,7 @@ from platform_api.orchestration.n8n_calls import (
     TryLater,
     Waiting,
     Work,
+    WouldMake,
     WriteAnswer,
     WriteCall,
 )
@@ -222,6 +223,11 @@ class WriteOut(WireModel):
     made: int = Field(description="Changes that exist now. Fewer than `of` fails the block.")
     of: int
     results: list[ChangeOut]
+    test: bool = Field(
+        default=False,
+        description="A test run's first write: the test ends here, passed. Nothing was made, and "
+        "`of` is how many changes it would make, so the block passes nothing on (spike DG-S2).",
+    )
 
 
 class RetryOut(WireModel):
@@ -257,6 +263,8 @@ def _answered(
         case WriteAnswer(made, of, results):
             changes = [ChangeOut.model_validate(change, from_attributes=True) for change in results]
             return WriteOut(made=made, of=of, results=changes)
+        case WouldMake(of):
+            return WriteOut(made=0, of=of, results=[], test=True)
         case Answer(items, replayed, cut_off):
             return AnswerOut(
                 items=[dict(item) for item in items], replayed=replayed, cut_off=cut_off

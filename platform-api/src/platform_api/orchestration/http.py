@@ -118,6 +118,11 @@ class WriteDoneView(WireModel):
     external_reference: str
     approved_by: list[UserId]
     url: str | None = None
+    deployed_by: UserId | None = Field(
+        default=None,
+        description="Who deployed the version that made it with no approval on this run (ADR "
+        "0061). None when an Approver approved it on this run.",
+    )
 
 
 class _RunBase(WireModel):
@@ -159,7 +164,10 @@ class AwaitingApprovalView(_RunBase):
 class ActingView(_RunBase):
     state: Literal["acting"] = "acting"
     proposal: ProposalView
-    approval: ApprovalRef
+    approval: ApprovalRef | None = Field(
+        description="The request whose yes it makes its changes under. None when it makes them "
+        "with no request on this run, under its version's deploy (ADR 0061)."
+    )
 
 
 class SucceededView(_RunBase):
@@ -489,11 +497,13 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                 you_can_decide=why_not(detail.approval, detail.decisions, viewer) is None,
             )
         case Acting():
-            assert detail.proposal is not None and detail.approval is not None
+            assert detail.proposal is not None
             return ActingView(
                 **base,
                 proposal=proposal_view(detail.proposal),
-                approval=approval_ref(detail.approval, detail.decisions, detail.post),
+                approval=None
+                if detail.approval is None
+                else approval_ref(detail.approval, detail.decisions, detail.post),
             )
         case Succeeded():
             return SucceededView(
@@ -506,6 +516,7 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                         external_reference=w.external_reference,
                         url=w.url,
                         approved_by=list(w.approved_by),
+                        deployed_by=w.deployed_by,
                     )
                     for w in state.written
                 ],

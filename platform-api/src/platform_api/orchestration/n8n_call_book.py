@@ -21,6 +21,7 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
     StartKind,
     Waiting,
+    WouldMake,
     WriteAnswer,
 )
 from platform_api.orchestration.tell import BlockResult, Told
@@ -48,7 +49,7 @@ class CallRow:
     status: int | None
     answer: dict[str, Any] | None
 
-    def result(self) -> Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused:
+    def result(self) -> Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused:
         assert self.answer is not None
         if self.outcome == "refused":
             assert self.status is not None
@@ -62,13 +63,15 @@ def answer_of(stored: Mapping[str, Any], replayed: bool = False) -> Answer:
 
 def replayed(
     kind: str, stored: Mapping[str, Any]
-) -> Recorded | Answer | AskAnswer | WriteAnswer | Told:
+) -> Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told:
     """A block's first answer, given again to a repeat or to a retry of the run."""
     if kind == "record":
         return Recorded(bool(stored["goes_on"]))
     if kind == "ask":
         return _ask_answer(stored)
     if kind == "write":
+        if stored.get("status") == "would_make":
+            return WouldMake(int(stored["of"]))
         return _write_adapter.validate_python(stored)
     if kind == "tell":
         return Told(stored["status"], stored["line"])
@@ -81,8 +84,12 @@ def _ask_answer(stored: Mapping[str, Any]) -> AskAnswer:
     return NothingToChange()
 
 
-def _stored(answer: Recorded | Answer | AskAnswer | WriteAnswer | Told) -> dict[str, Any]:
+def _stored(
+    answer: Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told,
+) -> dict[str, Any]:
     match answer:
+        case WouldMake(of):
+            return {"status": "would_make", "of": of}
         case Recorded(goes_on):
             return {"goes_on": goes_on}
         case Answer(items, _, cut_off):
@@ -161,14 +168,22 @@ class CallBook:
         uow: UnitOfWork,
         call: NodeCall,
         run_id: RunId | None,
-        result: Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused,
+        result: Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused,
         actions: Sequence[Mapping[str, Any]] = (),
         call_id: str | None = None,
     ) -> bool:
         """Keeps a block's one answer or refusal. With call_id, only that claim may keep it: a
         claim that was taken over meanwhile keeps nothing, and False says so."""
         match result:
-            case Recorded() | Answer() | Waiting() | NothingToChange() | WriteAnswer() | Told():
+            case (
+                Recorded()
+                | Answer()
+                | Waiting()
+                | NothingToChange()
+                | WriteAnswer()
+                | WouldMake()
+                | Told()
+            ):
                 outcome, status, stored = "answered", None, _stored(result)
             case Refused(status, detail):
                 outcome, stored = "refused", {"detail": detail}

@@ -22,6 +22,7 @@ from platform_api.orchestration.n8n_calls import (
     RecordCall,
     Recorded,
     Waiting,
+    WouldMake,
     WriteAnswer,
     WriteCall,
     unknown,
@@ -220,10 +221,23 @@ def test_a_write_answers_how_many_of_its_changes_are_made_and_each_one():
                 "detail": "Jira is down",
             },
         ],
+        "test": False,
     }
     assert calls.calls == [
         NodeCall(N8nExecutionId("101"), "Make the approved changes", WriteCall())
     ]
+
+
+def test_a_test_run_s_first_write_answers_that_the_test_passed_and_what_it_would_make():
+    """DG7, as spike DG-S2 designed it: Make the approved changes ends the test there, passed."""
+    calls = FakeNodeCalls(WouldMake(2))
+    response = TestClient(app_with(env=NODE_KEY_ENV, node_calls=calls)).post(
+        "/internal/v1/n8n/calls/write", headers=NODE_KEY, json=WRITE
+    )
+    assert (response.status_code, response.json()) == (
+        200,
+        {"made": 0, "of": 2, "results": [], "test": True},
+    )
 
 
 def test_a_replayed_answer_says_so():

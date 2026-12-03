@@ -147,6 +147,7 @@ class DenyReason(Enum):
     TARGET_CHANGED = "target_changed"
     EXPIRED = "expired"
     TEST_RUN = "test_run"
+    NOT_DEPLOYED = "not_deployed"
 
 
 @dataclass(frozen=True)
@@ -155,20 +156,45 @@ class Deny:
 
 
 @dataclass(frozen=True)
+class DeployedBy:
+    """The run is of a version a deploy record makes deployed (ADR 0061, section 4)."""
+
+    by: UserId
+    """Who deployed it."""
+    unasked: bool
+    """The record says some path reaches this write with no Ask an Approver step before it, so
+    it may write with no request on this run."""
+
+
+@dataclass(frozen=True)
+class OnTheSharedEngine:
+    """A run of the shared run workflow from before ENGINE-PLAN E10, which no deploy covers: only
+    its request's yes lets it write."""
+
+
+type Standing = DeployedBy | OnTheSharedEngine | None
+"""What lets the run's version write at all. None for a version no record makes deployed."""
+
+
+@dataclass(frozen=True)
 class WritingRun:
     """What the safety checker reads from the run beside its state: the use case, which keys
-    each subject's write, and whether it is a test run, which never writes."""
+    each subject's write, whether it is a test run, which never writes, and its version's
+    standing."""
 
     use_case_id: UseCaseId
     test: bool
+    standing: Standing
 
 
 @dataclass(frozen=True, init=False)
 class AuthorizedWrite:
     proposal: Proposal
-    approval_id: ApprovalId
+    approval_id: ApprovalId | None
     approvers: tuple[UserId, ...]
     use_case_id: UseCaseId
+    deployed_by: UserId | None
+    """Who deployed the version, for a write with no request on this run."""
 
     def __init__(self) -> None:
         raise TypeError("only check() issues an AuthorizedWrite")
@@ -176,15 +202,17 @@ class AuthorizedWrite:
 
 def _issue(
     proposal: Proposal,
-    approval_id: ApprovalId,
+    approval_id: ApprovalId | None,
     approvers: tuple[UserId, ...],
     use_case_id: UseCaseId,
+    deployed_by: UserId | None,
 ) -> AuthorizedWrite:
     write = object.__new__(AuthorizedWrite)
     object.__setattr__(write, "proposal", proposal)
     object.__setattr__(write, "approval_id", approval_id)
     object.__setattr__(write, "approvers", approvers)
     object.__setattr__(write, "use_case_id", use_case_id)
+    object.__setattr__(write, "deployed_by", deployed_by)
     return write
 
 
@@ -208,37 +236,61 @@ def check(
     acting: Acting,
     run: WritingRun,
     proposal: Proposal,
-    request: ApprovalRequest,
+    request: ApprovalRequest | None,
     decisions: Iterable[Decision],
     registry: Registry,
     sites: Sites,
 ) -> AuthorizedWrite | Deny:
+    """Whether the run may make its proposal now (ADR 0026, as ADR 0061 changes it). The run must
+    be of a deployed version. A write that has a request, or that the deploy record asks an
+    Approver for on every path, needs that request approved for exactly these changes. Any other
+    write of a deployed version makes its changes under that deploy. A test run never writes, and
+    a change lands only on the Jira its connector writes to now."""
     same_run = (
-        acting.run_id == proposal.run_id == request.run_id
-        and acting.proposal_id == proposal.id == request.proposal_id
-        and acting.approval_id == request.id
+        acting.run_id == proposal.run_id
+        and acting.proposal_id == proposal.id
+        and (
+            acting.approval_id is None
+            if request is None
+            else acting.run_id == request.run_id
+            and acting.proposal_id == request.proposal_id
+            and acting.approval_id == request.id
+        )
     )
     if not same_run:
         return Deny(DenyReason.RUN_MISMATCH)
     if run.test:
         return Deny(DenyReason.TEST_RUN)
-    decisions = tuple(decisions)
-    status = approval_status(request, decisions)
-    if isinstance(status, Invalid):
-        return Deny(DenyReason.INVALID_DECISIONS)
-    if _expired(request, decisions, status):
-        return Deny(DenyReason.EXPIRED)
-    if not isinstance(status, Approved):
-        return Deny(DenyReason.NOT_APPROVED)
-    if digest(proposal.actions) != request.digest:
-        return Deny(DenyReason.DIGEST_MISMATCH)
+    if run.standing is None:
+        return Deny(DenyReason.NOT_DEPLOYED)
+    deployed_by: UserId | None = None
+    approvers: tuple[UserId, ...] = ()
+    if request is None:
+        match run.standing:
+            case DeployedBy(by=by, unasked=True):
+                deployed_by = by
+            case _:
+                return Deny(DenyReason.NOT_APPROVED)
+    else:
+        decisions = tuple(decisions)
+        status = approval_status(request, decisions)
+        if isinstance(status, Invalid):
+            return Deny(DenyReason.INVALID_DECISIONS)
+        if _expired(request, decisions, status):
+            return Deny(DenyReason.EXPIRED)
+        if not isinstance(status, Approved):
+            return Deny(DenyReason.NOT_APPROVED)
+        if digest(proposal.actions) != request.digest:
+            return Deny(DenyReason.DIGEST_MISMATCH)
+        approvers = status.approvers
     for action in proposal.actions:
         if action.operation not in registry.get(action.connector, frozenset()):
             return Deny(DenyReason.UNREGISTERED_ACTION)
         now = sites.get(action.connector)
         if now is None or action.target.get("site") != now.identity:
             return Deny(DenyReason.TARGET_CHANGED)
-    return _issue(proposal, request.id, status.approvers, run.use_case_id)
+    approval_id = None if request is None else request.id
+    return _issue(proposal, approval_id, approvers, run.use_case_id, deployed_by)
 
 
 def one_line(text: str, limit: int) -> str:
@@ -546,7 +598,14 @@ class WriteGateway:
             if run_id != proposal.run_id:
                 results.append(MadeBefore(action, reference, link, run_id))
                 continue
-            done = WriteDone(action.connector, action.operation, reference, write.approvers, link)
+            done = WriteDone(
+                action.connector,
+                action.operation,
+                reference,
+                write.approvers,
+                link,
+                write.deployed_by,
+            )
             results.append(Made(action, done, now))
         return Carried(tuple(results), failure)
 

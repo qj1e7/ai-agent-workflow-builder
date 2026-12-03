@@ -508,6 +508,15 @@ class WriteAnswer:
 
 
 @dataclass(frozen=True)
+class WouldMake:
+    """A test run's first write: the test ends there, passed, having made nothing of the `of`
+    changes it would make (spike DG-S2). Kept as the block's answer, so n8n's retries of the
+    block get it again."""
+
+    of: int
+
+
+@dataclass(frozen=True)
 class Refused:
     """A call our API will not do. n8n repeats a refused call with retryOnFail, so a repeat
     from the same execution and block gets this same answer and nothing else happens."""
@@ -521,7 +530,9 @@ class TryLater:
     detail: str
 
 
-type CallResult = Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused | TryLater
+type CallResult = (
+    Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused | TryLater
+)
 
 
 def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
@@ -569,6 +580,8 @@ BUSY = TryLater("Our platform is still answering this block.")
 TEST_RUN_STOPS = Refused(409, TEST_PASSED)
 """A test run ends at Ask for a yes, with no exit taken (ENGINE-PLAN 2.3.3)."""
 NO_YES = Refused(403, "No approval for this run.")
+"""A write that its deploy record asks an Approver for on every path, or whose proposal has a
+request, with no approved request (ADR 0061, section 4)."""
 TEST_RUN_WRITES_NOTHING = Refused(403, "A test run never writes.")
 DENIED: Mapping[DenyReason, str] = {
     DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
@@ -579,6 +592,7 @@ DENIED: Mapping[DenyReason, str] = {
     DenyReason.TARGET_CHANGED: JIRA_SITE_CHANGED,
     DenyReason.EXPIRED: "The request expired before it was approved.",
     DenyReason.TEST_RUN: TEST_RUN_WRITES_NOTHING.detail,
+    DenyReason.NOT_DEPLOYED: "This version was never deployed to live, so it writes nothing.",
 }
 """What the safety checker's refusal says on the block, and in the run's failure."""
 NOT_OUR_ERROR_WORKFLOW = Refused(403, "Only our error workflow may report a failure.")
@@ -805,6 +819,7 @@ def rejoin(
                 execution,
                 deadline(Acting, now),
                 act.unread,
+                act.deployed_by,
             )
             return Moved(acting, (execution_linked(execution, mode),))
         case Failed(failure=failure):
@@ -1058,11 +1073,47 @@ class Answered:
     answer: WriteAnswer
 
 
-type WriteAdmission = Carry | StopRun | Answered | Refused
+@dataclass(frozen=True)
+class EndTest:
+    """A test run reached its first write: it ends there, passed, and says what it would make."""
+
+    working: Working
+
+
+@dataclass(frozen=True)
+class ActAsDeployed:
+    """A write the deploy record doesn't ask an Approver for: the run makes its proposal now and
+    makes it under the deploy, in the name of whoever deployed the version."""
+
+    working: Working
+    by: UserId
+
+
+@dataclass(frozen=True)
+class WritingAs:
+    """Who calls Make the approved changes, beside the run's state: whether the run is a test,
+    which never writes, and the record of the version it runs, as its first call found it."""
+
+    block: str
+    test: bool
+    deployed: Deployed | None
+
+    @property
+    def unasked(self) -> bool:
+        """The record says some path reaches this block with no Ask an Approver step. A block
+        the record doesn't name counts as asked."""
+        return self.deployed is not None and self.block in self.deployed.unasked
+
+
+type WriteAdmission = Carry | StopRun | Answered | EndTest | ActAsDeployed | Refused
 
 
 def admit_write(
-    state: RunState, execution: N8nExecutionId, held: TheRequest | None, now: datetime
+    state: RunState,
+    execution: N8nExecutionId,
+    held: TheRequest | None,
+    now: datetime,
+    writing: WritingAs,
 ) -> WriteAdmission:
     """What a call to make the approved changes may do in this state of its run.
 
@@ -1071,6 +1122,10 @@ def admit_write(
     was lost, or the wake met a 409 and marked the run lost. It holds for a lost run only until
     its request would have expired, because after that a person may already have redone the
     work. Every write still passes check() against the same records.
+
+    A run still working when it reaches the write never asked. A test run ends there, passed. A
+    write the deploy record doesn't ask an Approver for makes its proposal now, under the deploy
+    (ADR 0061). Any other stops the run: it needed a yes it never asked for.
     """
     match state:
         case Acting(claimant=claimant) as acting if claimant == execution:
@@ -1087,6 +1142,12 @@ def admit_write(
         ):
             took = lost.taken(execution, now)
             return Carry(took.state, took)
+        case Working() as working if working.execution != execution:
+            return ANOTHER_EXECUTION
+        case Working() as working if writing.test:
+            return EndTest(working)
+        case Working() as working if writing.unasked and writing.deployed is not None:
+            return ActAsDeployed(working, writing.deployed.by)
         case Working() as working:
             failure = Failure(FailureReason.SAFETY_DENIED, NO_YES.detail, retryable=False)
             return StopRun(NO_YES, working.fail(failure))

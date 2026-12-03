@@ -46,6 +46,7 @@ type DeniedReason = Literal[
     "out_of_order",
     "expired",
     "test_run",
+    "not_deployed",
 ]
 type WireVerdict = Literal["approve", "decline"]
 type ToldStatus = Literal["sent", "not_confirmed", "would_have_sent", "nothing_to_report"]
@@ -153,6 +154,9 @@ class WriteActionDoneData(WireModel):
     url: str | None = None
     """Where people open it: a Jira ticket's browse address, or a path in the Portal for the
     practice Jira. Events from before links have none (ADR 0035)."""
+    deployed_by: UserId | None = None
+    """Who deployed the version that made it with no approval on this run (ADR 0061). None when
+    an Approver approved it on this run, and for events from before."""
 
 
 class RunSucceededData(WireModel):
