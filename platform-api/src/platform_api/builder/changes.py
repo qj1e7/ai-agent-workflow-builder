@@ -42,7 +42,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.drafted_sandbox import Copying
+from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space
 from platform_api.builder.drafted_views import ChangeCheckView, ChangeEvidenceView
 from platform_api.builder.drafted_workflows import (
     KEY_IN_N8N,
@@ -328,18 +328,15 @@ class ChangeCopies:
         return await self._gateway.make_draft_copy(copy_owner("change", change_id), digest, live)
 
     async def move(
-        self, change_id: str, digest: str, email: str, copy_id: str | None = None
+        self, change_id: str, digest: str, email: str
     ) -> DraftCopyOut | NoSandboxAccount | SandboxDidntAnswer | None:
-        owner = copy_owner("change", change_id)
-        return await self._gateway.move_draft_copy(owner, digest, email, copy_id)
+        return await self._gateway.move_draft_copy(copy_owner("change", change_id), digest, email)
 
-    async def take_back(
-        self, change_id: str, digest: str, copy: Mapping[str, Any], copy_id: str
-    ) -> DraftCopyOut | SandboxRefused | SandboxDidntAnswer:
-        """The copy the change kept, known to the gateway again by its id after the gateway
-        lost track of it. `copy` is the copy as it was just read, so nothing in it changes."""
+    async def back_in_space(
+        self, change_id: str, digest: str, held: HeldCopyOut, email: str
+    ) -> BackInSpace:
         owner = copy_owner("change", change_id)
-        return await self._gateway.make_draft_copy(owner, digest, copy, copy_id, adopt=True)
+        return await back_in_space(self._gateway, owner, digest, held, email)
 
     async def give_back(self, change_id: str, digest: str, copy_id: str) -> bool:
         """Moves the copy out of the person's space into the gateway's own, so they can't change
@@ -918,28 +915,14 @@ class Changes:
     async def _into_space(
         self, conn: Connection, row: ChangeRow, held: HeldCopyOut, email: str
     ) -> Refused | Unavailable | None:
-        """Moves the change's copy into the person's own space to change, unless it sits there
-        already. A gateway that lost track of the copy, as after it restarted, first takes it
-        back by its id as `held` read it. One the sandbox n8n lost since is made again from
-        that, and kept by its new id."""
+        """Moves the change's copy, as `held` read it, into the person's own space to change.
+        A copy the sandbox n8n lost since it was read is made again, and kept by its new id."""
         assert self._copies is not None
-        if held.person == email.strip().lower():
-            return None
-        copy_id = row.copy_id
-        moved = await self._copies.move(row.change_id, row.base_digest, email, copy_id)
-        if moved is None:
-            copy = held.document.model_dump(mode="json")
-            match await self._copies.take_back(row.change_id, row.base_digest, copy, copy_id):
-                case DraftCopyOut(workflow_id=copy_id):
-                    pass
-                case SandboxRefused():
-                    return Refused(COPY_REFUSED)
-                case SandboxDidntAnswer():
-                    return Unavailable(NOT_OPENED)
-            moved = await self._copies.move(row.change_id, row.base_digest, email, copy_id)
-        match moved:
-            case DraftCopyOut():
+        match await self._copies.back_in_space(row.change_id, row.base_digest, held, email):
+            case str() as copy_id:
                 pass
+            case SandboxRefused():
+                return Refused(COPY_REFUSED)
             case NoSandboxAccount():
                 return Refused(SANDBOX_NOT_MADE)
             case SandboxDidntAnswer() | None:

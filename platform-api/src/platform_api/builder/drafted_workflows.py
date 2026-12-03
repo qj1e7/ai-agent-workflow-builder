@@ -33,6 +33,7 @@ from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back
 from platform_api.builder.drafted_sandbox import (
+    CopyBuilt,
     Copying,
     CopyRefused,
     SandboxCopies,
@@ -96,7 +97,7 @@ from platform_api.builder.workflow_report import (
     WorkflowReport,
     workflow_report,
 )
-from platform_api.db import Connection, Database, hold_workflow, json
+from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
@@ -112,6 +113,7 @@ from platform_api.orchestration import (
     DraftCopyOut,
     DrafterFacts,
     Ended,
+    HeldCopyOut,
     KeyPasted,
     KnownOptions,
     ListedWorkflow,
@@ -931,11 +933,12 @@ class DraftedWorkflows:
     async def done_in_n8n(
         self, drafted_id: str, person: Principal
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
-        """Done in n8n: reads the copy the person edited in the sandbox n8n back as a new
-        revision they made, laid out again with the platform's keys put back, checked again and
-        tried on practice systems again. Their copy becomes the new revision's copy. What a plan
-        can't hold, or anything shaped like a key, comes back as words, and the copy stays open
-        to put right."""
+        """Done in n8n: takes the copy the person edited out of their space in the sandbox n8n,
+        so nothing they save after Done goes unseen, then reads it back as a new revision they
+        made, laid out again with the platform's keys put back, checked again and tried on
+        practice systems again. Their copy becomes the new revision's copy. What a plan can't
+        hold, or anything shaped like a key, comes back as words, and the copy goes back into
+        their space to put right."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -950,6 +953,8 @@ class DraftedWorkflows:
             opened = kept.revision(held.revision)
             assert opened.plan is not None and opened.document is not None
             assert opened.digest is not None
+            if not await self._copies.give_back(drafted_id, opened.digest, held.workflow_id):
+                return Unavailable(NOT_READ)
             copy = await self._copies.held(drafted_id, opened.digest, held.workflow_id)
             if isinstance(copy, SandboxDidntAnswer):
                 return Unavailable(NOT_READ)
@@ -960,9 +965,9 @@ class DraftedWorkflows:
             if holds_a_key(document):
                 # Never the value, nor where it is: only that the read-back was refused.
                 log.warning("refused to read %s back from the sandbox: it holds a key", drafted_id)
-                return Refused(KEY_IN_N8N)
+                return await self._put_back(uow, kept, copy, person, Refused(KEY_IN_N8N))
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
-                return Refused(N8N_NOT_READY)
+                return await self._put_back(uow, kept, copy, person, Refused(N8N_NOT_READY))
             read = read_back(
                 document,
                 opened.plan,
@@ -972,7 +977,7 @@ class DraftedWorkflows:
                 self._zone,
             )
             if isinstance(read, NotReadBack):
-                return Refused(read.words)
+                return await self._put_back(uow, kept, copy, person, Refused(read.words))
             plan = never_guessed(read.plan)
             new = await self._keep(
                 uow.conn,
@@ -993,6 +998,38 @@ class DraftedWorkflows:
         log.info("%s read %s back from the sandbox n8n", person.user_id, drafted_id)
         await self._started(drafted_id, new, adopt=held.workflow_id)
         return await self._viewed(drafted_id, person)
+
+    async def _put_back(
+        self, uow: UnitOfWork, kept: Kept, copy: HeldCopyOut, person: Principal, refused: Refused
+    ) -> Refused | Unavailable:
+        """Done kept nothing, so the copy goes back into the person's space to put right. Why it
+        didn't go back, when it didn't, else why Done kept nothing."""
+        held = kept.in_n8n
+        assert held is not None
+        opened = kept.revision(held.revision)
+        assert opened.digest is not None
+        if self._editors is None:
+            return refused
+        editing = await self._editors.editing(person.user_id)
+        if not isinstance(editing, CanEdit):
+            return refused
+        back = await self._copies.back_in_space(kept.drafted_id, opened.digest, copy, editing.email)
+        match back:
+            case str() as workflow_id:
+                pass
+            case SandboxRefused():
+                return Refused(REFUSED_THERE)
+            case NoSandboxAccount():
+                return Refused(SANDBOX_NOT_MADE)
+            case SandboxDidntAnswer() | None:
+                return Unavailable(NOT_OPENED)
+        if workflow_id != held.workflow_id:
+            await record(uow.conn, kept.drafted_id, opened.number, CopyBuilt(workflow_id), uow.now)
+            await uow.conn.execute(
+                "UPDATE builder.drafted_workflows SET in_n8n_id = %s WHERE drafted_id = %s",
+                (workflow_id, kept.drafted_id),
+            )
+        return refused
 
     async def build_in_sandbox(
         self, person: Principal, idempotency_key: str | None = None

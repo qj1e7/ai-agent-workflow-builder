@@ -86,6 +86,7 @@ def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_set_up(
     done = f"/api/v1/drafted-workflows/{drafted_id}/n8n/done"
     view = api.post(erin, done, expect=(200,)).json()
     assert (view["revision"], view["made_by"], view["in_n8n"]) == (2, "n8n", None)
+    assert not member.can_open(copy_id), "Done took it out of her space, so no edit goes unseen"
     view = drafted_now(api, drafted_id, ("draft",))
     assert view["name"] == name
     if view["question"] == APPROVERS:
