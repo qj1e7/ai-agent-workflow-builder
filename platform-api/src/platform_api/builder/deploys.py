@@ -862,14 +862,16 @@ def may_carry(
     """Whether `document` differs from `source` only as `path` may make it differ, each as n8n
     runs it. For save_schedule and add_the_yes_back, `source` is the deployed version it came
     from. For engine_move it is code's own layout of the version in use, as nothing deployed it
-    on the shared run workflow."""
+    on the shared run workflow, and no Approver saw it: it may never have a write some path
+    reaches with no Ask an Approver step."""
     match path:
         case "save_schedule":
             return _when_aside(document) == _when_aside(source)
         case "add_the_yes_back":
             return run_digest(document) == run_digest(add_yes(source, use_case_id).document)
         case "engine_move":
-            return run_digest(document) == run_digest(source)
+            asked = all(asked_before_writes(document).values())
+            return asked and run_digest(document) == run_digest(source)
 
 
 WHEN_SETTINGS: Final = frozenset({"timezone", "errorWorkflow"})
