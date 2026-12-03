@@ -16,7 +16,7 @@ every path to it passes an Ask an Approver step."""
 import asyncio
 import contextlib
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast, get_args
@@ -385,12 +385,9 @@ class Deploys:
         """Sends each press still to be sent, follows each deploy waiting for an Approver, works
         out what each record is missing, then takes every step that is due."""
         now = now or self._db.clock()
-        for deploy in await self._all("state = 'pressed'"):
-            await self._resend(deploy)
-        for deploy in await self._all("state = 'waiting'"):
-            await self._follow(deploy)
-        for deploy in await self._all("systems IS NULL OR run_digest IS NULL AND state = 'on'"):
-            await self._fill(deploy)
+        await self._each("state = 'pressed'", self._resend)
+        await self._each("state = 'waiting'", self._follow)
+        await self._each("systems IS NULL OR run_digest IS NULL AND state = 'on'", self._fill)
         async with self._db.transaction("builder") as uow:
             rows = await (
                 await uow.conn.execute(
@@ -414,7 +411,19 @@ class Deploys:
             except Exception as error:
                 log.exception("deploy %s: the %s step failed", deploy.deploy_id, deploy.state)
                 step = TryAgain(f"the step could not be done ({type(error).__name__})")
-            await self._after(deploy, step, now)
+            try:
+                await self._after(deploy, step, now)
+            except Exception:
+                log.exception("deploy %s: the %s step was not kept", deploy.deploy_id, deploy.state)
+
+    async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
+        """Takes each deploy alone. One the worker can't take is logged and left where it is, so
+        nothing of it moves, and the rest go on (DG4 safety review, minor 10)."""
+        for deploy in await self._all(where):
+            try:
+                await take(deploy)
+            except Exception:
+                log.exception("deploy %s: the worker could not take it", deploy.deploy_id)
 
     async def _step(self, deploy: Deploy) -> Step:
         presser = await self._presser(deploy)
