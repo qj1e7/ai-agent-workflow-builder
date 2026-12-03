@@ -452,7 +452,7 @@ describe('the set-up approval page', () => {
     expect(shown).toContain('The Jira project” “MOCK” Guessed, and can be changed')
     expect(html, 'a guess is marked, never shown as given').toMatch(/data-mark="guessed"[^>]*>Guessed, and can be changed</)
     expect(shown).toContain('Safety checks')
-    expect(shown).toContain('Fixed for you')
+    expect(shown).toContain('Added by the platform')
     for (const fixed of base.report.fixed) expect(shown).toContain(fixed.words)
     expect(shown).toContain('Passed')
     for (const passed of base.report.passed) expect(shown).toContain(passed.words)
