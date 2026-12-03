@@ -595,6 +595,12 @@ def by_someone_unknown(e: Engine) -> None:
     e.pinned.versions["v1"] = RanVersion("safe", Publisher(None))
 
 
+def tried_beside(e: Engine) -> None:
+    """The draft an Approver said yes to, tried beside the version in use, counts only for its
+    test run."""
+    e.pinned.versions["v1"] = RanVersion("safe", None, tried=True)
+
+
 def paused(e: Engine) -> None:
     e.pinned.on = False
 
@@ -611,6 +617,7 @@ def deleted(e: Engine) -> None:
             by_someone_unknown,
             "Someone we don't know published this version, so the run can't be retried.",
         ),
+        (tried_beside, "This version failed the check, so the run can't be retried."),
         (paused, "This workflow is not on, so the run can't be retried."),
         (deleted, "This workflow was deleted, so the run can't be retried."),
     ],
