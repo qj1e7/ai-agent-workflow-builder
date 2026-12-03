@@ -49,8 +49,7 @@ export function Touches({ touches }: { touches: readonly ExplainTouch[] }) {
   )
 }
 
-/** One flag the check found, with where, why and what accepting it means. */
-/** A flag, with whatever the screen offers to clear it after the words. */
+/** One thing the check found, with where and why, and who can clear it when it is a stop. A risk note has nothing to clear, so it says no such thing. */
 export function Flag({ flag, children }: { flag: ExplainFlag; children?: ReactNode }) {
   return (
     <li>
@@ -61,7 +60,7 @@ export function Flag({ flag, children }: { flag: ExplainFlag; children?: ReactNo
             In <Quoted text={flag.block} />.{' '}
           </>
         )}
-        {flag.why} {flag.takes}
+        {flag.takes === '' ? flag.why : `${flag.why} ${flag.takes}`}
       </span>
       {children}
     </li>

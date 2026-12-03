@@ -16,21 +16,24 @@ export interface Part {
   readonly mark: Mark
   readonly label: ReactNode
   readonly body: ReactNode
+  /** The label and the body use the full row, under the mark, as a cross does. */
+  readonly wide?: boolean
 }
 
 function MarkIcon({ mark }: { mark: Mark }) {
   if (mark === 'ok') return <IconCheck size={13} strokeWidth={3} />
   if (mark === 'no') return <IconX size={12} strokeWidth={3} />
+  if (mark === 'note') return <>!</>
   return <>?</>
 }
 
 /** Every part of a request with its mark (spec 6.5). The mark is said in words for a screen reader, so it is never colour alone. */
-export function PartsList({ parts, short = false }: { parts: readonly Part[]; short?: boolean }) {
+export function PartsList({ parts, short = false, label = 'Each part of your request' }: { parts: readonly Part[]; short?: boolean; label?: string }) {
   if (parts.length === 0) return null
   return (
-    <ul className={styles['parts']} data-short={short || undefined} aria-label="Each part of your request">
+    <ul className={styles['parts']} data-short={short || undefined} aria-label={label}>
       {parts.map((part) => (
-        <li key={part.key} className={styles['part']} data-mark={part.mark} data-part={part.key}>
+        <li key={part.key} className={styles['part']} data-mark={part.mark} data-part={part.key} data-wide={part.wide || part.mark === 'no' || undefined}>
           <span className={styles['mark']} aria-hidden="true">
             <MarkIcon mark={part.mark} />
           </span>

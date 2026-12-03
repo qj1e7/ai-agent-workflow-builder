@@ -106,6 +106,28 @@ describe('the deploy approval page an Approver reads', () => {
     expect(shown).not.toContain('Key renewed')
   })
 
+  describe('What looks risky', () => {
+    const note = (block: string, what: string) => ({ rule: 'operation_off', block, what, why: 'n8n’s own blocks don’t ask for approval on each run.', clears: 'note', takes: '' }) as const
+    const withNotes = (count: number): DeployApprovalView => {
+      const base = bobSetUp as DeployApprovalView
+      return { ...base, report: { ...base.report, flags: Array.from({ length: count }, (_, at) => note(`Block ${String(at)}`, `Does something ${String(at)}`)) } }
+    }
+    const risky = (view: DeployApprovalView) => text(/<section[^>]*aria-label="What looks risky"[\s\S]*?<\/section>/.exec(draw(view, null))?.[0] ?? '')
+
+    it.each([
+      [0, 'What looks risky Nothing looks risky.'],
+      [1, 'What looks risky 1 thing looks risky. Does something 0 In “Block 0” . n8n’s own blocks don’t ask for approval on each run.'],
+    ])('with %i risk notes reads the count, then each note’s what, where and why, and nothing about clearing it', (count, said) => {
+      expect(risky(withNotes(count))).toBe(said)
+    })
+
+    it('counts three and lists three', () => {
+      const said = risky(withNotes(3))
+      expect(said.startsWith('What looks risky 3 things look risky.')).toBe(true)
+      for (const at of [0, 1, 2]) expect(said).toContain(`Does something ${String(at)} In “Block ${String(at)}” .`)
+    })
+  })
+
   it('says when some paths skip the Ask an Approver step', () => {
     const skipping: DeployApprovalView = { ...view, writes: [{ block: 'Make the ticket', asked: false, words: 'Some paths skip the Ask an Approver step' }] }
     expect(text(draw(skipping, null))).toContain('Make the ticket Some paths skip the Ask an Approver step')

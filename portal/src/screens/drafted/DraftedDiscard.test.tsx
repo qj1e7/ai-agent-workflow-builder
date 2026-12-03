@@ -18,7 +18,9 @@ import { DeployApproval, deployApprovalPill } from './DeployApprovalPage'
 
 const scope = createDevSession(null).cacheScope()
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replaceAll('&quot;', '"').replace(/\s+/g, ' ').trim()
-const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
+/** The card's foot and links. The Approval step buttons sit in its body and have their own tests. */
+const buttons = (html: string) =>
+  [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? '')).filter((label) => !/^(?:Remove the step|Put it back)/.test(label))
 
 function render(node: React.ReactNode, view?: DraftedWorkflowView): string {
   const queryClient = new QueryClient()

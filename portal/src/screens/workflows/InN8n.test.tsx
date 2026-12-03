@@ -12,7 +12,7 @@ import { App } from '../../App'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { Me, PersonOut, WorkflowChangeOut, UseCaseN8nView, UseCaseView } from '../../api/types'
-import { SAFE_BLOCKS } from './n8nChange'
+import { EVERY_BLOCK_WORKS } from './n8nChange'
 import { opensInN8nAs } from './N8nLoginHint'
 
 const noSandbox = noSandboxFixture as WorkflowChangeOut
@@ -75,7 +75,7 @@ describe('the workflow page’s Summary and In n8n tabs', () => {
     expect(tabs(render())).toEqual(['Summary', 'In n8n (shown)'])
     const bob = render({ me: BOB })
     expect(tabs(bob), 'an Approver never has n8n access').toEqual([])
-    expect(text(main(bob)), 'and the address can’t open the tab for them').not.toContain(SAFE_BLOCKS)
+    expect(text(main(bob)), 'and the address can’t open the tab for them').not.toContain(EVERY_BLOCK_WORKS)
     expect(tabs(render({ me: { ...ALICE, n8n_access: false } }))).toEqual([])
   })
 
@@ -87,10 +87,10 @@ describe('the workflow page’s Summary and In n8n tabs', () => {
 })
 
 describe('the In n8n tab', () => {
-  it('shows the version in use, the safe-blocks line and the canvas, and no button where there is no sandbox n8n', () => {
+  it('shows the version in use, the every-block line and the canvas, and no button where there is no sandbox n8n', () => {
     const html = render()
     expect(text(main(html))).toContain('Version 1, published by Carol, ')
-    expect(text(main(html))).toContain(SAFE_BLOCKS)
+    expect(text(main(html))).toContain(EVERY_BLOCK_WORKS)
     expect(main(html)).toContain('<title')
     expect(text(main(html))).toContain('LangGraph release check in n8n: Mon 8:00, Start from the Portal, Read release')
     expect(buttons(html)).toEqual([])

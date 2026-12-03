@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconCheck, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
-import { ADD_THE_YES_BACK, SAVE_AGAIN, UNDO } from './n8nChange'
+import { SAVE_AGAIN, UNDO } from './n8nChange'
 import { putBackButton, type Banner } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -10,7 +10,7 @@ const BANNER_ICON: Record<Banner['tone'], Icon | null> = { ok: IconCheck, wait: 
 type Action = NonNullable<Banner['action']>
 
 /** The banner's actions that are the state's main one. The page draws no other primary button beside them. */
-const PRIMARY: ReadonlySet<Action['kind']> = new Set(['resume', 'decide', 'yes', 'resave', 'putback'])
+const PRIMARY: ReadonlySet<Action['kind']> = new Set(['resume', 'decide', 'resave', 'putback'])
 
 /** The actions that sit in the page's title row, beside Change and Pause, instead of in a banner. */
 export const titleRowAction = (action: Banner['action']): action is Extract<NonNullable<Banner['action']>, { kind: 'resume' | 'decide' | 'open' }> =>
@@ -32,8 +32,8 @@ interface BannerViewProps {
   readonly banner: Banner
   readonly resuming: boolean
   readonly onResume: () => void
-  /** Presses Add the yes back, Undo or Save the schedule again. The page asks the platform. */
-  readonly onRepublish?: (action: Extract<NonNullable<Banner['action']>, { kind: 'yes' | 'undo' | 'resave' }>) => void
+  /** Presses Undo or Save the schedule again. The page asks the platform. */
+  readonly onRepublish?: (action: Extract<NonNullable<Banner['action']>, { kind: 'undo' | 'resave' }>) => void
   readonly republishing?: boolean
   /** Presses Put back the approved version. The page asks the platform. */
   readonly onPutBack?: () => void
@@ -68,12 +68,6 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
         <ButtonLink to={`/runs/${action.runId}`} variant={variant}>
           Review and decide
         </ButtonLink>
-      )
-    case 'yes':
-      return (
-        <Button variant={variant} loading={republishing} onClick={() => onRepublish(action)}>
-          {ADD_THE_YES_BACK}
-        </Button>
       )
     case 'undo':
       return (

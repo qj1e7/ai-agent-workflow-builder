@@ -78,7 +78,7 @@ describe('the order of what needs you', () => {
   })
 
   it('lists a workflow that can’t run in Needs you, counts it, and opens what to fix', () => {
-    const fix = { use_case_id: 'uc_fix', use_case_name: 'LangGraph release check', why: 'needs_a_fix' } as const
+    const fix = { use_case_id: 'uc_fix', use_case_name: 'LangGraph release check', why: 'cant_run' } as const
     const home = { ...BOB, fixes: [fix], stopped: [STOP], stopped_total: 1 } as HomeOut
     const needs = needsOf(home)
     expect(needs.shown.map((need) => need.kind)).toEqual(['stopped', 'approval', 'fix', 'confirmation', 'confirmation'])
