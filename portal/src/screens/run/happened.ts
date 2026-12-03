@@ -45,8 +45,17 @@ function inWhere(actions: readonly Pick<ApprovalActionView, 'connector'>[]): str
   return where.size === 1 ? ` in ${[...where].join('')}` : ''
 }
 
+/** The line over the next steps of a request that proposes nothing, in each tense. */
+const NEXT_STEPS_LINE: Readonly<Record<Tense, string>> = {
+  wants: 'Its next steps wait for your approval.',
+  doing: 'Its next steps are running.',
+  did: 'Its next steps ran after approval.',
+  wanted: 'Its next steps waited for approval.',
+}
+
 /** "This run wants to create 1 Jira ticket in MOCK:", the line over the ticket preview. */
 export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense): string {
+  if (actions.length === 0) return NEXT_STEPS_LINE[tense]
   const tickets = actions.length > 0 && actions.every(isTicket)
   const projects = [...new Set(actions.flatMap((action) => (typeof action.target['project'] === 'string' ? [action.target['project']] : [])))]
   const where = tickets ? (projects.length === 1 ? ` in ${projects.join('')}` : '') : inWhere(actions)
