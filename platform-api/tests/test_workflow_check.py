@@ -24,6 +24,7 @@ from platform_api.orchestration import (
     asked_before_writes,
     fed_by,
     grade,
+    holds_a_key,
     pin_for_tests,
     unpinned_for_tests,
 )
@@ -1176,6 +1177,30 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
     assert allowed, "compose names the hosts n8n lets through"
     for host in allowed:
         assert PLATFORM.named(f"http://{host}:8001/"), host
+
+
+GITHUB_TOKEN_SHAPE = "ghp_" + "a1B2" * 9
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("pinData", {"Read release": [{"json": {"token": GITHUB_TOKEN_SHAPE}}]}),
+        ("settings", {"timezone": TEAM_ZONE, "note": GITHUB_TOKEN_SHAPE}),
+        ("staticData", {"node:Daily 8:00": {"seen": GITHUB_TOKEN_SHAPE}}),
+    ],
+)
+def test_safety_a_key_shape_beside_the_blocks_stops_and_never_shows(
+    field: str, value: dict[str, Any]
+) -> None:
+    """The Fable review of DG10, minor 5. A version keeps its pinned output, settings and saved
+    state as it keeps its blocks, so a real key there would leave the sandbox too (P2)."""
+    document = release_check()
+    document[field] = {**document.get(field, {}), **value}
+    [found] = [f for f in grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).stops]
+    assert (found.rule, found.block) == ("key_shaped", None)
+    assert GITHUB_TOKEN_SHAPE not in found.text
+    assert holds_a_key(document)
 
 
 def test_a_password_in_an_address_stops_as_a_key_and_never_shows() -> None:
