@@ -170,6 +170,7 @@ from platform_api.orchestration import (
     deploy_link,
     grade,
     holds_a_key,
+    put_back,
     set_up_ended,
     workflow_digest,
 )
@@ -1098,10 +1099,10 @@ class DraftedWorkflows:
     ) -> DraftedWorkflowView | Refused | Forbidden | NotFound | Unavailable:
         """Done in n8n: takes the copy the person edited out of their space in the sandbox n8n,
         so nothing they save after Done goes unseen, then reads it back as a new revision they
-        made, laid out again with the platform's keys put back, checked again and tried on
-        practice systems again. Their copy becomes the new revision's copy. What a plan can't
-        hold, or anything shaped like a key, comes back as words, and the copy goes back into
-        their space to put right."""
+        made, laid out again with what the sandbox hid and the platform's keys put back, checked
+        again and tried on practice systems again. Their copy becomes the new revision's copy.
+        What a plan can't hold, or anything shaped like a key, comes back as words, and the copy
+        goes back into their space to put right."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1132,7 +1133,7 @@ class DraftedWorkflows:
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return await self._put_back(uow, kept, copy, person, Refused(N8N_NOT_READY))
             read = read_back(
-                document,
+                put_back(document, opened.document),
                 opened.plan,
                 opened.document,
                 await self._options(),

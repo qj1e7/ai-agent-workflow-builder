@@ -23,6 +23,7 @@ from platform_api.builder.changes import (
     APPROVAL_OFF,
     APPROVED,
     COPY_GONE,
+    COPY_REFUSED,
     DONE_FIRST,
     FLAGGED,
     LIVE,
@@ -239,6 +240,17 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
 async def c(v: Versions) -> AsyncIterator[ChangeLab]:
     assert {p.id for p in DEV_PEOPLE} >= {"alice", "bob", "carol"}
     yield lab_of(v, Sandbox())
+
+
+async def test_a_copy_refused_for_a_key_says_where_the_key_is(c: ChangeLab):
+    use_case_id, _ = await c.live()
+    key_in = "A value in “Call it” looks like a key. Put keys on Settings, Systems, not in a block."
+    c.sandbox.refuses = [(key_in,)]
+
+    r = await c.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/changes")
+
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == f"{COPY_REFUSED} {key_in}"
 
 
 async def test_a_copy_of_the_version_in_use_opens_in_the_person_s_own_sandbox_space(c: ChangeLab):

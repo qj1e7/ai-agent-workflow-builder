@@ -254,7 +254,13 @@ from platform_api.orchestration.platform_keys import (
 )
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
-from platform_api.orchestration.sandbox import CopyOwner, copy_owner, sandbox_digest, sandbox_form
+from platform_api.orchestration.sandbox import (
+    CopyOwner,
+    copy_owner,
+    put_back,
+    sandbox_digest,
+    sandbox_form,
+)
 from platform_api.orchestration.sandbox_staff import (
     NO_ACCESS,
     NO_SANDBOX,
@@ -445,6 +451,7 @@ __all__ = [
     "CanEdit",
     "NO_SANDBOX",
     "SANDBOX_NOT_MADE",
+    "put_back",
     "sandbox_digest",
     "sandbox_form",
     "SandboxDown",

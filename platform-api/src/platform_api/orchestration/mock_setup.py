@@ -271,7 +271,7 @@ def plan_copy(
             **SIMULATION_SETTINGS,
         },
     }
-    left = _keys_left(document)
+    left = keys_left(document)
     if left:
         return SetupRefused(left)
     pinned = _pins(blocks, pins)
@@ -338,13 +338,19 @@ def _mock_key(
     return keys[kinds[0]] if kinds else None
 
 
-def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> dict[str, Any]:
-    ours = mode.node_type.startswith(OURS)
-    copied: dict[str, Any] = {
+def kept_of(node: Mapping[str, Any]) -> dict[str, Any]:
+    """What a copy keeps of a block, for a simulation or for editing in the sandbox: the fields
+    n8n runs it by, with every key the scrubber finds hidden."""
+    ours = str(node.get("type")).startswith(OURS)
+    return {
         field_name: _hidden(node[field_name], by_name=field_name == "parameters" and not ours)
         for field_name in KEPT_ON_A_BLOCK
         if field_name in node
     }
+
+
+def _copied(node: Mapping[str, Any], mode: BlockMode, key: MockKey | None) -> dict[str, Any]:
+    copied = kept_of(node)
     if key is None or mode.mock is None:
         return copied
     spec = KEYS[mode.mock]
@@ -421,14 +427,16 @@ def _read_as_written(name: object) -> bool:
     )
 
 
-def _keys_left(document: Mapping[str, Any]) -> tuple[RefusedBlock, ...]:
+def keys_left(document: Mapping[str, Any], *, names: bool = True) -> tuple[RefusedBlock, ...]:
     """The backstop: the copy read again whole, after the scrubber, so any key it left refuses the
-    version rather than reach the simulation n8n. A key is anything shaped like one, in a name or
-    a value, and in one of n8n's blocks, a plain value under a name for a key."""
+    version rather than reach the sandbox n8n. A key is anything shaped like one, in a name or a
+    value, and with `names`, in one of n8n's blocks, a plain value under a name for a key."""
     left: list[RefusedBlock] = []
     for node in cast(list[Mapping[str, Any]], document["nodes"]):
         name, node_type = str(node.get("name")), str(node.get("type"))
-        if _holds_a_key(node, by_name=not node_type.startswith(OURS)):
+        if KEY_SHAPE.search(name):
+            left.append(RefusedBlock(HIDDEN, node_type, KEY_IN_THE_WORKFLOW, "key"))
+        elif _holds_a_key(node, by_name=names and not node_type.startswith(OURS)):
             left.append(RefusedBlock(name, node_type, KEY_IN.format(block=name), "key"))
     links = cast(Mapping[str, object], document["connections"])
     for source, targets in links.items():
