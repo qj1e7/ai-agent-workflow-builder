@@ -27,6 +27,9 @@ from platform_api.orchestration.write_actions import Json
 NOT_ALLOWED: Final = ReadRefused("That Jira project is not one the platform may read.")
 UNBALANCED: Final = ReadRefused("The Jira query's brackets don't match, so it was not run.")
 UNCLOSED: Final = ReadRefused("The Jira query has a quote that isn't closed, so it was not run.")
+LOOSE_ESCAPE: Final = ReadRefused(
+    "The Jira query has a backslash outside quotes, so it was not run."
+)
 _ORDER_BY: Final = re.compile(r"(?<![\w.])order\s+by\b", re.IGNORECASE)
 
 
@@ -39,7 +42,8 @@ class JqlSearch(Protocol):
 def scoped(project: str, query: str) -> str | ReadRefused:
     """The query inside one project. The ORDER BY outside every quote and bracket is split off
     and kept last. Brackets and quotes must close, so the query's own brackets can't close the
-    one around it: `x) OR (project = OTHER` never runs."""
+    one around it: `x) OR (project = OTHER` never runs. A backslash outside quotes is refused,
+    so a bracket this scan counts is one Jira counts too."""
     depth, quote, escaped = 0, "", False
     order: re.Match[str] | None = None
     for at, char in enumerate(query):
@@ -52,6 +56,8 @@ def scoped(project: str, query: str) -> str | ReadRefused:
                 quote = ""
         elif char in "\"'":
             quote = char
+        elif char == "\\":
+            return LOOSE_ESCAPE
         elif char == "(":
             depth += 1
         elif char == ")":
