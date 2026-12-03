@@ -228,6 +228,10 @@ class Settings:
     blocks_api: BlocksApi | None = None
     """WAB_API_URL. Without it platform-api listens only on PLATFORM_API_PORT, and n8n calls it
     there, as before DG-NET."""
+    platform_services: tuple[str, ...] = ()
+    """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
+    as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
+    scripts/n8n-guards.sh checks it names every service that shares a network with n8n."""
 
 
 def _required(env: Mapping[str, str], name: str) -> str:
@@ -601,7 +605,19 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         simulation=simulation_with_its_editor(env),
         fix_model=fix_model_from_env(env),
         blocks_api=blocks_api_from_env(env),
+        platform_services=platform_services_from_env(env),
     )
+
+
+_SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+def platform_services_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    names = [name.strip().lower() for name in env.get("PLATFORM_SERVICES", "").split(",")]
+    for name in names:
+        if name and not _SERVICE_NAME.fullmatch(name):
+            raise ConfigError(f"PLATFORM_SERVICES names services by host name, not {name!r}.")
+    return tuple(sorted({name for name in names if name}))
 
 
 def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:

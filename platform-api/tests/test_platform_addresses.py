@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Iterable
 from ipaddress import ip_address
 
@@ -5,6 +6,7 @@ import httpcore
 import httpx
 import pytest
 
+from platform_api.auth import ConfigError
 from platform_api.orchestration.platform_addresses import (
     IpAddress,
     PlatformAddresses,
@@ -30,6 +32,7 @@ STACK = {
     "SIMULATION_START_SECRET": "s" * 32,
     "SANDBOX_ROUTES_SECRET": "r" * 32,
     "WAB_API_URL": "http://blocks-api:8001",
+    "PLATFORM_SERVICES": "portal,valkey",
 }
 OWN = platform_addresses(settings_from_env(STACK))
 
@@ -42,6 +45,8 @@ SERVICES = (
     "langfuse-web",
     "simulation-gateway",
     "blocks-api",
+    "portal",
+    "valkey",
 )
 LOOPBACK = (
     "localhost",
@@ -57,6 +62,8 @@ LOOPBACK = (
     "017700000001",
     "::ffff:127.0.0.1",
     "host.docker.internal:8000",
+    "ip6-localhost",
+    "ip6-loopback",
 )
 LINK_LOCAL = ("169.254.1.2", "http://[fe80::1]/", "2002:a9fe:0102::1")
 METADATA = (
@@ -64,6 +71,8 @@ METADATA = (
     "168.63.129.16",
     "[::ffff:a9fe:a9fe]",
     "64:ff9b::a83f:8110",
+    "100.64.0.1",
+    "http://[::ffff:100.100.1.1]/",
 )
 ELSEWHERE = (
     "10.0.0.1",
@@ -76,6 +85,7 @@ ELSEWHERE = (
     "mock-github",
     "postgresql://u:p@db.example:5432/app",
     "postgres://u:p@db.example/app?sslmode=require&connect_timeout=5&application_name=wab",
+    "https://api.example.com/search?host=web01",
 )
 UNCLEAR = (
     "",
@@ -109,6 +119,14 @@ UNCLEAR = (
     "postgresql:///app",
     "host=127.0.0.1 port=5432 dbname=app",
     "host=127.0.0.1",
+    "mongodb+srv://evil.example/db",
+    "redis://cache.example:6379",
+    "postgresql+psycopg://u@db.example/app?service=elsewhere",
+    "http://127.1.0x/",
+    "http://foo.0x7f/",
+    "http:5432",
+    "ftp:21",
+    "10.1",
     "db.example/app",
     "user@db.example",
 )
@@ -182,7 +200,7 @@ def test_the_host_read_is_the_one_n8n_reads_or_none(address: str, read_by_n8n: s
         assert host_of(read_by_n8n) == read
 
 
-def test_an_address_a_setting_writes_as_a_number_is_named():
+def test_an_address_a_setting_writes_as_a_number_is_named_in_every_form_that_carries_it():
     on_an_address = {
         **STACK,
         "DATABASE_URL_BUILDER": "postgresql://wab_builder:x@10.1.0.4:5432/platform",
@@ -190,12 +208,50 @@ def test_an_address_a_setting_writes_as_a_number_is_named():
     own = platform_addresses(settings_from_env(on_an_address))
     assert own.named("10.1.0.4")
     assert own.named("postgresql://someone@10.1.0.4/other")
+    for carried in ("[::ffff:10.1.0.4]", "::ffff:a01:4", "64:ff9b::a01:4", "2002:a01:4::1"):
+        assert own.named(carried), carried
     assert not own.named("10.1.0.5")
 
 
+def test_a_service_is_named_by_its_short_name_too_as_container_apps_answers_it():
+    on_azure = {**STACK, "AGENT_RUNTIME_URL": "https://agent-runtime.internal.example.io"}
+    own = platform_addresses(settings_from_env(on_azure))
+    assert own.named("agent-runtime")
+    assert own.named("http://agent-runtime:8100/v1/tools")
+
+
+def test_a_setting_is_read_as_written_with_any_query_and_one_with_no_host_stops_the_start():
+    with_options = {
+        **STACK,
+        "DATABASE_URL_BUILDER": "postgresql://wab_builder:x@pg-own:5432/platform?options=-c%20x",
+    }
+    assert platform_addresses(settings_from_env(with_options)).named("pg-own")
+    no_host = {**STACK, "DATABASE_URL_BUILDER": "postgresql:///platform"}
+    with pytest.raises(ConfigError, match="no host"):
+        platform_addresses(settings_from_env(no_host))
+
+
+def ips(*addresses: str) -> frozenset[IpAddress]:
+    return frozenset(ip_address(address) for address in addresses)
+
+
+OWN_ANSWERS: dict[str, frozenset[IpAddress]] = {
+    "localhost": ips("127.0.0.1"),
+    "postgres": ips("172.18.0.2"),
+    "n8n": ips("172.18.0.3"),
+    "agent-runtime": ips("172.18.0.4"),
+    "platform-api": ips("172.18.0.6"),
+    "cosmos": ips("172.18.0.7"),
+    "langfuse-web": ips("172.18.0.8"),
+    "simulation-gateway": ips("172.19.0.2"),
+    "blocks-api": ips("172.20.0.5"),
+    "portal": ips("172.18.0.9"),
+}
+"""Every host the settings name resolves, and valkey, whose profile is off, resolves to none."""
 ANSWERS: dict[str, frozenset[IpAddress]] = {
-    "postgres": frozenset({ip_address("172.18.0.2")}),
-    "n8n": frozenset({ip_address("172.18.0.3")}),
+    **OWN_ANSWERS,
+    "mapped.example": ips("::ffff:172.18.0.2"),
+    "portal-rebound.example": ips("172.18.0.9"),
     "metadata.example": frozenset({ip_address("169.254.169.254")}),
     "loop.example": frozenset({ip_address("127.0.0.1")}),
     "rebound.example": frozenset({ip_address("10.9.9.9"), ip_address("172.18.0.2")}),
@@ -208,7 +264,7 @@ async def answer(host: str) -> frozenset[IpAddress]:
     return ANSWERS.get(host, frozenset())
 
 
-RESOLVED = PlatformAddresses(OWN.hosts, resolve=answer)
+RESOLVED = PlatformAddresses(OWN.hosts, OWN.services, resolve=answer)
 
 
 @pytest.mark.anyio
@@ -221,6 +277,8 @@ RESOLVED = PlatformAddresses(OWN.hosts, resolve=answer)
         "postgres",
         "unknown.example",
         "http://127.0.0.1\\@jira.devnet.example/",
+        "postgres://u@mapped.example/app",
+        "portal-rebound.example",
     ],
 )
 async def test_a_name_that_resolves_to_a_platform_address_or_to_nothing_is_reached(address: str):
@@ -328,4 +386,59 @@ async def test_platform_api_never_connects_to_a_platform_address_or_a_name_that_
     async with httpx.AsyncClient(transport=VettedTransport(RESOLVED, network)) as client:
         with pytest.raises(httpx.ConnectError):
             await client.get(url)
+    assert network.connected == []
+
+
+@pytest.mark.anyio
+async def test_a_platform_host_that_resolves_to_nothing_leaves_nothing_judged_reachable():
+    async def postgres_gone(host: str) -> frozenset[IpAddress]:
+        return frozenset() if host == "postgres" else ANSWERS.get(host, frozenset())
+
+    own = PlatformAddresses(OWN.hosts, OWN.services, resolve=postgres_gone)
+    assert await own.reached("https://jira.devnet.example")
+
+
+class Refusing(Network):
+    """Refuses its first address, as a host whose first record is down does."""
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        if not self.connected:
+            self.connected.append((host, port))
+            raise httpcore.ConnectError("refused")
+        return await super().connect_tcp(host, port, timeout, local_address, socket_options)
+
+
+@pytest.mark.anyio
+async def test_platform_api_tries_each_checked_address_until_one_answers():
+    async def two(host: str) -> frozenset[IpAddress]:
+        return (
+            ips("10.9.9.8", "10.9.9.9") if host == "two.example" else ANSWERS.get(host, frozenset())
+        )
+
+    network = Refusing()
+    transport = VettedTransport(PlatformAddresses(OWN.hosts, OWN.services, resolve=two), network)
+    async with httpx.AsyncClient(transport=transport) as client:
+        answer = await client.get("http://two.example/")
+    assert answer.status_code == 204
+    assert network.connected == [("10.9.9.8", 80), ("10.9.9.9", 80)]
+
+
+@pytest.mark.anyio
+async def test_a_lookup_that_hangs_ends_at_the_connect_timeout():
+    async def hangs(host: str) -> frozenset[IpAddress]:
+        await asyncio.Event().wait()
+        return frozenset()
+
+    network = Network()
+    transport = VettedTransport(PlatformAddresses(OWN.hosts, resolve=hangs), network)
+    async with httpx.AsyncClient(transport=transport, timeout=0.2) as client:
+        with pytest.raises(httpx.ConnectTimeout):
+            await asyncio.wait_for(client.get("http://slow.example/"), 5)
     assert network.connected == []
