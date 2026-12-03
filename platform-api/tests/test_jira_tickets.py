@@ -90,6 +90,7 @@ async def test_a_query_runs_inside_its_project_with_its_order_kept_last(
         "statusCategory = Done)",
         'text ~ "never closed',
         "summary ~ 'it\\' OR project = OPS",
+        "\\( ) OR project = OPS OR (summary ~ x \\)",
     ],
 )
 async def test_a_query_that_could_reach_past_its_project_is_refused_and_never_sent(query: str):
