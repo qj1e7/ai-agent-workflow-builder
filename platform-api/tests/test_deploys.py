@@ -56,7 +56,7 @@ from platform_api.shared import ApprovalId, UserId
 from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
-from tests.test_drafted_workflows import HELD, Lab, Rules, lab
+from tests.test_drafted_workflows import HELD, Lab, Rules, drafted, lab, without_an_ask
 from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
 pytestmark = pytest.mark.anyio
@@ -100,6 +100,24 @@ async def test_with_approval_on_a_press_waits_for_an_approver_who_is_not_a_party
     assert lab.n8n.saved == [], "nothing is in the platform's n8n before the yes"
     again = await lab.deploy(view["drafted_id"], view["revision"], user="carol")
     assert again.status_code == 409, "a second press while it waits, with approval on"
+
+
+async def test_a_draft_deployed_with_a_risk_note_keeps_it_in_its_version_s_findings(lab: Lab):
+    """A workflow's findings are what the checker found in the version in use, one per stop or
+    risk note. A draft whose write has no Ask an Approver step deploys with that note."""
+    lab.drafter.answers = [drafted(without_an_ask())]
+    view = await lab.mine((await lab.start(user="alice"))["drafted_id"])
+
+    after = await lab.deployed(view, user="carol")
+
+    assert (after["state"], after["deploy"]["state"]) == ("deployed", "on")
+    async with lab.db.connection("builder") as conn:
+        rows = await (
+            await conn.execute("SELECT grade, findings FROM builder.use_case_versions")
+        ).fetchall()
+    assert [(row["grade"], row["findings"]) for row in rows] == [
+        ("can_run", ['"Make the ticket" makes its changes with no approval on each run.'])
+    ]
 
 
 async def test_bob_s_approve_and_deploy_moves_tests_and_turns_it_on_as_the_presser(lab: Lab):

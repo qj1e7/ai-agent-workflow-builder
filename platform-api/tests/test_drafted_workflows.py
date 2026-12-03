@@ -658,9 +658,9 @@ async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     assert (refused.status_code, refused.json()["detail"]) == (409, why)
 
 
-async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: Lab):
-    """A write with no Ask an Approver step runs with no approval on each run. The card says
-    what looks risky, and Deploy to live still shows (ADR 0061, section 5)."""
+def without_an_ask() -> WorkflowPlan:
+    """The release check with its Ask an Approver step taken out, so the write runs with no
+    approval on each run: a risk note, not a stop."""
     plan = release_check().model_dump()
     plan["blocks"] = [b for b in plan["blocks"] if b["name"] != "Ask for a yes"]
     plan["wires"] = [
@@ -673,7 +673,13 @@ async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: 
             "input_index": 0,
         },
     ]
-    lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
+    return WorkflowPlan.model_validate(plan)
+
+
+async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: Lab):
+    """A write with no Ask an Approver step runs with no approval on each run. The card says
+    what looks risky, and Deploy to live still shows (ADR 0061, section 5)."""
+    lab.drafter.answers = [drafted(without_an_ask())]
     view = await lab.mine((await lab.start())["drafted_id"])
 
     assert (view["risky"], view["needed"], view["can_deploy"]) == (1, 0, True)
