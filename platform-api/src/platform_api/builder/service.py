@@ -231,6 +231,19 @@ def _set_up_approved(row: Mapping[str, Any]) -> bool:
     return row["made_in_n8n_by"] is None
 
 
+async def _a_drafted_draft(conn: Connection, use_case_id: str) -> bool:
+    """A Draft a drafted workflow owns: set up before ADR 0061 and never turned on, or moved by a
+    deploy that hasn't turned it on."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.use_cases u JOIN builder.drafted_workflows w"
+            " ON w.use_case_id = u.use_case_id WHERE u.use_case_id = %s AND u.draft",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return row is not None
+
+
 def _own(row: Mapping[str, Any]) -> bool:
     """Carried by an n8n workflow of its own, not the shared run workflow (ENGINE-PLAN 2.6)."""
     return row["engine"] == "own" and row["n8n_workflow_id"] is not None
@@ -498,6 +511,12 @@ class ScheduleInN8n:
 
 
 @dataclass(frozen=True)
+class NotDeployed:
+    """A Draft a drafted workflow owns goes on only as the last step of its Deploy to live (ADR
+    0061). From DG5 a Planner layout's does too."""
+
+
+@dataclass(frozen=True)
 class DeployedVersion:
     """The version a deploy moved into the platform's n8n, and tested."""
 
@@ -761,9 +780,13 @@ class Builder:
 
     async def turn_on_use_case(
         self, use_case_id: str, principal: Principal
-    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | None:
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotDeployed | None:
         """Publishes a draft's version 1 and turns it on. An own workflow reads On only once n8n
-        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing."""
+        has every trigger live (ENGINE-PLAN 2.5). Asking again changes nothing. A drafted
+        workflow's Draft is refused: only Deploy to live turns it on (`turn_on_deployed`)."""
+        async with self._db.connection("builder") as conn:
+            if await _a_drafted_draft(conn, use_case_id):
+                return NotDeployed()
         moved = await self._move(
             use_case_id, lambda state, _template, _now: turn_on(state), principal.user_id
         )
