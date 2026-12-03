@@ -12,8 +12,9 @@ recorded one goes on. The drift check also turns off a workflow whose live versi
 the recorded one."""
 
 import importlib
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, LiteralString, cast
+from typing import Any, Literal, LiteralString, cast
 
 import httpx
 import psycopg
@@ -84,12 +85,14 @@ async def first_call(
     ran: str,
     nonce: str | None = None,
     facts: BuilderWorkflowFacts | None = None,
+    ran_with: Mapping[str, Any] | None | Literal["as in n8n"] = "as in n8n",
 ) -> tuple[httpx.Response, FakeSources]:
-    """n8n runs version `ran`, with the settings the workflow has in n8n now, and Record the
-    run, the block after its trigger, makes the run's first call to our API's node route."""
+    """n8n runs version `ran`, with the settings the workflow has in n8n now unless `ran_with`
+    says others, or none, and Record the run, the block after its trigger, makes the run's first
+    call to our API's node route."""
     h, app = v.own.lab.h, v.own.lab.app
     sources = FakeSources()
-    settings = v.n8n.workflows[workflow_id].get("settings")
+    settings = v.n8n.workflows[workflow_id].get("settings") if ran_with == "as in n8n" else ran_with
     facts_of_it = ExecutionFacts(workflow_id, mode, None, nonce, ran, settings)
     executions = Executions({EXECUTION: facts_of_it})
     facts = facts or v.builder.facts
@@ -266,4 +269,21 @@ async def test_a_run_stops_once_a_system_its_record_names_points_elsewhere(v: Ve
     answer, sources = await first_call(v, workflow_id, "trigger", live, facts=elsewhere)
 
     assert refused(answer, VERSION_FAILED), answer.text
+    assert sources.reads == []
+
+
+async def test_an_execution_n8n_gives_no_settings_for_stops_at_its_first_call(v: Versions):
+    """The lead's security review of DG7: "no settings from n8n" must never read as settings that
+    match, even a record's empty ones, as the backfill writes for a version that had none."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET settings = '{}' WHERE use_case_id = %s", (use_case_id,)
+        )
+
+    answer, sources = await first_call(v, workflow_id, "trigger", stored, ran_with=None)
+
+    assert refused(answer, VERSION_FAILED), answer.text
+    assert await v.own.lab.runs() == []
     assert sources.reads == []
