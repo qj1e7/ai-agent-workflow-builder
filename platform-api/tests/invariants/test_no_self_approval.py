@@ -13,7 +13,8 @@ in DECIDES.
 From DG7 a write the deploy record doesn't ask an Approver for makes its changes with no request,
 so nobody's approval stands behind them. It makes only what its own blocks proposed, never a
 change from a block that feeds a write an Approver is asked for, and only from the block n8n's
-own record says it runs, so no approval can be skipped through it (the lead's security review)."""
+own record says it runs, and a proposal counts as a block's only when n8n named that block as it
+ran, so no approval can be skipped through it (the lead's security reviews)."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
@@ -230,3 +231,16 @@ async def test_a_change_an_approver_is_asked_for_is_never_made_by_a_write_with_n
     await w.write(node=UNASKED_WRITE)
 
     assert [t.title for t in await w.h.jira.tickets()] == ["B"], "A waits for an Approver"
+
+
+async def test_a_change_proposed_under_another_block_s_name_is_never_made_with_no_ask(w: Writes):
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    running(w, "101", "Propose A")
+
+    assert await w.call("101", PROPOSE_A, "Propose B") == NOT_THE_RUNNING_BLOCK
+
+    running(w, "101", UNASKED_WRITE)
+    await w.write(node=UNASKED_WRITE)
+    assert await w.tickets() == []
