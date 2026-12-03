@@ -308,7 +308,7 @@ export interface RowProps {
 
 export function PersonRow({ person, me, operator, confirmation, askedByName, busy, changeInFlight, problem, notice, asking, onOperator, onApprover, onN8nAccess, onDecide, onAsk, onKeep }: RowProps) {
   const tone = personTone(person.display)
-  const status = personStatusWords(person)
+  const status = personStatusWords(person, me?.id === person.id)
   const pending = person.pending_approver !== null
   const operatorTicked = busy?.act === 'operator' && busy.to !== undefined ? busy.to : person.operator
   const approverTicked = busy?.act === 'approver' && busy.to !== undefined ? busy.to : person.approver || pending

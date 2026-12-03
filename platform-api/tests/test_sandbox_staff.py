@@ -17,8 +17,8 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.db import Database, utcnow
-from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration import sandbox_staff
+from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox_staff import (
     DIDNT_ANSWER,
@@ -173,15 +173,18 @@ async def test_an_operator_gets_a_sandbox_account_with_a_sealed_link_at_the_edit
     assert await lab.staff.login_of(CAROL) == "carol@example.test"
 
 
-async def test_asking_again_is_harmless_and_the_gateway_is_asked_once_a_minute(lab: Lab):
+async def test_asking_again_is_harmless_and_a_ready_account_is_asked_once_a_minute(lab: Lab):
     await lab.give(CAROL)
-    first = await lab.staff.mine(CAROL)
-    again = await lab.staff.mine(CAROL)
-    assert again.set_password_url == first.set_password_url
-    assert lab.gateway.asked == ["carol@example.test"]
+    await lab.staff.mine(CAROL)
+    await lab.staff.mine(CAROL)
+    assert lab.gateway.asked == ["carol@example.test"] * 2, "waiting for a password: every look"
+    lab.gateway.accept("carol@example.test")
+    await lab.staff.mine(CAROL)
+    await lab.staff.mine(CAROL)
+    assert lab.gateway.asked == ["carol@example.test"] * 3
     lab.clock.ahead = timedelta(minutes=2)
     await lab.staff.mine(CAROL)
-    assert lab.gateway.asked == ["carol@example.test"] * 2
+    assert lab.gateway.asked == ["carol@example.test"] * 4
     assert len(lab.gateway.users) == 1, "one account for the email, however often asked"
 
 

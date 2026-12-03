@@ -8,9 +8,9 @@ answers n8n's password link while the account waits for its password. It is seal
 shown only to its person at the sandbox editor's address, and dropped once the account is ready.
 It is never logged.
 
-The sandbox n8n's database is in memory, so what the gateway answered is asked again after a
-minute. An account whose person may no longer hold one is ended through the gateway by the settle
-loop. Nothing here reaches the platform's n8n.
+The sandbox n8n's database is in memory, so a ready account is asked again after a minute, and
+one waiting for its password on every look. An account whose person may no longer hold one is
+ended through the gateway by the settle loop. Nothing here reaches the platform's n8n.
 
 Where there is no sandbox, as on Azure today, nothing is asked and the words say so (decision 6).
 
@@ -36,6 +36,8 @@ from platform_api.shared import UserId
 log = logging.getLogger(__name__)
 
 ASK_AGAIN_AFTER: Final = timedelta(minutes=1)
+OTHERS_WAIT: Final = timedelta(seconds=2)
+"""How long the People list waits for the gateway to answer for other people's accounts."""
 SETTLE_EVERY: Final = timedelta(seconds=15)
 
 NO_ACCESS: Final = "Only people with n8n access can open n8n. An admin can add it in Settings."
@@ -152,6 +154,12 @@ _PERSON = (
 )
 
 
+def _state(kept: _Kept | str) -> AccountState:
+    if isinstance(kept, str):
+        return "none"
+    return "ready" if kept.sealed_link is None else "invited"
+
+
 def _person(row: Mapping[str, Any]) -> _Person:
     return _Person(
         UserId(row["id"]),
@@ -205,28 +213,36 @@ class SandboxStaff:
         return MyN8n(True, "invited", link, False, SET_PASSWORD, None)
 
     async def accounts(self, viewer: UserId | None = None) -> dict[UserId, AccountState]:
-        """The People list's view: each account of a person who may hold one, as the gateway last
-        answered, so it says what `mine` says. The viewer's own account is read as `mine` reads
-        it first, since the page asks for both at once: their row and their own line then agree
-        on every load. Other rows ask the gateway nothing."""
+        """The People list's view: each account of a person who may hold one, read as `mine`
+        reads it, so a row never says more than the sandbox n8n holds now. The viewer's own row
+        comes first and waits as long as their own line does, since the page asks for both at
+        once. The other rows wait for the gateway at most OTHERS_WAIT, and a row it didn't answer
+        for claims no account."""
         if not self.offered:
             return {}
+        said: dict[UserId, AccountState] = {}
         if viewer is not None and (row := await self._person(viewer)) is not None and row.may_hold:
-            await self._account(row)
+            said[viewer] = _state(await self._account(row))
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(
                     "SELECT p.id, p.email, p.n8n_access, p.removed_at IS NULL AS on_list,"
-                    " p.is_operator, p.is_approver, a.sealed_link IS NOT NULL AS invited"
-                    " FROM orchestration.sandbox_accounts a"
+                    " p.is_operator, p.is_approver FROM orchestration.sandbox_accounts a"
                     " JOIN orchestration.people p ON p.id = a.person_id"
                 )
             ).fetchall()
-        return {
-            UserId(row["id"]): "invited" if row["invited"] else "ready"
-            for row in rows
-            if _person(row).may_hold
-        }
+        others = [p for p in map(_person, rows) if p.may_hold and p.id != viewer]
+        asked: dict[UserId, asyncio.Task[_Kept | str]] = {}
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(OTHERS_WAIT.total_seconds()), asyncio.TaskGroup() as group:
+                for person in others:
+                    asked[person.id] = group.create_task(self._account(person))
+        said.update(
+            (person, _state(task.result()))
+            for person, task in asked.items()
+            if task.done() and not task.cancelled()
+        )
+        return said
 
     async def may_edit(self, person: UserId) -> bool:
         """Whether the People list lets the person edit in the sandbox n8n, which is linked. It
@@ -299,8 +315,9 @@ class SandboxStaff:
                 await asyncio.wait_for(self._nudged.wait(), every.total_seconds())
 
     async def _account(self, row: _Person) -> _Kept | str:
-        """The person's account as the gateway answered it within the last minute, else asked
-        again. Words when there is none to show."""
+        """The person's account, ready as the gateway answered it within the last minute, else
+        asked again. An account waiting for its password is always asked again, since the person
+        sets it in n8n and only the sandbox knows when. Words when there is none to show."""
         assert self._gateway is not None and self._box is not None
         kept = await self._kept(row.id)
         login = row.email.strip().lower()
@@ -311,7 +328,11 @@ class SandboxStaff:
                 return DIDNT_ANSWER
             await self._forget(row.id)
             kept = None
-        if kept is not None and self._db.clock() - kept.checked_at < ASK_AGAIN_AFTER:
+        if (
+            kept is not None
+            and kept.sealed_link is None
+            and self._db.clock() - kept.checked_at < ASK_AGAIN_AFTER
+        ):
             return kept
         answer = await self._gateway.sandbox_account(login)
         match answer:
