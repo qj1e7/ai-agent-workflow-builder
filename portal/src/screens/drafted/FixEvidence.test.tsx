@@ -49,6 +49,7 @@ function draw(v: SetUpApprovalView): string {
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
+const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 
 describe('the approval page for a fix', () => {
   it('says whose request it is, not whose draft', () => {
@@ -107,6 +108,14 @@ describe('the approval page for a fix', () => {
     const party = draw(view({ you_can_decide: false, why_not: 'You can’t approve your own work.' }))
     expect(buttons(party)).not.toContain('Approve')
     expect(text(party)).toContain('You can’t approve your own work.')
+  })
+
+  it('says where the fix stands after the yes in the words its run’s page shows, with the way to that page', () => {
+    const approved = view({ approval: { ...BASE.approval, status: 'approved', decided_by: 'Bob' }, you_can_decide: false, set_up: null })
+    const waits = draw({ ...approved, after_yes: { state: 'approved', words: 'An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.' } })
+    expect(text(waits)).toContain('Approved by Bob. An Approver approved it. Turn it back on to try the fix with a test run, which writes nothing.')
+    expect(text(waits)).not.toContain('Setting it up')
+    expect(links(waits), 'Turn back on is on the run’s page').toEqual([['Open the run', `/runs/${EVIDENCE.run_id}`]])
   })
 
   it('leaves a drafted workflow’s approval as it was', () => {

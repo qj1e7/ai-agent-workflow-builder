@@ -15,10 +15,12 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import changes as changes_module
 from platform_api.builder.changes import (
     APPROVAL_LINE,
+    APPROVED,
     COPY_GONE,
     DECIDED,
     DONE_FIRST,
     FLAGGED,
+    LIVE,
     NOT_AS_APPROVED,
     NOTHING_CHANGED,
     STALE,
@@ -378,6 +380,35 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
     assert (await c.v.view(use_case_id))["version"] == 1
     again = await c.open(use_case_id)
     assert again["change_id"] != sent["change_id"], "a new change can start"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "settled", "words"),
+    [("failed", "test_failed", TEST_FAILED.format(base=1)), ("passed", "live", LIVE.format(live=2))],
+)
+async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_its_workflow_does(
+    c: ChangeLab, outcome: Literal["passed", "failed"], settled: str, words: str
+):
+    """The walkthrough's E-11: Bob's page said "Setting it up in n8n." after the test run failed,
+    and kept saying it."""
+    _, _, sent = await c.sent()
+    approval_id, change_id = sent["approval_id"], sent["change_id"]
+
+    async def stands() -> tuple[Any, str]:
+        page = await c.page(approval_id, "bob")
+        return page["after_yes"], (await c.change(change_id))["said"]
+
+    assert (await stands())[0] is None, "nothing to say before the yes"
+    await c.decide(approval_id, "bob")
+    assert (await stands())[0] == {"state": "approved", "words": APPROVED}
+
+    await c.approvals.work_once()
+    page, said = await stands()
+    assert page == {"state": "testing", "words": said}
+
+    c.tries.outcome = outcome
+    await c.changes.work_once()
+    assert await stands() == ({"state": settled, "words": words}, words)
 
 
 async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeLab):
