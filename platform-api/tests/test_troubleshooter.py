@@ -503,3 +503,33 @@ def test_a_workflow_with_no_start_from_the_portal_is_named_and_not_safe_to_retry
     assert said.what_happened == advice.explanation
     assert said.safe_to_retry == f"No. This kind of stop can't be retried. {advice.suggestion}"
     assert (said.retry.possible, said.next) == (False, "report")
+
+
+ASKS_FOR_N8N = "someone with n8n access"
+NO_START = failure(
+    "DispatchFailed", False, "pending", f"n8n did not take the start: {NO_START_BLOCK}"
+)
+EVERY_STOP = [stopped(row) for row in STOPS] + [NO_START]
+
+
+def test_someone_with_n8n_access_is_never_told_to_ask_someone_with_it():
+    """Walk 3 of 3 Dec 2026, G-04: Carol has n8n access, so a step in n8n is hers to take."""
+    asked = [stop for stop in EVERY_STOP if ASKS_FOR_N8N in answers(stop).safe_to_retry]
+    assert len(asked) == 3
+    for stop in asked:
+        theirs = answers(stop, n8n_access=True)
+        said = f"{explain_failure(stop, n8n_access=True).suggestion} {theirs.safe_to_retry}"
+        assert ASKS_FOR_N8N not in said
+        assert "in n8n" in theirs.safe_to_retry
+    for stop in EVERY_STOP:
+        if stop not in asked:
+            assert answers(stop, n8n_access=True) == answers(stop)
+            assert explain_failure(stop, n8n_access=True) == explain_failure(stop)
+
+
+def test_a_version_that_failed_the_check_is_theirs_to_look_at_in_n8n():
+    stop = failure("SafetyDenied", False, "pending", "This version failed the check.")
+    assert answers(stop, n8n_access=True).safe_to_retry == (
+        "No. This kind of stop can't be retried. Nothing was read or written. Look at this "
+        "version in n8n, then start a new run once it passes the check."
+    )
