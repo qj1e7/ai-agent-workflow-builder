@@ -441,6 +441,12 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
                 return Refused(f"{_label(drawn, name)} isn't a web address n8n can use.")
+            if "@" in address.partition("://")[2].partition("/")[0]:
+                # Everyone signed in sees the address, and deploy records keep it unsealed.
+                return Refused(
+                    f"{_label(drawn, name)} holds a user name or password. Put only the address "
+                    "there, and the sign-in in its own fields."
+                )
             return Place(address, host, who)
         case Subdomain(name, domain):
             label = str(values.get(name) or "").strip().lower()
