@@ -794,6 +794,23 @@ def test_save_schedule_may_carry_a_new_time_and_nothing_else():
     assert may_carry("save_schedule", "uc", laid, rewired) is False
 
 
+def test_a_carried_version_reports_its_failures_only_to_the_platform_s_error_workflow():
+    """DG7 safety review, minor 6. Save schedule writes the platform's error workflow, and only
+    the grade before the write held it there. may_carry now names the one it expects and refuses
+    any other, whatever the path."""
+    laid = lay_out(RELEASE_CHECK)
+    monday = Schedule("monday", "09:30", TEAM_ZONE)
+    later = with_schedule(laid, monday, "uc", ERROR_WORKFLOW)
+    elsewhere = with_schedule(laid, monday, "uc", "wfSomewhereElse")
+    assert later is not None and elsewhere is not None
+    assert may_carry("save_schedule", "uc", laid, later, ERROR_WORKFLOW) is True
+    assert may_carry("save_schedule", "uc", laid, elsewhere, ERROR_WORKFLOW) is False
+
+    old = deepcopy(laid)
+    old["settings"]["errorWorkflow"] = "wfSomewhereElse"
+    assert may_carry("engine_move", "uc", old, deepcopy(old), ERROR_WORKFLOW) is False
+
+
 def test_putting_the_yes_back_may_carry_only_the_ask_before_each_write():
     skipped = lay_out(RELEASE_CHECK)
     skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
