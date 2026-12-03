@@ -115,6 +115,7 @@ When the team lead accepts this ADR:
 - "n8n holds no write key. …" becomes "Real keys never go into the sandbox. n8n holds a real key only on the blocks of a deployed version, for a system whose address can't be changed. For a system whose address can be changed, n8n holds a run token, and the write proxy adds the real key only for a run of a deployed version. Our own blocks write to Jira and Confluence through the write gateway (ADR 0061)."
 - The line about which n8n blocks load keeps its first two sentences. "In the platform's n8n project, n8n's own nodes may only read, or post a notice …" becomes "Only a deployed version runs in the platform's n8n. Only the platform creates credentials there, from the keys on Settings, Systems."
 - The Tell rule's line loses "A change to data always needs approval."
+- The principles list's sixth line, "People approve every write", becomes "People approve each deploy to live, unless an Approver turned approval off". Principle 6 in `docs/design/ai-native-principles.md`, and its Never list's "a write without an Approver's yes", change with it. The AI's summary stays help for the reader, never the check.
 
 ## Risks
 
