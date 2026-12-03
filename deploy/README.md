@@ -115,6 +115,8 @@ With `SIM_LINK` set, `check` adds `--platform`. From inside the simulation n8n i
 
 ### The sandbox n8n's editor
 
+To run this checkout locally with the sandbox and its editor, use `scripts/local-up.sh` (`--dry-run` prints the steps, `--check-env` only checks `deploy/.env`). It does the three commands below and more. First it refuses to start anything unless `deploy/.env` holds `SIMULATION_START_SECRET` and `SANDBOX_ROUTES_SECRET` (32 characters or more, and different), a `SANDBOX_EDITOR_URL` that platform-api accepts, and `N8N_MCP_AUTH_TOKEN` when `DRAFTER_KNOWLEDGE_URL` is set. `deploy/make-env.sh` writes `SANDBOX_EDITOR_URL=http://sandbox.localhost:5690` and fills it in an old `.env` that holds it blank. Then it starts the stack, links platform-api, runs `scripts/simulation.sh check`, and fails when a smoke check misses: the Portal and `/healthz` answer 200, the editor answers 200 at `/signin` and 421 for a wrong Host, platform-api holds the same `SANDBOX_EDITOR_URL` as `deploy/.env`, and, with knowledge on, the agent runtime holds `DRAFTER_KNOWLEDGE_URL` and n8n-mcp's telemetry is off. It ends by listing which Operators can edit in the sandbox, and says to give an Operator n8n access on Settings, People when none can. platform-api also logs a warning at start when `SIMULATION_URL` is set and `SANDBOX_EDITOR_URL` is empty.
+
 People edit drafts in the sandbox n8n, never in the platform's (ADR 0058, decision 3). On a laptop its editor opens on one port, at its own host name:
 
 ```sh
