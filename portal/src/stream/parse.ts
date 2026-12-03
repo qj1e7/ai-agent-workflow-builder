@@ -66,6 +66,7 @@ const REQUIRED_KEYS = {
   run_failed: ['stage', 'reason', 'retryable', 'message'],
   run_retried: ['leg', 'attempt'],
   execution_linked: ['execution_id', 'mode'],
+  key_renewed: ['system', 'by', 'at'],
   run_skipped: ['waiting_run_id'],
   run_expired: ['approval_id'],
   execution_resumed: ['execution_id'],

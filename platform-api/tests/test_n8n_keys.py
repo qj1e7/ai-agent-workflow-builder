@@ -128,7 +128,7 @@ async def test_the_platform_makes_each_key_in_its_own_project_with_its_fixed_id(
         SLACK: PLATFORM_PROJECT,
         **{key: PLATFORM_PROJECT for key in k.n8n.credentials if key.startswith("wab-test-")},
     }
-    assert await k.keys.made() == {
+    assert {key: made.kind for key, made in (await k.keys.made()).items()} == {
         JIRA: PAT,
         GITHUB: "githubApi",
         SLACK: "slackApi",

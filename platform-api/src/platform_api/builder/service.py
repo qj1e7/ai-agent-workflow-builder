@@ -27,6 +27,7 @@ from platform_api.builder.deploys import (
     carry,
     carry_from,
     counted,
+    keys_renewed,
 )
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE
@@ -66,6 +67,7 @@ from platform_api.builder.models import (
     DraftIn,
     DraftList,
     DraftView,
+    KeyRenewedView,
     LastRunView,
     PlanOut,
     RepublishIn,
@@ -326,6 +328,7 @@ def _view(
     now: datetime,
     team_zone: str,
     moving: bool = False,
+    keys_renewed: Sequence[KeyRenewedView] = (),
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -372,6 +375,7 @@ def _view(
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
+        keys_renewed=list(keys_renewed),
     )
 
 
@@ -758,6 +762,7 @@ class Builder:
         )
         now = self._db.clock()
         moving = await self._moving(rows)
+        renewed = await self._keys_renewed(rows)
         views = [
             _view(
                 row,
@@ -767,6 +772,7 @@ class Builder:
                 now,
                 self._zone,
                 row["use_case_id"] in moving,
+                renewed.get(row["use_case_id"], []),
             )
             for row in rows
         ]
@@ -785,6 +791,19 @@ class Builder:
             )
             for view in views
         ]
+
+    async def _keys_renewed(
+        self, rows: Sequence[Mapping[str, Any]]
+    ) -> Mapping[str, list[KeyRenewedView]]:
+        if self._systems is None:
+            return {}
+        renewals = await self._systems.renewals()
+        async with self._db.connection("builder") as conn:
+            renewed = await keys_renewed(conn, [row["use_case_id"] for row in rows], renewals)
+        return {
+            use_case_id: [KeyRenewedView(system=s, by=r.by, at=r.at) for s, r in found]
+            for use_case_id, found in renewed.items()
+        }
 
     async def _moving(self, rows: Sequence[Mapping[str, Any]]) -> set[str]:
         """The workflows still on the shared run workflow only because a run has not ended."""

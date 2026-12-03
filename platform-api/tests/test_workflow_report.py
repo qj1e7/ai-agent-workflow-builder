@@ -48,6 +48,7 @@ from platform_api.orchestration import (
     ToolId,
     WorkflowPlan,
 )
+from platform_api.orchestration.platform_keys import made_key
 from tests.support import TEAM_ZONE
 from tests.test_drafted_layout import checked, hacker_news
 
@@ -62,7 +63,7 @@ KNOWN = KnownOptions(
     {"github_releases": frozenset({"fastapi/fastapi", "facebook/react", "langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK", "WEB"})},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
-    {SLACK_KEY: "slackApi", JIRA_KEY: PAT},
+    {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},
 )
 TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=True)
 NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)

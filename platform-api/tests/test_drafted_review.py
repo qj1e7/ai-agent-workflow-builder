@@ -12,6 +12,7 @@ import pytest
 
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, NO_CHANNEL
 from platform_api.orchestration import KnownOptions, WorkflowPlan
+from platform_api.orchestration.platform_keys import made_key
 from tests.test_drafted_layout import SLACK_KEY, release_check
 from tests.test_drafted_read_back import renamed, with_slack
 from tests.test_drafted_workflows import Lab, drafted, lab
@@ -31,7 +32,7 @@ class FactsWithSlack:
             {"github_releases": repos},
             {"jira.create_ticket": frozenset({"MOCK"})},
             {},
-            {SLACK_KEY: "slackApi"},
+            {SLACK_KEY: made_key("slack", "slackApi", True)},
         )
 
 

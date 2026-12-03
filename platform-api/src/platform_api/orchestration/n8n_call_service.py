@@ -79,6 +79,7 @@ from platform_api.orchestration.n8n_calls import (
     CallResult,
     CannotRun,
     Carry,
+    Deployed,
     EndTest,
     ExecutionFacts,
     FailedExecution,
@@ -153,6 +154,7 @@ from platform_api.orchestration.runs import (
     Succeeded,
     Working,
     holder_of,
+    key_renewed,
     linked_events,
     run_created,
     skipped_events,
@@ -177,6 +179,7 @@ from platform_api.orchestration.service import (
 )
 from platform_api.orchestration.spec import CardsTask, Task, WatchlistTask
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.system_keys import renewals_in
 from platform_api.orchestration.tell import (
     NOTHING_TO_REPORT,
     REACH,
@@ -748,6 +751,12 @@ class NodeCalls:
                 version_id,
                 found,
             )
+            deployed = None if version is None else version.deployed
+            # A retry's run said it at its own first call.
+            if deployed is not None and facts.retry_of is None:
+                renewed = await self._renewed_since(uow, deployed)
+                if renewed:
+                    await self._activity.append(uow, run_id, renewed)
             return run_id
 
         match link:
@@ -805,6 +814,18 @@ class NodeCalls:
                     case Moved() as moved:
                         await self._commit(uow, record, moved)
                         return await linked(run_id)
+
+    async def _renewed_since(self, uow: UnitOfWork, deployed: Deployed) -> list[PendingEvent]:
+        """A note for each system the record names whose key was renewed after the record took
+        its address and account."""
+        if deployed.pressed_at is None:
+            return []
+        renewals = await renewals_in(uow.conn)
+        return [
+            key_renewed(system, *renewals[system], self._time_zone)
+            for system in deployed.systems
+            if system in renewals and renewals[system][1] > deployed.pressed_at
+        ]
 
     async def _end_quietly(
         self, uow: UnitOfWork, execution: N8nExecutionId, nothing: NothingToRun

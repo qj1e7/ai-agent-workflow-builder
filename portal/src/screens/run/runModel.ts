@@ -124,6 +124,8 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'drafted'; readonly count: number; readonly connector: string | null; readonly operation: string | null; readonly allTickets: boolean }
   /** What a Tell block did, in the platform's own words: sent, not confirmed, what a test run would have sent, or nothing to report. `sent` is false when it sent nothing. */
   | { readonly kind: 'told'; readonly line: string; readonly bad: boolean; readonly block: string; readonly sent: boolean }
+  /** A key the version uses was renewed after it was deployed, in the platform's own words. A renewal pauses nothing, so this only says it. */
+  | { readonly kind: 'renewed'; readonly line: string }
   /** A step of a fix, in the sentence the platform wrote from its fields. The speaker is the agent, or nobody for who asked. */
   | { readonly kind: 'fix'; readonly speaker: AgentRef | null; readonly text: string; readonly tone: 'plain' | 'bad' | 'wait' }
 )
@@ -530,6 +532,8 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     }
     case 'support_reported':
       return reported(model, event)
+    case 'key_renewed':
+      return say(model, { kind: 'renewed', seq: event.seq, at: event.at, line: event.summary })
     case 'told':
       return say(model, { kind: 'told', seq: event.seq, at: event.at, line: event.data.line, bad: event.data.status === 'not_confirmed', block: event.data.block, sent: !SENT_NOTHING.has(event.data.status) })
     case 'fix_started':

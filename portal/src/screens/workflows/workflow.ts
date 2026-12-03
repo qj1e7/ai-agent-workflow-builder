@@ -5,11 +5,17 @@ import type { Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, Ve
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
+import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, refusedBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
+
+/** Each key renewed after the version in use was deployed, in the deploy card's words. It is said quietly, never as a warning: a renewal pauses nothing. */
+export function keysRenewed(useCase: Pick<UseCaseView, 'keys_renewed'>, now: Date): readonly { readonly system: string; readonly words: string }[] {
+  return (useCase.keys_renewed ?? []).map((key) => ({ system: key.system, words: renewedWords(key.by, key.at, now) }))
+}
 
 /** What a workflow was set up without, in their words (plan 4.6). Text for people to read: nothing runs from it. Null when nothing was left out. */
 export function leftOutWords(leftOut: readonly string[]): string | null {

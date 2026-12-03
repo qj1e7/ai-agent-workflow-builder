@@ -47,6 +47,7 @@ import {
   isOff,
   isWatchlist,
   deleteWords,
+  keysRenewed,
   leftOutWords,
   mainActionOf,
   mayChangeSchedule,
@@ -357,6 +358,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         <>
           <p className={styles['sentence']}>{sentenceOf(useCase)}</p>
           {leftOutWords(useCase.left_out) ? <p className={styles['leftOut']}>{leftOutWords(useCase.left_out)}</p> : null}
+          {keysRenewed(useCase, now).map((key) => (
+            <p key={key.system} className={styles['leftOut']}>
+              <b>{key.system}</b> {key.words}
+            </p>
+          ))}
           {viewer.operator ? null : (
             <p className={styles['opsNote']}>
               <OperatorsNote what="this workflow" />

@@ -9,8 +9,11 @@ or one n8n can't test, becomes the system's key (`PlatformKeys.put`). The key is
 
 `places` is each system's address and account as its key holds them, which deploy records keep.
 A change to either pauses the live workflows that use the system (builder/sweep.py), and their
-runs stop at the first call until they are deployed again (builder/n8n_facts.py)."""
+runs stop at the first call until they are deployed again (builder/n8n_facts.py). A renewal that
+keeps both pauses nothing, so `renewals` says who renewed each key last and when, for the deploy
+card, each workflow that uses the system and its runs' logs (ADR 0061, section 4)."""
 
+import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -18,7 +21,7 @@ from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration.n8n import N8nError
 from platform_api.orchestration.n8n_credentials import (
     KeyState,
@@ -52,6 +55,8 @@ from platform_api.orchestration.system_catalogue import (
 )
 from platform_api.shared import Principal, Role, UserId
 
+log = logging.getLogger(__name__)
+
 OWN_ADDRESS: Final = (
     "That address is one of the platform's own, so no workflow may use it. Use the system's own "
     "address."
@@ -59,6 +64,10 @@ OWN_ADDRESS: Final = (
 NOT_FOUND: Final = (
     "The platform can't find {host}, or it leads to one of the platform's own addresses. Check "
     "the address."
+)
+PRIVATE_ADDRESS: Final = (
+    "{host} is on a private network, which n8n reaches for a database only once the team names "
+    "the host in the platform's settings, PRIVATE_SYSTEM_HOSTS."
 )
 ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
 NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
@@ -89,6 +98,8 @@ class SystemRow:
     updated_by_name: str | None
     updated_at: datetime | None
     uses: Uses
+    set_in_settings: str | None = None
+    """Why an Operator can't renew it here: our own blocks use it from the platform's settings."""
 
 
 @dataclass(frozen=True)
@@ -148,6 +159,7 @@ class SystemKeys:
         addresses: PlatformAddresses,
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
+        in_settings: Mapping[SystemId, str] | None = None,
     ) -> None:
         self._db = db
         self._keys = keys
@@ -155,6 +167,9 @@ class SystemKeys:
         self._addresses = addresses
         self._people = people
         self._pin = pin
+        self._in_settings = dict(in_settings or {})
+        """Each system our own blocks use from the platform's settings now, with why it can't be
+        added here (system_catalogue.held_in_settings)."""
         self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
         """n8n's descriptions, and the n8n version they were read from."""
 
@@ -165,7 +180,7 @@ class SystemKeys:
             Offered(
                 system,
                 system.id in added,
-                system.setup.why if isinstance(system.setup, NeedsSetup) else None,
+                self._held_elsewhere(system),
                 isinstance(system.setup, Form) and system.setup.tested,
             )
             for system in CATALOGUE.values()
@@ -184,12 +199,18 @@ class SystemKeys:
             if row["system"] in CATALOGUE
         }
 
+    async def renewals(self) -> dict[str, tuple[str, datetime]]:
+        """Each system whose key an Operator renewed, by the name the workflow report gives it,
+        with who renewed it last and when."""
+        async with self._db.connection("orchestration") as conn:
+            return await renewals_in(conn)
+
     async def form(self, system_id: str) -> SystemForm | Refused | CantRead | None:
         system = CATALOGUE.get(cast(SystemId, system_id))
         if system is None:
             return None
-        if isinstance(system.setup, NeedsSetup):
-            return Refused(system.setup.why)
+        if (why := self._held_elsewhere(system)) is not None:
+            return Refused(why)
         types = await self._described()
         if types is None:
             return CantRead()
@@ -198,7 +219,22 @@ class SystemKeys:
 
     async def save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         """The key a person filled in becomes the system's, once n8n's test passes. A person
-        who is no Operator now, by the People list, is refused (ADR 0029)."""
+        who is no Operator now, by the People list, is refused (ADR 0029). Each try that changes
+        nothing is logged with who made it."""
+        saving = await self._save(system_id, given, person)
+        match saving:
+            case Saved() | None:
+                pass
+            case not_saved:
+                log.warning(
+                    "%s tried to save %s's key, and nothing changed: %s",
+                    person.user_id,
+                    system_id,
+                    not_saved.words,
+                )
+        return saving
+
+    async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
         if roles is None or Role.OPERATOR not in roles:
@@ -219,6 +255,9 @@ class SystemKeys:
         found = await self._addresses.vetted(place.host)
         if not found:
             return Refused(NOT_FOUND.format(host=place.host))
+        outside_ssrf = isinstance(drawn.form.address, DatabaseAddress)
+        if outside_ssrf and self._addresses.private_unnamed(place.host, found):
+            return Refused(PRIVATE_ADDRESS.format(host=place.host))
         data: dict[str, Any] = dict(values)
         if isinstance(drawn.form.address, UrlField):
             data[drawn.form.address.name] = place.address
@@ -232,9 +271,6 @@ class SystemKeys:
         except N8nError, httpx.HTTPError:
             return CantRead()
         data |= platform_fields(place.host, sendable)
-        hidden = tuple(
-            str(values[f.name]) for f in drawn.fields if f.kind == "secret" and f.name in values
-        )
         put = await self._keys.put(
             Putting(
                 system_id,
@@ -245,7 +281,6 @@ class SystemKeys:
                 place.account,
                 drawn.form.tested,
                 person.user_id,
-                hidden,
             )
         )
         match put.tested:
@@ -264,6 +299,12 @@ class SystemKeys:
         if isinstance(tested, TryLater):
             return tested
         return await self._row(system_id)
+
+    def _held_elsewhere(self, system: System) -> str | None:
+        """Why the system can't be added here, or None when it can."""
+        if isinstance(system.setup, NeedsSetup):
+            return system.setup.why
+        return self._in_settings.get(system.id)
 
     async def _described(self) -> Mapping[str, Mapping[str, Any]] | None:
         """n8n's descriptions, read again only when the n8n version changes."""
@@ -287,7 +328,28 @@ class SystemKeys:
     async def _rows(self) -> list[SystemRow]:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
-        return [_row(row) for row in rows if row["system"] in CATALOGUE]
+        return [
+            replace(_row(row), set_in_settings=self._in_settings.get(row["system"]))
+            for row in rows
+            if row["system"] in CATALOGUE
+        ]
+
+
+async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
+    """A renewal is an Operator's save to a system that already had a key, which pauses nothing
+    (ADR 0061, section 4), so the deploy card, the workflow and the run log say it instead."""
+    rows = await (
+        await conn.execute(
+            "SELECT k.system, p.display, k.updated_at FROM orchestration.system_keys k"
+            " LEFT JOIN orchestration.people p ON p.id = k.updated_by"
+            " WHERE k.updated_by IS NOT NULL AND k.updated_at IS NOT NULL"
+        )
+    ).fetchall()
+    return {
+        CATALOGUE[row["system"]].said: (row["display"] or "Someone", row["updated_at"])
+        for row in rows
+        if row["system"] in CATALOGUE
+    }
 
 
 def _row(row: Mapping[str, Any]) -> SystemRow:

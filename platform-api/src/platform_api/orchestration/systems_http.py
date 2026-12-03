@@ -53,6 +53,11 @@ class SystemOut(WireModel):
     changes: list[str] = Field(
         description="What workflows can change or post with it, in the class file's words."
     )
+    set_in_settings: str | None = Field(
+        default=None,
+        description="Why it can't be updated here: the platform's own blocks use it from the "
+        "platform's settings, which this sentence names. Null when an Operator may update it.",
+    )
 
 
 class OfferedOut(WireModel):
@@ -142,6 +147,7 @@ def system_out(row: SystemRow) -> SystemOut:
         updated_at=row.updated_at,
         reads=list(row.uses.reads),
         changes=list(row.uses.changes),
+        set_in_settings=row.set_in_settings,
     )
 
 

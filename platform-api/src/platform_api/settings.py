@@ -234,6 +234,10 @@ class Settings:
     blocks_api: BlocksApi | None = None
     """WAB_API_URL. Without it platform-api listens only on PLATFORM_API_PORT, and n8n calls it
     there, as before DG-NET."""
+    private_system_hosts: tuple[str, ...] = ()
+    """PRIVATE_SYSTEM_HOSTS, the host names of systems on a private network, such as DevNet, that
+    workflows may reach. Settings, Systems lets a database there be added (the Fable review of
+    DG9, M2), and the DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     platform_services: tuple[str, ...] = ()
     """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
     as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
@@ -612,6 +616,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         fix_model=fix_model_from_env(env),
         blocks_api=blocks_api_from_env(env),
         platform_services=platform_services_from_env(env),
+        private_system_hosts=private_system_hosts_from_env(env),
     )
 
 
@@ -623,6 +628,20 @@ def platform_services_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
     for name in names:
         if name and not _SERVICE_NAME.fullmatch(name):
             raise ConfigError(f"PLATFORM_SERVICES names services by host name, not {name!r}.")
+    return tuple(sorted({name for name in names if name}))
+
+
+_HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+
+
+def private_system_hosts_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    names = [name.strip().lower() for name in env.get("PRIVATE_SYSTEM_HOSTS", "").split(",")]
+    for name in names:
+        if name and (not _HOST_NAME.fullmatch(name) or name.replace(".", "").isdigit()):
+            # A name, never an address or a range: n8n's N8N_SSRF_ALLOWED_HOSTNAMES takes names.
+            raise ConfigError(
+                f"PRIVATE_SYSTEM_HOSTS names each system by its host name, not {name!r}."
+            )
     return tuple(sorted({name for name in names if name}))
 
 

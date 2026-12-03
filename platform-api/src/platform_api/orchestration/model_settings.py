@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import logging
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -62,6 +63,7 @@ class KeyBox:
     def __init__(self, secret: str) -> None:
         derived = hashlib.sha256(secret.encode()).digest()
         self._fernet = Fernet(base64.urlsafe_b64encode(derived))
+        self._marks = hashlib.sha256(b"system key fingerprints\0" + secret.encode()).digest()
 
     def seal(self, key: str) -> str:
         return self._fernet.encrypt(key.encode()).decode()
@@ -71,6 +73,10 @@ class KeyBox:
             return self._fernet.decrypt(sealed.encode()).decode()
         except InvalidToken:
             return None
+
+    def mark(self, text: str) -> str:
+        """An HMAC of `text`, under a key apart from the sealing key."""
+        return hmac.new(self._marks, text.encode(), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)

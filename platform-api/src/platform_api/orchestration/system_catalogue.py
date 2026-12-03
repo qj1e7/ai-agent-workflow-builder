@@ -16,7 +16,7 @@ default is required, since n8n's own check lets most types be saved empty.
 Pure."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, cast
 
@@ -219,6 +219,38 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
     )
 }
 SYSTEM_IDS: Final = tuple(CATALOGUE)
+SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {
+    "jira": (
+        "Jira is set in the platform's settings, JIRA_BASE_URL and N8N_KEY_JIRA_TOKEN, because the "
+        "platform's own blocks write to that Jira, so it can't be added or changed here yet."
+    ),
+    "github": (
+        "GitHub is set in the platform's settings, N8N_KEY_GITHUB_TOKEN, because the platform's "
+        "own Read block reads GitHub with it, so it can't be added or changed here yet."
+    ),
+}
+"""Systems our own blocks use from the platform's settings, not from a key on Systems, until DG13
+moves them onto System keys. A key there would make the deploy record and the approval card name
+a place those blocks never use (the Fable review of DG9, M1)."""
+
+
+def outside_ssrf(system_id: str) -> bool:
+    """n8n reaches the system by no web address, outside its SSRF protection, as a database."""
+    system = CATALOGUE.get(cast(SystemId, system_id))
+    form = None if system is None else system.setup
+    return isinstance(form, Form) and isinstance(form.address, Database)
+
+
+def held_in_settings(settings_hold: Collection[str]) -> dict[SystemId, str]:
+    """Each system our own blocks use from the platform's settings now, with why it can't be
+    added on Systems. `settings_hold` is every name the settings hold a place for."""
+    return {
+        system: words
+        for system, words in SET_IN_SETTINGS.items()
+        if CATALOGUE[system].said in settings_hold
+    }
+
+
 NAME_OF_KIND: Final[Mapping[str, str]] = {
     s.setup.kind: s.name for s in CATALOGUE.values() if isinstance(s.setup, Form)
 }
@@ -441,6 +473,12 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
                 return Refused(f"{_label(drawn, name)} isn't a web address n8n can use.")
+            if "@" in address.partition("://")[2].partition("/")[0]:
+                # Everyone signed in sees the address, and deploy records keep it unsealed.
+                return Refused(
+                    f"{_label(drawn, name)} holds a user name or password. Put only the address "
+                    "there, and the sign-in in its own fields."
+                )
             return Place(address, host, who)
         case Subdomain(name, domain):
             label = str(values.get(name) or "").strip().lower()

@@ -4,6 +4,7 @@ import { useErrorWords } from '../../api/context'
 import { useDecideDeploy, useDeployApproval } from '../../api/draftedQueries'
 import { useUseCase } from '../../api/queries'
 import { pressOnce, useLatch } from '../../api/latch'
+import { useNow } from '../../api/ticking'
 import type { AfterYesView, DeployApprovalView, DeployDeclineReason, DeployDecisionIn } from '../../api/types'
 import { ApiError } from '../../api/client'
 import { Button, ButtonLink } from '../../ui/Button'
@@ -11,6 +12,7 @@ import { Checks, Flag, Settings, Touches, Words } from '../explain/Report'
 import { approvalPill, YOUR_YES } from '../run/approvalWords'
 import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
+import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
 import { APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, NEEDS_YOUR_APPROVAL, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
@@ -204,7 +206,7 @@ function Decide({ view }: { view: DeployApprovalView }) {
 }
 
 /** Under the report's own words, each system the deploy record names with its address and account, and each write with whether it waits for an Approver on each run. */
-function ReadsAndChanges({ view }: { view: DeployApprovalView }) {
+function ReadsAndChanges({ view, now }: { view: DeployApprovalView; now: Date }) {
   return (
     <>
       {view.systems.length > 0 ? (
@@ -212,6 +214,7 @@ function ReadsAndChanges({ view }: { view: DeployApprovalView }) {
           {view.systems.map((system) => (
             <li key={system.system}>
               <b>{system.system}</b> <span>{placeOf(system)}</span>
+              {system.renewed_by && system.renewed_at ? <p className={styles['note']}>{renewedWords(system.renewed_by, system.renewed_at, now)}</p> : null}
             </li>
           ))}
         </ul>
@@ -244,7 +247,7 @@ const kindOf = (view: DeployApprovalView): string =>
  * Approve and deploy, with the settings and the platform's checks under that (ADR 0061). The buttons show only to someone who may
  * decide. Everyone else reads why not, in its place (principle 9).
  */
-export function DeployApproval({ view }: { view: DeployApprovalView }) {
+export function DeployApproval({ view, now = new Date() }: { view: DeployApprovalView; now?: Date }) {
   const { report } = view
   const pill = deployApprovalPill(view)
   const waiting = view.approval.status === 'waiting'
@@ -266,7 +269,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
       <section className={styles['more']} aria-label="What it reads and changes">
         <h2 className={styles['kind']}>What it reads and changes</h2>
         <Touches touches={report.touches} />
-        {view.change || view.fix ? null : <ReadsAndChanges view={view} />}
+        {view.change || view.fix ? null : <ReadsAndChanges view={view} now={now} />}
       </section>
       <section className={styles['more']} aria-label="What looks risky">
         <h2 className={styles['kind']}>What looks risky</h2>
@@ -308,6 +311,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
 export function DeployApprovalRoute() {
   const { approvalId = '' } = useParams()
   const query = useDeployApproval(approvalId)
+  const now = useNow(() => new Date())
   if (query.isPending) {
     return (
       <p className="muted" role="status">
@@ -324,5 +328,5 @@ export function DeployApprovalRoute() {
       </p>
     )
   }
-  return <DeployApproval key={query.data.approval_id} view={query.data} />
+  return <DeployApproval key={query.data.approval_id} view={query.data} now={now} />
 }

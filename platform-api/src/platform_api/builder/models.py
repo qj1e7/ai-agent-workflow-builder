@@ -284,6 +284,12 @@ class LastRunView(WireModel):
     )
 
 
+class KeyRenewedView(WireModel):
+    system: str = Field(description="As the deploy record names it.")
+    by: str = Field(description="Who renewed the key last, by name.")
+    at: datetime
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -393,6 +399,12 @@ class UseCaseView(WireModel):
         description="While state is changed_outside: the version Put back writes went live by "
         "Deploy to live while approval was off, so no Approver approved it (ADR 0061). False "
         "otherwise.",
+    )
+    keys_renewed: list[KeyRenewedView] = Field(
+        default_factory=list[KeyRenewedView],
+        description="Each system its deploy record names whose key an Operator renewed after "
+        "Deploy to live was pressed on that version, with the last renewal. A renewal pauses "
+        "nothing (ADR 0061, section 4), so the workflow says it. Empty otherwise.",
     )
 
 

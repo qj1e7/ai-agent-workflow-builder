@@ -41,6 +41,7 @@ from platform_api.orchestration import (
     CardSpec,
     Deployed,
     KnownOptions,
+    MadeKey,
     NodeOption,
     NotFoundAtSource,
     NothingToRun,
@@ -128,7 +129,15 @@ def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
     writes = () if record.described is None else record.described.writes
     asked = {block for write in writes if write.asked for block in write.fed_by}
     unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
-    return Deployed(record.deploy_id, pressed.pressed_by, unasked, pressed.approved_by)
+    systems = () if record.described is None else record.described.systems
+    return Deployed(
+        record.deploy_id,
+        pressed.pressed_by,
+        unasked,
+        pressed.approved_by,
+        tuple(place.system for place in systems),
+        pressed.pressed_at,
+    )
 
 
 def _publisher(by: str | None, where: str | None) -> Publisher | None:
@@ -138,7 +147,7 @@ def _publisher(by: str | None, where: str | None) -> Publisher | None:
 
 
 class MadeKeys(Protocol):
-    async def made(self) -> dict[str, str]:
+    async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made in n8n, by id, with its n8n credential type."""
         ...
 

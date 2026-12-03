@@ -129,6 +129,12 @@ describe('the side panel', () => {
     expect(buttons(html)).toEqual(['Close'])
   })
 
+  it('says quietly whose key was renewed after the workflow’s version was deployed', () => {
+    const renewed: UseCaseView = { ...STOPPED, keys_renewed: [{ system: 'Jira', by: 'Carol', at: '2026-11-05T02:02:00Z' }] }
+    expect(text(draw({ kind: 'workflow', id: renewed.use_case_id }, { useCase: renewed }))).toContain('Jira Key renewed by Carol, today 10:02.')
+    expect(text(draw({ kind: 'workflow', id: STOPPED.use_case_id }))).not.toContain('Key renewed')
+  })
+
   it('offers Resume on a paused workflow to an Operator only, as its page does', () => {
     const paused: UseCaseView = { ...STOPPED, state: 'paused' }
     expect(buttons(draw({ kind: 'workflow', id: paused.use_case_id }, { useCase: paused })), 'its last run stopped, but a paused workflow offers Resume, never Retry').toEqual(['Close', 'Resume'])

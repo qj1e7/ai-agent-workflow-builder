@@ -24,6 +24,7 @@ from platform_api.builder.deploys import (
     HeldNow,
     Live,
     Passed,
+    Renewal,
     Stop,
     SystemPlace,
 )
@@ -147,6 +148,7 @@ from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_catalogue import held_in_settings
 from platform_api.orchestration.system_keys import SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
 from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
@@ -463,14 +465,18 @@ async def system_keys_of(
     if keys is None or api is None or workflows is None:
         return None
     before = deploy_systems(settings, n8n_keys(settings))
+    in_settings = held_in_settings(deploy_systems(settings, {}))
     await keys.adopt(
         {
             system: (place.address, place.account)
             for system, spec in KEYS.items()
             if (place := before.get(spec.said)) is not None
-        }
+        },
+        frozenset(in_settings),
     )
-    return SystemKeys(db, keys, api, platform_addresses(settings), people, workflows.n8n_version)
+    return SystemKeys(
+        db, keys, api, platform_addresses(settings), people, workflows.n8n_version, in_settings
+    )
 
 
 @dataclass(frozen=True)
@@ -487,6 +493,9 @@ class SystemsHeld:
         for said, (address, account) in (await self.keys.places()).items():
             held[said] = SystemPlace(said, address, account)
         return held
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return {said: Renewal(by, at) for said, (by, at) in (await self.keys.renewals()).items()}
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")

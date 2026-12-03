@@ -102,6 +102,12 @@ class DeploySystemView(WireModel):
         description="Where the platform's key for it points. Null if unset."
     )
     account: str | None = Field(description="The account the key signs in as, when known.")
+    renewed_by: str | None = Field(
+        default=None,
+        description="Who renewed the system's key last, by name. A renewal pauses nothing, so "
+        "the Approver reads it here. Null when nobody has renewed it.",
+    )
+    renewed_at: datetime | None = Field(default=None, description="When that renewal was saved.")
 
 
 class DeployWriteView(WireModel):

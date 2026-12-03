@@ -15,7 +15,8 @@
     "updated_by_name": null,
     "updated_at": null,
     "reads": [],
-    "changes": []
+    "changes": [],
+    "set_in_settings": null
   },
   "test": "not_available"
 }

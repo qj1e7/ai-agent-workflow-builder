@@ -4,8 +4,10 @@ it goes at once. Each step resumes after a restart, a failed test leaves it off 
 and each deploy record keeps what a run is checked against."""
 
 import importlib
+from collections.abc import Mapping
 from copy import deepcopy
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, LiteralString, cast
 
 import psycopg
@@ -23,6 +25,7 @@ from platform_api.builder.deploys import (
     HeldNow,
     NotCarried,
     Passed,
+    Renewal,
     Stop,
     SystemPlace,
     carry,
@@ -142,11 +145,59 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
     page = await lab.call(
         "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
     )
-    jira = {"system": "Jira", "address": "https://jira.example.test", "account": "bot@example.test"}
+    jira = {
+        "system": "Jira",
+        "address": "https://jira.example.test",
+        "account": "bot@example.test",
+        "renewed_by": None,
+        "renewed_at": None,
+    }
     assert jira in page.json()["systems"]
     assert page.json()["writes"] == [
         {"block": "Make the ticket", "asked": True, "words": "Waits for an Approver"}
     ]
+
+
+@dataclass(frozen=True)
+class Renewed:
+    """The systems as HELD, with each key renewal given."""
+
+    renewed: Mapping[str, Renewal]
+
+    async def held(self) -> Mapping[str, SystemPlace]:
+        return HELD
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return self.renewed
+
+
+async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab: Lab):
+    """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the
+    Approver reads under each system who renewed its key last, and when."""
+    assert lab.switch is not None
+    renewed_at = NOW - timedelta(hours=3)
+    deploys = Deploys(
+        lab.db,
+        lab.approvals,
+        lab.switch,
+        People(lab.db),
+        lab.trials,
+        Rules(),
+        Renewed({"Jira": Renewal("Carol", renewed_at)}),
+    )
+    lab.drafted.serve_deploys(deploys)
+    lab.deploys = deploys
+    view = await lab.start(user="alice")
+    pressed = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+
+    page = await lab.call(
+        "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
+    )
+
+    systems = {s["system"]: s for s in page.json()["systems"]}
+    jira = systems["Jira"]
+    assert (jira["renewed_by"], datetime.fromisoformat(jira["renewed_at"])) == ("Carol", renewed_at)
+    assert (systems["GitHub"]["renewed_by"], systems["GitHub"]["renewed_at"]) == (None, None)
 
 
 async def test_with_approval_off_one_press_takes_it_to_on_and_the_log_says_so(lab: Lab):

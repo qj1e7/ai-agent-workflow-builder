@@ -1,6 +1,8 @@
 import asyncio
+import re
 from collections.abc import Iterable
 from ipaddress import ip_address
+from pathlib import Path
 
 import httpcore
 import httpx
@@ -8,10 +10,12 @@ import pytest
 
 from platform_api.auth import ConfigError
 from platform_api.orchestration.platform_addresses import (
+    N8N_BLOCKED,
     IpAddress,
     PlatformAddresses,
     VettedTransport,
     host_of,
+    in_blocked_range,
     platform_addresses,
 )
 from platform_api.settings import settings_from_env
@@ -442,3 +446,25 @@ async def test_a_lookup_that_hangs_ends_at_the_connect_timeout():
         with pytest.raises(httpx.ConnectTimeout):
             await asyncio.wait_for(client.get("http://slow.example/"), 5)
     assert network.connected == []
+
+
+def test_the_ranges_refused_for_a_database_are_the_ones_n8n_refuses_for_a_web_address():
+    """One list (the Fable review of DG9, M2): what n8n's SSRF protection blocks in every stack is
+    what the platform refuses for a system n8n reaches outside it."""
+    compose = (Path(__file__).parents[2] / "deploy" / "compose.yaml").read_text()
+    [written] = re.findall(r"N8N_SSRF_BLOCKED_IP_RANGES: (\S+)", compose)
+
+    assert written == N8N_BLOCKED
+    for address in ("10.1.2.3", "172.20.0.1", "192.168.0.9", "100.100.0.1", "240.0.0.1", "fd00::1"):
+        assert in_blocked_range(ip_address(address)), address
+    assert not in_blocked_range(ip_address("93.184.216.34"))
+
+
+def test_private_system_hosts_names_each_host_by_name():
+    settings = settings_from_env(
+        {**LOCAL_ENV, "PRIVATE_SYSTEM_HOSTS": " DB.DevNet.example ,git.ncs"}
+    )
+
+    assert platform_addresses(settings).private_hosts == {"db.devnet.example", "git.ncs"}
+    with pytest.raises(ConfigError, match="PRIVATE_SYSTEM_HOSTS"):
+        settings_from_env({**LOCAL_ENV, "PRIVATE_SYSTEM_HOSTS": "10.0.0.0/8"})

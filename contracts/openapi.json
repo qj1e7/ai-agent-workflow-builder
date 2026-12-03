@@ -239,6 +239,7 @@
             "fix_round": "#/components/schemas/FixRound",
             "fix_started": "#/components/schemas/FixStarted",
             "fix_tried": "#/components/schemas/FixTried",
+            "key_renewed": "#/components/schemas/KeyRenewed",
             "leg_dispatched": "#/components/schemas/LegDispatched",
             "run_created": "#/components/schemas/RunCreated",
             "run_expired": "#/components/schemas/RunExpired",
@@ -328,6 +329,9 @@
           },
           {
             "$ref": "#/components/schemas/ExecutionLinked"
+          },
+          {
+            "$ref": "#/components/schemas/KeyRenewed"
           },
           {
             "$ref": "#/components/schemas/RunSkipped"
@@ -5385,6 +5389,31 @@
             "description": "Where the platform's key for it points. Null if unset.",
             "title": "Address"
           },
+          "renewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that renewal was saved.",
+            "title": "Renewed At"
+          },
+          "renewed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who renewed the system's key last, by name. A renewal pauses nothing, so the Approver reads it here. Null when nobody has renewed it.",
+            "title": "Renewed By"
+          },
           "system": {
             "title": "System",
             "type": "string"
@@ -10146,6 +10175,107 @@
         "type": "string"
       },
       "JsonValue": {},
+      "KeyRenewed": {
+        "additionalProperties": false,
+        "description": "A system the run's deployed version uses had its key renewed after that version was\ndeployed. A renewal pauses nothing (ADR 0061, section 4), so the run's log says it.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/KeyRenewedData"
+          },
+          "kind": {
+            "const": "key_renewed",
+            "default": "key_renewed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "KeyRenewed",
+        "type": "object"
+      },
+      "KeyRenewedData": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When that renewal was saved.",
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who renewed the system's key last, by name.",
+            "title": "By",
+            "type": "string"
+          },
+          "system": {
+            "description": "As the version's deploy record names it.",
+            "title": "System",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "by",
+          "at"
+        ],
+        "title": "KeyRenewedData",
+        "type": "object"
+      },
+      "KeyRenewedView": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "description": "Who renewed the key last, by name.",
+            "title": "By",
+            "type": "string"
+          },
+          "system": {
+            "description": "As the deploy record names it.",
+            "title": "System",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "by",
+          "at"
+        ],
+        "title": "KeyRenewedView",
+        "type": "object"
+      },
       "KeyState": {
         "enum": [
           "working",
@@ -17178,6 +17308,18 @@
             "title": "Reads",
             "type": "array"
           },
+          "set_in_settings": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be updated here: the platform's own blocks use it from the platform's settings, which this sentence names. Null when an Operator may update it.",
+            "title": "Set In Settings"
+          },
           "state": {
             "$ref": "#/components/schemas/KeyState"
           },
@@ -18517,6 +18659,14 @@
           "instruction": {
             "title": "Instruction",
             "type": "string"
+          },
+          "keys_renewed": {
+            "description": "Each system its deploy record names whose key an Operator renewed after Deploy to live was pressed on that version, with the last renewal. A renewal pauses nothing (ADR 0061, section 4), so the workflow says it. Empty otherwise.",
+            "items": {
+              "$ref": "#/components/schemas/KeyRenewedView"
+            },
+            "title": "Keys Renewed",
+            "type": "array"
           },
           "last_run": {
             "anyOf": [

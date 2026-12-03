@@ -25,21 +25,30 @@ n8n (ADR 0058), which the platform noted then and never treats as its own (quara
 """
 
 import asyncio
+import base64
 import hashlib
+import hmac
 import json
 import logging
 import secrets
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
+from urllib.parse import quote, quote_plus
 
 import httpx
 
-from platform_api.db import Database
+from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
-from platform_api.orchestration.system_catalogue import CATALOGUE, host_in, platform_fields
+from platform_api.orchestration.platform_keys import MadeKey, made_key
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    host_in,
+    outside_ssrf,
+    platform_fields,
+)
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.shared import UserId
 
@@ -62,6 +71,12 @@ TRY_AGAIN_SAID: Final = ("Expression timed out", "EAI_AGAIN")
 """What n8n says when it couldn't test a key now, which says nothing of the key (spike DG-S1,
 change 6): its 5-second limit to work out the key's address, and a lookup that failed for now."""
 CANT_TEST_NOW: Final = "n8n couldn't test it just now. Try again in a minute."
+COULDNT_TEST: Final = "n8n couldn't test {name} with what was filled in, so check each field."
+DATABASE_DIDNT_CONNECT: Final = (
+    "{name} didn't take these details, or couldn't be reached with them, so check each one."
+)
+"""What a failed test of a system n8n reaches outside its SSRF protection says, whatever n8n said,
+so no answer tells whether a port is open or a password works (the Fable review of DG9, M2)."""
 
 
 class Vault(Protocol):
@@ -71,6 +86,10 @@ class Vault(Protocol):
     def seal(self, key: str) -> str: ...
 
     def open(self, sealed: str) -> str | None: ...
+
+    def mark(self, text: str) -> str:
+        """An HMAC of `text` under a key derived from SETTINGS_ENCRYPTION_KEY."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -112,17 +131,31 @@ def state_of(tested: Tested) -> tuple[KeyState, str | None] | None:
             return None
 
 
-def fingerprint(kind: str, data: Mapping[str, Any], salt: str) -> str:
-    """Says whether there is new data for a key, without keeping the secret."""
+type Mark = Callable[[str], str]
+
+
+def fingerprint(kind: str, data: Mapping[str, Any], salt: str, mark: Mark) -> str:
+    """Says whether there is new data for a key, without keeping the secret. It is an HMAC under a
+    key derived from SETTINGS_ENCRYPTION_KEY, so someone who reads the database can't check a
+    guessed password against it (the Fable review of DG9, minor 7)."""
     body = json.dumps({"kind": kind, "data": dict(data)}, sort_keys=True)
-    return f"{salt}:{hashlib.sha256((salt + body).encode()).hexdigest()}"
+    return f"{salt}:{mark(salt + body)}"
 
 
-def _same(kind: str, data: Mapping[str, Any], kept: str | None) -> bool:
+def _same(kind: str, data: Mapping[str, Any], kept: str | None, mark: Mark) -> bool:
     if kept is None or ":" not in kept:
         return False
     salt = kept.partition(":")[0]
-    return secrets.compare_digest(fingerprint(kind, data, salt), kept)
+    return secrets.compare_digest(fingerprint(kind, data, salt, mark), kept)
+
+
+_PROCESS_KEY = secrets.token_bytes(32)
+
+
+def _process_mark(text: str) -> str:
+    """With no SETTINGS_ENCRYPTION_KEY, a key of this process alone, so each start makes the keys
+    from the settings again."""
+    return hmac.new(_PROCESS_KEY, text.encode(), hashlib.sha256).hexdigest()
 
 
 def key_id() -> str:
@@ -168,8 +201,6 @@ class Putting:
     account: str | None
     tested: bool
     by: str
-    secrets: tuple[str, ...]
-    """The values n8n's answer must never repeat."""
 
 
 @dataclass(frozen=True)
@@ -179,7 +210,7 @@ class Put:
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
-    " source, sealed, address, account, tested_at FROM orchestration.system_keys"
+    " source, sealed, address, account, tested_at, bound FROM orchestration.system_keys"
 )
 
 
@@ -198,6 +229,7 @@ class PlatformKeys:
         self._api = api
         self._keys = dict(keys)
         self._vault = vault
+        self._mark: Mark = _process_mark if vault is None else vault.mark
         self._home = home or (lambda: platform_project(db))
         self._lock = asyncio.Lock()
         """One look at n8n's keys at a time, so a sweep never deletes a key another is making or
@@ -205,6 +237,10 @@ class PlatformKeys:
         self._plant_failed: str | None = None
         """Why the last try to plant the daily key failed, until one succeeds."""
         self._sendable: dict[str, frozenset[str]] = {}
+        self._places: Mapping[str, tuple[str | None, str | None]] = {}
+        self._in_settings: frozenset[str] = frozenset()
+        """Systems our own blocks use from the platform's settings (system_catalogue
+        .held_in_settings), whose key no Operator may hold."""
 
     async def close(self) -> None:
         return None
@@ -214,14 +250,14 @@ class PlatformKeys:
         """An Operator's key can be kept, sealed, so it can be made again."""
         return self._vault is not None
 
-    async def made(self) -> dict[str, str]:
-        """Each key the platform made and n8n holds as it was made, by id, with its n8n credential
-        type. Only these pass the checker."""
+    async def made(self) -> dict[str, MadeKey]:
+        """Each key the platform made and n8n holds as it was made, by id. Only these pass the
+        checker."""
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(_ROW + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
             ).fetchall()
-        return {row["id"]: row["kind"] for row in rows}
+        return {row["id"]: made_key(row["system"], row["kind"], row["bound"]) for row in rows}
 
     async def sweep(self) -> list[KeyRemoved]:
         """One look at every key in n8n: deletes each the platform did not make, or no longer
@@ -235,6 +271,7 @@ class PlatformKeys:
                     "no bootstrap has recorded the platform's n8n project, so no key is swept"
                 )
                 return []
+            await self._hand_back()
             listed = await self._api.credentials()
             removed = await self._remove_foreign(listed, home)
             gone = {r.id for r in removed}
@@ -260,25 +297,17 @@ class PlatformKeys:
                     await conn.execute(_ROW + " WHERE system = %s", (putting.system,))
                 ).fetchone()
             key = key_id() if row is None else row["id"]
-            try:
-                await self._api.delete_credential(key)
-                made = await self._api.create_credential(
-                    key, putting.name, putting.kind, putting.data, home
-                )
-            except (N8nError, httpx.HTTPError) as error:
-                log.warning("n8n did not take %s's key: %s", putting.name, answered(error))
-                return Put(TryLater(CANT_TEST_NOW))
             sealed = self._vault.seal(json.dumps(dict(putting.data)))
             state, words = state_of(tried) or ("not_tested", None)
-            print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8))
+            print_ = fingerprint(putting.kind, putting.data, secrets.token_hex(8), self._mark)
             async with self._db.transaction("orchestration") as uow:
                 await uow.conn.execute(
                     "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                     " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
-                    " address, account, added_by, added_at, state, state_words, tested_at)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
-                    " %s, %s, %s)"
-                    " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind,"
+                    " address, account, added_by, added_at, state, state_words, tested_at, bound)"
+                    " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
+                    " %s, %s, %s, %s)"
+                    " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
                     " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
                     " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
                     " checked_at = EXCLUDED.checked_at, source = 'operator',"
@@ -291,8 +320,6 @@ class PlatformKeys:
                         putting.system,
                         putting.kind,
                         print_,
-                        made.created_at,
-                        made.updated_at,
                         uow.now,
                         sealed,
                         putting.address,
@@ -302,11 +329,38 @@ class PlatformKeys:
                         state,
                         words,
                         uow.now,
+                        self._bound(putting.name, putting.data),
                     ),
                 )
                 verb = "added" if row is None else "updated"
-                await _history.record_change(
-                    uow, "systems", UserId(putting.by), f"{putting.name} was {verb}."
+                now = _place_words(putting.address, putting.account)
+                summary = (
+                    f"{putting.name} was added at {now}."
+                    if row is None
+                    else f"{putting.name}'s key was renewed. Before: "
+                    f"{_place_words(row['address'], row['account'])}. Now: {now}."
+                )
+                await _history.record_change(uow, "systems", UserId(putting.by), summary)
+            # The record comes first, with n8n's stamps empty, so n8n never holds the new key
+            # under the record of the old (the Fable review of DG9, minor 5). Until it is stamped,
+            # no check counts the key as made, and a sweep makes it again from the record.
+            try:
+                await self._api.delete_credential(key)
+                made = await self._api.create_credential(
+                    key, putting.name, putting.kind, putting.data, home
+                )
+            except (N8nError, httpx.HTTPError) as error:
+                log.warning(
+                    "n8n did not take %s's key, so the next sweep makes it from the record: %s",
+                    putting.name,
+                    answered(error),
+                )
+                return Put(tried)
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "UPDATE orchestration.system_keys SET n8n_created_at = %s,"
+                    " n8n_updated_at = %s WHERE id = %s AND fingerprint = %s",
+                    (made.created_at, made.updated_at, key, print_),
                 )
             log.info("an Operator %s %s's key in n8n", verb, putting.name)
             return Put(tried)
@@ -334,7 +388,9 @@ class PlatformKeys:
         except N8nError as error:
             if error.status == 400:
                 return NotPassed(
-                    _scrubbed(f"n8n didn't take what was filled in: {error}", putting.secrets)
+                    _scrubbed(
+                        f"n8n didn't take what was filled in: {error}", secrets_in(putting.data)
+                    )
                 )
             return TryLater(CANT_TEST_NOW)
         except httpx.HTTPError:
@@ -342,23 +398,26 @@ class PlatformKeys:
         try:
             if not putting.tested:
                 return NoTest()
-            return await self._tested(trial, putting.name, putting.secrets)
+            return await self._tested(trial, putting.system, secrets_in(putting.data))
         finally:
             try:
                 await self._api.delete_credential(trial)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("could not delete the key tried for %s: %s", putting.name, error)
 
-    async def _tested(self, key: str, name: str, hidden: Sequence[str]) -> Tested:
+    async def _tested(self, key: str, system_id: str, hidden: Sequence[str]) -> Tested:
         """n8n's connection test. A 500, n8n's 5-second limit and a lookup that failed for now
         are n8n's own trouble, not the key's (spike DG-S1, change 6)."""
         assert self._api is not None
+        system = CATALOGUE.get(cast(Any, system_id))
+        name = system_id if system is None else system.name
         try:
             works, said = await self._api.test_credential(key)
         except N8nError as error:
             if error.status is not None and error.status >= 500:
                 return TryLater(CANT_TEST_NOW)
-            raise
+            log.warning("n8n's test of %s's key answered %s", name, answered(error))
+            return NotPassed(COULDNT_TEST.format(name=name))
         except httpx.HTTPError:
             return TryLater(CANT_TEST_NOW)
         if works:
@@ -367,13 +426,13 @@ class PlatformKeys:
             return TryLater(CANT_TEST_NOW)
         if "No testing function found" in said:
             return NoTest()
+        if outside_ssrf(system_id):
+            return NotPassed(DATABASE_DIDNT_CONNECT.format(name=name))
         return NotPassed(_scrubbed(f"{name} didn't accept it. n8n said: {said}", hidden))
 
     async def _test_again(self, row: Mapping[str, Any]) -> Tested:
-        system = CATALOGUE.get(row["system"])
-        name = row["system"] if system is None else system.name
         try:
-            tested = await self._tested(row["id"], name, self._secrets_of(row))
+            tested = await self._tested(row["id"], row["system"], self._secrets_of(row))
         except (N8nError, httpx.HTTPError) as error:
             tested = TryLater(f"{CANT_TEST_NOW} ({answered(error)})")
         found = state_of(tested)
@@ -390,22 +449,74 @@ class PlatformKeys:
         data = self._data_of(row)
         return () if data is None else secrets_in(data)
 
-    async def adopt(self, places: Mapping[str, tuple[str | None, str | None]]) -> None:
+    async def adopt(
+        self,
+        places: Mapping[str, tuple[str | None, str | None]],
+        in_settings: Collection[str] = (),
+    ) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
         key, with its fixed id from before, unless an Operator has added that system: theirs is
-        the one in use. `places` is each system's address and account as deploy records held
-        them before System keys, so nothing live pauses at the upgrade (Appendix E)."""
+        the one in use until the sweep hands a system in `in_settings` back. `places` is each
+        system's address and account as deploy records held them before System keys, so nothing
+        live pauses at the upgrade (Appendix E)."""
+        self._places = dict(places)
+        self._in_settings = frozenset(in_settings)
         async with self._db.transaction("orchestration") as uow:
-            for system, key in self._keys.items():
-                address, account = places.get(system, (None, None))
-                await uow.conn.execute(
-                    "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
-                    " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
-                    " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
-                    " address = EXCLUDED.address, account = EXCLUDED.account"
-                    " WHERE system_keys.source = 'settings'",
-                    (SETTINGS_IDS[system], system, key.kind, uow.now, address, account, uow.now),
+            for system in self._keys:
+                await self._seed(uow, system)
+
+    async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
+        address, account = self._places.get(system, (None, None))
+        await uow.conn.execute(
+            "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
+            " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"
+            " ON CONFLICT (system) DO UPDATE SET kind = EXCLUDED.kind,"
+            " address = EXCLUDED.address, account = EXCLUDED.account"
+            " WHERE system_keys.source = 'settings'",
+            (
+                SETTINGS_IDS[system],
+                system,
+                self._keys[system].kind,
+                uow.now,
+                address,
+                account,
+                uow.now,
+            ),
+        )
+
+    async def _hand_back(self) -> None:
+        """An Operator's key for a system our own blocks use from the platform's settings, added
+        before Systems refused it, goes, and the settings' key takes its place under the fixed id
+        (the lead's review of M1). n8n's copy goes first, so until it has, the record still names
+        the place n8n holds, and after, the settings' place, whose key the sweep then makes."""
+        assert self._api is not None
+        if not self._in_settings:
+            return
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT id, system, address, coalesce(updated_by, added_by) AS who"
+                    " FROM orchestration.system_keys"
+                    " WHERE source = 'operator' AND system = ANY(%s)",
+                    (sorted(self._in_settings),),
                 )
+            ).fetchall()
+        for row in rows:
+            await self._api.delete_credential(row["id"])
+            async with self._db.transaction("orchestration") as uow:
+                await uow.conn.execute(
+                    "DELETE FROM orchestration.system_keys WHERE id = %s", (row["id"],)
+                )
+                if row["system"] in self._keys:
+                    await self._seed(uow, row["system"])
+            log.warning(
+                "took off the %s key %s put on Systems, at %s: the platform's own blocks use %s"
+                " from its settings, so the settings' key is the one in use",
+                row["system"],
+                row["who"],
+                row["address"],
+                row["system"],
+            )
 
     async def _remove_foreign(self, listed: Sequence[N8nCredential], home: str) -> list[KeyRemoved]:
         assert self._api is not None
@@ -467,7 +578,7 @@ class PlatformKeys:
                     log.warning("the platform can't open %s's key, so it is not made", row["id"])
                     continue
                 present = row["id"] in held and row["n8n_created_at"] is not None
-                same = _same(row["kind"], data, row["fingerprint"])
+                same = _same(row["kind"], data, row["fingerprint"], self._mark)
                 if same and present:
                     last = row["tested_at"]
                     if last is None or self._db.clock() - last >= TEST_DAILY:
@@ -517,7 +628,7 @@ class PlatformKeys:
         assert self._api is not None
         system = CATALOGUE.get(row["system"])
         name = row["system"] if system is None else system.name
-        print_ = fingerprint(row["kind"], data, secrets.token_hex(8))
+        print_ = fingerprint(row["kind"], data, secrets.token_hex(8), self._mark)
         try:
             made = await self._api.create_credential(
                 row["id"], f"{name}, a System key", row["kind"], data, home
@@ -536,11 +647,30 @@ class PlatformKeys:
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = %s,"
-                " n8n_updated_at = %s, refused = NULL, checked_at = %s WHERE id = %s",
-                (print_, made.created_at, made.updated_at, uow.now, row["id"]),
+                " n8n_updated_at = %s, refused = NULL, checked_at = %s, bound = %s WHERE id = %s",
+                (
+                    print_,
+                    made.created_at,
+                    made.updated_at,
+                    uow.now,
+                    self._bound(name, data),
+                    row["id"],
+                ),
             )
         log.info("made %s's key in n8n", name)
         await self._test_again({**row, "n8n_created_at": made.created_at})
+
+    @staticmethod
+    def _bound(name: str, data: Mapping[str, Any]) -> bool:
+        """n8n holds the key to one host, by the allowed domains the platform set in it. Where
+        n8n's type has no such fields, or the platform found no host, it is unbound, and only its
+        own system's blocks get it (the Fable review of DG9, M3)."""
+        bound = data.get("allowedHttpRequestDomains") == "domains" and bool(
+            data.get("allowedDomains")
+        )
+        if not bound:
+            log.warning("%s's key can't be held to its host, so only its own blocks get it", name)
+        return bound
 
     async def _forget(self, key: str) -> None:
         async with self._db.transaction("orchestration") as uow:
@@ -609,7 +739,9 @@ _SECRET_NAMES: Final = ("token", "secret", "password", "key")
 
 
 def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
-    """The values of a key's fields whose names say they are secret."""
+    """The values of a key's fields whose names say they are secret: the one list a save and
+    every test after hide from n8n's words. It covers each field n8n marks a password on every
+    form Settings, Systems draws (tests/test_system_keys.py)."""
     return tuple(
         value
         for name, value in data.items()
@@ -618,14 +750,34 @@ def secrets_in(data: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def _scrubbed(words: str, hidden: Sequence[str]) -> str:
-    """n8n's words with every secret taken out, short and on one line."""
-    for value in hidden:
-        if len(value) >= 4:
-            words = words.replace(value, "…")
+    """n8n's words with every secret taken out, as written, URL-encoded or in base64, short and on
+    one line."""
+    forms = {form for value in hidden if len(value) >= 4 for form in _written(value)}
+    for form in sorted(forms, key=len, reverse=True):
+        words = words.replace(form, "…")
     return " ".join(words.split())[:400]
 
 
+def _written(value: str) -> set[str]:
+    raw = value.encode()
+    encoded = {base64.b64encode(raw).decode(), base64.urlsafe_b64encode(raw).decode()}
+    return {
+        value,
+        quote(value, safe=""),
+        quote(value),
+        quote_plus(value),
+        *encoded,
+        *(e.rstrip("=") for e in encoded),
+    }
+
+
 _history = ConfirmationStore()
+
+
+def _place_words(address: str | None, account: str | None) -> str:
+    """Where a key points and as whom, as the settings history says it."""
+    where = address or "no address set"
+    return where if account is None else f"{where}, as {account}"
 
 
 def answered(error: N8nError | httpx.HTTPError) -> str:

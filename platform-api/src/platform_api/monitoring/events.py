@@ -194,6 +194,12 @@ class ExecutionLinkedData(WireModel):
     mode: str = Field(description="How n8n says the execution started, such as trigger or retry.")
 
 
+class KeyRenewedData(WireModel):
+    system: str = Field(description="As the version's deploy record names it.")
+    by: str = Field(description="Who renewed the system's key last, by name.")
+    at: datetime = Field(description="When that renewal was saved.")
+
+
 class RunSkippedData(WireModel):
     waiting_run_id: RunId = Field(
         description="The earlier run of the same workflow that is still waiting for approval."
@@ -347,6 +353,14 @@ class ExecutionLinked(_Envelope):
     data: ExecutionLinkedData
 
 
+class KeyRenewed(_Envelope):
+    """A system the run's deployed version uses had its key renewed after that version was
+    deployed. A renewal pauses nothing (ADR 0061, section 4), so the run's log says it."""
+
+    kind: Literal["key_renewed"] = "key_renewed"
+    data: KeyRenewedData
+
+
 class RunSkipped(_Envelope):
     kind: Literal["run_skipped"] = "run_skipped"
     data: RunSkippedData
@@ -436,6 +450,7 @@ type ActivityEvent = Annotated[
     | RunFailed
     | RunRetried
     | ExecutionLinked
+    | KeyRenewed
     | RunSkipped
     | RunExpired
     | ExecutionResumed
