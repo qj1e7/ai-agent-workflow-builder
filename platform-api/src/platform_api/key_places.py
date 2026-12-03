@@ -38,6 +38,7 @@ class KeyPlaces:
     held: Callable[[], Awaitable[Mapping[str, SystemPlace]]]
     """Each system's address as the deploy record names it, keys from the settings included."""
     clock: Callable[[], float] = time.monotonic
+    _projects: tuple[float, tuple[Named, ...]] | None = None
     _kept: dict[tuple[str, str], tuple[float, Found]] = field(
         default_factory=dict[tuple[str, str], tuple[float, Found]]
     )
@@ -53,11 +54,16 @@ class KeyPlaces:
         return "github.com" if host == GITHUB_API else host or None
 
     async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
+        now = self.clock()
+        if self._projects is not None and now - self._projects[0] < KEPT_FOR:
+            return self._projects[1]
         try:
             projects = await self.jira.projects()
         except JiraError as error:
             return Unreached(str(error))
-        return [Named(p.key, p.name) for p in projects]
+        named = tuple(Named(p.key, p.name) for p in projects)
+        self._projects = (now, named)
+        return named
 
     async def find(self, kind: PlaceKind, value: str) -> Found:
         now = self.clock()
