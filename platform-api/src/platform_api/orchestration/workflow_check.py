@@ -69,16 +69,12 @@ class NodeType:
     retried: bool = False
     """The Planner sets retryOnFail, 3 tries 2 s apart (ENGINE-PLAN 2.2). Never on Ask for a
     yes, because a retried ask would send a second request."""
-    starts: bool = False
-    """It can start an execution."""
 
 
-STARTS: frozenset[BlockKind] = frozenset({"schedule", "start", "manual", "error"})
 RETRIED: frozenset[BlockKind] = frozenset({"record", "read", "agent", "propose", "write", "tell"})
 
 NODE_TYPES: Mapping[str, NodeType] = {
-    name: NodeType(kind, retried=kind in RETRIED, starts=kind in STARTS)
-    for name, kind in NODE_CLASSES.blocks().items()
+    name: NodeType(kind, retried=kind in RETRIED) for name, kind in NODE_CLASSES.blocks().items()
 }
 """Every type the class file turns on: our node pack, as n8n names a custom extension's nodes
 (`CUSTOM.<name>`, P7 Q11), n8n's three triggers, IF, Merge, No Op, Sticky Note and its data
@@ -92,13 +88,15 @@ GRADING_RULES = hashlib.sha256(
             node_classes.__file__,
             CLASS_FILE,
             n8n_blocks.__file__,
+            n8n_blocks.TYPES_FILE,
             n8n_schedule.__file__,
             pack_defaults.__file__,
         )
     )
 ).hexdigest()[:16]
 """The rules a grade is made under: this checker, the class file, the blocks n8n loads and holds,
-the schedule rules and our blocks' defaults, as this release holds them. The versions sweep grades
+the types the image serves and starts runs at, the schedule rules and our blocks' defaults, as
+this release holds them. The versions sweep grades
 again a version graded under others."""
 
 TYPE_OF: Mapping[BlockKind, str] = {
@@ -961,18 +959,20 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
     doesn't class. That call links the run, so it is recorded and shown, and checks the version
     first, so a version that is not deployed stops there before n8n reads, posts or changes
     anything. The block a run starts from is a trigger, which n8n runs to start it, so it is left
-    out, and one turned off starts nothing, as n8n never starts a run there. One of ours turned
+    out of its own runs but counts on another way that reaches it first, and one turned off
+    starts nothing, as n8n never starts a run there. One of ours turned
     off calls nothing, so it counts as absent, but one of n8n's turned off still counts (ADR
     0051). Code puts Record the run after each trigger (`layout.record_runs`), so this never limits
     a workflow."""
     early: dict[str, None] = {}
-    seen: set[tuple[str, bool]] = set()
+    seen: set[tuple[str, bool, bool]] = set()
     stack = [(name, False, True) for name in _starts(flow) if not flow.blocks[name].disabled]
     while stack:
-        name, called, first = stack.pop()
-        if (name, called) in seen:
+        state = stack.pop()
+        if state in seen:
             continue
-        seen.add((name, called))
+        seen.add(state)
+        name, called, first = state
         block = flow.blocks[name]
         if not (first or called or _ours(block.type)):
             early[name] = None
@@ -989,15 +989,16 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
 
 
 def _starts(flow: Flow) -> list[str]:
-    """Every block a run can start from: a trigger the class file knows, and any block no link
-    leads to, so a trigger nobody classed, such as a Webhook, is never missed. A block n8n runs
-    from inside another, such as an agent's tool, starts nothing."""
+    """Every block a run can start from: each of a type n8n starts runs at, wherever it sits and
+    whatever links into it, a type the image doesn't serve included (`n8n_blocks.starts_runs`),
+    and any other block no link leads to. A block n8n runs from inside another, such as an
+    agent's tool, starts nothing unless its type does."""
     led_to = {edge.target for edge in flow.edges}
     run_inside = {block for _, block in flow.run_by}
     return [
         b.name
         for b in flow.blocks.values()
-        if (b.spec is not None and b.spec.starts) or (b.name not in led_to | run_inside)
+        if n8n_blocks.starts_runs(b.type) or b.name not in led_to | run_inside
     ]
 
 

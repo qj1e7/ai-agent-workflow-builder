@@ -46,6 +46,7 @@ from platform_api.orchestration import (
     pin_for_tests,
     read_flow,
     starts,
+    starts_runs,
     zone_words,
 )
 
@@ -570,7 +571,7 @@ def _columns(plan: WorkflowPlan) -> dict[str, int]:
 def _start_beside_triggers(canvas: _Canvas, plan: WorkflowPlan, row: int) -> None:
     """Start from the Portal, joined to every block a trigger starts, so Run now and a test run
     can start it."""
-    starts = {b.name for b in plan.blocks if _is_trigger(b.type)}
+    starts = {b.name for b in plan.blocks if starts_runs(b.type)}
     joined = dict.fromkeys(
         (wire.to_block, wire.input_index) for wire in plan.wires if wire.from_block in starts
     )
@@ -580,17 +581,10 @@ def _start_beside_triggers(canvas: _Canvas, plan: WorkflowPlan, row: int) -> Non
         canvas.link(name, target, 0, input_index)
 
 
-def _is_trigger(node_type: str) -> bool:
-    spec = NODE_TYPES.get(node_type)
-    if spec is not None:
-        return spec.starts
-    return node_type.endswith("Trigger")
-
-
 def record_runs(document: Document, key: str) -> Document:
     """Record the run after each block a run starts from whose first block is not one of ours
     that calls the platform, with its way out led through it (ADR 0051, section 3): every trigger,
-    one nobody classed such as a Webhook included (`starts`). Its call links the run and checks
+    wherever it sits, as n8n starts runs at it (`starts`). Its call links the run and checks
     the version before any other block runs, so every run is recorded and the checker's
     `runs_before_ours` never limits a workflow. Triggers that lead to the same blocks share one,
     as the schedule and Start from the Portal do. A trigger turned off starts nothing, and one

@@ -183,6 +183,7 @@ from platform_api.orchestration.n8n import (
     Written,
     publisher_of,
 )
+from platform_api.orchestration.n8n_blocks import starts_runs
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
     GITHUB_RELEASES,
@@ -487,6 +488,7 @@ __all__ = [
     "platform_stops",
     "pins_digest",
     "starts",
+    "starts_runs",
     "some_paths_skip",
     "skipped_in_tests",
     "runs_here",
