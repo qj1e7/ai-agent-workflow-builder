@@ -363,7 +363,7 @@ Deploy to live, the one gate every version passes before it runs in the platform
 _Avoid_: a yes, your yes, the yes
 
 **Ask an Approver**:
-The node pack's block that pauses a run until its named Approvers approve, two one after the other when the step asks for two, as the access review does. A workflow has it only where the Operator keeps it, and the approval switch never turns it off. It was called Ask for approval until 3 Dec 2026 and Ask for a yes before 25 Nov 2026. Workflows set up before then keep the old name, because the platform knows the block by its type, never its name (ADR 0061).
+The node pack's block that pauses a run until its Approvers approve the next steps, the blocks after its Yes exit, two one after the other when its Approvers setting is 2, as the access review does. Nobody whose work the run is may approve, and the two are two different people. The Approver sees what it guards and every item the run read, and Yes passes those items on. With nothing proposed it asks only when one of n8n's own blocks that could change something comes after it (DG-ASK). A workflow has it only where the Operator keeps it, and the approval switch never turns it off. It was called Ask for approval until 3 Dec 2026 and Ask for a yes before 25 Nov 2026. Workflows set up before then keep the old name, because the platform knows the block by its type, never its name (ADR 0061).
 _Avoid_: Ask for approval, Ask for a yes
 
 **Tell**:
