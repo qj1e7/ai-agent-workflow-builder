@@ -181,6 +181,33 @@ async def test_a_party_is_refused_on_the_deploy_page_and_its_decision(lab: Lab):
     assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "waiting"
 
 
+async def test_a_request_its_deploy_left_waiting_never_answers_a_press_by_someone_else(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG4 safety review, minor 1. Carol's press is cut off between sending its request and
+    keeping it, and Carol stops being an Operator, so her deploy ends with its request still
+    waiting. Bob, now an Operator and an Approver, presses. He is a party of his own press."""
+    view = await lab.start(user="alice")
+    first = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET state = 'pressed', approval_id = NULL WHERE deploy_id = %s",
+            (first["deploy"]["deploy_id"],),
+        )
+        conn.execute("UPDATE orchestration.people SET is_operator = false WHERE id = 'carol'")
+        conn.execute("UPDATE orchestration.people SET is_operator = true WHERE id = 'bob'")
+    await lab.work()
+    assert (await lab.read(view["drafted_id"]))["deploy"]["state"] == "failed"
+
+    pressed = await lab.deploy(view["drafted_id"], view["revision"], user="bob")
+
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval"]["approval_id"]
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    assert page["you_can_decide"] is False
+    assert (await lab.approve(approval_id, user="bob")).status_code == 403
+
+
 async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
     lab.trials.answer = Stop(TEST_FAILED)
     view = await lab.start(user="alice")
