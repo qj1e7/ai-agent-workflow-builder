@@ -128,7 +128,7 @@ TOOL_RULES: tuple[ToolRule, ...] = (
         "jira.create_ticket",
         "write",
         "Create a Jira ticket",
-        "Proposes a ticket. It is created only after an Approver approves it.",
+        "Proposes a ticket, which Make the approved changes creates.",
         target_input="jira_project",
         min_approvers=1,
         connector="jira",
