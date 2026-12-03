@@ -20,7 +20,7 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
-from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, counted_for
+from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, Systems, counted_for
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
@@ -143,6 +143,7 @@ def on_n8n(
     requests: Requests,
     zone: str = TEAM_ZONE,
     simulations: UseCaseSimulations | None = None,
+    systems: Systems | None = None,
 ) -> None:
     lab.builder = Builder(
         lab.h.db,
@@ -155,7 +156,7 @@ def on_n8n(
         requests=requests,
         time_zone=ZoneInfo(zone),
         simulations=simulations,
-        systems=HeldNow(HELD),
+        systems=systems or HeldNow(HELD),
     )
     lab.app.state.builder = lab.builder
 

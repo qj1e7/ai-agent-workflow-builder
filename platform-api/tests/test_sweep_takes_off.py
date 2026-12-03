@@ -3,20 +3,34 @@ versions sweep takes off a draft n8n runs, and each live workflow in the platfor
 is neither a workflow's nor the platform's own, and names each in its log."""
 
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Any
 
 import pytest
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
-from platform_api.builder.sweep import VersionsSweep, strangers
+from platform_api.builder.deploys import HeldNow, SystemPlace
+from platform_api.builder.sweep import Drifted, VersionsSweep, strangers, systems_moved
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import platform_document
 from platform_api.shared import TEAM_TIME_ZONE
-from tests.fake_n8n import OWNER_ID
+from tests.fake_n8n import OWNER_ID, FakeN8n
+from tests.test_builder_lifecycle import Lab
+from tests.test_drafted_workflows import HELD
 from tests.test_n8n_access import PLATFORM_PROJECT, InN8n, in_the_platforms_project, s
-from tests.test_n8n_builder import ERROR_WORKFLOW
+from tests.test_n8n_builder import ERROR_WORKFLOW, N8nLab
 from tests.test_n8n_lifecycle import Workflows, made
-from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v
+from tests.test_n8n_versions import (
+    DAVE_IN_N8N,
+    Accounts,
+    Requests,
+    Versions,
+    at_seven_thirty,
+    lab,
+    on_n8n,
+    v,
+)
+from tests.test_put_back import put_back
 
 pytestmark = pytest.mark.anyio
 
@@ -140,3 +154,82 @@ async def test_a_workflow_a_write_is_putting_live_is_never_taken_for_a_stranger(
             await asyncio.sleep(0.01)
         assert not finding.done(), "it waits for the write"
     assert await asyncio.wait_for(finding, 5) == set()
+
+
+@pytest.fixture
+async def moving(lab: Lab) -> AsyncIterator[tuple[Versions, dict[str, SystemPlace]]]:
+    """A builder whose Systems port reads `held`, which a test changes as Settings, Systems
+    would (DG9)."""
+    n8n, held = FakeN8n(), dict(HELD)
+    accounts, requests = Accounts(), Requests(n8n)
+    on_n8n(lab, n8n, requests, systems=HeldNow(held))
+    yield Versions(N8nLab(lab, n8n), accounts, requests), held
+
+
+JIRA_MOVED = systems_moved(["Jira"])
+
+
+async def test_safety_a_changed_address_turns_off_each_live_workflow_that_uses_it(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """ADR 0061, section 4: a change to a system's address pauses the deployed workflows that
+    use it within one sweep, with why. Resume and Put back don't turn it back on: the version's
+    record names the old address, so only Deploy to live does."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    jira = held["Jira"]
+    held["Jira"] = SystemPlace("Jira", "https://elsewhere.example.test", jira.account)
+
+    seen = await sweep_of(v.builder.sweep).sweep()
+
+    assert seen == [Drifted(use_case_id, (JIRA_MOVED,))]
+    assert JIRA_MOVED == (
+        "Jira's address or account changed. Deploy to live again to turn it back on."
+    )
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+    view = await v.view(use_case_id)
+    assert (view["state"], view["changed_outside"]) == ("changed_outside", [JIRA_MOVED])
+    resumed = await v.own.lab.move("alice", "resume", use_case_id)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, resumed.text
+    put = await put_back(v, use_case_id)
+    assert (put.status_code, put.json()["detail"]) == (409, JIRA_MOVED)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+
+async def test_a_renewed_key_for_the_same_address_and_account_keeps_it_on(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    held["Jira"] = SystemPlace("Jira", held["Jira"].address, held["Jira"].account)
+
+    assert await sweep_of(v.builder.sweep).sweep() == []
+
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is not None
+    assert (await v.view(use_case_id))["state"] == "on"
+
+
+async def test_a_paused_workflow_whose_system_changed_stays_off_after_resume(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    assert (await v.own.lab.move("alice", "pause", use_case_id)).status_code == 200
+    held["Jira"] = SystemPlace("Jira", held["Jira"].address, "someone-else@example.test")
+
+    await sweep_of(v.builder.sweep).sweep()
+    await v.own.lab.move("alice", "resume", use_case_id)
+
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+    assert (await v.view(use_case_id))["changed_outside"] == [JIRA_MOVED]
+
+
+async def test_a_system_no_deployed_version_uses_changes_nothing(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    held["Zendesk"] = SystemPlace("Zendesk", "https://acme.zendesk.com", "ops@example.test")
+
+    assert await sweep_of(v.builder.sweep).sweep() == []
+    assert (await v.view(use_case_id))["state"] == "on"
