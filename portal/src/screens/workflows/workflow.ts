@@ -5,7 +5,7 @@ import type { BlockKind, Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionS
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
-import { heldWords, repeatWords } from '../software/software'
+import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, refusedBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -313,14 +313,12 @@ function runsAt(schedule: VersionSchedule): string {
 
 const RELEASE_CHECK_CARD = 'crd_version_checker'
 
-/** The upgrade ticket a release check writes, and where: "an upgrade ticket in Jira project MOCK, after a yes". */
-export const upgradeTicketWords = (project: unknown): string => `an upgrade ticket in Jira${typeof project === 'string' && project.trim() !== '' ? ` project ${project}` : ''}, after approval`
-
 /**
  * The workflow in one sentence, built from its schedule, the repository its Version checker reads and its write step, as the sketch says it.
  * It is built only from what the platform stored. A workflow that isn't a release check, or lacks its repository, keeps the Operator's own words.
  */
-export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction'>): string {
+export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'>): string {
+  if (isWatchlist(useCase)) return watchlistSentence(useCase)
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
   if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.instruction
@@ -330,6 +328,13 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
   const writes = useCase.plan.some((block) => block.kind === 'write_action')
   const then = !writes ? 'tell me here' : `create ${upgradeTicketWords(project)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
+}
+
+/** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
+function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>): string {
+  const when = useCase.schedule ? runsAt(useCase.schedule) : null
+  const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
+  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'])}.`
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */
