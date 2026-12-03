@@ -144,6 +144,25 @@ class SimulationSettings:
     shown at this address. Unset, nobody edits in n8n here."""
 
 
+PLATFORM_API_PORT = 8000
+"""The port everyone else calls platform-api on, as its image and Container Apps' ingress name
+it."""
+
+
+@dataclass(frozen=True)
+class BlocksApi:
+    """WAB_API_URL, where n8n's blocks call platform-api, the same value n8n has (DG-NET).
+    platform-api also listens on its port, and answers there only what n8n calls (n8n_door)."""
+
+    url: str
+    host: str
+    port: int
+    own_network: bool = False
+    """WAB_API_OWN_NETWORK=true, as compose sets it: the host is platform-api's own name on a
+    network it shares with n8n alone, so it must resolve to an address of platform-api's own.
+    Unset on Container Apps, where the host is the environment's name for platform-api."""
+
+
 @dataclass(frozen=True)
 class LangfuseSettings:
     """The Langfuse project that platform-api writes code flags to (ADR 0050)."""
@@ -210,6 +229,13 @@ class Settings:
     """FIX_MODEL. Off, nobody can start Fix it for me (ADR 0055), so its coordinator makes no paid
     call. On, an Operator may ask for a fix on a stopped run. The coordinator holds each fix to
     $2 in the runtime, and platform-api to one Scenario writer call and 4 explainer calls."""
+    blocks_api: BlocksApi | None = None
+    """WAB_API_URL. Without it platform-api listens only on PLATFORM_API_PORT, and n8n calls it
+    there, as before DG-NET."""
+    platform_services: tuple[str, ...] = ()
+    """PLATFORM_SERVICES, the names of the stack's other services that no setting names, such
+    as the Portal and Langfuse's stores, so the platform's own addresses hold them too (DG-NET).
+    scripts/n8n-guards.sh checks it names every service that shares a network with n8n."""
 
 
 def _required(env: Mapping[str, str], name: str) -> str:
@@ -582,7 +608,51 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         trace_pseudonym_key=_secret(env, "TRACE_PSEUDONYM_KEY"),
         simulation=simulation_with_its_editor(env),
         fix_model=fix_model_from_env(env),
+        blocks_api=blocks_api_from_env(env),
+        platform_services=platform_services_from_env(env),
     )
+
+
+_SERVICE_NAME = re.compile(r"[a-z0-9][a-z0-9_.-]*")
+
+
+def platform_services_from_env(env: Mapping[str, str]) -> tuple[str, ...]:
+    names = [name.strip().lower() for name in env.get("PLATFORM_SERVICES", "").split(",")]
+    for name in names:
+        if name and not _SERVICE_NAME.fullmatch(name):
+            raise ConfigError(f"PLATFORM_SERVICES names services by host name, not {name!r}.")
+    return tuple(sorted({name for name in names if name}))
+
+
+def blocks_api_from_env(env: Mapping[str, str]) -> BlocksApi | None:
+    raw = env.get("WAB_API_URL", "").strip()
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    try:
+        port = parts.port
+    except ValueError:
+        port = None
+    if (
+        parts.scheme != "http"
+        or not parts.hostname
+        or port is None
+        or port == PLATFORM_API_PORT
+        or parts.path.strip("/")
+        or parts.query
+        or parts.fragment
+        or parts.username
+        or parts.password
+    ):
+        raise ConfigError(
+            "WAB_API_URL must be plain http, with a host and a port of its own, not "
+            f"{PLATFORM_API_PORT}, and nothing after it, such as http://blocks-api:8001, "
+            f"not {raw!r}."
+        )
+    own = env.get("WAB_API_OWN_NETWORK", "").strip()
+    if own not in ("", "true"):
+        raise ConfigError(f"WAB_API_OWN_NETWORK takes true or nothing, not {own!r}.")
+    return BlocksApi(raw.rstrip("/"), parts.hostname, port, own_network=own == "true")
 
 
 def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | None:

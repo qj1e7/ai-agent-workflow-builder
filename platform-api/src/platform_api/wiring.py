@@ -910,12 +910,14 @@ async def build(settings: Settings) -> Services:
 
 def n8n_keys(settings: Settings) -> dict[KeySystem, N8nKey]:
     """The keys Key Vault gives, and with none for Jira while the practice Jira serves, its
-    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one."""
+    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one. n8n
+    reaches it at its door, and platform-api asks it at its own address."""
     keys = dict(settings.n8n_keys)
     if "jira" not in keys and settings.jira.practice:
         url = f"{settings.platform_internal_url}/practice-jira"
+        door = url if settings.blocks_api is None else f"{settings.blocks_api.url}/practice-jira"
         token = practice_reader_token(settings.callback_signing_key)
-        data = {"domain": url, "personalAccessToken": token}
+        data = {"domain": door, "personalAccessToken": token}
         keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
     return keys
 

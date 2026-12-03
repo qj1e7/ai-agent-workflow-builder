@@ -212,6 +212,42 @@ def test_every_response_forbids_content_sniffing(
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
+N8N_ROUTES = {(method, path) for method, path in ROUTES if path.startswith("/internal/v1/n8n/")}
+
+
+def concrete(path: str) -> str:
+    return re.sub(r"\{[^}]+\}", "x", path)
+
+
+@pytest.fixture(scope="module")
+def door() -> TestClient:
+    return TestClient(
+        create_app({**LOCAL, "WAB_API_URL": "http://blocks-api:8001"}),
+        base_url="http://blocks-api:8001",
+    )
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(ROUTES - N8N_ROUTES))
+@pytest.mark.parametrize("host", ["blocks-api:8001", "platform-api:8000"])
+def test_n8n_s_door_answers_no_route_but_our_blocks(
+    door: TestClient, method: str, path: str, host: str
+):
+    answer = door.request(method, concrete(path), headers={"Host": host, "X-Dev-User": "bob"})
+    assert answer.status_code == 404
+    assert answer.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(("method", "path"), sorted(N8N_ROUTES))
+def test_n8n_s_door_answers_our_blocks_routes(door: TestClient, method: str, path: str):
+    assert door.request(method, concrete(path)).status_code == 401
+
+
+def test_with_a_door_everyone_else_still_reaches_every_route(door: TestClient):
+    everyone = TestClient(door.app, base_url="http://platform-api:8000")
+    assert everyone.get("/healthz").status_code == 200
+    assert everyone.get("/api/v1/me", headers={"X-Dev-User": "bob"}).status_code == 200
+
+
 def test_a_trailing_slash_is_not_found_and_never_redirects(client: TestClient):
     response = client.get("/api/v1/runs/", headers={"X-Dev-User": "alice"}, follow_redirects=False)
     assert response.status_code == 404
@@ -362,7 +398,7 @@ def test_a_bad_step_key_is_refused_before_the_run_id_is_looked_at(refusing_clien
     assert r.status_code == 401
 
 
-# The image's command, `uvicorn platform_api.app:create_app --factory`: uvicorn sets up its own
+# The image's command, `python -m platform_api.serve`, makes this Config: uvicorn sets up its own
 # loggers, then builds the app. The script then logs as the moves to n8n do.
 UNDER_UVICORN = """
 import logging
