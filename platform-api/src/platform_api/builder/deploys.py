@@ -138,6 +138,15 @@ class SystemPlace:
 
 
 @dataclass(frozen=True)
+class Renewal:
+    """An Operator's save of a key for a system that had one, which pauses nothing (ADR 0061,
+    section 4): who saved it last, and when."""
+
+    by: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class AskedWrite:
     block: str
     asked: bool
@@ -272,6 +281,10 @@ class Systems(Protocol):
         workflow report gives it."""
         ...
 
+    async def renewals(self) -> Mapping[str, Renewal]:
+        """Each system whose key was renewed, by the same name, with the last renewal."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -282,6 +295,9 @@ class HeldNow:
 
     async def held(self) -> Mapping[str, SystemPlace]:
         return self.places
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return {}
 
 
 class Switch(Protocol):
@@ -404,6 +420,10 @@ class Deploys:
 
     async def get(self, deploy_id: str) -> Deploy | None:
         return await self._one("deploy_id = %s", deploy_id)
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        """Each system whose key was renewed, with the last renewal, as the Systems port says."""
+        return await self._systems.renewals()
 
     async def latest(self, use_case_id: str) -> Deploy | None:
         """The newest deploy of the workflow, a record from before Deploy to live included. A

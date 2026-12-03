@@ -24,6 +24,7 @@ from platform_api.builder.deploys import (
     HeldNow,
     Live,
     Passed,
+    Renewal,
     Stop,
     SystemPlace,
 )
@@ -492,6 +493,9 @@ class SystemsHeld:
         for said, (address, account) in (await self.keys.places()).items():
             held[said] = SystemPlace(said, address, account)
         return held
+
+    async def renewals(self) -> Mapping[str, Renewal]:
+        return {said: Renewal(by, at) for said, (by, at) in (await self.keys.renewals()).items()}
 
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")

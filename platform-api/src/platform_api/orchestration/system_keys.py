@@ -19,7 +19,7 @@ from typing import Any, Final, Literal, Protocol, cast
 
 import httpx
 
-from platform_api.db import Database
+from platform_api.db import Connection, Database
 from platform_api.orchestration.n8n import N8nError
 from platform_api.orchestration.n8n_credentials import (
     KeyState,
@@ -195,6 +195,12 @@ class SystemKeys:
             if row["system"] in CATALOGUE
         }
 
+    async def renewals(self) -> dict[str, tuple[str, datetime]]:
+        """Each system whose key an Operator renewed, by the name the workflow report gives it,
+        with who renewed it last and when."""
+        async with self._db.connection("orchestration") as conn:
+            return await renewals_in(conn)
+
     async def form(self, system_id: str) -> SystemForm | Refused | CantRead | None:
         system = CATALOGUE.get(cast(SystemId, system_id))
         if system is None:
@@ -319,6 +325,23 @@ class SystemKeys:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
         return [_row(row) for row in rows if row["system"] in CATALOGUE]
+
+
+async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
+    """A renewal is an Operator's save to a system that already had a key, which pauses nothing
+    (ADR 0061, section 4), so the deploy card, the workflow and the run log say it instead."""
+    rows = await (
+        await conn.execute(
+            "SELECT k.system, p.display, k.updated_at FROM orchestration.system_keys k"
+            " LEFT JOIN orchestration.people p ON p.id = k.updated_by"
+            " WHERE k.updated_by IS NOT NULL AND k.updated_at IS NOT NULL"
+        )
+    ).fetchall()
+    return {
+        CATALOGUE[row["system"]].said: (row["display"] or "Someone", row["updated_at"])
+        for row in rows
+        if row["system"] in CATALOGUE
+    }
 
 
 def _row(row: Mapping[str, Any]) -> SystemRow:

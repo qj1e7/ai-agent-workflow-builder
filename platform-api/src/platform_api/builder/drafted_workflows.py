@@ -37,6 +37,7 @@ from platform_api.builder.deploys import (
     Described,
     Moved,
     Pressing,
+    Renewal,
     Stop,
     write_words,
 )
@@ -1410,6 +1411,7 @@ class DraftedWorkflows:
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
+        renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=kept.drafted_id,
@@ -1422,7 +1424,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described),
+            systems=_systems_view(described, renewals),
             writes=_writes_view(described),
             after_yes=None,
         )
@@ -1441,6 +1443,7 @@ class DraftedWorkflows:
         deploys = self._deploys
         deploy = None if deploys is None else await deploys.of_approval(state.request.id)
         described = None if deploy is None else deploy.described
+        renewals: Mapping[str, Renewal] = {} if deploys is None else await deploys.renewals()
         return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
@@ -1453,7 +1456,7 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=_systems_view(described),
+            systems=_systems_view(described, renewals),
             writes=_writes_view(described),
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
@@ -2201,11 +2204,19 @@ async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
     )
 
 
-def _systems_view(described: Described | None) -> list[DeploySystemView]:
+def _systems_view(
+    described: Described | None, renewals: Mapping[str, Renewal]
+) -> list[DeploySystemView]:
     if described is None:
         return []
     return [
-        DeploySystemView(system=p.system, address=p.address, account=p.account)
+        DeploySystemView(
+            system=p.system,
+            address=p.address,
+            account=p.account,
+            renewed_by=None if (r := renewals.get(p.system)) is None else r.by,
+            renewed_at=None if r is None else r.at,
+        )
         for p in described.systems
     ]
 
