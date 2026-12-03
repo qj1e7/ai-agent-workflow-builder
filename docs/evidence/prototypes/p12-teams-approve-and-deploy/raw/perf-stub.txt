@@ -1,0 +1,9 @@
+Practice copy: press to decision, Approve and deploy in Bob's chat.
+Run 2026-12-03T07:57:23+00:00, load average 49.56 49.89 32.89, 16 cores.
+Timed: POST /flow/press (the flow stub builds the responder and POSTs the callback over
+local HTTP; the callback runs check() and trunk's approvals.decide) until
+GET /platform/requests/{id} shows Bob's decision. Each press is on a fresh request.
+Percentiles are nearest rank. An error is any verdict other than approved, or a
+decision list other than [bob].
+n=20 p50=2.6 ms p95=3.2 ms max=3.3 ms errors=0
+each (ms): 3.3 2.8 2.5 2.3 2.6 2.7 2.5 2.5 2.2 2.3 2.6 3.2 2.8 2.6 2.5 2.3 2.5 3.2 3.0 2.9

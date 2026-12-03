@@ -1,0 +1,45 @@
+Lane 5. The same callback again, byte for byte, with the flow key.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:38Z.
+
+> POST /internal/v1/teams/decisions
+> X-Wab-Flow-Key: (the flow key)
+{
+  "ticket": "dToR6kUUc2ysKkPvozH34ZtQZJ-UiU8Zkr2ZEkGykg4",
+  "submitActionId": "approve_and_deploy",
+  "responder": {
+    "objectId": "b-oid",
+    "tenantId": "t-practice",
+    "email": "bob@example.test",
+    "userPrincipalName": "bob@example.test",
+    "displayName": "Bob"
+  },
+  "responseTime": "2026-12-03T07:56:38.435748+00:00"
+}
+< 409
+{
+  "verdict": "replay",
+  "answer": "Approved by Bob"
+}
+
+The request still has one decision:
+> GET /platform/requests/dep_7e86c98f
+< 200
+{
+  "id": "dep_7e86c98f",
+  "name": "Close stale GitLab issues",
+  "status": "Approved",
+  "ended": null,
+  "expires_at": "2026-12-05T07:56:30.844245+00:00",
+  "decisions": [
+    {
+      "by": "bob",
+      "step": 0,
+      "verdict": "approve",
+      "at": "2026-12-03T07:56:38.438244+00:00"
+    }
+  ]
+}
+
+Callback log line:
+2026-12-03T07:56:38.582090+00:00 verdict=replay status=409 who=bob tid=58c9bd87873a responseTime=2026-12-03T07:56:38.435748+00:00 press_to_arrival_ms=146
+

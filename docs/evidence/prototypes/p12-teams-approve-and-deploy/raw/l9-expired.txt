@@ -1,0 +1,41 @@
+Lane 9. The request expires, then Bob presses.
+Practice copy started by lanes.sh at http://127.0.0.1:63269, 2026-12-03T07:56:38Z.
+
+> POST /platform/requests/dep_7c566c2c/expire
+{}
+< 200
+{
+  "id": "dep_7c566c2c",
+  "name": "Close stale GitLab issues",
+  "status": "Closed",
+  "ended": "expired",
+  "expires_at": "2026-12-03T07:56:37.983333+00:00",
+  "decisions": []
+}
+
+> POST /flow/press
+{
+  "chat": "bob@example.test"
+}
+< 200
+{
+  "status": 409,
+  "verdict": "expired",
+  "answer": "Nobody answered in time",
+  "sent": {
+    "ticket": "laLNLmJUBOO9ahPIWnFOzu30TavTA2UXiGriuekI4Gk",
+    "submitActionId": "approve_and_deploy",
+    "responder": {
+      "objectId": "b-oid",
+      "tenantId": "t-practice",
+      "email": "bob@example.test",
+      "userPrincipalName": "bob@example.test",
+      "displayName": "Bob"
+    },
+    "responseTime": "2026-12-03T07:56:39.015858+00:00"
+  }
+}
+
+Callback log line:
+2026-12-03T07:56:39.017085+00:00 verdict=expired status=409 who=bob tid=cdd73de78e50 responseTime=2026-12-03T07:56:39.015858+00:00 press_to_arrival_ms=1
+
