@@ -22,7 +22,6 @@ from platform_api.builder.models import CardApprovalView, CardView
 from platform_api.builder.n8n_draft import Checked, check_draft
 from platform_api.builder.workflow_report import (
     TOOL_PLACES,
-    AtSetUp,
     CantRunYet,
     Drafted,
     DraftSetting,
@@ -31,19 +30,20 @@ from platform_api.builder.workflow_report import (
     Guessed,
     Needed,
     Quoted,
-    Refused,
     SetUp,
     Team,
+    Unasked,
     Words,
     WorkflowReport,
     workflow_report,
 )
 from platform_api.orchestration import (
     FLAG_RULES,
-    ApproverMayAccept,
     CantRun,
     FixedForYou,
     KnownOptions,
+    NeedsAnAnswer,
+    Note,
     Schedule,
     ToolId,
     WorkflowPlan,
@@ -67,8 +67,6 @@ KNOWN = KnownOptions(
 )
 TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=True)
 NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)
-OVERRIDES = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, override_built=True, tell_flow=True)
-"""Once set-up approvals of flagged workflows exist (ADR 0051, build step 10)."""
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 FAKE_KEY = "_".join(("ghp", "Fak3" * 9))
 """Shaped like a GitHub token, and built here so no scanner takes the file for one."""
@@ -231,7 +229,7 @@ def report_of(document: Doc, laid_by: str = "planner", team: Team = TEAM) -> Wor
 def test_the_fastapi_release_check_reads_github_and_writes_jira_after_a_yes() -> None:
     report = report_of(fastapi())
     assert report.name == Quoted("FastAPI release check")
-    assert report.grade == "safe"
+    assert report.grade == "can_run"
     assert [(s.name.text, s.ours, s.tag) for s in report.steps] == [
         ("Daily 8:00", False, "Starts it"),
         ("Start from the Portal", True, "Starts it"),
@@ -266,7 +264,7 @@ def test_the_fastapi_release_check_reads_github_and_writes_jira_after_a_yes() ->
 
 def test_the_react_release_check_posts_its_written_words_in_slack_and_changes_nothing() -> None:
     report = report_of(react())
-    assert report.grade == "safe"
+    assert report.grade == "can_run"
     posts = [t for t in report.touches if t.action == "posts"]
     assert [(t.system, t.place, t.block.text) for t in posts] == [
         ("Slack", Quoted("C0RELEASES"), "Tell #releases")
@@ -275,31 +273,41 @@ def test_the_react_release_check_posts_its_written_words_in_slack_and_changes_no
     assert ("Tell #releases", "Posts in Slack") in [(s.name.text, s.tag) for s in report.steps]
     assert text(report.in_short) == (
         "Every Monday at 9:00, it reads GitHub “facebook/react” and Jira “WEB”. "
-        "It posts “A new React release is out.” in Slack “C0RELEASES”. It changes nothing."
+        "It posts “A new React release is out.” in Slack “C0RELEASES”, with no approval on "
+        "each run. It changes nothing."
     )
-    assert report.approves == (), "a post under the Tell rule is not a write"
+    assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
+        ("Tell #releases", Unasked(), "Posts with no approval on each run.")
+    ], "n8n's own post never asks, and the report says so (ADR 0061, section 4)"
 
 
 def test_a_made_in_n8n_workflow_flags_each_of_n8n_s_blocks_and_who_clears_it() -> None:
     report = report_of(made_in_n8n(), "n8n")
-    assert report.grade == "needs_a_fix"
+    assert report.grade == "cant_run"
     assert [(f.rule, None if f.block is None else f.block.text) for f in report.flags] == [
         ("operation_off", "Open an issue"),
         ("operation_off", "Call the hook"),
         ("no_error_workflow", None),
         ("notice_words_expression", "Post summary"),
         ("key_not_made", "Call the hook"),
+        ("key_shaped", "Call the hook"),
     ], "in FLAG_RULES order"
     clears = {f.rule: f.clears for f in report.flags}
-    assert clears["operation_off"] == CantRun(), "no set-up approval can accept it yet"
-    assert clears["notice_words_expression"] == CantRun()
+    assert clears["operation_off"] == Note(), "a risk note, which never stops it"
+    assert clears["notice_words_expression"] == Note()
     assert isinstance(clears["no_error_workflow"], FixedForYou)
     assert isinstance(clears["key_not_made"], FixedForYou)
+    assert clears["key_shaped"] == NeedsAnAnswer()
+    assert [f.rule for f in report.notes] == [
+        "operation_off",
+        "operation_off",
+        "notice_words_expression",
+    ]
     for flag in report.flags:
         row = FLAG_RULES[flag.rule]
         assert (flag.what, flag.why) == (row.what, row.why)
     takes = {f.rule: f.takes for f in report.flags}
-    assert takes["operation_off"] == "This can't run on this platform yet."
+    assert takes["operation_off"] == "", "nobody needs to clear a risk note"
     assert "Approver" not in " ".join(takes.values())
     assert report.fixed == (), "code laid out none of it"
 
@@ -380,18 +388,21 @@ def test_a_change_the_team_hasn_t_allowed_says_who_can_allow_it(action: str, tak
     assert flag.takes == takes
 
 
-def test_once_set_up_approvals_exist_an_approver_may_accept_what_the_table_says() -> None:
-    report = report_of(made_in_n8n(), "n8n", OVERRIDES)
-    clears = {f.rule: f.clears for f in report.flags}
-    assert clears["operation_off"] == FLAG_RULES["operation_off"].clears
-    assert isinstance(clears["notice_words_expression"], ApproverMayAccept)
-    takes = {f.rule: f.takes for f in report.flags}
-    assert takes["operation_off"] == "An Approver may accept it at set-up."
+def test_a_block_with_only_risk_notes_runs_with_no_approval_on_each_run() -> None:
+    """n8n loads HTTP Request (ADR 0051, build step 12), and the checker can't describe what it
+    does, so it is a risk note. A note never stops a block: it runs once the version is
+    deployed, with no approval on each run (ADR 0061, section 5)."""
+    document = made_in_n8n()
+    hook = node(document, "Call the hook")
+    del hook["credentials"]
+    del hook["parameters"]["headerParameters"]
+    report = report_of(document, "n8n", TEAM)
+    assert {f.rule: f.clears for f in report.flags}["operation_off"] == Note()
     assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
-        ("Open an issue", AtSetUp(), "Runs on the set-up approval, with no approval on each run."),
-        ("Post summary", AtSetUp(), "Posts on the set-up approval, with no approval on each run."),
-        ("Call the hook", AtSetUp(), "Runs on the set-up approval, with no approval on each run."),
-    ], "n8n loads HTTP Request (ADR 0051, build step 12), so an Approver may accept it"
+        ("Open an issue", Unasked(), "Runs with no approval on each run."),
+        ("Post summary", Unasked(), "Posts with no approval on each run."),
+        ("Call the hook", Unasked(), "Runs with no approval on each run."),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -406,23 +417,17 @@ def test_a_block_our_n8n_doesn_t_load_or_holds_off_can_t_run_whatever_an_approva
 ) -> None:
     document = made_in_n8n()
     node(document, "Call the hook")["type"] = block_type
-    report = report_of(document, "n8n", OVERRIDES)
+    report = report_of(document, "n8n", TEAM)
     [flag] = [f for f in report.flags if f.rule == rule]
     assert flag.clears == CantRun()
     assert flag.takes == "Nobody can clear it in the app. The platform itself would have to change."
     assert ("Call the hook", CantRunYet()) in [(a.block.text, a.decides) for a in report.approves]
     tags = {s.name.text: s.tag for s in report.steps}
     assert (tags["Open an issue"], tags["Call the hook"]) == (
-        "Writes on the set-up approval",
-        "Can't run on this platform yet",
+        "Does something the checker can't describe",
+        "Can't run on this platform",
     )
-    assert text(report.in_short) == (
-        "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
-        "It could change data in Jira through “Open an issue”, with no approval on each run. "
-        "It posts what “Read FastAPI” returned in Slack “C0TEAM”, with no approval on each run. "
-        "It could change or send data through “Call the hook”, but it can't run on this "
-        "platform yet. It changes nothing else."
-    )
+    assert text(report.in_short) == MADE_IN_N8N_IN_SHORT
 
 
 def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_posts() -> None:
@@ -435,37 +440,33 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
     ]
     post = next(t for t in report.touches if t.action == "posts")
     assert "“Read FastAPI”" in text(post.phrase), "which block's output the words read"
-    assert [(a.block.text, a.decides) for a in report.approves] == [
-        ("Open an issue", CantRunYet()),
-        ("Post summary", CantRunYet()),
-        ("Call the hook", CantRunYet()),
-    ], "nothing runs on a set-up approval before set-up approvals exist"
-    assert {a.words for a in report.approves} == {"Can't run on this platform yet."}
+    assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
+        ("Open an issue", Unasked(), "Runs with no approval on each run."),
+        ("Post summary", Unasked(), "Posts with no approval on each run."),
+        ("Call the hook", CantRunYet(), "Can't run on this platform."),
+    ], "a block with only risk notes runs, and one with a stop can't"
     assert [(s.name.text, s.ours, s.tag) for s in report.steps] == [
         ("Every Monday", False, "Starts it"),
         ("Read FastAPI", True, "Reads GitHub"),
-        ("Open an issue", False, "Can't run on this platform yet"),
+        ("Open an issue", False, "Does something the checker can't describe"),
         ("Post summary", False, "Posts in Slack"),
-        ("Call the hook", False, "Can't run on this platform yet"),
+        ("Call the hook", False, "Can't run on this platform"),
     ]
 
 
-def test_a_post_that_calls_out_a_whole_channel_is_flagged_and_runs_on_the_set_up_approval():
+def test_a_post_that_calls_out_a_whole_channel_is_a_risk_note_and_runs_unasked():
     calls_everyone = react()
     tell = node(calls_everyone, "Tell #releases")
     tell["parameters"]["text"] = "A new React release is out <!channel>"
     report = workflow_report(SetUp("planner", calls_everyone, CARDS), TEAM)
-    assert report.grade == "needs_a_fix"
-    assert [(f.rule, f.block and f.block.text) for f in report.flags] == [
+    assert report.grade == "can_run"
+    assert [(f.rule, f.block and f.block.text) for f in report.notes] == [
         ("calls_everyone", "Tell #releases")
     ]
-    assert [(a.block.text, a.decides) for a in report.approves] == [
-        ("Tell #releases", CantRunYet())
+    assert report.stops == ()
+    assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
+        ("Tell #releases", Unasked(), "Posts with no approval on each run.")
     ]
-    later = workflow_report(SetUp("planner", calls_everyone, CARDS), OVERRIDES)
-    assert [(a.block.text, a.decides) for a in later.approves] == [("Tell #releases", AtSetUp())], (
-        "a post that breaks the Tell rule runs on the set-up approval, once there is one"
-    )
 
 
 def test_fixed_for_you_lists_what_code_made_sure_of_only_when_code_laid_it_out() -> None:
@@ -476,12 +477,10 @@ def test_fixed_for_you_lists_what_code_made_sure_of_only_when_code_laid_it_out()
         "other_time_zone",
         "test_runs_not_kept",
         "progress_not_saved",
-        "no_yes_before_write",
     }, "no key and no block of n8n's to put after ours"
     react_fixed = {c.rule for c in report_of(react()).fixed}
     assert {"not_platform_key", "key_not_made"} <= react_fixed
     assert "runs_before_ours" not in react_fixed, "our Read comes first, so nothing was added"
-    assert "no_yes_before_write" not in react_fixed, "it has no write to put a yes before"
     for cleared in fastapi_report.fixed:
         added = FLAG_RULES[cleared.rule].clears
         assert isinstance(added, FixedForYou) and cleared.words == added.added
@@ -537,25 +536,34 @@ def test_two_approvers_say_yes_on_each_run_when_a_card_asks_for_two() -> None:
     ]
 
 
-def test_a_write_with_its_yes_taken_away_is_refused_and_says_so() -> None:
+def test_a_write_with_its_yes_taken_away_runs_with_no_approval_and_says_so() -> None:
     document = fastapi()
     document["connections"]["Newer?"]["main"][0] = [
         {"node": "Create ticket", "type": "main", "index": 0}
     ]
+    document["nodes"] = [n for n in document["nodes"] if n["name"] != "Ask an Approver"]
+    del document["connections"]["Ask an Approver"]
     report = report_of(document)
+    assert report.grade == "can_run"
     assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
-        (
-            "Create ticket",
-            Refused(),
-            "Can't write. Nothing asks for approval before it, so our platform refuses the write.",
-        )
+        ("Create ticket", Unasked(), "Makes its changes with no approval on each run.")
     ]
     [write] = [t for t in report.touches if t.action == "writes"]
-    assert text(write.phrase) == (
-        "would create Jira tickets in “MOCK”, but our platform refuses it, as nothing asks for "
-        "approval before it"
-    )
-    assert [f.rule for f in report.flags] == ["no_yes_before_write"]
+    assert text(write.phrase) == "can create Jira tickets in “MOCK”, with no approval on each run"
+    assert [f.rule for f in report.notes] == ["no_yes_before_write"]
+    assert report.stops == ()
+
+
+def test_a_write_some_paths_reach_with_no_yes_says_so() -> None:
+    document = fastapi()
+    document["connections"]["Newer?"]["main"][1] = [
+        {"node": "Create ticket", "type": "main", "index": 0}
+    ]
+    report = report_of(document)
+    assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
+        ("Create ticket", Unasked(), "Some paths skip the Ask an Approver step.")
+    ]
+    assert [f.rule for f in report.notes] == ["no_yes_before_write"]
 
 
 def test_strings_from_the_plan_are_quoted_and_never_in_code_s_own_words() -> None:
@@ -652,7 +660,11 @@ def test_a_drafted_workflow_needs_as_many_answers_as_the_questions_its_card_asks
     assert "nothing_starts" in {f.rule for f in report.flags}
     assert report.needs_an_answer == 1
     set_up = report_of(document, "n8n")
-    assert set_up.needs_an_answer == 1, "a set-up workflow's flag that needs an answer"
+    assert [f.rule for f in set_up.flags if isinstance(f.clears, NeedsAnAnswer)] == [
+        "nothing_starts",
+        "key_shaped",
+    ]
+    assert set_up.needs_an_answer == 2, "a set-up workflow's flags that need an answer"
 
 
 def test_a_place_still_needed_is_one_question_and_not_a_flag_too() -> None:
@@ -702,14 +714,14 @@ def test_every_tool_names_the_system_it_reaches() -> None:
     assert set(TOOL_PLACES) == set(get_args(ToolId.__value__))
 
 
-def test_each_source_says_whether_its_set_up_needed_an_approval() -> None:
-    assert report_of(fastapi()).approval.startswith("None needed. The Planner laid it out")
+def test_each_source_says_how_it_goes_live() -> None:
+    assert report_of(fastapi()).approval == (
+        "It goes live only through Deploy to live. The Planner laid it out."
+    )
     assert report_of(made_in_n8n(), "n8n").approval == (
         "None needed. An Operator with n8n access set it up."
     )
-    assert workflow_report(drafted(), TEAM).approval == (
-        "It is set up only after an Approver approves it."
-    )
+    assert workflow_report(drafted(), TEAM).approval == "It goes live only through Deploy to live."
 
 
 def test_a_workflow_the_checker_can_t_read_claims_nothing_passed() -> None:
@@ -749,7 +761,7 @@ def test_a_read_that_needs_no_key_names_its_system_in_full_and_needs_no_flag() -
         ("Read the file", "n8n-nodes-base.extractFromFile", 1.1, {"operation": "pdf"}),
     )
     report = report_of(document)
-    assert (report.grade, report.flags) == ("safe", ())
+    assert (report.grade, report.flags) == ("can_run", ())
     tags = {step.name.text: step.tag for step in report.steps}
     assert [tags["Top stories"], tags["Azure updates"], tags["Read the file"]] == [
         "Reads Hacker News",
@@ -774,13 +786,14 @@ def test_a_read_that_needs_no_key_names_its_system_in_full_and_needs_no_flag() -
     [
         ({"url": "<<feed_url>>"}, []),
         (
-            {"url": "http://10.0.0.4/feed", "options": {"customFields": "<<fields>>"}},
-            [("address_not_public", Quoted("Read feed"))],
+            {"url": "http://169.254.169.254/feed", "options": {"customFields": "<<fields>>"}},
+            [("platform_address", Quoted("Read feed"))],
         ),
+        ({"url": "http://10.0.0.4/feed", "options": {"customFields": "<<fields>>"}}, []),
     ],
-    ids=["the-address-is-needed", "another-setting-is-needed"],
+    ids=["the-address-is-needed", "another-setting-is-needed", "a-private-address-works"],
 )
-def test_an_address_that_isn_t_public_waits_only_while_the_address_itself_is_needed(
+def test_a_platform_address_waits_only_while_the_address_itself_is_needed(
     parameters: Doc, flags: list[tuple[str, Quoted]]
 ) -> None:
     document = with_reads_after_compare(
@@ -813,16 +826,17 @@ def test_a_google_read_names_its_system_and_place_and_waits_for_a_key() -> None:
     assert reads["Get the file"] == ("Google Drive", None)
 
 
+MADE_IN_N8N_IN_SHORT = (
+    "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
+    "It could change data in Jira through “Open an issue”, with no approval on each run. "
+    "It posts what “Read FastAPI” returned in Slack “C0TEAM”, with no approval on each run. "
+    "It could change or send data through “Call the hook”, but it can't run on this "
+    "platform. It changes nothing else."
+)
+
+
 def test_a_made_in_n8n_workflow_says_in_short_what_each_of_n8n_s_blocks_can_do() -> None:
-    assert text(report_of(made_in_n8n(), "n8n").in_short) == (
-        "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
-        "It could change data in Jira through “Open an issue”, but it can't run on this "
-        "platform yet. "
-        "It would post what “Read FastAPI” returned in Slack “C0TEAM”, but it can't run on "
-        "this platform yet. "
-        "It could change or send data through “Call the hook”, but it can't run on this "
-        "platform yet. It changes nothing else."
-    )
+    assert text(report_of(made_in_n8n(), "n8n").in_short) == MADE_IN_N8N_IN_SHORT
 
 
 @pytest.mark.parametrize(
@@ -839,7 +853,7 @@ def test_a_post_from_an_expression_names_which_block_s_output_it_reads(
 ) -> None:
     document = made_in_n8n()
     node(document, "Post summary")["parameters"]["text"] = words
-    [post] = [t for t in report_of(document, "n8n", OVERRIDES).touches if t.action == "posts"]
+    [post] = [t for t in report_of(document, "n8n", TEAM).touches if t.action == "posts"]
     assert text(post.phrase).startswith(said)
 
 
@@ -914,10 +928,10 @@ def test_a_write_whose_card_names_no_place_says_so() -> None:
     )
 
 
-def test_a_write_with_no_card_before_it_asks_one_approver_and_makes_what_was_approved() -> None:
+def test_a_write_with_no_card_before_it_asks_one_approver_and_makes_what_was_proposed() -> None:
     report = report_of(json.loads((GOLDEN / "watchlist.json").read_text()))
     [write] = [t for t in report.touches if t.action == "writes"]
-    assert text(write.phrase) == "can make the changes approved in the run, each after approval"
+    assert text(write.phrase) == "can make the changes proposed in the run, each after approval"
     assert [a.decides for a in report.approves] == [EachRun(1)]
 
 

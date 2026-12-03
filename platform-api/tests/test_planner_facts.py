@@ -26,7 +26,7 @@ def workflows(count: int) -> list[UseCaseView]:
 
 def healthy(count: int) -> list[UseCaseView]:
     """`count` workflows that need nobody: on, safe, and never run."""
-    return [u.model_copy(update={"last_run": None, "grade": "safe"}) for u in workflows(count)]
+    return [u.model_copy(update={"last_run": None, "grade": "can_run"}) for u in workflows(count)]
 
 
 class Listed:
@@ -128,7 +128,7 @@ async def test_workflows_that_need_someone_get_their_last_run_before_the_newest(
     paused = listed[90].model_copy(update={"use_case_id": "uc_paused", "name": "Paused one"})
     paused = paused.model_copy(update={"state": "paused"})
     unsafe = listed[100].model_copy(update={"use_case_id": "uc_unsafe", "name": "Unsafe one"})
-    unsafe = unsafe.model_copy(update={"grade": "needs_a_fix"})
+    unsafe = unsafe.model_copy(update={"grade": "cant_run"})
     listed += [stopped, paused, unsafe]
 
     facts = await reader(listed).read(ALICE, "did anything stop?")

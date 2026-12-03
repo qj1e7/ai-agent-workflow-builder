@@ -19,7 +19,6 @@ from tests.test_workflow_report import (
     CARDS,
     GOLDEN,
     NO_TELL_FLOW,
-    OVERRIDES,
     TEAM,
     Doc,
     fastapi,
@@ -77,9 +76,9 @@ def test_a_post_with_its_words_written_out_keeps_them_and_the_place():
         fact("runs", "Monday", "9:00"),
         fact("reads", "reads", "GitHub", "facebook/react"),
         fact("reads", "reads", "Jira", "WEB"),
-        fact("posts", "post", "Slack", "A new React release is out.", "C0RELEASES"),
+        fact("posts", "post", "Slack", "A new React release is out.", "C0RELEASES", negated=True),
         fact("changes", "changes", "nothing", negated=True),
-    ]
+    ], "n8n's own post runs with no approval on each run, which the wording must keep"
 
 
 def test_a_read_s_count_stays_with_its_system_so_a_smoother_keeps_it():
@@ -89,7 +88,7 @@ def test_a_read_s_count_stays_with_its_system_so_a_smoother_keeps_it():
     assert fact("reads", "reads", "Hacker News", "Front Page", "5") in facts
 
 
-def test_each_of_n8n_s_blocks_that_can_t_run_yet_is_a_negated_fact():
+def test_each_of_n8n_s_blocks_that_runs_unasked_or_can_t_run_is_a_negated_fact():
     assert explain_facts(report_of(made_in_n8n(), "n8n")) == [
         fact("runs", "Monday", "9:00"),
         fact("reads", "reads", "GitHub", "fastapi/fastapi"),
@@ -167,7 +166,6 @@ REPORTS = [
     pytest.param(lambda: report_of(fastapi()), id="fastapi"),
     pytest.param(lambda: report_of(react()), id="react"),
     pytest.param(lambda: report_of(made_in_n8n(), "n8n"), id="made-in-n8n"),
-    pytest.param(lambda: report_of(made_in_n8n(), "n8n", OVERRIDES), id="made-in-n8n-overrides"),
     pytest.param(lambda: report_of(no_start(), "n8n"), id="nothing-starts-it"),
     pytest.param(lambda: report_of(every_two_hours(), "n8n"), id="unshown-schedule"),
     pytest.param(lambda: report_of(from_the_portal()), id="from-the-portal"),
