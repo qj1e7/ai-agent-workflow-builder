@@ -28,7 +28,7 @@ const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>
 describe('the approval page for a change to a live workflow', () => {
   it('leads with what changed, then the checks, then what it reads and changes', () => {
     const words = text(draw(CHANGE))
-    expect(words).toContain('Approval of a change, from Carol’s sandbox copy')
+    expect(words).toContain('Deploy to live, a change from Carol’s sandbox copy')
     expect(words).toContain('What changed Now runs every Monday at 17:00. Version 1 keeps running until an Approver says yes.')
     const order = ['What changed', 'What the platform checked', 'What it reads and changes'].map((h) => words.indexOf(h))
     expect(order.every((at) => at >= 0)).toBe(true)
@@ -40,7 +40,7 @@ describe('the approval page for a change to a live workflow', () => {
     expect(words).toContain('Did not pass Every scenario passed on practice systems.')
     expect(words).toContain('Passed It passes the safety check.')
     expect(words).toContain('Tried 5 cases on practice systems: 4 passed.')
-    expect(words, 'Turn on is not the next step here').not.toContain('Deploy to live')
+    expect(words, 'Turn on is not the next step here').not.toContain('Turn on')
   })
 
   it('offers Approve and Decline to an Approver who may decide, and says nothing about two Approvers', () => {
