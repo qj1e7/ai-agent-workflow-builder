@@ -2,6 +2,7 @@ import type { DraftedApprovalView, DraftedItemView, DraftedSetUpView, DraftedWor
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
+import { DECLINED, WAITING } from '../run/approvalWords'
 
 export interface PillWords {
   readonly label: string
@@ -21,8 +22,9 @@ const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
 
 /**
- * The one pill, in ADR 0053's four states: a drafted workflow is a Draft while its one-time check is asked for, given or refused, and
- * reads as the workflow it was set up as (`life`) once that is on or paused. A draft that could not be made has none.
+ * The one pill. While its one-time check waits or was declined, the approval's own pill, as its approval page shows it to the person
+ * who asked. Once approved, it reads as the workflow it was set up as (`life`): a Draft until that is on or paused. A draft that could
+ * not be made has none.
  */
 export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, life?: UseCaseState): PillWords | null {
   switch (state) {
@@ -33,8 +35,9 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
     case 'approved':
       return life === 'on' ? ON : life === 'paused' || life === 'changed_outside' ? PAUSED : DRAFT
     case 'waiting':
+      return WAITING
     case 'declined':
-      return DRAFT
+      return DECLINED
     case 'not_drafted':
       return null
   }

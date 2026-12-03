@@ -21,6 +21,7 @@ from platform_api.builder.changes import (
     SENT,
     ChangeView,
     WorkflowChangeOut,
+    and_meanwhile,
 )
 from platform_api.builder.drafted_views import (
     ChangeCheckView,
@@ -29,6 +30,7 @@ from platform_api.builder.drafted_views import (
     SetUpApprovalView,
 )
 from platform_api.builder.explain import view_of
+from platform_api.builder.lifecycle import On
 from platform_api.builder.simulations import SIMULATING
 from platform_api.builder.versions import changes_between
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
@@ -95,7 +97,7 @@ def change_fixtures() -> dict[str, WireModel]:
         use_case_id=USE_CASE_ID,
         name=NAME,
         state="open",
-        said=OPEN.format(base=1),
+        said=and_meanwhile(OPEN, On(), 1, until_yes=True),
         base_version=1,
         opened_by=CAROL,
         opened_by_name="Carol",
@@ -139,10 +141,10 @@ def change_fixtures() -> dict[str, WireModel]:
     waiting = checked.model_copy(
         update={
             "state": "sent",
-            "said": SENT.format(base=1),
+            "said": and_meanwhile(SENT, On(), 1, until_yes=True),
             "approval_id": APPROVAL_ID,
             "can_send": False,
-            "why_not_send": SENT.format(base=1),
+            "why_not_send": and_meanwhile(SENT, On(), 1, until_yes=True),
         }
     )
     over = {"can_discard": False, "why_not_send": None}
@@ -206,7 +208,7 @@ def change_fixtures() -> dict[str, WireModel]:
             update={
                 **over,
                 "state": "declined",
-                "said": DECLINED.format(base=1),
+                "said": and_meanwhile(DECLINED, On(), 1),
                 "reason": "Not needed",
             }
         ),

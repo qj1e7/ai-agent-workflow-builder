@@ -3,7 +3,11 @@
 from types import SimpleNamespace
 from typing import Any, cast
 
-from platform_api.orchestration.person_runs import PersonRuns, workflows_needing_you
+from platform_api.orchestration.person_runs import (
+    PersonRuns,
+    without_stops_of,
+    workflows_needing_you,
+)
 from platform_api.shared import UseCaseId
 
 
@@ -55,3 +59,11 @@ def test_the_set_equals_the_use_cases_in_home_lists():
         for r in (*person.asks, *person.stopped, *person.declined, *person.questions)
     }
     assert set(cast(dict[str, str], workflows_needing_you(person))) == home
+
+
+def test_only_the_stop_of_a_workflow_that_is_off_waits():
+    person = runs(stopped=("off", "on"), questions=("off",))
+    assert workflows_needing_you(without_stops_of(person, {UseCaseId("off")})) == {
+        "off": "question",
+        "on": "stopped",
+    }

@@ -10,6 +10,7 @@ from platform_api.builder.models import (
     UseCaseView,
     WatchedSoftwareView,
     fix_of,
+    off_workflows,
 )
 from platform_api.builder.paging import Cursor, Place, cursor_text, page_of
 from platform_api.builder.service import Builder
@@ -37,6 +38,7 @@ from platform_api.orchestration import (
     Waiting,
     confirmation_summary,
     set_up_link,
+    without_stops_of,
 )
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UserId
 from platform_api.wire import FailureReason, RepoName, Trigger, WireModel
@@ -614,7 +616,8 @@ class Home:
         the first page, as Home has it."""
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
-        return _needs_page(await self._runs.runs_for(viewer), live, await self._names(), after)
+        runs = without_stops_of(await self._runs.runs_for(viewer), off_workflows(use_cases))
+        return _needs_page(runs, live, await self._names(), after)
 
     async def waiting_on_others(self, viewer: Principal, after: Cursor | None) -> WaitingPage:
         return _waiting_page(await self._runs.runs_for(viewer), after)
@@ -632,7 +635,12 @@ class Home:
             reverse=True,
         )
         use_cases = (await self._builder.list_use_cases()).use_cases
-        needs = _needs_page(runs, {u.use_case_id for u in use_cases}, names, None)
+        needs = _needs_page(
+            without_stops_of(runs, off_workflows(use_cases)),
+            {u.use_case_id for u in use_cases},
+            names,
+            None,
+        )
         waiting = _waiting_page(runs, None)
         operator = Role.OPERATOR in viewer.roles
         drafts = (await self._builder.list_drafts(viewer)).drafts if operator else []

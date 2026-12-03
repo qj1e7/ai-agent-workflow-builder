@@ -136,10 +136,9 @@ describe('the drafted workflow card', () => {
     expect(text(html)).not.toMatch(/\bExplain\b/)
   })
 
-  it('once Turn on asked for the check, it stays a Draft that waits for an Approver to check it, with no button its author could press', () => {
+  it('once Turn on asked for the check, it waits for an Approver to check it, with no button its author could press', () => {
     const html = card(waiting as DraftedWorkflowView)
-    expect(text(html)).toContain('Revision 2 Draft')
-    expect(text(html)).not.toContain('Waiting for approval')
+    expect(text(html)).toContain('Revision 2 Waiting for approval')
     expect(text(html)).toContain('Waiting for an Approver to check it.')
     expect(text(html)).toContain(CHECK)
     expect(buttons(html), 'nothing for its author to press').toEqual([])
@@ -193,7 +192,7 @@ describe('the drafted workflow card', () => {
   it('says it was declined, by whom and why, and that nothing was set up', () => {
     const base = waiting as DraftedWorkflowView
     const html = card({ ...base, state: 'declined', approval: { ...base.approval!, status: 'declined', decided_by: 'Bob', reason: 'Wrong project or channel' } })
-    expect(text(html)).toContain('Revision 2 Draft')
+    expect(text(html)).toContain('Revision 2 Declined')
     expect(text(html)).toContain('Declined by Bob: wrong project or channel. Nothing was set up.')
   })
 

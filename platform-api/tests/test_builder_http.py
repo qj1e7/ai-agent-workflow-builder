@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -368,7 +368,9 @@ class RunBook:
         self.needing: dict[UseCaseId, str] = {}
         """What this person's Needs you holds, by workflow, as the platform says it."""
 
-    async def needing_you(self, viewer: Principal) -> dict[UseCaseId, str]:
+    async def needing_you(
+        self, viewer: Principal, off: Collection[UseCaseId]
+    ) -> dict[UseCaseId, str]:
         return dict(self.needing)
 
     async def newest_runs(

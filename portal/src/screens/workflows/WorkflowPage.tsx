@@ -343,7 +343,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               </Button>
             ) : null}
             {mayChange ? <ButtonLink to={changePath(id)}>Change</ButtonLink> : null}
-            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} /> : null}
+            {offer && banner.action?.kind !== 'putback' ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={!paused} /> : null}
             {items.length > 0 ? <ActionMenu items={items} buttonRef={moreButton} busy={!runNowLeads && runNow.pending} place={placeOf('delete')} /> : null}
           </div>
         ) : null}

@@ -771,6 +771,14 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(mainOf(html)).not.toContain('data-held')
   })
 
+  it('says the live version keeps running only while the workflow is on', () => {
+    for (const state of ['paused', 'changed_outside'] as const) {
+      const html = render({ me: withN8n, change: OFFER, useCase: { ...AGENTS, state } })
+      expect(buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, '')), state).toContain(MAKE)
+      expect(text(mainOf(html)), state).not.toContain(KEEPS)
+    }
+  })
+
   it('says nothing about a sandbox where there is none, and keeps the live Open in n8n for staff', () => {
     const html = render({ me: withN8n })
     expect(text(mainOf(html))).not.toMatch(/sandbox/i)

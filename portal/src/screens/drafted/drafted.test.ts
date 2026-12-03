@@ -8,12 +8,12 @@ import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, decli
 import { setUpMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
-  it('reads Draft until it is on, as ADR 0053’s four states say, whatever its one-time check stands at', () => {
+  it('reads Draft until its one-time check is asked for, then the approval’s own pill while it waits or was declined, as the sketch draws it', () => {
     expect(draftedPill('drafting')?.label).toBe('Drafting')
     expect(draftedPill('draft')?.label).toBe('Draft')
-    expect(draftedPill('waiting')?.label).toBe('Draft')
+    expect(draftedPill('waiting')).toEqual({ label: 'Waiting for approval', tone: 'wait' })
+    expect(draftedPill('declined')).toEqual({ label: 'Declined', tone: 'quiet' })
     expect(draftedPill('approved')?.label).toBe('Draft')
-    expect(draftedPill('declined')?.label).toBe('Draft')
     expect(draftedPill('not_drafted')).toBeNull()
   })
 

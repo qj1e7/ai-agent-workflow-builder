@@ -5,6 +5,7 @@ import { Button } from '../../ui/Button'
 import { Canvas } from '../../ui/Canvas'
 import { MakeASandboxCopy } from './Change'
 import { inUseLine, NOT_LOADED, NOT_OWN, SAFE_BLOCKS } from './n8nChange'
+import { isOff } from './workflow'
 import type { Sandbox } from './sandboxChange'
 import styles from './Workflows.module.css'
 
@@ -45,7 +46,7 @@ export function WorkflowInN8n({ useCase, inN8n, now, sandbox, leadsWith }: PaneP
       {blocks.length > 0 ? <Canvas blocks={blocks} name={useCase.name} /> : <p>{NOT_OWN}</p>}
       {sandbox.kind === 'offered' ? (
         <div className={styles['actions']}>
-          <MakeASandboxCopy useCaseId={useCase.use_case_id} offer={sandbox.offer} leads={leadsWith === null} />
+          <MakeASandboxCopy useCaseId={useCase.use_case_id} offer={sandbox.offer} leads={leadsWith === null} running={!isOff(useCase.state)} />
         </div>
       ) : null}
     </div>

@@ -58,7 +58,7 @@ from platform_api.orchestration import (
 from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
-from platform_api.shared import TEAM_TIME_ZONE, ApprovalId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
@@ -374,6 +374,12 @@ async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_it
     tried = await c.change(sent["change_id"])
     assert tried["state"] == "tried"
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live, "still the old one live"
+    test_run = await c.v.own.row(
+        "SELECT test_run_id FROM builder.changes WHERE change_id = %s", sent["change_id"]
+    )
+    assert test_run is not None
+    run = await c.v.own.lab.h.orchestrator.get_run(RunId(test_run["test_run_id"]))
+    assert run is not None and (run.record.spec.test, run.record.spec.beside) == (True, True)
     assert (await c.v.view(use_case_id))["version"] == 1
     await c.changes.work_once()
     assert (await c.change(sent["change_id"]))["state"] == "tried", "its test run hasn't ended"
@@ -432,7 +438,8 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
     await c.changes.work_once()
 
     after = await c.change(sent["change_id"])
-    assert (after["state"], after["said"]) == ("test_failed", TEST_FAILED.format(base=1))
+    assert after["state"] == "test_failed"
+    assert after["said"] == f"{TEST_FAILED} Version 1 keeps running."
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
     again = await c.open(use_case_id)
@@ -442,7 +449,7 @@ async def test_a_failed_test_run_leaves_the_live_version_and_marks_the_change(c:
 @pytest.mark.parametrize(
     ("outcome", "settled", "words"),
     [
-        ("failed", "test_failed", TEST_FAILED.format(base=1)),
+        ("failed", "test_failed", f"{TEST_FAILED.format(base=1)} Version 1 keeps running."),
         ("passed", "live", LIVE.format(live=2)),
     ],
 )
@@ -469,6 +476,28 @@ async def test_the_approval_page_says_where_the_change_stands_after_the_yes_as_i
     c.tries.outcome = outcome
     await c.changes.work_once()
     assert await stands() == ({"state": settled, "words": words}, words)
+
+
+async def test_its_words_say_the_live_version_keeps_running_only_while_the_workflow_is_on(
+    c: ChangeLab,
+):
+    use_case_id, _, sent = await c.sent()
+    assert (
+        sent["said"] == "Waiting for approval. Version 1 keeps running until an Approver says yes."
+    )
+
+    assert (await c.v.own.lab.move("alice", "pause", use_case_id)).status_code == 200
+    shown = await c.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/change")
+    assert shown.json()["change"]["said"] == "Waiting for approval. The workflow stays paused."
+    await c.decide(sent["approval_id"], "bob")
+    await c.approvals.work_once()
+    c.tries.outcome = "failed"
+    await c.changes.work_once()
+    failed = "The test run didn't pass, so the change didn't go live."
+    assert (await c.change(sent["change_id"]))["said"] == f"{failed} The workflow stays paused."
+
+    assert (await c.v.own.lab.move("alice", "resume", use_case_id)).status_code == 200
+    assert (await c.change(sent["change_id"]))["said"] == f"{failed} Version 1 keeps running."
 
 
 async def test_a_no_keeps_the_live_version_with_the_approver_s_reason(c: ChangeLab):
@@ -719,7 +748,8 @@ async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: Ch
     await c.approvals.work_once()
 
     after = await c.change(sent["change_id"])
-    assert (after["state"], after["said"]) == ("test_failed", NOT_AS_APPROVED.format(base=1))
+    assert after["state"] == "test_failed"
+    assert after["said"] == f"{NOT_AS_APPROVED} Version 1 keeps running."
     assert c.v.n8n.workflows[workflow_id]["activeVersionId"] == live
     assert (await c.v.view(use_case_id))["version"] == 1
 
@@ -755,6 +785,7 @@ async def test_a_workflow_changed_outside_goes_back_on_only_through_a_change_fro
     done = await c.done(change)
     assert done["changes"] == ["Now runs every day at 7:30."], "from the approved version"
     sent = await c.send(done)
+    assert sent["said"] == "Waiting for approval. The workflow stays paused.", "it was turned off"
     assert (await c.decide(sent["approval_id"], "bob")).status_code == 201
     await c.approvals.work_once()
     assert (await c.v.view(use_case_id))["state"] == "changed_outside", "off until it passes"

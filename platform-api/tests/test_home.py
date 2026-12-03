@@ -31,6 +31,7 @@ from platform_api.orchestration.runs import (
     Pending,
     Rejected,
     StepName,
+    Succeeded,
 )
 from platform_api.orchestration.service import RunDetail
 from platform_api.orchestration.setup_approvals import SetUpApprovals
@@ -45,6 +46,7 @@ from platform_api.shared import (
     Role,
     RunId,
     SeedPerson,
+    UseCaseId,
     UserId,
 )
 from tests.conftest import PostgresUrls
@@ -180,7 +182,12 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         assert await people.seed_dev((*DEV_PEOPLE, DAVE, ERIN))
         watchlist = Watchlist(h.db, NothingLearned(), ScheduleBook(h.db))
         builder = Builder(
-            h.db, h.orchestrator, watchlist, "http://localhost:8000", ModelConnected()
+            h.db,
+            h.orchestrator,
+            watchlist,
+            "http://localhost:8000",
+            ModelConnected(),
+            history=h.orchestrator,
         )
         rig = Rig(h.db)
         connections = rig.connections
@@ -548,6 +555,98 @@ async def test_a_deleted_workflow_s_stopped_run_is_not_shown(lab: Lab):
     ).status_code == 200
 
     assert (await lab.home("alice"))["stopped"] == []
+
+
+async def tried(lab: Lab, use_case_id: str, *, passed: bool) -> RunId:
+    """The test run of a new version beside the one in use, a fix's or a change's, as the builder
+    starts it: it stops at the approval step and writes nothing."""
+    spec = replace(
+        SPEC, use_case_id=UseCaseId(use_case_id), test=True, stops_at_gate=True, beside=True
+    )
+    run_id = (await lab.h.orchestrator.start_run(spec, ALICE, f"tried-{uuid.uuid4()}")).run_id
+    h = lab.h
+    h.agent.mode = "finished" if passed else "failed"
+    h.agent.output = None
+    await h.orchestrator.tick()
+    execution = execution_of(h, run_id)
+    await h.orchestrator.on_step(run_id, StepName.RUN_AGENTS, execution)
+    if passed:
+        await h.orchestrator.on_step(run_id, StepName.ASK_APPROVAL, execution)
+    assert isinstance(await h.state(run_id), Succeeded if passed else Failed)
+    return run_id
+
+
+async def test_a_failed_test_run_of_a_new_version_beside_the_one_in_use_is_not_in_needs_you(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab)
+    await tried(lab, use_case_id, passed=False)
+
+    assert await lab.run_ids("alice", "stopped") == []
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {}, "the workflow never stopped"
+
+
+async def test_a_new_version_s_failed_test_run_leaves_the_workflow_s_own_stop_in_needs_you(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab)
+    stopped = await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=False)
+
+    assert await lab.run_ids("alice", "stopped") == [stopped]
+    assert await lab.h.orchestrator.needing_you(ALICE, ()) == {use_case_id: "stopped"}
+
+
+async def test_a_new_version_s_passed_test_run_takes_the_stop_off_as_any_newer_run_does(lab: Lab):
+    use_case_id = await workflow(lab)
+    await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=True)
+
+    assert await lab.run_ids("alice", "stopped") == []
+
+
+async def last_run_of(lab: Lab, use_case_id: str) -> str | None:
+    view = (await lab.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return None if view["last_run"] is None else view["last_run"]["run_id"]
+
+
+async def test_a_workflow_s_last_run_is_its_own_or_a_new_version_s_passed_test_run(lab: Lab):
+    use_case_id = await workflow(lab)
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) is None, "it never ran"
+
+    lab.h.advance(timedelta(seconds=1))
+    stopped = await stopped_run(lab, use_case_id)
+    lab.h.advance(timedelta(seconds=1))
+    await tried(lab, use_case_id, passed=False)
+    assert await last_run_of(lab, use_case_id) == stopped
+
+    lab.h.advance(timedelta(seconds=1))
+    passed = await tried(lab, use_case_id, passed=True)
+    assert await last_run_of(lab, use_case_id) == passed, "it put the new version live"
+
+
+async def needs_you_of(lab: Lab, user: str, use_case_id: str) -> tuple[str, str | None]:
+    view = (await lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}")).json()
+    return view["state"], view["needs_you"]
+
+
+async def test_a_paused_workflow_s_stop_waits_out_of_needs_you_until_it_is_resumed(lab: Lab):
+    use_case_id = await workflow(lab)
+    stopped = await stopped_run(lab, use_case_id)
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
+
+    paused = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/pause")
+    assert paused.status_code == 200, paused.text
+
+    assert await lab.run_ids("alice", "stopped") == []
+    assert await needs_you_of(lab, "alice", use_case_id) == ("paused", None)
+    resumed = await lab.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/resume")
+    assert resumed.status_code == 200, resumed.text
+    assert await lab.run_ids("alice", "stopped") == [stopped]
+    assert await needs_you_of(lab, "alice", use_case_id) == ("on", "stopped")
 
 
 async def declined_run(

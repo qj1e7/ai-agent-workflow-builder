@@ -14,6 +14,7 @@ from typing import Final, Protocol
 
 from platform_api.builder.home import HomeOut
 from platform_api.builder.models import (
+    OFF,
     UseCaseList,
     UseCaseView,
     WatchedSoftwareView,
@@ -128,7 +129,7 @@ NEEDS_SOMEONE: Final[frozenset[RunState]] = frozenset(
 
 def _needs_someone(u: UseCaseView) -> bool:
     stuck = u.last_run is not None and u.last_run.state in NEEDS_SOMEONE
-    off = u.state in ("paused", "changed_outside")
+    off = u.state in OFF
     return stuck or off or u.grade not in (None, "safe")
 
 
