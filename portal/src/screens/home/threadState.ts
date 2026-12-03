@@ -27,8 +27,11 @@ export interface Said {
   readonly text: string
 }
 
-/** The region after the answer `id` says `text`. A newer answer replaces the older one there. */
-export const sayInRegion = (now: Said | null, id: number, text: string): Said | null => (now?.id === id ? now : { id, text })
+/**
+ * The region after the answer `id` says `text`. A newer answer replaces the older one there, and the same answer's new words replace its
+ * old ones, as when a set-up card counts its open parts with what the finder found, so the region and the page never disagree.
+ */
+export const sayInRegion = (now: Said | null, id: number, text: string): Said | null => (now?.id === id && now.text === text ? now : { id, text })
 
 export type ThreadAction =
   | { readonly type: 'sent'; readonly text: string; readonly chat: string }
