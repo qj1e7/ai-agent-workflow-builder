@@ -10,6 +10,7 @@ from agent_runtime.abilities import (
     ABILITY_OF,
     CAPABILITIES,
     EXAMPLES,
+    IN_ONE_SENTENCE,
     OFFER_REQUESTS,
     UNSUPPORTED_WORDS,
     VULNERABILITIES_PLANNED,
@@ -106,8 +107,11 @@ def test_the_tools_that_need_no_model_are_the_ones_the_watchlist_reads_by_itself
     ]
 
 
-def test_the_model_does_the_summary_and_nothing_else_without_tools_does():
-    assert [c.id for c in READY if not c.tools and c.needs_model] == ["summarise"]
+def test_the_model_does_the_summary_and_the_draft_and_nothing_else_without_tools_does():
+    assert [c.id for c in READY if not c.tools and c.needs_model] == [
+        "summarise",
+        "workflows.draft",
+    ]
 
 
 def test_a_refusal_has_words_and_a_ready_entry_has_none():
@@ -165,6 +169,7 @@ def test_what_the_platform_can_do_is_marked_focus_since_the_drafter_builds_any_t
         "workflows.draft",
     }
     assert all(c.state == "ready" for c in CAPABILITIES if c.focus)
+    assert BY_ID["workflows.draft"].needs_model, "the drafter is a model, so no model is setup"
 
 
 def test_posts_in_teams_and_emails_is_one_entry_planned_until_the_planner_lays_out_a_tell():
@@ -222,11 +227,13 @@ def test_a_search_older_than_some_days_is_a_filter_and_past_the_newest_is_not():
     )
 
 
-def test_a_refusal_ends_with_what_every_ready_focus_entry_says():
+def test_a_refusal_ends_with_the_ready_focus_lines_one_sentence_holds():
     refused = why_not("do", "Delete them") or ""
-    for entry in (c for c in READY if c.focus):
+    said = [c for c in READY if c.focus and c.id in IN_ONE_SENTENCE]
+    assert [c.id for c in said] == list(IN_ONE_SENTENCE), "each is a Ready focus line"
+    for entry in said:
         assert entry.plain[0].lower() + entry.plain[1:] in refused
-    for entry in (c for c in READY if not c.focus):
+    for entry in (c for c in READY if c not in said):
         assert entry.plain[0].lower() + entry.plain[1:] not in refused
 
 

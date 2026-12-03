@@ -11,7 +11,7 @@
       "connection": "jira",
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [
         "jira.search",
         "jira.read_ticket"
@@ -80,7 +80,7 @@
       "connection": null,
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "short": null,
       "instead": null
@@ -114,7 +114,7 @@
       "connection": "confluence",
       "needs_model": true,
       "platform": false,
-      "focus": false,
+      "focus": true,
       "tools": [
         "confluence.read_page"
       ],
@@ -215,9 +215,9 @@
       "cant": null,
       "why": null,
       "connection": null,
-      "needs_model": false,
+      "needs_model": true,
       "platform": true,
-      "focus": false,
+      "focus": true,
       "tools": [],
       "short": "Draft an n8n workflow from your words, for an Approver to check",
       "instead": null

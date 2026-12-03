@@ -397,8 +397,8 @@ export interface CapabilityGroups {
 }
 
 /**
- * The lists Home shows without being asked, split by the state the platform gave each entry. They hold only what software
- * versioning uses (the registry's `focus` mark). A request for anything else is answered when it is asked, with the can't.
+ * The lists Home shows without being asked, split by the state the platform gave each entry. They hold what the platform can do
+ * (the registry's `focus` mark): the reads and the write our blocks make, the yes in Teams and the drafter, which builds the rest.
  */
 export function capabilityGroups(view: CapabilitiesView): CapabilityGroups {
   const all = view.capabilities.filter((entry) => entry.focus)

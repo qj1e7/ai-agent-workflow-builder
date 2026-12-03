@@ -9,13 +9,14 @@ export const GROUPS: readonly { readonly id: Group; readonly title: string }[] =
   { id: 'down', title: 'Not working right now' },
 ]
 
-/** The tab lists only lines software versioning uses, and those are never planned or unsupported. A stray one reads as ready. */
+/** The tab lists only the registry's `focus` lines, what the platform can do, and those are never planned or unsupported. A stray one reads as ready. */
 export function groupOf(state: CapabilityState): Group {
   return state === 'planned' || state === 'unsupported' ? 'ready' : state
 }
 
 export const CAPABILITIES_UNAVAILABLE_WORDS = 'What the platform can do is not available right now.'
 export const PLATFORM_DOES_WORDS = 'The platform does this for every workflow.'
+const DRAFTER = 'workflows.draft'
 export const CAPABILITIES_FOOT = 'Anything that changes data waits for approval from an Approver.'
 
 const when = (iso: string, now: Date) => runWhen(iso, now).replace(/^Today/, 'today')
@@ -44,8 +45,10 @@ export function capabilityNote(capability: CapabilityView, cards: readonly CardV
     case 'ready':
       break
   }
-  if (capability.platform) parts.push(PLATFORM_DOES_WORDS)
-  else {
+  // The drafter drafts only a task the Planner's own blocks can't lay out (ADR 0057), so "for every workflow" isn't true of it.
+  if (capability.platform) {
+    if (capability.id !== DRAFTER) parts.push(PLATFORM_DOES_WORDS)
+  } else {
     const names = agentNames(capability, cards)
     if (names.length > 0 && capability.state !== 'planned' && capability.state !== 'unsupported') parts.push(`Used by ${names.join(', ')}.`)
   }

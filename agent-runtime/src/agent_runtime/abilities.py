@@ -187,6 +187,7 @@ CAPABILITIES: Final = (
         "jira",
         ["jira.search", "jira.read_ticket"],
         needs_model=True,
+        focus=True,
     ),
     _ready(
         "jira.find_by_update",
@@ -215,7 +216,7 @@ CAPABILITIES: Final = (
         "look past the 50 newest tickets",
         "A search stops there.",
     ),
-    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True),
+    _ready("summarise", "Sum up what I find", "none", None, None, [], needs_model=True, focus=True),
     _ready(
         "github.releases",
         "Check software for new releases on GitHub",
@@ -234,6 +235,7 @@ CAPABILITIES: Final = (
         "confluence",
         ["confluence.read_page"],
         needs_model=True,
+        focus=True,
     ),
     # ADR 0025, first part. The Version checker reads these on the watchlist only, so no agent
     # card or model can use its two tools. The words leave out known vulnerabilities: the reply
@@ -296,7 +298,9 @@ CAPABILITIES: Final = (
         None,
         None,
         [],
+        needs_model=True,
         platform=True,
+        focus=True,
         short="Draft an n8n workflow from your words, for an Approver to check",
     ),
     _ready(
@@ -819,7 +823,7 @@ class _Reader:
 
     def can(self) -> str:
         if self.abilities is ABILITIES:
-            return f"I can only {ready_list()}."
+            return f"I can {ready_list()}."
         return f"I can only {_listed(list(dict.fromkeys(a.plain for a in self.abilities)))}."
 
 
@@ -827,10 +831,24 @@ def _listed(plain: list[str]) -> str:
     return plain[0] if len(plain) == 1 else f"{', '.join(plain[:-1])}, and {plain[-1]}"
 
 
+IN_ONE_SENTENCE: Final = (
+    "jira.read",
+    "github.releases",
+    "confluence.read",
+    "jira.create",
+    "workflows.draft",
+)
+"""The Ready lines the Planner's "I can" sentence names: the reads and the write our blocks make,
+and the drafter, which builds any other task (ADR 0057). A can't's note holds 300 characters, so
+the sentence leaves the rest of the `focus` lines to Home and Settings' How it works."""
+
+
 def ready_list() -> str:
-    """What the platform can do, in the registry's words: each Ready capability Home shows (its
-    `focus` mark), as "a, b, and c"."""
-    return _listed([_lower_first(c.plain) for c in CAPABILITIES if c.state == "ready" and c.focus])
+    """What the platform can do, in the registry's words, as "a, b, and c". The drafter is one of
+    them, so the list is never "only"."""
+    return _listed(
+        [_lower_first(c.plain) for c in CAPABILITIES if c.id in IN_ONE_SENTENCE and c.focus]
+    )
 
 
 APP_FOR: Final = "This app runs repetitive work for you."

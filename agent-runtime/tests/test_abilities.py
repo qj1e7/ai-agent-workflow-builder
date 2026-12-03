@@ -29,10 +29,9 @@ from agent_runtime.jira import JiraTicket
 from agent_runtime.planner import why_no_tool
 
 CAN = (
-    "I can read Jira tickets, sum up what I find, check software for new releases on GitHub, "
-    "read the Confluence pages the team allows, check Maven Central and npm packages for new "
-    "versions, create a Jira ticket after approval, ask Approvers for approval in Teams, and "
-    "draft an n8n workflow from your words, for an Approver to check."
+    "I can read Jira tickets, check software for new releases on GitHub, read the Confluence "
+    "pages the team allows, create a Jira ticket after approval, and draft an n8n workflow from "
+    "your words, for an Approver to check."
 )
 WONT = ("close", "delete", "edit", "move", "update", "change", "reassign", "assign")
 
@@ -1005,6 +1004,8 @@ def test_the_reactive_can_lists_what_the_platform_can_do_and_never_a_teams_post(
     assert "read Jira tickets" in CAN and "draft an n8n workflow" in CAN
     assert "post in Teams" not in CAN and "email" not in CAN
     assert why_not("do", "Delete them") == f"I can't delete them. {CAN}"
+    skip_part = "I can't post the release notes to Teams yet."
+    assert len(f"{skip_part} {CAN}") <= 300, "a can't's note holds it whole"
 
 
 def test_one_named_confluence_page_is_read_on_a_request_in_words():
