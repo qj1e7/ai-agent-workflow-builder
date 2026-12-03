@@ -22,6 +22,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeCatalog,
     RecordCall,
     Recorded,
+    StartKind,
 )
 from platform_api.orchestration.runs import Failed, Working
 from platform_api.shared import N8nExecutionId, RunId, UserId
@@ -163,15 +164,19 @@ async def test_a_workflow_an_operator_paused_stays_paused_with_the_fix_saved_for
 TEST_EXECUTION = N8nExecutionId("21")
 
 
-async def record_the_run(v: Versions, workflow_id: str, run_id: str, ran: str) -> object:
-    """n8n runs version `ran` by hand for the test run, with the start our API issued for it, as
-    the walkthrough's execution 21 did, and Record the run, the block after the trigger, makes
-    the run's first call. It goes through the version check like every block's first call."""
+async def record_the_run(
+    v: Versions, workflow_id: str, run_id: str, ran: str, kind: StartKind = "test"
+) -> object:
+    """n8n runs version `ran` for the run, with the start our API issued for it, as the
+    walkthrough's execution 21 did by hand for a test run, and Record the run, the block after
+    the trigger, makes the run's first call. It goes through the version check like every
+    block's first call."""
     h = v.own.lab.h
     async with h.db.transaction("orchestration") as uow:
-        start = await CallBook().issue_start(uow, RunId(run_id), "test", workflow_id)
+        start = await CallBook().issue_start(uow, RunId(run_id), kind, workflow_id)
+    mode = "manual" if kind == "test" else "webhook"
     executions = Executions(
-        {TEST_EXECUTION: ExecutionFacts(workflow_id, "manual", None, start.nonce, ran)}
+        {TEST_EXECUTION: ExecutionFacts(workflow_id, mode, None, start.nonce, ran)}
     )
     facts, sources = v.builder.facts, FakeSources()
     calls = NodeCalls(
@@ -201,6 +206,29 @@ async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versi
     assert answer == Recorded(goes_on=True)
     run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
     assert run is not None and isinstance(run.record.state, Working)
+
+
+async def test_safety_an_approved_draft_runs_only_as_its_test_run(v: Versions):
+    """The safety review's m1: the version tried beside the one in use counts in the version
+    check only for its test run. Published in n8n before its test run passed, by someone in
+    n8n's editor or by a put live whose transaction then failed, Run now of it is refused at its
+    first block, as it was before its yes."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    first = await version_row(v.own, use_case_id, 1)
+    trying = await v.builder.try_beside(
+        use_case_id, with_a_new_note(first["document"]), CAROL_ON, stopped_version=1
+    )
+    assert isinstance(trying, Trying), trying
+    path = f"/api/v1/use-cases/{use_case_id}/runs"
+    started = await v.call("alice", "POST", path, {"test": False})
+    assert started.status_code == 201, started.text
+    run_id = started.json()["run_id"]
+
+    answer = await record_the_run(v, workflow_id, run_id, trying.draft, kind="run_now")
+
+    assert answer == VERSION_FAILED
+    run = await v.own.lab.h.orchestrator.get_run(RunId(run_id))
+    assert run is not None and isinstance(run.record.state, Failed)
 
 
 async def test_safety_the_same_draft_tried_for_another_document_is_refused(v: Versions):
