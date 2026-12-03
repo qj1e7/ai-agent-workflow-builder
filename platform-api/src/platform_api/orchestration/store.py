@@ -1,7 +1,7 @@
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, LiteralString
 
 import psycopg
 from pydantic import TypeAdapter
@@ -182,6 +182,12 @@ RUN_COLUMNS = (
 )
 
 
+def _the_workflows(run: LiteralString) -> LiteralString:
+    """Holds for a run of the workflow itself: any run but a new version's test run beside the
+    one in use, until it passed and so put that version live."""
+    return f"({run}.state = 'Succeeded' OR NOT COALESCE(({run}.spec ->> 'beside')::boolean, false))"
+
+
 class Store:
     async def insert_run(
         self, uow: UnitOfWork, record: RunRecord, idempotency_key: str
@@ -290,12 +296,12 @@ class Store:
     async def newest_runs(
         self, uow: UnitOfWork, use_case_ids: Sequence[UseCaseId]
     ) -> list[RunRecord]:
-        """The newest run of each named use case, one row each, by the index on
-        (use_case_id, started_at DESC)."""
+        """The newest run of each named use case that is the workflow's own, one row each, by
+        the index on (use_case_id, started_at DESC)."""
         rows = await (
             await uow.conn.execute(
-                f"SELECT DISTINCT ON (use_case_id) {RUN_COLUMNS} FROM orchestration.runs "
-                "WHERE use_case_id = ANY(%s) "
+                f"SELECT DISTINCT ON (use_case_id) {RUN_COLUMNS} FROM orchestration.runs r "
+                f"WHERE use_case_id = ANY(%s) AND {_the_workflows('r')} "
                 "ORDER BY use_case_id, started_at DESC, run_id DESC",
                 (list(use_case_ids),),
             )
@@ -319,19 +325,16 @@ class Store:
 
     async def open_runs(self, uow: UnitOfWork, viewer: UserId) -> list[RunRecord]:
         """Runs waiting for a yes, and each workflow's newest run when it stopped, or when it is
-        the viewer's own test run and was declined. A new version's test run beside the one in
-        use is not the workflow's run: it is never one of them, and it is newer only once it
-        passed."""
+        the viewer's own test run and was declined. Both are the workflow's own runs."""
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs r "
                 "WHERE r.state = 'AwaitingApproval' OR ((r.state = 'Failed' OR (r.state = "
                 "'Rejected' AND r.started_by = %s AND COALESCE((r.spec ->> 'test')::boolean, "
-                "false))) AND NOT COALESCE((r.spec ->> 'beside')::boolean, false) AND NOT EXISTS ("
+                f"false))) AND {_the_workflows('r')} AND NOT EXISTS ("
                 "SELECT 1 FROM orchestration.runs newer WHERE newer.use_case_id = r.use_case_id "
                 "AND (newer.started_at, newer.run_id) > (r.started_at, r.run_id) "
-                "AND (newer.state = 'Succeeded' "
-                "OR NOT COALESCE((newer.spec ->> 'beside')::boolean, false)))) "
+                f"AND {_the_workflows('newer')})) "
                 "ORDER BY r.started_at DESC, r.run_id DESC",
                 (viewer,),
             )

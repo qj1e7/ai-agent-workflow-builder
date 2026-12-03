@@ -100,9 +100,9 @@ class RunSpec:
     nothing (ADR 0044). A row stored without it reads False."""
     beside: bool = False
     """The test run of a new version beside the one in use, a fix's (ADR 0055) or a change's
-    (ADR 0058, decision 5). It decides only whether that version goes live, so it never stops the
-    workflow: Needs you never lists it, and only a passed one takes an earlier stop off. A row
-    stored without it reads False."""
+    (ADR 0058, decision 5). It decides only whether that version goes live, so until it passed it
+    is not the workflow's run: never its last run, and never a stop in Needs you. A row stored
+    without it reads False."""
     expires_after: timedelta = EXPIRES_AFTER
     """How long its request waits for a yes, in working hours, before it expires (ADR 0024)."""
     n8n: N8nTarget | None = None
