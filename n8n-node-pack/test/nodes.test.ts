@@ -185,12 +185,15 @@ describe('Make the approved changes', () => {
     );
   });
 
-  it('ends a test run here as passed, saying what it would make, and passes nothing on', async () => {
+  it('ends the whole test run here as passed, saying what it would make, so no other branch runs', async () => {
     const api = new FakeApi().answers(200, { made: 0, of: 2, results: [], test: true });
     const customData: CustomData = {};
     const { ctx } = executeContext({ api, customData });
-    expect(await new MakeApprovedChanges().execute.call(ctx)).toEqual([[]]);
-    expect(customData).toEqual({ wab_test: 'Test run passed. It would make 2 changes. Nothing was written.' });
+    const passed = 'Test run passed. It would make 2 changes. Nothing was written.';
+    await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toSatisfy(
+      (e) => e instanceof NodeOperationError && e.message === passed,
+    );
+    expect(customData).toEqual({ wab_test: passed });
   });
 });
 
