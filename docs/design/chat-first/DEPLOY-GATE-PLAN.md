@@ -831,6 +831,8 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 
 - [ ] The first call links a run only to a deployed version, as "Hold one meaning of deployed version" defines it, and checks the run digest from the execution's `workflowData` as DG-S2 proved. A test run may also run its own deploy's version at `moved`, or its tried version. Any other version stops there with `VERSION_FAILED`.
 - [ ] The systems match reads each key's address and account through a port, `Systems`, whose adapter reads today's keys from `orchestration/platform_keys.py`. DG9 swaps the adapter for System keys.
+- [ ] The systems match is `deploys.still_in_place`, which never takes a system recorded with no address as unchanged, nor a record whose systems aren't worked out yet (DG4 safety review, minor 11).
+- [ ] `carried` joins the predicate of the unique index `deploys_one_record_per_version` in a new builder migration, so a use case's version still has one record that counts.
 - [ ] Save schedule, the watchlist's schedule, Add the yes back and the moves to an n8n workflow of its own each write a `carried` record through `Deploys.carry`, as the paths table says. Undo and Roll back write none, and each refuses a version that matches no record with "This version was never deployed, so it can't be put back. Deploy it to live instead."
 - [ ] The deploy record names the writes that are asked on every path. Such a write needs an approved request for its proposal, exactly as ADR 0026 says, whatever path the run took, and never makes its proposal at write time. A write whose proposal has a request needs that request approved too.
 - [ ] Any other write makes its proposal at write time, with the subject dedup that `still_to_make` does, and the run moves from Working to Acting with `deployed_by` in place of an approval.
@@ -1104,6 +1106,7 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 - [ ] `unchecked` goes. The key sweep, Turn on, test runs and the first call stop only a `cant_run` version, so a deployed workflow with an n8n write block is never taken off.
 - [ ] `add_yes` goes with its callers. The drafted layout keeps the steps the plan has, the watchlist lays out its Ask itself, and a fix keeps the stopped version's steps. Add the yes back goes.
 - [ ] The set-up card and the draft card get Remove the step and Put it back on each Approval step row. While a step is removed, the risk note "Creates each ticket with no approval on each run" shows.
+- [ ] `asked_before_writes` lists n8n's own write blocks too, with the same deny-by-default walk, so the deploy record and its page name every write, not only ours (DG4 safety review, minor 12). Until DG10 the checker stops those blocks, so none reaches a deploy.
 - [ ] The draft card and the deploy page show "3 things look risky." with See them, and "Nothing looks risky." when there is none. The In n8n tab reads "Every n8n block works here, HTTP Request and Code included."
 
 | Rule | Fate | Why |
