@@ -586,7 +586,7 @@ async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_s
 
     assert (view["state"], view["revision"], view["name"]) == ("draft", 2, "Release check")
     assert (view["made_by"], view["card_revision"]) == ("answer", 1)
-    assert (view["needed"], view["flags"], view["can_deploy"]) == (0, 0, True)
+    assert (view["needed"], view["risky"], view["can_deploy"]) == (0, 0, True)
     assert view["why_not_deploy"] is None
     assert [b["name"] for b in view["blocks"]][:2] == ["Every Monday", "Start from the Portal"]
     report = view["report"]
@@ -621,7 +621,7 @@ async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_
     lab.drafter.answers = [drafted(hacker_news())]
     view = await lab.start()
 
-    assert (view["needed"], view["flags"], view["can_deploy"]) == (0, 0, True)
+    assert (view["needed"], view["risky"], view["can_deploy"]) == (0, 0, True)
     assert [b["name"] for b in view["blocks"]][:4] == [
         "Every Monday",
         "Start from the Portal",
@@ -644,15 +644,43 @@ async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab:
     assert lab.channel.posted == []
 
 
-async def test_a_flagged_draft_can_t_be_sent_in_this_step(lab: Lab):
+async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     plan = release_check().model_dump()
     plan["blocks"][1]["parameters"]["source"] = "jira_tickets"
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start()
 
-    assert view["flags"] >= 1 and view["can_deploy"] is False
-    assert "comes in a later step" in view["why_not_deploy"]
-    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 409
+    assert (view["risky"], view["can_deploy"]) == (0, False)
+    why = "Can't run on this platform as it is: reads a place the team hasn't allowed."
+    assert view["why_not_deploy"] == why
+    assert [f["rule"] for f in view["report"]["flags"]] == ["read_place_not_allowed"]
+    refused = await lab.deploy(view["drafted_id"], view["revision"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, why)
+
+
+async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: Lab):
+    """A write with no Ask an Approver step runs with no approval on each run. The card says
+    what looks risky, and Deploy to live still shows (ADR 0061, section 5)."""
+    plan = release_check().model_dump()
+    plan["blocks"] = [b for b in plan["blocks"] if b["name"] != "Ask for a yes"]
+    plan["wires"] = [
+        *[w for w in plan["wires"] if "Ask for a yes" not in (w["from_block"], w["to_block"])],
+        {
+            "from_block": "Propose a ticket",
+            "exit": "main",
+            "to_block": "Make the ticket",
+            "exit_index": 0,
+            "input_index": 0,
+        },
+    ]
+    lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
+    view = await lab.mine((await lab.start())["drafted_id"])
+
+    assert (view["risky"], view["needed"], view["can_deploy"]) == (1, 0, True)
+    assert view["why_not_deploy"] is None
+    assert [f["rule"] for f in view["report"]["flags"]] == ["no_yes_before_write"]
+    assert [(s["write"], s["kept"]) for s in view["approval_steps"]] == [("Make the ticket", False)]
+    assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 200
 
 
 @pytest.mark.parametrize(

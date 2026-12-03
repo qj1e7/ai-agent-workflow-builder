@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 
-from platform_api.builder.drafted_workflows import CHANGED
+from platform_api.builder.drafted_workflows import CHANGED, FLAGGED_NOW
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.db import Database, json
 from platform_api.orchestration import (
@@ -117,7 +117,7 @@ class NoProjects:
         return KnownOptions(frozenset(), {"github_releases": repos}, {}, {}, {})
 
 
-async def test_a_flag_under_today_s_rules_takes_approve_away_and_refuses_a_direct_yes(lab: Lab):
+async def test_a_stop_under_today_s_rules_takes_approve_away_and_refuses_a_direct_yes(lab: Lab):
     drafted_id, approval_id = await sent(lab)
     lab.drafted._facts = NoProjects()  # type: ignore[attr-defined]
 
@@ -126,7 +126,7 @@ async def test_a_flag_under_today_s_rules_takes_approve_away_and_refuses_a_direc
 
     assert seen["report"]["flags"]
     assert seen["you_can_decide"] is False
-    assert seen["why_not"].startswith("It has a flag under today's rules")
+    assert seen["why_not"] == FLAGGED_NOW
     assert (yes.status_code, yes.json()["detail"]) == (403, seen["why_not"])
     await lab.approvals.work_once()
     assert lab.n8n.saved == []

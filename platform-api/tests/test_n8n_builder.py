@@ -310,17 +310,17 @@ async def n8n_lab(lab: Lab) -> AsyncIterator[N8nLab]:
     yield N8nLab(lab, n8n)
 
 
-async def test_a_new_use_case_is_laid_out_as_a_draft_the_checker_graded_safe(n8n_lab: N8nLab):
+async def test_a_new_use_case_is_laid_out_as_a_draft_the_checker_says_can_run(n8n_lab: N8nLab):
     created = await n8n_lab.create()
     assert created.status_code == 201, created.text
     body = created.json()
-    assert body["grade"] == "safe"
+    assert body["grade"] == "can_run"
     assert n8n_lab.n8n.workflows == {}, "only Deploy to live puts it in the platform's n8n"
     use_case_id = body["use_case_id"]
     await n8n_lab.planner.deployed(use_case_id, passes=False)
     held = n8n_lab.n8n.workflows["wf1"]
     assert held["activeVersionId"] is None, "a draft is never published"
-    assert grade(held, ERROR_WORKFLOW, TEAM_ZONE).grade == "safe"
+    assert grade(held, ERROR_WORKFLOW, TEAM_ZONE).grade == "can_run"
     names = [block["name"] for block in body["blocks"]]
     assert names == [
         "Daily 8:00",
@@ -336,18 +336,18 @@ async def test_a_new_use_case_is_laid_out_as_a_draft_the_checker_graded_safe(n8n
     assert {"exit": "Yes", "to": "Create ticket"} in ask["next"]
 
 
-async def test_with_another_team_time_zone_the_workflow_runs_on_it_and_grades_safe(lab: Lab):
+async def test_with_another_team_time_zone_the_workflow_runs_on_it_and_can_run(lab: Lab):
     n8n = FakeN8n()
     with_n8n(lab, Drafts(n8n, lab.h.db), LONDON)
 
     made = N8nLab(lab, n8n)
     created = await made.create()
 
-    assert (created.status_code, created.json()["grade"]) == (201, "safe"), created.text
+    assert (created.status_code, created.json()["grade"]) == (201, "can_run"), created.text
     await made.planner.deployed(created.json()["use_case_id"], passes=False)
     held = n8n.workflows["wf1"]
     assert held["settings"]["timezone"] == "Europe/London"
-    assert grade(held, ERROR_WORKFLOW, "Europe/London").grade == "safe"
+    assert grade(held, ERROR_WORKFLOW, "Europe/London").grade == "can_run"
     fires = next_run(held, "wf1", datetime(2026, 11, 13, 12, 0, tzinfo=LONDON), TEAM_ZONE)
     assert fires is not None
     assert (fires.astimezone(LONDON).day, fires.astimezone(LONDON).hour) == (14, 8)
@@ -391,7 +391,7 @@ async def test_the_use_case_keeps_its_layout_until_the_move_names_n8n_s_record(
     }
     laid = await n8n_lab.row(version_sql, use_case_id)
     assert laid is not None
-    assert (laid["n8n_version_id"], laid["grade"]) == (None, "safe")
+    assert (laid["n8n_version_id"], laid["grade"]) == (None, "can_run")
     assert laid["digest"] == run_digest(laid["document"])
 
     await n8n_lab.planner.deployed(use_case_id, passes=False)
@@ -401,7 +401,7 @@ async def test_the_use_case_keeps_its_layout_until_the_move_names_n8n_s_record(
     version = await n8n_lab.row(version_sql, use_case_id)
     assert version is not None
     held = n8n_lab.n8n.workflows["wf1"]
-    assert (version["n8n_version_id"], version["grade"]) == (held["versionId"], "safe")
+    assert (version["n8n_version_id"], version["grade"]) == (held["versionId"], "can_run")
     assert (version["published_by"], version["published_in"]) == (None, None)
     assert version["document"]["nodes"] == held["nodes"]
     assert version["digest"] == laid["digest"]
@@ -477,9 +477,11 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
     ran = await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft)
-    assert ran is not None and (ran.grade, ran.publisher, ran.deployed) == ("safe", None, None), (
-        "moved by its deploy and not yet on, so it runs only as that deploy's test run"
-    )
+    assert ran is not None and (ran.grade, ran.publisher, ran.deployed) == (
+        "can_run",
+        None,
+        None,
+    ), "moved by its deploy and not yet on, so it runs only as that deploy's test run"
     assert ran.trial is not None, "whose deploy says what a write would make"
     assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", "v-unknown") is None
 
@@ -497,7 +499,7 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
     ran = await as_linked(n8n_lab.lab.h.db, n8n_lab.facts(), "wf1", draft)
     assert ran is not None
-    assert (ran.grade, ran.publisher, ran.deployed) == ("safe", Publisher(UserId("bob")), None)
+    assert (ran.grade, ran.publisher, ran.deployed) == ("can_run", Publisher(UserId("bob")), None)
 
 
 async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):

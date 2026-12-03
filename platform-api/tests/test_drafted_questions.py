@@ -13,6 +13,7 @@ from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     KEY_IN_N8N,
     KEY_PASTED,
+    KEYS_WAIT,
     NO_EDITING,
 )
 from platform_api.orchestration import WorkflowPlan
@@ -130,7 +131,7 @@ async def test_a_read_asks_for_a_place_the_team_may_read_and_the_answer_is_not_f
     assert (view["question"], asked["waits"]) == (kind, None)
     assert [c["value"] for c in asked["choices"]] == [place]
     view = await lab.answer(view, kind, choice=place)
-    assert (view["needed"], view["flags"], view["report"]["flags"]) == (0, 0, [])
+    assert (view["needed"], view["risky"], view["report"]["flags"]) == (0, 0, [])
 
 
 async def test_a_flag_a_needed_place_causes_is_not_counted_while_it_is_asked(lab: Lab):
@@ -139,7 +140,7 @@ async def test_a_flag_a_needed_place_causes_is_not_counted_while_it_is_asked(lab
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start(answered=False)
 
-    assert (view["flags"], view["needed"]) == (0, 3)
+    assert (view["risky"], view["needed"]) == (0, 3)
     assert view["report"]["flags"] == []
 
 
@@ -208,7 +209,7 @@ async def test_a_write_by_one_of_n8n_s_own_blocks_waits_for_a_write_key_and_is_n
     assert "later step" in key["waits"]
     assert view["question"] is None
     assert view["can_deploy"] is False
-    assert view["why_not_deploy"] is not None and "flag" in view["why_not_deploy"]
+    assert view["why_not_deploy"] == KEYS_WAIT
 
 
 async def opened(lab: Lab, view: dict[str, Any], user: str = "alice") -> dict[str, Any]:

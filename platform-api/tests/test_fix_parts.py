@@ -394,17 +394,10 @@ async def test_the_checker_grades_the_plan_as_it_grades_any_layout() -> None:
     assert (await parts.parts.check(FIX, plan())).model_dump() == {"passes": True, "findings": []}
 
 
-@pytest.mark.anyio
-async def test_the_checker_fails_a_plan_that_isn_t_safe_and_names_the_rules() -> None:
-    parts = Parts()
+def with_block(node_type: str, version: float, **parameters: Any) -> WorkflowPlan:
     given = plan().model_dump(mode="json")
     given["blocks"].append(
-        {
-            "name": "Call out",
-            "type": "n8n-nodes-base.httpRequest",
-            "version": 4.2,
-            "parameters": {"url": "https://example.com"},
-        }
+        {"name": "Call out", "type": node_type, "version": version, "parameters": parameters}
     )
     given["wires"].append(
         {
@@ -415,9 +408,25 @@ async def test_the_checker_fails_a_plan_that_isn_t_safe_and_names_the_rules() ->
             "input_index": 0,
         }
     )
-    checked = await parts.parts.check(FIX, WorkflowPlan.model_validate(given))
-    assert checked.passes is False
-    assert checked.findings
+    return WorkflowPlan.model_validate(given)
+
+
+@pytest.mark.anyio
+async def test_the_checker_fails_a_plan_with_a_stop_and_names_its_rules() -> None:
+    parts = Parts()
+    checked = await parts.parts.check(FIX, with_block("n8n-nodes-base.executeWorkflow", 1.2))
+    assert (checked.passes, checked.findings) == (False, ["block_held"])
+
+
+@pytest.mark.anyio
+async def test_the_checker_passes_a_plan_with_only_a_risk_note() -> None:
+    """HTTP Request does something the checker can't describe, which never stops a version
+    (ADR 0061, section 5)."""
+    parts = Parts()
+    checked = await parts.parts.check(
+        FIX, with_block("n8n-nodes-base.httpRequest", 4.2, url="https://example.com")
+    )
+    assert (checked.passes, checked.findings) == (True, [])
 
 
 # The routes
