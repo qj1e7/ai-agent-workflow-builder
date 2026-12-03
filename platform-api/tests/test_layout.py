@@ -214,6 +214,26 @@ def test_the_planner_lays_out_an_ask_an_approver_step_before_each_write(plan: La
     )
 
 
+@pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
+def test_a_layout_with_the_step_removed_runs_the_write_unasked_with_a_risk_note(
+    plan: LayoutPlan,
+) -> None:
+    """The Operator removed the step on the set-up card (ADR 0061, section 6). The write runs
+    with no approval on each run, which is a risk note, never a stop."""
+    laid = lay_out(replace(plan, ask_before_writes=False))
+    graded = grade(laid, ERROR_WORKFLOW, TEAM_ZONE)
+    assert graded.grade == "can_run"
+    assert [(f.rule, f.block) for f in graded.notes] == [("no_yes_before_write", CREATE_TICKET)]
+    assert TYPE_OF["ask"] not in {node["type"] for node in laid["nodes"]}
+    assert approval_steps(laid) == (
+        ApprovalStep(
+            CREATE_TICKET,
+            kept=False,
+            words="Nothing waits for an Approver on each run before each ticket is made.",
+        ),
+    )
+
+
 def test_the_watchlist_lays_out_its_own_ask_an_approver_step() -> None:
     laid = watchlist(WATCHLIST)
     assert [step.kept for step in approval_steps(laid)] == [True]
