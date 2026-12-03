@@ -334,6 +334,7 @@ class FakeAnswers:
     previous: list[PreviousTurn | None] = field(default_factory=list[PreviousTurn | None])
     checked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
     changes: list[bool] = field(default_factory=list[bool])
+    not_ready: list[list[str]] = field(default_factory=list[list[str]])
 
     async def answer(
         self,
@@ -342,7 +343,9 @@ class FakeAnswers:
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> AnswerResult | NoModel | RuntimeDown:
+        self.not_ready.append(list(not_ready_here))
         self.asked.append(task)
         self.facts.append(facts)
         self.previous.append(previous)
@@ -350,7 +353,10 @@ class FakeAnswers:
         await asyncio.sleep(self.wait)
         return self.result
 
-    async def check_part(self, kind: RowKind, text: str) -> CheckPartResult | RuntimeDown:
+    async def check_part(
+        self, kind: RowKind, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown:
+        self.not_ready.append(list(not_ready_here))
         self.checked.append((kind, text))
         return self.part
 
@@ -1338,6 +1344,25 @@ async def test_skipping_a_yes_and_no_model_answer_an_approver_as_anyone(front: F
 
 
 CHECK = "/api/v1/planner/check-part"
+
+
+async def test_the_planner_hears_each_line_that_isn_t_ready_here_as_how_it_works_shows_it(
+    front: Front,
+):
+    """Walk 3 of 3 Dec 2026, B6-01: Confluence wasn't connected, yet the Planner's can't said "I
+    can ... read the Confluence pages the team allows". The runtime is told each Ready line that
+    isn't ready here, by the rule How it works and What I can do read."""
+    await say(front)
+    front.states.checks = [
+        a_check("jira", state="not_answering", problem="Jira is not answering."),
+        a_check("github"),
+        a_check("teams", state="not_set_up", problem="No channel."),
+        a_check("model"),
+    ]
+    await say(front)
+    await front.client.post(CHECK, json={"kind": "do", "text": "Archive it"}, headers=ALICE)
+
+    assert front.answers.not_ready == [[], ["jira.read", "teams.ask"], ["jira.read", "teams.ask"]]
 
 
 async def test_one_changed_part_is_checked_by_code_with_no_model(front: Front):

@@ -815,9 +815,12 @@ class Answering(Protocol):
         previous: PreviousTurn | None = None,
         changes_workflows: bool = True,
         trace: TurnTrace | None = None,
+        not_ready_here: Sequence[str] = (),
     ) -> AnswerResult | NoModel | RuntimeDown: ...
 
-    async def check_part(self, kind: RowKind, text: str) -> CheckPartResult | RuntimeDown: ...
+    async def check_part(
+        self, kind: RowKind, text: str, not_ready_here: Sequence[str] = ()
+    ) -> CheckPartResult | RuntimeDown: ...
 
 
 class FactsReading(Protocol):
@@ -1167,6 +1170,7 @@ class PlannerFront:
         key = self._pseudonym_key
         person = None if key is None else pseudonym(key, viewer.user_id)
         trace = TurnTrace(id=self._trace_ids.new(viewer.user_id), chat=chat, person=person)
+        not_ready = await self._not_ready_here()
         try:
             async with asyncio.timeout(ANSWER_LIMIT_SECONDS):
                 result = await self._answers.answer(
@@ -1175,6 +1179,7 @@ class PlannerFront:
                     earlier,
                     changes_workflows=Role.OPERATOR in viewer.roles,
                     trace=trace,
+                    not_ready_here=not_ready,
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
@@ -1477,7 +1482,7 @@ class PlannerFront:
         return next((u for u in cases if u.template == SOFTWARE_WATCHLIST.key), None)
 
     async def check_part(self, body: CheckPartIn) -> PartChecked | RegistryUnavailable:
-        checked = await self._answers.check_part(body.kind, body.text)
+        checked = await self._answers.check_part(body.kind, body.text, await self._not_ready_here())
         match checked:
             case RuntimeDown():
                 return RegistryUnavailable()
@@ -1500,6 +1505,15 @@ class PlannerFront:
             ],
             examples=[_example(e) for e in registry.examples],
         )
+
+    async def _not_ready_here(self) -> list[str]:
+        """The registry's Ready lines that aren't ready here, by the rule How it works and What I
+        can do read, so the Planner never says it can do one. Nothing when the registry can't be
+        read, as the Planner's answer then can't be either."""
+        view = await self.capabilities()
+        if isinstance(view, RegistryUnavailable):
+            return []
+        return [c.id for c in view.capabilities if c.state in ("needs_setup", "down")]
 
     async def _cards_by_tool(self) -> dict[str, list[str]]:
         uses: dict[str, list[str]] = {}

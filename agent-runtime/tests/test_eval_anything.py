@@ -11,11 +11,14 @@ from evals.anything import (
     result_of,
     words_of,
 )
+from evals.choose import CHOOSE
+from evals.draft import DRAFT
 from evals.jobs import Answer
 from evals.report import report
 from evals.runner import Outcome as RunOutcome
 from evals.runner import judge_target, summarise_job
 
+from agent_runtime.abilities import OFFER_REQUESTS, WEEKLY_BUGS
 from agent_runtime.answers import ANSWER_SYSTEM
 from agent_runtime.contract import (
     AbilitiesAnswer,
@@ -42,7 +45,7 @@ from agent_runtime.contract import (
     WorkflowFact,
 )
 from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
-from agent_runtime.reading import SkipRead, TaskRead
+from agent_runtime.reading import DaysRead, SearchRead, SkipRead, TaskRead, TicketRead
 from tests.fakes import ScriptedChat
 
 LEAD_SENTENCES = (
@@ -544,3 +547,63 @@ def test_the_email_question_s_golden_case_says_where_approval_requests_go():
     shown = words_of(answered.value, golden.facts)
     assert "I can't send email yet. Instead: Approval requests go to Approvers in Teams." in shown
     assert "Run results" not in shown
+
+
+SETS_UP: Final = frozenset({"setup_card", "watchlist", "draft_started"})
+"""The answers whose card sets a workflow up, or opens the Software watchlist that is one."""
+
+
+def test_every_offer_the_platform_makes_has_a_golden_case_that_sets_something_up():
+    """Walk 3 of 3 Dec 2026, C2-01: a can't's offer sends the platform's own request, so each one
+    must come back as something the person can set up, never a can't or a question alone."""
+    for request in sorted(set(OFFER_REQUESTS.values())):
+        golden = [c for c in ANYTHING.cases() if c.task == request and set(c.kinds) <= SETS_UP]
+        assert golden, request
+    jira_offer = [c for c in DRAFT.cases() if c.task == WEEKLY_BUGS]
+    assert [c.can_do for c in jira_offer] == [True], "the agent its plan drafts"
+    chosen = [c for c in CHOOSE.cases() if c.task == WEEKLY_BUGS]
+    assert [c.decision for c in chosen] == ["new_agent"], "no saved agent stretched to fit"
+
+
+def test_the_weekly_bugs_offer_lays_out_a_set_up_card_on_the_rules():
+    """The scripted reading the walk's card shows: bugs created in the last 7 days, Monday at
+    9am, one new ticket that lists them, and the project still to pick."""
+    golden = next(c for c in ANYTHING.cases() if c.id == "offer-weekly-bugs")
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        name="Weekly new bugs list",
+        schedule="Every Monday at 9am",
+        search=SearchRead(
+            issue_types=["bug"],
+            created=DaysRead(how="within", days=7),
+            said="last week's new bugs",
+        ),
+        ticket=TicketRead(creates=True, says="list", shows=[], said="list"),
+    )
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
+    assert [(r.kind, r.text, r.state) for r in shown.answer.rows] == [
+        ("schedule", "Every Monday at 9am", "understood"),
+        ("look_for", "Bug tickets, created in the last 7 days", "changed"),
+        ("do", "Create one ticket that lists them", "understood"),
+        ("where", "", "missing"),
+    ]
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []
+
+
+def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watched():
+    golden = next(c for c in ANYTHING.cases() if c.id == "chip-keep-track")
+    assert golden.task == OFFER_REQUESTS["github.releases"]
+    reading = TaskRead(
+        skips_the_yes=SkipRead(whose="nobody"),
+        belongs_on_watchlist=True,
+        watchlist_word="Keep track of",
+        software="LangGraph",
+    )
+    answered = ANYTHING.ask(ScriptedChat(structured=[reading]), golden)
+
+    shown = answered.value
+    assert isinstance(shown, Answered) and isinstance(shown.answer, SetupCardAnswer), shown
+    assert [c.name for c in ANYTHING.score(golden, answered) if not c.passed] == []

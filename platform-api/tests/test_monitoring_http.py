@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from starlette.types import Message
 
 from platform_api.app import create_app
-from platform_api.auth import DevAuth, InMemoryPeople
+from platform_api.auth import DevAuth, InMemoryPeople, current_principal
 from platform_api.monitoring import (
     PLATFORM,
     ActivityLog,
@@ -27,7 +27,15 @@ from platform_api.orchestration.runs import DEADLINES, Acting, StepName
 from platform_api.orchestration.service import Orchestrator
 from platform_api.orchestration.write_actions import Site, WriteAction, WriteGateway, WriteKey
 from platform_api.settings import Settings
-from platform_api.shared import N8nExecutionId, RunId, TaskId, UserId
+from platform_api.shared import (
+    VERSION_FAILED_CHECK,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    TaskId,
+    UserId,
+)
 from platform_api.wire import FailureReason, FailureStage
 from tests.conftest import PostgresUrls
 from tests.practice import PracticeKit
@@ -541,3 +549,21 @@ async def test_troubleshoot_says_only_what_the_agents_stop_carries(
     assert answers["retry"] == {"possible": False, "asks_again": False}
     assert answers["next"] == "report"
     assert answers["safe_to_retry"].startswith("No. ")
+
+
+async def test_troubleshoot_fits_its_advice_to_whoever_reads_it(
+    client: httpx.AsyncClient, app: FastAPI
+):
+    """Walk 3 of 3 Dec 2026, G-04: Carol has n8n access, so she isn't told to ask for it."""
+    stop = RunFailedData(
+        stage="pending", reason="SafetyDenied", retryable=False, message=VERSION_FAILED_CHECK
+    )
+    await append(app, RUN, PendingEvent(PLATFORM, "run_failed", "The run failed.", stop))
+    others = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
+    carol = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol", n8n_access=True)
+    app.dependency_overrides[current_principal] = lambda: carol
+    theirs = (await client.get(f"/api/v1/runs/{RUN}/troubleshoot", headers=ALICE)).json()
+
+    assert "Ask someone with n8n access" in others["answers"]["safe_to_retry"]
+    assert "someone with n8n access" not in json.dumps(theirs)
+    assert "Look at this version in n8n" in theirs["answers"]["safe_to_retry"]

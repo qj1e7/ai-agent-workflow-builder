@@ -86,6 +86,7 @@ from platform_api.builder.n8n_draft import (
     check_draft,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, MadeKeys, ReleaseReader
+from platform_api.builder.names import free_name, names_in_use
 from platform_api.builder.planning import (
     CardPlanner,
     NoModelConnected,
@@ -1533,6 +1534,9 @@ class Builder:
         if errors:
             return AgentUseCaseRefused(tuple(errors))
         use_case_id = new_id("uc")
+        async with self._db.connection("builder") as conn:
+            taken = await names_in_use(conn, use_case_id)
+        body = body.model_copy(update={"name": free_name(body.name, taken)})
         drafted = None
         if self._n8n is not None:
             drafted = await self._draft_in_n8n(self._n8n, use_case_id, body, chosen)

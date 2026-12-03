@@ -16,7 +16,7 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.security import APIKeyHeader
 
-from agent_runtime.abilities import CAPABILITY_LIST
+from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
 from agent_runtime.addresses import AddressPolicy
 from agent_runtime.answers import answer_task, check_one_part
 from agent_runtime.card_runner import CardRunner
@@ -650,7 +650,7 @@ def create_app(
         if chat is None:
             return NO_MODEL
         verifier = verifier_for(body.model) or chat
-        with traces.turn(body) as turn:
+        with not_ready_here(body.not_ready_here), traces.turn(body) as turn:
             traced, verify = turn.models(chat), turn.models(verifier)
             if config.planner_mode == "ai_led":
                 done = led(body, traced, verify_with=verify)
@@ -722,7 +722,8 @@ def create_app(
 
     @app.post("/v1/planner/check-part", dependencies=[Depends(require_key)])
     def check_part(body: CheckPartRequest) -> CheckPartResult:
-        return check_one_part(body)
+        with not_ready_here(body.not_ready_here):
+            return check_one_part(body)
 
     @app.post("/v1/connections/github/check", dependencies=[Depends(require_key)])
     def check_github() -> GitHubCheckResult:

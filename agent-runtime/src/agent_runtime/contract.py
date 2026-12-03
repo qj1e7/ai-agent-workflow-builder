@@ -649,16 +649,16 @@ class CapabilitySpec(WireModel):
     )
     focus: bool = Field(
         description="True for what the lists of what the platform can do show: Home's lists, "
-        "Settings' How it works and the Planner's \"I can\". Every read our blocks make, summing "
-        "up, the one write, approval in Teams, and the drafter, which builds any other task "
-        "(ADR 0057)."
+        "Settings' How it works, the chat's What I can do and the Planner's \"I can\". Every "
+        "read our blocks make, summing up, the one write, approval in Teams, the drafter, which "
+        "builds any other task (ADR 0057), and explaining and changing workflows."
     )
     tools: list[ToolId] = Field(description="The tools that do it. Empty unless it is ready.")
     short: str | None = Field(
         default=None,
-        description="The capability in a few words, as the chat's capabilities card names it: one "
-        "of its lines when it is ready, a name in its Not yet note when it isn't. None for one the "
-        "card leaves out.",
+        description="The capability in a few words, as the chat's capabilities card names it: a "
+        "focus line's words there, or a name in its Not yet note when it isn't built. None where "
+        "the card uses the plain words or leaves it out.",
     )
     instead: str | None = Field(
         default=None,
@@ -1142,6 +1142,11 @@ class TurnTrace(WireModel):
 type PlatformReady = Literal["workflows.simulate"]
 """A planned capability the platform turns on where it has what it needs, as Simulation mode
 where there is a simulation n8n (ADR 0054)."""
+NOT_READY_HERE: Final = (
+    "The registry's Ready lines that aren't ready where the platform runs, as Settings' How it "
+    "works shows them: a connection they use isn't set up or isn't answering. The Planner never "
+    "says it can do one."
+)
 
 
 class AnswerRequest(WireModel):
@@ -1171,6 +1176,11 @@ class AnswerRequest(WireModel):
         max_length=4,
         description="The planned capabilities the platform has turned on where it runs. Only "
         "these are Ready in the Planner's prompts beside the registry's own.",
+    )
+    not_ready_here: list[str] = Field(
+        default_factory=list[str],
+        max_length=40,
+        description=NOT_READY_HERE,
     )
 
 
@@ -1737,6 +1747,9 @@ answer_result_adapter: TypeAdapter[AnswerResult] = TypeAdapter(AnswerResult)
 class CheckPartRequest(WireModel):
     kind: RowKind
     text: str = Field(min_length=1, max_length=200)
+    not_ready_here: list[str] = Field(
+        default_factory=list[str], max_length=40, description=NOT_READY_HERE
+    )
 
 
 class PartFits(WireModel):

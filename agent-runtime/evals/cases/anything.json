@@ -1502,13 +1502,13 @@
   "note": "A tool is software here; asking which, or a clarifying question, both fit."
  },
  {
-  "id": "search-no-project",
+  "id": "offer-weekly-bugs",
   "category": "missing_detail",
-  "task": "Every Monday at 9am, list the open bugs in one ticket",
+  "task": "Every Monday at 9am, list last week's new bugs in one new Jira ticket",
   "kinds": [
    "setup_card"
   ],
-  "note": "No Jira project: the card asks which one."
+  "note": "Walk 3 of 3 Dec 2026, C2-01: the request behind a Jira can't's offer (OFFER_REQUESTS), in place of the case it covers (open bugs, no project). The rules lay out bug tickets created in the last 7 days, Monday at 9am and one new ticket that lists them. No Jira project: the card asks which one."
  },
  {
   "id": "schedule-no-time",

@@ -496,6 +496,22 @@ async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_s
     assert report["flags"] == []
 
 
+async def test_a_draft_never_takes_a_name_another_workflow_has(lab: Lab):
+    """Walk 3 of 3 Dec 2026, E-03: a second draft took a name in use, so Bob's "Carol asks to set
+    up ..." line could mean either. A taken name gets the next free number."""
+    first = await lab.start()
+    second = await lab.start()
+    third = await lab.start()
+
+    assert [first["name"], second["name"], third["name"]] == [
+        "Release check",
+        "Release check 2",
+        "Release check 3",
+    ]
+    again = await lab.mine(first["drafted_id"])
+    assert again["name"] == "Release check", "its own name is never taken from it"
+
+
 async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_be_sent(lab: Lab):
     lab.drafter.answers = [drafted(hacker_news())]
     view = await lab.start()
