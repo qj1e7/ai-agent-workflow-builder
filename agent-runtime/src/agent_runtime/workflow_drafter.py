@@ -47,6 +47,7 @@ from agent_runtime.drafter_knowledge import Knowledge, KnowledgeUnavailable
 from agent_runtime.model_access import problem_for
 from agent_runtime.monitoring.masking import KEY_SHAPES
 from agent_runtime.plan_settings import settle, shape_problems
+from agent_runtime.schedule_names import named_for_its_day
 from agent_runtime.summary import ChatFor
 from agent_runtime.workflow_plan import Placed, ProposedPlan, check_blocks, refused_type
 
@@ -346,10 +347,11 @@ def check_plan(
     )
     if problems:
         return problems
+    blocks, wires, settings = named_for_its_day(
+        placed.blocks, placed.wires, settings, request.current
+    )
     try:
-        return WorkflowPlan(
-            name=placed.name, blocks=placed.blocks, wires=placed.wires, settings=settings
-        )
+        return WorkflowPlan(name=placed.name, blocks=blocks, wires=wires, settings=settings)
     except ValidationError as error:
         fields = ", ".join(".".join(str(p) for p in e["loc"]) for e in error.errors())
         return [PlanProblem(code="unreadable", text=f"The plan doesn't fit its shape: {fields}.")]
