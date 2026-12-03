@@ -693,6 +693,36 @@
         "title": "Advice",
         "type": "object"
       },
+      "AfterYes": {
+        "enum": [
+          "approved",
+          "testing",
+          "live",
+          "test_failed",
+          "ended"
+        ],
+        "type": "string"
+      },
+      "AfterYesView": {
+        "additionalProperties": false,
+        "description": "Where a fix or a change stands once an Approver said yes, from its own record, in the\nwords the workflow's page or the run's page shows for the same state.",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/AfterYes",
+            "description": "approved until its test run starts: a change's starts on its own, a fix's once an Operator turns the workflow back on. testing while the test run, which writes nothing, tries it. live once it passed. test_failed when it didn't pass, so it stays off and the workflow stays as it was. ended when it was dropped."
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "words"
+        ],
+        "title": "AfterYesView",
+        "type": "object"
+      },
       "AgentAddressee": {
         "additionalProperties": false,
         "properties": {
@@ -15129,6 +15159,17 @@
         "additionalProperties": false,
         "description": "A set-up approval as the approval page shows it: code's report of the exact revision the\ndigest binds, and whether this person may decide it now, by the run gate's own rule.",
         "properties": {
+          "after_yes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AfterYesView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A fix's or a change's state once approved. Null before the yes, and for a drafted workflow."
+          },
           "approval": {
             "$ref": "#/components/schemas/DraftedApprovalView"
           },
@@ -15193,7 +15234,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "A drafted workflow's set-up once approved. Null before the yes, and for a fix or a change, which after_yes says."
           },
           "why_not": {
             "anyOf": [
@@ -15223,7 +15265,8 @@
           "you_can_decide",
           "why_not",
           "decline_reasons",
-          "set_up"
+          "set_up",
+          "after_yes"
         ],
         "title": "SetUpApprovalView",
         "type": "object"

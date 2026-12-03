@@ -29,13 +29,17 @@ from platform_api.builder.fix_parts import (
     fix_token_ok,
 )
 from platform_api.builder.fixes import (
+    APPROVED,
     DECLINED,
     HANDED_BACK,
     NEVER_PROPOSED,
     NOT_IN_THE_WORKFLOW,
+    ON,
     ON_PAUSED,
     SETTING,
     STALE,
+    TEST_FAILED,
+    TESTING,
     Fixes,
     FixSettings,
     Trying,
@@ -677,6 +681,36 @@ async def test_a_test_run_that_doesn_t_pass_leaves_the_workflow_as_it_was(fix_la
     await fix_lab.fixes.work_once()
     assert fix_lab.tries.done == ["test run"]
     assert (await fix_lab.view(view["fix_id"]))["state"] == "test_failed"
+
+
+@pytest.mark.parametrize(
+    ("outcome", "settled", "words"),
+    [("failed", "test_failed", TEST_FAILED), ("passed", "live", ON)],
+)
+async def test_the_approval_page_says_where_the_fix_stands_after_the_yes_as_its_run_does(
+    fix_lab: FixLab, outcome: Literal["passed", "failed"], settled: str, words: str
+):
+    """A fix's approval page said "Setting it up in n8n." after the yes, whatever came of it."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.handed_in()
+    approval_id, fix_id = view["approval_id"], view["fix_id"]
+
+    async def stands() -> tuple[Any, str]:
+        page = await fix_lab.page(approval_id)
+        return page["after_yes"], (await fix_lab.view(fix_id))["said"]
+
+    assert (await stands())[0] is None, "nothing to say before the yes"
+    await fix_lab.decide(approval_id, "bob")
+    await fix_lab.lab.approvals.work_once()
+    assert await stands() == ({"state": "approved", "words": APPROVED}, APPROVED)
+
+    await fix_lab.turn_back_on(fix_id)
+    assert await stands() == ({"state": "testing", "words": TESTING}, TESTING)
+
+    fix_lab.tries.outcome = outcome
+    await fix_lab.fixes.work_once()
+    await fix_lab.fixes.work_once()
+    assert await stands() == ({"state": settled, "words": words}, words)
 
 
 async def test_a_no_leaves_the_fix_off_and_says_so(fix_lab: FixLab):

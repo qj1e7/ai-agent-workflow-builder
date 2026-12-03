@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
-import type { DraftedWorkflowView } from '../../api/types'
+import type { AfterYesView, DraftedSetUpView, DraftedWorkflowView } from '../../api/types'
 import { EMPTY_DESK, desksReducer } from '../home/chatState'
 import { EMPTY, threadReducer } from '../home/threadState'
 import { addedWords, CHANGED_SINCE_CHECK, changingWords, checkedOnceWords, declinedWords, draftedPill, draftedTitle, ONE_TIME_CHECK, setUpLine, settledWords, stationsOf, TURN_ON_NOW, WAITING_FOR_CHECK } from './drafted'
-import { stillMoving } from '../../api/draftedQueries'
+import { setUpMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
   it('reads Draft until it is on, as ADR 0053’s four states say, whatever its one-time check stands at', () => {
@@ -57,7 +57,7 @@ describe('drafted workflow words', () => {
   })
 
   it('reads an approved draft as setting up until n8n holds it', () => {
-    expect(setUpLine(null).words).toBe('Setting it up in n8n.')
+    expect(setUpLine({ state: 'setting_up', use_case_id: null, words: null }).words).toBe('Setting it up in n8n.')
     expect(setUpLine({ state: 'set_up', use_case_id: 'uc', words: null })).toMatchObject({ kind: 'set_up', words: 'Set up as a draft.' })
   })
 
@@ -72,6 +72,16 @@ describe('drafted workflow words', () => {
     expect(stillMoving({ state: 'approved', set_up: null })).toBe(true)
     expect(stillMoving({ state: 'approved', set_up: { state: 'set_up', use_case_id: 'uc', words: null } })).toBe(false)
     expect(stillMoving({ state: 'draft', set_up: null })).toBe(false)
+  })
+
+  it('reads an approval page again while what came after the yes still moves, and stops once it settles', () => {
+    const approved = (after_yes: AfterYesView | null, set_up: DraftedSetUpView | null = null) => ({ approval: { status: 'approved' as const }, set_up, after_yes })
+    expect(setUpMoving(approved({ state: 'approved', words: '' }))).toBe(true)
+    expect(setUpMoving(approved({ state: 'testing', words: '' }))).toBe(true)
+    expect(setUpMoving(approved({ state: 'test_failed', words: '' }))).toBe(false)
+    expect(setUpMoving(approved({ state: 'live', words: '' }))).toBe(false)
+    expect(setUpMoving(approved(null, { state: 'setting_up', use_case_id: null, words: null }))).toBe(true)
+    expect(setUpMoving(approved(null)), 'null is not setting up').toBe(false)
   })
 
   it('keeps reading while the sandbox builds its copy, so Building turns to Built without a reload', () => {

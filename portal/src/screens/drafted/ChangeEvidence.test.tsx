@@ -23,6 +23,7 @@ function draw(view: SetUpApprovalView): string {
 }
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 const buttons = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
+const links = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 
 describe('the approval page for a change to a live workflow', () => {
   it('leads with what changed, then the checks, then the rest of the report', () => {
@@ -58,6 +59,17 @@ describe('the approval page for a change to a live workflow', () => {
     expect(text(html)).toContain('You made this change, so you can’t approve it.')
     expect(buttons(html)).not.toContain('Approve')
     expect(buttons(html)).not.toContain('Decline')
+  })
+
+  it('says where the change stands after the yes in the words its workflow’s page shows, and never that it is being set up (E-11)', () => {
+    const approved = { ...CHANGE, approval: { ...CHANGE.approval, status: 'approved' as const, decided_by: 'Bob' }, you_can_decide: false, set_up: null }
+    const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run didn’t pass, so the change didn’t go live. Version 1 keeps running.' } })
+    expect(text(failed)).toContain('Approved by Bob. The test run didn’t pass, so the change didn’t go live. Version 1 keeps running.')
+    expect(text(failed)).not.toContain('Setting it up')
+    expect(links(failed), 'the next step is on the workflow’s page').toEqual([['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
+    const live = draw({ ...approved, after_yes: { state: 'live', words: 'Version 2 is live.' } })
+    expect(text(live)).toContain('Approved by Bob. Version 2 is live.')
+    expect(text(draw({ ...approved, after_yes: null })), 'null is not a state').not.toContain('Setting it up')
   })
 
   it('is the plain set-up approval when there is no change', () => {

@@ -43,7 +43,12 @@ from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space
-from platform_api.builder.drafted_views import ChangeCheckView, ChangeEvidenceView
+from platform_api.builder.drafted_views import (
+    AfterYes,
+    AfterYesView,
+    ChangeCheckView,
+    ChangeEvidenceView,
+)
 from platform_api.builder.drafted_workflows import (
     KEY_IN_N8N,
     NOT_OPENED,
@@ -289,6 +294,25 @@ def said(row: ChangeRow, state: ChangeState) -> str:
             return row.problem
         case _:
             return STATE_WORDS[state].format(base=row.base_version)
+
+
+AFTER_YES: Final[Mapping[ChangeState, AfterYes]] = {
+    "approved": "approved",
+    "tried": "testing",
+    "live": "live",
+    "test_failed": "test_failed",
+    "declined": "ended",
+    "abandoned": "ended",
+}
+
+
+def after_yes(row: ChangeRow) -> AfterYesView:
+    """Where the change stands after its yes, in the words its workflow's page says. A yes the
+    set-up job hasn't brought to the change yet reads as approved."""
+    state = change_state(row, False)
+    if state not in AFTER_YES:
+        state = "approved"
+    return AfterYesView(state=AFTER_YES[state], words=said(row, state))
 
 
 def candidate_of(
@@ -746,6 +770,7 @@ class Changes:
             use_case_id=row.use_case_id,
             report=view_of(report, row.use_case_id, row.name),
             held=STALE if row.digest != state.request.digest else self._held(row, report),
+            after_yes=after_yes(row),
             change=await self._evidence(row, report),
         )
 

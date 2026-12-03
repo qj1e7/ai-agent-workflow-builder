@@ -99,6 +99,7 @@ function SetUpLines({ view, life }: { view: DraftedWorkflowView; life?: UseCaseS
   const again = useSetUpAgain(view.drafted_id)
   const latch = useLatch()
   const [problem, setProblem] = useState<string | null>(null)
+  if (view.set_up === null) return null
   const line = setUpLine(view.set_up)
   if (line.kind === 'set_up') return turnsOnNow(view, life) ? <p className={styles['said']}>{TURN_ON_NOW}</p> : null
   return (
@@ -199,8 +200,7 @@ function Foot({ view, life, onProblem }: { view: DraftedWorkflowView; life: UseC
   const holdTurnOn = useHoldTurnOn()
   const latch = useLatch()
   const askForChange = useAskForChange()
-  const line = setUpLine(view.set_up)
-  const open = view.state === 'approved' && line.kind === 'set_up' && line.useCaseId !== null ? line.useCaseId : null
+  const open = setUpAs(view)
   const actions: ReactNode[] = []
   const inN8n = view.state === 'draft' && view.in_n8n !== null
   if (inN8n) {

@@ -360,6 +360,7 @@
     "Not needed"
   ],
   "set_up": null,
+  "after_yes": null,
   "fix": null,
   "change": {
     "change_id": "chg_01JCHANGERELEASE",

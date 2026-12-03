@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { DraftAnswerIn, DraftedWorkflowView, SetUpApprovalView, SetUpDecisionIn } from './types'
+import type { AfterYesView, DraftAnswerIn, DraftedWorkflowView, SetUpApprovalView, SetUpDecisionIn } from './types'
 
 export const DRAFTED_POLL_MS = 2000
 
@@ -172,8 +172,13 @@ export function useSetUpAgain(draftedId: string) {
   })
 }
 
-function setUpMoving(view: SetUpApprovalView | undefined): boolean {
-  return view !== undefined && view.approval.status === 'approved' && (view.set_up === null || view.set_up.state === 'setting_up')
+const AFTER_YES_MOVES: ReadonlySet<AfterYesView['state']> = new Set(['approved', 'testing'])
+
+/** True while what came after a yes still moves: a drafted workflow n8n is taking, or a fix or a change waiting for or in its test run. */
+export function setUpMoving(view: { readonly approval: Pick<SetUpApprovalView['approval'], 'status'> } & Pick<SetUpApprovalView, 'set_up' | 'after_yes'> | undefined): boolean {
+  if (view === undefined || view.approval.status !== 'approved') return false
+  if (view.after_yes !== null) return AFTER_YES_MOVES.has(view.after_yes.state)
+  return view.set_up?.state === 'setting_up'
 }
 
 /** A set-up approval as its page shows it, read again while the set-up after a yes is still going. */

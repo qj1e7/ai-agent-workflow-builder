@@ -54,6 +54,22 @@ class DraftedSetUpView(WireModel):
     words: str | None = Field(description="Why not, in words to show.")
 
 
+type AfterYes = Literal["approved", "testing", "live", "test_failed", "ended"]
+
+
+class AfterYesView(WireModel):
+    """Where a fix or a change stands once an Approver said yes, from its own record, in the
+    words the workflow's page or the run's page shows for the same state."""
+
+    state: AfterYes = Field(
+        description="approved until its test run starts: a change's starts on its own, a fix's "
+        "once an Operator turns the workflow back on. testing while the test run, which writes "
+        "nothing, tries it. live once it passed. test_failed when it didn't pass, so it stays off "
+        "and the workflow stays as it was. ended when it was dropped."
+    )
+    words: str
+
+
 class DraftChoiceView(WireModel):
     value: str = Field(description="Send it back as the answer's choice.")
     label: str
@@ -344,7 +360,14 @@ class SetUpApprovalView(WireModel):
     you_can_decide: bool
     why_not: str | None = Field(description="Why this person can't decide it now.")
     decline_reasons: list[str]
-    set_up: DraftedSetUpView | None
+    set_up: DraftedSetUpView | None = Field(
+        description="A drafted workflow's set-up once approved. Null before the yes, and for a fix "
+        "or a change, which after_yes says."
+    )
+    after_yes: AfterYesView | None = Field(
+        description="A fix's or a change's state once approved. Null before the yes, and for a "
+        "drafted workflow."
+    )
     fix: FixEvidenceView | None = Field(
         default=None,
         description="For a fix to a workflow (ADR 0055): its cause, change, scenarios and code's "
