@@ -690,6 +690,39 @@ def test_the_backfill_records_each_live_version_and_never_a_draft(postgres: Post
                 )
 
 
+def test_safety_the_move_to_can_run_trusts_no_grade_made_under_the_old_rules(
+    postgres: PostgresUrls,
+):
+    """The Fable review of DG10, minor 4. A version graded safe under the old rules could pass the
+    first call until the versions sweep graded it again, since builder 0042 made it can_run. Now
+    it is ungraded: cant_run with no mark, which the first call refuses and the sweep grades."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0041")
+            _use_case(conn, "uc_safe", draft=False, grade="safe")
+            _use_case(conn, "uc_fix", draft=False, grade="needs_a_fix")
+            conn.execute(
+                "UPDATE builder.use_case_versions SET graded_by = 'the old rules'"
+                " WHERE use_case_id IN ('uc_safe', 'uc_fix')"
+            )
+
+            upgrade("builder", postgres.owner)
+            upgrade("builder", postgres.owner)
+
+            rows = conn.execute(
+                "SELECT use_case_id, grade, graded_by FROM builder.use_case_versions"
+                " WHERE use_case_id IN ('uc_safe', 'uc_fix') ORDER BY use_case_id"
+            ).fetchall()
+            assert rows == [("uc_fix", "cant_run", None), ("uc_safe", "cant_run", None)]
+        finally:
+            conn.execute("DELETE FROM builder.deploy_steps WHERE deploy_id LIKE 'dep\\_uc\\_%'")
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id LIKE 'uc\\_%'")
+            for table in ("use_case_versions", "use_cases"):
+                conn.execute(
+                    f"DELETE FROM builder.{table} WHERE use_case_id IN ('uc_safe', 'uc_fix')"
+                )
+
+
 def test_the_backfill_records_only_versions_published_and_one_record_per_version(
     postgres: PostgresUrls,
 ):
