@@ -1989,6 +1989,27 @@ def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_i
     ]
 
 
+@pytest.mark.parametrize("trigger", ["n8n-nodes-base.jiraTrigger", "n8n-nodes-base.githubTrigger"])
+def test_a_trigger_that_registers_something_in_another_system_is_on_the_writes_list(
+    trigger: str,
+) -> None:
+    """The Fable review of DG10, minor 3. A Jira Trigger adds a webhook in Jira when the
+    workflow goes on, so the record names it as one of n8n's changes, never asked."""
+    document = link(
+        with_trigger(release_check(), trigger, "On a change"), "On a change", "Read release"
+    )
+    assert WriteAsked("On a change", False, False) in asked_before_writes(document)
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [WEBHOOK, "n8n-nodes-base.cron", "n8n-nodes-base.formTrigger", "n8n-nodes-base.manualTrigger"],
+)
+def test_a_trigger_that_only_keeps_time_or_waits_for_a_call_changes_nothing(trigger: str) -> None:
+    document = link(with_trigger(release_check(), trigger, "Start"), "Start", "Read release")
+    assert "Start" not in {w.block for w in asked_before_writes(document)}
+
+
 def test_safety_an_ai_link_in_another_shape_is_unreadable_as_a_main_link_is() -> None:
     """The Fable review of DG10, minor 1. n8n reads a link list written as {"0": [...]} as it
     reads a list, so the checker must not read it as no link at all, which made the tool a start
