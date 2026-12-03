@@ -13,10 +13,10 @@ describe('read and write labels', () => {
     expect(kindLabel('write')).toBe('Changes data')
   })
 
-  it('says a write waits for a yes, and from how many Approvers', () => {
-    expect(approvalWords(1)).toBe('Waits for approval from 1 Approver')
-    expect(approvalWords(2)).toBe('Waits for approval from 2 Approvers, one after the other')
-    expect(approvalWords(null)).toBe('Waits for approval')
+  it('says a write is asked to an Approver only at an Ask an Approver step, and how many Approvers', () => {
+    expect(approvalWords(1)).toBe('At an Ask an Approver step, 1 Approver')
+    expect(approvalWords(2)).toBe('At an Ask an Approver step, 2 Approvers, one after the other')
+    expect(approvalWords(null)).toBe('Asking an Approver is optional')
   })
 
   it('labels a card by the strongest thing its tools can do', () => {
@@ -24,7 +24,7 @@ describe('read and write labels', () => {
     expect(cardAccess({ tools: [], approvals: [] }, kinds)).toBe('none')
     expect(cardAccess({ tools: ['jira.search'], approvals: [] }, kinds)).toBe('reads')
     expect(cardAccess({ tools: ['jira.search', 'jira.create_ticket'], approvals: [] }, kinds)).toBe('writes')
-    expect(accessLabel('writes')).toBe('Changes data after approval')
+    expect(accessLabel('writes')).toBe('Changes data')
     expect(accessLabel('none')).toBe('No access to other systems')
   })
 
