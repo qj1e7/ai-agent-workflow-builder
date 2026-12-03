@@ -964,7 +964,7 @@ class DraftedWorkflows:
             await self._deploys.press(
                 Pressing(
                     use_case_id=kept.use_case_id,
-                    drafted_id=drafted_id,
+                    subject_id=drafted_id,
                     revision=newest.number,
                     digest=newest.digest,
                     ask=_ask(kept, newest.plan.name, view.report, person.user_id),
@@ -1498,13 +1498,13 @@ class DraftedWorkflows:
         return SetUpFinished()
 
     def owns(self, deploy: Deploy) -> bool:
-        return deploy.drafted_id is not None and self._side(deploy.drafted_id) is None
+        return deploy.subject_id is not None and self._side(deploy.subject_id) is None
 
     async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
         """The deploy approval for the revision a press named, while it is still the newest."""
-        assert deploy.drafted_id is not None
+        assert deploy.subject_id is not None
         async with self._db.connection("builder") as conn:
-            kept = await _kept(conn, deploy.drafted_id)
+            kept = await _kept(conn, deploy.subject_id)
         if kept is None or kept.discarded_at is not None:
             return Stop(DISCARDED_NOT_SET_UP)
         newest = kept.newest
@@ -1517,23 +1517,23 @@ class DraftedWorkflows:
         return _ask(kept, newest.plan.name, report, deploy.pressed_by)
 
     async def document(self, deploy: Deploy) -> Mapping[str, Any] | None:
-        assert deploy.drafted_id is not None
+        assert deploy.subject_id is not None
         async with self._db.connection("builder") as conn:
-            kept = await _kept(conn, deploy.drafted_id)
+            kept = await _kept(conn, deploy.subject_id)
         if kept is None or deploy.revision is None:
             return None
         return kept.revision(deploy.revision).document
 
-    async def move(self, deploy: Deploy) -> Moved | Stop | TryAgain:
+    async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """The pressed revision as a Draft in the platform's n8n project (ADR 0058, decision 4):
         created through n8n's API, read back, and kept only when its digest equals the pressed
         one. A workflow an earlier try or a set-up from before ADR 0061 left there with the same
         digest is taken as it is, so a retry never makes a second one."""
-        assert deploy.drafted_id is not None and deploy.digest is not None
+        assert deploy.subject_id is not None and deploy.digest is not None
         claimed: Claimed | None = None
         async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"drafted:{deploy.drafted_id}", alone=True)
-            kept = await _kept(uow.conn, deploy.drafted_id)
+            await hold_workflow(uow.conn, f"drafted:{deploy.subject_id}", alone=True)
+            kept = await _kept(uow.conn, deploy.subject_id)
             if kept is None:
                 return Stop(CHANGED)
             if kept.set_up_at is not None:
@@ -1597,10 +1597,10 @@ class DraftedWorkflows:
         await self._simulations.start(claimed)
         # The platform's n8n holds the version now (ADR 0058, decision 4). A copy that won't go
         # is left for the sweep, and never holds the deploy back.
-        self._copies.remove(deploy.drafted_id)
+        self._copies.remove(deploy.subject_id)
         log.info(
             "moved %s revision %d into n8n as %s, a draft, for deploy %s",
-            deploy.drafted_id,
+            deploy.subject_id,
             newest.number,
             kept.use_case_id,
             deploy.deploy_id,
@@ -2158,7 +2158,7 @@ def _not_now(state: DraftedState) -> str | None:
 def _of_newest(kept: Kept, deploy: Deploy | None) -> Deploy | None:
     """The deploy of the newest revision, or a record of the workflow it became from before
     Deploy to live, which names no revision."""
-    if deploy is None or deploy.drafted_id is None:
+    if deploy is None or deploy.subject_id is None:
         return deploy
     return deploy if deploy.revision == kept.newest.number else None
 

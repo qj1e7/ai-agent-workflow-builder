@@ -6,7 +6,7 @@ it gets there. This target moves the version into the platform's n8n under the d
 as the drafted workflow's target does for a drafted one, and Deploys then tests it and turns it
 on in the name of the person who pressed.
 
-Its deploy approval, and its deploy's `drafted_id`, are filed under the workflow's own id, where
+Its deploy approval, and its deploy's `subject_id`, are filed under the workflow's own id, where
 a drafted workflow's are filed under its drafted id. So the approval page and Home read it as one
 more side of deploy approvals, beside a fix's and a change's."""
 
@@ -168,7 +168,7 @@ class PlannerDeploys:
             await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
-                    drafted_id=use_case_id,
+                    subject_id=use_case_id,
                     revision=layout.version,
                     digest=layout.digest,
                     ask=await self._ask(layout, person.user_id),
@@ -224,7 +224,7 @@ class PlannerDeploys:
     # Deploys' target
 
     def owns(self, deploy: Deploy) -> bool:
-        return deploy.drafted_id is not None and deploy.drafted_id.startswith(OURS)
+        return deploy.subject_id is not None and deploy.subject_id.startswith(OURS)
 
     async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
         """The deploy approval for the version the press named, while it is still the one kept."""
@@ -241,7 +241,7 @@ class PlannerDeploys:
             layout = await _layout(conn, deploy.use_case_id)
         return None if layout is None else layout.document
 
-    async def move(self, deploy: Deploy) -> Moved | Stop | TryAgain:
+    async def move(self, deploy: Deploy, by: Principal) -> Moved | Stop | TryAgain:
         """The pressed version as a Draft in the platform's n8n: created through n8n's API, read
         back, and kept only when its run digest equals the pressed one. A workflow n8n already
         holds for it with that digest is taken as it is: one laid out there before ADR 0061, one

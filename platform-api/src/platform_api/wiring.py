@@ -10,6 +10,7 @@ from fastapi import FastAPI
 
 from platform_api.auth import DEV_PEOPLE, DevAuth, OidcAuth
 from platform_api.builder import Builder, Home, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, BesideDeploys, Trying, WentLive
 from platform_api.builder.changes import Changes
 from platform_api.builder.deploys import (
     GONE,
@@ -17,14 +18,16 @@ from platform_api.builder.deploys import (
     NOT_THE_MOVED_VERSION,
     TEST_DIDNT_START,
     TEST_FAILED,
+    Deploy,
     Deploys,
+    Live,
     Passed,
     Stop,
     SystemPlace,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
-from platform_api.builder.fixes import Fixes, FixSettings, Trying, WentLive
+from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
@@ -32,7 +35,14 @@ from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.refinements import Refinements, RefineSettings
-from platform_api.builder.service import DeployedVersion, NoTestRun, NotMovedYet, NotThatVersion
+from platform_api.builder.service import (
+    NOT_TAKEN,
+    UNREAD_TEST,
+    DeployedVersion,
+    NoTestRun,
+    NotMovedYet,
+    NotThatVersion,
+)
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import OnN8n
@@ -308,32 +318,24 @@ class ConnectedModel:
 
 
 class BuilderTries:
-    """Turn back on (ADR 0055, section 7) and a change's yes (ADR 0058, decision 5): the builder
-    tries the new version with the one real test run and puts it live, and the orchestrator says
-    how that test run ended."""
+    """A change's or a fix's deploy (ADR 0061, DG6): the builder tries the new version beside the
+    one in use with the one real test run, and puts it in use, in a deploy's terms. n8n not
+    answering is tried again, and a newer version of the workflow ends the deploy."""
 
-    def __init__(self, builder: Builder, runs: Orchestrator) -> None:
+    def __init__(self, builder: Builder) -> None:
         self._builder = builder
-        self._runs = runs
 
     async def try_beside(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
-    ) -> Trying | str:
-        return await self._builder.try_beside(use_case_id, document, by, stopped_version)
-
-    async def tried_outcome(self, run_id: str) -> Literal["passed", "failed"] | None:
-        """passed once the test run reached the yes, or found nothing to write. Every other end
-        is failed, and a run still going is None."""
-        detail = await self._runs.get_run(RunId(run_id))
-        if detail is None:
-            return "failed"
-        match detail.record.state:
-            case Succeeded(outcome=Outcome.TEST_PASSED | Outcome.NOTHING_TO_WRITE):
-                return "passed"
-            case Succeeded() | Failed() | Rejected() | Skipped() | Expired() | Lost():
-                return "failed"
-            case _:
-                return None
+        self,
+        use_case_id: str,
+        document: dict[str, Any],
+        by: Principal,
+        stopped_version: int,
+        key: str | None = None,
+    ) -> Trying | Stop | TryAgain:
+        return _as_step(
+            await self._builder.try_beside(use_case_id, document, by, stopped_version, key)
+        )
 
     async def put_live(
         self,
@@ -344,10 +346,20 @@ class BuilderTries:
         authors: frozenset[UserId],
         stopped_version: int,
         made: Literal["fixed", "changed"] = "fixed",
-    ) -> WentLive | str:
-        return await self._builder.put_tried_live(
-            use_case_id, trying, document, by, authors, stopped_version, made
+    ) -> WentLive | Stop | TryAgain:
+        return _as_step(
+            await self._builder.put_tried_live(
+                use_case_id, trying, document, by, authors, stopped_version, made
+            )
         )
+
+
+def _as_step[T](answer: T | str) -> T | Stop | TryAgain:
+    if not isinstance(answer, str):
+        return answer
+    if answer in (NOT_TAKEN, UNREAD_TEST):
+        return TryAgain(answer)
+    return Stop(NEWER_CAME_FIRST if answer == STALE else answer)
 
 
 class BuilderTrials:
@@ -382,11 +394,10 @@ class BuilderTrials:
             case _:
                 return None
 
-    async def turn_on(
-        self, use_case_id: str, by: Principal, version: int, n8n_version_id: str
-    ) -> Stop | TryAgain | None:
-        deployed = DeployedVersion(version, n8n_version_id)
-        match await self._builder.turn_on_deployed(use_case_id, by, deployed):
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        deployed = DeployedVersion(deploy.version, deploy.n8n_version_id)
+        match await self._builder.turn_on_deployed(deploy.use_case_id, by, deployed):
             case N8nNotReady(detail):
                 return TryAgain(detail)
             case NotSafe():
@@ -398,7 +409,7 @@ class BuilderTrials:
             case None:
                 return Stop(GONE)
             case _:
-                return None
+                return Live(deploy.version, deploy.n8n_version_id)
 
 
 def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
@@ -803,7 +814,7 @@ async def build(settings: Settings) -> Services:
         deploy_approvals,
         agents,
         ConnectedModel(connected_model(db, model_settings)),
-        BuilderTries(builder, orchestrator),
+        deploys,
         FixSettings(
             on=settings.fix_model,
             signing_key=settings.callback_signing_key,
@@ -812,8 +823,9 @@ async def build(settings: Settings) -> Services:
         ExplainWordings(db, model_settings, agents),
     )
     drafted.serve_side(fixes)
-    # A live workflow changes only through the sandbox n8n and an Approver's yes (ADR 0058,
-    # decision 5), so only where the sandbox's editor is linked.
+    BesideDeploys(db, fixes, BuilderTries(builder), deploys)
+    # A live workflow changes only through the sandbox n8n and Deploy to live (ADR 0058, decision
+    # 5, and ADR 0061), so only where the sandbox's editor is linked.
     changes = Changes(
         db,
         deploy_approvals,
@@ -821,10 +833,11 @@ async def build(settings: Settings) -> Services:
         simulation_client if in_sandbox else None,
         simulations,
         builder,
-        BuilderTries(builder, orchestrator),
+        deploys,
         settings.team_time_zone.key,
     )
     drafted.serve_side(changes)
+    BesideDeploys(db, changes, BuilderTries(builder), deploys)
     uses_model = settings.simulation is not None and settings.simulation.uses_model
     refinements = Refinements(
         db,

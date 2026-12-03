@@ -1,7 +1,7 @@
 """A change to a live workflow's routes (ADR 0058, decision 5): an Operator with n8n access makes a
-sandbox copy of the version in use, changes it in the sandbox n8n, presses Done and sends it for
-approval. Anyone on the team who is signed in may read a change. The yes goes through the set-up
-approval page, which leads with what changed."""
+sandbox copy of the version in use, changes it in the sandbox n8n, presses Done and then Deploy
+to live (ADR 0061). Anyone on the team who is signed in may read a change. While approval is on,
+the yes goes through the deploy approval page, which leads with what changed."""
 
 from typing import Annotated
 
@@ -109,16 +109,19 @@ async def done_with_a_change(
 
 
 @router.post(
-    "/changes/{change_id}/send",
-    description="Sends the change for a set-up approval, once its scenarios ran and it passes the "
-    "safety check. The person who made it and the sender can't approve it, and a change to who "
-    "can use a system needs two Approvers, one after the other. Sending again answers the same.",
+    "/changes/{change_id}/deploy",
+    description="Deploy to live (ADR 0061), once its scenarios ran and it passes the safety check. "
+    "With the approval switch on, one Approver who isn't a party approves it: the person who made "
+    "it and the person who pressed are parties. With it off, it goes at once. Either way the "
+    "change goes in beside the live version, its test run tries it, which writes nothing, and it "
+    "goes live once that passed. The live version keeps running until then. Pressing again "
+    "answers the same, goes at once once approval is off, or tries a step that gave up again.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_CHANGE), **REFUSED},
 )
-async def send_a_change(
+async def deploy_a_change(
     change_id: str, principal: WorkflowOperator, changes: CurrentChanges
 ) -> ChangeView:
-    return _answered(await _here(changes).send(change_id, principal), NO_SUCH_CHANGE)
+    return _answered(await _here(changes).deploy(change_id, principal), NO_SUCH_CHANGE)
 
 
 @router.post(

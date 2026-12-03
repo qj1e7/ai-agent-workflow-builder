@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
+from platform_api.builder.beside_deploys import Trying, WentLive
 from platform_api.builder.card_store import CardLibrary, NoSuchCard, PinnedAgent, StarterCard
 from platform_api.builder.cards import (
     LIBRARY_LIMIT,
@@ -18,7 +19,7 @@ from platform_api.builder.cards import (
     tool_list,
 )
 from platform_api.builder.drafts import Drafts, TooManyDrafts
-from platform_api.builder.fixes import STALE, Trying, WentLive
+from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
@@ -1901,10 +1902,15 @@ class Builder:
                     return await self._runs.start_run(spec, principal, idempotency_key)
 
     async def try_beside(
-        self, use_case_id: str, document: dict[str, Any], by: Principal, stopped_version: int
+        self,
+        use_case_id: str,
+        document: dict[str, Any],
+        by: Principal,
+        stopped_version: int,
+        key: str | None = None,
     ) -> Trying | str:
-        """A new version an Approver said yes to, a fix's (ADR 0055, section 7) or a change's
-        (ADR 0058, decision 5), tried with the one real test run: written over n8n's draft under
+        """A new version deployed to live, a fix's (ADR 0055, section 7) or a change's (ADR 0058,
+        decision 5), tried with the one real test run: written over n8n's draft under
         the version compare, beside the version in use, which stays live, then run by hand once
         as a test run that stops at the yes and writes nothing (ADR 0044), whether the workflow
         is on or paused. The draft n8n holds for it is kept as tried, with the document and digest
@@ -1981,7 +1987,7 @@ class Builder:
             beside=True,
             n8n=replace(spec.n8n, draft_version=tried),
         )
-        started = await self._runs.start_run(trial, by, f"fix-test:{tried}")
+        started = await self._runs.start_run(trial, by, key or f"fix-test:{tried}")
         return Trying(started.run_id, tried)
 
     async def put_tried_live(
@@ -2054,7 +2060,7 @@ class Builder:
         log.info(
             "put the %s version of %s in use, by %s, paused: %s", made, use_case_id, by, not live
         )
-        return WentLive(paused=not live, version=version)
+        return WentLive(paused=not live, version=version, n8n_version_id=put.version_id)
 
     async def _checked_draft(self, use_case_id: str, target: N8nTarget) -> NoTestRun | str:
         """The version id of the draft a test run would run, once n8n would run nothing in it

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_workflows import NotFound, Refused
-from platform_api.builder.fixes import FixAnswerIn, Fixes, FixView
+from platform_api.builder.fixes import YES_FIRST, FixAnswerIn, Fixes, FixView
 from platform_api.builder.http import operators_only
 from platform_api.shared import Principal, RunId
 from platform_api.wire import error_response
@@ -79,21 +79,24 @@ async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFix
 
 
 @router.post(
-    "/fixes/{fix_id}/turn-back-on",
+    "/fixes/{fix_id}/deploy",
     status_code=202,
-    description="Only after an Approver approved the fix's version: tries it with the one real "
-    "test run, which stops at the approval step and writes nothing, and turns the workflow back on "
-    "with it only once that passed. Asking again answers the fix as it stands. A fix an Approver "
-    "said no to stays off.",
+    description="Deploy to live (ADR 0061), once the fix is ready. With the approval switch on, "
+    "one Approver who isn't a party approves it first: whoever asked for the fix, answered its "
+    "question or wrote the stopped version, and the person who pressed. A fix approved before "
+    "Deploy to live needs no new approval. With the switch off, it goes at once. Either way the "
+    "fix goes in beside the version in use, its test run tries it, which writes nothing, and the "
+    "workflow goes back on with it only once that passed. Pressing again answers the fix as it "
+    "stands. A fix an Approver said no to stays off.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),
-        409: error_response("An Approver must approve it first."),
+        409: error_response(YES_FIRST),
         503: error_response(NOT_HERE),
     },
 )
-async def turn_a_fix_back_on(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
-    return _answered(await _here(fixes).turn_back_on(fix_id, principal))
+async def deploy_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -> FixView:
+    return _answered(await _here(fixes).deploy(fix_id, principal))
 
 
 @router.post(

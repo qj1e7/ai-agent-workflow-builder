@@ -1,6 +1,6 @@
 """A change to a live workflow, made in the sandbox n8n (ADR 0058, decision 5 and point 5). Nobody
 changes a workflow in the platform's n8n by hand. A person changes a copy of its live version in
-the sandbox n8n, and only an Approver's yes puts the result live, the way a fix goes (ADR 0055).
+the sandbox n8n, and only Deploy to live puts the result live, the way a fix goes (ADR 0061).
 
 Open. "Make a sandbox copy to change" copies the version in use into the sandbox n8n, without its
 keys, and moves the copy into the person's own space there. The live version keeps running. Each
@@ -13,15 +13,15 @@ with attach_keys, as layout does (point 2). The safety checker grades the result
 and it is tried on practice systems. To change it more, the person opens their change again,
 which puts the copy back in their space as Done left it.
 
-Send. Once its scenarios ran, the candidate goes for a deploy approval keyed by the change's own
-id, never n8n's. The person who changed the copy and the sender are its parties, and none of them
-may give the yes. A change to who can use a system needs two Approvers, one after the other. The
-approval page leads with what differs from the live version.
-
-The yes. The candidate goes into n8n as the workflow's draft, beside the live version, and the
-one real test run tries it, which writes nothing (ADR 0044). Only once it passed does it go live,
-as a new version. A failed test run leaves the live version as it was and marks the change. A no
-keeps the live version, with the Approver's reason.
+Deploy to live. Once its scenarios ran, the candidate goes through Deploy to live, filed under the
+change's own id, never n8n's (DEPLOY-GATE-PLAN DG6). With the approval switch on, one Approver who
+isn't a party decides: the person who changed the copy and the person who pressed are its
+parties. The approval page leads with what differs from the live version. With the switch off,
+it goes at once. Then the candidate goes into n8n as the workflow's draft, beside the live
+version, the one real test run tries it, which writes nothing (ADR 0044), and only once that
+passed does it go live, as a new version (`BesideDeploys`). A failed test run leaves the live
+version as it was and marks the change. A no keeps the live version, with the Approver's reason.
+The deploy holds where the change stands from the press on, and the change keeps its outcome.
 
 Pause and Turn off never wait for any of this. The change keeps its own lock, never the
 workflow's, so nothing here holds a pause back, and a pause leaves the change as it is. A new
@@ -41,7 +41,9 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
+from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space
 from platform_api.builder.drafted_views import (
@@ -51,6 +53,7 @@ from platform_api.builder.drafted_views import (
     ChangeEvidenceView,
 )
 from platform_api.builder.drafted_workflows import (
+    BEFORE_THE_MOVE,
     KEY_IN_N8N,
     NOT_OPENED,
     NOT_READ,
@@ -64,8 +67,6 @@ from platform_api.builder.drafted_workflows import (
     holds_a_key,
 )
 from platform_api.builder.explain import view_of
-from platform_api.builder.fixes import STALE as FIX_STALE
-from platform_api.builder.fixes import Tries, Trying
 from platform_api.builder.layout import record_runs
 from platform_api.builder.lifecycle import (
     ChangedOutside,
@@ -76,7 +77,6 @@ from platform_api.builder.lifecycle import (
     Paused,
     lifecycle_of,
 )
-from platform_api.builder.service import NOT_TAKEN, UNREAD_TEST
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
@@ -92,15 +92,11 @@ from platform_api.orchestration import (
     CARD_SUMMARY_LIMIT,
     NO_SANDBOX,
     SANDBOX_NOT_MADE,
-    Approved,
     ApprovedSetUp,
     CanEdit,
-    Closed,
-    Declined,
     DeployApprovals,
     DeployAsk,
     DraftCopyOut,
-    Ended,
     Grade,
     HeldCopyOut,
     NoSandboxAccount,
@@ -117,7 +113,7 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
-from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
+from platform_api.shared import Digest, Principal, Role, UserId, new_id
 from platform_api.wire import WireModel
 
 log = logging.getLogger(__name__)
@@ -128,9 +124,12 @@ CHANGE_PREFIX: Final = "chg_"
 # The words people see. Each is listed under "Words to confirm" in the pull request.
 OPEN: Final = "Open in your sandbox copy."
 READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
-CHECKED: Final = "Checked on practice systems. Send it for approval when it's ready."
-SENT: Final = "Waiting for approval."
+CHECKED: Final = "Checked on practice systems. Deploy it to live when it's ready."
+SENT: Final = "Waiting for an Approver."
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
+APPROVAL_OFF: Final = (
+    "Deploying to live with approval off. Trying it with a test run, which writes nothing."
+)
 LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
@@ -144,32 +143,30 @@ STALE: Final = (
 DISCARDED: Final = "Discarded."
 KEEPS_RUNNING: Final = "Version {base} keeps running."
 KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
+KEEPS_RUNNING_UNTIL_DEPLOYED: Final = "The live version keeps running until you deploy the copy."
 STAYS_PAUSED: Final = "The workflow stays paused."
 COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
 )
-NOT_TRIED: Final = "n8n didn't take it, so it wasn't tried."
-NOT_AS_APPROVED: Final = "It isn't the version an Approver approved, so it wasn't tried."
 TURN_ON_FIRST: Final = "Turn it on first. A draft can't be changed in the sandbox."
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can't be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
-WAITS_NOW: Final = "A change to it is waiting for approval."
+WAITS_NOW: Final = "A change to it is being deployed to live."
+ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
-NOTHING_CHANGED: Final = "Nothing changed in the copy, so there's nothing to send."
+NOTHING_CHANGED: Final = "Nothing changed in the copy, so there's nothing to deploy."
 FLAGGED: Final = (
-    "It has a flag under today's rules, so it can't be sent. Change it in the sandbox first."
+    "It has a flag under today's rules, so it can't be deployed. Change it in the sandbox first."
 )
 FLAGGED_NOW: Final = (
-    "It has a flag under today's rules, so it can't be approved now. Ask the sender to change it "
-    "in the sandbox again."
+    "It has a flag under today's rules, so it can't be approved now. Ask whoever deployed it to "
+    "change it in the sandbox again."
 )
-DECIDED: Final = "An Approver has decided on it, so it can't be discarded now."
+DECIDED: Final = "It's being deployed to live, so it can't be discarded now."
 COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can't be changed there."
 NO_ACCESS: Final = "Only an Operator with n8n access can change a workflow in the sandbox."
-RETRIED: Final = frozenset({NOT_TAKEN, UNREAD_TEST})
-"""The builder's words for n8n not answering, which the set-up job tries again."""
 CHANGE_NAME: Final = "a change to {name}"
 """How the Teams card names it: "Alice asks to set up a change to Release check."."""
 CARD_CHANGES: Final = 3
@@ -246,11 +243,30 @@ class ChangeRow:
     ended_why: EndedWhy | None
     reason: str | None
     copy_removed_at: datetime | None
+    deploy: Deploy | None = None
+    """Its newest deploy, which holds where it stands from Deploy to live on."""
+
+
+ON_ITS_WAY: Final[Mapping[str, ChangeState]] = {
+    "pressed": "sent",
+    "waiting": "sent",
+    "approved": "approved",
+    "approval_off": "approved",
+    "moved": "tried",
+    "tested": "tried",
+    "on": "live",
+    "test_failed": "test_failed",
+    "failed": "test_failed",
+    "declined": "declined",
+    "withdrawn": "abandoned",
+    "expired": "abandoned",
+}
+"""A change's state while its deploy says where it stands, until the change keeps the outcome."""
 
 
 def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
-    """One state for each change, from what was kept: the same words everywhere. `simulating`
-    says its candidate is still being tried on practice systems."""
+    """One state for each change, from what was kept and its deploy: the same words everywhere.
+    `simulating` says its candidate is still being tried on practice systems."""
     if row.ended_why == "declined":
         return "declined"
     if row.ended_at is not None:
@@ -259,12 +275,8 @@ def change_state(row: ChangeRow, simulating: bool) -> ChangeState:
         return "live"
     if row.test_failed_at is not None:
         return "test_failed"
-    if row.tried_at is not None:
-        return "tried"
-    if row.approved_at is not None:
-        return "approved"
-    if row.sent_at is not None:
-        return "sent"
+    if row.deploy is not None:
+        return ON_ITS_WAY[row.deploy.state]
     if row.read_back_at is not None:
         return "read_back" if simulating else "checked"
     return "open"
@@ -285,7 +297,7 @@ ENDED_WORDS: Final[Mapping[str, str]] = {
     "stale": STALE,
     "abandoned": DISCARDED,
 }
-UNTIL_YES: Final[frozenset[ChangeState]] = frozenset({"open", "sent"})
+UNTIL_YES: Final[frozenset[ChangeState]] = frozenset({"sent"})
 MEANWHILE: Final[frozenset[ChangeState]] = frozenset(
     {"open", "sent", "tried", "test_failed", "declined"}
 )
@@ -293,10 +305,14 @@ MEANWHILE: Final[frozenset[ChangeState]] = frozenset(
 it went stale or the platform kept why it was dropped."""
 
 
-def and_meanwhile(words: str, life: Lifecycle | None, base: int, until_yes: bool = False) -> str:
+def and_meanwhile(
+    words: str, life: Lifecycle | None, base: int, until_yes: bool = False, open_: bool = False
+) -> str:
     """The words, then what runs meanwhile as the workflow's lifecycle says: the version in use
     keeps running only while the workflow is on."""
     match life:
+        case On() if open_:
+            then = KEEPS_RUNNING_UNTIL_DEPLOYED
         case On():
             then = (KEEPS_RUNNING_UNTIL_YES if until_yes else KEEPS_RUNNING).format(base=base)
         case Paused() | ChangedOutside():
@@ -324,9 +340,14 @@ def in_short_of(changes: Sequence[str], life: Lifecycle | None, base: int) -> st
 
 def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
     """The change's words, the same wherever they show. `life` is its workflow's lifecycle now."""
+    deploy = row.deploy
     match state:
         case "live":
             return (LIVE_PAUSED if row.stays_paused else LIVE).format(live=row.live_version)
+        case "approved" | "tried" if deploy is not None and deploy.gave_up:
+            return NOT_TRIED
+        case "approved" | "tried" if deploy is not None and deploy.approval == "off":
+            return APPROVAL_OFF
         case "abandoned" if row.ended_why == "abandoned" and row.reason:
             return row.reason
         case "abandoned" if row.ended_why == "stale":
@@ -339,7 +360,7 @@ def said(row: ChangeRow, state: ChangeState, life: Lifecycle | None) -> str:
             words = STATE_WORDS[state]
         case _:
             return STATE_WORDS[state]
-    return and_meanwhile(words, life, row.base_version, state in UNTIL_YES)
+    return and_meanwhile(words, life, row.base_version, state in UNTIL_YES, state == "open")
 
 
 AFTER_YES: Final[Mapping[ChangeState, AfterYes]] = {
@@ -437,9 +458,10 @@ class ChangeView(WireModel):
     name: str = Field(description="The workflow's name.")
     state: ChangeState = Field(
         description="open: the copy is open in the sandbox. read_back: Done read it back, and it "
-        "is being tried on practice systems. checked: it can be sent. sent: waiting for "
-        "approval. approved: an Approver said yes. tried: its test run, which writes nothing, is "
-        "under way. live: it is the version in use. test_failed: the test run didn't pass, so "
+        "is being tried on practice systems. checked: it can be deployed to live. sent: its "
+        "deploy waits for an Approver. approved: an Approver said yes, or approval was off, and "
+        "it is going into n8n. tried: its test run, which writes nothing, is under way. live: it "
+        "is the version in use. test_failed: the test run didn't pass, or it didn't go live, so "
         "the live version stays. declined: an Approver said no. abandoned: dropped, with said."
     )
     said: str = Field(description="The state in code's own words.")
@@ -459,12 +481,19 @@ class ChangeView(WireModel):
     simulation: SimulationView | None = Field(
         description="Its scenarios on practice systems, once it is read back."
     )
-    approval_id: str | None = Field(description="Its deploy approval, once it is sent.")
+    approval_id: str | None = Field(
+        description="Its deploy approval, once Deploy to live asked an Approver."
+    )
     live_version: int | None = Field(description="The version it went live as.")
     reason: str | None = Field(description="Why an Approver declined it, from the short list.")
     can_done: bool = Field(description="Whether you can press Done now: you opened it.")
-    can_send: bool = Field(description="Whether you can send it for approval now.")
-    why_not_send: str | None = Field(description="Why it can't be sent now, in words to show.")
+    can_deploy: bool = Field(description="Whether you can press Deploy to live now.")
+    why_not_deploy: str | None = Field(
+        description="Why Deploy to live can't be pressed now, in words to show."
+    )
+    approval_off: bool = Field(
+        description="The approval switch is off, so Deploy to live puts it live with no Approver."
+    )
     can_discard: bool = Field(description="Whether you can discard it now.")
 
 
@@ -536,7 +565,7 @@ class Changes:
         sandbox: Copying | None,
         simulations: Simulations,
         rules: Rules,
-        tries: Tries,
+        deploys: Deploys,
         time_zone: str,
     ) -> None:
         self._db = db
@@ -545,7 +574,7 @@ class Changes:
         self._copies = None if sandbox is None else ChangeCopies(sandbox)
         self._simulations = simulations
         self._rules = rules
-        self._tries = tries
+        self._deploys = deploys
         self._zone = time_zone
         self._cards = CardLibrary(db)
         self._wake = asyncio.Event()
@@ -728,75 +757,82 @@ class Changes:
         log.info("%s read change %s back from the sandbox", person.user_id, change_id)
         return await self._viewed(change_id, person)
 
-    async def send(self, change_id: str, sender: Principal) -> ChangeView | Refused | NotFound:
-        """Sends the candidate for a deploy approval keyed by the change's id. Its parties are
-        the person who changed the copy and the sender. Two Approvers, one after the other, when
-        it changes who can use a system. Sending again while it waits answers the same. It holds
-        the change's lock, as Open and Done do, so the request names the candidate the change
-        holds as it is marked sent."""
+    async def deploy(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
+        """Deploy to live, once its scenarios ran and it passes the safety check. Its parties are
+        the person who changed the copy and the person who pressed. It holds the change's lock,
+        as Open and Done do, so the deploy names the candidate the change holds as it is pressed.
+        Pressing again while it is on its way answers it, or goes at once when approval was
+        turned off since, or tries a step that gave up again (`Deploys.press`)."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"change:{row.use_case_id}", alone=True)
-            refused = await self._send_held(uow.conn, change_id, sender, uow.now)
-        return refused or await self._viewed(change_id, sender)
-
-    async def _send_held(
-        self, conn: Connection, change_id: str, sender: Principal, now: datetime
-    ) -> Refused | None:
-        row = await _row(conn, change_id, lock=True)
-        assert row is not None
-        state = change_state(row, await self._simulating(row))
-        if state == "sent":
-            return None
-        if (why := await self._why_not_send(row, state)) is not None:
-            return Refused(why)
-        assert row.document is not None and row.digest is not None
-        if workflow_digest(row.document) != row.digest:
-            log.error("change %s no longer matches its digest", change_id)
-            return Refused(COPY_GONE)
-        base = await _version_document(conn, row.use_case_id, row.base_version)
-        request = await self._approvals.send(
-            DeployAsk(
-                drafted_id=change_id,
-                revision=row.base_version + 1,
-                digest=Digest(row.digest),
-                name=CHANGE_NAME.format(name=row.name),
-                in_short=in_short_of(
-                    changes_between(base, row.document), await self._life(row), row.base_version
+            found = await _row(uow.conn, change_id, lock=True)
+            assert found is not None
+            locked = await self._with_deploy(found)
+            state = change_state(locked, await self._simulating(locked))
+            if (why := await self._why_not_deploy(locked, state)) is not None:
+                return Refused(why)
+            assert locked.document is not None and locked.digest is not None
+            if workflow_digest(locked.document) != locked.digest:
+                log.error("change %s no longer matches its digest", change_id)
+                return Refused(COPY_GONE)
+            await self._deploys.press(
+                Pressing(
+                    use_case_id=locked.use_case_id,
+                    subject_id=change_id,
+                    revision=locked.base_version + 1,
+                    digest=locked.digest,
+                    ask=await self._ask(locked, person.user_id),
+                    document=locked.document,
                 ),
-                parties=frozenset({row.opened_by, sender.user_id}),
-                sent_by=sender.user_id,
+                person,
             )
+        log.info("%s pressed Deploy to live on change %s", person.user_id, change_id)
+        return await self._viewed(change_id, person)
+
+    async def _ask(self, row: ChangeRow, by: UserId) -> DeployAsk:
+        assert row.document is not None and row.digest is not None
+        async with self._db.connection("builder") as conn:
+            base = await _version_document(conn, row.use_case_id, row.base_version)
+        return DeployAsk(
+            drafted_id=row.change_id,
+            revision=row.base_version + 1,
+            digest=Digest(row.digest),
+            name=CHANGE_NAME.format(name=row.name),
+            in_short=in_short_of(
+                changes_between(base, row.document), await self._life(row), row.base_version
+            ),
+            parties=frozenset({row.opened_by, by}),
+            sent_by=by,
         )
-        await conn.execute(
-            "UPDATE builder.changes SET sent_by = %s, sent_at = %s, approval_id = %s"
-            " WHERE change_id = %s AND sent_at IS NULL AND digest = %s",
-            (sender.user_id, now, request.id, change_id, row.digest),
-        )
-        log.info("%s sent change %s for approval %s", sender.user_id, change_id, request.id)
-        return None
 
     async def discard(self, change_id: str, person: Principal) -> ChangeView | Refused | NotFound:
-        """Drops a change nobody has decided on yet: its waiting request ends, and its copy
-        goes. The live version is left as it is."""
+        """Drops a change nobody has decided on yet: its waiting request is withdrawn, as a
+        drafted workflow's discard does, and its copy goes. A deploy that gave up before it moved
+        anything is withdrawn too. The live version is left as it is."""
         row = await self._settled(change_id)
         if row is None:
             return NotFound()
         state = change_state(row, False)
         if state in OVER:
             return await self._view_of(row, person)
-        if state not in DISCARDS:
+        deploy = row.deploy
+        stuck = deploy is not None and deploy.gave_up and deploy.state in BEFORE_THE_MOVE
+        if state not in DISCARDS and not stuck:
             return Refused(DECIDED)
-        if row.approval_id is not None:
-            waiting = await self._approvals.get(ApprovalId(row.approval_id))
+        if deploy is not None and deploy.approval_id is not None:
+            waiting = await self._approvals.get(deploy.approval_id)
             if waiting is not None and waiting.decisions:
                 return Refused(DECIDED)
-            await self._approvals.replace_waiting(change_id)
+        await self._approvals.withdraw_waiting(change_id)
+        if stuck:
+            assert deploy is not None
+            await self._deploys.withdraw(deploy, person.user_id)
         await self._end(change_id, "abandoned", None)
+        await self._deploys.follow(row.use_case_id)
         log.info("%s discarded change %s", person.user_id, change_id)
-        self._wake.set()
         return await self._viewed(change_id, person)
 
     # The deploy approval's change side
@@ -830,58 +866,57 @@ class Changes:
         return await self._held(row, await self._report(row))
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
-        """The yes came: the candidate goes into n8n as the workflow's draft, beside the live
-        version, and the test run tries it. The worker puts it live once that passed. n8n not
-        answering is tried again on the outbox's delays."""
-        change_id = approved.drafted_id
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.changes SET approved_at = coalesce(approved_at, %s)"
-                " WHERE change_id = %s AND digest = %s AND approval_id = %s AND ended_at IS NULL",
-                (uow.now, change_id, approved.digest, approved.approval_id),
-            )
-        row = await self._row(change_id)
-        if row is None or row.approved_at is None or row.tried_at is not None:
-            return SetUpFinished()
-        if row.test_failed_at is not None or row.live_at is not None:
-            return SetUpFinished()
-        assert row.document is not None
-        if workflow_digest(row.document) != approved.digest:
-            log.error("change %s no longer matches the digest its Approver saw", change_id)
-            await self._fail(change_id, NOT_AS_APPROVED)
-            return SetUpFinished()
-        approver = approved.approvers[-1]
-        names = await self._approvals.names([approver])
-        by = Principal(approver, frozenset({Role.APPROVER}), names[approver])
-        trying = await self._tries.try_beside(row.use_case_id, row.document, by, row.base_version)
-        match trying:
-            case Trying(run_id=run_id, draft=draft):
-                async with self._db.transaction("builder") as uow:
-                    await uow.conn.execute(
-                        "UPDATE builder.changes SET tried_at = %s, test_run_id = %s,"
-                        " test_draft = %s WHERE change_id = %s",
-                        (uow.now, run_id, draft, change_id),
-                    )
-                log.info("change %s: approved by %s, test run %s", change_id, approver, run_id)
-                self._wake.set()
-            case words if words == FIX_STALE:
-                await self._end(change_id, "stale", None)
-            case words if words in RETRIED:
-                return TryAgain(words)
-            case words:
-                await self._fail(change_id, words)
+        """The yes came: its deploy takes it on from the approval."""
+        await self._deploys.decided(approved.approval_id)
         return SetUpFinished()
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
-        row = await self._row(approved.drafted_id)
-        if row is not None and row.tried_at is None:
-            await self._fail(row.change_id, NOT_TRIED)
+        """A deploy keeps its own tries, so nothing gives up here."""
+
+    # Deploys' subject, through BesideDeploys
+
+    async def beside(self, deploy: Deploy) -> Beside | None:
+        assert deploy.subject_id is not None
+        row = await self._row(deploy.subject_id)
+        if row is None or row.document is None or row.digest is None:
+            return None
+        if change_state(row, False) in OVER:
+            return None
+        return Beside(
+            use_case_id=row.use_case_id,
+            document=row.document,
+            digest=row.digest,
+            stopped_version=row.base_version,
+            authors=frozenset({row.opened_by, deploy.pressed_by}),
+            made="changed",
+        )
+
+    async def ask(self, deploy: Deploy) -> DeployAsk | Stop:
+        """The deploy approval for the candidate the press named, while the change holds it."""
+        assert deploy.subject_id is not None
+        row = await self._row(deploy.subject_id)
+        if row is None or row.digest != deploy.digest or change_state(row, False) in OVER:
+            return Stop(NEWER_CAME_FIRST)
+        return await self._ask(row, deploy.pressed_by)
+
+    async def went_live(self, subject_id: str, went: WentLive) -> None:
+        await self._live(subject_id, went.version, went.paused)
+
+    async def _live(self, change_id: str, version: int, paused: bool) -> None:
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s"
+                " WHERE change_id = %s AND live_at IS NULL",
+                (uow.now, version, paused, change_id),
+            )
+        log.info("change %s is live as version %d", change_id, version)
+        self._wake.set()
 
     # The worker
 
     async def work_once(self) -> None:
-        """Settles each change still going: drops one that was declined, expired or went stale,
-        puts one live once its test run passed, and removes the copy of each that is over."""
+        """Settles each change still going from its deploy, and removes the copy of each that is
+        over."""
         async with self._db.connection("builder") as conn:
             ids = [
                 str(r["change_id"])
@@ -913,50 +948,12 @@ class Changes:
         row = await self._settled(change_id)
         if row is None:
             return
-        if row.test_run_id is not None and change_state(row, False) == "tried":
-            await self._put_live(row)
-            row = await self._row(change_id)
-            assert row is not None
-        over = change_state(row, False) in OVER
         if (
-            over
+            change_state(row, False) in OVER
             and self._copies is not None
             and await self._copies.remove(change_id, row.base_digest, row.copy_id)
         ):
             await self._mark(change_id, "copy_removed_at = %(now)s")
-
-    async def _put_live(self, row: ChangeRow) -> None:
-        assert row.test_run_id is not None and row.test_draft is not None
-        assert row.document is not None
-        outcome = await self._tries.tried_outcome(row.test_run_id)
-        if outcome is None:
-            return
-        if outcome == "failed":
-            await self._fail(row.change_id, None)
-            log.info("change %s: its test run didn't pass, so it stays off", row.change_id)
-            return
-        put = await self._tries.put_live(
-            row.use_case_id,
-            Trying(row.test_run_id, row.test_draft),
-            row.document,
-            row.opened_by,
-            frozenset({row.opened_by, *([row.sent_by] if row.sent_by else [])}),
-            row.base_version,
-            "changed",
-        )
-        if put == FIX_STALE:
-            await self._end(row.change_id, "stale", None)
-            return
-        if isinstance(put, str):
-            await self._fail(row.change_id, put)
-            return
-        async with self._db.transaction("builder") as uow:
-            await uow.conn.execute(
-                "UPDATE builder.changes SET live_at = %s, live_version = %s, stays_paused = %s"
-                " WHERE change_id = %s",
-                (uow.now, put.version, put.paused, row.change_id),
-            )
-        log.info("change %s is live as version %d", row.change_id, put.version)
 
     # Inside
 
@@ -1024,7 +1021,13 @@ class Changes:
             return refused
         return await self._into_space(conn, row, held, editing.email) or refused
 
-    async def _why_not_send(self, row: ChangeRow, state: ChangeState) -> str | None:
+    async def _why_not_deploy(self, row: ChangeRow, state: ChangeState) -> str | None:
+        """Why Deploy to live can't be pressed now. While its deploy waits for an Approver, a
+        press goes at once only once approval is off, and one whose step gave up tries again."""
+        deploy = row.deploy
+        going = await self._deploys.going(row.use_case_id)
+        if going is not None and going.subject_id != row.change_id:
+            return ANOTHER_GOING
         match state:
             case "open":
                 return DONE_FIRST
@@ -1033,6 +1036,10 @@ class Changes:
             case "checked" if row.grade != "safe":
                 return FLAGGED
             case "checked":
+                return None
+            case "sent" if await self._deploys.approval_off() is not None:
+                return None
+            case "approved" | "tried" if deploy is not None and deploy.gave_up:
                 return None
             case _:
                 return await self._said(row, state)
@@ -1133,37 +1140,46 @@ class Changes:
         return None if row is None else await self._settle(row)
 
     async def _settle(self, row: ChangeRow) -> ChangeRow:
-        """The change as it stands now, with what its approval and the workflow say: dropped once
-        declined, expired or stale. One whose request names another candidate than it holds is
-        stale too, since no yes to that request can be taken on it. A change already tried is
-        left to its test run, which checks the version in use under the workflow's lock."""
-        if change_state(row, False) in OVER or row.tried_at is not None:
+        """The change as it stands now. Its deploy's end becomes the change's own: declined,
+        expired, withdrawn, a test run that didn't pass, or live. One still waiting for an
+        Approver, or not yet deployed, is dropped once a new version of the workflow came first,
+        and its request is withdrawn. A deploy past the approval is left to its steps, which
+        check the version in use under the workflow's lock."""
+        row = await self._with_deploy(row)
+        if row.ended_at is not None or row.live_at is not None or row.test_failed_at is not None:
             return row
-        status = None
-        other_candidate = False
-        if row.approval_id is not None:
-            approval = await self._approvals.get(ApprovalId(row.approval_id))
-            status = None if approval is None else approval.status
-            other_candidate = approval is not None and approval.request.digest != row.digest
-        if other_candidate:
-            await self._approvals.replace_waiting(row.change_id)
-            await self._end(row.change_id, "stale", None)
-        elif isinstance(status, Declined):
-            reason = await self._decline_reason(row)
-            await self._end(row.change_id, "declined", reason)
-        elif isinstance(status, Closed):
-            await self._end(
-                row.change_id, "expired" if status.ended is Ended.EXPIRED else "stale", None
-            )
-        elif not isinstance(status, Approved) and await self._stale(row):
-            if row.approval_id is not None:
-                await self._approvals.replace_waiting(row.change_id)
-            await self._end(row.change_id, "stale", None)
-        else:
-            return row
+        deploy = row.deploy
+        match None if deploy is None else deploy.state:
+            case "declined":
+                assert deploy is not None
+                await self._end(row.change_id, "declined", deploy.words)
+            case "expired":
+                await self._end(row.change_id, "expired", None)
+            case "withdrawn":
+                await self._end(row.change_id, "abandoned", None)
+            case "failed" if deploy is not None and deploy.words == NEWER_CAME_FIRST:
+                await self._end(row.change_id, "stale", None)
+            case "test_failed":
+                await self._fail(row.change_id, None)
+            case "failed":
+                assert deploy is not None
+                await self._fail(row.change_id, deploy.words)
+            case "on":
+                assert deploy is not None and deploy.version is not None
+                paused = not isinstance(await self._life(row), On)
+                await self._live(row.change_id, deploy.version, paused)
+            case None | "pressed" | "waiting" if await self._stale(row):
+                await self._approvals.withdraw_waiting(row.change_id)
+                await self._end(row.change_id, "stale", None)
+                await self._deploys.follow(row.use_case_id)
+            case _:
+                return row
         again = await self._row(row.change_id)
         assert again is not None
-        return again
+        return await self._with_deploy(again)
+
+    async def _with_deploy(self, row: ChangeRow) -> ChangeRow:
+        return replace(row, deploy=await self._deploys.of_subject(row.change_id))
 
     async def _stale(self, row: ChangeRow) -> bool:
         """A new version of the workflow came since the copy was made, or it's gone."""
@@ -1180,12 +1196,6 @@ class Changes:
             or workflow["deleted_at"] is not None
             or workflow["current_version"] != row.base_version
         )
-
-    async def _decline_reason(self, row: ChangeRow) -> str | None:
-        assert row.approval_id is not None
-        state = await self._approvals.get(ApprovalId(row.approval_id))
-        declined = [] if state is None else [d for d in state.decisions if d.reason]
-        return declined[-1].reason if declined else None
 
     async def _viewed(self, change_id: str, viewer: Principal) -> ChangeView:
         row = await self._settled(change_id)
@@ -1204,7 +1214,8 @@ class Changes:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
         operator = Role.OPERATOR in viewer.roles
-        why_not_send = await self._why_not_send(row, state)
+        why_not_deploy = await self._why_not_deploy(row, state)
+        deploy = row.deploy
         return ChangeView(
             change_id=row.change_id,
             use_case_id=row.use_case_id,
@@ -1224,12 +1235,15 @@ class Changes:
             grade=row.grade,
             findings=list(row.findings),
             simulation=simulation,
-            approval_id=row.approval_id,
+            approval_id=row.approval_id
+            if deploy is None or deploy.approval_id is None
+            else deploy.approval_id,
             live_version=row.live_version,
             reason=row.reason if row.ended_why == "declined" else None,
             can_done=yours and state == "open",
-            can_send=operator and why_not_send is None,
-            why_not_send=None if state in OVER else why_not_send,
+            can_deploy=operator and why_not_deploy is None,
+            why_not_deploy=None if state in OVER else why_not_deploy,
+            approval_off=await self._deploys.approval_off() is not None,
             can_discard=operator and state in DISCARDS,
         )
 
