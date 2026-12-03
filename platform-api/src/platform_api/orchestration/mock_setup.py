@@ -43,6 +43,7 @@ import json
 import re
 import secrets
 from collections.abc import Callable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
@@ -90,14 +91,7 @@ NAMED_LIKE_A_KEY = re.compile(
     r"|(?:^|[-_.\s])(?:auth|key|sig|session|bearer)(?:$|[-_.\s])",
     re.IGNORECASE,
 )
-"""A header, query or body name, or a field's in JSON, whose value is a key, after camelCase is
-split."""
-SECRET_FIELD = re.compile(
-    r"token|secret|passw|pwd|api[-_]?key|authori[sz]ation|cookie|signature|private[-_]?key",
-    re.IGNORECASE,
-)
-"""A parameter of one of n8n's blocks whose value is a key. Narrower than NAMED_LIKE_A_KEY, as a
-block's own parameters include issueKey and genericAuthType."""
+"""A parameter, pair or JSON field name whose value is a key, after camelCase is split."""
 SENT = re.compile(r"header|query|body|^json", re.IGNORECASE)
 """A parameter of one of n8n's blocks that holds what it sends with a request."""
 KEPT_ON_A_BLOCK = (
@@ -118,7 +112,10 @@ KEPT_ON_A_BLOCK = (
     "waitBetweenTries",
 )
 """What the copy keeps of a block: what n8n runs it by. Notes, pinned output and the rest go."""
-NAMED_LIKE_A_KEY_WHY = "Its name looks like a key, so the simulation copies nothing."
+KEY_IN = "A value in “{block}” looks like a key. Put keys on Settings, Systems, not in a block."
+KEY_IN_THE_WORKFLOW = (
+    "A value in this workflow looks like a key. Put keys on Settings, Systems, not in a block."
+)
 
 
 @dataclass(frozen=True)
@@ -153,6 +150,8 @@ class RefusedBlock:
     block: str
     node_type: str
     why: str
+    kind: Literal["copy", "key"] = "copy"
+    """`key` when the block holds a key, so the person is told in `why`'s own words."""
 
 
 @dataclass(frozen=True)
@@ -239,7 +238,7 @@ def plan_copy(
     for node in cast(list[Mapping[str, Any]], version.get("nodes") or []):
         name, node_type = str(node.get("name")), str(node.get("type"))
         if KEY_SHAPE.search(name):
-            refused.append(RefusedBlock(HIDDEN, node_type, NAMED_LIKE_A_KEY_WHY))
+            refused.append(RefusedBlock(HIDDEN, node_type, KEY_IN_THE_WORKFLOW, "key"))
             continue
         if any(block.block == name for block in blocks):
             refused.append(RefusedBlock(name, node_type, f'Two blocks share the name "{name}".'))
@@ -262,7 +261,7 @@ def plan_copy(
     document: dict[str, Any] = {
         "name": _hidden(version.get("name"), by_name=False),
         "nodes": nodes,
-        "connections": _hidden(version.get("connections") or {}, by_name=False),
+        "connections": deepcopy(cast(Mapping[str, Any], version.get("connections") or {})),
         "settings": {
             **{
                 key: _hidden(settings[key], by_name=False)
@@ -272,6 +271,9 @@ def plan_copy(
             **SIMULATION_SETTINGS,
         },
     }
+    left = _keys_left(document)
+    if left:
+        return SetupRefused(left)
     pinned = _pins(blocks, pins)
     if pinned:
         document["pinData"] = pinned
@@ -370,18 +372,15 @@ def _hidden(value: object, *, by_name: bool, sent: bool = False, in_json: bool =
             hidden: dict[object, object] = {}
             for name, inner in pairs.items():
                 plain = not isinstance(inner, Mapping | list)
-                named = isinstance(name, str) and (
-                    _named_like_a_key(name) if in_json else SECRET_FIELD.search(name) is not None
-                )
+                named = isinstance(name, str) and _named_like_a_key(name)
                 within = sent or (isinstance(name, str) and SENT.search(name) is not None)
                 if by_name and plain and named:
                     hidden[name] = HIDDEN
                 else:
                     nested = cast(object, inner)
                     hidden[name] = _hidden(nested, by_name=by_name, sent=within, in_json=in_json)
-            pair_name = hidden.get("name")
-            if by_name and isinstance(pair_name, str) and "value" in hidden:
-                hidden["value"] = HIDDEN if _named_like_a_key(pair_name) else hidden["value"]
+            if by_name and _a_pair(pairs) and not _read_as_written(pairs["name"]):
+                hidden["value"] = HIDDEN
             return hidden
         case list():
             items = cast(list[object], value)
@@ -405,6 +404,68 @@ def _hidden_text(text: str, *, sent: bool) -> str:
         return f"={read}" if expression else read
     unread = expression or inner.lstrip().startswith(("{", "["))
     return HIDDEN if sent and unread else KEY_SHAPE.sub(HIDDEN, text)
+
+
+def _a_pair(pairs: Mapping[object, object]) -> bool:
+    """A name and value pair, as a block's headers, query, body and fields hold them."""
+    return "name" in pairs and "value" in pairs
+
+
+def _read_as_written(name: object) -> bool:
+    """A pair's name that is a plain literal and no name for a key, so its value may be kept."""
+    return (
+        isinstance(name, str)
+        and not name.startswith("=")
+        and KEY_SHAPE.search(name) is None
+        and not _named_like_a_key(name)
+    )
+
+
+def _keys_left(document: Mapping[str, Any]) -> tuple[RefusedBlock, ...]:
+    """The backstop: the copy read again whole, after the scrubber, so any key it left refuses the
+    version rather than reach the simulation n8n. A key is anything shaped like one, in a name or
+    a value, and in one of n8n's blocks, a plain value under a name for a key."""
+    left: list[RefusedBlock] = []
+    for node in cast(list[Mapping[str, Any]], document["nodes"]):
+        name, node_type = str(node.get("name")), str(node.get("type"))
+        if _holds_a_key(node, by_name=not node_type.startswith(OURS)):
+            left.append(RefusedBlock(name, node_type, KEY_IN.format(block=name), "key"))
+    links = cast(Mapping[str, object], document["connections"])
+    for source, targets in links.items():
+        if KEY_SHAPE.search(source):
+            left.append(RefusedBlock(HIDDEN, "", KEY_IN_THE_WORKFLOW, "key"))
+        elif _holds_a_key(targets, by_name=False):
+            left.append(RefusedBlock(source, "", KEY_IN.format(block=source), "key"))
+    if _holds_a_key({k: v for k, v in document.items() if k not in ("nodes", "connections")}):
+        left.append(RefusedBlock(HIDDEN, "", KEY_IN_THE_WORKFLOW, "key"))
+    return tuple(left)
+
+
+def _holds_a_key(value: object, *, by_name: bool = False) -> bool:
+    match value:
+        case str():
+            return KEY_SHAPE.search(value) is not None
+        case Mapping():
+            pairs = cast(Mapping[object, object], value)
+            for name, inner in pairs.items():
+                if isinstance(name, str) and KEY_SHAPE.search(name):
+                    return True
+                named = by_name and isinstance(name, str) and _named_like_a_key(name)
+                if (named and _plain(inner)) or _holds_a_key(inner, by_name=by_name):
+                    return True
+            unread = _a_pair(pairs) and not _read_as_written(pairs["name"])
+            return by_name and unread and _plain(pairs["value"])
+        case list():
+            return any(_holds_a_key(v, by_name=by_name) for v in cast(list[object], value))
+        case _:
+            return False
+
+
+def _plain(value: object) -> bool:
+    """A value a key could be: written text other than the hidden mark, or a number."""
+    if isinstance(value, str):
+        return value not in ("", HIDDEN)
+    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _named_like_a_key(name: str) -> bool:

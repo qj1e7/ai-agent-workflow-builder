@@ -339,6 +339,8 @@ class RefusedBlockOut(WireModel):
     block: str
     node_type: str
     why: str
+    kind: Literal["copy", "key"] = "copy"
+    """`key` when the block holds a key: `why` then says so to the person, and names no key."""
 
 
 class CopyRefused(WireModel):

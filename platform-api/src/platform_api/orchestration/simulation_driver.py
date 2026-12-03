@@ -381,12 +381,15 @@ def _answered[T: BaseModel](
 
 
 def _refused(answer: httpx.Response) -> NotSimulated:
-    """A version the mock setup refuses names each block it can't run. Anything else that fits
-    no scenario is the cases'. Neither changes on a second try."""
+    """A version the mock setup refuses names each block it can't run, or says which holds a key.
+    Anything else that fits no scenario is the cases'. None changes on a second try."""
     try:
         refused = CopyRefused.model_validate_json(answer.content)
     except ValidationError:
         return NotSimulated(DONT_FIT, again=False)
+    keys = [b.why for b in refused.blocks if b.kind == "key"]
+    if keys:
+        return NotSimulated(f"Nothing was tried. {keys[0]}", again=False)
     names = list(dict.fromkeys(b.block for b in refused.blocks))
     if not names:
         return NotSimulated(DONT_FIT, again=False)

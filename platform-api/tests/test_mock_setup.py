@@ -215,7 +215,10 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
 REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
 NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
 NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
-NAMED_LIKE_A_KEY = "Its name looks like a key, so the simulation copies nothing."
+KEY_IN = "A value in “{block}” looks like a key. Put keys on Settings, Systems, not in a block."
+KEY_IN_THE_WORKFLOW = (
+    "A value in this workflow looks like a key. Put keys on Settings, Systems, not in a block."
+)
 CALLS_OUT = (
     "It calls an address that isn't written out to one of the simulation's mocks, so its output "
     "is pinned."
@@ -444,7 +447,56 @@ def test_a_version_with_a_block_named_like_a_key_is_refused_and_never_names_it()
     refused = plan_copy(version(named), keys(), {})
     assert isinstance(refused, SetupRefused)
     assert GITHUB_SHAPED not in repr(refused)
-    assert [b.why for b in refused.blocks] == [NAMED_LIKE_A_KEY]
+    assert [(b.why, b.kind) for b in refused.blocks] == [(KEY_IN_THE_WORKFLOW, "key")]
+
+
+def test_a_pair_whose_name_cant_be_read_as_written_has_its_value_hidden() -> None:
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {
+            "parameters": [
+                {"name": "={{ 'Author' + 'ization' }}", "value": SECRET},
+                {"name": "={{ $json.header }}", "value": SECRET},
+                {"name": 7, "value": SECRET},
+                {"name": "Accept", "value": "application/json"},
+            ]
+        },
+    }
+    sent = nodes_of(planned(version(typed)))["Call anything"]["parameters"]
+    values = [h["value"] for h in sent["headerParameters"]["parameters"]]
+    assert values == [HIDDEN, HIDDEN, HIDDEN, "application/json"]
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param({"value": f'={{{{ $json["{GITHUB_SHAPED}"] }}}}'}, id="in-a-plain-reference"),
+        pytest.param({"options": {GITHUB_SHAPED: "x"}}, id="as-a-parameter-name"),
+    ],
+)
+def test_a_key_the_scrubber_leaves_stops_the_copy_and_names_its_block(
+    parameters: dict[str, Any],
+) -> None:
+    """The backstop: the whole copy is read again, and any key left in it refuses the version, so
+    the scrubber never has to know every form a key can take."""
+    refused = plan_copy(version(node("Keep it", "n8n-nodes-base.set", 3.4, parameters)), keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [(b.block, b.why, b.kind) for b in refused.blocks] == [
+        ("Keep it", KEY_IN.format(block="Keep it"), "key")
+    ]
+
+
+def test_a_key_in_a_links_target_stops_the_copy() -> None:
+    given = version()
+    given["connections"]["Is it new"]["main"][0].append(
+        {"node": GITHUB_SHAPED, "type": "main", "index": 0}
+    )
+    refused = plan_copy(given, keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [b.why for b in refused.blocks] == [KEY_IN.format(block="Is it new")]
 
 
 def test_a_version_with_no_key_typed_in_is_copied_as_written() -> None:
