@@ -33,6 +33,7 @@ from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import library_card
 from platform_api.builder.drafted_in_n8n import NotReadBack, read_back
 from platform_api.builder.drafted_sandbox import (
+    ASK_AGAIN_AFTER,
     CopyBuilt,
     Copying,
     CopyRefused,
@@ -582,6 +583,7 @@ class DraftedWorkflows:
         self._editors = editors
         self._cards = CardLibrary(db)
         self._running: set[asyncio.Task[None]] = set()
+        self._open_asked: dict[str, datetime] = {}
         self._simulations = simulations or Simulations(db, None)
         self._versions = UseCaseSimulations(db, self._simulations)
         self._sides: list[ApprovalSide] = []
@@ -796,6 +798,7 @@ class DraftedWorkflows:
         if kept is None:
             return None
         self._ensure_copy(kept)
+        self._ensure_open_copy(kept)
         return await self._view(kept, viewer)
 
     async def listed(self, person: Principal, use_case_id: str | None = None) -> DraftedListView:
@@ -854,6 +857,48 @@ class DraftedWorkflows:
         gone = kept.set_up_at is not None or kept.discarded_at is not None
         if newest.document is not None and not gone and kept.in_n8n is None:
             self._copies.ensure(kept.drafted_id, newest.number, newest.sandbox)
+
+    def _ensure_open_copy(self, kept: Kept) -> None:
+        """A copy someone has open is never made again, so one the sandbox n8n lost, as in a
+        reset, left the draft open there for good, with a way to an editor page n8n no longer
+        has. A read asks, at most once a minute, whether the sandbox still holds it."""
+        held = kept.in_n8n
+        if held is None or not self._copies.available:
+            return
+        now = self._db.clock()
+        asked = self._open_asked.get(kept.drafted_id)
+        if asked is not None and now - asked < ASK_AGAIN_AFTER:
+            return
+        self._open_asked[kept.drafted_id] = now
+        task = asyncio.create_task(self._lost_in_n8n(kept.drafted_id, held))
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
+    async def _lost_in_n8n(self, drafted_id: str, held: InN8n) -> None:
+        """Once the sandbox n8n answers that it holds no such copy, the editing ends as Stop
+        editing ends it, and the revision gets a new copy to open again. What the person changed
+        there went with the copy. A sandbox that didn't answer changes nothing."""
+        try:
+            async with self._db.connection("builder") as conn:
+                kept = await _kept(conn, drafted_id)
+            if kept is None or kept.in_n8n != held:
+                return
+            digest = kept.revision(held.revision).digest
+            assert digest is not None
+            if await self._copies.held(drafted_id, digest, held.workflow_id) is not None:
+                return
+            async with self._db.transaction("builder") as uow:
+                await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+                now = await _kept(uow.conn, drafted_id)
+                if now is None or now.in_n8n != held:
+                    return
+                await _out_of_n8n(uow.conn, drafted_id)
+            self._copies.start(drafted_id, held.revision)
+            log.info("the sandbox n8n lost the copy of %s open there, so it is a draft", drafted_id)
+        except Exception as error:
+            log.error(
+                "could not ask after the open copy of %s: %s", drafted_id, type(error).__name__
+            )
 
     async def send(
         self, drafted_id: str, sender: Principal, revision: int
