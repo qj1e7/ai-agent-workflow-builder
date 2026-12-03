@@ -27,7 +27,9 @@ const view = (over: Partial<FixView> = {}): FixView => ({
   ends_by: new Date(ENDS).toISOString(),
   approval_id: 'apr_01A',
   question: null,
-  can_turn_back_on: false,
+  can_deploy: false,
+  why_not_deploy: null,
+  approval_off: false,
   ...over,
 })
 
@@ -124,12 +126,29 @@ describe('progress under the stop', () => {
     expect(links(draw({ ...ready, approverId: 'alice' }))).toEqual([['/deploy-approvals/apr_01A', 'Open the approval']])
   })
 
-  it('shows Turn back on only after the yes, to an Operator', () => {
-    const approved = view({ state: 'approved', said: 'An Approver said yes. Turn it back on to try the fix with a test run, which writes nothing.', can_turn_back_on: true })
-    expect(buttons(draw({ fix: fix({ ended: 'proposed' }), view: approved }))).toEqual(['Turn back on'])
-    expect(buttons(draw({ fix: fix({ ended: 'proposed' }), view: approved, operator: false }))).toEqual([])
-    expect(text(draw({ fix: fix({ ended: 'proposed' }), view: approved, operator: false }))).toContain('An Operator turns it back on.')
-    expect(buttons(draw({ fix: fix({ ended: 'proposed' }), view: { ...approved, can_turn_back_on: false } }))).toEqual([])
+  it('shows Deploy to live on a fix the platform lets this person deploy, and the platform’s reason in its place when it does not', () => {
+    const ready = view({ state: 'ready', said: 'The fix is ready. Deploy it to live to try it with a test run, which writes nothing.', can_deploy: true })
+    const proposed = fix({ ended: 'proposed' })
+    expect(buttons(draw({ fix: proposed, view: ready }))).toEqual(['Deploy to live'])
+    expect(text(draw({ fix: proposed, view: ready }))).not.toContain('Approval is off')
+    const reason = 'Only an Operator can deploy this fix.'
+    const cannot = draw({ fix: proposed, view: { ...ready, can_deploy: false, why_not_deploy: reason }, operator: false })
+    expect(buttons(cannot)).toEqual([])
+    expect(text(cannot)).toContain(reason)
+  })
+
+  it('says approval is off beside Deploy to live while the switch is off', () => {
+    const ready = view({ state: 'ready', can_deploy: true, approval_off: true })
+    const html = draw({ fix: fix({ ended: 'proposed' }), view: ready })
+    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(text(html)).toContain('Approval is off, so it goes live as soon as you deploy it.')
+  })
+
+  it('shows Deploy to live on a fix an Approver approved before it existed, and says nothing about Turn back on', () => {
+    const approved = view({ state: 'approved', said: 'An Approver approved it. Deploy it to live to try the fix with a test run, which writes nothing.', can_deploy: true })
+    const html = draw({ fix: fix({ ended: 'proposed' }), view: approved })
+    expect(buttons(html)).toEqual(['Deploy to live'])
+    expect(text(html).toLowerCase()).not.toContain('turn back on')
   })
 
   it('shows the real test run, then each result in the platform’s words', () => {
