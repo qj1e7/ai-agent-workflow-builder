@@ -84,14 +84,16 @@ and the turn on that puts it in use, whose record then reaches on (DG6). runs: s
 version n8n holds and changes no workflow; each write in the run still waits for its own yes.
 helper: classified by its callers."""
 
-type Records = Literal["deploy", "carried", "matches", "none"]
+type Records = Literal["deploy", "carried", "matches", "stops", "none"]
 """What makes the version it puts in the platform's n8n deployed ("Hold one meaning of deployed
 version", DEPLOY-GATE-PLAN, and its paths table). deploy: its deploy's own record. carried: a
 carried record, which `carry` writes in the function `by` names, only for the change its path
 may make (DG7). matches: no record, because it writes a version whose run digest already matches
 a record that counts, and a run of any other stops at its first call. none: it puts no version
 of a workflow there: a key, a run, the platform's own workflows, or a tried version, which runs
-only as its deploy's test run."""
+only as its deploy's test run. stops: no record names what it writes, so its runs stop at their
+first call until it is deployed again. A restore after n8n lost its database writes the version
+with the error workflow's new id, so its run digest is no record's (an open point of DG7)."""
 
 
 @dataclass(frozen=True)
@@ -125,8 +127,8 @@ PATHS: Final[dict[tuple[str, str, str], Entry]] = {
     ("builder/moves.py", "Moves.move", "self._n8n.go_live"): entry(
         "exempt", "carried", "Moves.move"
     ),
-    ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): entry("exempt", "matches"),
-    ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): entry("exempt", "matches"),
+    ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): entry("exempt", "stops"),
+    ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): entry("exempt", "stops"),
     ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): entry(
         "exempt", "carried", "Builder._republish"
     ),
