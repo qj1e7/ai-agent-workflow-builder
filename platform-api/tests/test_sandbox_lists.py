@@ -13,6 +13,7 @@ import pytest
 from platform_api.orchestration.n8n_calls import EditorList, NodeOption
 from platform_api.orchestration.sandbox_lists import SandboxLists
 from platform_api.orchestration.simulation_driver import SandboxDidntAnswer
+from platform_api.wiring import sandbox_lists_for
 
 pytestmark = pytest.mark.anyio
 
@@ -87,3 +88,10 @@ async def test_a_catalog_that_fails_stops_nothing():
     gateway = FakeGateway()
     await run_until(SandboxLists(FakeCatalog(fails=2), gateway), gateway, 1)
     assert gateway.sent[0] == [PLACES, AGENTS]
+
+
+def test_the_lists_go_only_where_people_edit_in_a_linked_sandbox():
+    catalog, gateway = FakeCatalog(), FakeGateway()
+    assert isinstance(sandbox_lists_for(catalog, gateway, "sandbox"), SandboxLists)
+    assert sandbox_lists_for(catalog, gateway, "none") is None
+    assert sandbox_lists_for(catalog, None, "sandbox") is None
