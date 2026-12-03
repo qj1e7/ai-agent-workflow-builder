@@ -16,7 +16,6 @@ from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.service import DeployedVersion
 from platform_api.db import Database
 from platform_api.orchestration import (
-    ALREADY_COMPARED,
     AgentToRun,
     N8nTarget,
     Publisher,
@@ -30,7 +29,7 @@ from tests.fake_n8n import FakeN8n
 from tests.support import NOW
 from tests.test_builder_lifecycle import Lab
 from tests.test_n8n_api import Sleeps, api_for
-from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, N8nLab, lab, with_n8n
+from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, N8nLab, as_linked, lab, with_n8n
 
 pytestmark = pytest.mark.anyio
 
@@ -323,7 +322,7 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
         or {}
     )["n8n_workflow_id"]
     version_id = (await version_row(own, use_case_id, 1))["n8n_version_id"]
-    ran = await own.facts().version(workflow_id, version_id, ALREADY_COMPARED)
+    ran = await as_linked(own.lab.h.db, own.facts(), workflow_id, version_id)
     assert ran is not None and ran.deployed is not None
     assert (ran.publisher, ran.deployed.by) == (Publisher(UserId("carol")), "carol")
     fired = ExecutionFacts(workflow_id, "trigger", None, None, version_id)

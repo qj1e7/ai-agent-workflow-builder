@@ -37,9 +37,9 @@ from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedu
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade, upgrade_all
 from platform_api.orchestration import (
-    ALREADY_COMPARED,
     ApprovalPolicy,
     Ended,
+    Linked,
     RanWith,
     Schedule,
     SettingsCheck,
@@ -1015,7 +1015,7 @@ async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(
         )
     facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
 
-    ran = await facts.version("wf_uc_w", "v1", ALREADY_COMPARED)
+    ran = await facts.version("wf_uc_w", "v1", Linked("dep_uc_w"))
 
     assert ran is not None and ran.deployed is not None
     assert ran.deployed.unasked == {"Write 2": frozenset({"Propose B"})}
@@ -1023,7 +1023,7 @@ async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(
 
 @pytest.mark.parametrize(
     "check",
-    [RanWith({}), ALREADY_COMPARED],
+    [RanWith({}), Linked("dep_uc_n")],
     ids=["first call", "ask and write checks"],
 )
 async def test_a_record_that_keeps_no_settings_never_matches(

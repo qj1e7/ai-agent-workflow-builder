@@ -15,6 +15,7 @@ from platform_api.orchestration.n8n_calls import (
     Answer,
     AskAnswer,
     IssuedStart,
+    Linked,
     NodeCall,
     NothingToChange,
     Recorded,
@@ -36,6 +37,16 @@ type Outcome = Literal["working", "answered", "refused"]
 
 actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
 _write_adapter: TypeAdapter[WriteAnswer] = TypeAdapter(WriteAnswer)
+
+
+@dataclass(frozen=True)
+class Ran:
+    """What a linked execution runs: its workflow, n8n's version, and the deploy record its first
+    call found."""
+
+    workflow_id: str
+    version_id: str | None
+    record: Linked
 
 
 @dataclass(frozen=True)
@@ -370,29 +381,20 @@ class CallBook:
         ).fetchone()
         return None if row is None else RunId(row["run_id"])
 
-    async def version_of(self, uow: UnitOfWork, execution: N8nExecutionId) -> str | None:
-        """The version a linked execution ran. n8n's retry with loadWorkflow false names none of
-        its own, and runs its original's (P7)."""
+    async def ran(self, uow: UnitOfWork, execution: N8nExecutionId) -> Ran | None:
+        """The workflow, the version and the deploy record a linked execution ran under. n8n's
+        retry with loadWorkflow false names no version of its own, and runs its original's
+        (P7)."""
         row = await (
             await uow.conn.execute(
-                "SELECT version_id FROM orchestration.executions WHERE execution_id = %s",
-                (execution,),
-            )
-        ).fetchone()
-        return None if row is None else row["version_id"]
-
-    async def ran(
-        self, uow: UnitOfWork, execution: N8nExecutionId
-    ) -> tuple[str, str | None] | None:
-        """The workflow and the version a linked execution ran."""
-        row = await (
-            await uow.conn.execute(
-                "SELECT n8n_workflow_id, version_id FROM orchestration.executions"
+                "SELECT n8n_workflow_id, version_id, deploy_record FROM orchestration.executions"
                 " WHERE execution_id = %s",
                 (execution,),
             )
         ).fetchone()
-        return None if row is None else (row["n8n_workflow_id"], row["version_id"])
+        if row is None:
+            return None
+        return Ran(row["n8n_workflow_id"], row["version_id"], Linked(row["deploy_record"]))
 
     async def link(
         self,
@@ -403,11 +405,13 @@ class CallBook:
         mode: str,
         retry_of: N8nExecutionId | None,
         version_id: str | None,
+        record: Linked,
     ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.executions (execution_id, run_id, n8n_workflow_id, mode, "
-            "retry_of, version_id, linked_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (execution, run_id, workflow_id, mode, retry_of, version_id, uow.now),
+            "retry_of, version_id, deploy_record, linked_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (execution, run_id, workflow_id, mode, retry_of, version_id, record.record, uow.now),
         )
 
     async def start(self, uow: UnitOfWork, nonce: str) -> IssuedStart | None:

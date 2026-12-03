@@ -20,7 +20,7 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
-from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, record_of
+from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, counted_for
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
@@ -39,7 +39,6 @@ from platform_api.builder.versions import (
 from platform_api.builder.watchlist import MovedToN8n
 from platform_api.db import Database
 from platform_api.orchestration import (
-    ALREADY_COMPARED,
     GRADING_RULES,
     ChangedInN8n,
     KnownOptions,
@@ -61,7 +60,7 @@ from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, NOW, TEAM_ZONE
 from tests.test_builder_lifecycle import Lab, ModelConnected, start_run
 from tests.test_drafted_workflows import HELD
-from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, Drafts, N8nLab, lab
+from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, Drafts, N8nLab, as_linked, lab
 from tests.test_n8n_lifecycle import Workflows, made, move, version_row
 from tests.test_watchlist_n8n import Starts, World, watchlist_before_the_move, world
 
@@ -132,9 +131,8 @@ class Versions:
 
     async def parties(self, use_case_id: str, version: int, workflow_id: str) -> set[UserId]:
         row = await version_row(self.own, use_case_id, version)
-        ran = await self.own.lab.builder.facts.version(
-            workflow_id, row["n8n_version_id"], ALREADY_COMPARED
-        )
+        facts = self.own.lab.builder.facts
+        ran = await as_linked(self.own.lab.h.db, facts, workflow_id, row["n8n_version_id"])
         assert ran is not None
         return set(ran.parties)
 
@@ -484,7 +482,7 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     use_case_id, workflow_id = await on_and_changed(v, at_seven_thirty)
     second = await version_row(v.own, use_case_id, 2)
     assert (second["published_by"], second["published_in"]) == (None, "n8n")
-    ran = await v.builder.facts.version(workflow_id, second["n8n_version_id"], ALREADY_COMPARED)
+    ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, second["n8n_version_id"])
     assert ran is None, "never deployed, so its runs stop at their first block, as for D5"
     versions = (await v.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
     assert versions["versions"][0] | {"at": None} == versions["versions"][0] | {
@@ -704,7 +702,7 @@ async def record_now(v: Versions, workflow_id: str, version: int, use_case_id: s
     """The record that makes the stored version deployed, as a run's first call finds it."""
     row = await version_row(v.own, use_case_id, version)
     async with v.own.lab.h.db.connection("builder") as conn:
-        return await record_of(conn, workflow_id, row["n8n_version_id"], ALREADY_COMPARED)
+        return next(iter(await counted_for(conn, workflow_id, row["n8n_version_id"])), None)
 
 
 async def first_record(v: Versions, use_case_id: str) -> str:
@@ -1391,7 +1389,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     )
     assert row == {"made": "moved_to_n8n", "also": [{"by": "bob", "in": "portal"}]}
     assert await v.parties(use_case_id, 1, workflow_id) == parties
-    ran = await v.builder.facts.version(workflow_id, before["n8n_version_id"], ALREADY_COMPARED)
+    ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, before["n8n_version_id"])
     assert ran is not None and ran.grade == "needs_a_fix"
     fired = ExecutionFacts(workflow_id, "trigger", None, None, before["n8n_version_id"])
     assert decide_link(fired, None, None, ran, NOW) == VERSION_FAILED

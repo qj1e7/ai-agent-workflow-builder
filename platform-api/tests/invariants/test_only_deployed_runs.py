@@ -24,7 +24,6 @@ from platform_api.builder.deploys import HeldNow, SystemPlace
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.migrations import downgrade, upgrade
-from platform_api.orchestration import ALREADY_COMPARED
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -38,7 +37,7 @@ from platform_api.orchestration.n8n_calls import (
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.test_drafted_workflows import HELD
-from tests.test_n8n_builder import WRITES
+from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
 from tests.test_n8n_lifecycle import made, version_row
@@ -146,7 +145,7 @@ async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_cal
     _, workflow_id = await made(v.own, on=True)
     published_without_the_yes(v, workflow_id)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
-    assert await v.builder.facts.version(workflow_id, live, ALREADY_COMPARED) is None, (
+    assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, live) is None, (
         "the platform never stored it"
     )
     assert not recorded(postgres, workflow_id, live), "and no deploy record names it"
@@ -314,7 +313,7 @@ async def test_a_release_check_recorded_before_dg7_runs_again_once_described_aga
     stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
     async with v.own.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(AS_BEFORE_DG7, (use_case_id,))
-    assert await v.builder.facts.version(workflow_id, stored, ALREADY_COMPARED) is None, (
+    assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, stored) is None, (
         "GitHub recorded with no address stops it"
     )
 

@@ -41,7 +41,6 @@ from platform_api.orchestration.n8n_call_book import (
     replayed,
 )
 from platform_api.orchestration.n8n_calls import (
-    ALREADY_COMPARED,
     ANOTHER_EXECUTION,
     BUSY,
     CHANGED_CALL,
@@ -87,6 +86,7 @@ from platform_api.orchestration.n8n_calls import (
     FromTheStop,
     FromTheTrigger,
     IssuedStart,
+    Linked,
     N8nFailures,
     N8nReads,
     N8nSwitch,
@@ -461,9 +461,9 @@ class NodeCalls:
         version = None
         if execution is not None:
             async with self._db.transaction("orchestration") as uow:
-                version_id = await self._book.version_of(uow, execution)
-            if version_id is not None:
-                version = await self._workflows.version(workflow_id, version_id, ALREADY_COMPARED)
+                ran = await self._book.ran(uow, execution)
+            if ran is not None and ran.version_id is not None:
+                version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
             return NotRetryable(refused)
         if execution is None or self._failures is None:
@@ -621,12 +621,11 @@ class NodeCalls:
         a test run runs a version no record makes deployed."""
         ran = await self._book.ran(uow, execution)
         assert ran is not None, "only a linked execution asks or writes"
-        workflow_id, version_id = ran
-        if await self._workflows.deleted(workflow_id):
+        if await self._workflows.deleted(ran.workflow_id):
             return DELETED_BEFORE
         version = None
-        if version_id is not None:
-            version = await self._workflows.version(workflow_id, version_id, ALREADY_COMPARED)
+        if ran.version_id is not None:
+            version = await self._workflows.version(ran.workflow_id, ran.version_id, ran.record)
         version = counted_for(version, test)
         if version is None:
             return VERSION_FAILED
@@ -717,18 +716,24 @@ class NodeCalls:
             return await self._not_ours(uow, execution, facts.workflow_id)
         if isinstance(own, NothingToRun):
             return await self._end_quietly(uow, execution, own)
-        retried, version_id = None, facts.version_id
+        retried, version_id, bound = None, facts.version_id, None
         if facts.retry_of is not None:
             retried = await self._book.linked_run(uow, facts.retry_of)
-            version_id = version_id or await self._book.version_of(uow, facts.retry_of)
+            original = await self._book.ran(uow, facts.retry_of)
+            if original is not None:
+                version_id = version_id or original.version_id
+                bound = original.record
         start = None
         if facts.start_nonce is not None:
             start = await self._book.start(uow, facts.start_nonce)
         version = None
         if version_id is not None:
-            ran_with = RanWith(facts.settings)
+            ran_with = RanWith(facts.settings, bound)
             version = await self._workflows.version(facts.workflow_id, version_id, ran_with)
         link = decide_link(facts, retried, start, version, uow.now, own.on)
+        found = Linked(
+            None if version is None or version.deployed is None else version.deployed.record
+        )
 
         async def linked(run_id: RunId) -> RunId:
             await self._book.link(
@@ -739,6 +744,7 @@ class NodeCalls:
                 facts.mode,
                 facts.retry_of,
                 version_id,
+                found,
             )
             return run_id
 

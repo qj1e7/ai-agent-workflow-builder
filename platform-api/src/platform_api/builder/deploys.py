@@ -32,10 +32,8 @@ from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settin
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
-    ALREADY_COMPARED,
     RETRY_POLICY,
     TYPE_OF,
-    AlreadyCompared,
     ApprovalOff,
     Approved,
     Closed,
@@ -43,6 +41,7 @@ from platform_api.orchestration import (
     DeployApprovals,
     DeployAsk,
     Ended,
+    Linked,
     RanWith,
     RetryPolicy,
     RolesNow,
@@ -429,9 +428,10 @@ class Deploys:
         return await self._one("approval_id = %s", approval_id)
 
     async def record_of(self, n8n_workflow_id: str, n8n_version_id: str) -> Deploy | None:
-        """The record that makes this n8n version deployed, if one does (`record_of`)."""
+        """The newest record that makes this n8n version deployed, whatever settings a run of
+        it runs with, if one does (`counted_for`)."""
         async with self._db.connection("builder") as conn:
-            return await record_of(conn, n8n_workflow_id, n8n_version_id, ALREADY_COMPARED)
+            return next(iter(await counted_for(conn, n8n_workflow_id, n8n_version_id)), None)
 
     async def steps(self, deploy_id: str) -> list[tuple[DeployState, UserId | None]]:
         """The deploy's log, in order."""
@@ -796,12 +796,9 @@ _COUNTED: Final = """
 """
 
 
-async def record_of(
-    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, settings: SettingsCheck
-) -> Deploy | None:
-    """The record that makes the n8n version a run runs deployed: the newest record that counts
-    whose run digest is the one the platform stored for that version of the workflow, and whose
-    settings are the ones the run runs with (`runs_with`).
+async def counted_for(conn: Connection, n8n_workflow_id: str, n8n_version_id: str) -> list[Deploy]:
+    """The records that count whose run digest is the one the platform stored for this n8n
+    version of the workflow, newest first.
 
     Spike DG-S2 found that the run digest of what an execution ran never equals the stored one,
     since n8n fills in defaults first, so the version is found by n8n's own version id, through
@@ -811,18 +808,35 @@ async def record_of(
     keeps a version's id when only its settings change, so a time zone saved and then undone
     leaves two records for one n8n version, and only one of them has the settings that run."""
     rows = await (await conn.execute(_COUNTED, (n8n_workflow_id, n8n_version_id))).fetchall()
-    return next((d for d in map(_deploy, rows) if runs_with(settings, d.settings)), None)
+    return [_deploy(row) for row in rows]
+
+
+async def record_of(
+    conn: Connection, n8n_workflow_id: str, n8n_version_id: str, check: SettingsCheck
+) -> Deploy | None:
+    """The record that makes the n8n version a run runs deployed. A run's first call takes the
+    newest one whose settings the run runs with. Every later check of the run, a retry's first
+    call included, takes only the record the run is linked to, so one record judges the run's
+    writes and systems from its first call to its write. A record with no settings never
+    makes a version deployed."""
+    records = await counted_for(conn, n8n_workflow_id, n8n_version_id)
+    match check:
+        case Linked(record=linked) | RanWith(linked=Linked(record=linked)):
+            records = [d for d in records if d.deploy_id == linked]
+        case RanWith():
+            pass
+    return next((d for d in records if runs_with(check, d.settings)), None)
 
 
 def runs_with(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
     """Whether an execution runs with the settings a record or a deploy names. One that names
     none says nothing about them, so it never matches, and nor does an execution n8n gave no
-    settings for. Only the ask, write and retry checks, after the first call compared them, skip
-    the comparison, and only by saying so."""
+    settings for. A check of a linked execution after its first call, which compared them,
+    doesn't compare them again."""
     if deployed is None:
         return False
     match check:
-        case AlreadyCompared():
+        case Linked():
             return True
         case RanWith(settings=None):
             return False

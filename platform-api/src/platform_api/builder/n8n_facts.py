@@ -209,7 +209,9 @@ class BuilderWorkflowFacts:
         run: deployed by the record that counts for it (`deploys.record_of`), with each system
         that record names still in place, or one that runs only as its own deploy's test run.
         A run's first call passes RanWith, what n8n runs with: those settings must be the ones
-        that record or deploy names, and none from n8n never are. Any other n8n version is none
+        that record or deploy names, and none from n8n never are. Its later checks pass Linked,
+        the record that first call found, and only that record counts then. Any other n8n
+        version is none
         of ours, a version the platform stored with no record included.
 
         Its grade is the newest stored version's that holds this n8n version, with its

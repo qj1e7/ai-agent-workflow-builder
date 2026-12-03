@@ -14,7 +14,15 @@ from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
-from platform_api.builder.deploys import Deploy, Deploys, HeldNow, Live, Passed, Stop
+from platform_api.builder.deploys import (
+    Deploy,
+    Deploys,
+    HeldNow,
+    Live,
+    Passed,
+    Stop,
+    counted_for,
+)
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
@@ -22,12 +30,12 @@ from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import (
-    ALREADY_COMPARED,
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
     ApprovalOff,
     CannotRun,
+    Linked,
     NodeOption,
     NotFoundAtSource,
     OwnWorkflow,
@@ -257,6 +265,17 @@ class N8nLab:
         )
 
 
+async def as_linked(
+    db: Database, facts: BuilderWorkflowFacts, workflow_id: str, version_id: str
+) -> RanVersion | None:
+    """The version as the ask and write checks of a run see it, linked by its first call to
+    the newest record that makes it deployed, or to none."""
+    async with db.connection("builder") as conn:
+        newest = next(iter(await counted_for(conn, workflow_id, version_id)), None)
+    linked = Linked(None if newest is None else newest.deploy_id)
+    return await facts.version(workflow_id, version_id, linked)
+
+
 WRITES = [
     WriteEntry(
         "jira.create_ticket",
@@ -457,10 +476,10 @@ async def test_node_calls_find_the_use_case_and_its_draft_s_grade(n8n_lab: N8nLa
     assert own.spec.use_case_id == use_case_id
     assert await facts.workflow("wf-someone-else") is None
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    assert await facts.version("wf1", draft, ALREADY_COMPARED) == RanVersion("safe", None), (
+    assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", draft) == RanVersion("safe", None), (
         "moved by its deploy and not yet on, so it runs only as that deploy's test run"
     )
-    assert await facts.version("wf1", "v-unknown", ALREADY_COMPARED) is None
+    assert await as_linked(n8n_lab.lab.h.db, facts, "wf1", "v-unknown") is None
 
 
 async def test_a_version_published_from_the_portal_runs_as_the_person_who_published_it(
@@ -474,7 +493,7 @@ async def test_a_version_published_from_the_portal_runs_as_the_person_who_publis
             (use_case_id,),
         )
     draft = n8n_lab.n8n.workflows["wf1"]["versionId"]
-    ran = await n8n_lab.facts().version("wf1", draft, ALREADY_COMPARED)
+    ran = await as_linked(n8n_lab.lab.h.db, n8n_lab.facts(), "wf1", draft)
     assert ran == RanVersion("safe", Publisher(UserId("bob")))
 
 

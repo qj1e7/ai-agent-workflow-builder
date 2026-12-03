@@ -244,22 +244,29 @@ class CannotRun:
 
 
 @dataclass(frozen=True)
-class RanWith:
-    """The settings an execution runs with, as its workflowData holds them, which a run's first
-    call compares with the deployed version's. None when n8n gave none, which matches no
-    version, not even one deployed with no settings."""
+class Linked:
+    """The deploy record an execution's first call found, which the execution is linked to:
+    the ask, write and retry checks ask again only whether that record still makes the version
+    deployed, never which record does, so a run is judged by one record from its first call to
+    its write. None when the first call found none, as for a test run of a version on its way to
+    live."""
 
-    settings: Mapping[str, Json] | None
+    record: str | None
 
 
 @dataclass(frozen=True)
-class AlreadyCompared:
-    """The write and retry checks of a linked execution, whose first call compared its
-    settings: only the record and its systems are asked again."""
+class RanWith:
+    """The settings an execution runs with, as its workflowData holds them, which its first call
+    compares with the deploy record's. None when n8n gave none, which matches no version, not
+    even one deployed with no settings."""
+
+    settings: Mapping[str, Json] | None
+    linked: Linked | None = None
+    """For a retry of a linked execution, the record its run is linked to: the retry runs under
+    that record or none."""
 
 
-ALREADY_COMPARED: Final = AlreadyCompared()
-type SettingsCheck = RanWith | AlreadyCompared
+type SettingsCheck = RanWith | Linked
 
 
 class WorkflowFacts(Protocol):
@@ -271,9 +278,9 @@ class WorkflowFacts(Protocol):
         self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
     ) -> RanVersion | None:
         """The version, if it may run: one a deploy record makes deployed, with each system it
-        names still in place, or one that runs only as its deploy's test run. With RanWith,
-        those an execution runs with must be the deployed version's too, as a run's first call
-        checks them. None for any other."""
+        names still in place, or one that runs only as its deploy's test run. With RanWith, the
+        record is the newest one whose settings the execution runs with, as a run's first call
+        finds it. With Linked, it is that record only. None for any other."""
         ...
 
     async def agents(self) -> Sequence[NodeOption]: ...
