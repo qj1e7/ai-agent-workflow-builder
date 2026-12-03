@@ -1484,7 +1484,12 @@ class N8nApi:
         before = await self.workflow(workflow_id)
         if before is None or before.version_id != expected_version_id:
             return ChangedInN8n()
-        wanted = document_of(change(before.document))
+        changed = change(before.document)
+        wanted = document_of(changed)
+        if "pinData" in changed:
+            # Pinned output lives on the workflow, not on a version, and n8n's PUT keeps the
+            # workflow's own when the body names none (workflow-entity-mapper.js, 2.42.6).
+            wanted["pinData"] = changed["pinData"]
         put = await self._public(
             "PUT", f"/workflows/{workflow_id}", wanted, params={"publishIfActive": "false"}
         )

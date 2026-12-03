@@ -284,6 +284,27 @@ async def test_n8n_keeps_the_version_id_when_a_write_changes_no_block() -> None:
     assert isinstance(written, Written) and written.version_id == created.version_id
 
 
+async def test_a_write_puts_the_pins_its_document_holds_on_the_workflow_and_keeps_them_else() -> (
+    None
+):
+    """Pinned output lives on the workflow, not on a version: n8n 2.42.6's PUT sets the
+    workflow's pins when its body names some, and keeps them when it names none
+    (workflow-entity-mapper.js). A change's test run needs the pins of the blocks it adds."""
+    n8n = FakeN8n()
+    api = api_for(n8n)
+    created = await api.create(DOCUMENT)
+    pins = {"Hook": [{"json": {"skipped": "Hook skipped in the test run."}}]}
+
+    written = await api.write(
+        created.id, created.version_id, lambda d: {**d, "pinData": pins}, publish=False
+    )
+    assert isinstance(written, Written) and written.version_id == created.version_id
+    assert n8n.workflows[created.id]["pinData"] == pins
+
+    await api.write(created.id, created.version_id, renamed, publish=False)
+    assert n8n.workflows[created.id]["pinData"] == pins, "a body with none keeps the workflow's"
+
+
 async def test_write_refuses_when_the_draft_changed_since_the_platform_read_it() -> None:
     n8n = FakeN8n()
     api = api_for(n8n)
