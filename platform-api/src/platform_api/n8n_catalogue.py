@@ -10,8 +10,9 @@ computes its inputs or outputs from its parameters keeps n8n's expression word f
 own files it adds each operation's class, tag and `says` from the class file, which key of the
 platform's the type runs with (`KEY_FOR_TYPE`), the blocks n8n loads that can't run on this
 platform (`n8n_blocks.HELD`, which the safety checker reads too), and the choices our own blocks
-load from our API that are the same for every team (`PLATFORM_CHOICES`). The workflow drafter
-reads it through `agent_runtime.catalogue`.
+load from our API that are the same for every team (`PLATFORM_CHOICES`). It marks each block n8n
+starts runs at (`starts`). The workflow drafter reads it through `agent_runtime.catalogue`, and
+the safety checker reads the types it holds and those marks through `n8n_blocks.TYPES_FILE`.
 
     python -m platform_api.n8n_catalogue <served nodes.json> <image> <sources>
 
@@ -20,6 +21,10 @@ platform runs it, `<image>` is the pin it came from, and `<sources>` holds each 
 `SHIPPED` as the image has it: `<package>/dist/known/nodes.json`, `<package>/dist/nodes` and
 `<package>/dist/utils`, with `@n8n/config`'s configs, the runner image's own config and
 infra/public-images.json, as `n8n_defaults_check` names them. scripts/n8n-catalogue.sh runs it.
+
+    python -m platform_api.n8n_catalogue --types <catalogue.json>
+
+prints the safety checker's file of types (`types_of`).
 
 It also runs the pin check of the blocks' code (`n8n_code_check`) and of the defaults spike P9's
 verdicts rest on (`n8n_defaults_check`), and fails when either finds anything new.
@@ -146,6 +151,15 @@ def dump(made: Json) -> str:
     return '{"blocks": {\n' + ",\n".join(lines) + "\n}, " + rest[1:] + "\n"
 
 
+def types_of(made: Json) -> str:
+    """The safety checker's file of types (`n8n_blocks.TYPES_FILE`): the image, every type it
+    serves, and those n8n starts runs at, one a line."""
+    blocks = cast(Mapping[str, Json], made["blocks"])
+    starts = sorted(name for name, block in blocks.items() if block.get("starts"))
+    types = {"image": made["image"], "served": sorted(blocks), "starts": starts}
+    return json.dumps(types, indent=1) + "\n"
+
+
 def pin_problems(
     found: Scan, served: Iterable[str], listed: Collection[str] | None = None
 ) -> list[str]:
@@ -170,6 +184,9 @@ def pin_problems(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
+    if len(args) == 2 and args[0] == "--types":
+        sys.stdout.write(types_of(json.loads(Path(args[1]).read_text())))
+        return 0
     if len(args) != 3:
         print(
             "usage: python -m platform_api.n8n_catalogue <served nodes.json> <image> <sources>",
@@ -240,6 +257,20 @@ def _unclassed(listed: object) -> list[Json]:
     ]
 
 
+def _starts_runs(description: Mapping[str, Any]) -> bool:
+    """Whether n8n starts a run at the block: it is in n8n's trigger group, n8n polls it, or it has
+    a webhook that isn't the one a waiting run resumes by, as the Wait block's is."""
+    webhooks = cast(list[object], description.get("webhooks") or [])
+    return (
+        "trigger" in cast(list[object], description.get("group") or [])
+        or description.get("polling") is True
+        or any(
+            isinstance(w, Mapping) and cast(Mapping[str, Any], w).get("restartWebhook") is not True
+            for w in webhooks
+        )
+    )
+
+
 def _kept(name: str) -> bool:
     """Whether the catalogue holds this type. A type from a package nobody has placed fails."""
     from_package = package(name)
@@ -296,6 +327,8 @@ def _block(
     hold = HELD.get(name) or HELD.get(made_from or "")
     if hold is not None:
         block["held"] = [hold.as_json()]
+    if any(_starts_runs(d) for d in descriptions):
+        block["starts"] = True
     block["versions"] = [_version(name, d, classes) for d in ordered]
     return block
 

@@ -11,7 +11,7 @@ import pytest
 from platform_api.n8n_catalogue import PINS, catalogue, dump, main, pin_problems
 from platform_api.n8n_code_check import Scan, scan
 from platform_api.n8n_defaults_check import CONFIGS
-from platform_api.orchestration.n8n_blocks import CALLS
+from platform_api.orchestration.n8n_blocks import CALLS, TYPES_FILE
 from tests.test_n8n_code_check import a_package
 from tests.test_n8n_defaults_check import PINS as TWO_PINS
 from tests.test_n8n_defaults_check import sources as sources_of_defaults
@@ -469,6 +469,44 @@ def test_main_prints_the_catalogue_and_fails_on_a_pin_problem(
     printed = capsys.readouterr()
     assert printed.out
     assert "pin check: n8n-nodes-base.jira reaches child_process" in printed.err
+
+
+def test_a_block_n8n_starts_runs_at_is_marked_and_one_a_run_waits_in_is_not():
+    """n8n starts a run at a trigger, a block it polls, and a webhook other than the one a waiting
+    run resumes by (the Fable review of DG10, B1)."""
+    shown: list[Json] = [
+        {"name": "n8n-nodes-base.cron", "group": ["trigger", "schedule"], "version": 1},
+        {"name": "n8n-nodes-base.rssFeedReadTrigger", "group": ["trigger"], "polling": True},
+        {"name": "n8n-nodes-base.pollsAlone", "group": ["input"], "polling": True},
+        {"name": "n8n-nodes-base.chargebeeTrigger", "group": [], "webhooks": [{"name": "x"}]},
+        {
+            "name": "n8n-nodes-base.wait",
+            "group": ["organization"],
+            "webhooks": [{"name": "default", "restartWebhook": True}],
+        },
+    ]
+    blocks = catalogue([{"version": 1, "properties": [], **s} for s in shown], PIN, set())["blocks"]
+
+    assert {name for name, block in blocks.items() if block.get("starts")} == {
+        "n8n-nodes-base.cron",
+        "n8n-nodes-base.rssFeedReadTrigger",
+        "n8n-nodes-base.pollsAlone",
+        "n8n-nodes-base.chargebeeTrigger",
+    }
+
+
+CATALOGUE = Path(__file__).parents[2] / "contracts" / "n8n" / "catalogue.json"
+
+
+def test_the_safety_checker_s_types_are_the_catalogue_s(capsys: pytest.CaptureFixture[str]):
+    """The checker reads which types the image serves and starts runs at from its own copy, since
+    platform-api's image holds no contracts. Write it again with
+    `python -m platform_api.n8n_catalogue --types ../contracts/n8n/catalogue.json`."""
+    assert main(["--types", str(CATALOGUE)]) == 0
+    assert capsys.readouterr().out == TYPES_FILE.read_text()
+    held = json.loads(TYPES_FILE.read_text())
+    assert {"n8n-nodes-base.webhook", "@n8n/n8n-nodes-langchain.mcpTrigger"} <= set(held["starts"])
+    assert "n8n-nodes-base.wait" not in held["starts"]
 
 
 def defaults(root: Path) -> None:
