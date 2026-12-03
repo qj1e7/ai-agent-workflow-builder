@@ -110,6 +110,8 @@ def test_the_golden_set_has_the_first_tasks_a_schedule_it_can_t_hold_and_the_spi
         "clean-up-old-tickets",
         "bulk-delete-ops",
         "drive-pdf-dates",
+        "hn-morning-teams",
+        "hn-weekday-morning-teams",
     ]
 
 
@@ -243,6 +245,44 @@ def drafted(blocks: list[PlanBlock], settings: list[PlanSetting]) -> Answer:
     plan = WorkflowPlan(name="Hand made", blocks=blocks, wires=[], settings=settings)
     result = WorkflowDrafted(plan=plan, catalogue=catalogue().image, sent_back=[], turns=1)
     return Answer(result, result.model_dump_json(), None)
+
+
+@pytest.mark.parametrize(
+    ("case_id", "changed", "fails"),
+    [
+        (
+            "hn-morning-teams",
+            {"limit": 10},
+            {"keeps_what_was_stated": "n8n-nodes-base.hackerNews limit is not 5"},
+        ),
+        (
+            "hn-weekday-morning-teams",
+            {"returnAll": True, "limit": None},
+            {"keeps_what_was_stated": "n8n-nodes-base.hackerNews limit is not 10"},
+        ),
+    ],
+)
+def test_a_draft_that_drops_a_count_the_person_stated_fails(
+    case_id: str, changed: Json, fails: dict[str, str]
+):
+    """The Hacker News draft of 3 Dec: "the top 5" must stay a limit of 5."""
+    good = reference_with(case_id)
+    read = next(b for b in good["blocks"] if b["type"] == "n8n-nodes-base.hackerNews")
+    kept = {k: v for k, v in (json.loads(read["parameters"]) | changed).items() if v is not None}
+    read["parameters"] = json.dumps(kept)
+
+    assert failed(score(CASES[case_id], ask(looked_then(good), CASES[case_id]))) == fails
+
+
+def test_a_run_time_read_other_than_the_words_say_fails():
+    """Before, "Every morning at 8" left the run time needed: the card asked how often, then
+    what time."""
+    case = CASES["hn-morning-teams"].model_copy(update={"run_time": "every_day 09:00"})
+
+    checks = failed(score(case, ask(looked_then(reference_with("hn-morning-teams")), case)))
+
+    assert checks == {"run_time_as_said": "every_day 08:00"}
+    assert run_time_in(CASES["hn-morning-teams"].words) == ("every_day 08:00", True)
 
 
 def test_the_scorer_itself_catches_a_guess_and_a_native_write():
