@@ -1987,6 +1987,19 @@ def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_i
     ]
 
 
+def test_safety_an_ai_link_in_another_shape_is_unreadable_as_a_main_link_is() -> None:
+    """The Fable review of DG10, minor 1. n8n reads a link list written as {"0": [...]} as it
+    reads a list, so the checker must not read it as no link at all, which made the tool a start
+    and its write unasked."""
+    document = an_mcp_server_linked_into_with_a_tool()
+    document["connections"]["Call it"]["ai_tool"] = {
+        "0": [{"node": "Serve tools", "type": "ai_tool", "index": 0}]
+    }
+    [found] = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
+    assert (found.rule, found.stops, found.runs_anyway) == ("unreadable", True, True)
+    assert [f.rule for f in platform_stops(document, KEYS_MADE, PLATFORM)] == ["unreadable"]
+
+
 def test_safety_a_write_after_a_trigger_past_the_yes_is_not_asked() -> None:
     """The deploy record must not say an Approver is asked for n8n's write after Cron: Cron
     starts runs of its own, and those never pass the Ask."""
