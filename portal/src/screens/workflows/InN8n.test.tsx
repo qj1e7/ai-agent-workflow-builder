@@ -152,6 +152,12 @@ describe('the In n8n tab with a sandbox n8n', () => {
     expect(text(main(html))).toContain('The live version keeps running until an Approver says yes.')
   })
 
+  it('says the live version keeps running only while the workflow is on', () => {
+    const html = render({ change: canChange, useCase: { ...ON, state: 'paused' } })
+    expect(buttons(html)).toEqual([COPY])
+    expect(text(main(html))).not.toContain('keeps running')
+  })
+
   it('draws nothing to open while the platform has not said whether there is a sandbox', () => {
     const html = render({ change: null })
     expect(buttons(html)).toEqual([])
