@@ -24,6 +24,7 @@ import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
+import { HandsOver } from './handOver'
 import { DraftedCard } from '../drafted/DraftedCard'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
@@ -607,20 +608,24 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
   switch (reply.answer) {
     case 'setup_card':
       return (
-        <>
+        <HandsOver>
           {/* A question the rest's card asks, as how many days, is never asked on this card too. */}
           <SetupCardAnswer reply={reply.also ? withCrosses(reply, reply, (part) => !asksOnCard(part)) : reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
           <RestOfRequest reply={reply} typed={typed} />
-        </>
+        </HandsOver>
       )
     case 'part':
-      return <SetupCardAnswer reply={reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+      return (
+        <HandsOver>
+          <SetupCardAnswer reply={reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+        </HandsOver>
+      )
     case 'cant':
       return (
-        <>
+        <HandsOver>
           <CantAnswer reply={reply} typed={typed} />
           {onlyOwnTime(reply) ? null : <AnyBlockLink words={reply.draft_words} />}
-        </>
+        </HandsOver>
       )
     case 'watchlist':
       return <WatchlistAnswer reply={reply} typed={typed} />
