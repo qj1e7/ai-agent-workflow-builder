@@ -261,10 +261,15 @@ def explain_facts(report: WorkflowReport) -> list[ExplainFact]:
             facts.append(_fact("runs", [START_WORDS[when]], when))
         case _:
             pass
-    for system, place in dict.fromkeys(
-        (t.system, t.place) for t in report.touches if t.action == "reads"
+    for system, place, count in dict.fromkeys(
+        (t.system, t.place, t.count) for t in report.touches if t.action == "reads"
     ):
-        named = ["reads", *([system] if system else []), *([place.text] if place else [])]
+        named = [
+            "reads",
+            *([system] if system else []),
+            *([place.text] if place else []),
+            *([str(count)] if count is not None else []),
+        ]
         facts.append(ExplainFact(kind="reads", together=named, negated=False))
     phrases: dict[Words, Touch] = {}
     for touch in report.touches:

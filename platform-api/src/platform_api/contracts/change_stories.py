@@ -84,7 +84,9 @@ def _approval(status: str) -> DraftedApprovalView:
 def change_fixtures() -> dict[str, WireModel]:
     live, changed = _documents()
     report = replace(
-        workflow_report(SetUp("n8n", changed, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN)),
+        workflow_report(
+            SetUp("n8n", changed, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
+        ),
         approval=APPROVAL_LINE,
     )
     lines = changes_between(live, changed)

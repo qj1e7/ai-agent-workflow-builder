@@ -18,6 +18,7 @@ from platform_api.orchestration import CodeWording, ExplainFact
 from tests.test_workflow_report import (
     CARDS,
     GOLDEN,
+    NO_TELL_FLOW,
     OVERRIDES,
     TEAM,
     Doc,
@@ -26,6 +27,7 @@ from tests.test_workflow_report import (
     node,
     react,
     report_of,
+    top_five_from_the_front_page,
 )
 
 QUOTED = re.compile(r"“([^”]*)”")
@@ -78,6 +80,13 @@ def test_a_post_with_its_words_written_out_keeps_them_and_the_place():
         fact("posts", "post", "Slack", "A new React release is out.", "C0RELEASES"),
         fact("changes", "changes", "nothing", negated=True),
     ]
+
+
+def test_a_read_s_count_stays_with_its_system_so_a_smoother_keeps_it():
+    """The Hacker News draft lost the 5 the person asked for. A wording that drops it fails."""
+    facts = explain_facts(report_of(top_five_from_the_front_page()))
+
+    assert fact("reads", "reads", "Hacker News", "Front Page", "5") in facts
 
 
 def test_each_of_n8n_s_blocks_that_can_t_run_yet_is_a_negated_fact():
@@ -162,6 +171,11 @@ REPORTS = [
     pytest.param(lambda: report_of(no_start(), "n8n"), id="nothing-starts-it"),
     pytest.param(lambda: report_of(every_two_hours(), "n8n"), id="unshown-schedule"),
     pytest.param(lambda: report_of(from_the_portal()), id="from-the-portal"),
+    pytest.param(lambda: report_of(top_five_from_the_front_page()), id="hacker-news"),
+    pytest.param(
+        lambda: report_of(top_five_from_the_front_page(), team=NO_TELL_FLOW),
+        id="hacker-news-no-tell-flow",
+    ),
     pytest.param(
         lambda: workflow_report(
             Drafted(fastapi(), CARDS, (DraftSetting("Run time", Needed()),)), TEAM

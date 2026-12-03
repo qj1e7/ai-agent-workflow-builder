@@ -576,8 +576,12 @@ class Builder:
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         keys: MadeKeys | None = None,
         simulations: UseCaseSimulations | None = None,
+        tell_flow: bool = False,
     ) -> None:
         self._db = db
+        self._tell_flow = tell_flow
+        """Whether the team's Tell flow is set. Until it is, no report says a Tell tells the
+        team."""
         self.simulations = simulations or UseCaseSimulations(db, Simulations(db, None))
         """Each version the safety checker grades is tried on practice systems (ADR 0054)."""
         self._zone = time_zone.key
@@ -831,7 +835,9 @@ class Builder:
 
     async def todays_rules(self) -> Team:
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
-        return Team(error_workflow, self._zone, await self.facts.known({}))
+        return Team(
+            error_workflow, self._zone, await self.facts.known({}), tell_flow=self._tell_flow
+        )
 
     async def list_versions(self, use_case_id: str) -> VersionList | None:
         async with self._db.connection("builder") as conn:
