@@ -5,11 +5,12 @@
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, LiteralString
+from typing import Any, LiteralString, Protocol
 from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
@@ -56,6 +57,7 @@ from tests.support import BOB, TEAM_ZONE
 from tests.test_builder_lifecycle import VALUES, Lab, ModelConnected
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_workflows import HELD, Drafter, Facts
+from tests.test_orchestrator import Harness
 
 pytestmark = pytest.mark.anyio
 
@@ -114,12 +116,22 @@ class FakedTestRuns:
         return await self.on.turn_on(use_case_id, by)
 
 
+class LabLike(Protocol):
+    """A lab with a harness, an app whose state holds the people and the builder, and a way to
+    call its routes as a person."""
+
+    h: Harness
+    app: FastAPI
+
+    async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response: ...
+
+
 @dataclass
 class Planner:
     """Deploy to live for a Planner layout, wired as the platform wires it, with the test run
     faked."""
 
-    lab: Lab
+    lab: LabLike
     n8n: FakeN8n
     drafted: DraftedWorkflows
     deploys: Deploys
@@ -162,6 +174,12 @@ class Planner:
         assert pressed.status_code == 200, pressed.text
         await self.work()
 
+    async def move(self, action: str, use_case_id: str, user: str = "alice") -> httpx.Response:
+        path = f"/api/v1/use-cases/{use_case_id}"
+        if action == "delete":
+            return await self.lab.call(user, "DELETE", path)
+        return await self.lab.call(user, "POST", f"{path}/{action}")
+
     async def row(self, sql: LiteralString, *args: object) -> dict[str, Any]:
         async with self.lab.h.db.connection("builder") as conn:
             found = await (await conn.execute(sql, args)).fetchone()
@@ -169,19 +187,19 @@ class Planner:
         return dict(found)
 
 
-def planner_for(lab: Lab, n8n: FakeN8n) -> Planner:
+def planner_for(lab: LabLike, n8n: FakeN8n) -> Planner:
     """The deploys beside the lab's builder, which must already lay workflows out in n8n."""
-    db, people = lab.h.db, lab.app.state.people
+    db, people, builder = lab.h.db, lab.app.state.people, lab.app.state.builder
     approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db, Drafter(), approvals, Facts(), None, "https://portal.example", TEAM_TIME_ZONE.key
     )
     approvals.serve(drafted)
     switch = ApprovalSwitch(db, people)
-    runs = FakedTestRuns(BuilderTrials(lab.builder, lab.h.orchestrator))
-    deploys = Deploys(db, approvals, switch, people, runs, lab.builder, HELD)
+    runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
+    deploys = Deploys(db, approvals, switch, people, runs, builder, HELD)
     drafted.serve_deploys(deploys)
-    planner_deploys = PlannerDeploys(db, approvals, deploys, lab.builder, Drafts(n8n, db))
+    planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
     drafted.serve_side(planner_deploys.side)
     lab.app.state.drafted = drafted
     lab.app.state.approval_switch = switch

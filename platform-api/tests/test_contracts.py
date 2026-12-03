@@ -41,6 +41,7 @@ from platform_api.builder.planner import (
     PartChecked,
     PlannerReply,
 )
+from platform_api.builder.planner_deploys import PlannerDeployView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.monitoring.agent_events import AgentEventPost
 from platform_api.monitoring.events import DeniedReason, WireVerdict, activity_events_adapter
@@ -376,6 +377,19 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/use-case.simulation.json": TypeAdapter(UseCaseSimulationView),
     "builder/run.n8n.waiting.json": TypeAdapter(RunN8nView),
     "builder/run.n8n.ended.json": TypeAdapter(RunN8nView),
+    **{
+        f"builder/planner-deploy.{state}.json": TypeAdapter(PlannerDeployView)
+        for state in (
+            "ready",
+            "approval-off",
+            "waiting",
+            "deploying",
+            "on",
+            "on-approval-off",
+            "test-failed",
+            "declined",
+        )
+    },
     **{
         f"builder/drafted.{state}.json": TypeAdapter(DraftedWorkflowView)
         for state in (

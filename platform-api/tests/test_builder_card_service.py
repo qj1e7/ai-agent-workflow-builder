@@ -369,6 +369,7 @@ async def test_a_card_run_without_a_model_is_refused_before_a_run_exists(
     builder: Builder, runs: Runs, planner: Planner
 ):
     made = await use_case(builder, ("crd_version_checker", RELEASES))
+    await builder.turn_on_use_case(made.use_case_id, ALICE)
     planner.model = False
     result = await builder.start_run(UseCaseId(made.use_case_id), ALICE, "k")
     assert isinstance(result, NoModelToRun) and runs.started == []
@@ -541,6 +542,8 @@ async def test_an_agent_use_case_is_made_started_and_refused_without_a_model(
     made = await client.post("/api/v1/agent-use-cases", json=body, headers=AS_ALICE)
     assert made.status_code == 201
     uc = made.json()["use_case_id"]
+    turned = await client.post(f"/api/v1/use-cases/{uc}/turn-on", headers=AS_ALICE)
+    assert turned.status_code == 200, "no n8n here, so it runs on the shared run workflow"
     view = UseCaseView.model_validate(
         (await client.get(f"/api/v1/use-cases/{uc}", headers=AS_BOB)).json()
     )

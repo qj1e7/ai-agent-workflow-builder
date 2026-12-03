@@ -280,7 +280,15 @@ async def agent_workflow(lab: Lab, name: str = "Watch LangGraph") -> str:
     }
     r = await lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
     assert r.status_code == 201
-    return r.json()["use_case_id"]
+    return await turned_on(lab, r.json()["use_case_id"], "alice")
+
+
+async def turned_on(lab: Lab, use_case_id: str, user: str) -> str:
+    """The lab has no n8n, so its workflows run on the shared run workflow, where a draft has
+    nothing to deploy and Turn on puts it on (ADR 0044)."""
+    r = await lab.call(user, "POST", f"/api/v1/use-cases/{use_case_id}/turn-on")
+    assert r.status_code == 200, r.text
+    return use_case_id
 
 
 async def start_run(lab: Lab, use_case_id: str) -> RunId:
@@ -473,7 +481,7 @@ async def test_a_schedule_set_up_with_a_new_workflow_is_held_once_its_creator_ca
     }
     made = await lab.call(owner, "POST", "/api/v1/agent-use-cases", body)
     assert made.status_code == 201, made.text
-    use_case_id = made.json()["use_case_id"]
+    use_case_id = await turned_on(lab, made.json()["use_case_id"], owner)
     name = owner.capitalize()
 
     async def shown() -> list[tuple[str | None, str]]:
@@ -1015,7 +1023,7 @@ async def scheduled_workflow(lab: Lab, owner: str) -> str:
     }
     made = await lab.call(owner, "POST", "/api/v1/agent-use-cases", body)
     assert made.status_code == 201, made.text
-    return made.json()["use_case_id"]
+    return await turned_on(lab, made.json()["use_case_id"], owner)
 
 
 async def test_an_operator_changes_a_workflows_schedule_and_becomes_its_owner(lab: Lab):

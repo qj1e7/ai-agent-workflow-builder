@@ -58,7 +58,7 @@ from tests.test_builder_lifecycle import ModelConnected
 from tests.test_card_runs import output, ticket
 from tests.test_connections import DOWN, Rig
 from tests.test_deploy_approvals import ASK, Channel
-from tests.test_n8n_builder import WRITES
+from tests.test_n8n_builder import WRITES, Planner, planner_for
 from tests.test_n8n_lifecycle import Workflows
 from tests.test_orchestrator import Harness, open_harness
 
@@ -207,7 +207,11 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
             yield Lab(h, app, client, people, rig, setups)
 
 
-async def workflow(lab: Lab, owner: str = "alice", name: str = "Watch LangGraph") -> str:
+async def workflow(
+    lab: Lab, owner: str = "alice", name: str = "Watch LangGraph", on: bool = True
+) -> str:
+    """Set up, and turned on with `on`: the lab has no n8n, so it runs on the shared run
+    workflow, where Turn on puts a draft on (ADR 0044)."""
     body = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
@@ -215,7 +219,11 @@ async def workflow(lab: Lab, owner: str = "alice", name: str = "Watch LangGraph"
     }
     response = await lab.call(owner, "POST", "/api/v1/agent-use-cases", body)
     assert response.status_code == 201, response.text
-    return response.json()["use_case_id"]
+    use_case_id = response.json()["use_case_id"]
+    if on:
+        turned = await lab.call(owner, "POST", f"/api/v1/use-cases/{use_case_id}/turn-on")
+        assert turned.status_code == 200, turned.text
+    return use_case_id
 
 
 async def start(lab: Lab, use_case_id: str, by: str = "alice", test: bool = False) -> RunId:
@@ -806,15 +814,17 @@ async def test_a_long_draft_name_is_cut_to_what_a_row_can_show(lab: Lab):
     assert draft["name"].endswith("…")
 
 
-def on_n8n(lab: Lab) -> None:
-    """Each new workflow is laid out as its own n8n workflow, whose Schedule Trigger runs it."""
+def on_n8n(lab: Lab) -> Planner:
+    """Each new workflow is laid out as its own n8n workflow, whose Schedule Trigger runs it once
+    Deploy to live puts it there."""
+    n8n = FakeN8n()
     builder = Builder(
         lab.h.db,
         lab.h.orchestrator,
         lab.app.state.watchlist,
         "http://localhost:8000",
         ModelConnected(),
-        n8n=Workflows(FakeN8n(), lab.h.db),
+        n8n=Workflows(n8n, lab.h.db),
         writes=WRITES,
     )
     lab.app.state.builder = builder
@@ -826,26 +836,29 @@ def on_n8n(lab: Lab) -> None:
         lab.rig.connections,
         lab.app.state.watchlist,
     )
+    return planner_for(lab, n8n)
 
 
-async def scheduled(lab: Lab, name: str, day: str, at: str) -> str:
+async def scheduled(planner: Planner, name: str, day: str, at: str) -> str:
+    """Set up, then deployed to live with approval off."""
     body = {
         "name": name,
         "instruction": "Check LangGraph for new releases.",
         "agents": [{"card_id": VERSION_CHECKER_ID, "values": VALUES}],
         "schedule": {"day": day, "at": at},
-        "on": True,
     }
-    response = await lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
+    response = await planner.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)
     assert response.status_code == 201, response.text
-    return response.json()["use_case_id"]
+    use_case_id = response.json()["use_case_id"]
+    await planner.deployed(use_case_id)
+    return use_case_id
 
 
 async def test_coming_up_names_the_next_scheduled_workflow_and_how_many_more(lab: Lab):
-    on_n8n(lab)
-    await scheduled(lab, "Weekly", "monday", "09:00")
-    daily = await scheduled(lab, "Daily", "every_day", "08:00")
-    await workflow(lab)
+    planner = on_n8n(lab)
+    await scheduled(planner, "Weekly", "monday", "09:00")
+    daily = await scheduled(planner, "Daily", "every_day", "08:00")
+    await workflow(lab, on=False)
 
     home = await lab.home("bob")
 

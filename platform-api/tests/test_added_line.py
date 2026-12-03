@@ -19,4 +19,3 @@ def test_the_approval_step_says_who_approves_and_where_with_the_writes_own_noun(
 ):
     assert added_line(write) == STEP.format(noun)
     assert "a yes before" not in added_line(write)
-

@@ -122,11 +122,12 @@ class Moving:
     async def shared(self, on: bool = True) -> str:
         """Set up on the shared run workflow, as before E10: Carol set it up, Dave changed when
         it runs, then Alice did."""
-        created = await self.lab.call(
-            "carol", "POST", "/api/v1/agent-use-cases", {**BODY, "on": on}
-        )
+        created = await self.lab.call("carol", "POST", "/api/v1/agent-use-cases", BODY)
         assert created.status_code == 201, created.text
         use_case_id = str(created.json()["use_case_id"])
+        if on:
+            path = f"/api/v1/use-cases/{use_case_id}/turn-on"
+            assert (await self.lab.call("carol", "POST", path)).status_code == 200
         await self.save_schedule(use_case_id, DAVE, "monday", "07:00")
         await self.save_schedule(use_case_id, ALICE, "tuesday", "07:30")
         assert (await self.use_case(use_case_id))["engine"] == "shared_run"
