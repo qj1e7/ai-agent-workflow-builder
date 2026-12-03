@@ -1,13 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
 import editChoices from '../../../../contracts/fixtures/planner/answer.edit.choices.json'
 import question from '../../../../contracts/fixtures/planner/answer.question.json'
 import refused from '../../../../contracts/fixtures/planner/answer.refused.json'
 import { ApiProvider } from '../../api/context'
+import { draftedKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { Me, PlannerReply } from '../../api/types'
+import type { DraftedWorkflowView, Me, PlannerReply } from '../../api/types'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { Thread } from './Thread'
 import { EMPTY, threadReducer } from './threadState'
@@ -95,5 +97,34 @@ describe('“it” in a request', () => {
       </QueryClientProvider>,
     )
     expect(html.match(/Change Weekly closed-ticket summary/g), 'both cards change the workflow they picked').toHaveLength(2)
+  })
+})
+
+describe('a draft the Planner started', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('counts its working time from the press, so the Planner’s own time is counted too (walkthrough 3)', () => {
+    const pressed = Date.parse('2026-12-03T03:52:23Z')
+    const view = { ...(drafting as DraftedWorkflowView), started_at: '2026-12-03T03:52:46Z' }
+    vi.useFakeTimers({ now: pressed })
+    let thread = threadReducer(EMPTY, { type: 'sent', text: 'Every Monday at 9am, list last week’s new bugs', chat: 'c1', at: pressed })
+    vi.setSystemTime(pressed + 25_000)
+    const started: PlannerReply = { trace_id: null, answer: 'draft_started', drafted_id: view.drafted_id, refused: null, parts: [] }
+    thread = threadReducer(thread, { type: 'answered', reply: started, typed: 'Every Monday at 9am, list last week’s new bugs' })
+    const session = createDevSession(null)
+    const client = new QueryClient()
+    client.setQueryData(draftedKey(session.cacheScope(), view.drafted_id), view)
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Thread thread={thread} now={new Date(pressed + 25_000)} page={{ ask: () => undefined, edit: () => undefined, box: () => undefined }} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(text(html)).toContain('Working, 25 s')
   })
 })
