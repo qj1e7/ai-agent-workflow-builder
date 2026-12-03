@@ -41,7 +41,7 @@ import httpx
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
-from platform_api.orchestration.keys_in_use import KeyInUse
+from platform_api.orchestration.keys_in_use import KeyInUse, KeyUnusable
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.platform_keys import MadeKey, made_key
 from platform_api.orchestration.system_catalogue import (
@@ -463,13 +463,17 @@ class PlatformKeys:
     async def in_use(self, system: str) -> KeyInUse | None:
         """The key our own blocks call the system with now: the one its row names, so the place
         a deploy record names is the place they call (DG13)."""
+        key = await self.key_now(system)
+        return key if isinstance(key, KeyInUse) else None
+
+    async def key_now(self, system: str) -> KeyInUse | KeyUnusable | None:
         async with self._db.connection("orchestration") as conn:
             row = await (await conn.execute(_ROW + " WHERE system = %s", (system,))).fetchone()
-        if row is None or row["address"] is None:
+        if row is None:
             return None
         data = self._data_of(row)
-        if data is None:
-            return None
+        if row["address"] is None or data is None:
+            return KeyUnusable(system)
         from_settings = row["source"] == "settings"
         return KeyInUse(
             row["system"], row["kind"], data, row["address"], row["account"], from_settings
