@@ -10,6 +10,8 @@ status: accepted
 
 **Amended on 3 Dec 2026, in DG9,** after spike DG-S1 (`docs/evidence/prototypes/p10-system-keys/findings.md`). Section 4 said some keys carry no address of their own, among them the Jira Cloud key. On n8n 2.42.6 that is wrong: the Jira Cloud key's `domain` takes any address, the Microsoft sign-in keys' sign-in and token addresses can be changed, and the Postgres key's `host` is reached outside n8n's SSRF protection. And any key, with or without an address, can be sent to another host by an HTTP Request block, unless its allowed domains are set. Section 4 now says what the platform does about each.
 
+**Amended on 4 Dec 2026, in DG10,** after the security review of the checker. An address a block calls is read as written, never worked out as JavaScript. Written out, it stops when it is one of the platform's own. Written as an expression, it is a risk note only when it is one plain reference to earlier data, such as `{{ $json.url }}`: the run's data picks it, and DG-NET's door and n8n's SSRF protection judge it when it runs. Any other expression in an address stops, with words saying to write the address out or take it whole from earlier data. A block the class file can't describe is read for one of the platform's hosts in any of its strings. Section 5's stop for the platform's own addresses works this way.
+
 On 3 Dec 2026 the team lead decided:
 
 - Operators get complete freedom to build any workflow they want, as creative as they like, with no limits. The app's AI helps them.
@@ -137,6 +139,8 @@ Since 3 Dec 2026:
 - **Notes are easier to skip than ticks.** An Approver can approve without reading the risk notes.
 - **A deploy can be approved from a Teams card.** The card shows the three facts, not the whole page. The page is one press away, and the card names the risk notes.
 - **n8n holds every real key until the write proxy is built.** Settings, Systems offers GitLab and Jira Data Center from the start, and the proxy waits for the team lead's go and for spike P8 to show that an n8n key's secret can be an expression read at run time on 2.42.6. Until then someone with the platform's own n8n login could point such a key at another address, until the credential sweep makes it anew.
+- **An address built from parts can't be checked, so it stops.** A workflow that builds an address from a literal and a run's data, such as an item's id in the path, stops until the address is built in an earlier block and taken whole. The checker works out no JavaScript, so it never guesses where such a call goes (4 Dec 2026, DG10).
+- **A pin can change between the start's check and n8n's run.** The test run's start reads the draft, checks every block that could write is pinned and holds the run to those pins and that version, then asks n8n to run what it stores. In the milliseconds between, someone with the platform n8n's owner login could take a pin off. That login can already run any workflow by hand with real keys, so the window gives it nothing new, and it is accepted (DG-PIN's review, 4 Dec 2026, DG10).
 - **A block a pin can't stop can't be tried.** If the plan's spike finds a kind of block that a pin doesn't stop in a test run, such as an AI Agent's tool, a version with one doesn't pass its test run, so it can't go live.
 - **The sponsor's rules become options.** "No write action runs without approval in Teams" and the access review's two Approvers came from the sponsor. A team keeps them by leaving the switch on and adding Ask an Approver, but nothing in the platform makes it do so.
 

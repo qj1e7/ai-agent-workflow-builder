@@ -435,7 +435,7 @@ An approval request that nobody answered in time. Nothing is written, as when it
 _Avoid_: Timed out (that means the workflow engine stopped answering)
 
 **Safety checker**:
-The code that reads a workflow version and says what it reads, what it changes and what looks risky, as risk notes. It refuses only what would open the platform: a block n8n never loads, a held block, a setting still needed, or a value shaped like a key (ADR 0061).
+The code that reads a workflow version and says what it reads, what it changes and what looks risky, as risk notes. A risk note never stops a version. It stops only what guards the platform or can't run as written: a block n8n never loads or holds, one of our steps set to go on, a block before our first step, an address of the platform's own or one it can't read, a key the platform didn't make or bound elsewhere, a value shaped like a key, and what our blocks or n8n can't run, such as a setting still needed. A version with a stop can't run, and every other can, once deployed (ADR 0061, DG10).
 _Avoid_: Flags (retired)
 
 ### Watching
