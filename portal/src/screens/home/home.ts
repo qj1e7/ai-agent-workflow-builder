@@ -12,7 +12,7 @@ import { TEST_AGAIN } from '../run/testAgain'
 /** Home for an Operator shows the most urgent five, then “N more”, which leads to Workflows. Workflows, the panel, and Home for someone who is not an Operator show every row, a page at a time with Show more. */
 export const HOME_NEEDS_SHOWN = 5
 
-const CONNECTIONS_PATH = '/settings?tab=connections'
+const CONNECTIONS_PATH = '/settings?tab=systems'
 
 export type Need =
   | { readonly kind: 'approval'; readonly key: string; readonly at: string; readonly item: ApprovalItem }

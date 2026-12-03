@@ -2,10 +2,12 @@ import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
 import { useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
-import { useUseCase } from '../../api/queries'
-import type { DraftedWorkflowView, SimulationView, UseCaseState } from '../../api/types'
+import { isOperator } from '../../api/me'
+import { useMe, useUseCase } from '../../api/queries'
+import type { DraftedWorkflowView, ExplainFlag, SimulationView, UseCaseState } from '../../api/types'
 import { Button, ButtonAnchor, ButtonLink } from '../../ui/Button'
 import { Card, CardFold } from '../../ui/Card'
+import { Link } from '../../ui/Link'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { AskTheTeam } from '../home/AskTheTeam'
 import { DraftPill } from '../home/Building'
@@ -14,6 +16,7 @@ import { offerLabel } from '../home/answers'
 import { useAsker } from '../home/asker'
 import { AskPlanner, useMainButton } from '../home/primary'
 import { Flag, Words } from '../explain/Report'
+import { ADD_SYSTEM_PATH } from '../settings/systems'
 import { RunLine } from '../run/RunLine'
 import { openPendingTab } from '../../ui/newTab'
 import { WithN8nLogin } from '../workflows/N8nLoginHint'
@@ -326,7 +329,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
           <CardFold summary={`${flagsWords(view.flags)} ${view.flags === 1 ? 'See it' : 'See them'}`}>
             <ul className={styles['rows']}>
               {report.flags.map((flag, index) => (
-                <Flag key={index} flag={flag} />
+                <FlagRow key={index} flag={flag} />
               ))}
             </ul>
           </CardFold>
@@ -386,6 +389,20 @@ function NotDrafted({ view, revision }: { view: DraftedWorkflowView; revision: n
  * exists, an older card settles into one line, so only the newest asks anything. `pressed` is when the person sent the words the
  * Planner started it from, so its working time counts the Planner's own time too.
  */
+/** A flag for a key the platform doesn't hold has one way out for an Operator: add the system. */
+function FlagRow({ flag }: { flag: ExplainFlag }) {
+  const operator = isOperator(useMe().data)
+  return (
+    <Flag flag={flag}>
+      {flag.rule === 'no_platform_key' && operator ? (
+        <Link className={styles['linkButton']} to={ADD_SYSTEM_PATH}>
+          Add it in Settings, Systems
+        </Link>
+      ) : null}
+    </Flag>
+  )
+}
+
 export function DraftedCard({ draftedId, revision, pressed = null }: { draftedId: string; revision: number; pressed?: number | null }) {
   const query = useDrafted(draftedId)
   const view = query.data

@@ -46,7 +46,7 @@ const SCREENS: readonly Screen[] = [
   { name: 'Home', path: '/', heading: ANY_HEADING },
   { name: 'Workflows', path: '/workflows', heading: 'Workflows' },
   { name: 'Watchlist', path: '/software', heading: 'Software watchlist', lead: /^(?:(?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching)(?: · (?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching))*)$/ },
-  { name: 'Settings, Connections', path: '/settings', heading: 'Settings' },
+  { name: 'Settings, Systems', path: '/settings', heading: 'Settings' },
   { name: 'Settings, People and permissions', path: '/settings?tab=people', heading: 'Settings' },
   { name: 'Settings, AI model', path: '/settings?tab=model', heading: 'Settings' },
   { name: 'Settings, How it works', path: '/settings?tab=how', heading: 'Settings', operatorOnly: true },

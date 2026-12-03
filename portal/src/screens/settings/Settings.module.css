@@ -448,7 +448,7 @@
   }
 }
 
-/* Connections, as the sketch draws it: two cards across, one soft shadow each, nothing boxed inside a card. */
+/* Systems cards, as the sketch draws them: two cards across, one soft shadow each, nothing boxed inside a card. */
 .connections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -471,13 +471,6 @@
   border-radius: var(--r-lg);
   background: var(--surface);
   box-shadow: var(--shadow-2);
-}
-
-/* A system nobody set up is a dashed, flat card, so it reads as not there yet. */
-.connection[data-state='not_set_up'] {
-  border: 1.5px dashed var(--line-strong);
-  background: var(--subtle);
-  box-shadow: none;
 }
 
 .connectionTop {
@@ -591,15 +584,6 @@
 
 .connectionsPanel {
   gap: var(--space-5);
-}
-
-.tellFlow {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  min-width: 0;
-  padding-top: var(--space-5);
-  border-top: 1px solid var(--line);
 }
 
 /* The buttons sit at the card's foot, so a row of cards lines up. */

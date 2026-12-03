@@ -532,7 +532,7 @@ test(`PANEL-connection at ${String(width)} px: a connection that needs Alice ope
   await expect(heading(page)).toHaveText('Jira')
   await expect(panel(page)).toContainText('Connection')
   await expect(panel(page)).toContainText('Jira is not answering.')
-  await expect(panel(page).getByRole('link', { name: 'See it in Settings' })).toHaveAttribute('href', '/settings?tab=connections')
+  await expect(panel(page).getByRole('link', { name: 'See it in Settings' })).toHaveAttribute('href', '/settings?tab=systems')
   await expect(panel(page)).not.toContainText('Asked the admin')
   await shot(page, info, `c4-connection-${String(width)}`)
   await repair()

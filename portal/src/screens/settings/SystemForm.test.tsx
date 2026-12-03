@@ -1,0 +1,137 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it } from 'vitest'
+import pagerduty from '../../../../contracts/fixtures/settings/system.form.pagerduty.json'
+import postgres from '../../../../contracts/fixtures/settings/system.form.postgres.json'
+import zendesk from '../../../../contracts/fixtures/settings/system.form.zendesk.json'
+import { ApiProvider } from '../../api/context'
+import { createDevSession } from '../../api/session'
+import type { SystemFormOut, SystemId } from '../../api/types'
+import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
+import { initialValues, type FieldValues } from './systems'
+
+const ZEN = zendesk as SystemFormOut
+const PG = postgres as SystemFormOut
+const PD = pagerduty as SystemFormOut
+
+const text = (html: string) =>
+  html
+    .replace(/<[^>]*>/g, ' ')
+    .replaceAll('&#x27;', "'")
+    .replace(/\s+/g, ' ')
+    .replace(/ ([,.:])/g, '$1')
+    .trim()
+const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) => text(match[1] ?? ''))
+
+function draw(form: SystemFormOut, { values, phase = 'edit', problem = null, onBack }: { values?: FieldValues; phase?: FormPhase; problem?: string | null; onBack?: () => void } = {}): string {
+  const noop = () => undefined
+  return renderToStaticMarkup(
+    <SystemFormView form={form} values={values ?? initialValues(form.fields)} phase={phase} problem={problem} onChange={noop} onTest={noop} onDone={noop} onCancel={noop} onBack={onBack} firstField={null} />,
+  )
+}
+
+const FILLED = { subdomain: 'codesparks', email: 'ops@codesparks.example', apiToken: 'k-123' }
+
+describe('the system form, step 1', () => {
+  it('says what n8n says the system needs, and draws one box for each', () => {
+    const html = draw(ZEN)
+    expect(text(html)).toContain('Fill in what Zendesk needs')
+    expect(text(html)).toContain('n8n says Zendesk needs 3 things.')
+    for (const label of ['Subdomain', 'Email', 'API Token']) expect(html).toMatch(new RegExp(`<label[^>]*>${label}`))
+  })
+
+  it('marks a required field and gives each box a label a screen reader finds', () => {
+    const html = draw(ZEN)
+    expect(html.match(/aria-required="true"/g)).toHaveLength(3)
+    for (const id of [...html.matchAll(/<label for="([^"]+)"/g)].map((m) => m[1])) expect(html).toContain(`id="${id}"`)
+  })
+
+  it('draws a secret as a password box that no browser fills, with the vault words, and never with a value', () => {
+    const html = draw(ZEN, { values: FILLED })
+    const key = /<input[^>]*type="password"[^>]*>/.exec(html)?.[0] ?? ''
+    expect(key).toContain('autoComplete="new-password"')
+    expect(text(html)).toContain('It goes straight to the platform’s vault. Nobody sees it again, not even you.')
+    expect(text(html.replace(/<input[^>]*>/g, ''))).not.toContain('k-123')
+  })
+
+  it('starts a field from n8n’s default, as a number, a choice or text', () => {
+    const html = draw(PG)
+    expect(html).toMatch(/<input[^>]*type="number"[^>]*value="5432"/)
+    expect(html).toMatch(/<option value="disable" selected="">Disable|<option selected="" value="disable">/)
+    expect(html).toMatch(/<input[^>]*value="localhost"/)
+    expect(text(html)).toContain('n8n says Postgres needs 6 things.')
+  })
+
+  it('shows a way back to the list only when it was picked from one', () => {
+    expect(buttonsIn(draw(ZEN))).not.toContain('Pick another system')
+    expect(buttonsIn(draw(ZEN, { onBack: () => undefined }))).toContain('Pick another system')
+  })
+})
+
+describe('the system form, step 2', () => {
+  it('says which field to fill in first until the required ones are filled, and offers no button yet', () => {
+    const html = draw(ZEN)
+    expect(text(html)).toContain('Fill in Subdomain first')
+    expect(buttonsIn(html)).toEqual(['Cancel'])
+    expect(text(draw(ZEN, { values: { ...FILLED, email: '' } }))).toContain('Fill in Email first')
+  })
+
+  it('offers Test connection once they are filled', () => {
+    expect(buttonsIn(draw(ZEN, { values: FILLED }))).toEqual(['Test connection', 'Cancel'])
+  })
+
+  it('says it is asking while the test runs, and locks the boxes', () => {
+    const html = draw(ZEN, { values: FILLED, phase: 'testing' })
+    expect(text(html)).toContain('Asking Zendesk…')
+    expect(html).toMatch(/<fieldset[^>]*disabled/)
+    expect(buttonsIn(html)).toEqual(['Cancel'])
+  })
+
+  it('says the system answered and is Working only after a pass, then offers Done', () => {
+    const html = draw(ZEN, { values: { ...FILLED, apiToken: '' }, phase: 'pass' })
+    expect(text(html)).toContain('Zendesk answered. It is Working.')
+    expect(buttonsIn(html)).toEqual(['Done'])
+    expect(draw(ZEN, { values: FILLED })).not.toContain('answered')
+  })
+
+  it('shows the words n8n gave in a callout, and keeps the test button', () => {
+    const html = draw(ZEN, { values: FILLED, problem: 'Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings' })
+    expect(html).toMatch(/role="alert"/)
+    expect(text(html)).toContain('Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings')
+    expect(buttonsIn(html)).toEqual(['Test connection', 'Cancel'])
+  })
+
+  it('says a system n8n cannot test has no test, and offers Save, not a test it cannot run', () => {
+    const html = draw(PD, { values: { apiToken: 'k' } })
+    expect(text(html)).toContain('Test connection: Not available for this system')
+    expect(buttonsIn(html)).toEqual(['Save', 'Cancel'])
+    expect(text(html)).not.toMatch(/answered|Working/)
+  })
+
+  it('says the person can stop at any step', () => {
+    expect(text(draw(ZEN))).toContain('You can stop at any step. Nothing changes until the test passes.')
+  })
+})
+
+function drawLoaded(system: SystemId, form: SystemFormOut | undefined): string {
+  const session = createDevSession({ getItem: () => 'alice', setItem: () => undefined })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+  if (form) queryClient.setQueryData(['system-form', session.cacheScope(), system], form)
+  return renderToStaticMarkup(
+    <QueryClientProvider client={queryClient}>
+      <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+        <SystemForm system={system} onDone={() => undefined} onCancel={() => undefined} />
+      </ApiProvider>
+    </QueryClientProvider>,
+  )
+}
+
+describe('the system form as a component', () => {
+  it('draws the form from what n8n said, with nothing about Zendesk written into it', () => {
+    expect(text(drawLoaded('zendesk', ZEN))).toContain('n8n says Zendesk needs 3 things.')
+  })
+
+  it('says it is asking n8n while the form loads', () => {
+    expect(text(drawLoaded('zendesk', undefined))).toContain('Asking n8n what it needs')
+  })
+})
