@@ -971,7 +971,8 @@
         "target_changed",
         "out_of_order",
         "expired",
-        "test_run"
+        "test_run",
+        "not_deployed"
       ],
       "type": "string"
     },
@@ -2961,6 +2962,18 @@
         "connector": {
           "title": "Connector",
           "type": "string"
+        },
+        "deployed_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deployed By"
         },
         "external_reference": {
           "title": "External Reference",

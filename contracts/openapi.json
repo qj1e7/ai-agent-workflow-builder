@@ -109,7 +109,15 @@
         "additionalProperties": false,
         "properties": {
           "approval": {
-            "$ref": "#/components/schemas/ApprovalRef"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The request whose yes it makes its changes under. None when it makes them with no request on this run, under its version's deploy (ADR 0061)."
           },
           "events_url": {
             "title": "Events Url",
@@ -5108,7 +5116,8 @@
           "target_changed",
           "out_of_order",
           "expired",
-          "test_run"
+          "test_run",
+          "not_deployed"
         ],
         "type": "string"
       },
@@ -19576,6 +19585,17 @@
             "title": "Connector",
             "type": "string"
           },
+          "deployed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployed By"
+          },
           "external_reference": {
             "title": "External Reference",
             "type": "string"
@@ -19722,6 +19742,18 @@
             "title": "Connector",
             "type": "string"
           },
+          "deployed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who deployed the version that made it with no approval on this run (ADR 0061). None when an Approver approved it on this run.",
+            "title": "Deployed By"
+          },
           "external_reference": {
             "title": "External Reference",
             "type": "string"
@@ -19816,6 +19848,12 @@
             },
             "title": "Results",
             "type": "array"
+          },
+          "test": {
+            "default": false,
+            "description": "A test run's first write: the test ends here, passed. Nothing was made, and `of` is how many changes it would make, so the block passes nothing on (spike DG-S2).",
+            "title": "Test",
+            "type": "boolean"
           }
         },
         "required": [

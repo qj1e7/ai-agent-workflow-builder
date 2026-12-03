@@ -597,7 +597,8 @@
       "approved_by": [
         "bob"
       ],
-      "url": "/jira/MOCK-143"
+      "url": "/jira/MOCK-143",
+      "deployed_by": null
     }
   },
   {
@@ -618,7 +619,8 @@
       "approved_by": [
         "bob"
       ],
-      "url": "/jira/MOCK-144"
+      "url": "/jira/MOCK-144",
+      "deployed_by": null
     }
   },
   {
@@ -639,7 +641,8 @@
       "approved_by": [
         "bob"
       ],
-      "url": "/jira/MOCK-145"
+      "url": "/jira/MOCK-145",
+      "deployed_by": null
     }
   },
   {

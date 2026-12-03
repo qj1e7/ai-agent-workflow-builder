@@ -46,7 +46,7 @@ interface CardProps {
 function ApprovalCard({ request, main, nameOf }: CardProps) {
   const run = useRun(request.approvalId === null ? request.runId : '')
   if (request.approvalId !== null) return <RequestCard request={{ ...request, approvalId: request.approvalId }} main={main} nameOf={nameOf} />
-  const approvalId = run.data && 'approval' in run.data ? run.data.approval.approval_id : null
+  const approvalId = run.data && 'approval' in run.data ? (run.data.approval?.approval_id ?? null) : null
   return approvalId === null ? READING(run.isError) : <RequestCard request={{ ...request, approvalId }} main={main} nameOf={nameOf} />
 }
 
