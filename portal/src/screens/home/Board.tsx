@@ -53,7 +53,10 @@ function WorkflowTile({ tile, steps, now, nameOf }: TileProps) {
   )
 }
 
-/** A drafted workflow sent for approval: its name, its card's pill, and where it stands in its row's words on Workflows. It opens its card in the chat. */
+/**
+ * A drafted workflow sent for approval: its name, its card's pill, and where it stands in its row's words on Workflows, with no label,
+ * as that row has none. A draft has not run, so the line is never its last run. It opens its card in the chat.
+ */
 function DraftedTile({ item, now }: { item: DraftedItemView; now: Date }) {
   const ids = useId()
   const { name, sub } = draftedRowWords(item, now)
@@ -68,9 +71,8 @@ function DraftedTile({ item, now }: { item: DraftedItemView; now: Date }) {
           <Pill tone={pill.tone}>{pill.label}</Pill>
         </span>
         <span className={styles['steps']} />
-        <span id={`${ids}-meta`} className={styles['meta']}>
-          <b>Last run</b>
-          <span>{sub}</span>
+        <span id={`${ids}-meta`} className={`${styles['meta']} ${styles['metaLine']}`}>
+          {sub}
         </span>
       </Link>
     </li>

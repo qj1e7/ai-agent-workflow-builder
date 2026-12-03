@@ -96,7 +96,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
     (ask: PlannerAnswerIn, shown: string, restore: string | null) => {
       const to = act(user)
       const chat = chatOf(thread)
-      to({ type: 'sent', text: shown, chat })
+      to({ type: 'sent', text: shown, chat, at: Date.now() })
       askPlanner({ ...ask, chat }).then(
         (reply) => to({ type: 'answered', reply, typed: shown }),
         () => {

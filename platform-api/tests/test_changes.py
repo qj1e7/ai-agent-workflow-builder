@@ -395,6 +395,19 @@ def test_the_card_names_what_changed_as_far_as_it_fits_and_says_how_many_more():
     assert 0 < shown < 3 and f"And {len(long) - shown} more." in said
 
 
+async def test_only_a_setting_the_sandbox_copy_changed_says_it_was_set_there(c: ChangeLab):
+    """Walkthrough 3, F-07: the change approval said Set in the sandbox under every setting,
+    though only the run time had changed."""
+    _, _, sent = await c.sent()
+
+    settings = (await c.page(sent["approval_id"], "bob"))["report"]["settings"]
+
+    said = {"".join(part["text"] for part in s["label"]): s["said"] for s in settings}
+    assert said.pop("Run time") == "Set in the sandbox"
+    assert said, "the workflow has settings the change left alone"
+    assert set(said.values()) == {"Not changed"}, said
+
+
 async def test_the_yes_tries_it_beside_the_live_version_and_puts_it_live_once_its_test_passes(
     c: ChangeLab,
 ):

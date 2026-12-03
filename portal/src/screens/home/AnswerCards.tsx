@@ -620,10 +620,12 @@ interface AnswerProps {
   readonly typed: string
   readonly page: Page
   readonly focus?: string | null
+  /** When the person sent what this answers, so a draft it started counts its time from the press. */
+  readonly pressed?: number | null
 }
 
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
-export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
+export function Answer({ reply, typed, page, focus = null, pressed = null }: AnswerProps) {
   const asker = useAsker()
   switch (reply.answer) {
     case 'setup_card':
@@ -690,7 +692,7 @@ export function Answer({ reply, typed, page, focus = null }: AnswerProps) {
     case 'decide':
       return null
     case 'draft_started':
-      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} />
+      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} />
   }
 }
 
