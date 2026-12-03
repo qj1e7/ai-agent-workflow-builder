@@ -122,6 +122,7 @@ class Tells:
         self.n8n.executions[execution] = ExecutionFacts(WORKFLOW, mode, None, nonce, "v1")
 
     async def call(self, execution: str, work: Any, node: str) -> object:
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def tell(self, execution: str = "101", tell: TellCall = BOTH) -> object:

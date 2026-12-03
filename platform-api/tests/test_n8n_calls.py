@@ -116,9 +116,15 @@ SAFE_BY_ALICE = RanVersion("safe", Publisher(ALICE), deployed=DEPLOYED)
 @dataclass
 class FakeN8n:
     executions: dict[str, ExecutionFacts] = field(default_factory=dict[str, ExecutionFacts])
+    calling: dict[str, str] = field(default_factory=dict[str, str])
+    """The block that calls our API now in each execution, which n8n runs now, as the
+    harnesses set it. A block a test pins in ExecutionFacts.running wins."""
 
     async def execution(self, execution_id: N8nExecutionId) -> ExecutionFacts | None:
-        return self.executions.get(execution_id)
+        facts = self.executions.get(execution_id)
+        if facts is None or facts.running is not None:
+            return facts
+        return replace(facts, running=self.calling.get(execution_id))
 
 
 @dataclass
@@ -216,6 +222,7 @@ class Calls:
         self, execution: str, work: Work | None = None, node: str = "Read release"
     ) -> object:
         work = work or ReadCall("github_releases", REPO, None)
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def runs(self) -> list[RunRecord]:

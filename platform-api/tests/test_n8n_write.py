@@ -714,3 +714,22 @@ async def test_safety_a_write_call_naming_a_block_n8n_isn_t_running_is_refused(w
     assert await w.tickets() == []
     run = await w.run()
     assert not isinstance(run.state, Succeeded)
+
+
+async def test_safety_a_propose_call_naming_a_block_n8n_isn_t_running_is_refused(w: Writes):
+    """The lead's third security finding on DG7: a write with no Ask makes what its feeding
+    blocks proposed, so each proposal's block must be the one n8n runs, never the call's word
+    for it. A call that names Propose B while n8n runs Propose A is refused, and nothing of it
+    is made."""
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    running(w, "101", "Propose A")
+
+    forged = await w.call("101", PROPOSE_A, "Propose B")
+
+    assert forged == NOT_THE_RUNNING_BLOCK
+    running(w, "101", UNASKED_WRITE)
+    answer = await w.write(node=UNASKED_WRITE)
+    assert answer == WriteAnswer(0, 0, ())
+    assert await w.tickets() == []
