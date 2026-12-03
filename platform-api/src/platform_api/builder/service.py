@@ -166,6 +166,7 @@ from platform_api.orchestration import (
     read_flow,
     tools_used,
     unchecked,
+    workflow_digest,
     write_tools_used,
 )
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId, new_id
@@ -1829,8 +1830,10 @@ class Builder:
         (ADR 0058, decision 5), tried with the one real test run: written over n8n's draft under
         the version compare, beside the version in use, which stays live, then run by hand once
         as a test run that stops at the yes and writes nothing (ADR 0044), whether the workflow
-        is on or paused. Only while the version it was made from is still in use, checked under
-        the workflow's lock: else STALE. Answers why not in words."""
+        is on or paused. The draft n8n holds for it is kept as tried, with the document and digest
+        the yes was for, before the test run starts, so the version check knows what that run
+        runs. Only while the version it was made from is still in use, checked under the
+        workflow's lock: else STALE. Answers why not in words."""
         if self._n8n is None:
             return NOT_TAKEN
         rules = await self.todays_rules()
@@ -1865,6 +1868,18 @@ class Builder:
             await uow.conn.execute(
                 "UPDATE builder.use_cases SET n8n_draft_id = %s WHERE use_case_id = %s",
                 (put.draft, use_case_id),
+            )
+            await uow.conn.execute(
+                "INSERT INTO builder.tried_versions (n8n_version_id, use_case_id, document,"
+                " digest, tried_by, tried_at) VALUES (%s, %s, %s, %s, %s, %s)",
+                (
+                    put.draft,
+                    use_case_id,
+                    json(document),
+                    workflow_digest(document),
+                    by.user_id,
+                    uow.now,
+                ),
             )
         view = await self.get_use_case(use_case_id)
         if view is None:
