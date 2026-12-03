@@ -646,14 +646,14 @@ async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab:
 
 async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     plan = release_check().model_dump()
-    plan["blocks"][1]["parameters"]["source"] = "jira_tickets"
+    plan["blocks"][2]["parameters"]["action"] = "jira.delete_project"
     lab.drafter.answers = [drafted(WorkflowPlan.model_validate(plan))]
     view = await lab.start()
 
     assert (view["risky"], view["can_deploy"]) == (0, False)
-    why = "Can't run on this platform as it is: reads a place the team hasn't allowed."
+    why = "Can't run on this platform as it is: proposes a change the team hasn't allowed."
     assert view["why_not_deploy"] == why
-    assert [f["rule"] for f in view["report"]["flags"]] == ["read_place_not_allowed"]
+    assert [f["rule"] for f in view["report"]["flags"]] == ["change_not_allowed"]
     refused = await lab.deploy(view["drafted_id"], view["revision"])
     assert (refused.status_code, refused.json()["detail"]) == (409, why)
 
