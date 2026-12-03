@@ -86,7 +86,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
 }
 
 /**
- * The person's messages and the Planner's answers, newest last. One polite region reads each answer's sentence once, and a
+ * The person's messages and the Planner's answers, newest last. One polite region reads the newest answer's sentence as it is now, and a
  * newer answer replaces the older one there. The thread lives on the page and is never saved.
  */
 export function Thread({ thread, now, page, memory }: ThreadProps) {
