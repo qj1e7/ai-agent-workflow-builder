@@ -496,7 +496,7 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
     copy["nodes"].append({"name": "Added", "type": "n8n-nodes-base.noOp", "parameters": {}})
     copy["settings"]["timezone"] = "Europe/London"
 
-    candidate = candidate_of(copy, live, {})
+    candidate = candidate_of(copy, live, {}, "uc1")
 
     assert candidate["settings"]["errorWorkflow"] == "wfError", "the platform's settings stay"
     assert candidate["pinData"] == {"Notify": [{"json": {"ok": True}}]}
@@ -506,6 +506,36 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
         "Added “Added”.",
         "Changed its settings: the time zone.",
     ]
+
+
+def test_a_candidate_with_n8n_s_own_block_first_gets_record_the_run_before_it():
+    live = {
+        "name": "Hacker News digest",
+        "nodes": [
+            {"name": "Every day", "type": "n8n-nodes-base.scheduleTrigger", "parameters": {}},
+            {"name": "Tell", "type": "CUSTOM.wabTell", "parameters": {}},
+        ],
+        "connections": {"Every day": {"main": [[{"node": "Tell", "type": "main", "index": 0}]]}},
+        "settings": {},
+    }
+    copy = sandbox_form(live)
+    copy["nodes"].append(
+        {"name": "Top stories", "type": "n8n-nodes-base.hackerNews", "parameters": {}}
+    )
+    copy["connections"] = {
+        "Every day": {"main": [[{"node": "Top stories", "type": "main", "index": 0}]]},
+        "Top stories": {"main": [[{"node": "Tell", "type": "main", "index": 0}]]},
+    }
+
+    candidate = candidate_of(copy, live, {}, "uc1")
+
+    assert candidate["connections"]["Every day"]["main"] == [
+        [{"node": "Record the run", "type": "main", "index": 0}]
+    ]
+    assert candidate["connections"]["Record the run"]["main"] == [
+        [{"node": "Top stories", "type": "main", "index": 0}]
+    ]
+    assert candidate_of(live, live, {}, "uc1")["nodes"] == live["nodes"], "ours already first"
 
 
 async def test_a_candidate_that_isn_t_what_the_approver_saw_is_never_tried(c: ChangeLab):

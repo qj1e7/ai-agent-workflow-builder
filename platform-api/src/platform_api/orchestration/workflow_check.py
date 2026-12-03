@@ -1279,7 +1279,7 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "Runs before any of our steps",
         "Our first step records the run and checks its version. Before it, nothing is checked.",
         "One of our steps comes first, so every run is recorded.",
-        FixedForYou("Put one of our steps first, so every run is recorded."),
+        FixedForYou("Added Record the run after each trigger, so every run is recorded."),
     ),
     "no_run_time": FlagRow(
         "Has no time to run",

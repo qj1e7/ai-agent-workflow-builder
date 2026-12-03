@@ -59,7 +59,7 @@ from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
-from tests.test_drafted_layout import release_check
+from tests.test_drafted_layout import hacker_news, release_check
 from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
@@ -483,6 +483,20 @@ async def test_a_drafted_release_check_with_nothing_needed_and_no_flags_can_be_s
         }
     ]
     assert report["flags"] == []
+
+
+async def test_a_draft_that_reads_hacker_news_first_gets_record_the_run_and_can_be_sent(lab: Lab):
+    lab.drafter.answers = [drafted(hacker_news())]
+    view = await lab.start()
+
+    assert (view["needed"], view["flags"], view["can_send"]) == (0, 0, True)
+    assert [b["name"] for b in view["blocks"]][:4] == [
+        "Every Monday",
+        "Start from the Portal",
+        "Record the run",
+        "Top stories",
+    ]
+    assert "runs_before_ours" in [c["rule"] for c in view["report"]["fixed"]]
 
 
 async def test_a_setting_still_needed_holds_the_send_with_how_many_are_left(lab: Lab):

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from platform_api.orchestration import (
+    CALLS,
     GITHUB_RELEASES,
     KEY_FOR_TYPE,
     KEYS,
@@ -53,6 +54,7 @@ NEWER = "Newer?"
 CREATE_TICKET = "Create ticket"
 MAKE_CHANGES = "Make the approved changes"
 START = "Start from the Portal"
+RECORD = "Record the run"
 ABOUT = "About this workflow"
 READ_WATCHLIST = "Read the watchlist"
 CHECK_WATCHLIST = "Check the watchlist"
@@ -235,7 +237,7 @@ class _Canvas:
         outputs[exit_index].append({"node": target, "type": "main", "index": input_index})
 
     def document(self, plan: LayoutPlan | DraftedLayout) -> Document:
-        return {
+        laid: Document = {
             "name": plan.name,
             "nodes": self.nodes,
             "connections": self.connections,
@@ -246,6 +248,7 @@ class _Canvas:
             },
             **({"pinData": self.pins} if self.pins else {}),
         }
+        return record_runs(laid, self.key)
 
 
 def _starts(canvas: _Canvas, plan: LayoutPlan) -> list[str]:
@@ -438,11 +441,11 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
     """The workflow drafter's plan as an n8n workflow (ADR 0051, flow step 3). Each setting's
     value goes where its placeholder stands, and a setting with no value keeps its placeholder, so
     the check reads it as still needed. Then it adds what every layout adds and the model never
-    writes: the Sticky Note, Start from the Portal joined to what each trigger starts, the team
-    time zone, the error workflow, saved progress, retries on our blocks, and pinned output on
-    n8n's own blocks that could change or send something. Record the run after each trigger comes
-    with build step 10, here, before the wires. The yes and the keys go on after this, as for
-    every layout (`add_yes`, `attach_keys`)."""
+    writes: the Sticky Note, Start from the Portal joined to what each trigger starts, Record the
+    run after each trigger (`record_runs`), the team time zone, the error workflow, saved progress,
+    retries on our blocks, and pinned output on n8n's own blocks that could change or send
+    something. The yes and the keys go on after this, as for every layout (`add_yes`,
+    `attach_keys`)."""
     plan = drafted.plan
     canvas = _Canvas(drafted.use_case_id)
     _note(canvas, plan.name, drafted.portal_link, "Drafted by the Workflow drafter.")
@@ -552,6 +555,62 @@ def _skipped(block: PlanBlock) -> str:
     return (
         skipped_in_tests(key.said) if key is not None else f"{block.name} skipped in the test run."
     )
+
+
+def record_runs(document: Document, key: str) -> Document:
+    """Record the run after each trigger whose first block is not one of ours that calls the
+    platform, with the trigger's way out led through it (ADR 0051, section 3). Its call links the
+    run and checks the version before any of n8n's own blocks runs, so every run is recorded.
+    Triggers that lead to the same blocks share one, as the schedule and Start from the Portal do.
+    A trigger already followed by one of ours is left as it is, so this never adds a second."""
+    nodes = cast(list[dict[str, Any]], document["nodes"])
+    connections = cast(dict[str, dict[str, list[list[dict[str, Any]]]]], document["connections"])
+    by_name = {str(node["name"]): node for node in nodes}
+    shared: dict[tuple[tuple[str, int], ...], list[str]] = {}
+    for name, node in by_name.items():
+        spec = NODE_TYPES.get(str(node.get("type")))
+        if spec is None or not spec.starts or node.get("disabled"):
+            continue
+        targets = (connections.get(name, {}).get("main") or [[]])[0] or []
+        if not targets or all(_records(by_name.get(str(t["node"]))) for t in targets):
+            continue
+        led = tuple(sorted((str(t["node"]), int(t.get("index", 0))) for t in targets))
+        shared.setdefault(led, []).append(name)
+    if not shared:
+        return document
+    result: Document = deepcopy(document)
+    nodes = cast(list[dict[str, Any]], result["nodes"])
+    connections = cast(dict[str, dict[str, list[list[dict[str, Any]]]]], result["connections"])
+    taken = set(by_name)
+    for led, triggers in shared.items():
+        name = free_name(RECORD, taken)
+        taken.add(name)
+        x, y = cast(list[float], by_name[triggers[0]].get("position") or [0, 0])
+        nodes.append(
+            {
+                "id": block_id(key, name),
+                "name": name,
+                "type": TYPE_OF["record"],
+                "typeVersion": 1,
+                "position": [x + STEP // 2, y + ROW // 2],
+                "parameters": {},
+                **RETRY,
+            }
+        )
+        connections[name] = {
+            "main": [[{"node": node, "type": "main", "index": index} for node, index in led]]
+        }
+        for trigger in triggers:
+            connections[trigger]["main"][0] = [{"node": name, "type": "main", "index": 0}]
+    return result
+
+
+def _records(node: Mapping[str, Any] | None) -> bool:
+    """One of ours that calls the platform, and so links the run and checks its version."""
+    if node is None or node.get("disabled"):
+        return False
+    spec = NODE_TYPES.get(str(node.get("type")))
+    return spec is not None and spec.kind in CALLS
 
 
 FIXED_SETTINGS: Mapping[str, str] = {

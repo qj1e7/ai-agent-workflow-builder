@@ -49,6 +49,7 @@ from platform_api.orchestration import (
     WorkflowPlan,
 )
 from tests.support import TEAM_ZONE
+from tests.test_drafted_layout import checked, hacker_news
 
 GOLDEN = Path(__file__).parent / "golden" / "n8n"
 ERROR_WORKFLOW = "wfErrorReporter01"
@@ -399,7 +400,8 @@ def test_fixed_for_you_lists_what_code_made_sure_of_only_when_code_laid_it_out()
         "no_yes_before_write",
     }, "no key and no block of n8n's to put after ours"
     react_fixed = {c.rule for c in report_of(react()).fixed}
-    assert {"not_platform_key", "key_not_made", "runs_before_ours"} <= react_fixed
+    assert {"not_platform_key", "key_not_made"} <= react_fixed
+    assert "runs_before_ours" not in react_fixed, "our Read comes first, so nothing was added"
     assert "no_yes_before_write" not in react_fixed, "it has no write to put a yes before"
     for cleared in fastapi_report.fixed:
         added = FLAG_RULES[cleared.rule].clears
@@ -921,3 +923,16 @@ def test_a_write_with_its_yes_and_a_flag_of_another_kind_still_waits_for_its_yes
     report = report_of(document)
     assert [f.rule for f in report.flags] == ["key_not_made"]
     assert [(a.block.text, a.decides) for a in report.approves] == [("Create ticket", EachRun(1))]
+
+
+def test_record_the_run_is_a_step_and_fixed_for_you_but_never_in_in_short() -> None:
+    report = report_of(checked(hacker_news()))
+
+    assert (
+        "runs_before_ours",
+        "Added Record the run after each trigger, so every run is recorded.",
+    ) in {(c.rule, c.words) for c in report.fixed}
+    assert [
+        (s.name.text, s.ours, s.tag) for s in report.steps if s.name.text == "Record the run"
+    ] == [("Record the run", True, "Records the run")]
+    assert "Record" not in text(report.in_short)

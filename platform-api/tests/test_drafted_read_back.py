@@ -10,7 +10,16 @@ from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back
 from platform_api.builder.drafted_settings import Source
 from platform_api.orchestration import DrafterFacts, WorkflowPlan
 from platform_api.shared import UserId
-from tests.test_drafted_layout import ZONE, block, checked, nodes, release_check, setting, wire
+from tests.test_drafted_layout import (
+    ZONE,
+    block,
+    checked,
+    hacker_news,
+    nodes,
+    release_check,
+    setting,
+    wire,
+)
 
 FACTS = DrafterFacts(
     jira_projects=["MOCK", "OPS"],
@@ -410,3 +419,12 @@ def test_two_blocks_sharing_one_id_are_refused_with_words():
         "“Tell support” and “Tell copy” in n8n share one id, which n8n's editor never makes. "
         "Delete one of them in the sandbox, then press Done in the sandbox again."
     )
+
+
+def test_record_the_run_is_left_out_and_what_led_into_it_leads_on_where_it_led():
+    plan = hacker_news()
+
+    read = back(edited_from(plan), plan)
+
+    assert read.plan.blocks == plan.blocks
+    assert read.plan.wires == plan.wires

@@ -551,8 +551,10 @@ def _applies(rule: RuleId, flow: Flow) -> bool:
     match rule:
         case "no_yes_before_write":
             return bool(flow.of_kind("write"))
-        case "not_platform_key" | "key_not_made" | "key_for_other_block" | "runs_before_ours":
+        case "not_platform_key" | "key_not_made" | "key_for_other_block":
             return bool(flow.of_kind("system"))
+        case "runs_before_ours":
+            return bool(flow.of_kind("record"))
         case _:
             return True
 

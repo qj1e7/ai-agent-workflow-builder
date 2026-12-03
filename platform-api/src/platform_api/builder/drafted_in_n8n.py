@@ -56,8 +56,8 @@ from platform_api.orchestration import (
 )
 from platform_api.shared import UserId
 
-LAID_OUT: Final = frozenset({"n8n-nodes-base.stickyNote", TYPE_OF["start"]})
-"""Blocks the layout adds again: the Sticky Note and Start from the Portal."""
+LAID_OUT: Final = frozenset({"n8n-nodes-base.stickyNote", TYPE_OF["start"], TYPE_OF["record"]})
+"""Blocks the layout adds again: the Sticky Note, Start from the Portal and Record the run."""
 NODE_FIELDS: Final = frozenset(
     {"id", "name", "type", "typeVersion", "position", "parameters", "credentials", "webhookId"}
 )
@@ -132,7 +132,9 @@ def read_back_any(
     plan = WorkflowPlan(
         name=name[:NAME_LIMIT],
         blocks=list(blocks.values()),
-        wires=_wires(cast(dict[str, Any], connections), blocks),
+        wires=_wires(
+            _past_records(cast(dict[str, Any], connections), cast(list[object], nodes)), blocks
+        ),
         settings=[],
     )
     read = _with_places_typed(plan, {}, facts, None, run_time, notes)
@@ -172,7 +174,9 @@ def read_back(
         )
         for n in kept
     }
-    wires = _wires(cast(dict[str, Any], connections), blocks)
+    wires = _wires(
+        _past_records(cast(dict[str, Any], connections), cast(list[object], nodes)), blocks
+    )
     laid_nodes = cast(list[dict[str, Any]], laid.get("nodes") or [])
     was = {str(n.get("name")): cast(dict[str, Any], n.get("parameters") or {}) for n in laid_nodes}
     if (twins := _shared_id(kept)) is not None:
@@ -380,6 +384,41 @@ def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> 
                 f"back yet. {AGAIN}"
             )
     return None
+
+
+def _past_records(connections: Mapping[str, Any], nodes: Sequence[object]) -> dict[str, Any]:
+    """The links with each Record the run stepped over, so what led into one leads on to where
+    it led. The layout puts Record the run back after each trigger, so one that was moved or
+    deleted in n8n comes back where it belongs."""
+    records = frozenset(
+        str(cast(dict[str, Any], n).get("name"))
+        for n in nodes
+        if isinstance(n, dict) and cast(dict[str, Any], n).get("type") == TYPE_OF["record"]
+    )
+
+    def first_exit(name: str) -> list[dict[str, Any]]:
+        main = cast(list[Any], cast(dict[str, Any], connections.get(name) or {}).get("main") or [])
+        return cast(list[dict[str, Any]], (main or [[]])[0] or [])
+
+    def led_to(target: dict[str, Any], seen: frozenset[str]) -> list[dict[str, Any]]:
+        name = str(target.get("node"))
+        if name not in records:
+            return [target]
+        if name in seen:
+            return []
+        return [led for onward in first_exit(name) for led in led_to(onward, seen | {name})]
+
+    stepped: dict[str, Any] = {}
+    for source, outputs in connections.items():
+        exits: list[list[dict[str, Any]]] = []
+        for targets in cast(list[Any], cast(dict[str, Any], outputs).get("main") or []):
+            unique: dict[tuple[str, int], dict[str, Any]] = {}
+            for target in cast(list[dict[str, Any]], targets or []):
+                for led in led_to(target, frozenset()):
+                    unique.setdefault((str(led.get("node")), int(led.get("index") or 0)), led)
+            exits.append(list(unique.values()))
+        stepped[source] = {"main": exits}
+    return stepped
 
 
 def _wires(connections: Mapping[str, Any], blocks: Mapping[str, PlanBlock]) -> list[PlanWire]:

@@ -842,7 +842,11 @@ async def test_done_reads_a_workflow_built_from_nothing_back_as_any_draft_s(lab:
 
     assert (after["revision"], after["made_by"], after["name"]) == (2, "n8n", "Morning check")
     assert (after["state"], after["in_n8n"]) == ("draft", None)
-    assert [b["name"] for b in after["blocks"]][-2:] == [trigger["name"], "Nothing to do"]
+    assert [b["name"] for b in after["blocks"]][-3:] == [
+        trigger["name"],
+        "Record the run",
+        "Nothing to do",
+    ], "the layout puts Record the run after the trigger"
     assert after["report"] is not None, "checked again, as any read-back"
 
 

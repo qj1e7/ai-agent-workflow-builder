@@ -5,12 +5,15 @@ from typing import Any
 
 from platform_api.builder.layout import (
     ABOUT,
+    RECORD,
     RETRY,
     START,
     DraftedLayout,
     lay_out_drafted,
+    record_runs,
 )
 from platform_api.orchestration import (
+    TYPE_OF,
     KnownOptions,
     WorkflowPlan,
     add_yes,
@@ -99,6 +102,28 @@ def release_check(run_time: str | None = "monday 09:00") -> WorkflowPlan:
                 ),
                 setting("jira_project", "jira_project", "MOCK", "Propose a ticket", "place"),
             ],
+        }
+    )
+
+
+def hacker_news() -> WorkflowPlan:
+    """n8n's own Hacker News read straight after the schedule, then our Tell."""
+    return WorkflowPlan.model_validate(
+        {
+            "name": "Hacker News digest",
+            "blocks": [
+                block("Every Monday", "n8n-nodes-base.scheduleTrigger", 1.4, rule="<<run_time>>"),
+                block(
+                    "Top stories",
+                    "n8n-nodes-base.hackerNews",
+                    1,
+                    resource="all",
+                    operation="getAll",
+                ),
+                block("Tell the team", "CUSTOM.wabTell", 1, where="channel", what="result"),
+            ],
+            "wires": [wire("Every Monday", "Top stories"), wire("Top stories", "Tell the team")],
+            "settings": [setting("run_time", "run_time", "monday 09:00", "Every Monday", "rule")],
         }
     )
 
@@ -207,3 +232,32 @@ def test_n8n_s_own_block_that_posts_gets_pinned_output_so_a_test_run_sends_nothi
 
     assert list(document["pinData"]) == ["Post in Slack"]
     assert "retryOnFail" not in nodes(document)["Post in Slack"]
+
+
+def test_record_the_run_comes_between_each_trigger_and_n8n_s_own_first_block():
+    document = checked(hacker_news())
+    flow = read_flow(document)
+
+    assert [e.target for e in flow.after("Every Monday")] == [RECORD]
+    assert [e.target for e in flow.after(START)] == [RECORD]
+    assert [e.target for e in flow.after(RECORD)] == ["Top stories"]
+    assert nodes(document)[RECORD]["type"] == TYPE_OF["record"]
+    assert {k: nodes(document)[RECORD][k] for k in RETRY} == RETRY
+    assert grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings == ()
+
+
+def test_record_the_run_is_added_once_and_never_after_one_of_ours_that_records_the_run():
+    document = laid(hacker_news())
+
+    assert record_runs(document, "uc_01JDRAFTED") is document
+    assert [n["type"] for n in document["nodes"]].count(TYPE_OF["record"]) == 1
+    assert RECORD not in nodes(laid(release_check()))
+
+
+def test_a_trigger_that_leads_to_one_of_ours_turned_off_gets_record_the_run():
+    document = laid(release_check())
+    nodes(document)["Read new releases"]["disabled"] = True
+
+    again = record_runs(document, "uc_01JDRAFTED")
+
+    assert [e.target for e in read_flow(again).after("Every Monday")] == [RECORD]

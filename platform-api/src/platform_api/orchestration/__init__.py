@@ -319,6 +319,7 @@ from platform_api.orchestration.watch_store import (
 )
 from platform_api.orchestration.workflow_check import (
     ASK_EXITS,
+    CALLS,
     FLAG_RULES,
     GRADING_RULES,
     NODE_TYPES,
@@ -526,6 +527,7 @@ __all__ = [
     "release_of",
     "Grade",
     "ASK_EXITS",
+    "CALLS",
     "writes",
     "N8nDocument",
     "NODE_TYPES",

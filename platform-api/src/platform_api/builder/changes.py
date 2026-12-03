@@ -57,6 +57,7 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.explain import view_of
 from platform_api.builder.fixes import STALE as FIX_STALE
 from platform_api.builder.fixes import Tries, Trying
+from platform_api.builder.layout import record_runs
 from platform_api.builder.service import NOT_TAKEN, UNREAD_TEST
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import SIMULATING, Simulations
@@ -286,11 +287,12 @@ def said(row: ChangeRow, state: ChangeState) -> str:
 
 
 def candidate_of(
-    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, str]
+    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, str], use_case_id: str
 ) -> dict[str, Any]:
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each
-    block it still has, and the platform's keys put back (ADR 0058, point 2)."""
+    block it still has, Record the run after each trigger, and the platform's keys put back (ADR
+    0058, point 2)."""
     kept = sandbox_form(copy)
     names = {str(node.get("name")) for node in kept["nodes"]}
     pins = cast(Mapping[str, Any], live.get("pinData") or {})
@@ -303,7 +305,7 @@ def candidate_of(
     }
     if kept_pins := {name: deepcopy(pin) for name, pin in pins.items() if name in names}:
         document["pinData"] = kept_pins
-    return attach_keys(document, keys)
+    return attach_keys(record_runs(document, use_case_id), keys)
 
 
 # The copy in the sandbox n8n
@@ -601,7 +603,7 @@ class Changes:
             base = await _version_document(uow.conn, row.use_case_id, row.base_version)
             if sandbox_digest(copy) == sandbox_digest(base):
                 return Refused(NOTHING_CHANGED)
-            candidate = candidate_of(copy, base, team.known.keys)
+            candidate = candidate_of(copy, base, team.known.keys, row.use_case_id)
             graded = grade(candidate, team.error_workflow, team.time_zone, team.known)
             await uow.conn.execute(
                 "UPDATE builder.changes SET document = %s, digest = %s, grade = %s,"
