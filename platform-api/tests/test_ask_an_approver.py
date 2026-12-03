@@ -36,6 +36,7 @@ from platform_api.orchestration.n8n_calls import (
     too_much_to_show,
 )
 from platform_api.orchestration.runs import (
+    DEADLINES,
     AwaitingApproval,
     Expired,
     Failed,
@@ -443,3 +444,36 @@ async def test_an_item_with_broken_text_gets_a_plain_refusal_and_stops_the_run(w
     assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
     run = await w.run()
     assert isinstance(run.state, Failed) and run.state.failure.message == words
+
+
+async def test_a_retried_run_s_new_execution_gets_its_own_new_request(w: Writes):
+    """The Fable review of DG-ASK, minor 1: a run that stops after a Yes to carry on, as at n8n's
+    own block, is retried from the start in a new execution. Its ask must not replay the first
+    execution's approved request, which nothing would wake it for, so it waited for good."""
+    deployed_with(w, AskStep(2, (REMOVE,)))
+    await ask(w, "101")
+    first = await w.approval_id()
+    await w.decide(BOB, step=0)
+    await w.decide(ERIN, step=1)
+    await w.tick()
+    assert isinstance((await w.run_of("101")).state, Working)
+    await w.tick(DEADLINES[Working] + timedelta(seconds=1))
+    assert isinstance((await w.run_of("101")).state, Failed)
+    w.retried("102", of="101")
+    await w.call("102", RecordCall(), "Record the run")
+    answer = await w.call("102", AskCall(resume_url("102"), LEAVERS), ASK)
+    assert isinstance(answer, Waiting) and answer.request_id != first
+    run = await w.run_of("102")
+    assert isinstance(run.state, AwaitingApproval) and run.state.approval_id == answer.request_id
+    detail = await w.orchestrator.get_approval(answer.request_id, BOB)
+    assert detail is not None and len(detail.request.policy.steps) == 2
+    for step, by in enumerate((BOB, ERIN)):
+        decided = await w.orchestrator.decide(
+            answer.request_id, by, step, Verdict.APPROVE, detail.request.digest
+        )
+        assert isinstance(decided, Decided)
+    await w.tick()
+    assert [(b["execution_id"], b["request_id"]) for _, b in w.waits.posts] == [
+        ("101", first),
+        ("102", answer.request_id),
+    ]
