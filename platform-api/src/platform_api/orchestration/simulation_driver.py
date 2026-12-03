@@ -26,6 +26,7 @@ from urllib.parse import quote
 import httpx
 from pydantic import BaseModel, ValidationError
 
+from platform_api.orchestration.n8n_calls import EditorList
 from platform_api.orchestration.sandbox import CopyOwner
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
 from platform_api.orchestration.scenarios import KINDS, ScenarioSpec
@@ -59,6 +60,7 @@ DRAFT_SECONDS: Final = 60.0
 """The most a call about a draft's copy or an account takes: a few calls to the sandbox n8n."""
 DRAFTS: Final = "/simulation/v1/drafts"
 ACCOUNTS: Final = "/simulation/v1/accounts"
+EDITOR_LISTS: Final = "/simulation/v1/editor-lists"
 NOT_TAKEN: Final = "The sandbox can't take this draft as it is."
 
 
@@ -281,6 +283,25 @@ class SimulationClient:
         _didnt_answer(answer)
         return SandboxDidntAnswer()
 
+    async def send_editor_lists(self, lists: Sequence[EditorList]) -> SandboxDidntAnswer | None:
+        """What n8n's editor lists for our blocks, by name, so the sandbox editor lists it too
+        (DG12). The gateway keeps only the last lists sent."""
+        body = {
+            "lists": [
+                {
+                    "kind": each.kind,
+                    "of": dict(each.of),
+                    "options": [{"id": o.id, "name": o.name} for o in each.options],
+                }
+                for each in lists
+            ]
+        }
+        answer = await self._sandbox("PUT", EDITOR_LISTS, body, DRAFT_SECONDS)
+        if answer is not None and answer.status_code == 204:
+            return None
+        _didnt_answer(answer)
+        return SandboxDidntAnswer()
+
     async def _post(self, path: str, body: Mapping[str, Any]) -> httpx.Response | NotSimulated:
         answer = await self._send("POST", path, body)
         if answer is None:
@@ -360,12 +381,15 @@ def _answered[T: BaseModel](
 
 
 def _refused(answer: httpx.Response) -> NotSimulated:
-    """A version the mock setup refuses names each block it can't run. Anything else that fits
-    no scenario is the cases'. Neither changes on a second try."""
+    """A version the mock setup refuses names each block it can't run, or says which holds a key.
+    Anything else that fits no scenario is the cases'. None changes on a second try."""
     try:
         refused = CopyRefused.model_validate_json(answer.content)
     except ValidationError:
         return NotSimulated(DONT_FIT, again=False)
+    keys = [b.why for b in refused.blocks if b.kind == "key"]
+    if keys:
+        return NotSimulated(f"Nothing was tried. {keys[0]}", again=False)
     names = list(dict.fromkeys(b.block for b in refused.blocks))
     if not names:
         return NotSimulated(DONT_FIT, again=False)

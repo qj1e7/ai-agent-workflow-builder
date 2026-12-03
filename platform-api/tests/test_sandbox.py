@@ -12,7 +12,7 @@ from typing import Any
 import httpx
 import pytest
 
-from platform_api.orchestration.mock_setup import SetupRefused, plan_copy
+from platform_api.orchestration.mock_setup import MockSetup, plan_copy
 from platform_api.orchestration.n8n import N8nApi
 from platform_api.orchestration.sandbox import (
     NOT_KEPT,
@@ -42,7 +42,7 @@ REAL_RUN = {"Read releases": [{"json": {"tag_name": "read by a real run"}}]}
 
 
 def drafted() -> dict[str, Any]:
-    """A revision with blocks the class file turns off, and pinned output a real run read."""
+    """A revision with HTTP Request and Code, and pinned output a real run read."""
     return {**version(http_request(), RUN_CODE), "pinData": REAL_RUN}
 
 
@@ -102,10 +102,12 @@ def test_the_sandbox_form_names_no_key_and_keeps_every_block() -> None:
     assert json.dumps(given, sort_keys=True) == before
 
 
-def test_the_simulation_refuses_what_a_drafts_copy_keeps() -> None:
-    refused = plan_copy(drafted(), keys(), {})
-    assert isinstance(refused, SetupRefused)
-    assert {b.block for b in refused.blocks} == {"Call anything", "Run code"}
+def test_the_simulation_runs_what_a_drafts_copy_keeps_with_no_real_key() -> None:
+    setup = plan_copy(drafted(), keys(), {})
+    assert isinstance(setup, MockSetup)
+    modes = {b.block: b.mode for b in setup.blocks}
+    assert (modes["Call anything"], modes["Run code"]) == ("runs", "runs")
+    assert not any(real in json.dumps(setup.document) for real in REAL)
 
 
 def test_the_sandbox_digest_counts_what_the_copy_keeps_and_nothing_else() -> None:

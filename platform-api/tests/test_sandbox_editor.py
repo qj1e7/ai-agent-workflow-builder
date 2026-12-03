@@ -130,6 +130,62 @@ async def test_a_request_from_another_origin_is_refused(origin: str):
     assert n8n.seen == []
 
 
+def sent(method: str, path: str, body: bytes = b"{}") -> bytes:
+    return (
+        f"{method} {path} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: {ORIGIN}\r\n"
+        f"Content-Length: {len(body)}\r\n\r\n"
+    ).encode() + body
+
+
+KEY_WRITES = [
+    "/rest/credentials",
+    "/rest/credentials/",
+    "/rest/credentials/sim-mock-github",
+    "/rest/credentials/test",
+    "/rest/credentials/sim-mock-github/transfer",
+    "/rest/credentials/sim-mock-github/share",
+    "/rest/credentials?includeData=true",
+    "/REST/Credentials",
+    "/rest/%63redentials",
+    "/rest/instance-ai/gateway/credentials",
+    "/rest/projects/p1/agents/v2/a1/integrations/slack/managed/credentials",
+    "/rest/projects/p1/agents/v2/a1/integrations/slack/managed/credentials/c1/finalize",
+    "/rest/ai/free-credits",
+]
+"""Each route of n8n 2.42.6 that saves a key, read from the image: the credentials API, Instance
+AI's gateway, an agent's Slack app, and free AI credits, in the case and spelling n8n would still
+route."""
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("path", KEY_WRITES)
+async def test_nobody_can_add_change_or_remove_a_key_in_the_sandbox_by_hand(method: str, path: str):
+    """The sandbox holds only the mock keys the gateway makes through n8n's API (P2), so a real key
+    typed into its editor never reaches n8n."""
+    async with editor() as n8n, door(Forward(n8n.address, HOST)) as at:
+        answer = await send(at, sent(method, path))
+    assert answer.startswith(b"HTTP/1.1 403 ")
+    assert n8n.seen == []
+
+
+@pytest.mark.parametrize(
+    "request_bytes",
+    [
+        get("/rest/credentials"),
+        get("/rest/credentials/sim-mock-github"),
+        get("/credentials"),
+        sent("POST", "/rest/workflows"),
+        sent("PATCH", "/rest/workflows/w1"),
+        sent("POST", "/rest/login"),
+    ],
+)
+async def test_the_keys_can_still_be_listed_and_a_workflow_saved(request_bytes: bytes):
+    async with editor() as n8n, door(Forward(n8n.address, HOST)) as at:
+        answer = await send(at, request_bytes)
+    assert answer.startswith(b"HTTP/1.1 200 OK")
+    assert len(n8n.seen) == 1
+
+
 @pytest.mark.parametrize(
     "path",
     [

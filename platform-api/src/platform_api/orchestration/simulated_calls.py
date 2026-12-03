@@ -26,7 +26,7 @@ import asyncio
 import logging
 import re
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal, Protocol, cast
@@ -56,6 +56,7 @@ from platform_api.orchestration.n8n_calls import (
     Answer,
     AskCall,
     CallResult,
+    EditorList,
     NodeCall,
     NodeKind,
     NodeOption,
@@ -375,6 +376,7 @@ class SimulatedCalls:
         self._links: dict[N8nExecutionId, str] = {}
         self._kept: dict[tuple[N8nExecutionId, str], tuple[str, CallResult]] = {}
         self._wakes: set[asyncio.Task[None]] = set()
+        self._lists: dict[tuple[OptionKind, frozenset[tuple[str, str]]], list[NodeOption]] = {}
 
     def start(self, workflow_id: str, scenario: Scenario) -> SimulatedRun:
         """A new simulated run of one workflow, with the nonce its start item must carry."""
@@ -397,9 +399,14 @@ class SimulatedCalls:
         if nonce in self._runs:
             self._forget(nonce)
 
+    def keep_lists(self, lists: Sequence[EditorList]) -> None:
+        """The lists platform-api sent, in place of those it sent before (DG12)."""
+        self._lists = {(each.kind, _asked(each.of)): list(each.options) for each in lists}
+
     async def options(self, kind: OptionKind, of: Mapping[str, str]) -> list[NodeOption]:
-        """Nobody edits a workflow in the simulation n8n, so its editor lists nothing."""
-        return []
+        """What the sandbox editor lists for our blocks: the names platform-api read and sent, so
+        the gateway reaches no real system for them. Nothing until it sends them."""
+        return list(self._lists.get((kind, _asked(of)), []))
 
     async def report(self, reporter: N8nExecutionId, failed: N8nExecutionId) -> FailureResult:
         """n8n runs no error workflow for a run by hand, so a report is rare here. It is kept on
@@ -681,3 +688,9 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
             return "try_again", 503, detail, None
         case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")
+
+
+def _asked(of: Mapping[str, str]) -> frozenset[tuple[str, str]]:
+    """A query of the editor's lists, without the workflow it has open, which only the watchlist's
+    own workflow changes, and the sandbox never holds that."""
+    return frozenset((name, value) for name, value in of.items() if name != "workflow")

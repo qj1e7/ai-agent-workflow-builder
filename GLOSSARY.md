@@ -289,7 +289,7 @@ One run of one scenario through the simulation gateway. It is kept apart from ru
 _Avoid_: Test run, dry run
 
 **Mock setup**:
-The copy of one workflow version in the sandbox n8n that code builds for a simulation. n8n's own blocks for a system with a mock get a mock key, and those with no mock get pinned output and show as not tried. The copy names no real key (ADR 0054, ADR 0061).
+The copy of one workflow version in the sandbox n8n that code builds for a simulation. n8n's own blocks for a system with a mock get a mock key, Code runs, HTTP Request runs when it is written out to a mock, and any other block gets pinned output and shows as not tried. The copy names no real key, and a version with a key left in it is refused (ADR 0054, ADR 0061).
 _Avoid_: Test copy, sandbox workflow
 
 **Scenario**:

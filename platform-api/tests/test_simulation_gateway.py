@@ -5,6 +5,7 @@ answer and asks nobody. Every write is refused, and what it would have written i
 sends nothing. The record is what the scenario grader reads."""
 
 import json
+import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -33,7 +34,9 @@ from platform_api.orchestration.n8n import ExecutionRecord, N8nApi
 from platform_api.orchestration.n8n_calls import (
     TEST_RUN_WRITES_NOTHING,
     AskCall,
+    EditorList,
     NodeCall,
+    NodeOption,
     NotFoundAtSource,
     ProposeCall,
     ReadFailed,
@@ -53,6 +56,7 @@ from platform_api.orchestration.simulated_calls import (
 )
 from platform_api.orchestration.simulation_driver import (
     NoSandboxAccount,
+    SandboxDidntAnswer,
     SandboxRefused,
     SimulationClient,
 )
@@ -74,7 +78,7 @@ from platform_api.shared import ApprovalId, N8nExecutionId
 from tests import fake_n8n
 from tests.declared import FakeNodeCalls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD
-from tests.test_mock_setup import REAL, FakeSimulationN8n, http_request, version
+from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, version
 
 # Made up at run time. None is a real key.
 NODE_KEY = secrets.token_hex(24)
@@ -110,6 +114,7 @@ ASK = {**FROM, "node_name": "Ask for a yes", "resume_url": RESUME}
 WRITE = {**FROM, "node_name": "Make the approved changes"}
 TELL = {**FROM, "node_name": "Tell", "where": "channel", "what": "result"}
 KEY = {"X-Wab-Node-Key": NODE_KEY}
+JSON = {"Content-Type": "application/json"}
 
 
 class FakeN8n:
@@ -640,9 +645,72 @@ def test_a_failure_report_fails_no_run(gw: Gateway) -> None:
     assert gw.record(nonce)["calls"][-1]["kind"] == "failure"
 
 
-def test_the_editor_lists_are_empty(gw: Gateway) -> None:
-    answer = gw.client.get("/internal/v1/n8n/options?kind=agents", headers=KEY)
-    assert answer.json() == {"options": []}
+LISTS = "/simulation/v1/editor-lists"
+TEAM_LISTS = {
+    "lists": [
+        {
+            "kind": "places",
+            "of": {"source": "jira_tickets"},
+            "options": [{"id": "SUP", "name": "SUP"}, {"id": "OPS", "name": "OPS"}],
+        },
+        {
+            "kind": "places",
+            "of": {"action": "jira.create_ticket"},
+            "options": [{"id": "SUP", "name": "SUP"}],
+        },
+        {"kind": "agents", "of": {}, "options": [{"id": "crd_compare", "name": "Compare"}]},
+    ]
+}
+
+
+def options(gw: Gateway, query: str) -> Any:
+    answer = gw.client.get(f"/internal/v1/n8n/options?{query}", headers=KEY)
+    assert answer.status_code == 200, answer.text
+    return answer.json()["options"]
+
+
+def test_the_editor_lists_nothing_until_platform_api_sends_its_lists(gw: Gateway) -> None:
+    assert options(gw, "kind=agents") == []
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+def test_our_blocks_list_the_teams_places_by_name_as_platform_api_sent_them(gw: Gateway) -> None:
+    """platform-api reads the names, and sends them over the link, so the gateway lists them in
+    the sandbox editor and reaches no real system itself (DG12)."""
+    assert signed_call(gw, "PUT", LISTS, TEAM_LISTS).status_code == 204
+    places = options(gw, "kind=places&source=jira_tickets&workflow=wfAnyone")
+    assert places == [{"id": "SUP", "name": "SUP"}, {"id": "OPS", "name": "OPS"}]
+    assert options(gw, "kind=places&action=jira.create_ticket") == [{"id": "SUP", "name": "SUP"}]
+    assert options(gw, "kind=agents") == [{"id": "crd_compare", "name": "Compare"}]
+    assert options(gw, "kind=places&source=github_releases") == []
+    assert options(gw, "kind=write_actions") == []
+
+    fewer = {"lists": [{"kind": "agents", "of": {}, "options": []}]}
+    assert signed_call(gw, "PUT", LISTS, fewer).status_code == 204
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+def test_lists_not_signed_with_the_sandbox_routes_secret_change_nothing(gw: Gateway) -> None:
+    for secret in (START_SECRET, NODE_KEY, OTHER_SECRET):
+        assert signed_call(gw, "PUT", LISTS, TEAM_LISTS, secret).status_code == 401
+    assert options(gw, "kind=places&source=jira_tickets") == []
+
+
+@pytest.mark.parametrize(
+    "lists",
+    [
+        {"lists": [{"kind": "secrets", "of": {}, "options": []}]},
+        {"lists": [{"kind": "agents", "of": {"workflow": "wf1"}, "options": []}]},
+        {"lists": [{"kind": "agents", "of": {}, "options": [{"id": "x" * 201, "name": "x"}]}]},
+        {"lists": [{"kind": "agents", "of": {}, "options": [{"id": "x"}]}]},
+    ],
+)
+def test_lists_that_are_not_the_editors_are_refused_and_change_nothing(
+    gw: Gateway, lists: dict[str, Any]
+) -> None:
+    assert signed_call(gw, "PUT", LISTS, TEAM_LISTS).status_code == 204
+    assert signed_call(gw, "PUT", LISTS, lists).status_code == 422
+    assert options(gw, "kind=agents") == [{"id": "crd_compare", "name": "Compare"}]
 
 
 @pytest.mark.anyio
@@ -863,12 +931,24 @@ def test_a_copy_request_not_signed_with_the_start_secret_makes_nothing(gw: Gatew
     assert gw.simulation_n8n.done == []
 
 
-def test_a_version_with_a_block_that_is_off_is_refused_and_makes_nothing(gw: Gateway) -> None:
-    answer = ask_copy(gw, {"version": version(http_request())})
+def test_a_version_with_http_request_and_code_is_copied_and_both_run(gw: Gateway) -> None:
+    answer = ask_copy(gw, {"version": version(http_request(), code())})
+    assert answer.status_code == 201, answer.text
+    modes = {b["block"]: b["mode"] for b in answer.json()["blocks"]}
+    assert (modes["Call anything"], modes["Run code"]) == ("runs", "runs")
+    assert answer.json()["not_tried"] == ["Read issues", "Post in Teams"]
+    assert not any(real in json.dumps(gw.simulation_n8n.done[-1][1]) for real in REAL)
+
+
+def test_a_version_the_setup_cant_copy_as_it_is_is_refused_and_makes_nothing(
+    gw: Gateway,
+) -> None:
+    twin = {**version()["nodes"][-1], "id": "twin"}
+    answer = ask_copy(gw, {"version": version(twin)})
     assert answer.status_code == 422
     refused = answer.json()
-    assert [b["block"] for b in refused["blocks"]] == ["Call anything"]
-    assert "send what a run read" in refused["blocks"][0]["why"]
+    assert [b["block"] for b in refused["blocks"]] == [twin["name"]]
+    assert "Two blocks" in refused["blocks"][0]["why"]
     assert gw.simulation_n8n.done == []
 
 
@@ -1200,6 +1280,32 @@ async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_check
 
 
 @pytest.mark.anyio
+async def test_platform_apis_client_sends_the_editor_lists_as_the_gateway_checks() -> None:
+    gateway = Gateway()
+    transport = httpx.ASGITransport(app=gateway.app)
+    client = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    sent = [EditorList("places", {"source": "jira_tickets"}, (NodeOption("SUP", "Support"),))]
+    assert await client.send_editor_lists(sent) is None
+    assert await gateway.calls.options("places", {"source": "jira_tickets"}) == [
+        NodeOption("SUP", "Support")
+    ]
+    other = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        OTHER_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    assert await other.send_editor_lists([]) == SandboxDidntAnswer()
+    await client.close()
+    await other.close()
+
+
+@pytest.mark.anyio
 async def test_a_copy_given_back_on_done_goes_to_its_person_again_as_it_is_after_a_restart() -> (
     None
 ):
@@ -1312,6 +1418,36 @@ def test_a_start_secret_shorter_than_32_characters_is_refused() -> None:
     assert held.start_secret == START_SECRET[:32]
 
 
+def test_every_route_but_health_refuses_a_call_any_block_in_the_sandbox_could_make(
+    gw: Gateway,
+) -> None:
+    """n8n's SSRF protection lets every block in the sandbox, HTTP Request and Code included, call
+    the gateway by name (spike DG-S2). No block can read a secret, so every route but /healthz
+    refuses a call that is neither signed nor sends the node key, whatever it asks."""
+    nonce = gw.run()
+    filled = {"owner": OWNER, "digest": DIGEST, "workflow_id": "wfKept1", "nonce": nonce}
+    made = make_draft(gw)
+    assert made.status_code == 201, made.text
+    sandbox_before, simulation_before = list(gw.sandbox.calls), list(gw.simulation_n8n.done)
+    body = json.dumps({"version": version(), "email": ALICE, **READ}).encode()
+    routes = [
+        (method.upper(), path)
+        for path, methods in gw.app.openapi()["paths"].items()
+        for method in methods
+        if path != "/healthz"
+    ]
+    for method, path in routes:
+        target = re.sub(r"\{(\w+)\}", lambda m: filled[m.group(1)], path)
+        answer = gw.client.request(method, f"{target}?kind=places", content=body, headers=JSON)
+        assert answer.status_code == 401, (method, path, answer.status_code)
+    assert len(routes) == 24, routes
+    for page in ("/openapi.json", "/docs", "/redoc"):
+        assert gw.client.get(page).status_code == 404, page
+    assert (gw.sandbox.calls, gw.simulation_n8n.done) == (sandbox_before, simulation_before)
+    assert gw.record(nonce)["calls"] == []
+    assert gw.client.get("/healthz").status_code == 200
+
+
 def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
     app = gw.client.app
     assert isinstance(app, FastAPI)
@@ -1332,6 +1468,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/drafts/{owner}/{digest}/move",
         "/simulation/v1/accounts",
         "/simulation/v1/accounts/end",
+        "/simulation/v1/editor-lists",
         *real,
     }
 

@@ -1,7 +1,7 @@
 """The mock setup (ADR 0054, section 4): code builds the copy of a workflow version that the
 simulation n8n runs, from the class file. Each block gets one mode, recorded so the results can say
-what was not tried. A block the class file turns off or does not know is refused, and nothing is
-made. The copy names only mock keys, made in the simulation n8n with made-up values."""
+what was not tried. No block is refused: HTTP Request and Code run as they are, and a block with no
+mock is pinned. The copy names only mock keys, made in the simulation n8n with made-up values."""
 
 import json
 import secrets
@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import (
     BlockMode,
     Copied,
@@ -35,7 +36,14 @@ REAL_GITHUB = {"githubApi": {"id": "wab-github-read", "name": "The platform's Gi
 REAL_JIRA = {"jiraSoftwareServerApi": {"id": "wab-jira-read", "name": "The platform's Jira key"}}
 REAL_SLACK = {"slackApi": {"id": "wab-slack-send", "name": "The platform's Slack key"}}
 REAL_TEAMS = {"microsoftOAuth2Api": {"id": "staff-teams-key", "name": "Someone's Teams key"}}
-REAL = ("wab-github-read", "wab-jira-read", "wab-slack-send", "staff-teams-key", "Someone's")
+REAL = (
+    "wab-github-read",
+    "wab-jira-read",
+    "wab-slack-send",
+    "staff-teams-key",
+    "staff-header-key",
+    "Someone's",
+)
 
 
 def node(
@@ -202,53 +210,359 @@ def test_every_system_block_says_how_a_simulation_stands_in_for_it() -> None:
                 pytest.fail(f"{name} says nothing of how a simulation stands in for it")
 
 
-# Unknown or unlisted blocks are refused, never passed through
+# Every block is copied: HTTP Request and Code run as they are, any other is pinned
+
+REAL_HEADER = {"httpHeaderAuth": {"id": "staff-header-key", "name": "Someone's header key"}}
+NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
+NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
+KEY_IN = "A value in “{block}” looks like a key. Put keys on Settings, Systems, not in a block."
+KEY_IN_THE_WORKFLOW = (
+    "A value in this workflow looks like a key. Put keys on Settings, Systems, not in a block."
+)
+CALLS_OUT = (
+    "It calls an address that isn't written out to one of the simulation's mocks, so its output "
+    "is pinned."
+)
 
 
 def http_request() -> dict[str, Any]:
-    return node("Call anything", "n8n-nodes-base.httpRequest", 4.2, {"url": "https://x.example"})
+    return node(
+        "Call anything",
+        "n8n-nodes-base.httpRequest",
+        4.2,
+        {"url": "http://mock-github:8200/repos/langchain-ai/langgraph/releases"},
+        REAL_HEADER,
+    )
+
+
+def code() -> dict[str, Any]:
+    return node("Run code", "n8n-nodes-base.code", 2, {"jsCode": "return $input.all();"})
+
+
+def test_http_request_to_a_mock_and_code_run_as_they_are_with_no_key() -> None:
+    given = version(http_request(), code())
+    setup = planned(given)
+    assert modes(setup)["Call anything"] == ("runs", None)
+    assert modes(setup)["Run code"] == ("runs", None)
+    copy = nodes_of(setup)
+    for name, written in (("Call anything", http_request()), ("Run code", code())):
+        assert "credentials" not in copy[name], name
+        assert copy[name]["parameters"] == written["parameters"], name
+    assert setup.not_tried == ("Read issues", "Post in Teams")
+
+
+def call(url: str, **options: Any) -> dict[str, Any]:
+    parameters: dict[str, Any] = {"url": url}
+    if options:
+        parameters["options"] = options
+    return node("Call anything", "n8n-nodes-base.httpRequest", 4.2, parameters)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://mock-github:8200/repos/langchain-ai/langgraph/releases",
+        "http://MOCK-GITHUB:8200/repos/langchain-ai/langgraph/releases?per_page=5",
+        "https://slack.com/api/chat.postMessage",
+        "https://slack.com",
+    ],
+)
+def test_http_request_runs_only_at_an_address_written_out_to_a_mock_here(url: str) -> None:
+    assert modes(planned(version(call(url))))["Call anything"] == ("runs", None)
+
+
+@pytest.mark.parametrize(
+    ("url", "options"),
+    [
+        ("https://api.github.com/repos/langchain-ai/langgraph/releases", {}),
+        ("http://10.0.0.5:8200/", {}),
+        ("http://gateway:8600/internal/v1/n8n/options", {}),
+        ("http://mock-jira:8700/rest/api/2/search", {}),
+        ("={{ $json.url }}", {}),
+        ("=http://mock-github:8200/{{ $json.path }}", {}),
+        ("http://mock-github:8200@evil.example/", {}),
+        ("http://evil.example\\@mock-github:8200/", {}),
+        ("http://mock-github.evil.example/", {}),
+        ("http://mock-github:8200/#@evil.example", {}),
+        ("ftp://mock-github:8200/", {}),
+        ("mock-github:8200/repos", {}),
+        ("", {}),
+        ("http://mock-github:8200/", {"proxy": "http://proxy.example:3128"}),
+        (
+            "http://mock-github:8200/",
+            {"pagination": {"pagination": {"nextURL": "=https://evil.example/{{ $page }}"}}},
+        ),
+    ],
+)
+def test_http_request_anywhere_else_is_pinned(url: str, options: dict[str, Any]) -> None:
+    """Fail closed: the simulation may have a way out where its networks are not as compose
+    builds them, so HTTP Request runs only where the copy can see it goes to a mock."""
+    setup = planned(version(call(url, **options)))
+    assert modes(setup)["Call anything"] == ("pinned", None)
+    assert {b.block: b.why for b in setup.blocks}["Call anything"] == CALLS_OUT
+    assert "Call anything" in setup.not_tried
+
+
+def test_http_request_to_mock_jira_runs_only_where_mock_jira_runs() -> None:
+    to_jira = version(call("http://mock-jira:8700/rest/api/2/search"))
+    assert modes(planned(to_jira, jira=JIRA))["Call anything"] == ("runs", None)
+    assert modes(planned(to_jira))["Call anything"] == ("pinned", None)
+
+
+# A key typed into a block never reaches the copy
+
+SECRET = "made-up-" + secrets.token_hex(12)
+GITHUB_SHAPED = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2"
+
+
+def test_a_key_typed_into_a_block_never_reaches_the_copy() -> None:
+    """Whatever mode a block gets, its parameters go to the simulation n8n. A header, query or
+    body value under a name for a key, and anything shaped like a key in any block, is hidden."""
+    typed = call(f"http://mock-github:8200/releases?api_key={SECRET}&page=2")
+    typed["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {
+            "parameters": [
+                {"name": "Authorization", "value": f"Basic {SECRET}"},
+                {"name": "X-Api-Key", "value": SECRET},
+                {"name": "privateToken", "value": f"={SECRET}"},
+                {"name": "Accept", "value": "application/json"},
+            ]
+        },
+        "sendQuery": True,
+        "queryParameters": {
+            "parameters": [
+                {"name": "access_token", "value": SECRET},
+                {"name": "author", "value": "Alice"},
+            ]
+        },
+        "sendBody": True,
+        "specifyBody": "json",
+        "jsonBody": json.dumps({"client_secret": SECRET, "title": "A new release"}),
+    }
+    kept = node(
+        "Keep it",
+        "n8n-nodes-base.set",
+        3.4,
+        {"assignments": {"assignments": [{"id": "a", "name": "token", "value": SECRET}]}},
+    )
+    coded = node("Run code", "n8n-nodes-base.code", 2, {"jsCode": f'const k = "{GITHUB_SHAPED}";'})
+    ours = node(
+        "Read more", "CUSTOM.wabRead", 1, {"source": "github_releases", "place": GITHUB_SHAPED}
+    )
+    setup = planned(version(typed, kept, coded, ours))
+    text = json.dumps(setup.document)
+    assert SECRET not in text
+    assert GITHUB_SHAPED not in text
+    copy = nodes_of(setup)
+    sent = copy["Call anything"]["parameters"]
+    headers = {h["name"]: h["value"] for h in sent["headerParameters"]["parameters"]}
+    assert headers["Accept"] == "application/json"
+    query = {q["name"]: q["value"] for q in sent["queryParameters"]["parameters"]}
+    assert query["author"] == "Alice"
+    assert json.loads(sent["jsonBody"])["title"] == "A new release"
+    assert sent["url"].startswith("http://mock-github:8200/releases?")
+    assert sent["url"].endswith("&page=2")
+    assert modes(setup)["Call anything"] == ("runs", None)
+
+
+def test_a_value_sent_with_a_request_that_cant_be_read_is_hidden_whole() -> None:
+    """No guessing: a header, query or body value that is an expression other than one plain
+    reference, or JSON that doesn't parse, may hold a key in a form no shape finds."""
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {
+        "sendBody": True,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({token: '" + SECRET + "'}) }}",
+        "sendHeaders": True,
+        "specifyHeaders": "json",
+        "jsonHeaders": '{"X-Custom": "' + SECRET,
+        "sendQuery": True,
+        "queryParameters": {
+            "parameters": [
+                {"name": "q", "value": "={{ 'made-' + '" + SECRET + "' }}"},
+                {"name": "id", "value": "={{ $json.id }}"},
+                {"name": "page", "value": "2"},
+            ]
+        },
+    }
+    sent = nodes_of(planned(version(typed)))["Call anything"]["parameters"]
+    assert SECRET not in json.dumps(sent)
+    assert sent["jsonBody"] == sent["jsonHeaders"] == HIDDEN
+    query = {q["name"]: q["value"] for q in sent["queryParameters"]["parameters"]}
+    assert query == {"q": HIDDEN, "id": "={{ $json.id }}", "page": "2"}
+
+
+def test_json_written_as_an_expression_is_read_and_its_keys_hidden() -> None:
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {"jsonBody": '={"api_key": "' + SECRET + '", "title": "New"}'}
+    body = nodes_of(planned(version(typed)))["Call anything"]["parameters"]["jsonBody"]
+    assert body.startswith("=")
+    assert json.loads(body[1:]) == {"api_key": HIDDEN, "title": "New"}
+
+
+def test_a_field_named_for_a_key_is_hidden_wherever_it_sits_in_one_of_n8ns_blocks() -> None:
+    typed = node(
+        "Sign in",
+        "n8n-nodes-base.somethingNew",
+        1,
+        {"user": "alice", "password": SECRET, "options": {"clientSecret": SECRET, "size": 3}},
+    )
+    sent = nodes_of(planned(version(typed)))["Sign in"]["parameters"]
+    assert sent == {
+        "user": "alice",
+        "password": HIDDEN,
+        "options": {"clientSecret": HIDDEN, "size": 3},
+    }
+
+
+def test_a_block_keeps_only_what_n8n_runs_it_by_and_a_key_in_a_note_goes() -> None:
+    noted = code()
+    noted |= {
+        "notes": f"The key is {SECRET}",
+        "notesInFlow": True,
+        "color": 3,
+        "pinData": [{"json": {"key": SECRET}}],
+        "onError": "continueRegularOutput",
+        "retryOnFail": True,
+        "maxTries": 2,
+    }
+    setup = planned(version(noted))
+    assert SECRET not in json.dumps(setup.document)
+    assert set(nodes_of(setup)["Run code"]) == {
+        "id",
+        "name",
+        "type",
+        "typeVersion",
+        "position",
+        "parameters",
+        "onError",
+        "retryOnFail",
+        "maxTries",
+    }
+
+
+def test_a_version_with_a_block_named_like_a_key_is_refused_and_never_names_it() -> None:
+    named = node(f"Read {GITHUB_SHAPED}", "n8n-nodes-base.noOp", 1)
+    refused = plan_copy(version(named), keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [(b.why, b.kind) for b in refused.blocks] == [(KEY_IN_THE_WORKFLOW, "key")]
+
+
+def test_a_pair_whose_name_cant_be_read_as_written_has_its_value_hidden() -> None:
+    typed = call("http://mock-github:8200/releases")
+    typed["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {
+            "parameters": [
+                {"name": "={{ 'Author' + 'ization' }}", "value": SECRET},
+                {"name": "={{ $json.header }}", "value": SECRET},
+                {"name": 7, "value": SECRET},
+                {"name": "Accept", "value": "application/json"},
+            ]
+        },
+    }
+    sent = nodes_of(planned(version(typed)))["Call anything"]["parameters"]
+    values = [h["value"] for h in sent["headerParameters"]["parameters"]]
+    assert values == [HIDDEN, HIDDEN, HIDDEN, "application/json"]
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        pytest.param({"value": f'={{{{ $json["{GITHUB_SHAPED}"] }}}}'}, id="in-a-plain-reference"),
+        pytest.param({"options": {GITHUB_SHAPED: "x"}}, id="as-a-parameter-name"),
+    ],
+)
+def test_a_key_the_scrubber_leaves_stops_the_copy_and_names_its_block(
+    parameters: dict[str, Any],
+) -> None:
+    """The backstop: the whole copy is read again, and any key left in it refuses the version, so
+    the scrubber never has to know every form a key can take."""
+    refused = plan_copy(version(node("Keep it", "n8n-nodes-base.set", 3.4, parameters)), keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [(b.block, b.why, b.kind) for b in refused.blocks] == [
+        ("Keep it", KEY_IN.format(block="Keep it"), "key")
+    ]
+
+
+def test_a_key_in_a_links_target_stops_the_copy() -> None:
+    given = version()
+    given["connections"]["Is it new"]["main"][0].append(
+        {"node": GITHUB_SHAPED, "type": "main", "index": 0}
+    )
+    refused = plan_copy(given, keys(), {})
+    assert isinstance(refused, SetupRefused)
+    assert GITHUB_SHAPED not in repr(refused)
+    assert [b.why for b in refused.blocks] == [KEY_IN.format(block="Is it new")]
+
+
+def test_a_version_with_no_key_typed_in_is_copied_as_written() -> None:
+    given = version(http_request(), code())
+    copy = nodes_of(planned(given))
+    for written in given["nodes"]:
+        assert copy[written["name"]]["parameters"] == written["parameters"], written["name"]
 
 
 @pytest.mark.parametrize(
     ("extra", "why"),
     [
-        (http_request(), "send what a run read"),
-        (node("Run code", "n8n-nodes-base.code", 2), "runs code"),
-        (node("Something new", "n8n-nodes-base.somethingNew", 1), "does not know"),
-        (node("Old Slack", "n8n-nodes-base.slack", 1, {"text": "x"}), "version 1"),
+        (node("Something new", "n8n-nodes-base.somethingNew", 1), NO_MOCK),
+        (node("Wait a bit", "n8n-nodes-base.wait", 1.1, {"amount": 5}), NO_MOCK),
+        (
+            node("Call a query", "n8n-nodes-base.graphql", 1.1, {"endpoint": "https://x.example"}),
+            NO_MOCK,
+        ),
+        (node("Run another", "n8n-nodes-base.executeWorkflow", 1.2), NO_MOCK),
+        (node("Old Slack", "n8n-nodes-base.slack", 1, {"text": "x"}, REAL_SLACK), NOT_ANSWERED),
         (
             node("Make a release", "n8n-nodes-base.github", 1.1, {"resource": "release"}),
-            "release create",
+            NOT_ANSWERED,
         ),
         (
             node("Picked later", "n8n-nodes-base.github", 1.1, {"resource": "={{ $json.r }}"}),
-            "expression",
+            NOT_ANSWERED,
         ),
         (
             node("Read a feed", "n8n-nodes-base.rssFeedRead", 1.2, {"url": "={{ $json.link }}"}),
-            "address the run's data picks",
+            "no mock feed stands in for it yet",
         ),
-        (node(START, "n8n-nodes-base.noOp"), "Two blocks"),
+        (node("Ours, but new", "CUSTOM.wabRead", 99), NO_MOCK),
     ],
 )
-def test_a_block_the_class_file_does_not_turn_on_is_refused(extra: dict[str, Any], why: str):
-    refused = plan_copy(version(extra), keys(), {})
-    assert isinstance(refused, SetupRefused)
-    assert [b.block for b in refused.blocks] == [extra["name"]]
-    assert why in refused.blocks[0].why
+def test_any_other_block_is_pinned_and_shows_as_not_tried(extra: dict[str, Any], why: str):
+    setup = planned(version(extra))
+    assert modes(setup)[extra["name"]] == ("pinned", None)
+    assert why in str({b.block: b.why for b in setup.blocks}[extra["name"]])
+    assert extra["name"] in setup.not_tried
+    assert "credentials" not in nodes_of(setup)[extra["name"]]
+    assert setup.document["pinData"][extra["name"]] == [
+        {"json": {"pinned": {b.block: b.why for b in setup.blocks}[extra["name"]]}}
+    ]
 
 
-def test_every_refused_block_is_named_at_once() -> None:
-    refused = plan_copy(version(http_request(), node("Run code", "n8n-nodes-base.code", 2)), {}, {})
+def test_no_block_n8n_could_load_is_refused() -> None:
+    """Every type the class file names, on or off, and one it doesn't know, gets a mode."""
+    names = [*NODE_CLASSES.names(), "n8n-nodes-base.somethingNew"]
+    given = version(*(node(f"Block {i}", name, 1) for i, name in enumerate(names)))
+    setup = planned(given)
+    assert {b.block for b in setup.blocks} == {n["name"] for n in given["nodes"]}
+
+
+def test_two_blocks_with_one_name_are_refused_and_named_at_once() -> None:
+    refused = plan_copy(version(node(START, "n8n-nodes-base.noOp")), keys(), {"Nowhere": []})
     assert isinstance(refused, SetupRefused)
-    assert [b.block for b in refused.blocks] == ["Call anything", "Run code"]
+    assert [b.block for b in refused.blocks] == [START, "Nowhere"]
+    assert "Two blocks" in refused.blocks[0].why
 
 
 # Only mock keys, never a real one
 
 
 def test_the_copy_names_only_mock_keys_and_none_of_the_versions() -> None:
-    setup = planned(jira=JIRA)
+    setup = planned(version(http_request(), code()), jira=JIRA)
     made = {key.id for key in setup.keys}
     for each in setup.document["nodes"]:
         for kind, named in (each.get("credentials") or {}).items():
@@ -424,14 +738,14 @@ async def test_the_modes_of_a_version_are_read_without_making_anything() -> None
     n8n = FakeSimulationN8n()
     setups = MockSetups(n8n, keys())
     assert setups.modes(version()) == planned().blocks
-    assert isinstance(setups.modes(version(http_request())), SetupRefused)
+    assert isinstance(setups.modes(version(node(START, "n8n-nodes-base.noOp"))), SetupRefused)
     assert n8n.done == []
 
 
 @pytest.mark.anyio
 async def test_a_refused_version_makes_nothing() -> None:
     n8n = FakeSimulationN8n()
-    refused = await MockSetups(n8n, keys()).copy(version(http_request()), {})
+    refused = await MockSetups(n8n, keys()).copy(version(), {"Nowhere": []})
     assert isinstance(refused, SetupRefused)
     assert n8n.done == []
 

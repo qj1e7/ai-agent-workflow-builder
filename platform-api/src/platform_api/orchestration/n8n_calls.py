@@ -96,6 +96,7 @@ GITHUB_RELEASES = "github_releases"
 JIRA_TICKETS = "jira_tickets"
 CONFLUENCE_PAGE = "confluence_page"
 """The Read block's three sources, as its `source` names them."""
+READ_SOURCES = (GITHUB_RELEASES, JIRA_TICKETS, CONFLUENCE_PAGE)
 READ_LIMIT = 100
 """The most items one Read passes on (ADR 0027, long lists). It says when it stopped there."""
 
@@ -104,6 +105,20 @@ READ_LIMIT = 100
 class NodeOption:
     id: str
     name: str
+
+
+type ListedBy = Literal["source", "action", "agent"]
+"""What a query of the editor's lists names, other than the workflow it has open."""
+
+
+@dataclass(frozen=True)
+class EditorList:
+    """What n8n's editor lists for one query of our blocks, as the catalog answers it."""
+
+    kind: OptionKind
+    of: Mapping[str, str]
+    """By what it is listed, each key a ListedBy."""
+    options: tuple[NodeOption, ...]
 
 
 WATCHLIST_PLACE = NodeOption("watchlist", "Software watchlist")
@@ -1005,6 +1020,19 @@ class NodeCatalog:
                 return [NodeOption(item.name, item.name) for item in inputs]
             case "write_actions":
                 return [NodeOption(entry.id, entry.name) for entry in self._writes.values()]
+
+    async def editor_lists(self) -> list[EditorList]:
+        """The answer to each query n8n's editor can ask of our blocks, for an editor that is no
+        workflow's in particular: the sandbox editor's, which the simulation gateway answers
+        (DG12). So the watchlist's own place and checker are left out."""
+        asked: list[tuple[OptionKind, dict[str, str]]] = [
+            *(("places", {"source": source}) for source in READ_SOURCES),
+            *(("places", {"action": action}) for action in self._writes),
+            ("agents", {}),
+            *(("agent_inputs", {"agent": a.id}) for a in await self._facts.agents()),
+            ("write_actions", {}),
+        ]
+        return [EditorList(kind, of, tuple(await self.options(kind, of))) for kind, of in asked]
 
     async def _in_watchlist(self, of: Mapping[str, str]) -> bool:
         """The editor offers the watchlist's own blocks only in the watchlist's own workflow. A

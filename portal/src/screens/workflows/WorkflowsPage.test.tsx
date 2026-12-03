@@ -19,6 +19,8 @@ import { cardFrom, draftContent } from '../home/card'
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
 import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UnderstoodRowView, UseCaseView } from '../../api/types'
+import { EVERY_BLOCK_WORKS } from './n8nChange'
+import { BUILT_THERE } from './sandboxChange'
 import type { LastRun } from './workflow'
 import { needsTotal, pinnedOf } from '../home/home'
 
@@ -639,11 +641,12 @@ describe('Build it in the sandbox', () => {
   const MAINTAINER: Me = { ...CAROL, n8n_access: true }
   const sectionOf = (html: string) => /<section[^>]*data-section="build-in-sandbox"[\s\S]*?<\/section>/.exec(html)?.[0] ?? ''
 
-  it('is one button that opens the sandbox in a new tab, with the line that nothing runs for real before a yes', () => {
+  it('is one button that opens the sandbox in a new tab, with the lines that say what it starts and that every block works', () => {
     const section = sectionOf(render({ me: MAINTAINER }))
     expect(section.match(/<button\b/g)).toHaveLength(1)
     expect(text(section)).toContain('Build it in the sandbox (opens in a new tab)')
-    expect(text(section)).toContain('Starts an empty workflow in the sandbox n8n. Nothing runs for real until an Approver says yes.')
+    expect(text(section)).toContain(`${BUILT_THERE} ${EVERY_BLOCK_WORKS}`)
+    expect(text(section)).not.toContain('until an Approver says yes')
   })
 
   it('is not drawn for anyone who can’t edit in the sandbox n8n here, so nobody sees it where there is no sandbox', () => {

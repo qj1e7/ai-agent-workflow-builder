@@ -734,6 +734,7 @@ class RunningTest(unittest.TestCase):
         self.assertIn("http://platform-api:8000/healthz", n8n_out)
         for out in (n8n_out, gateway_out):
             self.assertIn("https://api.github.com/", out)
+            self.assertIn("http://1.1.1.1/", out)
             self.assertIn("http://host.docker.internal/", out)
         # The gateway shares the link with platform-api, so platform-api's own name may answer it.
         # The linked platform's other services are checked by address (platform_probes).

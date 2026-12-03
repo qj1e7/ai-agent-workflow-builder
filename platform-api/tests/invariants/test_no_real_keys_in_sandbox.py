@@ -1,11 +1,13 @@
 """P2. No real key is in the sandbox n8n. A draft's copy goes there with every credential taken
 off its blocks, a copy for practice systems names only mock keys, the only credential the platform
-makes there is a mock key with made-up values, and a block that holds something shaped like a key
-stops the version before the platform keeps it. In production the sandbox n8n and the simulation
-n8n are one n8n; the test harness keeps them apart as `sandbox` and `simulation_n8n`."""
+makes there is a mock key with made-up values, nobody can add one by hand through its editor, and
+a block that holds something shaped like a key stops the version before the platform keeps it. In
+production the sandbox n8n and the simulation n8n are one n8n; the test harness keeps them apart
+as `sandbox` and `simulation_n8n`."""
 
 import ast
 import json
+import secrets
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -16,16 +18,18 @@ import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
 from platform_api.orchestration.mock_setup import MockSetup, MockSetups, plan_copy
 from platform_api.orchestration.sandbox import sandbox_form
+from platform_api.orchestration.sandbox_editor import Refused, read_request
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
-from tests.test_mock_setup import REAL, FakeSimulationN8n, keys, version
+from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, keys, version
 
 pytestmark = pytest.mark.anyio
 
 __all__ = ["gatewayed", "lab"]
 
 PACKAGE = Path(platform_api.__file__).parent
+TYPED = "typed-by-hand-" + secrets.token_hex(8)
 
 MAKES_A_CREDENTIAL = {
     "orchestration/mock_setup.py:MockSetups.copy": "a mock key, in the sandbox n8n",
@@ -59,14 +63,18 @@ def test_a_draft_s_sandbox_form_takes_every_credential_off_its_blocks():
 
 
 async def test_a_copy_for_practice_systems_names_only_mock_keys_with_made_up_values():
+    """Every block runs or is pinned there, HTTP Request and Code included, and none keeps the
+    key the version gave it."""
     mocks = keys()
-    planned = plan_copy(version(), mocks, {})
+    given = version(http_request(), code())
+    assert "staff-header-key" in credential_refs(given)
+    planned = plan_copy(given, mocks, {})
     assert isinstance(planned, MockSetup), planned
     assert set(credential_refs(planned.document)) <= {key.id for key in mocks.values()}
     assert not any(real in json.dumps(planned.document) for real in REAL)
 
     n8n = FakeSimulationN8n()
-    await MockSetups(n8n, mocks).copy(version(), {})
+    await MockSetups(n8n, mocks).copy(given, {})
 
     assert n8n.keys, "the copy made its mock keys"
     for key_id, (_, _, data, _) in n8n.keys.items():
@@ -147,3 +155,24 @@ async def test_words_shaped_like_a_key_stop_before_anything_is_drafted(lab: Lab)
     assert answer.status_code == 409, answer.text
     assert answer.json()["detail"] == KEY_PASTED
     assert lab.drafter.asked == []
+
+
+def test_a_key_typed_into_a_block_never_reaches_a_copy_for_practice_systems():
+    typed = http_request()
+    typed["parameters"] |= {
+        "sendHeaders": True,
+        "headerParameters": {"parameters": [{"name": "Authorization", "value": f"Basic {TYPED}"}]},
+        "jsonBody": json.dumps({"api_key": TYPED}),
+    }
+    planned = plan_copy(version(typed), keys(), {})
+    assert isinstance(planned, MockSetup), planned
+    assert TYPED not in json.dumps(planned.document)
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_nobody_can_add_a_key_through_the_sandbox_editor(method: str):
+    host = "sandbox.localhost:5690"
+    head = f"{method} /rest/credentials HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\n\r\n"
+    with pytest.raises(Refused) as refused:
+        read_request(head.encode(), host)
+    assert refused.value.status == 403

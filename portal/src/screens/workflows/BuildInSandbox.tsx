@@ -9,6 +9,7 @@ import type { DraftedWorkflowView, Me } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { IconExternal } from '../../ui/icons'
 import { useShowDraft } from '../home/ChatProvider'
+import { EVERY_BLOCK_WORKS } from './n8nChange'
 import { openEditorTab, type EditorTab } from './editorTab'
 import { WithN8nLogin } from './N8nLoginHint'
 import { BUILD_IN_SANDBOX, BUILT_THERE } from './sandboxChange'
@@ -69,7 +70,7 @@ export function BuildInSandbox({ me }: { me: Me }) {
             <span className="visually-hidden"> (opens in a new tab)</span>
           </Button>
         </WithN8nLogin>
-        <p className={styles['small']}>{BUILT_THERE}</p>
+        <p className={styles['small']}>{BUILT_THERE} {EVERY_BLOCK_WORKS}</p>
       </div>
       {problem ? (
         <p className={styles['problem']} role="alert">

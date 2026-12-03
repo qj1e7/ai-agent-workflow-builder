@@ -142,6 +142,7 @@ from platform_api.orchestration.runs import (
     Skipped,
     Succeeded,
 )
+from platform_api.orchestration.sandbox_lists import Catalog, ListsGateway, SandboxLists
 from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
@@ -195,6 +196,7 @@ class Services:
     people: People
     confluence: ConfluencePages
     sandbox_staff: SandboxStaff
+    sandbox_lists: SandboxLists | None
     trace_scores: TraceScores
     approval_switch: ApprovalSwitch
     deploys: Deploys
@@ -234,6 +236,14 @@ def simulations_for(
 
 
 type N8nEditingMode = Literal["sandbox", "none"]
+
+
+def sandbox_lists_for(
+    catalog: Catalog, client: ListsGateway | None, editing: N8nEditingMode
+) -> SandboxLists | None:
+    """What our blocks list in the sandbox editor goes to its gateway only where people edit in a
+    linked sandbox n8n (DG12)."""
+    return SandboxLists(catalog, client) if editing == "sandbox" and client is not None else None
 
 
 def n8n_editing_of(settings: Settings) -> N8nEditingMode:
@@ -825,12 +835,13 @@ async def build(settings: Settings) -> Services:
     facts = builder.facts
     sources = facts.sources
     tells, tell_flow = tell_outlet(settings, db)
+    catalog = NodeCatalog(facts, sources, node_writes(settings))
     node_calls = NodeCalls(
         db,
         activity,
         agents,
         mint,
-        NodeCatalog(facts, sources, node_writes(settings)),
+        catalog,
         facts,
         n8n.reads,
         sources,
@@ -845,6 +856,7 @@ async def build(settings: Settings) -> Services:
         nudge=orchestrator.nudge,
     )
     orchestrator.serve_retries(node_calls)
+    sandbox_lists = sandbox_lists_for(catalog, simulation_client, editing)
     request_channel = request_channel_for(settings)
     team_requests = TeamRequests(
         db, request_channel, orchestrator, activity, settings.public_base_url
@@ -994,6 +1006,7 @@ async def build(settings: Settings) -> Services:
         people=people,
         confluence=confluence,
         sandbox_staff=sandbox_staff,
+        sandbox_lists=sandbox_lists,
         trace_scores=trace_scores,
         approval_switch=approval_switch,
         deploys=deploys,
@@ -1073,6 +1086,8 @@ class Runner:
             self._tasks.append(asyncio.create_task(copies.sweep_forever(self._stop)))
         if (sandbox_staff := self._services.sandbox_staff).offered:
             self._tasks.append(asyncio.create_task(sandbox_staff.settle_forever(self._stop)))
+        if (sandbox_lists := self._services.sandbox_lists) is not None:
+            self._tasks.append(asyncio.create_task(sandbox_lists.send_forever(self._stop)))
 
     async def stop(self) -> None:
         self._stop.set()

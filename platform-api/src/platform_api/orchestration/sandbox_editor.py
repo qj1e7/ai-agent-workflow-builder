@@ -21,7 +21,13 @@ the port). Each request is read and checked before any of it goes on:
   files and its REST API. Anything else is 404, which covers n8n's webhooks, forms, MCP and OAuth
   endpoints, its public API, and any prefix not known here. A workflow published in the sandbox
   can't be called from a browser;
-- the one upgrade let through is the editor's push connection, a WebSocket at /rest/push.
+- the one upgrade let through is the editor's push connection, a WebSocket at /rest/push;
+- a request that would add, change or remove a key is 403: a POST, PUT, PATCH or DELETE whose path,
+  decoded and in any case, has a part named credentials or free-credits. Those are n8n 2.42.6's
+  routes that save a key: its credentials API under /rest/credentials, Instance AI's gateway, an
+  agent's Slack app and free AI credits. The sandbox holds only the mock keys the simulation
+  gateway makes through n8n's own API, so nobody can put a real key there by hand. The editor
+  still lists them.
 
 It takes one request per connection: it asks n8n to close the connection after its answer, and
 reads nothing more from the browser, so a second request can't follow unchecked. A WebSocket, once
@@ -41,6 +47,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Final
+from urllib.parse import unquote
 
 MAX_CONNECTIONS: Final = 64
 """A browser opens a few at a time. More waiting at once is something else, and is closed."""
@@ -106,6 +113,10 @@ n8n's webhook, form and MCP endpoints, live, test and waiting, its OAuth server 
 public API and metrics, and whatever a later n8n adds."""
 PUSH_PATH: Final = "/rest/push"
 METHODS: Final = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+WRITES: Final = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+KEY_PARTS: Final = frozenset({"credentials", "free-credits"})
+"""A path part that marks one of n8n 2.42.6's routes that save a key, read from the image's
+controllers that create or change a credential."""
 DROPPED: Final = frozenset(
     {
         "connection",
@@ -207,6 +218,7 @@ def read_request(head: bytes, host: str) -> Request:
     upgrade = b"upgrade" in named
     path = shaped.group(1)
     _check_path(path)
+    _check_key_write(method, path)
     if upgrade:
         _check_upgrade(named, method, path, length)
     return Request(method, target, tuple(headers), length, upgrade)
@@ -264,6 +276,14 @@ def _check_path(path: str) -> None:
         raise bad("The path holds a part this editor doesn't take.")
     if parts[1].lower() not in EDITOR_PATHS:
         raise Refused(404, "Not Found", "The sandbox n8n's editor doesn't serve this.")
+
+
+def _check_key_write(method: str, path: str) -> None:
+    parts = {part.lower() for part in unquote(path).split("/")}
+    if method in WRITES and parts & KEY_PARTS:
+        raise Refused(
+            403, "Forbidden", "The sandbox holds practice keys only, so no key can be added here."
+        )
 
 
 def _check_upgrade(named: dict[bytes, list[bytes]], method: str, path: str, length: int) -> None:

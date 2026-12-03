@@ -30,7 +30,7 @@ The simulation's driver uses five more routes, each signed with the simulation's
   n8n's run by hand.
 - `GET /simulation/v1/runs/{nonce}` answers that run's record for the grader.
 
-The builder uses nine more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
+The builder uses ten more, for drafts built in the sandbox n8n (ADR 0058, sandbox.py), each
 signed with the sandbox routes' own secret, SANDBOX_ROUTES_SECRET, rather than the start secret.
 Each draft route names the copy's owner, an opaque key such as `drafted:<drafted_id>`, and the
 revision's digest, and acts only on that owner's copy, as two owners' revisions can share a digest:
@@ -51,18 +51,25 @@ revision's digest, and acts only on that owner's copy, as two owners' revisions 
   back to the gateway's own space.
 - `POST /simulation/v1/accounts` makes an Operator's account by their email, or answers the one
   there, and `POST /simulation/v1/accounts/end` ends it.
+- `PUT /simulation/v1/editor-lists` takes what n8n's editor lists for our blocks, the team's
+  places, agents and writes by name, as platform-api reads them, in place of the lists it held
+  (DG12). So the sandbox editor lists them, and the gateway reaches no real system for them.
 
-The simulation n8n's own environment holds the start secret, since Start from the Portal checks a
-start with it. A workflow under simulation can't read it, or call these routes: n8n blocks
-expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), Code runs in the
-external task runner, which holds none of n8n's settings, and the mock setup refuses HTTP Request
-and Code, as the class file turns both off. A draft's copy keeps them, but nothing runs it.
+The simulation n8n's own environment holds the start secret and the node key, since Start from
+the Portal checks a start with one and our blocks send the other. A workflow under simulation can't
+read either: n8n blocks expressions from reading its environment (N8N_BLOCK_ENV_ACCESS_IN_NODE), and
+Code runs in the external task runner, which holds none of n8n's settings. Code runs in a
+simulation, and HTTP Request runs when it is written out to a mock (mock_setup.py). n8n's SSRF
+protection refuses a list of address ranges, every private one included, and lets past the host
+names it is given, this gateway's among them (spike DG-S2). So any block can call this gateway by
+name, and every route here but /healthz refuses a call that is not signed with its routes' secret
+or does not send the node key.
 
 People sign in to the sandbox n8n's editor (ADR 0058, decision 3), and can build and run there
 whatever n8n loads. So the routes that make drafts' copies and Operators' accounts take a secret
 the sandbox n8n and its task runner never hold: SANDBOX_ROUTES_SECRET, which only platform-api
 and the gateway hold. A request signed with the start secret, or one that sends the node key, is
-refused there. Without that secret those nine routes refuse every request.
+refused there. Without that secret those ten routes refuse every request.
 
 A request is signed in X-Wab-Signature: HMAC-SHA256, hex-encoded, with its routes' secret, over
 the method, the path, X-Wab-Expires (Unix seconds) and the body, each of the first three followed
@@ -94,6 +101,7 @@ from platform_api.orchestration import n8n_calls_http
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.mock_setup import MockSetups, Mode, SetupRefused, mock_keys
 from platform_api.orchestration.n8n import SIMULATION_API_SCOPES, N8nApi, N8nError
+from platform_api.orchestration.n8n_calls import EditorList, ListedBy, NodeOption, OptionKind
 from platform_api.orchestration.people import MAX_EMAIL_CHARS
 from platform_api.orchestration.recorded_samples import (
     ALLOW_LISTS,
@@ -331,6 +339,8 @@ class RefusedBlockOut(WireModel):
     block: str
     node_type: str
     why: str
+    kind: Literal["copy", "key"] = "copy"
+    """`key` when the block holds a key: `why` then says so to the person, and names no key."""
 
 
 class CopyRefused(WireModel):
@@ -550,6 +560,26 @@ class DraftRefusedOut(WireModel):
     findings: list[str] = Field(description="n8n's words, for the drafter.")
 
 
+OPTION_CHARS = 200
+"""As long as an option the editor asks by may be (n8n_calls_http.options)."""
+Listed = Annotated[str, Field(min_length=1, max_length=OPTION_CHARS)]
+
+
+class OptionIn(WireIn):
+    id: Listed
+    name: Listed
+
+
+class EditorListIn(WireIn):
+    kind: OptionKind
+    of: dict[ListedBy, Listed] = Field(default_factory=dict[ListedBy, Listed])
+    options: list[OptionIn] = Field(max_length=1000)
+
+
+class EditorListsIn(WireIn):
+    lists: list[EditorListIn] = Field(max_length=1000)
+
+
 class PersonIn(WireIn):
     email: Email
 
@@ -584,6 +614,7 @@ class Health(WireModel):
 REFUSED = {401: error_response("Not signed with the simulation's start secret")}
 SANDBOX_REFUSED = {401: error_response("Not signed with the sandbox routes' secret")}
 SANDBOX_DOWN = error_response("The sandbox n8n did not answer")
+CANT_COPY = "The simulation can't copy this version as it is."
 
 control = APIRouter(prefix="/simulation/v1", tags=["simulation"])
 
@@ -625,7 +656,7 @@ async def simulate(
     match done:
         case SetupRefused(blocks=blocks):
             refused = CopyRefused(
-                detail="The simulation can't run every block of this version.",
+                detail=CANT_COPY,
                 blocks=[RefusedBlockOut(**asdict(block)) for block in blocks],
             )
             return JSONResponse(status_code=422, content=refused.model_dump())
@@ -732,7 +763,7 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
     match simulations.plan(version):
         case SetupRefused(blocks=blocks):
             refused = CopyRefused(
-                detail="The simulation can't run every block of this version.",
+                detail=CANT_COPY,
                 blocks=[RefusedBlockOut(**asdict(block)) for block in blocks],
             )
             return JSONResponse(status_code=422, content=refused.model_dump())
@@ -748,9 +779,12 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
     status_code=201,
     response_model=CopyOut,
     description="Makes a workflow version's copy in the simulation n8n, with only mock keys, and "
-    "pinned output for each block with no mock. A block the class file does not turn on is "
-    "refused, and nothing is made.",
-    responses={**REFUSED, 422: {"model": CopyRefused, "description": "A block is not on"}},
+    "pinned output for each block with no mock. A version it can't copy as it is, such as one "
+    "with two blocks of one name, is refused, and nothing is made.",
+    responses={
+        **REFUSED,
+        422: {"model": CopyRefused, "description": "The version can't be copied as it is"},
+    },
 )
 async def copy(body: SignedBody, setups: CurrentSetups) -> CopyOut | JSONResponse:
     try:
@@ -761,7 +795,7 @@ async def copy(body: SignedBody, setups: CurrentSetups) -> CopyOut | JSONRespons
     copied = await setups.copy(version, given.pins)
     if isinstance(copied, SetupRefused):
         refused = CopyRefused(
-            detail="The simulation can't run every block of this version.",
+            detail=CANT_COPY,
             blocks=[RefusedBlockOut(**asdict(block)) for block in copied.blocks],
         )
         return JSONResponse(status_code=422, content=refused.model_dump())
@@ -1088,6 +1122,29 @@ async def end_account(
     return Response(status_code=204)
 
 
+@control.put(
+    "/editor-lists",
+    status_code=204,
+    description="Takes what n8n's editor lists for our blocks, as platform-api reads it, in place "
+    "of the lists the gateway held. The sandbox editor lists them by name.",
+    responses={**SANDBOX_REFUSED},
+)
+async def keep_editor_lists(body: SandboxSignedBody, calls: CurrentCalls) -> Response:
+    try:
+        given = EditorListsIn.model_validate_json(body)
+    except ValidationError as error:
+        return _problems(error)
+    calls.keep_lists(
+        [
+            EditorList(
+                each.kind, {**each.of}, tuple(NodeOption(o.id, o.name) for o in each.options)
+            )
+            for each in given.lists
+        ]
+    )
+    return Response(status_code=204)
+
+
 def gateway_app(
     settings: GatewaySettings,
     calls: SimulatedCalls,
@@ -1104,11 +1161,16 @@ def gateway_app(
         for close in closers:
             await close()
 
+    # No docs pages: any block in the sandbox can call the gateway, so it serves nothing unsigned
+    # but its health.
     app = FastAPI(
         title="Simulation gateway",
         version="0.1.0",
         lifespan=lifespan,
         redirect_slashes=False,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
     )
     # n8n_calls_http reads the node key from settings.node_key and the calls from node_calls.
     app.state.settings = settings

@@ -1277,7 +1277,9 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 
 **Build.**
 
-- [ ] The mock setup copies every block. A block for a system with a mock gets its mock key, HTTP Request and Code run against the mocks and the gateway only, and any other block gets pinned output and shows as not tried.
+- [ ] The mock setup copies every block. A block for a system with a mock gets its mock key, Code runs, HTTP Request runs only when its address is written out to one of the simulation's mocks, and any other block gets pinned output and shows as not tried.
+  - [ ] What keeps Code and HTTP Request in is the simulation, not the copy: its internal networks, n8n's SSRF protection (a list of refused address ranges plus a list of host names it lets past) and the external task runner, which gives Code no fetch, environment or files (DG-S2). `scripts/simulation_isolation.py --project` fails when the simulation n8n has a route out. A stack without those networks, such as a sandbox on Azure, needs an egress rule that lets the simulation n8n reach only its gateway and mocks before it runs a simulation (the team lead's).
+  - [ ] Whatever a block's mode, what the copy keeps of it goes to the simulation n8n. The copy keeps only the fields n8n runs a block by, hides each key the scrubber finds, and a backstop reads the whole copy again and refuses the version when a key is left, with "A value in “<block>” looks like a key. Put keys on Settings, Systems, not in a block."
 - [ ] Our blocks' option lists in the sandbox editor show the team's places by name, with no key. Platform-api reads the names with the System key and sends them over the link, so the simulation gateway itself reaches no real system. `scripts/simulation_isolation.py` checks that the gateway holds no address outside the simulation's network.
 - [ ] The sandbox editor's forwarder refuses `POST`, `PUT`, `PATCH` and `DELETE` under `/rest/credentials`, so nobody can add a real key to the sandbox n8n by hand. The credentials page lists the mock keys only.
 - [ ] The editor note reads "Every n8n block works here, HTTP Request and Code included."

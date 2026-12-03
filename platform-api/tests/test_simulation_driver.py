@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 
+from platform_api.orchestration.mock_setup import KEY_IN
 from platform_api.orchestration.sandbox import copy_owner
 from platform_api.orchestration.scenarios import ScenarioSpec
 from platform_api.orchestration.simulation_driver import (
@@ -205,6 +206,27 @@ async def test_a_version_the_mock_setup_refuses_is_not_tried_and_names_each_bloc
     done = await SimulationDriver(client_of(gateway)).run(VERSION)
 
     assert done == NotSimulated(CANT_RUN.format(blocks='"Run code"'), again=False)
+
+
+async def test_a_version_that_holds_a_key_is_not_tried_and_the_person_is_told_why():
+    said = KEY_IN.format(block="Call anything")
+    refused = {
+        "detail": "The simulation can't copy this version as it is.",
+        "blocks": [
+            {
+                "block": "Call anything",
+                "node_type": "n8n-nodes-base.httpRequest",
+                "why": said,
+                "kind": "key",
+            },
+            {"block": "Run code", "node_type": "n8n-nodes-base.code", "why": "Two blocks."},
+        ],
+    }
+    gateway = Gateway(httpx.Response(422, json=refused))
+
+    done = await SimulationDriver(client_of(gateway)).run(VERSION)
+
+    assert done == NotSimulated(f"Nothing was tried. {said}", again=False)
 
 
 async def test_scenarios_that_don_t_fit_are_not_tried_and_trying_again_won_t_help():
