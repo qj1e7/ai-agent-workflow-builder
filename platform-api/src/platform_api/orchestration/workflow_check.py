@@ -56,7 +56,7 @@ from platform_api.orchestration.node_classes import (
     Runs,
     Use,
 )
-from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY
+from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 
 type Document = dict[str, Any]
 
@@ -190,15 +190,15 @@ class KnownOptions:
     inputs: Mapping[str, Mapping[str, frozenset[str] | None]]
     """Each agent's inputs, and for an input that names where a write lands, the places allowed.
     None allows any value."""
-    keys: Mapping[str, str] = field(default_factory=dict[str, str])
-    """The keys the platform made in n8n, by their id, with each one's n8n credential type."""
+    keys: Mapping[str, MadeKey] = field(default_factory=dict[str, MadeKey])
+    """The keys the platform made in n8n, by their id."""
 
 
 def known_options(
     agents: Mapping[str, Sequence[CardInput]],
     places: Mapping[str, Iterable[str]],
     writes: Sequence[WriteEntry],
-    keys: Mapping[str, str] | None = None,
+    keys: Mapping[str, MadeKey] | None = None,
 ) -> KnownOptions:
     """The editor's lists as one snapshot, with the same write targets the node calls check."""
     by_connector: dict[str, set[str]] = {}
@@ -405,12 +405,13 @@ def grade(
     return _graded(findings)
 
 
-def unchecked(document: Mapping[str, Any], keys: Mapping[str, str]) -> tuple[Finding, ...]:
+def unchecked(document: Mapping[str, Any], keys: Mapping[str, MadeKey]) -> tuple[Finding, ...]:
     """What n8n would run in the document whatever the platform says: one of its own blocks that
     is off, reads an address that isn't public, posts where an expression picks or calls out a
     whole channel, names a key the platform did not make, or runs before any of ours or past one
-    of ours set to go on. `keys` is each key the platform made, by id, with its n8n credential
-    type. A document the checker can't read counts as one, since n8n may still run it."""
+    of ours set to go on, or names a key on a block it may not go to. `keys` is each key the
+    platform made, by id. A document the checker can't read counts as one, since n8n may still
+    run it."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
@@ -988,7 +989,7 @@ def _literal(value: JsonValue) -> bool:
             return True
 
 
-def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
+def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
     """Only the platform makes keys in n8n (ADR 0045). A block that names any other key would
     run with it, and in the platform's own n8n project n8n lets a workflow use every key there
     is, a member's too. A block for a system names the platform's key for it, or it cannot run:
@@ -1000,7 +1001,7 @@ def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
         system = block.spec is not None and block.spec.kind == "system"
         if system and block.type not in NO_KEY and isinstance(runs, Runs):
             takes = () if spec is None else tuple(spec.by_kind)
-            ours = {key for key, kind in keys.items() if kind in takes}
+            ours = {key for key, made in keys.items() if made.kind in takes}
             if not ours:
                 yield _fix(
                     "no_platform_key",
@@ -1025,11 +1026,20 @@ def _keys(flow: Flow, keys: Mapping[str, str]) -> Iterable[Finding]:
                     f'"{block.name}" uses a key the platform did not make.',
                     runs_anyway=True,
                 )
-            elif keys[key] != kind:
+            elif keys[key].kind != kind:
                 yield _fix(
                     "key_for_other_block",
                     block.name,
                     f'"{block.name}" uses a platform key made for another block.',
+                )
+            elif not keys[key].goes_to(block.type):
+                # n8n would send a key its allowed domains don't hold to its host wherever this
+                # block points (the Fable review of DG9, M3).
+                yield _fix(
+                    "key_for_other_block",
+                    block.name,
+                    f'"{block.name}" uses a platform key made for another block.',
+                    runs_anyway=True,
                 )
 
 

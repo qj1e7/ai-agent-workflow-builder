@@ -99,6 +99,7 @@ from platform_api.orchestration import (
     DraftCopyOut,
     Grade,
     HeldCopyOut,
+    MadeKey,
     NoSandboxAccount,
     SandboxDidntAnswer,
     SandboxDown,
@@ -384,7 +385,7 @@ def after_yes(row: ChangeRow, life: Lifecycle | None) -> AfterYesView:
 
 
 def candidate_of(
-    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, str], use_case_id: str
+    copy: Mapping[str, Any], live: Mapping[str, Any], keys: Mapping[str, MadeKey], use_case_id: str
 ) -> dict[str, Any]:
     """The copy as the platform would run it: the copy's name, blocks, links and the settings a
     sandbox copy keeps, with the live version's other settings and the pinned output of each

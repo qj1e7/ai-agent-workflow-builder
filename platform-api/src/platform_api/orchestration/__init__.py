@@ -238,7 +238,14 @@ from platform_api.orchestration.planning import (
     RuntimeDown,
     WorkflowDrafting,
 )
-from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, KEYS, KeySpec, attach_keys
+from platform_api.orchestration.platform_keys import (
+    KEY_FOR_TYPE,
+    KEYS,
+    KeySpec,
+    MadeKey,
+    attach_keys,
+    made_key,
+)
 from platform_api.orchestration.run_gist import RunGist
 from platform_api.orchestration.runs import state_name
 from platform_api.orchestration.sandbox import CopyOwner, copy_owner, sandbox_digest, sandbox_form
@@ -488,6 +495,8 @@ __all__ = [
     "KeyRemoved",
     "KeySpec",
     "attach_keys",
+    "MadeKey",
+    "made_key",
     "PlatformKeys",
     "answered",
     "credentials_named",

@@ -31,7 +31,7 @@ from platform_api.orchestration.node_classes import (
     Operations,
     Resources,
 )
-from platform_api.orchestration.platform_keys import NO_KEY
+from platform_api.orchestration.platform_keys import NO_KEY, MadeKey, made_key
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import (
     OURS_FIRST,
@@ -769,7 +769,10 @@ def test_a_platform_workflow_out_of_shape_is_named(
 
 SLACK_KEY = "wab-slack-send"
 JIRA_KEY = "wab-jira-read"
-KEYS_MADE = {SLACK_KEY: "slackApi", JIRA_KEY: PAT}
+KEYS_MADE = {
+    SLACK_KEY: made_key("slack", "slackApi", True),
+    JIRA_KEY: made_key("jira", PAT, True),
+}
 """The keys the platform made in n8n, by id, with each one's n8n credential type."""
 
 
@@ -778,7 +781,7 @@ def release_notice() -> Doc:
     return json.loads((GOLDEN / "release_notice.json").read_text())
 
 
-def with_keys(keys: dict[str, str] | None = None) -> KnownOptions:
+def with_keys(keys: dict[str, MadeKey] | None = None) -> KnownOptions:
     return KnownOptions(
         frozenset({"crd_version_checker"}),
         {"github_releases": frozenset({"langchain-ai/langgraph"})},
@@ -788,7 +791,9 @@ def with_keys(keys: dict[str, str] | None = None) -> KnownOptions:
     )
 
 
-def notice_findings(document: Doc, keys: dict[str, str] | None = None) -> list[tuple[str, bool]]:
+def notice_findings(
+    document: Doc, keys: dict[str, MadeKey] | None = None
+) -> list[tuple[str, bool]]:
     graded = grade(document, ERROR_WORKFLOW, TEAM_ZONE, with_keys(keys))
     return [(f.text, f.runs_anyway) for f in graded.findings]
 
@@ -997,7 +1002,7 @@ def test_a_block_for_a_system_with_no_platform_key_needs_a_fix() -> None:
     assert notice_findings(document) == [
         ('"Tell Teams" has no key: the platform has none for it.', False)
     ]
-    assert notice_findings(release_notice(), {JIRA_KEY: PAT}) == [
+    assert notice_findings(release_notice(), {JIRA_KEY: made_key("jira", PAT, True)}) == [
         ('"Tell Slack" has no key: the platform has none for it.', False),
         ('"Tell Slack" uses a key the platform did not make.', True),
     ]

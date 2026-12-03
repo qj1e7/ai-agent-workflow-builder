@@ -42,6 +42,7 @@ import httpx
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
+from platform_api.orchestration.platform_keys import MadeKey, made_key
 from platform_api.orchestration.system_catalogue import (
     CATALOGUE,
     host_in,
@@ -209,7 +210,7 @@ class Put:
 
 _ROW = (
     "SELECT id, system, kind, fingerprint, n8n_created_at, n8n_updated_at, refused, checked_at,"
-    " source, sealed, address, account, tested_at FROM orchestration.system_keys"
+    " source, sealed, address, account, tested_at, bound FROM orchestration.system_keys"
 )
 
 
@@ -249,14 +250,14 @@ class PlatformKeys:
         """An Operator's key can be kept, sealed, so it can be made again."""
         return self._vault is not None
 
-    async def made(self) -> dict[str, str]:
-        """Each key the platform made and n8n holds as it was made, by id, with its n8n credential
-        type. Only these pass the checker."""
+    async def made(self) -> dict[str, MadeKey]:
+        """Each key the platform made and n8n holds as it was made, by id. Only these pass the
+        checker."""
         async with self._db.connection("orchestration") as conn:
             rows = await (
                 await conn.execute(_ROW + " WHERE refused IS NULL AND n8n_created_at IS NOT NULL")
             ).fetchall()
-        return {row["id"]: row["kind"] for row in rows}
+        return {row["id"]: made_key(row["system"], row["kind"], row["bound"]) for row in rows}
 
     async def sweep(self) -> list[KeyRemoved]:
         """One look at every key in n8n: deletes each the platform did not make, or no longer
@@ -303,10 +304,10 @@ class PlatformKeys:
                 await uow.conn.execute(
                     "INSERT INTO orchestration.system_keys (id, system, kind, fingerprint,"
                     " n8n_created_at, n8n_updated_at, refused, checked_at, source, sealed,"
-                    " address, account, added_by, added_at, state, state_words, tested_at)"
+                    " address, account, added_by, added_at, state, state_words, tested_at, bound)"
                     " VALUES (%s, %s, %s, %s, NULL, NULL, NULL, %s, 'operator', %s, %s, %s, %s, %s,"
-                    " %s, %s, %s)"
-                    " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind,"
+                    " %s, %s, %s, %s)"
+                    " ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, bound = EXCLUDED.bound,"
                     " fingerprint = EXCLUDED.fingerprint, n8n_created_at = EXCLUDED.n8n_created_at,"
                     " n8n_updated_at = EXCLUDED.n8n_updated_at, refused = NULL,"
                     " checked_at = EXCLUDED.checked_at, source = 'operator',"
@@ -328,6 +329,7 @@ class PlatformKeys:
                         state,
                         words,
                         uow.now,
+                        self._bound(putting.name, putting.data),
                     ),
                 )
                 verb = "added" if row is None else "updated"
@@ -640,11 +642,30 @@ class PlatformKeys:
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "UPDATE orchestration.system_keys SET fingerprint = %s, n8n_created_at = %s,"
-                " n8n_updated_at = %s, refused = NULL, checked_at = %s WHERE id = %s",
-                (print_, made.created_at, made.updated_at, uow.now, row["id"]),
+                " n8n_updated_at = %s, refused = NULL, checked_at = %s, bound = %s WHERE id = %s",
+                (
+                    print_,
+                    made.created_at,
+                    made.updated_at,
+                    uow.now,
+                    self._bound(name, data),
+                    row["id"],
+                ),
             )
         log.info("made %s's key in n8n", name)
         await self._test_again({**row, "n8n_created_at": made.created_at})
+
+    @staticmethod
+    def _bound(name: str, data: Mapping[str, Any]) -> bool:
+        """n8n holds the key to one host, by the allowed domains the platform set in it. Where
+        n8n's type has no such fields, or the platform found no host, it is unbound, and only its
+        own system's blocks get it (the Fable review of DG9, M3)."""
+        bound = data.get("allowedHttpRequestDomains") == "domains" and bool(
+            data.get("allowedDomains")
+        )
+        if not bound:
+            log.warning("%s's key can't be held to its host, so only its own blocks get it", name)
+        return bound
 
     async def _forget(self, key: str) -> None:
         async with self._db.transaction("orchestration") as uow:

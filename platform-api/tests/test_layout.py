@@ -48,6 +48,7 @@ from platform_api.orchestration import (
     grade,
     unpinned_for_tests,
 )
+from platform_api.orchestration.platform_keys import made_key
 from tests.support import TEAM_ZONE
 
 GOLDEN = Path(__file__).parent / "golden" / "n8n"
@@ -258,7 +259,7 @@ PLATFORM_KEYS = KnownOptions(
     {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": None}},
-    {KEYS["slack"].id: "slackApi"},
+    {KEYS["slack"].id: made_key("slack", "slackApi", True)},
 )
 """What the editor lists, and the key the platform made for Slack."""
 

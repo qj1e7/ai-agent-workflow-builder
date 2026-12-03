@@ -5,7 +5,7 @@ from typing import Any, cast
 from platform_api.builder.cards import VERSION_CHECKER, VERSION_CHECKER_ID
 from platform_api.builder.explain import to_smooth
 from platform_api.builder.workflow_report import SetUp, Team, workflow_report
-from platform_api.orchestration import CodeWording, KnownOptions
+from platform_api.orchestration import CodeWording, KnownOptions, made_key
 from platform_api.shared import TEAM_TIME_ZONE
 from platform_api.wire import WireModel
 
@@ -21,7 +21,7 @@ KNOWN = KnownOptions(
     {"github_releases": frozenset({"fastapi/fastapi", "facebook/react", "langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK", "WEB"})},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
-    {SLACK_KEY: "slackApi", JIRA_KEY: PAT},
+    {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},
 )
 TODAY = Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
 

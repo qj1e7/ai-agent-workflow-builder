@@ -25,6 +25,7 @@ from platform_api.db import Database
 from platform_api.orchestration import (
     KeyRemoved,
     ListedWorkflow,
+    MadeKey,
     N8nError,
     answered,
     unchecked,
@@ -53,7 +54,7 @@ STILL_ON = (
 class Keys(Protocol):
     async def sweep(self) -> list[KeyRemoved]: ...
 
-    async def made(self) -> dict[str, str]: ...
+    async def made(self) -> dict[str, MadeKey]: ...
 
     async def plant(self) -> str | None: ...
 

@@ -38,7 +38,7 @@ from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.sweep import strangers
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database, UnitOfWork, hold_workflow
-from platform_api.orchestration import ChangedInN8n, attach_keys, unchecked
+from platform_api.orchestration import ChangedInN8n, MadeKey, attach_keys, unchecked
 from platform_api.orchestration.n8n import (
     N8nApi,
     N8nError,
@@ -72,7 +72,7 @@ class Drafts(Protocol):
 
 
 class Keys(Protocol):
-    async def made(self) -> dict[str, str]:
+    async def made(self) -> dict[str, MadeKey]:
         """The platform's own keys in n8n, by id."""
         ...
 

@@ -19,6 +19,7 @@ from platform_api.orchestration import (
     add_yes,
     attach_keys,
     grade,
+    made_key,
     read_flow,
 )
 from platform_api.shared import TEAM_TIME_ZONE
@@ -31,7 +32,7 @@ KNOWN = KnownOptions(
     {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {},
-    {SLACK_KEY: "slackApi"},
+    {SLACK_KEY: made_key("slack", "slackApi", True)},
 )
 PROPOSE = {
     "action": "jira.create_ticket",

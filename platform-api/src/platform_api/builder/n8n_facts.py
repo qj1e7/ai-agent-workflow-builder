@@ -41,6 +41,7 @@ from platform_api.orchestration import (
     CardSpec,
     Deployed,
     KnownOptions,
+    MadeKey,
     NodeOption,
     NotFoundAtSource,
     NothingToRun,
@@ -138,7 +139,7 @@ def _publisher(by: str | None, where: str | None) -> Publisher | None:
 
 
 class MadeKeys(Protocol):
-    async def made(self) -> dict[str, str]:
+    async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made in n8n, by id, with its n8n credential type."""
         ...
 

@@ -76,5 +76,5 @@ def test_a_generic_block_that_names_an_unbound_key_is_one_n8n_would_run_unchecke
     named = generic(node_type, "pagerDutyApi", UNBOUND)
     bound = generic(node_type, "zendeskApi", BOUND)
 
-    assert "key_for_other_block" in {f.rule for f in unchecked({"nodes": [named]}, MADE)}
-    assert "key_for_other_block" not in {f.rule for f in unchecked({"nodes": [bound]}, MADE)}
+    assert "key_for_other_block" in {f.rule for f in unchecked({"nodes": [named], "connections": {}}, MADE)}
+    assert "key_for_other_block" not in {f.rule for f in unchecked({"nodes": [bound], "connections": {}}, MADE)}
