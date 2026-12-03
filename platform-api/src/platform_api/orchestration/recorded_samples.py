@@ -39,6 +39,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal, cast
 
+from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.orchestration.write_actions import Json
 
 type AnswerKind = Literal["github.release", "read.release", "read.page", "jira.issue"]
@@ -315,7 +316,7 @@ def answer_of(block: Mapping[str, Any]) -> AnswerKind | None:
     node_type = str(block.get("type"))
     parameters = cast(Mapping[str, object], block.get("parameters") or {})
     if node_type == OURS_READ:
-        return _READ_SOURCES.get(str(parameters.get("source", "github_releases")))
+        return _READ_SOURCES.get(str(parameters_as_n8n_runs(node_type, parameters)["source"]))
     resource, operation = parameters.get("resource"), parameters.get("operation")
     if node_type == "n8n-nodes-base.github" and resource == "release":
         return "github.release"
