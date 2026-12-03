@@ -4010,6 +4010,25 @@
         "title": "CheckWorkflowsReply",
         "type": "object"
       },
+      "ChoiceOut": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "ChoiceOut",
+        "type": "object"
+      },
       "ClearedBy": {
         "enum": [
           "fixed_for_you",
@@ -7838,6 +7857,91 @@
         ],
         "type": "string"
       },
+      "FieldKind": {
+        "enum": [
+          "text",
+          "secret",
+          "number",
+          "switch",
+          "choice"
+        ],
+        "type": "string"
+      },
+      "FieldOut": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOut"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FieldKind"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Placeholder"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          },
+          "shown_when": {
+            "description": "Shown only while each named field holds one of its values.",
+            "items": {
+              "$ref": "#/components/schemas/ShownWhen"
+            },
+            "title": "Shown When",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "label",
+          "kind",
+          "required",
+          "default",
+          "placeholder",
+          "choices",
+          "shown_when"
+        ],
+        "title": "FieldOut",
+        "type": "object"
+      },
       "FindIn": {
         "additionalProperties": false,
         "properties": {
@@ -10042,6 +10146,14 @@
         "type": "string"
       },
       "JsonValue": {},
+      "KeyState": {
+        "enum": [
+          "working",
+          "not_working",
+          "not_tested"
+        ],
+        "type": "string"
+      },
       "KnownProviderId": {
         "enum": [
           "aisg",
@@ -11358,6 +11470,48 @@
         "maxLength": 1000,
         "minLength": 1,
         "type": "string"
+      },
+      "OfferedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs_setup": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be added yet, in one plain sentence. It has no form then.",
+            "title": "Needs Setup"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemId"
+          },
+          "tested": {
+            "description": "n8n has a connection test for it.",
+            "title": "Tested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "system",
+          "name",
+          "added",
+          "needs_setup",
+          "tested"
+        ],
+        "title": "OfferedOut",
+        "type": "object"
       },
       "OfflineReply": {
         "additionalProperties": false,
@@ -15375,13 +15529,13 @@
           "mapping": {
             "awaiting_confirmation": "#/components/schemas/AwaitingConfirmationOut",
             "problem": "#/components/schemas/ModelProblem",
-            "saved": "#/components/schemas/SavedOut"
+            "saved": "#/components/schemas/platform_api__orchestration__settings_http__SavedOut"
           },
           "propertyName": "status"
         },
         "oneOf": [
           {
-            "$ref": "#/components/schemas/SavedOut"
+            "$ref": "#/components/schemas/platform_api__orchestration__settings_http__SavedOut"
           },
           {
             "$ref": "#/components/schemas/AwaitingConfirmationOut"
@@ -15390,31 +15544,6 @@
             "$ref": "#/components/schemas/ModelProblem"
           }
         ]
-      },
-      "SavedOut": {
-        "additionalProperties": false,
-        "properties": {
-          "seconds": {
-            "title": "Seconds",
-            "type": "number"
-          },
-          "status": {
-            "const": "saved",
-            "default": "saved",
-            "title": "Status",
-            "type": "string"
-          },
-          "text": {
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "seconds",
-          "text"
-        ],
-        "title": "SavedOut",
-        "type": "object"
       },
       "ScenarioKind": {
         "enum": [
@@ -15719,7 +15848,8 @@
         "enum": [
           "people",
           "model",
-          "approval"
+          "approval",
+          "systems"
         ],
         "type": "string"
       },
@@ -15918,6 +16048,38 @@
         "maxLength": 80,
         "minLength": 1,
         "type": "string"
+      },
+      "ShownWhen": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "values": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field",
+          "values"
+        ],
+        "title": "ShownWhen",
+        "type": "object"
       },
       "SimilarWorkflow": {
         "additionalProperties": false,
@@ -16845,6 +17007,290 @@
           "watchlist"
         ],
         "title": "SwitchChoice",
+        "type": "object"
+      },
+      "SystemFormOut": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "description": "What n8n says the system needs, in n8n's order.",
+            "items": {
+              "$ref": "#/components/schemas/FieldOut"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemId"
+          },
+          "tested": {
+            "description": "n8n has a connection test for it.",
+            "title": "Tested",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "system",
+          "name",
+          "tested",
+          "fields"
+        ],
+        "title": "SystemFormOut",
+        "type": "object"
+      },
+      "SystemId": {
+        "enum": [
+          "jira",
+          "gitlab",
+          "teams",
+          "slack",
+          "servicenow",
+          "zendesk",
+          "confluence",
+          "sheets",
+          "notion",
+          "airtable",
+          "pagerduty",
+          "hubspot",
+          "outlook",
+          "linear",
+          "asana",
+          "trello",
+          "salesforce",
+          "datadog",
+          "sentry",
+          "postgres",
+          "github"
+        ],
+        "type": "string"
+      },
+      "SystemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "description": "Each field's value by its name. Sent once: a secret is never sent back.",
+            "title": "Fields",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "SystemIn",
+        "type": "object"
+      },
+      "SystemOut": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who its key signs in as, when the key names one.",
+            "title": "Account"
+          },
+          "added_at": {
+            "format": "date-time",
+            "title": "Added At",
+            "type": "string"
+          },
+          "added_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added By"
+          },
+          "added_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added By Name"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where its key points, as the deploy record keeps it.",
+            "title": "Address"
+          },
+          "changes": {
+            "description": "What workflows can change or post with it, in the class file's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "from_settings": {
+            "description": "Key Vault gives it through the platform's settings, so no person added it.",
+            "title": "From Settings",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reads": {
+            "description": "What workflows can read with it, in the class file's words.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reads",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/KeyState"
+          },
+          "state_words": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it isn't working, in n8n's words.",
+            "title": "State Words"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemId"
+          },
+          "tested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tested At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          }
+        },
+        "required": [
+          "system",
+          "name",
+          "address",
+          "account",
+          "from_settings",
+          "state",
+          "state_words",
+          "tested_at",
+          "added_by",
+          "added_by_name",
+          "added_at",
+          "updated_by",
+          "updated_by_name",
+          "updated_at",
+          "reads",
+          "changes"
+        ],
+        "title": "SystemOut",
+        "type": "object"
+      },
+      "SystemsView": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "items": {
+              "$ref": "#/components/schemas/SystemOut"
+            },
+            "title": "Added",
+            "type": "array"
+          },
+          "offered": {
+            "description": "Every system, in the sketch's order.",
+            "items": {
+              "$ref": "#/components/schemas/OfferedOut"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
+          "you_can_change": {
+            "description": "True for an Operator.",
+            "title": "You Can Change",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "added",
+          "offered",
+          "you_can_change"
+        ],
+        "title": "SystemsView",
         "type": "object"
       },
       "TeamRequestList": {
@@ -19889,6 +20335,54 @@
           "words"
         ],
         "title": "ApprovalStepView",
+        "type": "object"
+      },
+      "platform_api__orchestration__settings_http__SavedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "status": {
+            "const": "saved",
+            "default": "saved",
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seconds",
+          "text"
+        ],
+        "title": "SavedOut",
+        "type": "object"
+      },
+      "platform_api__orchestration__systems_http__SavedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "system": {
+            "$ref": "#/components/schemas/SystemOut"
+          },
+          "test": {
+            "description": "n8n's connection test passed, or n8n has none for this system.",
+            "enum": [
+              "passed",
+              "not_available"
+            ],
+            "title": "Test",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "test"
+        ],
+        "title": "SavedOut",
         "type": "object"
       },
       "platform_api__wire__ApprovalStepView": {
@@ -26790,6 +27284,359 @@
           }
         ],
         "summary": "Connect Model",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems": {
+      "get": {
+        "description": "The systems added on Settings, Systems, and every system the platform offers.",
+        "operationId": "get_systems_api_v1_settings_systems_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "This platform is not connected to n8n, so it holds no System keys."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get Systems",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems/{system}": {
+      "put": {
+        "description": "Adds or renews a system's key. n8n tests it first under a key of its own, and nothing changes unless the test passes, or n8n has no test for the system. An address of the platform's own is refused before n8n is asked. Any Operator may, with no approval.",
+        "operationId": "put_system_api_v1_settings_systems__system__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system",
+            "required": true,
+            "schema": {
+              "title": "System",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SystemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/platform_api__orchestration__systems_http__SavedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not an Operator now"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such system"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "What was filled in, or n8n's test, says the key won't work"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n couldn't test it now, or the key can't be kept"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Put System",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems/{system}/check": {
+      "post": {
+        "description": "Has n8n test the key the system has now, and keeps what it says. It only reads.",
+        "operationId": "check_system_api_v1_settings_systems__system__check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system",
+            "required": true,
+            "schema": {
+              "title": "System",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "That system isn't added yet."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n couldn't test it now"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Check System",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/v1/settings/systems/{system}/form": {
+      "get": {
+        "description": "What n8n says the system's key needs, drawn from n8n's own description.",
+        "operationId": "get_system_form_api_v1_settings_systems__system__form_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "system",
+            "required": true,
+            "schema": {
+              "title": "System",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemFormOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such system"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The system needs setup the platform doesn't have yet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "n8n can't be read now"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get System Form",
         "tags": [
           "settings"
         ]

@@ -1,0 +1,21 @@
+{
+  "system": {
+    "system": "zendesk",
+    "name": "Zendesk",
+    "address": "https://codesparks.zendesk.com",
+    "account": "ops@codesparks.example",
+    "from_settings": false,
+    "state": "working",
+    "state_words": null,
+    "tested_at": "2026-12-03T02:07:00Z",
+    "added_by": "alice",
+    "added_by_name": "Alice",
+    "added_at": "2026-12-03T02:02:00Z",
+    "updated_by": null,
+    "updated_by_name": null,
+    "updated_at": null,
+    "reads": [],
+    "changes": []
+  },
+  "test": "passed"
+}

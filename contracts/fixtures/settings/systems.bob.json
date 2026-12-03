@@ -1,0 +1,230 @@
+{
+  "added": [
+    {
+      "system": "jira",
+      "name": "Jira",
+      "address": "https://codesparks.atlassian.net",
+      "account": "workflows@codesparks.example",
+      "from_settings": true,
+      "state": "working",
+      "state_words": null,
+      "tested_at": "2026-12-03T02:07:00Z",
+      "added_by": null,
+      "added_by_name": null,
+      "added_at": "2026-12-03T02:02:00Z",
+      "updated_by": "carol",
+      "updated_by_name": "Carol",
+      "updated_at": "2026-12-03T02:07:00Z",
+      "reads": [
+        "Reads Jira issues"
+      ],
+      "changes": []
+    },
+    {
+      "system": "slack",
+      "name": "Slack",
+      "address": "https://slack.com/api",
+      "account": null,
+      "from_settings": true,
+      "state": "working",
+      "state_words": null,
+      "tested_at": "2026-12-03T02:07:00Z",
+      "added_by": null,
+      "added_by_name": null,
+      "added_at": "2026-12-03T02:02:00Z",
+      "updated_by": null,
+      "updated_by_name": null,
+      "updated_at": null,
+      "reads": [],
+      "changes": [
+        "Posts a message in Slack"
+      ]
+    },
+    {
+      "system": "zendesk",
+      "name": "Zendesk",
+      "address": "https://codesparks.zendesk.com",
+      "account": "ops@codesparks.example",
+      "from_settings": false,
+      "state": "working",
+      "state_words": null,
+      "tested_at": "2026-12-03T02:07:00Z",
+      "added_by": "alice",
+      "added_by_name": "Alice",
+      "added_at": "2026-12-03T02:02:00Z",
+      "updated_by": null,
+      "updated_by_name": null,
+      "updated_at": null,
+      "reads": [],
+      "changes": []
+    },
+    {
+      "system": "pagerduty",
+      "name": "PagerDuty",
+      "address": "https://api.pagerduty.com",
+      "account": null,
+      "from_settings": false,
+      "state": "not_tested",
+      "state_words": null,
+      "tested_at": null,
+      "added_by": "alice",
+      "added_by_name": "Alice",
+      "added_at": "2026-12-03T02:02:00Z",
+      "updated_by": null,
+      "updated_by_name": null,
+      "updated_at": null,
+      "reads": [],
+      "changes": []
+    }
+  ],
+  "offered": [
+    {
+      "system": "jira",
+      "name": "Jira",
+      "added": true,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "gitlab",
+      "name": "GitLab",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "teams",
+      "name": "Microsoft Teams",
+      "added": false,
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn't have yet.",
+      "tested": false
+    },
+    {
+      "system": "slack",
+      "name": "Slack",
+      "added": true,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "servicenow",
+      "name": "ServiceNow",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "zendesk",
+      "name": "Zendesk",
+      "added": true,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "confluence",
+      "name": "Confluence",
+      "added": false,
+      "needs_setup": "Signing in to Atlassian needs an app the platform doesn't have yet.",
+      "tested": false
+    },
+    {
+      "system": "sheets",
+      "name": "Google Sheets",
+      "added": false,
+      "needs_setup": "Signing in to Google needs an app the platform doesn't have yet.",
+      "tested": false
+    },
+    {
+      "system": "notion",
+      "name": "Notion",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "airtable",
+      "name": "Airtable",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "pagerduty",
+      "name": "PagerDuty",
+      "added": true,
+      "needs_setup": null,
+      "tested": false
+    },
+    {
+      "system": "hubspot",
+      "name": "HubSpot",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "outlook",
+      "name": "Outlook",
+      "added": false,
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn't have yet.",
+      "tested": false
+    },
+    {
+      "system": "linear",
+      "name": "Linear",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "asana",
+      "name": "Asana",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "trello",
+      "name": "Trello",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "salesforce",
+      "name": "Salesforce",
+      "added": false,
+      "needs_setup": "Signing in to Salesforce needs an app the platform doesn't have yet.",
+      "tested": false
+    },
+    {
+      "system": "datadog",
+      "name": "Datadog",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "sentry",
+      "name": "Sentry",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "postgres",
+      "name": "Postgres",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    },
+    {
+      "system": "github",
+      "name": "GitHub",
+      "added": false,
+      "needs_setup": null,
+      "tested": true
+    }
+  ],
+  "you_can_change": false
+}
