@@ -6,7 +6,7 @@ Orchestration may not import the builder, so it asks through its WorkflowFacts a
 ports, and wiring hands it this.
 """
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 from platform_api.builder.card_store import CardLibrary
@@ -31,15 +31,14 @@ from platform_api.orchestration import (
     TYPE_OF,
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
-    WATCHLIST_PLACE,
-    AgentRejected,
     AgentToRun,
-    AgentUnavailable,
     CannotRun,
     CardInput,
     CardRun,
     CardSpec,
     Deployed,
+    GitHubNotRead,
+    GitHubReleases,
     KnownOptions,
     MadeKey,
     NodeOption,
@@ -50,18 +49,16 @@ from platform_api.orchestration import (
     Publisher,
     RanVersion,
     ReadFailed,
-    ReadReleasesRequest,
-    ReadReleasesResult,
     ReadSources,
-    ReleasesNotFound,
-    ReleasesNotRead,
     RunSpec,
     SettingsCheck,
     SourceRead,
     SourceReads,
     WriteEntry,
     card_bindings,
+    counted,
     known_options,
+    not_read_words,
     release_of,
 )
 from platform_api.shared import UseCaseId, UserId
@@ -113,10 +110,10 @@ class Specs(Protocol):
     async def run_spec_for(self, use_case_id: UseCaseId) -> object: ...
 
 
-class ReleaseReader(Protocol):
-    async def read_releases(
-        self, request: ReadReleasesRequest
-    ) -> ReadReleasesResult | AgentUnavailable | AgentRejected: ...
+class GitHubReads(Protocol):
+    async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
+        """A repository's newest releases, with GitHub's System key now (system_github)."""
+        ...
 
 
 def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[str, str]) -> str:
@@ -160,7 +157,7 @@ class BuilderWorkflowFacts:
         self,
         db: Database,
         specs: Specs,
-        releases: ReleaseReader | None,
+        github: GitHubReads | None,
         writes: Sequence[WriteEntry],
         keys: MadeKeys | None = None,
         reads: Mapping[str, SourceReads] | None = None,
@@ -174,29 +171,22 @@ class BuilderWorkflowFacts:
         """Where each system a deploy record names is now. With none given, no record's systems
         are in place, so no version runs."""
         self._specs = specs
-        self._releases = releases
+        self._github = github
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
-        self._read_sources = (GITHUB_RELEASES, *(reads or {}))
         self.sources = ReadSources(reads or {}, self)
         """Where a Read block reads: GitHub's releases here, and each other source with its own
-        reader. A run's reads, the editor's options and the checker all ask these."""
+        reader. A run's reads, the editor's options and the draft card's lists all ask these."""
 
-    async def known(self, adding: Mapping[str, Iterable[str]]) -> KnownOptions:
-        """What the editor's lists hold now, and the places a use case about to be saved adds,
-        since saving it lists them, and the keys the platform made in n8n, the only ones a block
-        may name."""
+    async def known(self) -> KnownOptions:
+        """What the editor's agent and change lists hold now, and the keys the platform made in
+        n8n, the only ones a block may name. A Read names any place its source's key reaches, so
+        no read place is here (DG13)."""
         cards = await self._cards.list()
-        listed = {
-            source: [option.id for option in await self.sources.places(source)]
-            for source in self._read_sources
-        }
-        listed[GITHUB_RELEASES].append(WATCHLIST_PLACE.id)
-        places = {source: [*ids, *adding.get(source, ())] for source, ids in listed.items()}
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
         keys = {} if self._keys is None else await self._keys.made()
-        return known_options(agents, places, self._writes, keys, self._addresses)
+        return known_options(agents, self._writes, keys, self._addresses)
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         async with self._db.connection("builder") as conn:
@@ -357,21 +347,17 @@ class BuilderWorkflowFacts:
         return [NodeOption(repo, name) for repo, name in sorted(named.items())]
 
     async def read(self, source: str, place: str, query: str | None) -> SourceRead:
-        """A repository's counted releases, newest first, through the agent runtime, which holds
-        GitHub's key. A repository GitHub doesn't have is not found at the source."""
-        if source != GITHUB_RELEASES or self._releases is None:
+        """A repository's counted releases, newest first: its stable releases that the tag rule
+        takes, read with GitHub's System key, the place every deploy record names. A repository
+        GitHub doesn't have is not found at the source."""
+        if source != GITHUB_RELEASES or self._github is None:
             return ReadFailed("Our platform does not read this source yet.")
-        answer = await self._releases.read_releases(
-            ReadReleasesRequest(repo=place, tag_pattern=TAG_PATTERN)
-        )
-        match answer:
-            case AgentUnavailable(detail) | AgentRejected(detail):
-                return ReadFailed(detail)
-            case ReleasesNotRead(message=message):
-                return ReadFailed(message)
-            case ReleasesNotFound():
+        match await self._github.releases(place):
+            case GitHubNotRead(failure="not_found"):
                 return NotFoundAtSource("GitHub", place)
-            case _:
+            case GitHubNotRead() as failed:
+                return ReadFailed(not_read_words(failed))
+            case GitHubReleases(releases=found):
                 return [
                     {
                         "kind": "release",
@@ -379,5 +365,5 @@ class BuilderWorkflowFacts:
                         "name": release.name,
                         "published_at": release.published_at,
                     }
-                    for release in answer.releases
+                    for release in counted(found, TAG_PATTERN)
                 ]

@@ -18,7 +18,6 @@ JIRA_KEY = "wab-jira-read"
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 KNOWN = KnownOptions(
     frozenset({VERSION_CHECKER_ID}),
-    {"github_releases": frozenset({"fastapi/fastapi", "facebook/react", "langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK", "WEB"})},
     {VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": frozenset({"MOCK", "WEB"})}},
     {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},

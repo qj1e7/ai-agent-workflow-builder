@@ -37,7 +37,7 @@ from agent_runtime.workflow_drafter import (
     _system,  # pyright: ignore[reportPrivateUsage]
     draft_workflow,
 )
-from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, github_from, langgraph_tags
 from tests.test_api import BASE_ENV, KEY
 from tests.test_workflow_drafter import CATALOGUE, GOOD, scripted, submit
 from tests.test_workflow_drafter import request as draft_request
@@ -282,7 +282,7 @@ def app(chat: ScriptedChat, knowledge: FakeKnowledge | None) -> TestClient:
     clock = FakeClock()
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,

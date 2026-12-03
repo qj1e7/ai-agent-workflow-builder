@@ -98,8 +98,6 @@ class SystemRow:
     updated_by_name: str | None
     updated_at: datetime | None
     uses: Uses
-    set_in_settings: str | None = None
-    """Why an Operator can't renew it here: our own blocks use it from the platform's settings."""
 
 
 @dataclass(frozen=True)
@@ -159,7 +157,6 @@ class SystemKeys:
         addresses: PlatformAddresses,
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
-        in_settings: Mapping[SystemId, str] | None = None,
     ) -> None:
         self._db = db
         self._keys = keys
@@ -167,9 +164,6 @@ class SystemKeys:
         self._addresses = addresses
         self._people = people
         self._pin = pin
-        self._in_settings = dict(in_settings or {})
-        """Each system our own blocks use from the platform's settings now, with why it can't be
-        added here (system_catalogue.held_in_settings)."""
         self._types: tuple[str | None, Mapping[str, Mapping[str, Any]]] | None = None
         """n8n's descriptions, and the n8n version they were read from."""
 
@@ -180,7 +174,7 @@ class SystemKeys:
             Offered(
                 system,
                 system.id in added,
-                self._held_elsewhere(system),
+                self._needs_setup(system),
                 isinstance(system.setup, Form) and system.setup.tested,
             )
             for system in CATALOGUE.values()
@@ -209,7 +203,7 @@ class SystemKeys:
         system = CATALOGUE.get(cast(SystemId, system_id))
         if system is None:
             return None
-        if (why := self._held_elsewhere(system)) is not None:
+        if (why := self._needs_setup(system)) is not None:
             return Refused(why)
         types = await self._described()
         if types is None:
@@ -300,11 +294,10 @@ class SystemKeys:
             return tested
         return await self._row(system_id)
 
-    def _held_elsewhere(self, system: System) -> str | None:
-        """Why the system can't be added here, or None when it can."""
-        if isinstance(system.setup, NeedsSetup):
-            return system.setup.why
-        return self._in_settings.get(system.id)
+    @staticmethod
+    def _needs_setup(system: System) -> str | None:
+        """Why the system can't be added yet, or None when it can."""
+        return system.setup.why if isinstance(system.setup, NeedsSetup) else None
 
     async def _described(self) -> Mapping[str, Mapping[str, Any]] | None:
         """n8n's descriptions, read again only when the n8n version changes."""
@@ -328,11 +321,7 @@ class SystemKeys:
     async def _rows(self) -> list[SystemRow]:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
-        return [
-            replace(_row(row), set_in_settings=self._in_settings.get(row["system"]))
-            for row in rows
-            if row["system"] in CATALOGUE
-        ]
+        return [_row(row) for row in rows if row["system"] in CATALOGUE]
 
 
 async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:

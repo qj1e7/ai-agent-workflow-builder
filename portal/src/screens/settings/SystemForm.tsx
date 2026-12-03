@@ -110,6 +110,7 @@ export function SystemFormView({ form, values, phase, problem, onChange, onTest,
   const test = form.tested ? 'Test connection' : 'Save'
   return (
     <div className={own['form']} role="group" aria-label={`Add or fix ${name}`}>
+      {form.note ? <p className={styles['small']}>{form.note}</p> : null}
       <ol className={own['steps']}>
         <li className={own['step']} data-done={missing === undefined ? '' : undefined}>
           <span className={own['n']} aria-hidden="true">

@@ -657,14 +657,10 @@ def test_a_tell_elsewhere_needs_a_fix() -> None:
 def test_a_block_naming_an_option_the_editor_does_not_list_needs_a_fix() -> None:
     known = KnownOptions(
         frozenset({"crd_version_checker"}),
-        {"github_releases": frozenset({"langchain-ai/langgraph"})},
         {"jira.create_ticket": frozenset({"MOCK"})},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     )
     assert grade(release_check(), ERROR_WORKFLOW, TEAM_ZONE, known).grade == "can_run"
-    elsewhere = release_check()
-    node(elsewhere, "Read release")["parameters"]["place"] = "someone/else"
-    assert grade(elsewhere, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
     stranger = release_check()
     node(stranger, "Compare")["parameters"]["agent"] = "crd_unknown"
     assert grade(stranger, ERROR_WORKFLOW, TEAM_ZONE, known).grade == "cant_run"
@@ -792,7 +788,6 @@ PLATFORM = PlatformAddresses(frozenset({"platform-api", "n8n", "postgres", "bloc
 def with_keys(keys: dict[str, MadeKey] | None = None) -> KnownOptions:
     return KnownOptions(
         frozenset({"crd_version_checker"}),
-        {"github_releases": frozenset({"langchain-ai/langgraph"})},
         {},
         {"crd_version_checker": {"GitHub repository": None, "Jira project": None}},
         KEYS_MADE if keys is None else keys,
@@ -1426,7 +1421,6 @@ def test_a_document_the_checker_can_t_read_counts_as_a_platform_stop() -> None:
 
 ALLOWED = KnownOptions(
     frozenset({"crd_version_checker"}),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
     KEYS_MADE,
@@ -1548,9 +1542,6 @@ BREAKS: dict[str, Callable[[], Doc]] = {
         "input",
         value=[{"name": "Jira project", "value": "PROD"}],
     ),
-    "read_place_not_allowed": changed(
-        release_check, "Read release", "parameters", "place", value="someone/else"
-    ),
     "change_not_allowed": lambda: with_block(
         release_check(),
         "CUSTOM.wabProposeChange",
@@ -1635,7 +1626,6 @@ FATES: dict[str, str] = {
     "unknown_agent_input": "stop",
     "write_place_not_allowed": "stop",
     "change_not_allowed": "stop",
-    "read_place_not_allowed": "stop",
     "notice_place_expression": "note",
     "notice_words_expression": "note",
     "notice_words_unreadable": "note",

@@ -59,12 +59,6 @@ GIVEN: dict[KeySystem, N8nKey] = {
     ),
 }
 """What Key Vault would hold. None of it is a secret: the systems are fakes."""
-PLACES = {
-    "jira": ("http://jira", None),
-    "github": ("http://github", None),
-    "slack": ("http://slack/api", None),
-}
-"""Each system's address and account as deploy records held them before System keys."""
 
 
 @dataclass
@@ -102,7 +96,7 @@ async def member(k: Keyed, email: str = "carol@example.test") -> str:
 @pytest.fixture
 async def k(s: InN8n) -> AsyncIterator[Keyed]:
     keys = PlatformKeys(s.lab.h.db, api_for(s.n8n), GIVEN)
-    await keys.adopt(PLACES)
+    await keys.adopt()
     workflows = Workflows(s.n8n, s.lab.h.db)
     sweep = KeySweep(s.lab.h.db, keys, workflows, NO_ADDRESSES)
     lab: Lab = s.lab

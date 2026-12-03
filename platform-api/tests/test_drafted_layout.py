@@ -28,7 +28,6 @@ ERROR_WORKFLOW = "wfErrorReporter01"
 SLACK_KEY = "wab-slack-send"
 KNOWN = KnownOptions(
     frozenset(),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {},
     {SLACK_KEY: made_key("slack", "slackApi", True)},

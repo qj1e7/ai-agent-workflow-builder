@@ -2,7 +2,7 @@
 
 It holds two pages. Software inventory (424242) is a plain table in Confluence's storage format,
 with a paragraph in each cell as Confluence writes it. Board salaries (434343) is a page Confluence
-has and the platform may not read.
+has that the platform's CONFLUENCE_PAGES doesn't list, so it is read only by its id.
 
 It takes the platform's bot as Atlassian Cloud does, by email and API token. Anyone else is the
 anonymous user, or refused with 401 on a page. GET /_admin/reads lists the pages read, and POST

@@ -1165,7 +1165,8 @@ Jira, so its value must be a place the Portal allows for that connector."""
 
 class NodeCatalog:
     """The one list of what a block may name: the editor's options, and the check at run time
-    that refuses anything else (ENGINE-PLAN 2.2)."""
+    that refuses anything else (ENGINE-PLAN 2.2). A Read's place is the exception: the editor
+    offers what its source lists, and the source's key decides what a run reads (DG13)."""
 
     def __init__(
         self, facts: WorkflowFacts, sources: SourceReads, writes: Sequence[WriteEntry]
@@ -1214,16 +1215,14 @@ class NodeCatalog:
         return workflow is not None and await self._facts.watchlist(workflow)
 
     async def unknown_in(self, work: Work) -> Refused | None:
-        """The watchlist's place and checker are the platform's own and always known here. A run
-        of any other workflow refuses them when the block asks (NOT_A_WATCHLIST_RUN)."""
+        """A Read names any place, since its source's key decides what it reaches (ADR 0061,
+        section 4). The watchlist's checker is the platform's own and always known here, and a
+        run of any other workflow refuses it and the watchlist's place when the block asks
+        (NOT_A_WATCHLIST_RUN)."""
         match work:
-            case ReadCall(source, place) if (
-                source == GITHUB_RELEASES and place == WATCHLIST_PLACE.id
-            ):
-                pass
-            case ReadCall(source, place):
-                if not await self._listed(self._sources.places(source), place):
-                    return unknown("place", place)
+            case ReadCall(source):
+                if source not in READ_SOURCES:
+                    return unknown("source", source)
             case AgentCall(agent, inputs) if agent == WATCHLIST_CHECKER.id:
                 if inputs:
                     return unknown("input", next(iter(inputs)))

@@ -256,7 +256,7 @@ async def test_putting_an_earlier_version_back_shows_its_result_and_tries_nothin
 ):
     """Version 2 was published in n8n and kept before the drift check, so it was never tried."""
     use_case_id, workflow_id = await made(tried.own, on=True)
-    known = await tried.own.lab.builder.facts.known({})
+    known = await tried.own.lab.builder.facts.known()
     db = tried.own.lab.h.db
     await kept_as_published_in_n8n(
         db, tried.own.n8n, known, use_case_id, workflow_id, at_seven_thirty, DAVE_IN_N8N, DAVE

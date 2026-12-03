@@ -78,7 +78,6 @@ STARTED = datetime(2026, 11, 17, 1, 0, tzinfo=UTC)
 SENT = STARTED + timedelta(minutes=3)
 KNOWN = KnownOptions(
     frozenset(),
-    {"github_releases": frozenset({"langchain-ai/langgraph"})},
     {"jira.create_ticket": frozenset({"MOCK"})},
     {},
     {},

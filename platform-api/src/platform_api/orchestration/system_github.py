@@ -1,0 +1,226 @@
+"""GitHub, as the platform's own Read block and the agents read it: with GitHub's System key, read
+at each call (DG13, ADR 0061 section 4).
+
+Each read takes the key GitHub has on Settings, Systems now (keys_in_use), so it goes to the
+address that row names: the place every deploy record names and the place n8n's GitHub key
+reaches. With no row it reads GitHub's public API with no key, the place wiring.deploy_systems
+names for GitHub then. A key the platform can't use reads nothing. An Operator's key is called
+through the vetted transport (platform_addresses.VettedTransport), so a name that answers with
+one of the platform's own addresses reaches nothing.
+
+There are two reads: a repository, and its newest releases. GitHub answers a renamed repository
+with a redirect, which is followed through the same client, so each hop goes through the same
+transport, and httpx sends the key to no other origin. The answer says the read moved."""
+
+import re
+from collections.abc import Mapping, Sequence
+from http import HTTPStatus
+from typing import Annotated, Final, Literal
+from urllib.parse import quote
+
+import httpx
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysNow, KeyUnusable
+from platform_api.settings import GITHUB_API
+from platform_api.wire import REPO_PATTERN, WireModel
+
+PAGE_SIZE: Final = 30
+NOTES_LENGTH: Final = 400
+"""How much of a release's notes an agent reads."""
+RETRY_STATUSES: Final = frozenset({429})
+NO_KEY: Final = "GitHub has a key on Settings, Systems that the platform can't use now."
+LIMITED: Final = "GitHub is limiting how often we can ask it. Try again later."
+HEADERS: Final = {
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "ai-workflow-builder",
+}
+
+type Failure = Literal["not_found", "rate_limited", "refused", "unavailable", "no_key"]
+
+
+class GitHubRelease(WireModel):
+    tag: str
+    name: str | None
+    published_at: str | None
+    prerelease: bool
+    draft: bool
+    notes: str | None = Field(description="The start of the release's notes, as GitHub has them.")
+
+
+class GitHubReleases(WireModel):
+    status: Literal["read"] = "read"
+    releases: list[GitHubRelease] = Field(
+        max_length=PAGE_SIZE, description="The newest releases, newest first, as GitHub lists them."
+    )
+    moved: bool = Field(
+        description="GitHub sent the read on to another address, as it does for a "
+        "renamed repository."
+    )
+
+
+class GitHubRepository(WireModel):
+    status: Literal["found"] = "found"
+    full_name: str = Field(description="The name GitHub answers for now, as owner/name.")
+    moved: bool
+
+
+class GitHubNotRead(WireModel):
+    status: Literal["not_read"] = "not_read"
+    failure: Failure
+    code: int | None = Field(description="GitHub's HTTP status, or null when none came.")
+
+
+type ReleasesAnswer = Annotated[GitHubReleases | GitHubNotRead, Field(discriminator="status")]
+type RepositoryAnswer = Annotated[GitHubRepository | GitHubNotRead, Field(discriminator="status")]
+
+
+class _Release(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    tag_name: str
+    prerelease: bool = False
+    draft: bool = False
+    name: str | None = None
+    published_at: str | None = None
+    body: str | None = None
+
+
+class _Repository(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    full_name: str
+
+
+_RELEASES = TypeAdapter(list[_Release])
+_REPOSITORY = TypeAdapter(_Repository)
+_REPO = re.compile(REPO_PATTERN)
+
+
+class SystemGitHub:
+    def __init__(self, keys: KeysNow, client: httpx.AsyncClient, vetted: httpx.AsyncClient) -> None:
+        self._keys = keys
+        self._client = client
+        """For a key from the platform's settings, or none, whose address the platform team
+        chose."""
+        self._vetted = vetted
+        """For an Operator's key (platform_addresses.VettedTransport)."""
+
+    async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
+        answer = await self._get(repo, "/releases", {"per_page": PAGE_SIZE})
+        if isinstance(answer, GitHubNotRead):
+            return answer
+        try:
+            found = _RELEASES.validate_json(answer.content)
+        except ValidationError:
+            return GitHubNotRead(failure="unavailable", code=None)
+        releases = [
+            GitHubRelease(
+                tag=r.tag_name,
+                name=r.name,
+                published_at=r.published_at,
+                prerelease=r.prerelease,
+                draft=r.draft,
+                notes=(r.body or "")[:NOTES_LENGTH] or None,
+            )
+            for r in found[:PAGE_SIZE]
+        ]
+        return GitHubReleases(releases=releases, moved=bool(answer.history))
+
+    async def repository(self, repo: str) -> GitHubRepository | GitHubNotRead:
+        answer = await self._get(repo, "", {})
+        if isinstance(answer, GitHubNotRead):
+            return answer
+        try:
+            found = _REPOSITORY.validate_json(answer.content)
+        except ValidationError:
+            return GitHubNotRead(failure="unavailable", code=None)
+        return GitHubRepository(full_name=found.full_name, moved=bool(answer.history))
+
+    async def close(self) -> None:
+        await self._client.aclose()
+        await self._vetted.aclose()
+
+    async def _get(
+        self, repo: str, tail: str, params: Mapping[str, int]
+    ) -> httpx.Response | GitHubNotRead:
+        if not is_repo(repo):
+            return GitHubNotRead(failure="refused", code=400)
+        match await self._keys.key_now("github"):
+            case KeyUnusable():
+                return GitHubNotRead(failure="no_key", code=None)
+            case None:
+                address, token, client = GITHUB_API, None, self._client
+            case KeyInUse() as key:
+                token = str(key.data.get("accessToken") or "") or None
+                address = key.address
+                client = self._client if key.from_settings else self._vetted
+        owner, name = (quote(part, safe="") for part in repo.split("/"))
+        headers = dict(HEADERS) | ({} if token is None else {"Authorization": f"Bearer {token}"})
+        try:
+            response = await client.get(
+                f"{address.rstrip('/')}/repos/{owner}/{name}{tail}",
+                params=dict(params),
+                headers=headers,
+                follow_redirects=True,
+            )
+        except httpx.HTTPError:
+            return GitHubNotRead(failure="unavailable", code=None)
+        return _refused(response) or response
+
+
+def is_repo(repo: str) -> bool:
+    return _REPO.match(repo) is not None and repo.split("/")[-1] not in {".", ".."}
+
+
+def _refused(response: httpx.Response) -> GitHubNotRead | None:
+    """What a refusal or an outage means, as the agent runtime's GitHub reader read it before
+    DG13: GitHub refuses with a 403 or 429 when asked too often, and only its headers or its
+    message say so."""
+    status = response.status_code
+    if status < HTTPStatus.MULTIPLE_CHOICES:
+        return None
+    limited = _rate_limited(response)
+    if status >= HTTPStatus.INTERNAL_SERVER_ERROR or (status in RETRY_STATUSES and not limited):
+        return GitHubNotRead(failure="unavailable", code=status)
+    if limited:
+        return GitHubNotRead(failure="rate_limited", code=status)
+    if status == HTTPStatus.NOT_FOUND:
+        return GitHubNotRead(failure="not_found", code=status)
+    return GitHubNotRead(failure="refused", code=status)
+
+
+def _rate_limited(response: httpx.Response) -> bool:
+    headers = response.headers
+    if headers.get("x-ratelimit-remaining") == "0" or "retry-after" in headers:
+        return True
+    return "rate limit" in response.text.lower()
+
+
+def counted(releases: Sequence[GitHubRelease], tag_pattern: str) -> list[GitHubRelease]:
+    """The stable releases whose tag the tag rule takes, in GitHub's order, newest first."""
+    pattern = re.compile(tag_pattern)
+    return [r for r in releases if not (r.draft or r.prerelease) and pattern.search(r.tag)]
+
+
+def not_read_words(failed: GitHubNotRead) -> str:
+    """Why a read failed, in the words the Read block said it in before DG13."""
+    match failed.failure:
+        case "rate_limited":
+            return LIMITED
+        case "no_key":
+            return NO_KEY
+        case "unavailable" if failed.code is None:
+            return "GitHub could not be reached."
+        case "unavailable":
+            return f"GitHub returned {phrase(failed.code)}."
+        case "not_found" | "refused":
+            return f"GitHub answered {phrase(failed.code)}."
+
+
+def phrase(status: int | None) -> str:
+    try:
+        return f"{status} {HTTPStatus(status).phrase}"
+    except ValueError:
+        return str(status)

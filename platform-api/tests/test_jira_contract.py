@@ -266,6 +266,13 @@ async def test_done_tickets_answers_the_done_ones_and_skips_a_key_that_is_gone(t
     assert list(done) == [done_key]
 
 
+async def test_the_projects_the_key_sees_name_the_one_it_writes_in(target: Target):
+    await made(target, "Seen in a project")
+    projects = {project.key: project.name for project in await target.jira.projects()}
+    assert target.project in projects
+    assert all(name for name in projects.values())
+
+
 async def test_a_ticket_that_is_not_there_is_none(target: Target):
     assert await target.jira.get_issue(f"{target.project}-987654") is None
 

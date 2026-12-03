@@ -41,7 +41,7 @@ from agent_runtime.workflow_drafter import (
     draft_workflow,
     drafting,
 )
-from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, langgraph_tags
+from tests.fakes import FakeClock, FakeSource, ScriptedChat, asks, call, github_from, langgraph_tags
 from tests.test_api import BASE_ENV, KEY
 
 CATALOGUE = Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json"
@@ -447,7 +447,7 @@ def app(chat: ScriptedChat, env: dict[str, str], asked: list[ModelAccess]) -> Te
 
     runtime = Runtime(
         checker=VersionChecker(
-            FakeSource(langgraph_tags()), TemplateSummarizer(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags())), TemplateSummarizer(), sleep=clock.sleep
         ),
         planner=FixedPlanner(),
         clock=clock,

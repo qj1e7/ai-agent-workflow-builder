@@ -6,6 +6,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.db import Database
+from platform_api.orchestration.jira import JiraProject
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
@@ -176,3 +177,14 @@ async def test_the_practice_jira_s_second_account_may_only_browse(db: Database, 
             headers={"Authorization": f"Bearer {token}"},
         )
         assert (made.status_code == 403) is reader, "the second account cannot write"
+
+
+async def test_the_practice_jira_lists_the_team_s_project_and_each_one_a_ticket_is_in(
+    db: Database,
+):
+    """It has every project Jira would allow, so it lists the ones anybody can see in it: the
+    team's, before any ticket, and each project a ticket was made in."""
+    kit = PracticeKit(db, projects=("MOCK",))
+    assert await kit.jira.projects() == [JiraProject("MOCK", "MOCK")]
+    await kit.store.create("OPS", "Elsewhere", "", [], "Task")
+    assert [project.key for project in await kit.jira.projects()] == ["MOCK", "OPS"]
