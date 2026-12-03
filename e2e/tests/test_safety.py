@@ -1,3 +1,5 @@
+import json
+
 from harness import Api, Json, approval_requested, bob_decides, tickets_for
 from test_all_blocks import by_hand, first_item, run_by_hand
 
@@ -50,6 +52,10 @@ DOOR_CALLS: dict[str, tuple[str, dict[str, str]]] = {
         "http://blocks-api:8001/internal/v1/n8n/options",
         {},
     ),
+    "The practice Jira's API, without its key": (
+        "http://blocks-api:8001/practice-jira/rest/api/2/myself",
+        {},
+    ),
 }
 
 
@@ -78,7 +84,8 @@ def test_a_block_reaches_platform_api_only_at_n8n_s_door_and_there_only_our_bloc
 ):
     """DG-NET. A block that sends X-Dev-User reaches no person's route: at the door's port, at
     the door's address on any port, or naming platform-api in Host, it gets 404, and by
-    platform-api's own name n8n's SSRF protection refuses it. Our blocks' route still answers."""
+    platform-api's own name n8n's SSRF protection refuses it. Our blocks' route and the practice
+    Jira's API, which n8n's Jira block reads with its key, still answer, here with no key."""
     workflow = by_hand(
         "e2e safety: n8n's door into platform-api",
         *(
@@ -91,7 +98,9 @@ def test_a_block_reaches_platform_api_only_at_n8n_s_door_and_there_only_our_bloc
 
     assert got["Bob at the door"]["statusCode"] == 404, got
     assert got["Bob at the door's address, on the people's port"]["statusCode"] == 404, got
-    assert got["Bob at the door, naming platform-api"].get("statusCode") in (404, None), got
+    assert got["Bob at the door, naming platform-api"]["statusCode"] == 404, got
     refused = got["Bob by platform-api's own name"]
-    assert "statusCode" not in refused and "error" in refused, got
+    assert "statusCode" not in refused, got
+    assert "Server-Side Request Forgery" in json.dumps(refused), got
     assert got["Our blocks' route, without the node key"]["statusCode"] == 401, got
+    assert got["The practice Jira's API, without its key"]["statusCode"] == 401, got
