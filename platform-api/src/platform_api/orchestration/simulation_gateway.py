@@ -1112,11 +1112,16 @@ def gateway_app(
         for close in closers:
             await close()
 
+    # No docs pages: any block in the sandbox can call the gateway, so it serves nothing unsigned
+    # but its health.
     app = FastAPI(
         title="Simulation gateway",
         version="0.1.0",
         lifespan=lifespan,
         redirect_slashes=False,
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
     )
     # n8n_calls_http reads the node key from settings.node_key and the calls from node_calls.
     app.state.settings = settings

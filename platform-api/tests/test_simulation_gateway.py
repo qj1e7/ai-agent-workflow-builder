@@ -5,6 +5,7 @@ answer and asks nobody. Every write is refused, and what it would have written i
 sends nothing. The record is what the scenario grader reads."""
 
 import json
+import re
 import secrets
 import time
 from collections.abc import Iterator
@@ -110,6 +111,7 @@ ASK = {**FROM, "node_name": "Ask for a yes", "resume_url": RESUME}
 WRITE = {**FROM, "node_name": "Make the approved changes"}
 TELL = {**FROM, "node_name": "Tell", "where": "channel", "what": "result"}
 KEY = {"X-Wab-Node-Key": NODE_KEY}
+JSON = {"Content-Type": "application/json"}
 
 
 class FakeN8n:
@@ -1322,6 +1324,36 @@ def test_a_start_secret_shorter_than_32_characters_is_refused() -> None:
     assert short not in str(refused.value)
     held = gateway_settings_from_env({**env, "WAB_START_SECRET": START_SECRET[:32]})
     assert held.start_secret == START_SECRET[:32]
+
+
+def test_every_route_but_health_refuses_a_call_any_block_in_the_sandbox_could_make(
+    gw: Gateway,
+) -> None:
+    """n8n's SSRF protection lets every block in the sandbox, HTTP Request and Code included, call
+    the gateway by name (spike DG-S2). No block can read a secret, so every route but /healthz
+    refuses a call that is neither signed nor sends the node key, whatever it asks."""
+    nonce = gw.run()
+    filled = {"owner": OWNER, "digest": DIGEST, "workflow_id": "wfKept1", "nonce": nonce}
+    made = make_draft(gw)
+    assert made.status_code == 201, made.text
+    sandbox_before, simulation_before = list(gw.sandbox.calls), list(gw.simulation_n8n.done)
+    body = json.dumps({"version": version(), "email": ALICE, **READ}).encode()
+    routes = [
+        (method.upper(), path)
+        for path, methods in gw.app.openapi()["paths"].items()
+        for method in methods
+        if path != "/healthz"
+    ]
+    for method, path in routes:
+        target = re.sub(r"\{(\w+)\}", lambda m: filled[m.group(1)], path)
+        answer = gw.client.request(method, f"{target}?kind=places", content=body, headers=JSON)
+        assert answer.status_code == 401, (method, path, answer.status_code)
+    assert len(routes) == 23, routes
+    for page in ("/openapi.json", "/docs", "/redoc"):
+        assert gw.client.get(page).status_code == 404, page
+    assert (gw.sandbox.calls, gw.simulation_n8n.done) == (sandbox_before, simulation_before)
+    assert gw.record(nonce)["calls"] == []
+    assert gw.client.get("/healthz").status_code == 200
 
 
 def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
