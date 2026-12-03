@@ -120,6 +120,7 @@ class Reports:
         self.n8n.executions[execution] = ExecutionFacts(WORKFLOW, mode, None, nonce, "v1")
 
     async def call(self, execution: str, work: Any, node: str) -> object:
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     def errored(
@@ -245,13 +246,21 @@ async def test_a_report_without_a_link_fails_the_pending_run_its_start_was_for(r
     assert run.run_id == run_id and isinstance(run.state, Failed)
 
 
-async def test_a_report_for_a_run_that_passed_its_test_up_to_the_yes_changes_nothing(r: Reports):
+@pytest.mark.parametrize(
+    ("node", "message"),
+    [
+        ("Ask an Approver", "Test run passed up to the approval step."),
+        ("Make the approved changes", "Test run passed. It would make 1 change."),
+    ],
+)
+async def test_a_report_for_a_run_that_passed_its_test_up_to_the_yes_changes_nothing(
+    r: Reports, node: str, message: str
+):
     """E2b's review: a test run ends with a 409 at the gate, so its execution ends in an error and
-    the error workflow reports it."""
+    the error workflow reports it. Make the approved changes stops a test run's execution the same
+    way once it passed (DG7 safety review, minor 3)."""
     run_id = await r.test_run_at_the_gate()
-    result = await r.report(
-        node="Ask an Approver", message="Test run passed up to the approval step."
-    )
+    result = await r.report(node=node, message=message)
     assert isinstance(result, LeftAsIs)
     assert await r.state() == Succeeded(run_id, Outcome.TEST_PASSED, ())
 

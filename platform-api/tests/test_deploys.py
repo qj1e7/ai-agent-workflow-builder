@@ -4,6 +4,7 @@ it goes at once. Each step resumes after a restart, a failed test leaves it off 
 and each deploy record keeps what a run is checked against."""
 
 import importlib
+from copy import deepcopy
 from datetime import timedelta
 from typing import Any, LiteralString, cast
 
@@ -15,23 +16,46 @@ from platform_api.builder.deploys import (
     NO_LONGER_AN_OPERATOR,
     TEST_FAILED,
     AskedWrite,
+    Carrying,
+    CarryRefused,
     Deploys,
     Described,
+    HeldNow,
+    NotCarried,
     Passed,
     Stop,
     SystemPlace,
+    carry,
+    carry_from,
+    counted,
+    may_carry,
     still_in_place,
 )
+from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, with_schedule
 from platform_api.db import Database, json
 from platform_api.migrations import downgrade, upgrade, upgrade_all
-from platform_api.orchestration import ApprovalPolicy, Ended, TryAgain
+from platform_api.orchestration import (
+    ApprovalPolicy,
+    Ended,
+    Linked,
+    RanWith,
+    Schedule,
+    SettingsCheck,
+    TryAgain,
+    add_yes,
+)
 from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import STEPS as ONE_STEP
 from platform_api.orchestration.people_store import People
+from platform_api.settings import GITHUB_API, settings_from_env
 from platform_api.shared import ApprovalId, UserId
+from platform_api.wiring import TELL_NOT_SET_UP, TELL_SYSTEMS, deploy_systems
 from tests.conftest import PostgresUrls
-from tests.support import BOB, NOW
+from tests.support import BOB, LOCAL_ENV, NOW, TEAM_ZONE
 from tests.test_drafted_workflows import HELD, Lab, Rules, lab
+from tests.test_layout import AGENT_CARDS, ERROR_WORKFLOW, RELEASE_CHECK
 
 pytestmark = pytest.mark.anyio
 
@@ -114,7 +138,7 @@ async def test_each_record_names_its_systems_address_and_account_and_its_asked_w
 
     assert deploy.described is not None
     assert HELD["Jira"] in deploy.described.systems
-    assert deploy.described.writes == (AskedWrite("Make the ticket", True),)
+    assert deploy.described.writes == (AskedWrite("Make the ticket", True, ("Propose a ticket",)),)
     page = await lab.call(
         "bob", "GET", f"/api/v1/deploy-approvals/{pressed['approval']['approval_id']}"
     )
@@ -450,7 +474,7 @@ async def test_a_turn_on_n8n_didn_t_finish_is_tried_again(lab: Lab):
 def restarted(lab: Lab, db: Database) -> Deploys:
     people = People(db)
     fresh = Deploys(
-        db, lab.approvals, ApprovalSwitch(db, people), people, lab.trials, Rules(), HELD
+        db, lab.approvals, ApprovalSwitch(db, people), people, lab.trials, Rules(), HeldNow(HELD)
     )
     lab.drafted.serve_deploys(fresh)
     lab.deploys = fresh
@@ -745,3 +769,344 @@ async def test_a_presser_who_is_no_longer_an_operator_ends_the_deploy_and_nothin
         assert lab.trials.runs == {}, "no test run starts for it"
     assert lab.deploys is not None
     assert await lab.deploys.record_of("wf1", "v1") is None
+
+
+def _schedule_trigger(document: dict[str, Any]) -> dict[str, Any]:
+    return next(n for n in document["nodes"] if n["type"] == SCHEDULE_TYPE)
+
+
+def test_save_schedule_may_carry_a_new_time_and_nothing_else():
+    """DG7. Save schedule changes when a run starts: the Schedule Trigger's rule and name, and the
+    time zone and error workflow it runs on. A block changed, or a trigger wired to start a run
+    anywhere Run now doesn't, is more than that."""
+    laid = lay_out(RELEASE_CHECK)
+    later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc", ERROR_WORKFLOW)
+    assert later is not None and later != laid
+    assert may_carry("save_schedule", "uc", laid, later, ERROR_WORKFLOW) is True
+
+    edited = deepcopy(later)
+    edited["nodes"][-1]["parameters"] = {"changed": True}
+    assert may_carry("save_schedule", "uc", laid, edited, ERROR_WORKFLOW) is False
+
+    rewired = deepcopy(later)
+    trigger = _schedule_trigger(rewired)["name"]
+    rewired["connections"][trigger] = {"main": [[{"node": CREATE_TICKET, "type": "main"}]]}
+    assert may_carry("save_schedule", "uc", laid, rewired, ERROR_WORKFLOW) is False
+
+
+def test_a_carried_version_reports_its_failures_only_to_the_platform_s_error_workflow():
+    """DG7 safety review, minor 6. Save schedule writes the platform's error workflow, and only
+    the grade before the write held it there. may_carry now names the one it expects and refuses
+    any other, whatever the path."""
+    laid = lay_out(RELEASE_CHECK)
+    monday = Schedule("monday", "09:30", TEAM_ZONE)
+    later = with_schedule(laid, monday, "uc", ERROR_WORKFLOW)
+    elsewhere = with_schedule(laid, monday, "uc", "wfSomewhereElse")
+    assert later is not None and elsewhere is not None
+    assert may_carry("save_schedule", "uc", laid, later, ERROR_WORKFLOW) is True
+    assert may_carry("save_schedule", "uc", laid, elsewhere, ERROR_WORKFLOW) is False
+
+    old = deepcopy(laid)
+    old["settings"]["errorWorkflow"] = "wfSomewhereElse"
+    assert may_carry("engine_move", "uc", old, deepcopy(old), ERROR_WORKFLOW) is False
+
+
+def test_putting_the_yes_back_may_carry_only_the_ask_before_each_write():
+    skipped = lay_out(RELEASE_CHECK)
+    skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
+    asked = add_yes(skipped, "uc").document
+
+    assert may_carry("add_the_yes_back", "uc", skipped, asked, ERROR_WORKFLOW) is True
+    assert may_carry("add_the_yes_back", "uc", skipped, skipped, ERROR_WORKFLOW) is False
+
+
+def test_a_move_off_the_shared_run_workflow_may_carry_only_code_s_own_layout():
+    laid = lay_out(RELEASE_CHECK)
+    assert may_carry("engine_move", "uc", laid, deepcopy(laid), ERROR_WORKFLOW) is True
+    assert may_carry("engine_move", "uc", laid, lay_out(AGENT_CARDS), ERROR_WORKFLOW) is False
+
+
+async def test_a_move_off_the_shared_run_workflow_never_carries_a_write_with_no_ask(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 2. A move, a new watchlist's included, makes its version
+    deployed with no Deploy to live and no Approver, so it may never carry a write some path
+    reaches with no Ask an Approver step, even one code laid out itself."""
+    skipped = lay_out(RELEASE_CHECK)
+    skipped["connections"][NEWER]["main"][0] = [{"node": CREATE_TICKET, "type": "main", "index": 0}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _use_case(conn, "uc_m", draft=False)
+
+    with pytest.raises(CarryRefused):
+        async with lab.db.transaction("builder") as uow:
+            moved = Carrying(
+                "engine_move", "uc_m", 2, "wf_uc_m", "v2", skipped, UserId("alice"), ERROR_WORKFLOW
+            )
+            await carry(uow, moved, None, skipped)
+
+    assert may_carry("engine_move", "uc", skipped, deepcopy(skipped), ERROR_WORKFLOW) is False
+
+
+def _deployed(conn: psycopg.Connection[Any], use_case_id: str, document: dict[str, Any]) -> str:
+    """A workflow whose version 1, n8n's v1, Bob approved and Carol deployed, as Deploy to live
+    records it, with Jira where the platform holds it."""
+    _use_case(conn, use_case_id, draft=False)
+    digest = run_digest(document)
+    conn.execute(
+        "UPDATE builder.use_case_versions SET document = %s, digest = %s"
+        " WHERE use_case_id = %s AND version = 1",
+        (json(document), digest, use_case_id),
+    )
+    deploy_id = f"dep_{use_case_id}"
+    conn.execute(
+        "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+        " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings, run_digest,"
+        " systems, writes) VALUES (%s, %s, 'on', 'carol', %s, 'asked', 'bob', 1, %s, 'v1',"
+        " %s, %s, %s, '[]')",
+        (
+            deploy_id,
+            use_case_id,
+            NOW,
+            f"wf_{use_case_id}",
+            json(document["settings"]),
+            digest,
+            json(
+                [
+                    {
+                        "system": "Jira",
+                        "address": HELD["Jira"].address,
+                        "account": HELD["Jira"].account,
+                    }
+                ]
+            ),
+        ),
+    )
+    return deploy_id
+
+
+def _stored(conn: psycopg.Connection[Any], use_case_id: str, number: int, n8n: str, doc: Any):
+    conn.execute(
+        "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+        " instruction, params, created_at, n8n_version_id, grade, document, digest)"
+        " VALUES (%s, %s, 'agent_cards', 'n', 'i', '{}', %s, %s, 'safe', %s, %s)",
+        (use_case_id, number, NOW, n8n, json(doc), run_digest(doc)),
+    )
+
+
+async def test_a_carried_record_counts_keeps_its_source_s_approval_and_systems(
+    lab: Lab, postgres: PostgresUrls
+):
+    laid = lay_out(RELEASE_CHECK)
+    later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc_c", ERROR_WORKFLOW)
+    assert later is not None
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_c", laid)
+        _stored(conn, "uc_c", 2, "v2", later)
+    assert lab.deploys is not None
+    assert await lab.deploys.record_of("wf_uc_c", "v2") is None, "a stored version isn't deployed"
+
+    async with lab.db.transaction("builder") as uow:
+        source = await carry_from(uow.conn, "save_schedule", "uc_c", laid, later, ERROR_WORKFLOW)
+        assert not isinstance(source, NotCarried)
+        carrying = Carrying(
+            "save_schedule", "uc_c", 2, "wf_uc_c", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
+        await carry(uow, carrying, source, laid)
+
+    carried = await lab.deploys.record_of("wf_uc_c", "v2")
+    assert carried is not None
+    assert (carried.state, carried.carried_path, carried.carried_from) == (
+        "carried",
+        "save_schedule",
+        source_id,
+    )
+    assert (carried.pressed_by, carried.approval, carried.approved_by) == ("alice", "asked", "bob")
+    assert carried.described is not None and [s.system for s in carried.described.systems] == [
+        "Jira"
+    ]
+    assert await lab.deploys.steps(carried.deploy_id) == [("carried", "alice")]
+
+
+async def test_a_carry_that_changes_more_than_its_path_may_records_nothing(
+    lab: Lab, postgres: PostgresUrls
+):
+    laid = lay_out(RELEASE_CHECK)
+    edited = deepcopy(laid)
+    edited["nodes"][-1]["parameters"] = {"changed": True}
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_e", laid)
+        _stored(conn, "uc_e", 2, "v2", edited)
+
+    async with lab.db.transaction("builder") as uow:
+        refused = await carry_from(uow.conn, "save_schedule", "uc_e", laid, edited, ERROR_WORKFLOW)
+        source = await counted(uow.conn, "uc_e", run_digest(laid))
+    assert isinstance(refused, NotCarried)
+    with pytest.raises(CarryRefused):
+        async with lab.db.transaction("builder") as uow:
+            carrying = Carrying(
+                "save_schedule", "uc_e", 2, "wf_uc_e", "v2", edited, UserId("alice"), ERROR_WORKFLOW
+            )
+            await carry(uow, carrying, source, laid)
+
+    assert lab.deploys is not None
+    assert await lab.deploys.record_of("wf_uc_e", "v2") is None
+
+
+async def test_a_version_stored_again_from_a_deployed_one_is_deployed_by_its_record(
+    lab: Lab, postgres: PostgresUrls
+):
+    """Roll back and Put back store the deployed version again, maybe as a new n8n version: its
+    run digest is the record's, so the record makes it deployed, with no record of its own."""
+    laid = lay_out(RELEASE_CHECK)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_r", laid)
+        _stored(conn, "uc_r", 2, "v2", laid)
+    assert lab.deploys is not None
+
+    found = await lab.deploys.record_of("wf_uc_r", "v2")
+
+    assert found is not None and found.deploy_id == source_id
+
+
+async def test_a_version_has_one_record_that_counts(lab: Lab, postgres: PostgresUrls):
+    laid = lay_out(RELEASE_CHECK)
+    later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc_o", ERROR_WORKFLOW)
+    assert later is not None
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_o", laid)
+        _stored(conn, "uc_o", 2, "v2", later)
+    async with lab.db.transaction("builder") as uow:
+        source = await counted(uow.conn, "uc_o", run_digest(laid))
+        carrying = Carrying(
+            "save_schedule", "uc_o", 2, "wf_uc_o", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
+        await carry(uow, carrying, source, laid)
+
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        async with lab.db.transaction("builder") as uow:
+            await carry(uow, carrying, source, laid)
+
+
+def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_own_services():
+    """DG7: a record that names a system with no address never runs, so the systems our own
+    blocks reach through the platform, GitHub's releases and the Tell flow, have one. A Tell
+    flow set up later is a change of address, which stops the versions that tell until they
+    are deployed again."""
+    held = deploy_systems(settings_from_env(LOCAL_ENV), {})
+    assert held["GitHub"] == SystemPlace("GitHub", GITHUB_API, None)
+    assert {held[said].address for said in TELL_SYSTEMS} == {TELL_NOT_SET_UP}
+
+    flow = "https://prod-01.example.logic.azure.com/workflows/abc?sig=secret"
+    env = {**LOCAL_ENV, "TEAMS_TELL_WEBHOOK_URL": flow, "TELL_EMAIL_TO": "team@example.test"}
+    told = deploy_systems(settings_from_env(env), {})
+    assert {told[said].address for said in TELL_SYSTEMS} == {"prod-01.example.logic.azure.com"}
+    assert "secret" not in repr(told), "only the host, never the flow's signature"
+
+
+async def test_a_write_with_no_ask_may_make_only_what_feeds_no_asked_write(
+    lab: Lab, postgres: PostgresUrls
+):
+    """The lead's security review of DG7: Compare feeds the asked Create ticket and Write 2, and
+    Propose B feeds only Write 2. A run of the version may make only Propose B's proposal at
+    Write 2 with no request."""
+    laid = lay_out(RELEASE_CHECK)
+    writes = [
+        {"block": "Create ticket", "asked": True, "from": ["Compare"]},
+        {"block": "Write 2", "asked": False, "from": ["Compare", "Propose B"]},
+    ]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_w", laid)
+        conn.execute(
+            "UPDATE builder.deploys SET writes = %s WHERE use_case_id = 'uc_w'", (json(writes),)
+        )
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+
+    ran = await facts.version("wf_uc_w", "v1", Linked("dep_uc_w"))
+
+    assert ran is not None and ran.deployed is not None
+    assert ran.deployed.unasked == {"Write 2": frozenset({"Propose B"})}
+
+
+@pytest.mark.parametrize(
+    "check",
+    [RanWith({}), Linked("dep_uc_n")],
+    ids=["first call", "ask and write checks"],
+)
+async def test_a_record_that_keeps_no_settings_never_matches(
+    lab: Lab, postgres: PostgresUrls, check: SettingsCheck
+):
+    """DG7 safety review, minor 5. A record with no settings says nothing about what its
+    version runs with, so it matches no execution, not even one with n8n's defaults."""
+    laid = lay_out(RELEASE_CHECK)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        _deployed(conn, "uc_n", laid)
+        conn.execute("UPDATE builder.deploys SET settings = '{}' WHERE use_case_id = 'uc_n'")
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+    assert await facts.version("wf_uc_n", "v1", check) is not None, "n8n's defaults match {}"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute("UPDATE builder.deploys SET settings = NULL WHERE use_case_id = 'uc_n'")
+
+    assert await facts.version("wf_uc_n", "v1", check) is None
+
+
+async def test_a_run_finds_the_record_whose_settings_it_runs_with(lab: Lab, postgres: PostgresUrls):
+    """DG7 safety review, minor 4. n8n keeps a version's id when only its settings change. A
+    time zone saved, then undone, leaves two records naming the same n8n version: the newer one
+    for the other time zone, and the older one for what runs again."""
+    laid = lay_out(RELEASE_CHECK)
+    elsewhere = deepcopy(laid)
+    elsewhere["settings"]["timezone"] = "Europe/London"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_t", laid)
+        _stored(conn, "uc_t", 2, "v1", elsewhere)
+    async with lab.db.transaction("builder") as uow:
+        source = await counted(uow.conn, "uc_t", run_digest(laid))
+        saved = Carrying(
+            "save_schedule", "uc_t", 2, "wf_uc_t", "v1", elsewhere, UserId("alice"), ERROR_WORKFLOW
+        )
+        await carry(uow, saved, source, laid)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE builder.deploys SET pressed_at = %s WHERE carried_from = %s",
+            (NOW + timedelta(hours=1), source_id),
+        )
+        _stored(conn, "uc_t", 3, "v1", laid)
+    facts = BuilderWorkflowFacts(lab.db, cast(Any, None), None, (), systems=HeldNow(HELD))
+
+    ran = await facts.version("wf_uc_t", "v1", RanWith(laid["settings"]))
+
+    assert ran is not None and ran.deployed is not None
+    assert ran.deployed.record == source_id
+
+
+async def test_a_deploy_approval_finds_its_press_never_a_record_carried_from_it(
+    lab: Lab, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 7. A carried record keeps its source's approval, so the
+    approval's page and its decision must find the press it was asked for, never a version
+    carried from it since, whose writes the Approver never saw."""
+    laid = lay_out(RELEASE_CHECK)
+    later = with_schedule(laid, Schedule("monday", "09:30", TEAM_ZONE), "uc_a", ERROR_WORKFLOW)
+    assert later is not None
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        source_id = _deployed(conn, "uc_a", laid)
+        conn.execute(
+            "UPDATE builder.deploys SET approval_id = 'apr_a' WHERE deploy_id = %s", (source_id,)
+        )
+        _stored(conn, "uc_a", 2, "v2", later)
+    async with lab.db.transaction("builder") as uow:
+        source = await counted(uow.conn, "uc_a", run_digest(laid))
+        saved = Carrying(
+            "save_schedule", "uc_a", 2, "wf_uc_a", "v2", later, UserId("alice"), ERROR_WORKFLOW
+        )
+        await carry(uow, saved, source, laid)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        # As the deploys' worker writes a record again, which puts its row after the carried one.
+        conn.execute(
+            "UPDATE builder.deploys SET systems = systems WHERE deploy_id = %s", (source_id,)
+        )
+    assert lab.deploys is not None
+
+    found = await lab.deploys.of_approval(ApprovalId("apr_a"))
+
+    assert found is not None and found.deploy_id == source_id

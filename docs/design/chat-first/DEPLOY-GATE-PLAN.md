@@ -869,6 +869,11 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 - [ ] Baseline. Record trunk's p95 for both first.
 - [ ] Rule. Head fails above trunk's p95 plus 50 ms for the first call, the budget DG-S2 set, or plus 20 ms for the write.
 
+**Open points.**
+
+- [ ] The team lead decides: Roll back can put back a version deployed with approval off after the switch is on again, and it writes again with no Approver (DG7 safety review, minor 1). It follows the paths table today.
+- [ ] Measure in the perf lane: each propose, agent and unasked write call reads the whole execution from n8n inside the transaction that holds the run's lock (DG7 safety review, minor 10).
+
 **Review gate.** None. DG7 is not review-gated.
 
 **Merge.**
@@ -1703,6 +1708,8 @@ Each migration lands in the unit that first reads what it writes, and each can r
 | `builder/0037_deploys` | DG4 | Only for a workflow that was turned on, which means On, Paused or Changed outside, or deleted from one of those. It adds one record in state `on` for each version of it that n8n published, the version in use included, with the publisher as the one who pressed, the set-up decision's Approver where `setup_decisions` has one, the systems the version uses and the writes asked on every path. A version with no Approver on record is marked `before ADR 0061`. A Draft gets no record, so a Planner draft or a drafted workflow that was set up but never turned on goes through Deploy to live. | `INSERT ... ON CONFLICT DO NOTHING` on the use case and version. |
 | `orchestration/0035_deploy_approvals` | DG4 | Every waiting set-up request, one-step and two-step, ends as `replaced`, because a yes that used to leave a workflow off now turns it on. The worker sends a deploy approval for the same revision and digest, so Needs you and the Teams card say what the yes now does. | It changes only rows still waiting, and the worker's send reuses a waiting deploy approval with the same revision and digest (`setup_approvals.py:225`). |
 | `builder/0038_change_and_fix_deploys` | DG6 | A change waiting for approval keeps its request. An approved change not yet live gets an `approved` deploy record, and the worker carries on. A fix approved before DG6 gets an `approved` record, and its card shows Deploy to live with no new approval. | Keyed by the change or fix id with `ON CONFLICT DO NOTHING`. |
+| `builder/0041_describe_again` | DG7 | A record that counts and names a system with no address, as DG4 to DG6 recorded GitHub with no key, Teams and email, has its systems cleared. The deploys' worker works them out again from the version the record names, with the addresses the platform holds now. Its runs stop at their first call until the worker has, within seconds. | It changes only records that still name a system with no address. |
+| `orchestration/0037_executions_deploy_record` | DG7 | Adds the deploy record each execution's first call found, which the ask, write and retry checks reload. An execution linked before has none, so its run stops at its next ask or write and runs again from its trigger. | It only adds a column. |
 | Planner drafts already in n8n | DG5 | No migration. Deploy to live adopts each by its digest, so nothing is deleted. | The adopt step compares digests before it does anything. |
 | Accepted flags | DG10 | None exist, because ADR 0051's ticks were never built. The `GRADING_RULES` bump makes the sweep re-grade every stored version. | The sweep re-grades by hash. |
 | Held versions | DG4 | None. A workflow still held from before ADR 0058 stays under `builder/held_before.py`, and Deploy to live refuses it until the legacy drain takes it back, as Turn on does today. | Read only. |

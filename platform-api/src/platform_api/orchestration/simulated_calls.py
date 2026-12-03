@@ -72,6 +72,7 @@ from platform_api.orchestration.n8n_calls import (
     TellCall,
     TryLater,
     Waiting,
+    WouldMake,
     WriteAnswer,
     WriteCall,
     read_answer,
@@ -678,5 +679,5 @@ def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
             return "refused", status, detail, None
         case TryLater(detail):
             return "try_again", 503, detail, None
-        case WriteAnswer():
+        case WriteAnswer() | WouldMake():
             raise AssertionError("a simulation never writes")

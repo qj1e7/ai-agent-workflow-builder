@@ -33,11 +33,17 @@ from platform_api.orchestration.runs import Failed
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
+from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, BOB, LOCAL_ENV
 from tests.test_builder_http import NothingLearned, SecondCallRepeats
+from tests.test_builder_lifecycle import Lab as BuilderLab
+from tests.test_builder_lifecycle import ModelConnected
 from tests.test_drafted_workflows import Lab as DraftedLab
 from tests.test_drafted_workflows import lab
 from tests.test_fix_approval import FixLab, approved, fix_lab
+from tests.test_n8n_builder import N8nLab
+from tests.test_n8n_lifecycle import made
+from tests.test_n8n_versions import Accounts, Requests, Versions, monday_at_nine, on_n8n
 from tests.test_orchestrator import (
     RUN_AGENTS,
     WRITE_ACTION,
@@ -95,6 +101,13 @@ def data(field: str) -> Callable[[dict[str, Any]], set[str]]:
         return set(value) if isinstance(value, list) else {value}
 
     return named
+
+
+def approved_or_deployed_by(row: dict[str, Any]) -> set[str]:
+    """A change names who approved it on its run, or with no approval on the run, who deployed
+    the version that made it (DG7). tests/test_n8n_write.py drives the second."""
+    deployed = row["data"].get("deployed_by")
+    return set(row["data"]["approved_by"]) | ({deployed} if deployed else set())
 
 
 def changed_by(row: dict[str, Any]) -> set[str]:
@@ -193,6 +206,13 @@ async def approval_turned_off_by_bob(lab: Lab) -> str:
     return "bob"
 
 
+async def schedule_saved_by_carol(v: Versions) -> str:
+    """DG7: a new time on a deployed workflow is a new version, carried in Carol's name."""
+    use_case_id, _ = await made(v.own, on=True)
+    await monday_at_nine(v, use_case_id, 1, user="carol")
+    return "carol"
+
+
 async def pressed(lab: DraftedLab, user: str = "carol") -> dict[str, Any]:
     view = await lab.start(user="alice")
     answer = await lab.deploy(view["drafted_id"], view["revision"], user=user)
@@ -246,7 +266,7 @@ DEPLOY_STEP = "a step of Deploy to live, which its deploy's press and approval n
 ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "run_created": ByPerson("runs", run_started, actor),
     "approval_decided": ByPerson("runs", approved_by_bob, actor),
-    "write_action_done": ByPerson("runs", approved_by_bob, data("approved_by")),
+    "write_action_done": ByPerson("runs", approved_by_bob, approved_or_deployed_by),
     "run_rejected": ByPerson("runs", declined_by_bob, data("by")),
     "run_retried": ByPerson("runs", retried_by_carol, actor),
     "support_reported": ByPerson("team", reported_by_alice, actor),
@@ -262,6 +282,7 @@ ACTIONS: dict[str, ByPerson | ByThePlatform] = {
     "deploy.declined": ByPerson("lab", deploy_declined_by_bob, by),
     "deploy.on": ByPerson("lab", deployed_by_alice_with_approval_off, by),
     "deploy.withdrawn": ByPerson("lab", deploy_withdrawn_by_carol_s_second_press, by),
+    "deploy.carried": ByPerson("versions", schedule_saved_by_carol, by),
     "deploy.waiting": ByThePlatform("the platform sent the request, after the press it names"),
     "deploy.moved": ByThePlatform(DEPLOY_STEP),
     "deploy.tested": ByThePlatform(DEPLOY_STEP),
@@ -318,7 +339,7 @@ def driven_in(lab: str) -> list[str]:
 
 def test_every_person_s_action_is_driven_by_a_test_below():
     labs = {row.lab for row in ACTIONS.values() if isinstance(row, ByPerson)}
-    assert labs == {"runs", "team", "fix_lab", "settings", "lab"}
+    assert labs == {"runs", "team", "fix_lab", "settings", "lab", "versions"}
 
 
 async def rows_of(db: Database, kind: str) -> list[dict[str, Any]]:
@@ -359,6 +380,31 @@ async def runs(postgres: PostgresUrls) -> AsyncIterator[RunsLab]:
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             yield RunsLab(h.db, client, h)
+
+
+@pytest.fixture
+async def versions(postgres: PostgresUrls) -> AsyncIterator[Versions]:
+    """A builder on a fake n8n, with Deploy to live beside it, as tests/test_n8n_versions.py
+    makes it. Its own fixture here, since `lab` names the drafted workflows' lab."""
+    async with open_harness(postgres) as h:
+        watchlist = Watchlist(h.db, NothingLearned(), ScheduleBook(h.db))
+        app = create_app(LOCAL_ENV)
+        people = People(h.db)
+        assert await people.seed_dev(DEV_PEOPLE)
+        app.state.people = people
+        app.state.watchlist = watchlist
+        app.state.orchestrator = h.orchestrator
+        builder = Builder(
+            h.db, h.orchestrator, watchlist, "http://localhost:8000", ModelConnected()
+        )
+        app.state.builder = builder
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            lab = BuilderLab(h, app, client, builder)
+            n8n = FakeN8n()
+            requests = Requests(n8n)
+            on_n8n(lab, n8n, requests)
+            yield Versions(N8nLab(lab, n8n), Accounts(), requests)
 
 
 @pytest.fixture
@@ -405,6 +451,11 @@ async def test_a_fix_action_names_who_did_it(fix_lab: FixLab, kind: str):
 @pytest.mark.parametrize("kind", driven_in("lab"))
 async def test_a_deploy_step_names_who_did_it(lab: DraftedLab, kind: str):
     await assert_names_who_did_it(lab, lab.db, kind)
+
+
+@pytest.mark.parametrize("kind", driven_in("versions"))
+async def test_a_carried_version_names_who_made_it(versions: Versions, kind: str):
+    await assert_names_who_did_it(versions, versions.own.lab.h.db, kind)
 
 
 @pytest.mark.parametrize("kind", driven_in("settings"))

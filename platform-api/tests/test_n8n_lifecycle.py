@@ -19,7 +19,6 @@ from platform_api.orchestration import (
     AgentToRun,
     N8nTarget,
     Publisher,
-    RanVersion,
     RunSpec,
     next_run,
 )
@@ -30,7 +29,7 @@ from tests.fake_n8n import FakeN8n
 from tests.support import NOW
 from tests.test_builder_lifecycle import Lab
 from tests.test_n8n_api import Sleeps, api_for
-from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, N8nLab, lab, with_n8n
+from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, N8nLab, as_linked, lab, with_n8n
 
 pytestmark = pytest.mark.anyio
 
@@ -310,11 +309,22 @@ async def test_safety_the_person_who_turned_it_on_owns_its_scheduled_runs(own: N
     """D5: a Portal publish is the Portal person who acted, never n8n's owner account. Alice set
     it up and Carol turned it on, so its scheduled runs are Carol's work, which they can never
     approve."""
-    use_case_id, workflow_id = await made(own)
-    assert isinstance(await deploy_turns_on(own, use_case_id, "carol"), UseCaseView)
+    created = await own.create()
+    assert created.status_code == 201, created.text
+    use_case_id = created.json()["use_case_id"]
+    await own.planner.approval_off()
+    assert (await own.planner.press(use_case_id, user="carol")).status_code == 200
+    await own.planner.work()
+    workflow_id = (
+        await own.row(
+            "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s", use_case_id
+        )
+        or {}
+    )["n8n_workflow_id"]
     version_id = (await version_row(own, use_case_id, 1))["n8n_version_id"]
-    ran = await own.facts().version(workflow_id, version_id)
-    assert ran == RanVersion("safe", Publisher(UserId("carol")))
+    ran = await as_linked(own.lab.h.db, own.facts(), workflow_id, version_id)
+    assert ran is not None and ran.deployed is not None
+    assert (ran.publisher, ran.deployed.by) == (Publisher(UserId("carol")), "carol")
     fired = ExecutionFacts(workflow_id, "trigger", None, None, version_id)
     assert decide_link(fired, None, None, ran, NOW) == NewRun(UserId("carol"), "schedule")
 

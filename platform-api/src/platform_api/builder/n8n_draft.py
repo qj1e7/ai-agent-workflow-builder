@@ -73,6 +73,9 @@ class N8nNotReady:
     detail: str
 
 
+NO_ERROR_WORKFLOW = "n8n is not ready yet: its error workflow is not loaded."
+
+
 @dataclass(frozen=True)
 class NotSafe:
     """The version on record did not grade safe, so it never goes live."""

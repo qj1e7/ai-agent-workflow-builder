@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.deploys import NotCarried
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import Operator
 from platform_api.builder.lifecycle import TooLate
@@ -268,5 +269,5 @@ def _scheduled(
             raise HTTPException(404, "Add software first, then set the schedule")
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | DraftRefused() | ChangedInN8n() | HeldBefore():
+        case N8nNotReady() | DraftRefused() | ChangedInN8n() | HeldBefore() | NotCarried():
             raise refused_in_n8n(saved)

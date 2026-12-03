@@ -1,7 +1,8 @@
 """P5. A test run writes nothing and posts nothing. The write gateway refuses a test run's write,
 a Tell in a test run sends nothing, and each of n8n's own blocks that could change or send
 something runs on pinned output in a test run, which never starts while a notice block has none.
-Today a test run stops at its approval step, so it asks nobody either."""
+A test run stops at its approval step, so it asks nobody either, and from DG7 one with no
+approval step ends at its first write as passed, with what it would make (spike DG-S2)."""
 
 from dataclasses import replace
 from typing import Any
@@ -10,17 +11,22 @@ import pytest
 
 from platform_api.orchestration import WorkflowPlan
 from platform_api.orchestration.n8n_call_book import CallBook
-from platform_api.orchestration.n8n_calls import TEST_RUN_STOPS, TEST_RUN_WRITES_NOTHING
+from platform_api.orchestration.n8n_calls import (
+    TEST_RUN_STOPS,
+    TEST_RUN_WRITES_NOTHING,
+    Deployed,
+    WouldMake,
+)
 from platform_api.orchestration.runs import Failed, Outcome, Pending, Succeeded
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.tell import Told
 from platform_api.shared import RunId
-from tests.support import NOW, SPEC
+from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
-from tests.test_n8n_calls import WORKFLOW
+from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_engine import OWN, Engine, e
 from tests.test_n8n_tell import Tells, t
-from tests.test_n8n_write import Writes, w
+from tests.test_n8n_write import MAKE, Writes, read_and_propose, w
 
 pytestmark = pytest.mark.anyio
 
@@ -53,6 +59,30 @@ async def test_a_test_run_asks_nobody_and_writes_nothing(e: Engine):
     assert await e.rows("SELECT 1 FROM orchestration.approval_requests") == []
     assert await e.h.teams.messages() == [], "nobody was asked"
     assert await e.tickets() == []
+
+
+async def test_a_test_run_with_no_approval_step_ends_at_its_first_write_making_nothing(
+    w: Writes,
+):
+    """The record lets the write go with no request in a real run, and still a test run makes
+    nothing: it ends there, passed, and says what it would make."""
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE,
+        deployed=Deployed("dep_v1", ALICE.user_id, {MAKE: frozenset({"Propose a change"})}),
+    )
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, SPEC.owner, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await read_and_propose(w, "101")
+
+    assert await w.write() == WouldMake(1)
+
+    assert (await w.run()).state == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    assert await w.tickets() == []
 
 
 async def test_the_write_gateway_refuses_a_test_run_s_write_even_with_a_yes_on_record(w: Writes):

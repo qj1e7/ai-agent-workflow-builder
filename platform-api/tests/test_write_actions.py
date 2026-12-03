@@ -20,6 +20,8 @@ from platform_api.orchestration.write_actions import (
     Binding,
     Deny,
     DenyReason,
+    DeployedBy,
+    OnTheSharedEngine,
     Proposal,
     ProposedIntent,
     Site,
@@ -96,7 +98,9 @@ def decline(step: int, by: UserId) -> Decision:
 
 ACTING = Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW)
 USE_CASE = UseCaseId("uc_1")
-THE_RUN = WritingRun(USE_CASE, test=False)
+ASKED = DeployedBy(ALICE, unasked=False)
+"""A run of a deployed version whose write an Ask an Approver step stands before on every path."""
+THE_RUN = WritingRun(USE_CASE, test=False, standing=ASKED)
 
 
 def test_a_ticket_is_put_in_words_from_its_project_and_title():
@@ -500,7 +504,7 @@ def approved_at(at: datetime) -> Decision:
 
 
 def checked(request_: ApprovalRequest, *decisions: Decision, test: bool = False):
-    run = WritingRun(USE_CASE, test)
+    run = WritingRun(USE_CASE, test, ASKED)
     return check(ACTING, run, proposal(), request_, decisions, REGISTRY, SITES)
 
 
@@ -559,4 +563,68 @@ def test_the_ask_leaves_out_a_subject_already_made_or_proposed_twice():
     assert left_out == (
         "Left out, already made in run run_0: Create Jira ticket in MOCK: A.",
         "Left out, proposed twice: Create Jira ticket in MOCK: B again.",
+    )
+
+
+DEPLOYED_ACTING = Acting(RUN, PROPOSAL, None, 1, None, NOW, (), ALICE)
+"""Making its proposal with no request, under the deploy Alice made (ADR 0061)."""
+
+
+def under_the_deploy(standing: DeployedBy | OnTheSharedEngine | None, test: bool = False):
+    run = WritingRun(USE_CASE, test, standing)
+    return check(DEPLOYED_ACTING, run, proposal(), None, (), REGISTRY, SITES)
+
+
+def test_a_deployed_version_writes_with_no_request_where_its_record_asks_nobody():
+    """DG7: a write the deploy record doesn't ask an Approver for makes its changes under the
+    deploy, in the name of who deployed it."""
+    write = under_the_deploy(DeployedBy(ALICE, unasked=True))
+    assert isinstance(write, AuthorizedWrite)
+    assert (write.approval_id, write.approvers, write.deployed_by) == (None, (), ALICE)
+
+
+def test_safety_a_run_of_a_version_no_record_makes_deployed_never_writes():
+    assert under_the_deploy(None) == Deny(DenyReason.NOT_DEPLOYED)
+    assert checked(request(), approve(0, BOB)) != Deny(DenyReason.NOT_DEPLOYED)
+    run = WritingRun(USE_CASE, False, None)
+    asked = check(ACTING, run, proposal(), request(), (approve(0, BOB),), REGISTRY, SITES)
+    assert asked == Deny(DenyReason.NOT_DEPLOYED), "not even with a yes"
+
+
+def test_safety_an_asked_write_reached_with_no_request_never_writes():
+    """An error output that skips the Ask still reaches a write the record asks for: the gateway
+    wants an approved request whatever path the run took (ADR 0061, section 4)."""
+    assert under_the_deploy(DeployedBy(ALICE, unasked=False)) == Deny(DenyReason.NOT_APPROVED)
+    assert under_the_deploy(OnTheSharedEngine()) == Deny(DenyReason.NOT_APPROVED)
+
+
+def test_safety_a_write_whose_proposal_has_a_request_needs_it_approved_even_unasked():
+    run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
+    declined = check(ACTING, run, proposal(), request(), (decline(0, BOB),), REGISTRY, SITES)
+    assert declined == Deny(DenyReason.NOT_APPROVED)
+    unanswered = check(ACTING, run, proposal(), request(), (), REGISTRY, SITES)
+    assert unanswered == Deny(DenyReason.NOT_APPROVED)
+
+
+def test_safety_a_test_run_never_writes_under_a_deploy_either():
+    assert under_the_deploy(DeployedBy(ALICE, unasked=True), test=True) == Deny(DenyReason.TEST_RUN)
+
+
+def test_safety_a_write_under_a_deploy_still_lands_only_on_today_s_jira():
+    moved = replace(TICKET, target={"project": "MOCK", "site": JIRA_B.identity})
+    run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
+    elsewhere = check(DEPLOYED_ACTING, run, proposal((moved,)), None, (), REGISTRY, SITES)
+    assert elsewhere == Deny(DenyReason.TARGET_CHANGED)
+
+
+def test_safety_the_request_and_the_deploy_never_both_stand_behind_a_write():
+    with pytest.raises(ValueError):
+        Acting(RUN, PROPOSAL, APPROVAL, 1, None, NOW, (), ALICE)
+    with pytest.raises(ValueError):
+        Acting(RUN, PROPOSAL, None, 1, None, NOW)
+    run = WritingRun(USE_CASE, False, DeployedBy(ALICE, unasked=True))
+    assert check(
+        DEPLOYED_ACTING, run, proposal(), request(), (approve(0, BOB),), REGISTRY, SITES
+    ) == (Deny(DenyReason.RUN_MISMATCH)), (
+        "a request that names a run acting under its deploy is another run's"
     )

@@ -11,7 +11,7 @@ import type { TroubleshootingProps } from './Outcome'
 
 export function approvalIdOf(run: RunView, model: RunModel): string | null {
   if (model.approvalId) return model.approvalId
-  return 'approval' in run ? run.approval.approval_id : null
+  return 'approval' in run ? (run.approval?.approval_id ?? null) : null
 }
 
 export function useNameOf(model: RunModel): NameOf {

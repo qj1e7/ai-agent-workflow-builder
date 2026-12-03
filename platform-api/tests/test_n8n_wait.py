@@ -155,6 +155,7 @@ class Wait:
         self.n8n.executions[execution] = ExecutionFacts(WORKFLOW, mode, None, nonce, "v1")
 
     async def call(self, execution: str, work: Work, node: str) -> object:
+        self.n8n.calling[execution] = node
         return await self.calls.call(NodeCall(N8nExecutionId(execution), node, work))
 
     async def ask(self, execution: str = "101", *, propose: bool = True) -> object:

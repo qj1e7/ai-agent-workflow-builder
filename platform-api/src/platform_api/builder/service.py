@@ -18,6 +18,16 @@ from platform_api.builder.cards import (
     plan_for_cards,
     tool_list,
 )
+from platform_api.builder.deploys import (
+    Carrying,
+    CarryPath,
+    Deploy,
+    NotCarried,
+    Systems,
+    carry,
+    carry_from,
+    counted,
+)
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
@@ -79,6 +89,7 @@ from platform_api.builder.models import (
 from platform_api.builder.moves import NOT_MOVED_YET, Moves
 from platform_api.builder.n8n_draft import (
     ADDING,
+    NO_ERROR_WORKFLOW,
     READY,
     Checked,
     DraftRefused,
@@ -401,10 +412,12 @@ class Relaid:
     grade: Grade
 
 
-type InN8nRefused = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
+type NotWritten = N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore
+type InN8nRefused = NotWritten | NotCarried
 """Why a change to an own workflow was not made: n8n did not take it, the checker refused the
-layout, someone changed the workflow in n8n since the platform stored it, or it is still in
-someone's n8n space from before (builder/held_before.py)."""
+layout, someone changed the workflow in n8n since the platform stored it, it is still in
+someone's n8n space from before (builder/held_before.py), or the version in use was never
+deployed, so no new version can be carried from it (builder/deploys.py, DG7)."""
 
 
 @dataclass(frozen=True)
@@ -576,7 +589,6 @@ def _planned(card: CardView, values: Mapping[str, str]) -> PlannedAgent:
 NOT_TAKEN = "n8n did not take the change. Nothing changed. Try again."
 NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
-NO_ERROR_WORKFLOW = "n8n is not ready yet: its error workflow is not loaded."
 NOT_KEPT_BEFORE = "The version before isn't kept in n8n's form, so Undo can't put it back."
 NOT_ONE_SCHEDULE = (
     "This workflow doesn't run on one schedule the Portal can change. Change it through the"
@@ -618,6 +630,7 @@ class Builder:
         simulations: UseCaseSimulations | None = None,
         tell_flow: bool = False,
         reads: Mapping[str, SourceReads] | None = None,
+        systems: Systems | None = None,
     ) -> None:
         self._db = db
         self._tell_flow = tell_flow
@@ -636,7 +649,7 @@ class Builder:
         self._history = history
         self._n8n = n8n
         self.public_base_url = public_base_url
-        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads)
+        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads, systems)
         """What node calls ask of the builder, and what a draft is graded against."""
         self._jira_projects = frozenset(
             place.id for entry in writes if entry.connector == "jira" for place in entry.places
@@ -917,7 +930,8 @@ class Builder:
                 | DraftRefused()
                 | ChangedInN8n()
                 | ChangedSince()
-                | HeldBefore() as refused
+                | HeldBefore()
+                | NotCarried() as refused
             ):
                 return refused
             case _:
@@ -1014,6 +1028,8 @@ class Builder:
             draft = isinstance(state, Draft)
             versions = [] if draft else await versions_of(uow.conn, use_case_id)
             decided = decide(versions, _set_up_approved(row))
+            source: Deploy | None = None
+            error_workflow: str | None = None
             if not isinstance(decided, Publish):
                 return decided
             in_n8n = None
@@ -1027,6 +1043,26 @@ class Builder:
                 target = await self._rescheduled(use_case_id, row, versions, decided)
                 if isinstance(target, N8nNotReady):
                     return target
+                if draft:
+                    pass
+                elif decided.undid is not None:
+                    if await counted(uow.conn, use_case_id, run_digest(target)) is None:
+                        return NotApproved()
+                elif target != row["document"]:
+                    assert self._n8n is not None
+                    if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                        return N8nNotReady(NO_ERROR_WORKFLOW)
+                    carried = await carry_from(
+                        uow.conn,
+                        "save_schedule",
+                        use_case_id,
+                        row["document"],
+                        target,
+                        error_workflow,
+                    )
+                    if isinstance(carried, NotCarried):
+                        return carried
+                    source = carried
                 in_n8n = await self._schedule_in_n8n(row, target, is_on(state))
                 if isinstance(in_n8n, N8nNotReady | DraftRefused | ChangedInN8n | HeldBefore):
                     return in_n8n
@@ -1049,6 +1085,18 @@ class Builder:
                         await _carry_n8n(uow, use_case_id, newest)
                     if in_n8n is not None:
                         await _store_in_n8n(uow, use_case_id, newest + 1, in_n8n)
+                        if source is not None and error_workflow is not None:
+                            carrying = Carrying(
+                                "save_schedule",
+                                use_case_id,
+                                newest + 1,
+                                row["n8n_workflow_id"],
+                                in_n8n.version_id,
+                                in_n8n.document,
+                                principal.user_id,
+                                error_workflow,
+                            )
+                            await carry(uow, carrying, source, row["document"])
                         if is_on(state):
                             await _mark_published(uow, use_case_id, newest + 1, principal.user_id)
             if decided.after is None:
@@ -1088,6 +1136,7 @@ class Builder:
             back_to,
             lambda v: v.made is not None and v.made.back_to == version,
             lambda by: Made("rolled_back", by, body.via, version),
+            None,
         )
 
     async def add_the_yes_back(
@@ -1112,6 +1161,7 @@ class Builder:
             with_yes,
             lambda v: v.made is not None and v.made.kind == "yes_put_back",
             lambda by: Made("yes_put_back", by, body.via),
+            "add_the_yes_back",
         )
 
     async def _republish(
@@ -1124,12 +1174,17 @@ class Builder:
         ],
         done_already: Callable[[Version], bool],
         made: Callable[[UserId], Made],
+        carries: CarryPath | None,
     ) -> Republished | None:
         """Puts a workflow in use as a new version: one n8n still holds, published as it is, or
         the one the platform kept, written over the draft. Both under the version compare, and
         only when it grades safe against what the editor's lists hold now. Its source's
         publisher is kept with it, because its runs are their work too (ADR 0026). Asked again
-        once done, it answers the same."""
+        once done, it answers the same.
+
+        A roll back puts back a version that is deployed, whose record then makes it deployed
+        again. A path that `carries` makes a new version from the one in use, and records it
+        through `carry`, only when the one in use is deployed (DG7)."""
         claimed: Claimed | None = None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
@@ -1155,11 +1210,29 @@ class Builder:
             if stale and not done_already(current):
                 return InUseChanged()
             if not stale and held != current.held:
+                carried_from, error_workflow = None, None
+                if carries is None:
+                    if await counted(uow.conn, use_case_id, run_digest(held.document)) is None:
+                        return NotApproved()
+                else:
+                    assert current.held is not None and self._n8n is not None
+                    if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                        return N8nNotReady(NO_ERROR_WORKFLOW)
+                    carried_from = await carry_from(
+                        uow.conn,
+                        carries,
+                        use_case_id,
+                        current.held.document,
+                        held.document,
+                        error_workflow,
+                    )
+                    if isinstance(carried_from, NotCarried):
+                        return carried_from
                 live = is_on(state)
                 put = await self._put_in_use(use_case_id, row, current, source, held, live)
                 if not isinstance(put, InUse):
                     return put
-                await add_version(
+                number = await add_version(
                     uow,
                     use_case_id,
                     current.number,
@@ -1170,6 +1243,19 @@ class Builder:
                     authors_of(source),
                     put.draft,
                 )
+                if carries is not None and carried_from is not None and error_workflow is not None:
+                    assert current.held is not None
+                    carrying = Carrying(
+                        carries,
+                        use_case_id,
+                        number,
+                        row["n8n_workflow_id"],
+                        put.held.version_id,
+                        put.held.document,
+                        principal.user_id,
+                        error_workflow,
+                    )
+                    await carry(uow, carrying, carried_from, current.held.document)
                 claimed = await self.simulations.claim(uow.conn, use_case_id, uow.now)
         await self.simulations.start(claimed)
         return await self.get_use_case(use_case_id, principal)
@@ -1233,6 +1319,8 @@ class Builder:
             return NotSafeToPublish(tuple(f.text for f in graded.findings))
         recorded = await _digest_of(uow.conn, use_case_id, current.number)
         digest = recorded or run_digest(kept.document)
+        if await counted(uow.conn, use_case_id, digest) is None:
+            return NotApproved()
         after = went_live(state)
         live = is_on(after)
         workflow_id = row["n8n_workflow_id"]
@@ -1476,7 +1564,7 @@ class Builder:
 
     async def _schedule_in_n8n(
         self, row: Mapping[str, Any], target: dict[str, Any], live: bool
-    ) -> Relaid | InN8nRefused | None:
+    ) -> Relaid | NotWritten | None:
         """`target` saved in n8n over the version the platform stored, once it passes the safety
         check now. None when n8n already holds it."""
         if target == row["document"]:

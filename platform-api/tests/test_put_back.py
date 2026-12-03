@@ -205,9 +205,9 @@ async def deployed(v: Versions, use_case_id: str, approval: str) -> None:
         )
         await uow.conn.execute(
             "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
-            " approval, approved_by, approval_off_by, approval_off_at, version, n8n_version_id)"
-            " SELECT 'dep_test_' || use_case_id, use_case_id, 'on', 'alice', %s, %s, %s, %s,"
-            " %s, version, n8n_version_id FROM builder.use_case_versions"
+            " approval, approved_by, approval_off_by, approval_off_at, version, n8n_version_id,"
+            " run_digest) SELECT 'dep_test_' || use_case_id, use_case_id, 'on', 'alice', %s, %s,"
+            " %s, %s, %s, version, n8n_version_id, digest FROM builder.use_case_versions"
             " WHERE use_case_id = %s AND version = 1",
             (
                 uow.now,

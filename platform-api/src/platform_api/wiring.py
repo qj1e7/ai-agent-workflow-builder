@@ -3,7 +3,8 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI
@@ -20,6 +21,7 @@ from platform_api.builder.deploys import (
     TEST_FAILED,
     Deploy,
     Deploys,
+    HeldNow,
     Live,
     Passed,
     Stop,
@@ -156,7 +158,7 @@ from platform_api.practice_jira import (
     practice_reader_token,
     practice_token,
 )
-from platform_api.settings import KeySystem, N8nKey, Settings
+from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
 log = logging.getLogger(__name__)
@@ -430,7 +432,22 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
         held[spec.said] = SystemPlace(
             spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
         )
+    # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
+    # unless the platform's own GitHub key names another. A record naming a system with no
+    # address never runs (deploys.still_in_place), and the release check reads GitHub.
+    held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
+    # A Tell posts to Teams and emails through the team's Tell flow, whose host is where those
+    # go. With none set up it sends nothing, and setting one up later is a change of address.
+    flow = settings.teams_tell_webhook_url
+    where = TELL_NOT_SET_UP if flow is None else urlsplit(flow).hostname or TELL_NOT_SET_UP
+    for said in TELL_SYSTEMS:
+        held.setdefault(said, SystemPlace(said, where, None))
     return held
+
+
+TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
+"""The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""
+TELL_NOT_SET_UP: Final = "not set up"
 
 
 class NoN8nReads:
@@ -705,6 +722,7 @@ async def build(settings: Settings) -> Services:
 
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
+    systems = HeldNow(deploy_systems(settings, n8n_keys(settings)))
     builder = Builder(
         db,
         orchestrator,
@@ -723,6 +741,7 @@ async def build(settings: Settings) -> Services:
         simulations=use_case_simulations,
         tell_flow=settings.teams_tell_webhook_url is not None,
         reads=read_sources(settings, jira, confluence),
+        systems=systems,
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -801,7 +820,7 @@ async def build(settings: Settings) -> Services:
         people,
         BuilderTrials(builder, orchestrator),
         builder,
-        deploy_systems(settings, n8n_keys(settings)),
+        systems,
     )
     drafted.serve_deploys(deploys)
     planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)

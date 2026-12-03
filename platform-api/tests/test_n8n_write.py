@@ -5,10 +5,15 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
+from typing import Any, cast
 
 import httpx
+import psycopg
 import pytest
 
+from platform_api.builder.deploys import HeldNow
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.db import json
 from platform_api.orchestration.approvals import Decision, Ended, Refusal, Verdict
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
@@ -19,12 +24,16 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     DENIED,
     NO_YES,
+    NOT_THE_RUNNING_BLOCK,
     TEST_RUN_WRITES_NOTHING,
+    VERSION_FAILED,
     AskCall,
+    Deployed,
     ExecutionFacts,
     NodeCatalog,
     NothingToChange,
     Refused,
+    WouldMake,
     WriteAnswer,
     WriteCall,
 )
@@ -52,8 +61,8 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.practice import PracticeKit
-from tests.support import BOB, NOW, SPEC
-from tests.test_n8n_calls import JIRA, WORKFLOW, FakeN8n, FakeSources
+from tests.support import ALICE, BOB, NOW, SPEC
+from tests.test_n8n_calls import JIRA, SAFE_BY_ALICE, WORKFLOW, FakeN8n, FakeSources
 from tests.test_n8n_wait import (
     ERIN,
     N8N,
@@ -528,3 +537,401 @@ async def test_safety_a_lost_run_past_its_requests_expiry_never_carries_on(w: Wr
     assert isinstance(refused, Refused) and refused.status == 409
     assert isinstance((await w.run()).state, Lost)
     assert await w.tickets() == []
+
+
+def deployed_with_no_ask(w: Writes) -> None:
+    """The version's deploy record names Make the approved changes as a write some path reaches
+    with no Ask an Approver step, fed by Propose a change, as DG10 lets one be deployed. Alice
+    deployed it."""
+    unasked = {MAKE: frozenset({"Propose a change"})}
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, unasked)
+    )
+
+
+def running(w: Writes, execution: str, block: str) -> None:
+    """n8n's saved stack says `block` runs now in the execution."""
+    w.n8n.executions[execution] = replace(w.n8n.executions[execution], running=block)
+
+
+async def read_and_propose(w: Writes, execution: str, write: str = MAKE) -> None:
+    if execution not in w.n8n.executions:
+        w.started(execution)
+    await w.call(execution, READ, "Read release")
+    await w.call(execution, PROPOSE, "Propose a change")
+    running(w, execution, write)
+
+
+async def test_a_deployed_version_with_no_ask_writes_once_in_the_deployer_s_name(w: Writes):
+    """DG7: a write the deploy record doesn't ask an Approver for makes its proposal at the
+    write and makes it under the deploy, with no request. The log names who deployed it."""
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    assert await w.write() == answer, "n8n's retryOnFail gets the first answer"
+    run = await w.run()
+    assert isinstance(run.state, Succeeded) and run.state.outcome is Outcome.WRITTEN
+    [written] = run.state.written
+    assert (written.approved_by, written.deployed_by) == ((), ALICE.user_id)
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []
+    events = await w.h.log.read_after(run.run_id, 0)
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "It writes with no approval on this run, as alice deployed it to live." in (
+        proposed.summary
+    )
+    done = next(e for e in events if e.kind == "write_action_done")
+    assert done.summary == (
+        "jira create_ticket done: MOCK-1, with no approval on this run, deployed to live by alice."
+    )
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_a_rerun_of_a_deployed_version_makes_nothing_its_subject_already_has(w: Writes):
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+    await w.write("101")
+    await read_and_propose(w, "102")
+
+    again = await w.write("102")
+
+    assert again == WriteAnswer(0, 0, ())
+    second = await w.run_of("102")
+    assert isinstance(second.state, Succeeded)
+    assert second.state.outcome is Outcome.NOTHING_TO_WRITE
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_safety_a_write_the_record_asks_for_stops_the_run_reached_with_no_request(
+    w: Writes,
+):
+    """Another write of the version may go with no request, but this one has an Ask before it
+    on every path: a run reaching it without asking, as by an error output, writes nothing."""
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE,
+        deployed=Deployed(
+            "dep_v1", ALICE.user_id, {"Another write": frozenset({"Propose a change"})}
+        ),
+    )
+    await read_and_propose(w, "101")
+
+    assert await w.write() == NO_YES
+
+    run = await w.run()
+    assert isinstance(run.state, Failed)
+    assert await w.tickets() == []
+
+
+async def test_a_failed_write_under_a_deploy_is_retried_and_makes_the_ticket_once(w: Writes):
+    deployed_with_no_ask(w)
+    await read_and_propose(w, "101")
+    w.flaky.down = {"Upgrade LangGraph"}
+    failed = await w.write()
+    assert isinstance(failed, WriteAnswer) and (failed.made, failed.of) == (0, 1)
+    assert isinstance((await w.run()).state, Failed)
+
+    w.flaky.down = set()
+    w.retried("201", of="101")
+    running(w, "201", MAKE)
+    again = await w.write("201")
+
+    assert isinstance(again, WriteAnswer) and (again.made, again.of) == (1, 1)
+    done = await w.run()
+    assert isinstance(done.state, Succeeded)
+    assert [d.deployed_by for d in done.state.written] == [ALICE.user_id]
+    assert await w.tickets() == ["MOCK-1"]
+
+
+async def test_a_test_run_ends_at_its_first_write_passed_with_what_it_would_make(w: Writes):
+    """Spike DG-S2's design: the gateway answers would make N, kept as the block's answer, so
+    n8n's retries of the block get it again, and the test passed with nothing written."""
+    deployed_with_no_ask(w)
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, BOB.user_id, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert answer == WouldMake(1)
+    assert await w.write() == WouldMake(1), "n8n's retries get the same answer"
+    run = await w.run()
+    assert isinstance(run.state, Succeeded) and run.state.outcome is Outcome.TEST_PASSED
+    events = await w.h.log.read_after(run_id, 0)
+    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
+    assert await w.tickets() == []
+
+
+ASKED_WRITE, UNASKED_WRITE = "Write 1", "Write 2"
+PROPOSE_A = replace(PROPOSE, title="A", subject="a")
+PROPOSE_B = replace(PROPOSE, title="B", subject="b")
+
+
+async def test_a_test_run_counts_only_what_its_write_would_make_with_no_request(w: Writes):
+    """DG7 safety review, minor 9. A test run's version is on its way to live, so no record
+    makes it deployed yet, and its deploy says what the write would make. Propose B feeds no
+    write that goes with no request, so live its change waits for an Approver, and the test
+    leaves it out of what it would make."""
+    unasked = {MAKE: frozenset({"Propose a change"})}
+    trial = Deployed("dep_v1", ALICE.user_id, unasked)
+    w.workflows.versions["v1"] = replace(SAFE_BY_ALICE, deployed=None, trial=trial)
+    run_id = RunId("run_test")
+    pending = Pending(run_id, 1, None, NOW)
+    record = RunRecord(run_id, SPEC, BOB.user_id, NOW, NOW, 1, pending, (), None)
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE, "Propose a change")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", MAKE)
+
+    answer = await w.write()
+
+    assert answer == WouldMake(1)
+    events = await w.h.log.read_after(run_id, 0)
+    assert events[-1].summary == "Test run passed. It would make 1 change. Nothing was written."
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: B." in (
+        proposed.summary
+    )
+
+
+def two_writes(w: Writes) -> None:
+    """The lead's security review of DG7: Propose A, then Ask, then Write 1, which the record
+    asks an Approver for, and Propose B, then Write 2, which it doesn't. Write 2 may make only
+    what Propose B proposed."""
+    unasked = {UNASKED_WRITE: frozenset({"Propose B"})}
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, unasked)
+    )
+
+
+async def test_safety_a_write_with_no_ask_never_makes_what_an_asked_write_s_block_proposed(
+    w: Writes,
+):
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE_A, "Propose A")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", UNASKED_WRITE)
+
+    answer = await w.write(node=UNASKED_WRITE)
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    assert [r.change for r in answer.results] == ["Create Jira ticket in MOCK: B"]
+    assert [t.title for t in await w.h.jira.tickets()] == ["B"], "A waits for an Approver"
+    events = await w.h.log.read_after((await w.run()).run_id, 0)
+    proposed = next(e for e in events if e.kind == "write_action_proposed")
+    assert "Left out, it needs an Approver's yes: Create Jira ticket in MOCK: A." in (
+        proposed.summary
+    )
+
+
+async def test_safety_a_write_call_naming_a_block_n8n_isn_t_running_is_refused(w: Writes):
+    """The call's block comes from its body. A write with no Ask is let through by its name, so
+    the name must be the block n8n runs now, as n8n's own record of the execution says."""
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    await w.call("101", PROPOSE_B, "Propose B")
+    running(w, "101", ASKED_WRITE)
+
+    refused = await w.write(node=UNASKED_WRITE)
+
+    assert refused == NOT_THE_RUNNING_BLOCK
+    assert await w.tickets() == []
+    run = await w.run()
+    assert not isinstance(run.state, Succeeded)
+
+
+async def test_safety_a_propose_call_naming_a_block_n8n_isn_t_running_is_refused(w: Writes):
+    """The lead's third security finding on DG7: a write with no Ask makes what its feeding
+    blocks proposed, so each proposal's block must be the one n8n runs, never the call's word
+    for it. A call that names Propose B while n8n runs Propose A is refused, and nothing of it
+    is made."""
+    two_writes(w)
+    w.started("101")
+    await w.call("101", READ, "Read release")
+    running(w, "101", "Propose A")
+
+    forged = await w.call("101", PROPOSE_A, "Propose B")
+
+    assert forged == NOT_THE_RUNNING_BLOCK
+    running(w, "101", UNASKED_WRITE)
+    answer = await w.write(node=UNASKED_WRITE)
+    assert answer == WriteAnswer(0, 0, ())
+    assert await w.tickets() == []
+
+
+HERE, LONDON = {"timezone": "Asia/Singapore"}, {"timezone": "Europe/London"}
+
+
+def two_records(postgres: PostgresUrls, older_asks: bool) -> None:
+    """n8n keeps a version's id when only its settings change, so two records that count name
+    n8n's v1: the older one, Carol's, for the settings the run runs with, and the newer one,
+    Dave's, for other settings. Each says the other thing about whether Make the approved changes
+    waits for an Approver, as a record from before a description and one after might."""
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES ('uc_two', 'alice', %s, 2, '{}',"
+            " false, 'own', %s)",
+            (NOW, WORKFLOW),
+        )
+        for number, settings, by, asks in (
+            (1, HERE, "carol", older_asks),
+            (2, LONDON, "dave", not older_asks),
+        ):
+            conn.execute(
+                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+                " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+                " published_by, published_in) VALUES ('uc_two', %s, 'agent_cards', 'n', 'i',"
+                " '{}', %s, 'v1', 'safe', %s, %s, 'alice', 'portal')",
+                (number, NOW, json({"settings": settings}), f"digest{number}"),
+            )
+            writes = [{"block": MAKE, "asked": asks, "from": ["Propose a change"]}]
+            conn.execute(
+                "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by,"
+                " pressed_at, approval, version, n8n_workflow_id, n8n_version_id, settings,"
+                " run_digest, systems, writes) VALUES (%s, 'uc_two', 'on', %s, %s,"
+                " 'before_adr_0061', %s, %s, 'v1', %s, %s, '[]', %s)",
+                (
+                    f"dep_{by}",
+                    by,
+                    NOW + timedelta(minutes=number),
+                    number,
+                    WORKFLOW,
+                    json(settings),
+                    f"digest{number}",
+                    json(writes),
+                ),
+            )
+
+
+@pytest.mark.parametrize("older_asks", [False, True], ids=["older skips", "older asks"])
+async def test_safety_a_run_s_writes_are_judged_by_the_record_its_first_call_found(
+    w: Writes, postgres: PostgresUrls, older_asks: bool
+):
+    """The lead's security review of the DG7 fixes. The first call finds the newest record whose
+    settings the run runs with, here the older one, and every later check of the run must reload
+    exactly that record, never the newest, whose writes may say otherwise."""
+    two_records(postgres, older_asks)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    if older_asks:
+        assert answer == NO_YES, "the older record waits for an Approver"
+        assert await w.tickets() == []
+    else:
+        assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+        run = await w.run()
+        assert isinstance(run.state, Succeeded)
+        assert [d.deployed_by for d in run.state.written] == ["carol"]
+
+
+async def test_safety_a_retry_runs_under_its_run_s_record_or_not_at_all(
+    w: Writes, postgres: PostgresUrls
+):
+    """A retry n8n runs with the workflow as it is now may run with other settings, here the
+    newer record's, which makes Make the approved changes write with no request. It carries the
+    run on only under the record the run is linked to, whose settings it no longer runs with."""
+    two_records(postgres, older_asks=True)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    w.flaky.down = {"Upgrade LangGraph"}
+    await w.acting()
+    failed = await w.write()
+    assert isinstance(failed, WriteAnswer) and (failed.made, failed.of) == (0, 1)
+    w.flaky.down = set()
+
+    w.retried("201", of="101")
+    w.n8n.executions["201"] = replace(w.n8n.executions["201"], settings=LONDON)
+    running(w, "201", MAKE)
+    again = await w.write("201")
+
+    assert again == VERSION_FAILED
+    assert await w.tickets() == []
+
+
+def carried_from_carol_s_press(postgres: PostgresUrls) -> None:
+    """Carol pressed Deploy to live on version 1, n8n's v0, and Bob approved it. Alice's Save
+    schedule then carried it to version 2, n8n's v1, whose Make the approved changes some path
+    reaches with no Ask an Approver step."""
+    unasked = [{"block": MAKE, "asked": False, "from": ["Propose a change"]}]
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES ('uc_kept', 'carol', %s, 2, '{}',"
+            " false, 'own', %s)",
+            (NOW, WORKFLOW),
+        )
+        for number in (1, 2):
+            conn.execute(
+                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+                " instruction, params, created_at, n8n_version_id, grade, document, digest,"
+                " published_by, published_in) VALUES ('uc_kept', %s, 'agent_cards', 'n', 'i',"
+                " '{}', %s, %s, 'safe', %s, %s, 'carol', 'portal')",
+                (number, NOW, f"v{number - 1}", json({"settings": HERE}), f"digest{number}"),
+            )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings,"
+            " run_digest, systems, writes) VALUES ('dep_pressed', 'uc_kept', 'on', 'carol', %s,"
+            " 'asked', 'bob', 1, %s, 'v0', %s, 'digest1', '[]', %s)",
+            (NOW, WORKFLOW, json(HERE), json(unasked)),
+        )
+        conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings,"
+            " run_digest, systems, writes, carried_path, carried_from) VALUES ('dep_carried',"
+            " 'uc_kept', 'carried', 'alice', %s, 'asked', 'bob', 2, %s, 'v1', %s, 'digest2',"
+            " '[]', %s, 'save_schedule', 'dep_pressed')",
+            (NOW + timedelta(minutes=1), WORKFLOW, json(HERE), json(unasked)),
+        )
+
+
+async def test_a_write_under_a_carried_record_names_who_deployed_and_approved_its_source(
+    w: Writes, postgres: PostgresUrls
+):
+    """DG7 safety review, minor 8. A write with no request on this run is logged under the deploy
+    that let it go: the press Carol made and Bob approved, never Alice, who only saved a new
+    schedule on it."""
+    carried_from_carol_s_press(postgres)
+    w.workflows.recorded = BuilderWorkflowFacts(
+        w.h.db, cast(Any, None), None, (), systems=HeldNow({})
+    )
+    w.started("101")
+    w.n8n.executions["101"] = replace(w.n8n.executions["101"], settings=HERE)
+    await read_and_propose(w, "101")
+
+    answer = await w.write()
+
+    assert isinstance(answer, WriteAnswer) and (answer.made, answer.of) == (1, 1)
+    run = await w.run()
+    assert isinstance(run.state, Succeeded)
+    [written] = run.state.written
+    assert (written.deployed_by, written.approved_by) == ("carol", ("bob",))
+    events = await w.h.log.read_after(run.run_id, 0)
+    done = next(e for e in events if e.kind == "write_action_done")
+    assert done.summary == (
+        "jira create_ticket done: MOCK-1, with no approval on this run, deployed to live by carol,"
+        " approved by bob."
+    )

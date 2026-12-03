@@ -38,7 +38,7 @@ from platform_api.shared import Digest, N8nExecutionId, RunId, UserId
 from tests import support
 from tests.conftest import PostgresUrls
 from tests.test_fix_approval import FixLab, approved, fix_lab
-from tests.test_n8n_builder import WRITES
+from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
@@ -198,8 +198,9 @@ async def record_the_run(
     async with h.db.transaction("orchestration") as uow:
         start = await CallBook().issue_start(uow, RunId(run_id), kind, workflow_id)
     mode = "manual" if kind == "test" else "webhook"
+    settings = v.n8n.workflows[workflow_id].get("settings")
     executions = Executions(
-        {TEST_EXECUTION: ExecutionFacts(workflow_id, mode, None, start.nonce, ran)}
+        {TEST_EXECUTION: ExecutionFacts(workflow_id, mode, None, start.nonce, ran, settings)}
     )
     facts, sources = v.builder.facts, FakeSources()
     calls = NodeCalls(
@@ -291,7 +292,7 @@ async def test_safety_a_version_nobody_approved_is_still_refused_at_its_first_bl
     assert answer == VERSION_FAILED
     run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
     assert run is not None and isinstance(run.record.state, Failed)
-    assert await v.builder.facts.version(workflow_id, unapproved) is None
+    assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, unapproved) is None
 
 
 # Deploy to live, end to end with the builder's half faked

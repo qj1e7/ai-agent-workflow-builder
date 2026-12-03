@@ -47,7 +47,7 @@ from tests.support import (
     schedule_owners_listed,
     watched,
 )
-from tests.test_n8n_calls import CARD_RUN
+from tests.test_n8n_calls import CARD_RUN, DEPLOYED
 from tests.test_n8n_wait import DAVE, ERIN, resume_url
 from tests.test_n8n_write import Writes, open_writes
 
@@ -218,7 +218,9 @@ async def test_the_schedule_owner_the_portal_names_never_approves_a_scheduled_ru
     """The version's publisher and the schedule's owner can be different people: saving the same
     schedule again writes no version, and a version saved while paused is published by whoever
     resumes it. Both are the run's own work."""
-    wl.workflows.versions = {"v1": RanVersion("safe", Publisher(publisher.user_id))}
+    wl.workflows.versions = {
+        "v1": RanVersion("safe", Publisher(publisher.user_id), deployed=DEPLOYED)
+    }
     await schedule_owners_listed(wl.h.db, owner)
     await ScheduleBook(wl.h.db).save(
         SPEC.use_case_id, Schedule("tuesday", "07:30", TEAM_ZONE), owner

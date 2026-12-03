@@ -11,6 +11,16 @@ from typing import Protocol
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import card_spec
+from platform_api.builder.deploys import (
+    Deploy,
+    HeldNow,
+    Systems,
+    moved_for_its_test,
+    pressed_for,
+    record_of,
+    runs_with,
+    still_in_place,
+)
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
 from platform_api.builder.versions import authors_from
@@ -29,6 +39,7 @@ from platform_api.orchestration import (
     CardInput,
     CardRun,
     CardSpec,
+    Deployed,
     KnownOptions,
     NodeOption,
     NotFoundAtSource,
@@ -43,6 +54,7 @@ from platform_api.orchestration import (
     ReleasesNotFound,
     ReleasesNotRead,
     RunSpec,
+    SettingsCheck,
     SourceRead,
     SourceReads,
     WriteEntry,
@@ -111,6 +123,14 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
     return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
 
 
+def _deployed(record: Deploy, pressed: Deploy) -> Deployed:
+    """The record as a run reads it, in the name of `pressed`, the press it was carried from."""
+    writes = () if record.described is None else record.described.writes
+    asked = {block for write in writes if write.asked for block in write.fed_by}
+    unasked = {w.block: frozenset(w.fed_by) - asked for w in writes if not w.asked}
+    return Deployed(record.deploy_id, pressed.pressed_by, unasked, pressed.approved_by)
+
+
 def _publisher(by: str | None, where: str | None) -> Publisher | None:
     if where is None:
         return None
@@ -132,8 +152,12 @@ class BuilderWorkflowFacts:
         writes: Sequence[WriteEntry],
         keys: MadeKeys | None = None,
         reads: Mapping[str, SourceReads] | None = None,
+        systems: Systems | None = None,
     ) -> None:
         self._db = db
+        self._systems = systems or HeldNow({})
+        """Where each system a deploy record names is now. With none given, no record's systems
+        are in place, so no version runs."""
         self._specs = specs
         self._releases = releases
         self._writes = writes
@@ -178,14 +202,23 @@ class BuilderWorkflowFacts:
             return NothingToRun(NOTHING_ON_THE_LIST)
         return OwnWorkflow(spec, on=is_on(lifecycle_of(row)))
 
-    async def version(self, n8n_workflow_id: str, version_id: str) -> RanVersion | None:
-        """The grade the newest version holding this n8n version was stored with, and its
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
+    ) -> RanVersion | None:
+        """The version, as "Hold one meaning of deployed version" (DEPLOY-GATE-PLAN) lets it
+        run: deployed by the record that counts for it (`deploys.record_of`), with each system
+        that record names still in place, or one that runs only as its own deploy's test run.
+        A run's first call passes RanWith, what n8n runs with: those settings must be the ones
+        that record or deploy names, and none from n8n never are. Its later checks pass Linked,
+        the record that first call found, and only that record counts then. Any other n8n
+        version is none of ours, a version the platform stored with no record included.
+
+        Its grade is the newest stored version's that holds this n8n version, with its
         publisher. A version nobody published has none, and one published in n8n by someone we
         cannot match has Publisher(None). Every version that holds the same n8n version holds
         the same workflow, so all their publishers and earlier authors are its authors too, and
         a run of it is their work (ADR 0026). A version an Approver said yes to, which the
-        builder put beside the version in use for its test run, is safe and tried, with no
-        publisher. Any other n8n version is none of ours."""
+        builder put beside the version in use for its test run, is safe, with no publisher."""
         async with self._db.connection("builder") as conn:
             rows = await (
                 await conn.execute(
@@ -197,6 +230,16 @@ class BuilderWorkflowFacts:
                     (n8n_workflow_id, version_id),
                 )
             ).fetchall()
+            record = await record_of(conn, n8n_workflow_id, version_id, settings)
+            deployed = (
+                None if record is None else _deployed(record, await pressed_for(conn, record))
+            )
+            testing = (
+                await moved_for_its_test(conn, n8n_workflow_id, version_id)
+                if record is None
+                else None
+            )
+            tried = None
             if not rows:
                 tried = await (
                     await conn.execute(
@@ -206,16 +249,25 @@ class BuilderWorkflowFacts:
                         (n8n_workflow_id, version_id),
                     )
                 ).fetchone()
-                return None if tried is None else RanVersion("safe", None, tried=True)
+        if record is not None:
+            if not still_in_place(record.described, await self._systems.held()):
+                return None
+        elif testing is not None:
+            if not runs_with(settings, testing.settings):
+                return None
+        elif tried is None:
+            return None
+        trial = None if testing is None else _deployed(testing, testing)
+        if not rows:
+            return RanVersion("safe", None, trial=trial)
         newest, *before = rows
         authors = [
             *(_publisher(row["published_by"], row["published_in"]) for row in before),
             *(_publisher(a.by, a.where) for row in rows for a in authors_from(row["also"])),
         ]
         also = tuple(dict.fromkeys(a for a in authors if a is not None))
-        return RanVersion(
-            newest["grade"], _publisher(newest["published_by"], newest["published_in"]), also
-        )
+        publisher = _publisher(newest["published_by"], newest["published_in"])
+        return RanVersion(newest["grade"], publisher, also, deployed, trial)
 
     async def agents(self) -> Sequence[NodeOption]:
         return [NodeOption(card.card_id, card.name) for card in await self._cards.list()]

@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.builder.deploys import NotCarried
 from platform_api.builder.drafted_workflows import NotFound, Refused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.http import NO_SUCH, NOT_FOUND, CurrentBuilder, WorkflowOperator
@@ -107,6 +108,8 @@ def refused_in_n8n(
             return HTTPException(409, words)
         case DraftRefused(findings):
             return HTTPException(422, [{"loc": ["body"], "msg": f.text} for f in findings])
+        case NotCarried(words):
+            return HTTPException(409, words)
 
 
 def _moved(found: UseCaseView | N8nNotReady | NotSafe | HeldBefore | None) -> UseCaseView:
@@ -338,7 +341,9 @@ async def save_schedule(
             raise HTTPException(409, SCHEDULE_IN_N8N)
         case ChangedSince():
             raise HTTPException(409, CHANGED_SINCE_OPENED)
-        case N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore() as refused:
+        case (
+            N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore() | NotCarried()
+        ) as refused:
             raise refused_in_n8n(refused)
         case None:
             raise HTTPException(404, NO_SUCH)
@@ -394,7 +399,12 @@ async def undo_version(
         case NotAScheduleChange():
             raise HTTPException(409, NOT_A_SCHEDULE_CHANGE)
         case (
-            NotApproved() | N8nNotReady() | ChangedInN8n() | DraftRefused() | HeldBefore()
+            NotApproved()
+            | N8nNotReady()
+            | ChangedInN8n()
+            | DraftRefused()
+            | HeldBefore()
+            | NotCarried()
         ) as refused:
             raise refused_in_n8n(refused)
         case view:

@@ -8,13 +8,14 @@ import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import Any, LiteralString
+from typing import Any, LiteralString, cast
 
 import psycopg
 import pytest
 
 from platform_api.bootstrap import ask_for_restore
 from platform_api.builder import Builder
+from platform_api.builder.deploys import Deploys, HeldNow, counted_for
 from platform_api.builder.layout import CREATE_TICKET, schedule_rule
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.moves import (
@@ -29,7 +30,13 @@ from platform_api.builder.n8n_draft import DraftRefused, N8nNotReady, NotSafe
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.watchlist import AlreadyOnN8n, MovedToN8n, WaitsForRun
 from platform_api.db import json
-from platform_api.orchestration import Day, Publisher, RanVersion, Schedule
+from platform_api.orchestration import (
+    Day,
+    Deployed,
+    Publisher,
+    RanVersion,
+    Schedule,
+)
 from platform_api.orchestration.approvals import Refusal, Verdict
 from platform_api.orchestration.runs import Acting, AwaitingApproval, Succeeded
 from platform_api.orchestration.schedule_store import ScheduleBook, saved_schedule
@@ -40,7 +47,9 @@ from tests.conftest import PostgresUrls
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, BOB, CAROL, SPEC, TEAM_ZONE, schedule_owners_listed
 from tests.test_builder_lifecycle import Lab, ModelConnected
-from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, WRITES, lab
+from tests.test_drafted_workflows import HELD
+from tests.test_n8n_builder import BODY, ERROR_WORKFLOW, WRITES, as_linked, lab
+from tests.test_n8n_calls import DEPLOYED
 from tests.test_n8n_lifecycle import NEVER_LIVE, Workflows
 from tests.test_n8n_wait import DAVE
 from tests.test_n8n_write import Writes, w
@@ -51,11 +60,23 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab", "w"]
 
 SCHEDULE_TRIGGER = "n8n-nodes-base.scheduleTrigger"
+
+
+async def described(m: Moving) -> None:
+    """The deploys' worker works out what a carried record of a move uses, as it does for a
+    record from before Deploy to live (DG7). Nothing here is pressed or waits for an Approver,
+    so the worker needs nothing else."""
+    unused = cast(Any, None)
+    await Deploys(m.lab.h.db, unused, unused, unused, unused, m.builder, HeldNow(HELD)).work_once()
+
+
 ASK_FOR_A_YES = "Ask an Approver"
 NEW_ERROR_WORKFLOW = "wfErrorReporterAgain"
 
 MOVED = RanVersion(
-    "safe", Publisher(ALICE.user_id), (Publisher(CAROL.user_id), Publisher(DAVE.user_id))
+    "safe",
+    Publisher(ALICE.user_id),
+    (Publisher(CAROL.user_id), Publisher(DAVE.user_id)),
 )
 """Carol set the workflow up, Dave changed when it runs, and Alice changed it last and so owns
 its schedule: the moved version is Alice's, and Carol's and Dave's work too."""
@@ -166,6 +187,7 @@ def moving(lab: Lab, owner_url: str, simulations: UseCaseSimulations | None = No
         open_runs=WatchFacts(lab.h.db, lab.h.jira, lab.h.jira.site.identity),
         requests=cancels,
         simulations=simulations,
+        systems=HeldNow(HELD),
     )
     return Moving(lab, n8n, store, builder, owner_url, cancels)
 
@@ -228,7 +250,21 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     moved = await m.moves.move(use_case_id)
     assert isinstance(moved, MovedToN8n)
     version_id = (await m.version(use_case_id, 4))["n8n_version_id"]
-    assert await m.builder.facts.version(moved.workflow_id, version_id) == MOVED
+    assert await as_linked(m.lab.h.db, m.builder.facts, moved.workflow_id, version_id) is None, (
+        "its record names no systems yet, so nothing of it runs"
+    )
+    await described(m)
+    async with m.lab.h.db.connection("builder") as conn:
+        record = next(iter(await counted_for(conn, moved.workflow_id, version_id)), None)
+    assert record is not None
+    assert (record.state, record.carried_path, record.carried_from, record.pressed_by) == (
+        "carried",
+        "engine_move",
+        None,
+        ALICE.user_id,
+    ), "DG7: the move's record, in the name of whoever its scheduled runs ran for"
+    ran = await as_linked(m.lab.h.db, m.builder.facts, moved.workflow_id, version_id)
+    assert ran == replace(MOVED, deployed=Deployed(record.deploy_id, ALICE.user_id, {}))
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))
     assert saved is not None and saved.owner == ALICE.user_id
@@ -238,7 +274,7 @@ async def test_safety_nobody_whose_work_a_moved_workflow_is_approves_its_schedul
     """The run n8n's Schedule Trigger starts of the version the move made: Alice owns the
     schedule and published it, Carol set it up and Dave changed it. Bob, who is none of them,
     may say yes."""
-    w.workflows.versions = {"v1": MOVED}
+    w.workflows.versions = {"v1": replace(MOVED, deployed=DEPLOYED)}
     await schedule_owners_listed(w.h.db, ALICE)
     await ScheduleBook(w.h.db).save(
         SPEC.use_case_id, Schedule("tuesday", "07:30", TEAM_ZONE), ALICE

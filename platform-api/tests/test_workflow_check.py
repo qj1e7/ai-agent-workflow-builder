@@ -19,6 +19,7 @@ from platform_api.orchestration import (
     RuleId,
     add_yes,
     asked_before_writes,
+    fed_by,
     grade,
 )
 from platform_api.orchestration.node_classes import (
@@ -1556,3 +1557,27 @@ def test_two_approvers_accept_a_flag_when_code_can_t_tell_what_the_block_does() 
         if isinstance(row.clears, ApproverMayAccept) and row.clears.approvers == 2
     }
     assert twos == {"version_off", "picked_by_expression", "operation_off"}
+
+
+def with_second_write(document: Doc) -> Doc:
+    """Propose B, then Write 2, after Read release, with no Ask before Write 2."""
+    for name, node_type in (
+        ("Propose B", "CUSTOM.wabProposeChange"),
+        ("Write 2", "CUSTOM.wabMakeApprovedChanges"),
+    ):
+        document["nodes"].append(
+            {"id": name, "name": name, "type": node_type, "typeVersion": 1, "parameters": {}}
+        )
+    link(document, "Read release", "Propose B")
+    return link(document, "Propose B", "Write 2")
+
+
+def test_a_deploy_record_names_the_blocks_that_feed_each_write() -> None:
+    """DG7, the lead's security review: a write with no Ask makes only what its own blocks
+    proposed, so the record keeps which of our proposing blocks lie on the paths to each."""
+    assert fed_by(release_check()) == {"Create ticket": ("Compare",)}
+    two = with_second_write(release_check())
+    assert asked_before_writes(two) == {"Create ticket": True, "Write 2": False}
+    assert fed_by(two) == {"Create ticket": ("Compare",), "Write 2": ("Propose B",)}
+    both = link(with_second_write(release_check()), "Compare", "Write 2")
+    assert fed_by(both)["Write 2"] == ("Compare", "Propose B")

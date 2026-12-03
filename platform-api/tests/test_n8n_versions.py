@@ -20,7 +20,9 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
+from platform_api.builder.deploys import NOT_DEPLOYED_IN_USE, HeldNow, counted_for
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
+from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
 from platform_api.builder.service import NO_START, TURNED_OFF
 from platform_api.builder.sweep import ASKED_GAP, Drifted, Regraded, VersionsSweep
@@ -57,7 +59,8 @@ from platform_api.shared import UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
 from tests.support import ALICE, CAROL, NOW, TEAM_ZONE
 from tests.test_builder_lifecycle import Lab, ModelConnected, start_run
-from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, Drafts, N8nLab, lab
+from tests.test_drafted_workflows import HELD
+from tests.test_n8n_builder import ERROR_WORKFLOW, WRITES, Drafts, N8nLab, as_linked, lab
 from tests.test_n8n_lifecycle import Workflows, made, move, version_row
 from tests.test_watchlist_n8n import Starts, World, watchlist_before_the_move, world
 
@@ -128,7 +131,8 @@ class Versions:
 
     async def parties(self, use_case_id: str, version: int, workflow_id: str) -> set[UserId]:
         row = await version_row(self.own, use_case_id, version)
-        ran = await self.own.lab.builder.facts.version(workflow_id, row["n8n_version_id"])
+        facts = self.own.lab.builder.facts
+        ran = await as_linked(self.own.lab.h.db, facts, workflow_id, row["n8n_version_id"])
         assert ran is not None
         return set(ran.parties)
 
@@ -151,6 +155,7 @@ def on_n8n(
         requests=requests,
         time_zone=ZoneInfo(zone),
         simulations=simulations,
+        systems=HeldNow(HELD),
     )
     lab.app.state.builder = lab.builder
 
@@ -244,6 +249,22 @@ async def on_and_changed(
     await kept_as_published_in_n8n(db, v.n8n, known, use_case_id, workflow_id, change, by, person)
     assert await v.sweep() == 0, "n8n runs the version kept"
     return use_case_id, workflow_id
+
+
+async def as_if_deployed(v: Versions, use_case_id: str, version: int) -> None:
+    """A record that counts for the version, as Deploy to live writes once DG10 lets a version
+    with a write and no Ask before it be deployed. Until then only a fixture makes one."""
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by, pressed_at,"
+            " approval, approved_by, version, n8n_workflow_id, n8n_version_id, settings,"
+            " run_digest, systems, writes) SELECT 'dep_as_if_' || v.version, v.use_case_id,"
+            " 'on', 'alice', %s, 'asked', 'bob', v.version, u.n8n_workflow_id, v.n8n_version_id,"
+            " v.document -> 'settings', v.digest, '[]', '[]' FROM builder.use_case_versions v"
+            " JOIN builder.use_cases u ON u.use_case_id = v.use_case_id"
+            " WHERE v.use_case_id = %s AND v.version = %s",
+            (uow.now, use_case_id, version),
+        )
 
 
 async def changed_in_n8n(
@@ -461,8 +482,8 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     use_case_id, workflow_id = await on_and_changed(v, at_seven_thirty)
     second = await version_row(v.own, use_case_id, 2)
     assert (second["published_by"], second["published_in"]) == (None, "n8n")
-    ran = await v.builder.facts.version(workflow_id, second["n8n_version_id"])
-    assert ran is not None and ran.unknown, "its runs stop at their first block (D5)"
+    ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, second["n8n_version_id"])
+    assert ran is None, "never deployed, so its runs stop at their first block, as for D5"
     versions = (await v.call("alice", "GET", f"/api/v1/use-cases/{use_case_id}/versions")).json()
     assert versions["versions"][0] | {"at": None} == versions["versions"][0] | {
         "at": None,
@@ -677,6 +698,91 @@ async def test_safety_roll_back_writes_the_kept_workflow_once_n8n_has_forgotten_
     assert [n["name"] for n in held["nodes"]] == [n["name"] for n in first["document"]["nodes"]]
 
 
+async def record_now(v: Versions, workflow_id: str, version: int, use_case_id: str) -> Any:
+    """The record that makes the stored version deployed, as a run's first call finds it."""
+    row = await version_row(v.own, use_case_id, version)
+    async with v.own.lab.h.db.connection("builder") as conn:
+        return next(iter(await counted_for(conn, workflow_id, row["n8n_version_id"])), None)
+
+
+async def first_record(v: Versions, use_case_id: str) -> str:
+    row = await v.own.row(
+        "SELECT deploy_id FROM builder.deploys WHERE use_case_id = %s AND version = 1"
+        " AND state = 'on'",
+        use_case_id,
+    )
+    assert row is not None
+    return row["deploy_id"]
+
+
+async def forget_the_record_of_version_1(v: Versions, use_case_id: str) -> None:
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'withdrawn' WHERE use_case_id = %s"
+            " AND version = 1 AND state = 'on'",
+            (use_case_id,),
+        )
+
+
+async def test_save_schedule_carries_the_deployed_version_with_a_record_of_its_own(v: Versions):
+    """DG7. A new time is a new n8n version, which runs because its carried record names it, and
+    the record it came from."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    deployed = await first_record(v, use_case_id)
+
+    await monday_at_nine(v, use_case_id, 1)
+
+    carried = await record_now(v, workflow_id, 2, use_case_id)
+    assert carried is not None
+    assert (carried.state, carried.carried_path, carried.carried_from, carried.pressed_by) == (
+        "carried",
+        "save_schedule",
+        deployed,
+        "carol",
+    )
+    assert carried.n8n_version_id == v.n8n.workflows[workflow_id]["activeVersionId"]
+
+
+async def test_undo_and_roll_back_run_under_the_record_of_the_version_they_put_back(v: Versions):
+    """Undo writes version 1 again as a new n8n version, and a roll back to it does too once n8n
+    forgot it. Neither writes a record: version 1's own record makes each deployed."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    deployed = await first_record(v, use_case_id)
+    await monday_at_nine(v, use_case_id, 1)
+
+    undone = await v.call("carol", "POST", f"/api/v1/use-cases/{use_case_id}/versions/2/undo")
+    assert undone.status_code == 200, undone.text
+    assert (await record_now(v, workflow_id, 3, use_case_id)).deploy_id == deployed
+
+    await monday_at_nine(v, use_case_id, 3)
+    first = await version_row(v.own, use_case_id, 1)
+    v.n8n.history[workflow_id].pop(first["n8n_version_id"], None)
+    rolled = await v.rollback("carol", use_case_id, 1, in_use=4)
+    assert rolled.status_code == 200, rolled.text
+    fifth = await version_row(v.own, use_case_id, 5)
+    assert fifth["n8n_version_id"] != first["n8n_version_id"], "written again"
+    assert (await record_now(v, workflow_id, 5, use_case_id)).deploy_id == deployed
+    carried = await v.own.row(
+        "SELECT count(*) AS n FROM builder.deploys WHERE use_case_id = %s AND state = 'carried'",
+        use_case_id,
+    )
+    assert carried == {"n": 2}, "only the two schedule saves carried"
+
+
+async def test_undo_and_roll_back_refuse_a_version_no_record_makes_deployed(v: Versions):
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await monday_at_nine(v, use_case_id, 1)
+    await forget_the_record_of_version_1(v, use_case_id)
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+
+    undone = await v.call("carol", "POST", f"/api/v1/use-cases/{use_case_id}/versions/2/undo")
+    rolled = await v.rollback("carol", use_case_id, 1, in_use=2)
+
+    assert (undone.status_code, undone.json()["detail"]) == (409, NOT_APPROVED)
+    assert (rolled.status_code, rolled.json()["detail"]) == (409, NOT_APPROVED)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == live, "nothing written in n8n"
+
+
 async def monday_at_nine(v: Versions, use_case_id: str, expected: int, user: str = "carol") -> None:
     path = f"/api/v1/use-cases/{use_case_id}/schedule"
     body = {**MONDAY_AT_NINE, "expected_version": expected}
@@ -703,6 +809,7 @@ async def test_safety_a_version_that_is_not_safe_is_never_put_back(v: Versions):
 
 async def test_safety_add_the_yes_back_puts_a_yes_before_the_write_and_publishes(v: Versions):
     use_case_id, workflow_id = await on_and_changed(v)
+    await as_if_deployed(v, use_case_id, 2)
     fixed = await v.add_yes("carol", use_case_id, in_use=2)
     assert fixed.status_code == 200, fixed.text
     assert (fixed.json()["version"], fixed.json()["grade"]) == (3, "safe")
@@ -711,6 +818,16 @@ async def test_safety_add_the_yes_back_puts_a_yes_before_the_write_and_publishes
     assert held["activeVersionId"] == third["n8n_version_id"]
     asks = held["connections"]["Ask an Approver"]["main"]
     assert asks[1] == [{"node": "Create ticket", "type": "main", "index": 0}]
+    carried = await v.own.row(
+        "SELECT carried_path, pressed_by, carried_from FROM builder.deploys"
+        " WHERE use_case_id = %s AND version = 3 AND state = 'carried'",
+        use_case_id,
+    )
+    assert carried == {
+        "carried_path": "add_the_yes_back",
+        "pressed_by": "carol",
+        "carried_from": "dep_as_if_2",
+    }, "a carried record, from version 2's"
     again = await v.add_yes("carol", use_case_id, in_use=2)
     assert (again.status_code, again.json()["version"]) == (200, 3)
     moved_on = await v.rollback("carol", use_case_id, 1, in_use=2)
@@ -718,6 +835,20 @@ async def test_safety_add_the_yes_back_puts_a_yes_before_the_write_and_publishes
         409,
         "Another version is in use by now, so nothing changed.",
     )
+
+
+async def test_safety_the_yes_is_never_put_back_on_a_version_that_was_never_deployed(
+    v: Versions,
+):
+    """DG7. Putting the yes back makes a new version from the one in use, which counts only as
+    the version it came from counts. Dave's version kept from n8n's editor was never deployed."""
+    use_case_id, workflow_id = await on_and_changed(v)
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+
+    refused = await v.add_yes("carol", use_case_id, in_use=2)
+
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOT_DEPLOYED_IN_USE)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == live, "nothing written in n8n"
 
 
 async def test_safety_a_change_in_n8n_the_sweep_has_not_seen_is_never_overwritten(v: Versions):
@@ -741,6 +872,7 @@ async def test_safety_every_author_of_the_n8n_version_a_run_used_is_a_party(v: V
     published version 1, and Carol rolled back to it: n8n publishes the version it still holds,
     so its runs are Alice's work too."""
     use_case_id, workflow_id = await on_and_changed(v)
+    await as_if_deployed(v, use_case_id, 2)
     assert (await v.add_yes("carol", use_case_id, in_use=2)).status_code == 200
     assert {UserId("carol"), DAVE} <= await v.parties(use_case_id, 3, workflow_id)
     assert (await v.rollback("carol", use_case_id, 1, in_use=3)).status_code == 200
@@ -766,6 +898,7 @@ async def test_safety_a_version_that_carries_the_same_workflow_keeps_every_autho
     """A schedule save that n8n already holds carries the version before it: same workflow,
     same authors, same findings."""
     use_case_id, workflow_id = await on_and_changed(v)
+    await as_if_deployed(v, use_case_id, 2)
     assert (await v.add_yes("carol", use_case_id, in_use=2)).status_code == 200
     async with v.own.lab.h.db.transaction("builder") as uow:
         from platform_api.builder import service
@@ -1256,7 +1389,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     )
     assert row == {"made": "moved_to_n8n", "also": [{"by": "bob", "in": "portal"}]}
     assert await v.parties(use_case_id, 1, workflow_id) == parties
-    ran = await v.builder.facts.version(workflow_id, before["n8n_version_id"])
+    ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, before["n8n_version_id"])
     assert ran is not None and ran.grade == "needs_a_fix"
     fired = ExecutionFacts(workflow_id, "trigger", None, None, before["n8n_version_id"])
     assert decide_link(fired, None, None, ran, NOW) == VERSION_FAILED

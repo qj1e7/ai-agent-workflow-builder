@@ -15,12 +15,14 @@ from platform_api.orchestration.n8n_calls import (
     Answer,
     AskAnswer,
     IssuedStart,
+    Linked,
     NodeCall,
     NothingToChange,
     Recorded,
     Refused,
     StartKind,
     Waiting,
+    WouldMake,
     WriteAnswer,
 )
 from platform_api.orchestration.tell import BlockResult, Told
@@ -38,6 +40,16 @@ _write_adapter: TypeAdapter[WriteAnswer] = TypeAdapter(WriteAnswer)
 
 
 @dataclass(frozen=True)
+class Ran:
+    """What a linked execution runs: its workflow, n8n's version, and the deploy record its first
+    call found."""
+
+    workflow_id: str
+    version_id: str | None
+    record: Linked
+
+
+@dataclass(frozen=True)
 class CallRow:
     run_id: RunId | None
     kind: str
@@ -48,7 +60,7 @@ class CallRow:
     status: int | None
     answer: dict[str, Any] | None
 
-    def result(self) -> Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused:
+    def result(self) -> Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused:
         assert self.answer is not None
         if self.outcome == "refused":
             assert self.status is not None
@@ -62,13 +74,15 @@ def answer_of(stored: Mapping[str, Any], replayed: bool = False) -> Answer:
 
 def replayed(
     kind: str, stored: Mapping[str, Any]
-) -> Recorded | Answer | AskAnswer | WriteAnswer | Told:
+) -> Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told:
     """A block's first answer, given again to a repeat or to a retry of the run."""
     if kind == "record":
         return Recorded(bool(stored["goes_on"]))
     if kind == "ask":
         return _ask_answer(stored)
     if kind == "write":
+        if stored.get("status") == "would_make":
+            return WouldMake(int(stored["of"]))
         return _write_adapter.validate_python(stored)
     if kind == "tell":
         return Told(stored["status"], stored["line"])
@@ -81,8 +95,12 @@ def _ask_answer(stored: Mapping[str, Any]) -> AskAnswer:
     return NothingToChange()
 
 
-def _stored(answer: Recorded | Answer | AskAnswer | WriteAnswer | Told) -> dict[str, Any]:
+def _stored(
+    answer: Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told,
+) -> dict[str, Any]:
     match answer:
+        case WouldMake(of):
+            return {"status": "would_make", "of": of}
         case Recorded(goes_on):
             return {"goes_on": goes_on}
         case Answer(items, _, cut_off):
@@ -136,14 +154,18 @@ class CallBook:
             (call.execution_id, call.node_name),
         )
 
-    async def claim(self, uow: UnitOfWork, call: NodeCall, run_id: RunId) -> str:
+    async def claim(
+        self, uow: UnitOfWork, call: NodeCall, run_id: RunId, ran_as: str | None = None
+    ) -> str:
+        """`ran_as` is the block n8n's record of the execution says runs now, for a call that
+        may propose changes, so `proposed_by` never reads the name the call's body gave."""
         call_id = new_id("call")
         await uow.conn.execute(
             "INSERT INTO orchestration.node_calls (execution_id, node_name, run_id, kind, "
-            "content_hash, attempts, outcome, call_id, claimed_at) "
-            "VALUES (%s, %s, %s, %s, %s, 1, 'working', %s, %s) "
+            "content_hash, attempts, outcome, call_id, claimed_at, ran_as) "
+            "VALUES (%s, %s, %s, %s, %s, 1, 'working', %s, %s, %s) "
             "ON CONFLICT (execution_id, node_name) DO UPDATE SET call_id = EXCLUDED.call_id, "
-            "claimed_at = EXCLUDED.claimed_at",
+            "claimed_at = EXCLUDED.claimed_at, ran_as = EXCLUDED.ran_as",
             (
                 call.execution_id,
                 call.node_name,
@@ -152,6 +174,7 @@ class CallBook:
                 call.content_hash,
                 call_id,
                 uow.now,
+                ran_as,
             ),
         )
         return call_id
@@ -161,14 +184,22 @@ class CallBook:
         uow: UnitOfWork,
         call: NodeCall,
         run_id: RunId | None,
-        result: Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused,
+        result: Recorded | Answer | AskAnswer | WriteAnswer | WouldMake | Told | Refused,
         actions: Sequence[Mapping[str, Any]] = (),
         call_id: str | None = None,
     ) -> bool:
         """Keeps a block's one answer or refusal. With call_id, only that claim may keep it: a
         claim that was taken over meanwhile keeps nothing, and False says so."""
         match result:
-            case Recorded() | Answer() | Waiting() | NothingToChange() | WriteAnswer() | Told():
+            case (
+                Recorded()
+                | Answer()
+                | Waiting()
+                | NothingToChange()
+                | WriteAnswer()
+                | WouldMake()
+                | Told()
+            ):
                 outcome, status, stored = "answered", None, _stored(result)
             case Refused(status, detail):
                 outcome, stored = "refused", {"detail": detail}
@@ -350,29 +381,20 @@ class CallBook:
         ).fetchone()
         return None if row is None else RunId(row["run_id"])
 
-    async def version_of(self, uow: UnitOfWork, execution: N8nExecutionId) -> str | None:
-        """The version a linked execution ran. n8n's retry with loadWorkflow false names none of
-        its own, and runs its original's (P7)."""
+    async def ran(self, uow: UnitOfWork, execution: N8nExecutionId) -> Ran | None:
+        """The workflow, the version and the deploy record a linked execution ran under. n8n's
+        retry with loadWorkflow false names no version of its own, and runs its original's
+        (P7)."""
         row = await (
             await uow.conn.execute(
-                "SELECT version_id FROM orchestration.executions WHERE execution_id = %s",
-                (execution,),
-            )
-        ).fetchone()
-        return None if row is None else row["version_id"]
-
-    async def ran(
-        self, uow: UnitOfWork, execution: N8nExecutionId
-    ) -> tuple[str, str | None] | None:
-        """The workflow and the version a linked execution ran."""
-        row = await (
-            await uow.conn.execute(
-                "SELECT n8n_workflow_id, version_id FROM orchestration.executions"
+                "SELECT n8n_workflow_id, version_id, deploy_record FROM orchestration.executions"
                 " WHERE execution_id = %s",
                 (execution,),
             )
         ).fetchone()
-        return None if row is None else (row["n8n_workflow_id"], row["version_id"])
+        if row is None:
+            return None
+        return Ran(row["n8n_workflow_id"], row["version_id"], Linked(row["deploy_record"]))
 
     async def link(
         self,
@@ -383,11 +405,13 @@ class CallBook:
         mode: str,
         retry_of: N8nExecutionId | None,
         version_id: str | None,
+        record: Linked,
     ) -> None:
         await uow.conn.execute(
             "INSERT INTO orchestration.executions (execution_id, run_id, n8n_workflow_id, mode, "
-            "retry_of, version_id, linked_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (execution, run_id, workflow_id, mode, retry_of, version_id, uow.now),
+            "retry_of, version_id, deploy_record, linked_at)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (execution, run_id, workflow_id, mode, retry_of, version_id, record.record, uow.now),
         )
 
     async def start(self, uow: UnitOfWork, nonce: str) -> IssuedStart | None:
@@ -450,6 +474,25 @@ class CallBook:
         ).fetchall()
         return actions_adapter.validate_python(
             [action for row in rows for action in row["actions"]]
+        )
+
+    async def proposed_by(
+        self, uow: UnitOfWork, run_id: RunId
+    ) -> tuple[tuple[str | None, WriteAction], ...]:
+        """The run's proposal as `proposed` reads it, each change with the block n8n said ran
+        when it was proposed, so a write with no Ask makes only what its own blocks proposed
+        (DG7). None for a change no such name was kept for, which that write never makes."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT ran_as, actions FROM orchestration.node_calls WHERE run_id = %s "
+                "AND outcome = 'answered' ORDER BY answered_at, execution_id, node_name",
+                (run_id,),
+            )
+        ).fetchall()
+        return tuple(
+            (row["ran_as"], action)
+            for row in rows
+            for action in actions_adapter.validate_python(row["actions"])
         )
 
     async def found(self, uow: UnitOfWork, run_id: RunId) -> str:

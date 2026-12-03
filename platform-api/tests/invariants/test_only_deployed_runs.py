@@ -1,22 +1,29 @@
 """P1. Only a deployed version runs live ("Hold one meaning of deployed version",
 DEPLOY-GATE-PLAN): a version of a workflow is deployed when it matches a deploy record of that
 workflow that counts, one that Deploy to live took to on, that the backfill of builder 0037 wrote,
-or, from DG7, that a carry path wrote. Spike DG-S2 found n8n fills defaults into what it runs, so
-the record keeps n8n's version id and the settings it was deployed with, and DG7's first call
-matches on those. Until DG7 the first call still reads the stored version (builder/n8n_facts.py
-version), so these tests hold both: a version with no record stops at its first call, Record the
-run, before any block reads or writes, and a recorded one goes on. The drift check turns off a
-workflow whose live version differs from the recorded one."""
+or that a carry path wrote, and each system that record names still has its address and account.
+
+Spike DG-S2 found n8n fills defaults into what it runs, so its run digest never matches a stored
+one. The first call (DG7, builder/n8n_facts.py version) finds the record through the run digest
+the platform stored for the n8n version the execution names, and compares the settings the
+execution runs with, which n8n changes under the same version id, with the record's. A version
+with no record stops at its first call, Record the run, before any block reads or writes, and a
+recorded one goes on. The drift check also turns off a workflow whose live version differs from
+the recorded one."""
 
 import importlib
+from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any, LiteralString, cast
+from typing import Any, Literal, LiteralString, cast
 
 import httpx
 import psycopg
 import pytest
 
+from platform_api.builder.deploys import HeldNow, SystemPlace
 from platform_api.builder.layout import RECORD
+from platform_api.builder.n8n_facts import BuilderWorkflowFacts
+from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -29,8 +36,8 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
-from tests.invariants.conftest import until
-from tests.test_n8n_builder import WRITES
+from tests.test_drafted_workflows import HELD
+from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
 from tests.test_n8n_lifecycle import made, version_row
@@ -38,6 +45,7 @@ from tests.test_n8n_versions import (
     DAVE_IN_N8N,
     Versions,
     lab,
+    monday_at_nine,
     no_error_workflow,
     v,
     without_yes,
@@ -72,14 +80,23 @@ EDITS_IN_N8N = [
 
 
 async def first_call(
-    v: Versions, workflow_id: str, mode: str, ran: str, nonce: str | None = None
+    v: Versions,
+    workflow_id: str,
+    mode: str,
+    ran: str,
+    nonce: str | None = None,
+    facts: BuilderWorkflowFacts | None = None,
+    ran_with: Mapping[str, Any] | None | Literal["as in n8n"] = "as in n8n",
 ) -> tuple[httpx.Response, FakeSources]:
-    """n8n runs version `ran`, and Record the run, the block after its trigger, makes the run's
-    first call to our API's node route."""
+    """n8n runs version `ran`, with the settings the workflow has in n8n now unless `ran_with`
+    says others, or none, and Record the run, the block after its trigger, makes the run's first
+    call to our API's node route."""
     h, app = v.own.lab.h, v.own.lab.app
     sources = FakeSources()
-    executions = Executions({EXECUTION: ExecutionFacts(workflow_id, mode, None, nonce, ran)})
-    facts = v.builder.facts
+    settings = v.n8n.workflows[workflow_id].get("settings") if ran_with == "as in n8n" else ran_with
+    facts_of_it = ExecutionFacts(workflow_id, mode, None, nonce, ran, settings)
+    executions = Executions({EXECUTION: facts_of_it})
+    facts = facts or v.builder.facts
     app.state.node_calls = NodeCalls(
         h.db,
         h.log,
@@ -128,7 +145,9 @@ async def test_a_schedule_run_of_a_version_with_no_record_stops_at_its_first_cal
     _, workflow_id = await made(v.own, on=True)
     published_without_the_yes(v, workflow_id)
     live = v.n8n.workflows[workflow_id]["activeVersionId"]
-    assert await v.builder.facts.version(workflow_id, live) is None, "the platform never stored it"
+    assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, live) is None, (
+        "the platform never stored it"
+    )
     assert not recorded(postgres, workflow_id, live), "and no deploy record names it"
 
     answer, sources = await first_call(v, workflow_id, "trigger", live)
@@ -192,10 +211,10 @@ async def test_the_drift_check_turns_off_a_workflow_whose_live_version_differs(
     assert await nothing_written(v)
 
 
-@until("DG7", "the first call compares the run digest with the deployed version's")
-async def test_a_run_whose_digest_differs_stops_at_its_first_call_before_any_sweep(v: Versions):
+async def test_a_run_whose_settings_differ_stops_at_its_first_call_before_any_sweep(v: Versions):
     """n8n runs the live version with the workflow's settings now, so a save in n8n changes what
-    runs without a new live version id. Today only the drift check catches it, within a minute."""
+    runs without a new live version id (spike DG-S2). The first call catches it at once, before
+    the drift check's next look."""
     use_case_id, workflow_id = await made(v.own, on=True)
     stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
     settings_saved(v, workflow_id)
@@ -205,3 +224,105 @@ async def test_a_run_whose_digest_differs_stops_at_its_first_call_before_any_swe
 
     assert refused(answer, VERSION_FAILED), answer.text
     assert sources.reads == []
+
+
+async def test_a_version_a_carry_path_made_runs_under_its_carried_record(v: Versions):
+    use_case_id, workflow_id = await made(v.own, on=True)
+    await monday_at_nine(v, use_case_id, 1)
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+    second = (await version_row(v.own, use_case_id, 2))["n8n_version_id"]
+    assert live == second, "Save schedule put a new n8n version live"
+
+    answer, _ = await first_call(v, workflow_id, "trigger", live)
+
+    assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
+
+
+async def test_a_stored_version_with_no_record_stops_at_its_first_call(v: Versions):
+    """A version row is the platform's own copy, and still no deploy: only a record that counts
+    makes a version deployed."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET state = 'withdrawn' WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+
+    answer, sources = await first_call(v, workflow_id, "trigger", stored)
+
+    assert refused(answer, VERSION_FAILED), answer.text
+    assert await v.own.lab.runs() == []
+    assert sources.reads == []
+    assert await nothing_written(v)
+
+
+async def test_a_run_stops_once_a_system_its_record_names_points_elsewhere(v: Versions):
+    """ADR 0061, section 4: the record keeps each system's address and account. Jira set to
+    another address since the deploy stops every run of the version until it is deployed
+    again."""
+    _, workflow_id = await made(v.own, on=True)
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+    jira = HELD["Jira"]
+    moved = {**HELD, "Jira": SystemPlace("Jira", "https://elsewhere.example.test", jira.account)}
+    elsewhere = BuilderWorkflowFacts(
+        v.own.lab.h.db, v.builder, None, WRITES, systems=HeldNow(moved)
+    )
+
+    answer, sources = await first_call(v, workflow_id, "trigger", live, facts=elsewhere)
+
+    assert refused(answer, VERSION_FAILED), answer.text
+    assert sources.reads == []
+
+
+async def test_an_execution_n8n_gives_no_settings_for_stops_at_its_first_call(v: Versions):
+    """The lead's security review of DG7: "no settings from n8n" must never read as settings that
+    match, even a record's empty ones, as the backfill writes for a version that had none."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.deploys SET settings = '{}' WHERE use_case_id = %s", (use_case_id,)
+        )
+
+    answer, sources = await first_call(v, workflow_id, "trigger", stored, ran_with=None)
+
+    assert refused(answer, VERSION_FAILED), answer.text
+    assert await v.own.lab.runs() == []
+    assert sources.reads == []
+
+
+AS_BEFORE_DG7: LiteralString = """
+    UPDATE builder.deploys SET systems = (
+        SELECT jsonb_agg(CASE WHEN s ->> 'system' = 'GitHub'
+            THEN s || '{"address": null, "account": null}' ELSE s END)
+        FROM jsonb_array_elements(systems) s)
+    WHERE use_case_id = %s
+"""
+"""A record as DG4 to DG6 wrote it: the platform held no address for GitHub with no key."""
+
+
+async def test_a_release_check_recorded_before_dg7_runs_again_once_described_again(
+    v: Versions, postgres: PostgresUrls
+):
+    """DG7 safety review, M1. A system recorded with no address is never in place, so a record
+    DG4 to DG6 wrote stopped every run of its version. builder 0041 clears what such a record
+    says it uses, and the deploys' worker works it out again from the version it names, with the
+    addresses the platform holds now, so the release check runs on with no new deploy."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(AS_BEFORE_DG7, (use_case_id,))
+    assert await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, stored) is None, (
+        "GitHub recorded with no address stops it"
+    )
+
+    downgrade("builder", postgres.owner, "0040")
+    upgrade("builder", postgres.owner)
+    await v.own.planner.deploys.work_once()
+
+    answer, _ = await first_call(v, workflow_id, "trigger", stored)
+    assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
+    record = await v.own.planner.deploys.record_of(workflow_id, stored)
+    assert record is not None and record.described is not None
+    assert HELD["GitHub"] in record.described.systems

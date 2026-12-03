@@ -2186,9 +2186,11 @@ async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
     """One deploy as a card or a page shows it, with each person by name."""
     people = [p for p in (deploy.pressed_by, deploy.approved_by, deploy.approval_off_by) if p]
     names = await approvals.names(people)
+    state = deploy.state
+    assert state != "carried", "a carried record is no press of Deploy to live"
     return DeployView(
         deploy_id=deploy.deploy_id,
-        state=deploy.state,
+        state=state,
         approval=deploy.approval,
         pressed_by=names[deploy.pressed_by],
         approved_by=None if deploy.approved_by is None else names[deploy.approved_by],

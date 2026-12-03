@@ -379,7 +379,8 @@
       "approved_by": [
         "bob"
       ],
-      "url": "/jira/MOCK-142"
+      "url": "/jira/MOCK-142",
+      "deployed_by": null
     }
   },
   {

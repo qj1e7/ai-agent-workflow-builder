@@ -30,7 +30,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
@@ -1141,6 +1141,37 @@ def asked_before_writes(document: Mapping[str, Any]) -> dict[str, bool]:
         block.name: block.name in walked.reached and block.name not in walked.unapproved
         for block in flow.of_kind("write")
     }
+
+
+PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
+"""Our blocks whose answers add changes to a run's proposal."""
+
+
+def fed_by(document: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
+    """Each of our writes by name, with each of our blocks that adds to a run's proposal on some
+    path to it, in the document's order, as a deploy record keeps it (DG7). A write the record
+    doesn't ask an Approver for makes only what these proposed."""
+    flow = read_flow(document)
+    into: dict[str, list[str]] = {}
+    for edge in flow.edges:
+        into.setdefault(edge.target, []).append(edge.source)
+    for by, inside in flow.run_by:
+        into.setdefault(inside, []).append(by)
+    fed: dict[str, tuple[str, ...]] = {}
+    for write in flow.of_kind("write"):
+        before: set[str] = set()
+        stack = list(into.get(write.name, ()))
+        while stack:
+            name = stack.pop()
+            if name not in before:
+                before.add(name)
+                stack.extend(into.get(name, ()))
+        fed[write.name] = tuple(
+            b.name
+            for b in flow.blocks.values()
+            if b.name in before and _kind(flow, b.name) in PROPOSES
+        )
+    return fed
 
 
 def _kind(flow: Flow, name: str) -> BlockKind | None:

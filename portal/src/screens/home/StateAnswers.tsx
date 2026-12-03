@@ -208,7 +208,7 @@ function useWaitingFor(runId: string | null): readonly string[] | undefined {
   const run = useRun(runId ?? '')
   if (runId === null || run.isError) return []
   if (!run.data || run.dataUpdatedAt < opened) return undefined
-  return 'approval' in run.data ? waitingFor(run.data.approval.steps) : []
+  return 'approval' in run.data && run.data.approval ? waitingFor(run.data.approval.steps) : []
 }
 
 /**

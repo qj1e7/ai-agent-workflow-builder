@@ -7,7 +7,7 @@ import { Read } from '../src/nodes/Read.node';
 import { RecordTheRun } from '../src/nodes/RecordTheRun.node';
 import { ReportFailure } from '../src/nodes/ReportFailure.node';
 import { Tell } from '../src/nodes/Tell.node';
-import { API_URL, FakeApi, NODE_KEY, executeContext, loadOptionsContext, setEnv } from './fake';
+import { API_URL, type CustomData, FakeApi, NODE_KEY, executeContext, loadOptionsContext, setEnv } from './fake';
 
 beforeEach(() => setEnv({ WAB_API_URL: API_URL, WAB_NODE_KEY: NODE_KEY }));
 afterEach(() => setEnv({ WAB_API_URL: undefined, WAB_NODE_KEY: undefined }));
@@ -183,6 +183,17 @@ describe('Make the approved changes', () => {
     await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toSatisfy(
       (e) => e instanceof NodeOperationError && e.message === '2 of 3 made',
     );
+  });
+
+  it('ends the whole test run here as passed, saying what it would make, so no other branch runs', async () => {
+    const api = new FakeApi().answers(200, { made: 0, of: 2, results: [], test: true });
+    const customData: CustomData = {};
+    const { ctx } = executeContext({ api, customData });
+    const passed = 'Test run passed. It would make 2 changes. Nothing was written.';
+    await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toSatisfy(
+      (e) => e instanceof NodeOperationError && e.message === passed,
+    );
+    expect(customData).toEqual({ wab_test: passed });
   });
 });
 

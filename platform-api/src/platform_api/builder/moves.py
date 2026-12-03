@@ -18,9 +18,16 @@ from typing import Any
 
 import httpx
 
+from platform_api.builder.deploys import Carrying, carry
 from platform_api.builder.in_n8n import discard
 from platform_api.builder.lifecycle import is_on, lifecycle_of
-from platform_api.builder.n8n_draft import Checked, DraftRefused, N8nNotReady, NotSafe
+from platform_api.builder.n8n_draft import (
+    NO_ERROR_WORKFLOW,
+    Checked,
+    DraftRefused,
+    N8nNotReady,
+    NotSafe,
+)
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Held, Made, Publication, add_version, run_digest
@@ -262,6 +269,9 @@ class Moves:
             if not isinstance(laid, Checked):
                 await _says(uow, row, refusal_words(laid))
                 return laid
+            if (error_workflow := await self._n8n.error_workflow_id()) is None:
+                await _says(uow, row, NOT_TAKEN_WORDS)
+                return N8nNotReady(NO_ERROR_WORKFLOW)
             try:
                 draft = await self._n8n.save_draft(laid.document)
             except (N8nError, httpx.HTTPError) as error:
@@ -288,6 +298,18 @@ class Moves:
                 await _says(uow, row, NOT_TAKEN_WORDS)
                 return N8nNotReady(NOT_LIVE)
             version = await _record(uow, row, draft, laid, live, saved)
+            publisher = UserId(row["owner"]) if saved is None else saved.owner
+            moved = Carrying(
+                "engine_move",
+                use_case_id,
+                version,
+                draft.workflow_id,
+                draft.version_id,
+                draft.document,
+                publisher,
+                error_workflow,
+            )
+            await carry(uow, moved, None, laid.document)
             # Laid out in n8n and graded, so it is tried on practice systems (ADR 0054).
             claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
         await self._simulations.start(claimed)
@@ -336,7 +358,7 @@ class Moves:
                 return N8nNotReady(NOT_BACK)
             error_workflow = await self._n8n.error_workflow_id()
             if error_workflow is None:
-                return N8nNotReady("n8n is not ready yet: its error workflow is not loaded.")
+                return N8nNotReady(NO_ERROR_WORKFLOW)
             if row["grade"] != "safe" or row["document"] is None:
                 log.error("%s is not restored to n8n: its version in use is not safe", use_case_id)
                 return NotSafe()

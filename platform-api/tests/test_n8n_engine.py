@@ -69,6 +69,7 @@ from tests.fake_n8n import FakeN8n as N8nRecords
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_n8n_calls import (
     CARD,
+    DEPLOYED,
     JIRA,
     OTHER_WORKFLOW,
     REPO,
@@ -588,17 +589,17 @@ async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_ag
 
 
 def needs_a_fix(e: Engine) -> None:
-    e.pinned.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE.user_id))
+    e.pinned.versions["v1"] = RanVersion("needs_a_fix", Publisher(ALICE.user_id), deployed=DEPLOYED)
 
 
 def by_someone_unknown(e: Engine) -> None:
-    e.pinned.versions["v1"] = RanVersion("safe", Publisher(None))
+    e.pinned.versions["v1"] = RanVersion("safe", Publisher(None), deployed=DEPLOYED)
 
 
 def tried_beside(e: Engine) -> None:
     """The draft an Approver said yes to, tried beside the version in use, counts only for its
     test run."""
-    e.pinned.versions["v1"] = RanVersion("safe", None, tried=True)
+    e.pinned.versions["v1"] = RanVersion("safe", None)
 
 
 def paused(e: Engine) -> None:
@@ -723,7 +724,7 @@ def test_safety_a_schedule_never_starts_a_workflow_that_is_not_on():
     """Our records decide, whatever n8n has live: a publish that never finished, or a pause n8n
     did not take."""
     facts = ExecutionFacts(WORKFLOW, "trigger", None, None, "v1")
-    version = RanVersion("safe", Publisher(UserId("alice")))
+    version = RanVersion("safe", Publisher(UserId("alice")), deployed=DEPLOYED)
     assert decide_link(facts, None, None, version, NOW, on=False) == NOT_ON
     assert decide_link(facts, None, None, version, NOW) == NewRun(UserId("alice"), "schedule")
 
