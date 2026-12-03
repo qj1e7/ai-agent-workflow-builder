@@ -1,31 +1,18 @@
-import type { N8nBlockView, UseCaseN8nView, UseCaseView, VersionView } from '../../api/types'
+import type { UseCaseN8nView, UseCaseView, VersionView } from '../../api/types'
 import { publishedWhen } from './times'
 
-export const ADD_THE_YES_BACK = 'Add the approval step back'
 export const UNDO = 'Undo'
 export const SAVE_AGAIN = 'Save the schedule again'
 export const UNKNOWN_PUBLISHER = 'someone we don’t know'
 export const DELETED_IN_N8N = 'Deleted in n8n. It won’t run again. Its runs and versions are kept.'
 
-/** What a refused write is called: the ticket when the write block is Create ticket, else its own name. */
-export function writeWords(blocks: readonly Pick<N8nBlockView, 'kind' | 'name'>[] | undefined): string {
-  const write = blocks?.find((block) => block.kind === 'write')
-  if (!write) return 'the write'
-  if (/^create tickets?$/i.test(write.name.trim())) return /tickets$/i.test(write.name.trim()) ? 'the tickets' : 'the ticket'
-  return `“${write.name}”`
-}
-
-/** The workflow page's banner for a version whose writes are refused, as the sketch says it. */
-export const refusedBanner = (blocks: readonly Pick<N8nBlockView, 'kind' | 'name'>[] | undefined): string => `Writes refused: there’s no approval step before ${writeWords(blocks)}.`
-
 export const needsFixBanner = (findings: readonly string[]): string => `Needs a fix: ${findings.length > 0 ? findings.join(' ') : 'it can’t run as the platform expects.'}`
 
-/** The state pill's words on the workflow page and its row, whenever the version in use is not safe or it could not move to n8n. */
+/** The state pill's words on the workflow page and its row, whenever the version in use can't run or it could not move to n8n. */
 export const needsFix = (useCase: Pick<UseCaseView, 'grade'> & Partial<Pick<UseCaseView, 'move_refused'>>): boolean =>
-  Boolean(useCase.move_refused) || (useCase.grade !== undefined && useCase.grade !== null && useCase.grade !== 'safe')
+  Boolean(useCase.move_refused) || (useCase.grade !== undefined && useCase.grade !== null && useCase.grade !== 'can_run')
 
 export const backToVersionToast = (version: number, saved: number): string => `Back to version ${version}, saved as version ${saved}.`
-export const yesBackToast = (saved: number): string => `Version ${saved} has the approval step back.`
 
 /** What a version made in n8n, by a roll back, or by a fix or a change an Approver approved says it was, or null for a version the schedule changes made. */
 export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolled_back_to'>): string | null {
@@ -49,11 +36,8 @@ export function madeWords(version: Pick<VersionView, 'made' | 'changes' | 'rolle
   }
 }
 
-/**
- * The sketch's line beside the version says "Only our blocks are on". n8n's IF, Merge, schedule and data blocks are on too, so the
- * line names them, in the words the sketch's build panel uses for them (principle 5).
- */
-export const SAFE_BLOCKS = 'Only our blocks and n8n’s safe ones are on, so every write waits for approval.'
+/** The line beside the version in the In n8n tab. The checker explains instead of refusing, so every block works here (principle 5). */
+export const EVERY_BLOCK_WORKS = 'Every n8n block works here, HTTP Request and Code included.'
 export const NOT_OWN = 'This workflow has no n8n workflow of its own yet.'
 export const NOT_LOADED = 'The workflow in n8n could not be loaded.'
 

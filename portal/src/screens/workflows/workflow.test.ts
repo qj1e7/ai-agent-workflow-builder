@@ -763,8 +763,7 @@ describe('the More actions menu', () => {
   })
 
   it.each([
-    ['needs a fix, so every run stops at its first block', { grade: 'needs_a_fix' }],
-    ['has its writes refused', { grade: 'writes_refused' }],
+    ['can’t run, so every run stops at its first block', { grade: 'cant_run' }],
     ['was deleted in n8n, so it won’t run again', { deleted_in_n8n_at: '2026-11-09T01:00:00Z' }],
     ['could not move to its own n8n workflow, so the platform refuses the start', { move_refused: 'Not running. n8n did not take it yet.' }],
   ] as const)('never leads with Run now on a workflow that %s, and keeps it where it was', (_, state) => {

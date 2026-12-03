@@ -15,7 +15,7 @@ import { devContext, OUT, shot } from './support/ui'
 const NO_SANDBOX = 'needs a stack whose sandbox n8n editor is linked (SANDBOX_EDITOR_URL): only there does n8n access show'
 
 const AGENTS = [{ card_id: 'crd_version_checker', values: { 'GitHub repository': 'langchain-ai/langgraph', 'Jira project': 'MOCK' } }]
-const SAFE_BLOCKS = 'Only our blocks and n8n’s safe ones are on, so every write waits for approval.'
+const EVERY_BLOCK_WORKS = 'Every n8n block works here, HTTP Request and Code included.'
 
 const views = (page: Page): Locator => page.getByRole('main').getByRole('group', { name: 'View' })
 const canvasTitle = (page: Page): Locator => page.getByRole('main').locator('svg title').first()
@@ -67,7 +67,7 @@ test.describe('the In n8n tabs', () => {
     await expect(page, 'the tab is in the address, so a reload keeps it').toHaveURL(new RegExp(`/workflows/${useCaseId}\\?view=n8n$`))
     const main = page.getByRole('main')
     await expect(main).toContainText(/Version 1, (published|saved as a draft) by Alice, /)
-    await expect(main).toContainText(SAFE_BLOCKS)
+    await expect(main).toContainText(EVERY_BLOCK_WORKS)
     await expect(canvasTitle(page)).toHaveText(/ in n8n: .*Ask an Approver/)
     const copy = main.getByRole('button', { name: /^Make a sandbox copy to change/ })
     await expect(copy, 'a live workflow changes through a sandbox copy, never in the platform’s n8n').toBeVisible()
@@ -101,7 +101,7 @@ test.describe('the In n8n tabs', () => {
     await page.goto(`/workflows/${useCaseId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(views(page)).toHaveCount(0)
-    await expect(page.getByRole('main')).not.toContainText(SAFE_BLOCKS)
+    await expect(page.getByRole('main')).not.toContainText(EVERY_BLOCK_WORKS)
     await shot(page, info, 'e8-workflow-bob')
     await page.goto(`/runs/${runId}?view=n8n`)
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()

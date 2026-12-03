@@ -8,7 +8,7 @@ import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
 import { useMe, useRuns, useStartRun, useUseCase, useWatchlist } from '../../api/queries'
 import type { Me, UseCaseView } from '../../api/types'
-import { useAddTheYesBack, useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus, useUseCaseInN8n } from '../../api/workflowQueries'
+import { useDeleteWorkflow, useMoveWorkflow, useRereadWorkflow, useRollback, useSaveWorkflowSchedule, useSweepOnFocus, useUseCaseInN8n } from '../../api/workflowQueries'
 import { OperatorsNote } from '../../shell/OperatorsNote'
 import { PageHead } from '../../shell/PageHead'
 import { ActionMenu, type MenuItem } from '../../ui/ActionMenu'
@@ -28,7 +28,7 @@ import { FlowDiagram } from './FlowDiagram'
 import { flowOf } from './flow'
 import { useFlowRun } from './useFlowRun'
 import { RecentRuns } from './RecentRuns'
-import { backToVersionToast, yesBackToast } from './n8nChange'
+import { backToVersionToast } from './n8nChange'
 import { StatusPills } from './Status'
 import { Versions } from './Versions'
 import { useDraft } from './DraftActions'
@@ -179,7 +179,6 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const viewer = viewerOf(me)
   const move = useMoveWorkflow()
   const rollback = useRollback()
-  const addYes = useAddTheYesBack()
   const saveAgain = useSaveWorkflowSchedule(id)
   const removal = useDeleteWorkflow()
   const reread = useRereadWorkflow()
@@ -256,7 +255,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
     })
   }
 
-  function republish(action: Extract<NonNullable<typeof banner.action>, { kind: 'yes' | 'undo' | 'resave' }>) {
+  function republish(action: Extract<NonNullable<typeof banner.action>, { kind: 'undo' | 'resave' }>) {
     const answers = (toast: (view: UseCaseView) => string) => ({
       onSuccess: (view: UseCaseView) => {
         setProblem(null)
@@ -268,8 +267,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       },
     })
     const send = { useCaseId: id, inUse: useCase.version, via: 'page' } as const
-    if (action.kind === 'yes') addYes.mutate(send, answers((view) => yesBackToast(view.version)))
-    else if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version }, answers((view) => scheduleSavedWords(view, now)))
+    if (action.kind === 'resave') saveAgain.mutate({ day: action.day, at: action.at, expected_version: useCase.version }, answers((view) => scheduleSavedWords(view, now)))
     else rollback.mutate({ ...send, version: action.to }, answers((view) => backToVersionToast(action.to, view.version)))
   }
 
@@ -375,7 +373,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               resuming={move.isPending}
               onResume={() => pauseOrResume('resume')}
               onRepublish={republish}
-              republishing={rollback.isPending || addYes.isPending || saveAgain.isPending}
+              republishing={rollback.isPending || saveAgain.isPending}
               onPutBack={putBack}
               puttingBack={move.isPending}
               sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} /> : null}

@@ -7,7 +7,7 @@ import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stage
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
-import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, refusedBanner, UNKNOWN_PUBLISHER } from './n8nChange'
+import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
 export type Tone = 'ok' | 'wait' | 'bad' | 'new'
@@ -562,8 +562,6 @@ export type BannerTone = 'ok' | 'wait' | 'bad' | 'off' | 'new'
 export type BannerAction =
   | { readonly kind: 'decide' | 'open'; readonly runId: string }
   | { readonly kind: 'resume' }
-  /** Add the yes back: publishes the version with Ask for a yes before each write. */
-  | { readonly kind: 'yes' }
   /** Undo a version published in n8n: rolls back to `to`, naming the version the person saw in use. */
   | { readonly kind: 'undo'; readonly to: number; readonly inUse: number }
   /** Save the same schedule again: the platform lays the workflow out on the team time zone, which every earlier version misses. */
@@ -666,9 +664,8 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
   // Still on the shared run workflow, it starts no scheduled run, so why leads, before any run or pause.
   if (useCase.move_refused) return { tone: 'bad', text: useCase.move_refused, action: null }
   const version = useCase.version ?? 1
-  // A version the safety checker graded unsafe leads, as in the sketch: it matters more than a pause or the last run.
-  if (useCase.grade === 'writes_refused') return { tone: 'bad', text: refusedBanner(useCase.blocks), action: viewer.operator ? { kind: 'yes' } : null }
-  if (useCase.grade === 'needs_a_fix') return needsFixOf(useCase, viewer, version)
+  // A version the safety checker says can't run leads: it matters more than a pause or the last run.
+  if (useCase.grade === 'cant_run') return needsFixOf(useCase, viewer, version)
   if (useCase.state === 'changed_outside') {
     return { tone: 'bad', text: changedOutsideBanner(useCase.changed_outside ?? [], sandbox, viewer.operator, putBackOf(useCase)), action: viewer.operator ? { kind: 'putback', of: putBackOf(useCase) } : null }
   }
