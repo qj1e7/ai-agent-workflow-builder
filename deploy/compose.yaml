@@ -218,6 +218,8 @@ services:
       N8N_RUNNERS_AUTO_SHUTDOWN_TIMEOUT: "15"
       GENERIC_TIMEZONE: ${TEAM_TIME_ZONE:-Asia/Singapore}
     networks: [runners]
+    # Its launcher can exit and stay down, and Code then waits for a runner (DG-S2).
+    restart: unless-stopped
 
   agent-runtime:
     build:

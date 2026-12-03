@@ -7,8 +7,9 @@
 # - n8n has no allow list (NODES_INCLUDE) and none of the settings that must stay unset;
 # - n8n publishes its port on the laptop only, and its task runner's broker listens only on its
 #   address on the runners network;
-# - n8n-runners runs the runner pin in infra/public-images.json, holds none of n8n's secrets, and
-#   sits only on the runners network, which has no way out;
+# - n8n-runners runs the runner pin in infra/public-images.json, holds none of n8n's secrets,
+#   sits only on the runners network, which has no way out, and starts again by itself, here and
+#   in deploy/compose.simulation.yaml;
 # - n8n's limit for each try of a block's read is the one platform-api's stop words say, here, in
 #   deploy/compose.simulation.yaml and in Terraform;
 # - n8n's SSRF protection (ADR 0059, amended 3 Dec 2026) is on, with one blocked list, in this file,
@@ -115,6 +116,14 @@ limit=$(jq -r '.services.n8n.environment.WAB_REQUEST_TIMEOUT_SECONDS // "unset"'
 grep -oE '\$\{[A-Z0-9_]+:\?' deploy/compose.simulation.yaml | sort -u | sed -E 's/^\$\{([A-Z0-9_]+):\?$/\1=made-up/' >"$work/sim.env"
 docker compose --env-file "$work/sim.env" -f deploy/compose.simulation.yaml config --format json >"$work/sim.json"
 sim=$(jq -r '.services.n8n.environment.WAB_REQUEST_TIMEOUT_SECONDS // "unset"' "$work/sim.json")
+# The runner's launcher can exit and stay down, and Code then waits on a runner that never comes
+# (DG-S2, raw/sandbox-runner.log), so Docker starts it again.
+restarts=$(jq -rs '[.[] | .services["n8n-runners"].restart // "no"] | @tsv' "$work/config.json" "$work/sim.json")
+if [[ "$restarts" =~ ^(always|unless-stopped)$'\t'(always|unless-stopped)$ ]]; then
+  pass "n8n-runners starts again by itself, in the platform's stack and the simulation's."
+else
+  fail "n8n-runners restarts with $restarts in the platform's stack and the simulation's, so a launcher that exits stays down."
+fi
 # Terraform's n8n and simulation n8n both read the one local.
 terraform=$(sed -nE 's/^ *n8n_request_timeout_seconds *= *"([0-9]+)".*/\1/p' infra/envs/dev/main.tf)
 used=$(cat infra/envs/dev/main.tf infra/envs/dev/simulation.tf | grep -cE '^ *WAB_REQUEST_TIMEOUT_SECONDS *= *local\.n8n_request_timeout_seconds$' || true)
