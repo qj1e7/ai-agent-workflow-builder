@@ -324,6 +324,8 @@ class Revision:
     notes: tuple[str, ...] = ()
     sandbox: SandboxCopy | None = None
     """Where its copy in the sandbox n8n is (ADR 0058). None when it was never asked for."""
+    instead: str | None = None
+    """A task the drafter could draft in this one's place, when it couldn't draft it."""
 
 
 @dataclass(frozen=True)
@@ -1541,7 +1543,9 @@ class DraftedWorkflows:
         match result:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
                 await self._lay_out(kept, number, plan, catalogue)
-            case KeyPasted(message=message) | WorkflowNotDrafted(message=message):
+            case WorkflowNotDrafted(message=message, instead=instead):
+                await _finish(self._db, drafted_id, number, said=message, instead=instead)
+            case KeyPasted(message=message):
                 await _finish(self._db, drafted_id, number, said=message)
             case NoModel():
                 await _finish(self._db, drafted_id, number, said=NO_MODEL)
@@ -1745,6 +1749,7 @@ class DraftedWorkflows:
             state="drafting",
             words=newest.words,
             said=None,
+            instead=None,
             started_at=newest.started_at,
             blocks=[],
             report=None,
@@ -1773,7 +1778,12 @@ class DraftedWorkflows:
             )
         if newest.state == "not_drafted" or newest.plan is None or newest.document is None:
             return base.model_copy(
-                update={"state": "not_drafted", "said": newest.said, "why_not_send": None}
+                update={
+                    "state": "not_drafted",
+                    "said": newest.said,
+                    "instead": newest.instead,
+                    "why_not_send": None,
+                }
             )
         checked = await self._checked(kept, newest, None if viewer is None else viewer.user_id)
         report = checked.report
@@ -2154,6 +2164,7 @@ async def _finish(
     number: int,
     *,
     said: str | None = None,
+    instead: str | None = None,
     plan: WorkflowPlan | None = None,
     catalogue: str | None = None,
     document: dict[str, Any] | None = None,
@@ -2172,7 +2183,7 @@ async def _finish(
         finished = await uow.conn.execute(
             "UPDATE builder.drafted_revisions SET state = %s, finished_at = %s, plan = %s,"
             " catalogue = %s, document = %s, digest = %s, grade = %s, findings = %s, said = %s,"
-            " sources = %s, sandbox = %s, sandbox_at = %s"
+            " instead = %s, sources = %s, sandbox = %s, sandbox_at = %s"
             " WHERE drafted_id = %s AND revision = %s AND state = 'drafting'",
             (
                 "drafted" if drafted else "not_drafted",
@@ -2184,6 +2195,7 @@ async def _finish(
                 grade,
                 None if findings is None else json(findings),
                 None if drafted else said or COULDNT_DRAFT,
+                None if drafted else instead,
                 _sources_json(sources or {}),
                 building,
                 None if building is None else uow.now,
@@ -2294,7 +2306,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT revision, asked_by, words, started_at, state, plan, document, digest, said,"
             " made_by, sources, catalogue, notes, sandbox, sandbox_at, sandbox_workflow_id,"
-            " sandbox_findings FROM builder.drafted_revisions WHERE drafted_id = %s"
+            " sandbox_findings, instead FROM builder.drafted_revisions WHERE drafted_id = %s"
             " ORDER BY revision",
             (drafted_id,),
         )
@@ -2315,6 +2327,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
             r["catalogue"],
             tuple(str(n) for n in r["notes"] or ()),
             copy_of(r, row["sandbox_sent_back"]),
+            r["instead"],
         )
         for r in rows
     )

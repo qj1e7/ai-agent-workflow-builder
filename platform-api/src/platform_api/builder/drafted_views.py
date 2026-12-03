@@ -208,6 +208,11 @@ class DraftedWorkflowView(WireModel):
     )
     words: str = Field(description="The words this revision was drafted from.")
     said: str | None = Field(description="Why it wasn't drafted, in words to show.")
+    instead: str | None = Field(
+        default=None,
+        description="When it wasn't drafted, a task the drafter could draft in its place, in the "
+        "person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
+    )
     started_at: datetime
     blocks: list[N8nBlockView] = Field(description="Its blocks in the order a run meets them.")
     report: WorkflowExplained | None = Field(

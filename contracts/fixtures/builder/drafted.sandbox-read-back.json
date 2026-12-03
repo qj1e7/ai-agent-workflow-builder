@@ -7,6 +7,7 @@
   "state": "draft",
   "words": "Read back from n8n.",
   "said": null,
+  "instead": null,
   "started_at": "2026-11-17T01:00:00Z",
   "blocks": [
     {
