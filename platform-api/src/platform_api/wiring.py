@@ -495,9 +495,9 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     for system, key in keys.items():
         said = KEYS[system].said
         held[said] = SystemPlace(said, key.asks, account_of(key))
-    # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
-    # unless the platform's own GitHub key names another. A record naming a system with no
-    # address never runs (deploys.still_in_place), and the release check reads GitHub.
+    # With no GitHub key, our reads and the agents' read GitHub's public API with none
+    # (system_github), so the record names it there. A record naming a system with no address
+    # never runs (deploys.still_in_place), and the release check reads GitHub.
     held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
     # A Tell posts to Teams and emails through the team's Tell flow, whose host is where those
     # go. With none set up it sends nothing, and setting one up later is a change of address.
