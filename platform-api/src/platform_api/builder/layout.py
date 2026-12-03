@@ -27,6 +27,7 @@ from platform_api.orchestration import (
     NODE_TYPES,
     NOTHING_TO_CHANGE_BLOCK,
     REPO_INPUT,
+    RULES,
     TYPE_OF,
     VERSION_CHECKER_ID,
     WATCHLIST_CHECKER,
@@ -56,6 +57,8 @@ MAKE_CHANGES = "Make the approved changes"
 START = "Start from the Portal"
 RECORD = "Record the run"
 ABOUT = "About this workflow"
+JIRA = ("Jira",)
+"""What a Planner layout's own writes change: tickets in Jira."""
 READ_WATCHLIST = "Read the watchlist"
 CHECK_WATCHLIST = "Check the watchlist"
 PROJECT_INPUT = "Jira project"
@@ -265,15 +268,21 @@ def _starts(canvas: _Canvas, plan: LayoutPlan) -> list[str]:
     return starts
 
 
-def _about(canvas: _Canvas, plan: LayoutPlan, what: str) -> None:
-    _note(canvas, plan.name, plan.portal_link, what)
+def _about(canvas: _Canvas, plan: LayoutPlan, what: str, changes: Sequence[str] = ()) -> None:
+    _note(canvas, plan.name, plan.portal_link, what, changes)
 
 
-def _note(canvas: _Canvas, name: str, portal_link: str, what: str) -> None:
+def _note(canvas: _Canvas, name: str, portal_link: str, what: str, changes: Sequence[str]) -> None:
+    """`changes` names each system the workflow's own writes change, which wait for approval in
+    Teams. A workflow that changes nothing there gets no such line."""
+    waits = (
+        f" Every change to {' and '.join(changes)} waits for approval in Teams before it is made."
+        if changes
+        else ""
+    )
     content = (
         f"## {name}\n{what}\n\nSet up in the Portal: {portal_link}\n\n"
-        "Safe to change here: when it runs, and the words in a block. Every change to Jira "
-        "waits for approval in Teams before it is made."
+        f"Safe to change here: when it runs, and the words in a block.{waits}"
     )
     canvas.node(ABOUT, "note", 0, -2, {"content": content, "height": 260, "width": 460})
 
@@ -283,7 +292,7 @@ def release_check(plan: LayoutPlan, repo: str, project: str) -> Document:
     the tickets, and only a newer one goes on to a ticket. A quiet run ends at Nothing to
     change."""
     canvas = _Canvas(plan.use_case_id)
-    _about(canvas, plan, f"Checks {repo} for a new release and raises a ticket in {project}.")
+    _about(canvas, plan, f"Checks {repo} for a new release and raises a ticket in {project}.", JIRA)
     starts = _starts(canvas, plan)
     read = canvas.node(READ_RELEASE, "read", 1, 0, {"source": "github_releases", "place": repo})
     for start in starts:
@@ -337,7 +346,7 @@ def agent_cards(plan: LayoutPlan) -> Document:
     and a run with nothing to change ends at Nothing to change."""
     canvas = _Canvas(plan.use_case_id)
     names = ", ".join(agent.name for agent in plan.agents)
-    _about(canvas, plan, f"Runs {names}.")
+    _about(canvas, plan, f"Runs {names}.", JIRA if any(a.writes for a in plan.agents) else ())
     previous = _starts(canvas, plan)
     taken: set[str] = {START, ABOUT, *previous}
     for column, agent in enumerate(plan.agents, start=1):
@@ -364,6 +373,7 @@ def watchlist(plan: LayoutPlan) -> Document:
         canvas,
         plan,
         "Checks every watched software and raises a ticket for each one behind.",
+        JIRA,
     )
     starts = _starts(canvas, plan)
     read = canvas.node(
@@ -448,7 +458,9 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
     `attach_keys`)."""
     plan = drafted.plan
     canvas = _Canvas(drafted.use_case_id)
-    _note(canvas, plan.name, drafted.portal_link, "Drafted by the Workflow drafter.")
+    _note(
+        canvas, plan.name, drafted.portal_link, "Drafted by the Workflow drafter.", _changes(plan)
+    )
     placed = _placed(plan, values, drafted.time_zone)
     columns = _columns(plan)
     rows: dict[int, int] = {}
@@ -460,6 +472,16 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
         canvas.link(wire.from_block, wire.to_block, wire.exit_index, wire.input_index)
     _start_beside_triggers(canvas, plan, rows.get(0, -1) + 1)
     return canvas.document(drafted)
+
+
+def _changes(plan: WorkflowPlan) -> tuple[str, ...]:
+    """Each system the plan's Propose a change blocks change, in the order the plan has them."""
+    rules = (
+        RULES.get(str(b.parameters.get("action")))
+        for b in plan.blocks
+        if b.type == TYPE_OF["propose"]
+    )
+    return tuple(dict.fromkeys(rule.system for rule in rules if rule is not None and rule.system))
 
 
 def _placed(
