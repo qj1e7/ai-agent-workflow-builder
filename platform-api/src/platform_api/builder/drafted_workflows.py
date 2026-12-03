@@ -814,7 +814,8 @@ class DraftedWorkflows:
         first, so a draft can be found again once its chat is gone. With use_case_id, the one that
         becomes that workflow, whoever described it, as anyone may read a drafted workflow: its
         Sticky Note in n8n links there. One that couldn't be drafted has nothing to carry on, so
-        it is left out, and so is one its drafter discarded."""
+        it is left out, and so is one its drafter discarded. A draft open in the sandbox is asked
+        after as a read asks, so a copy the sandbox lost shows in the list's next read."""
         which = "owner = %s" if use_case_id is None else "use_case_id = %s"
         async with self._db.connection("builder") as conn:
             rows = await (
@@ -825,6 +826,8 @@ class DraftedWorkflows:
                 )
             ).fetchall()
             kept = [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
+        for one in kept:
+            self._ensure_open_copy(one)
         items = [item for one in kept if (item := await self._item(one)) is not None]
         return DraftedListView(drafted=sorted(items, key=lambda i: i.saved_at, reverse=True))
 
