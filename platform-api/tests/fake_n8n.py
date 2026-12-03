@@ -410,8 +410,12 @@ class FakeN8n:
                 if "versionId" in body:
                     return httpx.Response(400, json={"message": "versionId is read-only"})
                 workflow = self.workflows[workflow_id]
+                before = {key: workflow.get(key) for key in ("nodes", "connections")}
                 workflow.update(self.keeps(json.loads(json.dumps(body))))
-                workflow["versionId"] = _new_version()
+                if any(workflow.get(key) != was for key, was in before.items()):
+                    # n8n 2.42.6 makes a new version only when the blocks or their wires
+                    # changed, and keeps the version id otherwise (workflow.service.js).
+                    workflow["versionId"] = _new_version()
                 workflow["checksum"] = _new_version()
                 self._remember(workflow_id)
                 if request.url.params.get("publishIfActive") != "false" and workflow["active"]:

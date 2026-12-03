@@ -110,6 +110,12 @@ def renamed(document: dict[str, Any]) -> dict[str, Any]:
     return {**document, "name": "LangGraph release check, renamed"}
 
 
+def with_a_note(document: dict[str, Any]) -> dict[str, Any]:
+    """A change to a block, so n8n makes a new version of it: a rename alone keeps the id."""
+    first, *rest = document["nodes"]
+    return {**document, "nodes": [{**first, "notes": "Checked weekly."}, *rest]}
+
+
 async def test_a_draft_is_saved_unpublished_and_n8n_holds_what_was_sent() -> None:
     n8n = FakeN8n()
     api = api_for(n8n)
@@ -261,11 +267,21 @@ async def test_write_publishes_the_change_when_nothing_changed_under_it() -> Non
     api = api_for(n8n)
     workflow_id = await published_workflow(n8n, api)
     before = n8n.workflows[workflow_id]["versionId"]
-    written = await api.write(workflow_id, before, renamed)
+    written = await api.write(workflow_id, before, with_a_note)
     assert isinstance(written, Written)
     held = n8n.workflows[workflow_id]
-    assert held["name"] == "LangGraph release check, renamed"
+    assert held["nodes"][0]["notes"] == "Checked weekly."
     assert held["activeVersionId"] == written.version_id != before
+
+
+async def test_n8n_keeps_the_version_id_when_a_write_changes_no_block() -> None:
+    """n8n 2.42.6 makes a new version only when the blocks or their wires change
+    (workflow.service.js, saveNewVersion), so the same document written again keeps its id."""
+    n8n = FakeN8n()
+    api = api_for(n8n)
+    created = await api.create(DOCUMENT)
+    written = await api.write(created.id, created.version_id, renamed, publish=False)
+    assert isinstance(written, Written) and written.version_id == created.version_id
 
 
 async def test_write_refuses_when_the_draft_changed_since_the_platform_read_it() -> None:

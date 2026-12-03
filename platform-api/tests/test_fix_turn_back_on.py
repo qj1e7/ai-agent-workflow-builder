@@ -10,6 +10,7 @@ import pytest
 
 from platform_api.builder.fixes import STALE, Trying, WentLive
 from platform_api.builder.layout import RECORD, record_runs
+from platform_api.builder.service import NOT_TAKEN
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
@@ -200,6 +201,25 @@ async def test_the_test_run_of_an_approved_fix_passes_the_version_check(v: Versi
     assert answer == Recorded(goes_on=True)
     run = await v.own.lab.h.orchestrator.get_run(RunId(trying.run_id))
     assert run is not None and isinstance(run.record.state, Working)
+
+
+async def test_safety_the_same_draft_tried_for_another_document_is_refused(v: Versions):
+    """n8n keeps a draft's version id when only the name or settings change, so the record of
+    what was tried there names another document. It never counts as this one's."""
+    use_case_id, _ = await made(v.own, on=True)
+    first = await version_row(v.own, use_case_id, 1)
+    fixed = with_a_new_note(first["document"])
+    trying = await v.builder.try_beside(use_case_id, fixed, CAROL_ON, stopped_version=1)
+    assert isinstance(trying, Trying), trying
+
+    renamed = {**fixed, "name": f"{fixed['name']}, renamed"}
+    again = await v.builder.try_beside(use_case_id, renamed, CAROL_ON, stopped_version=1)
+
+    assert again == NOT_TAKEN
+    kept = await v.own.row(
+        "SELECT document FROM builder.tried_versions WHERE n8n_version_id = %s", trying.draft
+    )
+    assert kept == {"document": fixed}, "the first try's record stands"
 
 
 async def test_safety_a_version_nobody_approved_is_still_refused_at_its_first_block(v: Versions):
