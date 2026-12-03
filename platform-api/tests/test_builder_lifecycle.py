@@ -71,7 +71,7 @@ WORK = N8nExecutionId("41")
 DRAFT = {"step": 2, "content": {"intent": "Nudge owners of stale tickets", "days": 14}}
 DRAFT_PATH = "/api/v1/drafts/{draft_id}"
 OPERATORS_ONLY = {"detail": "Only an Operator can change workflows."}
-CHANGES = ("Deleted “Ask for approval”.",)
+CHANGES = ("Deleted “Ask an Approver”.",)
 
 
 def test_pausing_keeps_who_paused_and_when_and_a_second_pause_changes_nothing():

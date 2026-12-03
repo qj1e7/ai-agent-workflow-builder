@@ -250,7 +250,7 @@ async def test_a_report_for_a_run_that_passed_its_test_up_to_the_yes_changes_not
     the error workflow reports it."""
     run_id = await r.test_run_at_the_gate()
     result = await r.report(
-        node="Ask for approval", message="Test run passed up to the approval step."
+        node="Ask an Approver", message="Test run passed up to the approval step."
     )
     assert isinstance(result, LeftAsIs)
     assert await r.state() == Succeeded(run_id, Outcome.TEST_PASSED, ())

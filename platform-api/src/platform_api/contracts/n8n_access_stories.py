@@ -24,9 +24,9 @@ WORKFLOW: str = SET_UP_IN_N8N.n8n_workflow_id
 CAROL_IN_N8N = replace(CAROL, n8n_access=True)
 OLD_GATE = "Ask for a yes"
 """Carol's workflow was set up before 25 Nov 2026, so its gate keeps the name it had then. The
-platform knows the block by its type, and the Portal draws it as it draws Ask for approval."""
+platform knows the block by its type, and the Portal draws it as it draws Ask an Approver."""
 SET_UP_BEFORE: dict[str, Any] = json.loads(
-    json.dumps(LAID_OUT.document).replace('"Ask for approval"', json.dumps(OLD_GATE))
+    json.dumps(LAID_OUT.document).replace('"Ask an Approver"', json.dumps(OLD_GATE))
 )
 NODES, EDGES = graph(SET_UP_BEFORE)
 IN_N8N = UseCaseN8nView(

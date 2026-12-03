@@ -108,7 +108,7 @@
       "next": [
         {
           "exit": "true",
-          "to": "Ask for approval"
+          "to": "Ask an Approver"
         },
         {
           "exit": "false",
@@ -117,7 +117,7 @@
       ]
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "kind": "ask",
       "badge": "ours",
       "tag": null,

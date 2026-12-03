@@ -341,7 +341,7 @@ async def test_a_change_with_a_flag_can_t_be_sent(c: ChangeLab):
     c.edit(change, without_yes)
     done = await c.done(change)
     assert done["grade"] != "safe" and done["findings"]
-    assert "Deleted “Ask for approval”." in done["changes"]
+    assert "Deleted “Ask an Approver”." in done["changes"]
     refused = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/send")
     assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
 

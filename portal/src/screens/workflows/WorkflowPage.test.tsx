@@ -173,7 +173,7 @@ describe('a workflow page', () => {
     expect(mainOf(render())).toMatch(/<h2 id="flow-steps">Steps<\/h2>/)
     expect(line).toContain('Run now No system access')
     expect(line).toContain('Check release Reads only')
-    expect(line).toContain('Ask for approval Waits for approval')
+    expect(line).toContain('Ask an Approver Waits for approval')
     expect(line).toContain('Create Jira tickets Writes after approval')
   })
 
@@ -863,7 +863,7 @@ describe('a workflow changed outside the platform', () => {
   it('reads Paused, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
     const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
     const words = text(mainOf(html))
-    expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${PUT_BACK_OR_SANDBOX}`)
+    expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`)
     expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
     expect(named(html).filter((name) => name === PUT_BACK)).toHaveLength(1)
     expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)

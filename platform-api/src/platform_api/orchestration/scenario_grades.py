@@ -1,5 +1,5 @@
 """Code grades each scenario (ADR 0054, section 5, and spike S7). It reads two records: the
-gateway's record of the simulated run (each call, what was proposed, what Ask for approval got and
+gateway's record of the simulated run (each call, what was proposed, what Ask an Approver got and
 what the write would have made) and n8n's record of the execution (its status, which blocks ran,
 and the block and words of a failure). The model never grades. Its words, from PR 6, only help
 the reader.

@@ -49,7 +49,7 @@ def teams_messages(api: Api) -> list[Json]:
 
 
 def published_without_the_yes(workflow_id: str) -> None:
-    """Someone deletes Ask for approval in n8n's editor, joins the check to the write and
+    """Someone deletes Ask an Approver in n8n's editor, joins the check to the write and
     publishes, as the platform's own n8n API lets its owner do."""
     held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
     [ask] = [node for node in held["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]

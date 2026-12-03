@@ -236,7 +236,7 @@ def test_the_fastapi_release_check_reads_github_and_writes_jira_after_a_yes() ->
         ("Read release", True, "Reads GitHub"),
         ("Compare", True, "Runs an agent"),
         ("Newer?", False, "Shapes the data"),
-        ("Ask for approval", True, "Waits for approval"),
+        ("Ask an Approver", True, "Waits for approval"),
         ("Create ticket", True, "Writes after approval"),
         ("Nothing to change", False, "Ends the run"),
     ], "in run order, without the sticky note"

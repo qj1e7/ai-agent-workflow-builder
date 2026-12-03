@@ -16,7 +16,7 @@ const lastRun = (state: string, over: object = {}) =>
   ({ run_id: 'run_1', state, at: '2026-11-27T00:00:00Z', test: false, declined_by: null, decline_reason: null, approved_by: [], proposed: 0, written: 0, tickets: true, you_can_decide: false, you_can_open: false, retryable: false, reason: null, stop: null, outcome: 'nothing_to_write', ...over }) as UseCaseView['last_run']
 const STEPS: StepDraw[] = [
   { key: 'a', name: 'Read versions', icon: 'read', state: 'done' },
-  { key: 'b', name: 'Ask for approval', icon: 'gate', state: 'wait' },
+  { key: 'b', name: 'Ask an Approver', icon: 'gate', state: 'wait' },
 ]
 
 const draw = (useCases: UseCaseView[], steps = new Map<string, readonly StepDraw[]>(), heading = 'Your workflows') =>
@@ -39,7 +39,7 @@ describe('Home’s board', () => {
   it('draws the last run as the shared step line when it could be read, and then says only when it was', () => {
     const html = draw([made('a', { last_run: lastRun('awaiting_approval') })], new Map([['a', STEPS]]))
     expect(html).toContain('role="img"')
-    expect(html).toContain('aria-label="Last run: Done: Read versions, Waiting for approval: Ask for approval"')
+    expect(html).toContain('aria-label="Last run: Done: Read versions, Waiting for approval: Ask an Approver"')
     expect(html).not.toMatch(/nothing new/i)
   })
 

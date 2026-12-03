@@ -48,7 +48,7 @@
       "varies": []
     },
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "role": "ask",
       "answer": null,
       "plays": [],
@@ -93,7 +93,7 @@
   ],
   "cover": [
     {
-      "name": "Ask for approval",
+      "name": "Ask an Approver",
       "after": [
         "Propose a change"
       ]

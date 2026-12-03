@@ -1026,7 +1026,7 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
     const banner = bannerOf({ useCase: DRIFTED, viewer: OPERATOR, ...facts, sandbox: true })
     expect(banner).toEqual({
       tone: 'bad',
-      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask for approval”. ${PUT_BACK_OR_SANDBOX}`,
+      text: `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`,
       action: { kind: 'putback' },
     })
   })

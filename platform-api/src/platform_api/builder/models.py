@@ -103,7 +103,7 @@ type N8nBlockKind = Literal[
 
 class N8nExitView(WireModel):
     exit: str | None = Field(
-        description="Which way out: true or false for an IF, the name of an Ask for approval exit "
+        description="Which way out: true or false for an IF, the name of an Ask an Approver exit "
         "(No answer, Yes, No, Nothing to change), or null for a block with one way out."
     )
     to: str = Field(description="The block it leads to, by name.")
@@ -116,7 +116,7 @@ class N8nBlockView(WireModel):
     name: str = Field(description="The block's name, as n8n, the canvas and the run line show it.")
     kind: N8nBlockKind = Field(
         description="What the block does: schedule, start (Start from the Portal), manual and "
-        "error start a run; record (Record the run), read, agent, propose, ask (Ask for approval), "
+        "error start a run; record (Record the run), read, agent, propose, ask (Ask an Approver), "
         "write (Make the approved changes), tell and report are our blocks; branch (IF), merge "
         "and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a "
         "system or posts a notice, as its tag says; off is a block the class file turns off, or "
@@ -749,7 +749,7 @@ class VersionView(WireModel):
         "in n8n with its settings saved there and nothing published, which n8n runs with the new "
         "settings at once (both only on versions kept before the drift check, which never keeps "
         "a change made in n8n, ADR 0058); rolled_back to an earlier version; yes_put_back, "
-        "which put Ask for approval back before each write; moved_to_n8n, the version that "
+        "which put Ask an Approver back before each write; moved_to_n8n, the version that "
         "moved it from the shared n8n workflow to its own; fixed, a fix an Approver approved "
         "that passed its test run (ADR 0055); or changed, a change made in the sandbox n8n that "
         "an Approver approved and that passed its test run (ADR 0058). Null otherwise.",
