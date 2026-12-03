@@ -1,4 +1,6 @@
 import alice from '@contracts/fixtures/approvals/apr_01JB8.alice.json'
+import erin from '@contracts/fixtures/approvals/access_review.erin.json'
+import bobTwo from '@contracts/fixtures/approvals/access_review.bob.json'
 import bob from '@contracts/fixtures/approvals/apr_01JB8.bob.json'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
@@ -11,6 +13,8 @@ import { factsOf } from './words'
 
 const BOB = bob as ApprovalView
 const ALICE = alice as ApprovalView
+const ERIN = erin as ApprovalView
+const BOB_TWO = bobTwo as ApprovalView
 const AT = '2026-11-03T01:04:00Z'
 const NOW = new Date('2026-11-03T10:00:00+08:00')
 const FOUND = 'LangGraph 1.2.16 is out (2 Nov).'
@@ -195,5 +199,63 @@ describe('a request nobody decided in time, or that the platform lost', () => {
     const html = draw(lost, { tense: 'wanted', facts: factsOf('lost') })
     expect(text(html)).toContain('Is this urgent?')
     expect(text(html)).toContain('but the run stopped before it could make the change. Nothing was written.')
+  })
+})
+
+describe('the run page’s decision, for a request that proposes nothing', () => {
+  const html = draw(ERIN, { found: null, me: 'erin' })
+  const words = text(html)
+
+  it('leads with what the Approver decides and never says 0 changes', () => {
+    expect(words).toContain('Its next steps wait for your approval.')
+    expect(words).not.toMatch(/0 changes|wants to write/)
+  })
+
+  it('lists each next step with the block in quotes, its words and its system, and tags only those that change something', () => {
+    expect(words).toContain('Next steps')
+    expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
+    expect(words).toContain('“Tell the team” Tells the team (Teams)')
+    expect(html.match(/Changes something/g)).toHaveLength(1)
+  })
+
+  it('shows the count, the pass-on line and every item with every field in full, a hidden one marked', () => {
+    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+    for (const value of ['u-7f3a', 'alee@codesparks.example', 'Ann Lee', 'u-91c2', 'bko@codesparks.example', 'Ben Ko']) expect(words).toContain(value)
+    expect(words).toMatch(/note \(hidden, looks like a key\) Hidden/)
+    expect(words.match(/Hidden/g)).toHaveLength(1)
+  })
+
+  it('draws values as plain text, never as links or markup', () => {
+    const odd: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'note', value: '<a href="https://x.example">go</a> https://y.example', hidden: false }] }] }
+    const drawn = draw(odd, { found: null, me: 'erin' })
+    expect(drawn).not.toContain('<a href')
+    expect(drawn).toContain('&lt;a href=')
+  })
+
+  it('says it needs two Approvers one after the other, and whose turn it is', () => {
+    expect(words).toContain('Step 2 of 2. Bob approved first.')
+    const first = draw({ ...ERIN, steps: ERIN.steps.map((step) => ({ ...step, status: step.index === 0 ? 'open' : 'waiting', decided_by: null })) }, { found: null, me: 'erin' })
+    expect(text(first)).toContain('Step 1 of 2. It needs two Approvers, one after the other.')
+  })
+
+  it('offers Approve and Decline to Erin, and nothing to Bob, who decided the first step', () => {
+    expect(buttons(html)).toEqual(['Ask Alice', 'Approve', 'Decline'])
+    const bobs = draw(BOB_TWO, { found: null, me: 'bob' })
+    expect(buttons(bobs)).toEqual([])
+    expect(text(bobs)).toContain('You approved the step before, so another Approver decides this one.')
+  })
+
+  it('keeps the existing words for a request with actions', () => {
+    expect(text(draw(BOB))).toContain('This run wants to create 1 Jira ticket in MOCK:')
+    expect(text(draw(BOB))).not.toContain('Next steps')
+  })
+
+  it('shows the next steps and every item with a proposal too, since approving passes the items on either way', () => {
+    const both: ApprovalView = { ...BOB, guards: ERIN.guards, read: ERIN.read }
+    const words = text(draw(both))
+    expect(words).toContain('This run wants to create 1 Jira ticket in MOCK:')
+    expect(words).toContain('“Remove from group” Could change data in Microsoft Entra')
+    expect(words).toContain('2 items. Approving passes these on to the next steps.')
+    expect(words).toContain('bko@codesparks.example')
   })
 })

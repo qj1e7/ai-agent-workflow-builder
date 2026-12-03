@@ -68,8 +68,11 @@ from platform_api.orchestration.http import (
     DecisionOut,
     DecisionView,
     FailedView,
+    GuardedStepView,
     ProposalView,
     QuestionView,
+    ReadFieldView,
+    ReadItemView,
     RefusalOut,
     RejectedView,
     RunView,
@@ -83,6 +86,7 @@ from platform_api.orchestration.http import (
     WriteDoneView,
 )
 from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, block_failure
 from platform_api.orchestration.questions import QuestionId
 from platform_api.orchestration.runs import Stage, failed_data
@@ -101,6 +105,8 @@ from platform_api.wire import ApprovalStepView, ApproverRef, Trigger, WireModel
 
 ALICE = UserId("alice")
 BOB = UserId("bob")
+ERIN = UserId("erin")
+"""An Approver who is no party to any story, for a second step."""
 
 USER_ALICE = Actor(kind="user", id="alice", display="Alice")
 USER_BOB = Actor(kind="user", id="bob", display="Bob")
@@ -725,6 +731,69 @@ def approval_view_for(
         not_checked=[],
         requester=ALICE,
         questions=list(questions),
+        guards=[],
+        read=[],
+    )
+
+
+ACCESS_REVIEW_GUARDS = [
+    GuardedStepView(
+        block="Remove from group",
+        words="Could change data in Microsoft Entra",
+        system="Microsoft Entra",
+        changes=True,
+    ),
+    GuardedStepView(block="Tell the team", words="Tells the team", system="Teams", changes=False),
+]
+"""What the access review's Ask 2 Approvers step guards (tests/golden/n8n/access_review.json)."""
+
+
+def _read_item(**fields: str) -> ReadItemView:
+    return ReadItemView(
+        fields=[ReadFieldView(name=k, value=v, hidden=False) for k, v in fields.items()]
+    )
+
+
+ACCESS_REVIEW_READ = [
+    _read_item(id="u-7f3a", userPrincipalName="alee@codesparks.example", displayName="Ann Lee"),
+    ReadItemView(
+        fields=[
+            ReadFieldView(name="id", value="u-91c2", hidden=False),
+            ReadFieldView(name="userPrincipalName", value="bko@codesparks.example", hidden=False),
+            ReadFieldView(name="displayName", value="Ben Ko", hidden=False),
+            ReadFieldView(name="note", value=HIDDEN, hidden=True),
+        ]
+    ),
+]
+
+
+def access_review_view_for(story: Story, viewer: UserId) -> ApprovalView:
+    """An Ask an Approver step with nothing proposed, before n8n's own Entra block (DG-ASK): the
+    page shows what the step guards and every item the run read, and two Approvers decide one
+    after the other. Bob decided the first step, so Erin may decide the second."""
+    first = decided_step(Verdict.APPROVE, story.t0 + timedelta(seconds=40))
+    second = open_step(story.t0 + timedelta(seconds=ANNOUNCED_AT)).model_copy(
+        update={"index": 1, "label": "Second approver"}
+    )
+    view = approval_view_for(story, viewer)
+    own_work = viewer in (ALICE, BOB)
+    return view.model_copy(
+        update={
+            "use_case_name": "Quarterly access review",
+            "actions": [],
+            "steps": [first, second],
+            "you_can_decide": not own_work,
+            "why_not": (
+                Refusal.OWN_WORK
+                if viewer == ALICE
+                else Refusal.DECIDED_EARLIER_STEP
+                if viewer == BOB
+                else None
+            ),
+            "found": "",
+            "guards": ACCESS_REVIEW_GUARDS,
+            "read": ACCESS_REVIEW_READ,
+        }
     )
 
 
@@ -897,6 +966,8 @@ def fixtures() -> dict[str, WireModel | list[WireModel]]:
         "approvals/apr_01JB8.bob.json": approval_view_for(SUCCESS, BOB),
         "approvals/apr_01JB8.alice.asked.json": approval_view_for(SUCCESS, ALICE, [QUESTION]),
         "approvals/apr_01JB8.bob.answered.json": approval_view_for(SUCCESS, BOB, [ANSWERED]),
+        "approvals/access_review.bob.json": access_review_view_for(SUCCESS, BOB),
+        "approvals/access_review.erin.json": access_review_view_for(SUCCESS, ERIN),
         "approvals/question.asked.json": QUESTION,
         "approvals/question.answered.json": ANSWERED,
         "approvals/decision.approved.json": decision_out(success),

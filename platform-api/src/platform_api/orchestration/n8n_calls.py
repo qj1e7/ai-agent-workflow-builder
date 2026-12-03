@@ -29,6 +29,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.block_sources import source_stop
 from platform_api.orchestration.cards import TOOL_RULES
+from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.runs import (
     NO_ANSWER,
     TEST_PASSED,
@@ -182,6 +183,109 @@ class Publisher:
 
 
 @dataclass(frozen=True)
+class GuardedStep:
+    """A block that runs only after an Ask an Approver step's Yes exit, as the Approver reads it
+    (DG-ASK)."""
+
+    block: str
+    words: str
+    """What it does, in code's words, such as "Could change data in GitLab"."""
+    system: str | None
+    """The system it reaches, when code can tell."""
+    changes: bool
+    """One of n8n's own blocks that could change something, deny by default. Our Make the
+    approved changes is not one: it makes only what an Approver approved."""
+
+
+@dataclass(frozen=True)
+class AskStep:
+    approvers: int
+    """How many Approvers decide, one after the other: 1 or 2."""
+    guards: tuple[GuardedStep, ...]
+
+    @property
+    def asks_with_nothing_proposed(self) -> bool:
+        return any(step.changes for step in self.guards)
+
+
+ASKED_ITEMS_LIMIT: Final = 100
+"""The most items an Ask an Approver step shows its Approvers, in full, and passes on, as many as
+a Read returns."""
+ASKED_BYTES_LIMIT: Final = 128 * 1024
+"""The most bytes of them, written as compact JSON."""
+FIELDS_ON_THE_CARD: Final = 8
+VALUE_ON_THE_CARD: Final = 80
+ITEM_ON_THE_CARD: Final = 300
+
+
+@dataclass(frozen=True)
+class ShownField:
+    """One field of an item the run read, as the approval page shows it: in full, unless its
+    value is shaped like a key, which shows as hidden and says so."""
+
+    name: str
+    value: str
+    hidden: bool
+
+
+@dataclass(frozen=True)
+class Asked:
+    """What an Ask an Approver step showed its Approvers beside the proposal, kept with the
+    request (DG-ASK): the steps it guards, and what the run brought to it. The approval page
+    shows every field of every item in full, and Yes passes on exactly these items."""
+
+    guards: tuple[GuardedStep, ...] = ()
+    items: tuple[Mapping[str, Json], ...] = ()
+
+    @property
+    def shown(self) -> tuple[tuple[ShownField, ...], ...]:
+        return tuple(shown_fields(item) for item in self.items)
+
+    @property
+    def item_lines(self) -> tuple[str, ...]:
+        """Each item cut to one line, for the Teams card, which sends the Approver to the page
+        to see them all."""
+        return tuple(_card_line(fields) for fields in self.shown)
+
+
+def shown_fields(item: Mapping[str, Json]) -> tuple[ShownField, ...]:
+    """Each field by its name, with its whole value as text: a string as it is, anything else as
+    compact JSON. The values are the run's data, so a reader shows them as data."""
+    fields: list[ShownField] = []
+    for name, value in item.items():
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        hidden = KEY_SHAPE.search(text) is not None
+        fields.append(ShownField(name, HIDDEN if hidden else text, hidden))
+    return tuple(fields)
+
+
+def shows_in_full(items: Sequence[Mapping[str, Json]]) -> bool:
+    return (
+        len(items) <= ASKED_ITEMS_LIMIT
+        and len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
+        <= ASKED_BYTES_LIMIT
+    )
+
+
+def too_much_to_show(items: Sequence[Mapping[str, Json]]) -> str:
+    """Why an Ask an Approver step can't ask: the Approver must see every item in full."""
+    size = len(json.dumps(list(items), separators=(",", ":"), ensure_ascii=False).encode())
+    count = len(items)
+    return (
+        f"This run brings {count} item{'' if count == 1 else 's'} to the step, and an Approver "
+        f"can be shown at most {ASKED_ITEMS_LIMIT} items and {ASKED_BYTES_LIMIT // 1024} KB in "
+        f"full. These are {-(-size // 1024)} KB. Filter or split them before the step."
+    )
+
+
+def _card_line(fields: Sequence[ShownField]) -> str:
+    said = [f"{f.name}: {one_line(f.value, VALUE_ON_THE_CARD)}" for f in fields]
+    more = len(said) - FIELDS_ON_THE_CARD
+    shown = said[:FIELDS_ON_THE_CARD] + ([f"and {more} more"] if more > 0 else [])
+    return one_line(", ".join(shown) or "an empty item", ITEM_ON_THE_CARD)
+
+
+@dataclass(frozen=True)
 class Deployed:
     """The deploy record that makes a version deployed (ADR 0061, section 4), as a run of it
     reads it."""
@@ -205,6 +309,10 @@ class Deployed:
     """When Deploy to live was pressed on what it deploys, through every carry, which is when the
     record took each system's address and account. A key renewed after it is one the record
     never saw, and the run's log says so."""
+    asks: Mapping[str, AskStep] | None = None
+    """Each Ask an Approver step, by block name, with its Approver count and what it guards. None
+    until the deploys' worker works them out, for a record from before DG-ASK: until then its
+    steps ask nobody. A step the record doesn't name never asks (`step_of`)."""
 
 
 @dataclass(frozen=True)
@@ -446,6 +554,9 @@ class ProposeCall:
 class AskCall:
     resume_url: str
     """$execution.resumeUrl, which n8n signs. It is kept sealed and never shown."""
+    items: tuple[Mapping[str, Json], ...] = ()
+    """What the run brings to the step, each item's data as n8n holds it: the Approver reads it,
+    and Yes passes it on to the steps after."""
 
 
 @dataclass(frozen=True)
@@ -628,8 +739,31 @@ NOT_THE_RUNNING_BLOCK = Refused(
 """A write with no Ask is let through by its block's name, and makes what the blocks feeding it
 proposed, so for those calls the name must be the block n8n's own record of the execution says
 it runs now (DG7, the lead's security review)."""
-NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent"})
-"""The calls that may add changes to a run's proposal, whose block n8n must name."""
+NAMED_BY_N8N: Final[frozenset[NodeKind]] = frozenset({"propose", "agent", "ask"})
+"""The calls that may add changes to a run's proposal, whose block n8n must name, and the ask,
+whose name picks its step in the deploy record, and so its count of Approvers (DG-ASK)."""
+STEP_NOT_IN_RECORD = Refused(
+    403,
+    "This block isn't an Ask an Approver step of the version that was deployed, so the run stops "
+    "and nobody is asked.",
+)
+STEPS_NOT_READ = TryLater("Our platform is still reading this version's approval steps.")
+
+
+def step_of(version: RanVersion, block: str) -> AskStep | Refused | TryLater:
+    """The Ask an Approver step as the record of the version that runs names it, or as its
+    deploy's record will name it, for a test run of a version on its way to live. The block's
+    name is the one n8n's own record says runs (NAMED_BY_N8N). A step the record doesn't name has
+    no count the platform trusts, so the run stops there: it never asks one Approver in its
+    place, and never leaves by Nothing to change."""
+    record = version.deployed or version.trial
+    if record is None:
+        return STEP_NOT_IN_RECORD
+    if record.asks is None:
+        return STEPS_NOT_READ
+    return record.asks.get(block, STEP_NOT_IN_RECORD)
+
+
 DENIED: Mapping[DenyReason, str] = {
     DenyReason.RUN_MISMATCH: "This run's records do not match its request.",
     DenyReason.NOT_APPROVED: NO_YES.detail,
@@ -1174,6 +1308,25 @@ class WritingAs:
 type WriteAdmission = Carry | StopRun | Answered | EndTest | ActAsDeployed | Refused
 
 
+def carries_on(
+    state: RunState, execution: N8nExecutionId, held: TheRequest | None, now: datetime
+) -> Moved[Working] | None:
+    """A call from the execution that waits for an approved request to carry on means n8n took
+    the yes, even when our record of the wake is missing: the run works again in it (DG-ASK). A
+    lost run takes it only until its request would have expired, as a write does."""
+    if held is None or not held.woke(execution):
+        return None
+    match state:
+        case AwaitingApproval(on_yes="carry_on") as waiting:
+            return waiting.carry_on(execution, now)
+        case Lost(on_yes="carry_on") as lost if (
+            held.request.expires_at is None or now <= held.request.expires_at
+        ):
+            return lost.carry_on(execution, now)
+        case _:
+            return None
+
+
 def admit_write(
     state: RunState,
     execution: N8nExecutionId,
@@ -1198,10 +1351,10 @@ def admit_write(
             return Carry(acting, None)
         case Acting():
             return ANOTHER_EXECUTION
-        case AwaitingApproval() as waiting if held is not None and held.woke(execution):
+        case AwaitingApproval(on_yes="act") as waiting if held is not None and held.woke(execution):
             took = waiting.woken(execution, now)
             return Carry(took.state, took)
-        case Lost() as lost if (
+        case Lost(on_yes="act") as lost if (
             held is not None
             and held.woke(execution)
             and (held.request.expires_at is None or now <= held.request.expires_at)

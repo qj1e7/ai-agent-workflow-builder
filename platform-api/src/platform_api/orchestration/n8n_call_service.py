@@ -73,6 +73,8 @@ from platform_api.orchestration.n8n_calls import (
     Answered,
     AskAnswer,
     AskCall,
+    Asked,
+    AskStep,
     ByRetry,
     ByStart,
     CallResult,
@@ -123,6 +125,7 @@ from platform_api.orchestration.n8n_calls import (
     admit_write,
     after_write,
     block_failure,
+    carries_on,
     counted_for,
     decide_link,
     fail_by_report,
@@ -131,6 +134,9 @@ from platform_api.orchestration.n8n_calls import (
     release_compared,
     retry_refusal,
     run_stopped,
+    shows_in_full,
+    step_of,
+    too_much_to_show,
     unknown,
     write_answer,
 )
@@ -252,6 +258,8 @@ class Admitted:
     call_id: str
     task_id: TaskId
     record: RunRecord
+    step: AskStep | None = None
+    """For an ask, its step as the deploy record of the version that runs names it."""
 
 
 @dataclass(frozen=True)
@@ -583,6 +591,7 @@ class NodeCalls:
         run_id = linked
         record = await self._store.load_run(uow, run_id, lock=True)
         assert record is not None
+        record = await self._take_a_yes_to_carry_on(uow, record, call.execution_id)
         match record.state:
             case Skipped():
                 skipped = _quiet(call.kind)
@@ -600,11 +609,19 @@ class NodeCalls:
             case _:
                 why = f"it is {state_name(record.state)}, not working."
                 return await self._refuse(uow, call, run_id, run_stopped(why))
+        step = None
         if call.kind == "ask" and isinstance(record.state, Working):
             test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
             found = await self._ran_version(uow, call.execution_id, test)
             if isinstance(found, Refused):
                 return await self._stop_writes(uow, call, record, found)
+            match step_of(found, call.node_name):
+                case TryLater() as later:
+                    return later
+                case Refused() as refused:
+                    return await self._stop_writes(uow, call, record, refused)
+                case AskStep() as named:
+                    step = named
         earlier = await self._book.answered_in_run(uow, run_id, call)
         if earlier is not None:
             answer = replayed(call.kind, earlier)
@@ -613,7 +630,18 @@ class NodeCalls:
         if await self._book.working_in_run(uow, run_id, call):
             return BUSY
         call_id = await self._book.claim(uow, call, run_id, ran_as)
-        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record)
+        return Admitted(run_id, call_id, TaskId(f"{run_id}/{call_id}"), record, step)
+
+    async def _take_a_yes_to_carry_on(
+        self, uow: UnitOfWork, record: RunRecord, execution: N8nExecutionId
+    ) -> RunRecord:
+        """The run works again when the execution that waited for its approved request to carry
+        on calls, even before our record of the wake (DG-ASK)."""
+        if not isinstance(record.state, AwaitingApproval | Lost):
+            return record
+        held = await self._the_request(uow, record.state)
+        moved = carries_on(record.state, execution, held, uow.now)
+        return record if moved is None else await self._commit(uow, record, moved)
 
     async def _ran_version(
         self, uow: UnitOfWork, execution: N8nExecutionId, test: bool
@@ -1213,19 +1241,25 @@ class NodeCalls:
     async def _ask(
         self, uow: UnitOfWork, record: RunRecord, admitted: Admitted, call: NodeCall, url: str
     ) -> CallResult:
-        """Asks for a yes on the run's proposal, held in n8n (ENGINE-PLAN 2.3.4). With nothing
-        proposed, the block leaves by Nothing to change. A test run stops here and asks nobody."""
+        """Asks for a yes on the run's proposal, held in n8n (ENGINE-PLAN 2.3.4), and before the
+        steps the deploy record says this step guards (DG-ASK). With nothing proposed, it asks
+        only when one of n8n's own blocks that could change something comes after its Yes exit,
+        and on a yes the run carries on. Otherwise the block leaves by Nothing to change. A test
+        run stops here and asks nobody."""
         working = record.state
-        assert isinstance(working, Working)
+        assert isinstance(working, Working) and isinstance(call.work, AskCall)
         actions, left_out = await self._still_to_make(uow, record)
         unread = await self._watch.unread(uow, record)
         proposal = Proposal(ProposalId(new_id("prp")), record.run_id, actions, digest(actions))
         shown = (proposal.id, proposal.digest, tuple(describe(action) for action in actions))
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, record.run_id)
+        step = admitted.step
+        assert step is not None, "an ask is admitted only with the step its record names"
+        asked = Asked(step.guards, call.work.items)
         request = None
         result: AskAnswer | Refused
         moved: Moved[Any]
-        if not actions:
+        if not actions and not step.asks_with_nothing_proposed:
             result, moved = NothingToChange(), working.nothing_to_change(left_out)
         elif test:
             result, moved = TEST_RUN_STOPS, working.stop_at_gate(shown, left_out, unread)
@@ -1234,27 +1268,40 @@ class NodeCalls:
             result, moved = run_stopped(CANNOT_SEAL), working.fail(failure)
         elif (waiting := await self._book.waiting_run(uow, record.spec.use_case_id)) is not None:
             result, moved = NothingToChange(), working.skip(waiting)
+        elif not shows_in_full(asked.items):
+            words = too_much_to_show(asked.items)
+            failure = Failure(FailureReason.SAFETY_DENIED, words, False, call.node_name)
+            result, moved = Refused(413, words), working.fail(failure)
         else:
-            request = request_for(record, proposal, uow.now, self._time_zone)
+            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers)
             summary = await self._book.found(uow, record.run_id)
             steps = steps_view(request, ())
             result = Waiting(request.id)
             link = approval_link(request.id)
-            moved = working.ask(shown, request.id, steps, link, summary, left_out, unread)
+            on_yes = "act" if actions else "carry_on"
+            moved = working.ask(shown, request.id, steps, link, summary, left_out, unread, on_yes)
         if not await self._book.keep(uow, call, record.run_id, result, call_id=admitted.call_id):
             return BUSY
-        if actions:
+        if actions or request is not None:
             await self._store.insert_proposal(uow, proposal)
         if request is not None and self._box is not None:
             held = HeldWait(call.execution_id, self._box.seal(url))
             await self._store.insert_approval(uow, request, held)
+            await self._store.insert_asked(uow, request.id, asked)
             if isinstance(task := record.spec.task, WatchlistTask):
                 tickets = tickets_in(task, [action.subject for action in proposal.actions])
                 await self._watch.record_review(uow, record, Reviewed((), tickets), proposal)
         record = await self._commit(uow, record, moved)
         if isinstance(moved.state, AwaitingApproval) and request is not None:
             await enqueue_announcement(
-                uow, self._store, record, request, proposal, moved.state.summary, self._sites
+                uow,
+                self._store,
+                record,
+                request,
+                proposal,
+                moved.state.summary,
+                self._sites,
+                asked,
             )
         return result
 
@@ -1290,6 +1337,7 @@ class NodeCalls:
         run_id = linked
         record = await self._store.load_run(uow, run_id, lock=True)
         assert record is not None
+        record = await self._take_a_yes_to_carry_on(uow, record, call.execution_id)
         test = record.spec.stops_at_gate or await self._book.started_as_test(uow, run_id)
         version: RanVersion | None = None
         if isinstance(record.state, Working | Acting | AwaitingApproval | Lost):
@@ -1304,6 +1352,19 @@ class NodeCalls:
             named = await self._running_block(call)
             if not isinstance(named, str):
                 return named
+        if (
+            isinstance(record.state, Working)
+            and record.state.approved is not None
+            and record.state.execution == call.execution_id
+            and not writing.unasked
+            and not (await self._still_to_make(uow, record))[0]
+        ):
+            # After a yes to carry on, nothing of the run waits for this write: it makes nothing,
+            # and the run goes on (DG-ASK). With something still to make it needed a yes of its
+            # own, and admit_write stops the run.
+            nothing = WriteAnswer(0, 0, ())
+            await self._book.keep(uow, call, run_id, nothing)
+            return nothing
         match admit_write(record.state, call.execution_id, held, uow.now, writing):
             case Refused() as refused:
                 return await self._refuse(uow, call, run_id, refused)

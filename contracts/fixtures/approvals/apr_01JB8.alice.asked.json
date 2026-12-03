@@ -54,5 +54,7 @@
       "text": "Has 1.2.16 been tested with our login service?",
       "answer": null
     }
-  ]
+  ],
+  "guards": [],
+  "read": []
 }

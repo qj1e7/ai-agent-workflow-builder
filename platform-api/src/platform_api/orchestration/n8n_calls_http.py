@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from platform_api.orchestration.cards import BODY_LIMIT, TITLE_LIMIT
 from platform_api.orchestration.dispatch import resume_path
@@ -21,6 +21,8 @@ from platform_api.orchestration.n8n_call_service import (
     SelfTestArrived,
 )
 from platform_api.orchestration.n8n_calls import (
+    ASKED_BYTES_LIMIT,
+    ASKED_ITEMS_LIMIT,
     AgentCall,
     Answer,
     AskCall,
@@ -152,6 +154,13 @@ class ProposeIn(_From):
 
 class AskIn(_From):
     resume_url: str = Field(min_length=1, max_length=2048)
+    items: list[dict[str, JsonValue]] = Field(
+        default_factory=list[dict[str, JsonValue]],
+        description="What the run brings to the step, each item's data as n8n holds it. The "
+        "approval page shows every field in full and an approval passes them on, so a step with more "
+        f"than {ASKED_ITEMS_LIMIT} items or {ASKED_BYTES_LIMIT // 1024} KB stops the run, saying "
+        "how much it brought.",
+    )
 
     @model_validator(mode="after")
     def _for_this_execution(self) -> Self:
@@ -366,7 +375,8 @@ async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONR
     responses=REFUSALS,
 )
 async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
-    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, AskCall(body.resume_url))
+    asked = AskCall(body.resume_url, tuple(body.items))
+    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, asked)
     answer = _answered(await calls.call(call))
     assert not isinstance(answer, RecordOut | AnswerOut | WriteOut | TellOut)
     return answer

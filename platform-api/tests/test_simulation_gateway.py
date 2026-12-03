@@ -8,7 +8,7 @@ import json
 import re
 import secrets
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -138,7 +138,11 @@ class FakeWaker:
         self.wakes: list[tuple[HeldWait, ApprovalId, WakeDecision]] = []
 
     async def wake(
-        self, held: HeldWait, request_id: ApprovalId, decision: WakeDecision
+        self,
+        held: HeldWait,
+        request_id: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Any]] = (),
     ) -> WakeAnswer:
         if self.refusals:
             self.refusals -= 1

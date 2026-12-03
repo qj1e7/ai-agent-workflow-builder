@@ -2,6 +2,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from enum import Enum
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from platform_api.monitoring import (
@@ -143,6 +144,12 @@ class Moved[S]:
         return Moved(self.state, (*self.events, *events))
 
 
+type OnYes = Literal["act", "carry_on"]
+"""What a run does once its request is approved. act: it makes its proposal. carry_on: nothing was
+proposed, so it carries on working in the same n8n execution, and the steps after its Ask an
+Approver step make their own changes (DG-ASK)."""
+
+
 @dataclass(frozen=True)
 class ResumeWork:
     attempt: int
@@ -164,6 +171,13 @@ def _resumed(execution: N8nExecutionId, how: str) -> PendingEvent:
         f"n8n execution {execution} {how}.",
         ExecutionResumedData(execution_id=execution),
     )
+
+
+def _carried_on(
+    run_id: RunId, approval_id: ApprovalId, execution: N8nExecutionId, now: datetime, how: str
+) -> Moved[Working]:
+    working = replace(working_on(run_id, execution, 1, now), approved=approval_id)
+    return Moved(working, (_resumed(execution, how),))
 
 
 def write_done(written: WriteDone) -> PendingEvent:
@@ -375,6 +389,17 @@ class Lost:
     proposal_id: ProposalId
     approval_id: ApprovalId
     unread: tuple[str, ...] = ()
+    on_yes: OnYes = "act"
+
+    def carry_on(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
+        """n8n took a yes to carry on after all: the execution that waited for it calls again."""
+        return _carried_on(
+            self.run_id,
+            self.approval_id,
+            execution,
+            now,
+            "took the approval after all and carries on",
+        )
 
     def taken(self, execution: N8nExecutionId, now: datetime) -> Moved[Acting]:
         """n8n took the yes after all: the execution that waited for it asks to make the
@@ -485,6 +510,15 @@ class AwaitingApproval:
     approval_id: ApprovalId
     summary: str = ""
     unread: tuple[str, ...] = ()
+    on_yes: OnYes = "act"
+    """A run saved before DG-ASK reads act."""
+
+    def carry_on(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
+        """n8n took a yes to carry on: the run works again in the execution that waited, so the
+        blocks after the Ask an Approver step run and may call our API."""
+        return _carried_on(
+            self.run_id, self.approval_id, execution, now, "took the approval and carries on"
+        )
 
     def approve(self, now: datetime) -> Moved[Acting]:
         state = Acting(
@@ -519,7 +553,8 @@ class AwaitingApproval:
             f"Approved, but n8n lost the run, because {sentence(why)} Nothing was written.",
             RunLostData(approval_id=self.approval_id, why=why),
         )
-        return Moved(Lost(self.run_id, self.proposal_id, self.approval_id, self.unread), (lost,))
+        lost_run = Lost(self.run_id, self.proposal_id, self.approval_id, self.unread, self.on_yes)
+        return Moved(lost_run, (lost,))
 
     def expire(self) -> Moved[Expired]:
         expired = PendingEvent(
@@ -630,6 +665,9 @@ class Working:
     try_number: int
     deadline_at: datetime
     callback_expires_at: datetime
+    approved: ApprovalId | None = None
+    """The approved request it carries on under, after a yes to carry on with nothing proposed
+    (DG-ASK). A write of ours after it with nothing still to make makes nothing."""
 
     @property
     def task_id(self) -> TaskId:
@@ -700,16 +738,16 @@ class Working:
         summary: str,
         left_out: tuple[str, ...] = (),
         unread: tuple[str, ...] = (),
+        on_yes: OnYes = "act",
     ) -> Moved[AwaitingApproval]:
         """Ask for a yes in n8n: the run's proposal is what its blocks proposed, less what was
-        already made. The Approver also sees what the run could not read."""
-        return Moved(
-            AwaitingApproval(self.run_id, proposal[0], approval_id, summary, unread),
-            (
-                _workflow_proposed(*proposal, left_out),
-                _approval_requested(approval_id, steps, link),
-            ),
-        )
+        already made. The Approver also sees what the run could not read. A step with nothing
+        proposed asks before the steps after it, and proposes nothing."""
+        requested = _approval_requested(approval_id, steps, link)
+        waiting = AwaitingApproval(self.run_id, proposal[0], approval_id, summary, unread, on_yes)
+        if not proposal[2]:
+            return Moved(waiting, (requested,))
+        return Moved(waiting, (_workflow_proposed(*proposal, left_out), requested))
 
     def stop_at_gate(
         self,
@@ -718,10 +756,10 @@ class Working:
         unread: tuple[str, ...] = (),
     ) -> Moved[Succeeded]:
         """A test run shows what it would ask, asks nobody and writes nothing."""
-        return Moved(
-            Succeeded(self.run_id, Outcome.TEST_PASSED, (), unread),
-            (_workflow_proposed(*proposal, left_out), _test_passed()),
-        )
+        passed = Succeeded(self.run_id, Outcome.TEST_PASSED, (), unread)
+        if not proposal[2]:
+            return Moved(passed, (_test_passed(),))
+        return Moved(passed, (_workflow_proposed(*proposal, left_out), _test_passed()))
 
     def would_make(
         self,

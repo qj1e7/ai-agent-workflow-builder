@@ -1,0 +1,47 @@
+{
+  "wording": "On a schedule the Portal can't show, it runs. It could change or send data through \u201cRead group members\u201d, with no approval on each run. It could change or send data through \u201cRemove from group\u201d, with no approval on each run. It tells the team in its Teams channel. It changes nothing else.",
+  "facts": [
+    {
+      "kind": "runs",
+      "together": [
+        "schedule"
+      ],
+      "negated": true
+    },
+    {
+      "kind": "writes",
+      "together": [
+        "change",
+        "send",
+        "Read group members"
+      ],
+      "negated": true
+    },
+    {
+      "kind": "writes",
+      "together": [
+        "change",
+        "send",
+        "Remove from group"
+      ],
+      "negated": true
+    },
+    {
+      "kind": "posts",
+      "together": [
+        "tell",
+        "Teams"
+      ],
+      "negated": false
+    },
+    {
+      "kind": "changes",
+      "together": [
+        "changes",
+        "nothing",
+        "else"
+      ],
+      "negated": true
+    }
+  ]
+}

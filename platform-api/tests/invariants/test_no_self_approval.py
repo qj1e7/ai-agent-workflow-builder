@@ -14,9 +14,14 @@ From DG7 a write the deploy record doesn't ask an Approver for makes its changes
 so nobody's approval stands behind them. It makes only what its own blocks proposed, never a
 change from a block that feeds a write an Approver is asked for, and only from the block n8n's
 own record says it runs, and a proposal counts as a block's only when n8n named that block as it
-ran, so no approval can be skipped through it (the lead's security reviews)."""
+ran, so no approval can be skipped through it (the lead's security reviews).
+
+From DG-ASK an Ask an Approver step in a workflow asks one or two Approvers, one after the other,
+as the deploy record of the version that runs names its count, for the block n8n's own record
+says runs. Two means two different Approvers, and no party to the run is either of them."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -28,11 +33,24 @@ from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import WHY_NOT
 from platform_api.orchestration.approvals import Refusal
 from platform_api.orchestration.http import REFUSAL_MESSAGES
-from platform_api.orchestration.n8n_calls import NOT_THE_RUNNING_BLOCK
+from platform_api.orchestration.n8n_calls import (
+    NOT_THE_RUNNING_BLOCK,
+    AskCall,
+    AskStep,
+    Deployed,
+    GuardedStep,
+    NodeCall,
+    RecordCall,
+    Waiting,
+)
 from platform_api.orchestration.people_store import People
+from platform_api.orchestration.service import Decided, DecisionRefused
+from platform_api.shared import N8nExecutionId
 from tests.conftest import PostgresUrls
-from tests.support import ALICE, BOB, LOCAL_ENV
+from tests.support import ALICE, BOB, CAROL, LOCAL_ENV
 from tests.test_drafted_workflows import WORDS, Lab, lab
+from tests.test_n8n_calls import SAFE_BY_ALICE
+from tests.test_n8n_wait import ERIN, resume_url
 from tests.test_n8n_write import (
     ASKED_WRITE,
     PROPOSE_A,
@@ -244,3 +262,37 @@ async def test_a_change_proposed_under_another_block_s_name_is_never_made_with_n
     running(w, "101", UNASKED_WRITE)
     await w.write(node=UNASKED_WRITE)
     assert await w.tickets() == []
+
+
+TWO_APPROVERS = "Ask 2 Approvers"
+
+
+async def test_a_step_that_asks_two_approvers_needs_two_different_ones_and_never_a_party(
+    w: Writes,
+):
+    """The access review's step (tests/golden/n8n/access_review.json). Alice owns the workflow
+    and deployed it, so the run is her work. Carol is not an Approver."""
+    remove = GuardedStep("Remove from group", "Could change data in Microsoft Entra", None, True)
+    asks = {TWO_APPROVERS: AskStep(2, (remove,))}
+    w.workflows.versions["v1"] = replace(
+        SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, {}, asks=asks)
+    )
+    w.started("101")
+    await w.call("101", RecordCall(), "Record the run")
+    running(w, "101", "Something else")
+    forged = NodeCall(N8nExecutionId("101"), TWO_APPROVERS, AskCall(resume_url("101")))
+    assert await w.calls.call(forged) == NOT_THE_RUNNING_BLOCK, "n8n must name the step"
+    running(w, "101", TWO_APPROVERS)
+    asked = await w.call("101", AskCall(resume_url("101")), TWO_APPROVERS)
+    assert isinstance(asked, Waiting)
+
+    assert await w.decide(ALICE, step=0) == DecisionRefused(Refusal.OWN_WORK)
+    assert await w.decide(CAROL, step=0) == DecisionRefused(Refusal.NOT_AN_APPROVER)
+    assert isinstance(await w.decide(BOB, step=0), Decided)
+    await w.tick()
+    assert w.waits.posts == [], "one Approver is not enough"
+    assert await w.decide(ALICE, step=1) == DecisionRefused(Refusal.OWN_WORK)
+    assert await w.decide(BOB, step=1) == DecisionRefused(Refusal.DECIDED_EARLIER_STEP)
+    assert isinstance(await w.decide(ERIN, step=1), Decided)
+    await w.tick()
+    assert [body["decision"] for _, body in w.waits.posts] == ["yes"]

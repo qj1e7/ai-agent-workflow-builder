@@ -227,6 +227,14 @@ def cards_policy(cards: Iterable[CardSpec], requested: int = 1) -> ApprovalPolic
     )
 
 
+def with_approvers(policy: ApprovalPolicy, count: int) -> ApprovalPolicy:
+    """The policy with a step for each Approver an Ask an Approver step asks for after its own,
+    so a request never asks fewer than either (DG-ASK). Each is any Approver who is not a party,
+    one after the other."""
+    added = APPROVER_LABELS[len(policy.steps) : min(count, MAX_APPROVERS)]
+    return ApprovalPolicy((*policy.steps, *(ApprovalStep(a, AnyApprover()) for a in added)))
+
+
 @dataclass(frozen=True)
 class CardIntent:
     card_id: str

@@ -178,26 +178,53 @@ def _first_upper(text: str) -> str:
     return text[:1].upper() + text[1:]
 
 
-def _what(notice: ApprovalNotice) -> list[CardElement]:
-    lines = notice.lines or tuple(_first_upper(a) for a in notice.actions)
+def _listed_lines(lines: tuple[str, ...], total: int | None = None) -> list[CardElement]:
     shown: list[CardElement] = [_runs(_plain(f"• {line}")) for line in lines[:LINES_SHOWN]]
-    more = len(lines) - LINES_SHOWN
+    more = (len(lines) if total is None else total) - min(len(lines), LINES_SHOWN)
     if more > 0:
         shown.append(_runs(TextRun(text=f"And {more} more. Open the request to see them all.")))
+    return shown
+
+
+def _what(notice: ApprovalNotice) -> list[CardElement]:
+    lines = notice.lines or tuple(_first_upper(a) for a in notice.actions)
     owner: list[CardElement] = (
         [_runs(TextRun(text="Set up by "), _plain(notice.owner_name))] if notice.owner_name else []
     )
+    said = (
+        f" wants to make {_changes(len(lines))}. Nothing is written until an Approver approves it."
+        if lines
+        else " wants to carry on. Its next steps wait until an Approver approves them."
+    )
     return [
-        _runs(
-            _plain(notice.use_case_name, weight="bolder"),
-            TextRun(
-                text=f" wants to make {_changes(len(lines))}. "
-                "Nothing is written until an Approver approves it."
-            ),
-        ),
+        _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=said)),
         *owner,
-        *shown,
+        *_listed_lines(lines),
     ]
+
+
+def _next_steps(notice: ApprovalNotice) -> list[CardElement]:
+    """The steps an Ask an Approver step guards (DG-ASK). Their names are the maker's words."""
+    if not notice.guards:
+        return []
+    return [TextBlock(text="Next steps", weight="bolder"), *_listed_lines(notice.guards)]
+
+
+def _read(notice: ApprovalNotice) -> list[CardElement]:
+    """The first few items the run brought to the step, each cut to a line. They are the run's
+    data. The Approver decides on the approval page, which shows every item in full."""
+    if not notice.read_count:
+        return []
+    count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
+    return [
+        TextBlock(text="What the run read", weight="bolder"),
+        _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
+        *(_runs(_plain(f"• {line}")) for line in notice.read),
+        _runs(TextRun(text=SEE_ALL)),
+    ]
+
+
+SEE_ALL: Final = "See all on the approval page, in full, before you decide."
 
 
 def _found(notice: ApprovalNotice) -> list[CardElement]:
@@ -243,7 +270,13 @@ def _deciders(notice: ApprovalNotice) -> list[CardElement]:
 
 def approval_card(notice: ApprovalNotice) -> AdaptiveCard:
     return AdaptiveCard(
-        body=[*_what(notice), *_found(notice), *_deciders(notice)],
+        body=[
+            *_what(notice),
+            *_next_steps(notice),
+            *_read(notice),
+            *_found(notice),
+            *_deciders(notice),
+        ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
 
@@ -409,8 +442,12 @@ def practice_text(notice: ApprovalNotice) -> str:
     """The message in plain words, kept beside the card in the practice copy."""
     return (
         f"A run of the {notice.use_case_name} needs an Approver. "
-        f"It would {listed(notice.actions)}. "
-        f"Open the approval page to decide.{_agents_said(notice.summary)}"
+        + (
+            f"It would {listed(notice.actions)}. "
+            if notice.actions
+            else "Its next steps wait until an Approver approves them. "
+        )
+        + f"Open the approval page to decide.{_agents_said(notice.summary)}"
     )
 
 

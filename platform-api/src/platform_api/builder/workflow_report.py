@@ -48,8 +48,11 @@ from platform_api.orchestration import (
     Unreadable,
     Use,
     approvers_needed,
+    asked_before_writes,
     face,
+    fewest_approvers,
     grade,
+    guarded_by_asks,
     read_flow,
     some_paths_skip,
     write_tools_used,
@@ -187,8 +190,8 @@ class EachRun:
 @dataclass(frozen=True)
 class Unasked:
     """It runs once the version is deployed, with no approval on each run (ADR 0061, section 4):
-    some path to it skips the Ask an Approver step, or it is one of n8n's own blocks, which never
-    ask."""
+    some path to it skips the Ask an Approver step. One of n8n's own blocks that every path
+    reaches after the step waits for it (DG-ASK)."""
 
 
 @dataclass(frozen=True)
@@ -407,6 +410,7 @@ def _report(
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
         frozenset(n for n in order if _quote(n) in held),
         team.tell_flow,
+        _asked_by(document),
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
     approvers = approvers_needed(
@@ -453,6 +457,9 @@ class _Version:
     held: frozenset[str]
     """The blocks with a stop on them, which can't run on this platform as they are."""
     tell_flow: bool
+    asked_by: Mapping[str, int] = field(default_factory=dict[str, int])
+    """Each write, ours or n8n's own, that every path reaches after an Ask an Approver step,
+    with the fewest Approvers a step that guards it asks (DG-ASK)."""
 
 
 def quoted(text: str) -> Quoted:
@@ -528,10 +535,11 @@ def _kind(flow: Flow, name: str) -> BlockKind | None:
 def _step(version: _Version, name: str) -> Step:
     block = version.flow.blocks[name]
     ours = face(block.type, block.version, block.parameters).ours
-    return Step(_quote(name), ours, _tag(block, name in version.held))
+    return Step(_quote(name), ours, tag_of(block, name in version.held))
 
 
-def _tag(block: Block, held: bool) -> str:
+def tag_of(block: Block, held: bool = False) -> str:
+    """What the block does, in the few words its step on the run line and the report show."""
     seen = face(block.type, block.version, block.parameters)
     match seen.kind:
         case None:
@@ -565,7 +573,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
         BlockView(
             key=f"step_{number}",
             name=block.name,
-            description=_tag(flow.blocks[block.name], held=False),
+            description=tag_of(flow.blocks[block.name]),
             kind=LINE_KINDS.get(block.kind, "step"),
         )
         for number, block in enumerate(on_line, start=1)
@@ -843,7 +851,18 @@ def _joined(items: Sequence[Words]) -> Words:
     return tuple(out)
 
 
+def _asked_by(document: Mapping[str, Any]) -> dict[str, int]:
+    guarded = guarded_by_asks(document)
+    return {
+        write.block: fewest_approvers(guarded, write.block) or 1
+        for write in asked_before_writes(document)
+        if write.asked
+    }
+
+
 def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
+    """Whether each write waits for an Approver on each run, and for how many: the most the
+    run's cards need or the step that guards it asks, as the gateway's request does."""
     for name in version.order:
         block = version.flow.blocks[name]
         seen = face(block.type, block.version, block.parameters)
@@ -854,10 +873,14 @@ def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
             elif name in version.unasked:
                 yield WriteApproval(quoted, Unasked(), UNASKED_WRITE)
             else:
-                yield WriteApproval(quoted, EachRun(approvers), WAITS[approvers])
+                count = max(approvers, version.asked_by.get(name, 1))
+                yield WriteApproval(quoted, EachRun(count), WAITS[count])
         elif (seen.kind is None and not seen.ours) or (seen.kind == "system" and _posts(block)):
             if name in version.held:
                 yield WriteApproval(quoted, CantRunYet(), f"{NOT_YET}.")
+            elif name in version.asked_by:
+                count = version.asked_by[name]
+                yield WriteApproval(quoted, EachRun(count), WAITS[count])
             elif seen.kind == "system":
                 yield WriteApproval(quoted, Unasked(), POSTS_UNASKED)
             else:

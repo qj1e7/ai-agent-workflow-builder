@@ -86,8 +86,10 @@ def resume_url(execution: str) -> str:
 
 
 def node_accepts(body: dict[str, Any], execution: str, request_id: str) -> bool:
-    """Ask for a yes's own check (n8n-node-pack/src/nodes/AskForYes.node.ts), in Python."""
-    signed = "\n".join((execution, request_id, body["decision"]))
+    """Ask an Approver's own check (n8n-node-pack/src/nodes/AskForYes.node.ts), in Python: the mac
+    covers the items the wake passes on too."""
+    items = hashlib.sha256(body["items"].encode()).hexdigest()
+    signed = "\n".join((execution, request_id, body["decision"], items))
     mac = hmac.new(NODE_KEY.encode(), signed.encode(), hashlib.sha256).hexdigest()
     return (
         (body["execution_id"], body["request_id"]) == (execution, request_id)

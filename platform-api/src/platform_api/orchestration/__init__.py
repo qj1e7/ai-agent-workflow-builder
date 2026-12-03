@@ -122,6 +122,7 @@ from platform_api.orchestration.approvals import (
     Refusal,
     Verdict,
 )
+from platform_api.orchestration.ask_steps import fewest_approvers, guarded_by_asks
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
     KIND_EXAMPLES,
@@ -193,9 +194,11 @@ from platform_api.orchestration.n8n_calls import (
     WATCHLIST_CHECKER,
     WATCHLIST_PLACE,
     AgentToRun,
+    AskStep,
     CannotRun,
     Deployed,
     Grade,
+    GuardedStep,
     Linked,
     NodeOption,
     NotFoundAtSource,
@@ -319,6 +322,7 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
+from platform_api.orchestration.system_catalogue import CATALOGUE
 from platform_api.orchestration.team_request_card import (
     RequestKind,
     RequestNotice,
@@ -404,6 +408,11 @@ from platform_api.orchestration.workflow_check import (
 from platform_api.orchestration.write_actions import Binding
 
 __all__ = [
+    "AskStep",
+    "GuardedStep",
+    "fewest_approvers",
+    "guarded_by_asks",
+    "CATALOGUE",
     "RolesNow",
     "RETRY_POLICY",
     "RetryPolicy",

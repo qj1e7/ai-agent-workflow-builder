@@ -2261,6 +2261,14 @@
             "title": "Found",
             "type": "string"
           },
+          "guards": {
+            "description": "The next steps the run's Ask an Approver step guards: the blocks after its Yes exit before the next such step, in the workflow's order, leaving out blocks that only route or reshape items. Empty for a request made before they were kept. With no actions, these are what the Approver approves.",
+            "items": {
+              "$ref": "#/components/schemas/GuardedStepView"
+            },
+            "title": "Guards",
+            "type": "array"
+          },
           "not_checked": {
             "description": "What this run couldn't check: the software a check couldn't read, by name, in the watchlist's order. Empty when it read everything and for a workflow of agents. It stays once the request is decided, so the record shows what the Approver was told. It is for the reader and decides nothing.",
             "items": {
@@ -2280,6 +2288,14 @@
               "$ref": "#/components/schemas/QuestionView"
             },
             "title": "Questions",
+            "type": "array"
+          },
+          "read": {
+            "description": "What the run brought to the step, every field of every item in full. Approving passes on exactly these items to the next steps, so the page shows them all before the Approver decides. Empty when it brought none.",
+            "items": {
+              "$ref": "#/components/schemas/ReadItemView"
+            },
+            "title": "Read",
             "type": "array"
           },
           "requester": {
@@ -2353,7 +2369,9 @@
           "found",
           "not_checked",
           "requester",
-          "questions"
+          "questions",
+          "guards",
+          "read"
         ],
         "title": "ApprovalView",
         "type": "object"
@@ -2387,6 +2405,17 @@
             "pattern": "^[A-Za-z0-9_.:-]+$",
             "title": "Execution Id",
             "type": "string"
+          },
+          "items": {
+            "description": "What the run brings to the step, each item's data as n8n holds it. The approval page shows every field in full and an approval passes them on, so a step with more than 100 items or 128 KB stops the run, saying how much it brought.",
+            "items": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/JsonValue"
+              },
+              "type": "object"
+            },
+            "title": "Items",
+            "type": "array"
           },
           "mode": {
             "maxLength": 40,
@@ -9887,6 +9916,46 @@
         ],
         "type": "string"
       },
+      "GuardedStepView": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "description": "The block's name in the workflow, as its maker wrote it.",
+            "title": "Block",
+            "type": "string"
+          },
+          "changes": {
+            "description": "It is one of n8n's own blocks that could change something, which is why the step asks even when nothing was proposed.",
+            "title": "Changes",
+            "type": "boolean"
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The system it reaches, when code can tell.",
+            "title": "System"
+          },
+          "words": {
+            "description": "What it does, in code's words, such as \"Could change data in GitLab\".",
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "words",
+          "system",
+          "changes"
+        ],
+        "title": "GuardedStepView",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -13755,6 +13824,33 @@
         "title": "QuestionView",
         "type": "object"
       },
+      "ReadFieldView": {
+        "additionalProperties": false,
+        "properties": {
+          "hidden": {
+            "description": "The value is shaped like a key, so the page hides it.",
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The field's name, as n8n holds it.",
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "description": "The whole value, as text: a string as it is, anything else as compact JSON. It is the run's data. A value shaped like a key reads \"(hidden, looks like a key)\".",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value",
+          "hidden"
+        ],
+        "title": "ReadFieldView",
+        "type": "object"
+      },
       "ReadIn": {
         "additionalProperties": false,
         "properties": {
@@ -13825,6 +13921,23 @@
           "place"
         ],
         "title": "ReadIn",
+        "type": "object"
+      },
+      "ReadItemView": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/ReadFieldView"
+            },
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "ReadItemView",
         "type": "object"
       },
       "Readiness": {
