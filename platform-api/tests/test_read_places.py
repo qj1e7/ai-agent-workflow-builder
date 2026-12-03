@@ -29,6 +29,9 @@ class NoJira:
     async def jql(self, jql: str, limit: int) -> SearchResult:
         raise AssertionError("listing the places reads no ticket")
 
+    def browse_url(self, key: str) -> str:
+        raise AssertionError("listing the places links no ticket")
+
 
 def reading(source: str, place: str) -> dict[str, object]:
     document = release_check()

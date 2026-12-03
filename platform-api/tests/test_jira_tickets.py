@@ -61,6 +61,7 @@ class Jira:
         ("  ", 'project = "MOCK"'),
         ("order by created asc", 'project = "MOCK" ORDER BY created asc'),
         ("(a = 1) OR (b = 2)", 'project = "MOCK" AND ((a = 1) OR (b = 2))'),
+        ("labels = reorder by", 'project = "MOCK" AND (labels = reorder by)'),
         ('text ~ "order by (me"', 'project = "MOCK" AND (text ~ "order by (me")'),
         (
             "summary ~ 'it\\'s ) OR (' ORDER BY key",

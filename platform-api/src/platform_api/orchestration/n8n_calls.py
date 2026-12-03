@@ -246,8 +246,25 @@ class NotFoundAtSource:
     place: str
 
 
+@dataclass(frozen=True)
+class ReadRefused:
+    """The source refused the read itself, as Jira refuses a query it can't run (400). Trying
+    again is refused the same way, so the Read block is refused in these words."""
+
+    detail: str
+
+
 type ReadItems = Sequence[Mapping[str, Json]]
-type SourceRead = ReadItems | ReadFailed | NotFoundAtSource
+
+
+@dataclass(frozen=True)
+class CutOff:
+    """The first items of more than the source sent, as a Jira search that has more."""
+
+    items: ReadItems
+
+
+type SourceRead = ReadItems | CutOff | ReadFailed | ReadRefused | NotFoundAtSource
 
 
 class SourceReads(Protocol):
@@ -453,8 +470,12 @@ def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
     match read:
         case ReadFailed(detail):
             return TryLater(detail)
+        case ReadRefused(detail):
+            return Refused(422, detail)
         case NotFoundAtSource(source, place):
             return Refused(404, not_found_words(source, place))
+        case CutOff(items):
+            return Answer(tuple(items[:READ_LIMIT]), cut_off=True)
         case _:
             return Answer(tuple(read[:READ_LIMIT]), cut_off=len(read) > READ_LIMIT)
 
