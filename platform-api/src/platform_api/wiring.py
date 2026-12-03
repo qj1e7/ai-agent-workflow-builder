@@ -432,8 +432,8 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
             spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
         )
     # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
-    # unless the platform's own GitHub key names another. A record that names a system with no
-    # address never runs (deploys.still_in_place), and the release check reads GitHub (DG7).
+    # unless the platform's own GitHub key names another. A record naming a system with no
+    # address never runs (deploys.still_in_place), and the release check reads GitHub.
     held.setdefault("GitHub", SystemPlace("GitHub", GITHUB_API, None))
     return held
 
@@ -710,7 +710,6 @@ async def build(settings: Settings) -> Services:
 
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
-    # DG7: the deploy records and each run's first call read the systems through one port.
     systems = HeldNow(deploy_systems(settings, n8n_keys(settings)))
     builder = Builder(
         db,
