@@ -174,6 +174,61 @@ describe('removing an Approver on People and permissions', () => {
   })
 })
 
+describe('ending n8n access on People and permissions', () => {
+  const CAROL_BOX = 'person-carol-n8n'
+  const withCarol = (change: Partial<PersonOut>) => PEOPLE.map((one) => (one.id === 'carol' ? { ...one, n8n_access: true, n8n_account: 'ready' as const, ...change } : one))
+  const HOLDS = withCarol({})
+  const untickCarol = () => box(panel(HOLDS), CAROL_BOX).change(false)
+
+  it('sends nothing when the box is unticked, and asks in the row with the box still ticked and the destructive Yes last', () => {
+    untickCarol()
+    expect(platform.sent).toEqual([])
+    const carol = rowOf(panel(HOLDS), 'Carol')
+    const group = questionIn(carol)
+    expect(group?.props['aria-label']).toBe('End Carol’s n8n access')
+    expect(wordsOf(group)).toContain('End Carol’s n8n access? Their account in the sandbox n8n ends too.')
+    expect(box(carol, CAROL_BOX).checked).toBe(true)
+    const labels = carol.filter((element) => element.type === 'button').map((element) => wordsOf(element))
+    expect(labels.slice(-2)).toEqual(['Keep it', 'Yes, end n8n access'])
+    expect(buttonIn(carol, 'Yes, end n8n access').props['className']).toMatch(/dangerOutline/)
+  })
+
+  it('says nothing of an account where there is none', () => {
+    const none = withCarol({ n8n_account: 'none' })
+    box(panel(none), CAROL_BOX).change(false)
+    expect(wordsOf(questionIn(rowOf(panel(none), 'Carol')))).not.toContain('account')
+  })
+
+  it('changes nothing on Keep it, and gives focus back to the box', () => {
+    untickCarol()
+    press(buttonIn(rowOf(panel(HOLDS), 'Carol'), 'Keep it'))
+    expect(platform.sent).toEqual([])
+    expect(platform.focused).toEqual([CAROL_BOX])
+    expect(questionIn(rowOf(panel(HOLDS), 'Carol'))).toBeUndefined()
+  })
+
+  it('ends it once on Yes, even pressed twice, with focus back on the box while it is sent', () => {
+    untickCarol()
+    const yes = buttonIn(rowOf(panel(HOLDS), 'Carol'), 'Yes, end n8n access')
+    press(yes)
+    press(yes)
+    expect(platform.sent).toEqual(['n8n access {"personId":"carol","n8nAccess":false}'])
+    expect(platform.focused).toEqual([CAROL_BOX])
+    expect(questionIn(rowOf(panel(HOLDS), 'Carol'))).toBeUndefined()
+  })
+
+  it('closes the question when a read shows the access already ended', () => {
+    untickCarol()
+    expect(questionIn(rowOf(panel(withCarol({ n8n_access: false })), 'Carol'))).toBeUndefined()
+  })
+
+  it('still gives n8n access at once when the box is ticked', () => {
+    box(panel(), CAROL_BOX).change(true)
+    expect(platform.sent).toEqual(['n8n access {"personId":"carol","n8nAccess":true}'])
+    expect(questionIn(rowOf(panel(), 'Carol'))).toBeUndefined()
+  })
+})
+
 describe('Not now', () => {
   const variantOf = (drawn: Drawn[], label: string) => {
     const button = drawn.find((element) => element.type === Button && wordsOf(element) === label)
