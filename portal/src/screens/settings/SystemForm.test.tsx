@@ -90,7 +90,7 @@ describe('the system form, step 2', () => {
   it('says the system answered and is Working only after a pass, then offers Done', () => {
     const html = draw(ZEN, { values: { ...FILLED, apiToken: '' }, phase: 'pass' })
     expect(text(html)).toContain('Zendesk answered. It is Working.')
-    expect(buttonsIn(html)).toEqual(['Done', 'Cancel'])
+    expect(buttonsIn(html)).toEqual(['Done'])
     expect(draw(ZEN, { values: FILLED })).not.toContain('answered')
   })
 

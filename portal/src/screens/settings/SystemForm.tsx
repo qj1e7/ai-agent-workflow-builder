@@ -175,9 +175,11 @@ export function SystemFormView({ form, values, phase, problem, onChange, onTest,
       </ol>
       <div className={own['foot']}>
         <span>{STOP_ANYTIME_WORDS}</span>
-        <Button small onClick={onCancel}>
-          Cancel
-        </Button>
+        {phase === 'pass' ? null : (
+          <Button small onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
       </div>
     </div>
   )

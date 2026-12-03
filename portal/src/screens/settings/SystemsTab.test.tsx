@@ -125,7 +125,7 @@ describe('the Systems tab', () => {
     expect(buttonsIn(list)).toContain('GitLab')
     expect(buttonsIn(list)).not.toContain('Jira')
     expect(text(list)).toContain('Jira Added')
-    expect(text(list)).toContain("Microsoft Teams Signing in to Microsoft needs an app the platform doesn't have yet.")
+    expect(text(list)).toContain("Microsoft Teams Needs setup. Signing in to Microsoft needs an app the platform doesn't have yet.")
     expect(buttonsIn(list)).not.toContain('Microsoft Teams')
     expect(list).not.toMatch(/disabled=""|aria-disabled="true"/)
   })

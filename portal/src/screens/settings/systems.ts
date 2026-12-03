@@ -122,7 +122,7 @@ export function pickerRows(offered: readonly OfferedOut[], query: string): reado
   const q = query.trim().toLowerCase()
   return offered
     .filter((entry) => entry.name.toLowerCase().includes(q))
-    .map((entry): PickerRow => ({ system: entry.system, name: entry.name, icon: iconOf(entry.system), reason: entry.added ? 'Added' : entry.needs_setup }))
+    .map((entry): PickerRow => ({ system: entry.system, name: entry.name, icon: iconOf(entry.system), reason: entry.added ? 'Added' : entry.needs_setup && `Needs setup. ${entry.needs_setup}` }))
     .sort((a, b) => Number(a.reason === 'Added') - Number(b.reason === 'Added'))
 }
 
