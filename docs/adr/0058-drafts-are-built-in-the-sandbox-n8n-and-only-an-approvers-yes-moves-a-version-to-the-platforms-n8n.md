@@ -100,3 +100,7 @@ Mapping the code for this ADR found nine points the decision above didn't settle
   - Bootstrap's load of the platform's own workflows (`bootstrap._upsert`) writes only the error workflow and the self-test from the repository, each checked against the one shape it may have. No person's workflow.
   - The legacy drain (`legacy_n8n_drain.py`) moves a held workflow home off, puts back only the platform's keys and the version in use's settings, publishing nothing, and ends staff accounts. It puts only the version in use live again, and only when what n8n would run has the run digest the platform recorded for it.
 - **Nothing else runs there.** The drift check takes off a draft n8n runs, and each live workflow in the platform's project that is neither a use case's nor the platform's own, including a deleted use case's.
+
+## Amended on 3 Dec 2026, after a safety review of the walkthrough fixes
+
+- **Done and Stop editing take the copy out of the person's space first** (decision 3). Done moves the copy back to the gateway's own space before it reads it, so what it reads is final and nothing the person saves after Done goes unseen. Stop editing does the same before it frees the drafted workflow. While the sandbox won't take the copy back, neither changes anything. Each answers "The sandbox didn't show it, so nothing changed. Try again.", and the drafted workflow stays open in n8n, so it can't be sent. What an Approver approves is still the stored revision and its digest, never the copy.

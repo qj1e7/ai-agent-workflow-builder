@@ -129,3 +129,12 @@ Prototype P7 will test the new trigger and the data nodes before they are built.
 This ADR supersedes ADR 0012 and ADR 0020. It amends ADR 0023's "one generic n8n workflow carries every card's runs" (each use case now has its own) and ADR 0034's list of what dropping the address allow list would take (the webhooks are replaced and the Webhook node is off the list; sign-in in front of n8n remains). ADR 0024 stands unchanged: our API keeps the clock.
 
 The team lead accepted this ADR on 13 Nov 2026, when they decided that n8n is the engine behind every workflow. The design and build plan are in `docs/design/chat-first/ENGINE-PLAN.md`.
+
+## Amended on 3 Dec 2026: a second way through the version check, for test runs only
+
+A fix (ADR 0055, section 7) or a change (ADR 0058, decision 5) is tried after an Approver's yes. The builder writes it into n8n as the workflow's draft, beside the version in use, for its one test run. Until that test run passes it is no version of ours. So before this record the version check refused the test run at its first block, and an approved change could never be tried (walkthrough of 3 Dec 2026).
+
+- **The record.** The builder keeps each tried draft in `builder.tried_versions`, with the document and digest the yes was for, before the test run starts. Only the builder's try after a yes writes a row, and the app's role can't update or delete one.
+- **What it lets through.** The version check counts a draft with a record as safe for a start of kind test only. Its record names no author, and its test run stops at the yes and writes nothing (ADR 0044). Run now, a schedule run and a retry of any other run of it are refused at the first block, as for any n8n version that is none of ours. So the draft can't run in a way that may write while its authors are left out, even when someone publishes it in n8n before its test run passed.
+- **The same draft tried again.** n8n 2.42.6 keeps a draft's version id when a save changes no block and no wire. So a second try of the same document, after n8n didn't answer once, finds its own record and goes on. A record that names another workflow or another digest is never taken as this one's, and that try is not taken.
+- A save in n8n's editor that changes a block or a wire makes a new version id with no record, so it is still refused.
