@@ -17,6 +17,8 @@ import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-ch
 import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
+import changeapprovaloff from '../../../../contracts/fixtures/builder/change.approval-off.json'
+import changedeployingoff from '../../../../contracts/fixtures/builder/change.deploying-approval-off.json'
 import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
 import changelive from '../../../../contracts/fixtures/builder/change.live.json'
 import changedeclined from '../../../../contracts/fixtures/builder/change.declined.json'
@@ -33,7 +35,7 @@ import type { WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, Perso
 import { keys } from '../../api/queries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
-import { AN_OPERATOR_PUTS_IT_BACK, CHANGED_OUTSIDE, formatterFactory, PUT_BACK, PUT_BACK_OR_SANDBOX, PUT_BACK_TO_UNDO } from './workflow'
+import { CHANGED_OUTSIDE, formatterFactory } from './workflow'
 import { saveScheduleOptions } from '../../api/workflowQueries'
 import { WhenEditor } from './When'
 
@@ -138,6 +140,11 @@ const whenOf = (html: string) =>
 /** The next run, the third fact of the strip under the sentence. */
 const nextOf = (html: string) => sectionText(html, 'Next run')
 const sentenceOfHtml = (html: string) => text(/<p class="[^"]*sentence[^"]*">([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1] ?? '')
+
+const PUT_BACK = 'Put back the approved version'
+const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
+const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
+const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
 
 describe('a workflow page', () => {
   it('shows the kind line, its name, and whether it is on', () => {
@@ -760,7 +767,7 @@ const asOffer = (change: unknown, over: Partial<WorkflowChangeOut> = {}): Workfl
 const MAKE = 'Make a sandbox copy to change'
 const OPEN_LIVE = 'Open in n8n editor'
 const withN8n: Me = { ...ALICE, n8n_access: true }
-const KEEPS = 'The live version keeps running until an Approver says yes.'
+const KEEPS = 'The live version keeps running until you deploy the copy.'
 
 describe('the workflow page with a sandbox n8n', () => {
   it('offers Make a sandbox copy to change in place of Open in n8n, with the sketch’s line under it', () => {
@@ -791,12 +798,12 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(text(mainOf(html))).not.toContain(MAKE)
   })
 
-  it('shows an open copy with Done in the sandbox as its one main button, Discard asking first, and no Send', () => {
+  it('shows an open copy with Done in the sandbox as its one main button, Discard asking first, and no Deploy to live', () => {
     const html = render({ me: withN8n, change: asOffer(changeopen) })
-    expect(text(mainOf(html))).toContain('Open in your sandbox copy. Version 1 keeps running until an Approver says yes.')
+    expect(text(mainOf(html))).toContain('Open in your sandbox copy. The live version keeps running until you deploy the copy.')
     const names = buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
     expect(names).toEqual(expect.arrayContaining(['Done in the sandbox', 'Discard', 'Edit in the sandbox']))
-    expect(names).not.toContain('Send for approval')
+    expect(names).not.toContain('Deploy to live')
     expect(names).not.toContain(MAKE)
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
   })
@@ -807,24 +814,45 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(text(mainOf(html))).toContain('Trying it on practice systems.')
     const names = buttons(html)
     expect(names).toContain('Discard')
-    expect(names).not.toContain('Send for approval')
+    expect(names).not.toContain('Deploy to live')
     expect(names.some((b) => b.startsWith('Done'))).toBe(false)
   })
 
-  it('shows a checked copy with Send for approval as the one main button', () => {
+  it('shows a checked copy with Deploy to live as the one main button', () => {
     const html = render({ me: withN8n, change: asOffer(changechecked) })
-    expect(text(mainOf(html))).toContain('Checked on practice systems. Send it for approval when it’s ready.'.replace('’', "'"))
-    expect(buttons(html)).toEqual(expect.arrayContaining(['Send for approval', 'Discard']))
+    expect(text(mainOf(html))).toContain("Checked on practice systems. Deploy it to live when it's ready.")
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Deploy to live', 'Discard']))
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+  })
+
+  it('says approval is off beside Deploy to live while the switch is off, and not while it is on', () => {
+    const off = render({ me: withN8n, change: asOffer(changeapprovaloff) })
+    expect(buttons(off)).toContain('Deploy to live')
+    expect(text(mainOf(off))).toContain('Approval is off, so it goes live as soon as you deploy it.')
+    expect(text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))).not.toContain('Approval is off')
+  })
+
+  it('shows no button, and the platform’s words, for a change that is going live with approval off', () => {
+    const html = render({ me: withN8n, change: asOffer(changedeployingoff) })
+    expect(text(mainOf(html))).toContain('Deploying to live with approval off.')
+    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(text(mainOf(html))).not.toContain('Approval is off, so it goes live')
+  })
+
+  it('says why Deploy to live is not there for a checked copy that this person can’t deploy', () => {
+    const cannot = { ...changechecked, can_deploy: false, why_not_deploy: 'Only an Operator can deploy this change.' }
+    const html = render({ me: withN8n, change: asOffer(cannot) })
+    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(text(mainOf(html))).toContain('Only an Operator can deploy this change.')
   })
 
   it('shows a sent change waiting, with a link to what changed and no Make a sandbox copy', () => {
     const html = render({ me: withN8n, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
-    expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
+    expect(text(mainOf(html))).toContain('Waiting for an Approver. Version 1 keeps running until an Approver says yes.')
     expect(mainOf(html)).toContain('href="/deploy-approvals/apr_01JCHANGERELEASE"')
     expect(text(mainOf(html))).toContain('See what changed')
     expect(buttons(html)).not.toContain(MAKE)
-    expect(buttons(html)).not.toContain('Send for approval')
+    expect(buttons(html)).not.toContain('Deploy to live')
     expect(mainOf(html)).not.toContain('data-held')
   })
 
@@ -851,7 +879,7 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows an Approver the waiting change, and no button to change it', () => {
     const html = render({ me: BOB, change: asOffer(changewaiting, { can_change: false, why_not: 'Waiting for approval.' }) })
-    expect(text(mainOf(html))).toContain('Waiting for approval. Version 1 keeps running until an Approver says yes.')
+    expect(text(mainOf(html))).toContain('Waiting for an Approver. Version 1 keeps running until an Approver says yes.')
     expect(buttons(html).filter((b) => b.startsWith(MAKE))).toEqual([])
   })
 })
@@ -871,6 +899,14 @@ describe('a workflow changed outside the platform', () => {
     expect(words).not.toContain(KEEPS)
     expect(mainOf(html).match(/_primary_[^>]*>Put back the approved version</g) ?? []).toHaveLength(1)
     expect(mainOf(html).match(/_primary_/g) ?? [], 'Put back is the one main button').toHaveLength(1)
+  })
+
+  it('says the deployed version for a workflow deployed while approval was off', () => {
+    const html = render({ me: withN8n, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })
+    expect(text(mainOf(html))).toContain('Put back the deployed version, or change it through the sandbox.')
+    expect(named(html).filter((name) => name === 'Put back the deployed version')).toHaveLength(1)
+    expect(named(html)).not.toContain(PUT_BACK)
+    expect(text(mainOf(render({ me: BOB, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })))).toContain('An Operator can put back the deployed version.')
   })
 
   it('offers Put back where there is no sandbox, and no way into n8n', () => {
