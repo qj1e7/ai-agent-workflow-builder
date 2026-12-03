@@ -256,7 +256,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     )
     await described(m)
     async with m.lab.h.db.connection("builder") as conn:
-        record = await record_of(conn, moved.workflow_id, version_id)
+        record = await record_of(conn, moved.workflow_id, version_id, ALREADY_COMPARED)
     assert record is not None
     assert (record.state, record.carried_path, record.carried_from, record.pressed_by) == (
         "carried",

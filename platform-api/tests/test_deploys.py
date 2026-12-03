@@ -1026,9 +1026,7 @@ async def test_a_record_that_keeps_no_settings_never_matches(
     assert await facts.version("wf_uc_n", "v1", check) is None
 
 
-async def test_a_run_finds_the_record_whose_settings_it_runs_with(
-    lab: Lab, postgres: PostgresUrls
-):
+async def test_a_run_finds_the_record_whose_settings_it_runs_with(lab: Lab, postgres: PostgresUrls):
     """DG7 safety review, minor 4. n8n keeps a version's id when only its settings change. A
     time zone saved, then undone, leaves two records naming the same n8n version: the newer one
     for the other time zone, and the older one for what runs again."""

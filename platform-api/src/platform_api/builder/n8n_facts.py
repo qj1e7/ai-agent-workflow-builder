@@ -7,7 +7,7 @@ ports, and wiring hands it this.
 """
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, Protocol
+from typing import Protocol
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import card_spec
@@ -17,11 +17,12 @@ from platform_api.builder.deploys import (
     Systems,
     moved_for_its_test,
     record_of,
+    runs_with,
     still_in_place,
 )
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST, TAG_PATTERN
-from platform_api.builder.versions import authors_from, same_settings
+from platform_api.builder.versions import authors_from
 from platform_api.db import Database
 from platform_api.orchestration import (
     GITHUB_RELEASES,
@@ -33,7 +34,6 @@ from platform_api.orchestration import (
     AgentRejected,
     AgentToRun,
     AgentUnavailable,
-    AlreadyCompared,
     CannotRun,
     CardInput,
     CardRun,
@@ -46,7 +46,6 @@ from platform_api.orchestration import (
     OwnWorkflow,
     Publisher,
     RanVersion,
-    RanWith,
     ReadFailed,
     ReadReleasesRequest,
     ReadReleasesResult,
@@ -121,21 +120,6 @@ def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[
     gaps = [i.name for i in inputs if i.kind == "jira_project" and i.name not in values]
     named = f'"{gaps[0]}"' if gaps else "where it writes"
     return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
-
-
-def _ran_as(check: SettingsCheck, deployed: Mapping[str, Any] | None) -> bool:
-    """Whether the execution runs with the settings deployed. A record that keeps none says
-    nothing about them, so it never matches. Only the write and retry checks, after the first
-    call compared them, skip the comparison, and only by saying so."""
-    if deployed is None:
-        return False
-    match check:
-        case AlreadyCompared():
-            return True
-        case RanWith(settings=None):
-            return False
-        case RanWith(settings=ran):
-            return same_settings(ran, deployed)
 
 
 def _deployed(record: Deploy | None) -> Deployed | None:
@@ -245,7 +229,7 @@ class BuilderWorkflowFacts:
                     (n8n_workflow_id, version_id),
                 )
             ).fetchall()
-            record = await record_of(conn, n8n_workflow_id, version_id)
+            record = await record_of(conn, n8n_workflow_id, version_id, settings)
             testing = (
                 await moved_for_its_test(conn, n8n_workflow_id, version_id)
                 if record is None
@@ -262,12 +246,10 @@ class BuilderWorkflowFacts:
                     )
                 ).fetchone()
         if record is not None:
-            if not _ran_as(settings, record.settings):
-                return None
             if not still_in_place(record.described, await self._systems.held()):
                 return None
         elif testing is not None:
-            if not _ran_as(settings, testing.settings):
+            if not runs_with(settings, testing.settings):
                 return None
         elif tried is None:
             return None

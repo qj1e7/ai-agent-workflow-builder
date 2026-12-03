@@ -704,7 +704,7 @@ async def record_now(v: Versions, workflow_id: str, version: int, use_case_id: s
     """The record that makes the stored version deployed, as a run's first call finds it."""
     row = await version_row(v.own, use_case_id, version)
     async with v.own.lab.h.db.connection("builder") as conn:
-        return await record_of(conn, workflow_id, row["n8n_version_id"])
+        return await record_of(conn, workflow_id, row["n8n_version_id"], ALREADY_COMPARED)
 
 
 async def first_record(v: Versions, use_case_id: str) -> str:
