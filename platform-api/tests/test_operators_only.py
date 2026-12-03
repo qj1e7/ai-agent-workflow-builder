@@ -75,6 +75,10 @@ OPEN_TO: dict[tuple[str, str], str] = {
         "Approvers confirm a new AI model address. The route refuses anyone else, and the "
         "person who entered it."
     ),
+    ("PUT", "/api/v1/settings/approval"): (
+        "Only an Approver turns the approval switch off or on (ADR 0061, section 2). The domain "
+        "refuses anyone else with the role read again as the flip commits."
+    ),
     ("POST", "/api/v1/planner/answer"): (
         "Anyone signed in asks the Planner, and it keeps nothing. Someone who isn't an Operator "
         "asks questions only: builder answers every change with operators, on the server, and "
