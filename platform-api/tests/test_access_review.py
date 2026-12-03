@@ -11,10 +11,12 @@ from typing import Any
 import pytest
 
 from platform_api.builder.asked_steps import ask_steps, write_approvers
-from platform_api.builder.deploys import TWO_ASKED_WORDS, AskedWrite, write_words
+from platform_api.builder.cards import VERSION_CHECKER, VERSION_CHECKER_ID
+from platform_api.builder.deploys import TWO_ASKED_WORDS, AskedWrite, described_writes, write_words
+from platform_api.builder.models import CardApprovalView, CardView
 from platform_api.builder.workflow_report import WAITS, EachRun, SetUp, workflow_report
 from platform_api.orchestration import AskStep, GuardedStep, asked_before_writes
-from tests.test_workflow_report import TEAM
+from tests.test_workflow_report import TEAM, fastapi
 
 ACCESS_REVIEW = Path(__file__).parent / "golden" / "n8n" / "access_review.json"
 ASK = "Ask 2 Approvers"
@@ -59,6 +61,26 @@ def test_the_deploy_record_says_the_removal_waits_for_two_approvers():
         AskedWrite(REMOVE, True, (), False, approvers=write_approvers(document)[REMOVE])
     )
     assert words == TWO_ASKED_WORDS == "Waits for 2 Approvers, one after the other"
+
+
+def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_the_step_one():
+    """DG-ASK open point 5: the run's request asks the most the run's cards need or the step
+    asks, so the deploy page says the larger count, as the draft card does."""
+    two = CardView.model_validate(
+        {
+            **VERSION_CHECKER.model_dump(),
+            "approvals": [CardApprovalView(tool="jira.create_ticket", approvers=2)],
+        }
+    )
+    document = fastapi()
+    report = workflow_report(SetUp("planner", document, {VERSION_CHECKER_ID: two}), TEAM)
+
+    [write] = described_writes(document, report)
+
+    assert (write.block, write.approvers) == ("Create ticket", 2)
+    assert write_words(write) == TWO_ASKED_WORDS
+    plain = workflow_report(SetUp("planner", document, {VERSION_CHECKER_ID: VERSION_CHECKER}), TEAM)
+    assert [w.approvers for w in described_writes(document, plain)] == [1]
 
 
 def test_the_draft_card_says_the_same_as_the_deploy_record():

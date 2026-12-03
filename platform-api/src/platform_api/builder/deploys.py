@@ -31,7 +31,13 @@ from pydantic import TypeAdapter
 from platform_api.builder.asked_steps import ask_steps, write_approvers
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.versions import SCHEDULE_TYPE, run_digest, same_settings
-from platform_api.builder.workflow_report import SetUp, Team, workflow_report
+from platform_api.builder.workflow_report import (
+    EachRun,
+    SetUp,
+    Team,
+    WorkflowReport,
+    workflow_report,
+)
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     RETRY_POLICY,
@@ -784,7 +790,7 @@ class Deploys:
     async def _describe(self, document: Mapping[str, Any]) -> Described:
         cards = {c.card_id: c for c in await self._cards.list()}
         report = workflow_report(SetUp("n8n", document, cards), await self._rules.todays_rules())
-        writes = _asked_writes(document)
+        writes = described_writes(document, report)
         ours = {w.block for w in writes if w.ours}
         named = (
             APPROVED_JIRA if t.action == "writes" and t.block.text in ours else t.system
@@ -1379,6 +1385,18 @@ def _asked_writes(document: Mapping[str, Any]) -> tuple[AskedWrite, ...]:
             approvers.get(w.block, 1),
         )
         for w in asked_before_writes(document)
+    )
+
+
+def described_writes(document: Mapping[str, Any], report: WorkflowReport) -> tuple[AskedWrite, ...]:
+    """Each write as the record keeps it, with the Approvers its run's request asks: the most the
+    run's cards need or the step that guards it asks, as the report says (DG-ASK open point 5)."""
+    counts = {
+        a.block.text: a.decides.approvers for a in report.approves if isinstance(a.decides, EachRun)
+    }
+    return tuple(
+        replace(w, approvers=max(w.approvers, counts.get(w.block, 1)))
+        for w in _asked_writes(document)
     )
 
 
