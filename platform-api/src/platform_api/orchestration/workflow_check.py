@@ -53,7 +53,7 @@ from platform_api.orchestration.node_classes import (
     Runs,
     Use,
 )
-from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 
 type Document = dict[str, Any]
@@ -630,39 +630,174 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
+ADDRESS_KEYS: Final = frozenset(
+    {"url", "uri", "endpoint", "baseurl", "host", "hostname", "server", "address", "proxy"}
+)
+"""Parameter names that hold an address a block calls, wherever they sit in its parameters, read
+whatever the class file says (the security review of DG10, deny by default)."""
+DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
+    {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
+)
+"""n8n's triggers, routing and data blocks, which call no address, when the class file
+describes them."""
+type Called = Literal["platform", "unknown", "run"]
+"""How a block's address reads: one of the platform's own, one no run picks that the checker
+can't work out, or one the run's data picks."""
+
+
 def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
-    """Every address a block calls, where the class file names it, HTTP Request's included. One
-    of the platform's own addresses, or a cloud metadata one, stops the version, judged as it is
-    written (`PlatformAddresses.named`): n8n's SSRF protection then holds every other private
+    """Every address a block that isn't ours calls (ADR 0061, section 5). One of the platform's
+    own, or a cloud metadata one, stops the version, as does one no run picks that the checker
+    can't work out: n8n would call it whatever the platform says. The check reads the address as
+    written and never looks a name up: n8n's SSRF protection then holds every other private
     range for a web address, and lets through by name only the host our blocks' calls go to,
     which answers nothing without the step key, so a redirect there gains nothing (the Fable
-    review of DG9, minor 12). Any other address works, a DevNet one on a private address included.
-    An address the run's data picks is a risk note: n8n's SSRF protection judges it when it
-    runs."""
+    review of DG9, minor 12). Any other address works, a DevNet one on a private address
+    included. An address the run's data picks is a risk note, unless it names one of the
+    platform's hosts anyway.
+
+    Deny by default (the security review of DG10): the paths the class file names, and every
+    parameter named like an address, are read as addresses. A block the class file can't
+    describe is also read for one of the platform's hosts in any of its strings, where a host
+    stands."""
     for block in flow.blocks.values():
-        for path in NODE_CLASSES.addresses(block.type):
-            value = _at_path(block.parameters, path)
-            if value is None or value == "":
-                continue
-            if node_classes.expression(value) is not None:
-                yield _found(
-                    "address_by_expression",
-                    block.name,
-                    f'"{block.name}" calls an address the run\'s data picks.',
-                )
-            elif not isinstance(value, str) or addresses.named(value):
-                yield _found(
-                    "platform_address",
-                    block.name,
-                    f'"{block.name}" calls {_shown(value)}, one of the platform\'s own addresses.',
-                    runs_anyway=_runs_anyway(block),
-                )
+        if _ours(block.type):
+            continue
+        described = isinstance(
+            NODE_CLASSES.verdict(block.type, block.version, block.parameters), Runs
+        )
+        if described and block.spec is not None and block.spec.kind in DOES_NO_CALL:
+            continue
+        called = {_called(value, addresses) for value in _address_values(block)}
+        if not described and any(
+            addresses.mentioned(text) for text in _all_texts([block.parameters, block.options])
+        ):
+            called.add("platform")
+        if "platform" in called or "unknown" in called:
+            yield _found(
+                "platform_address",
+                block.name,
+                f'"{block.name}" calls one of the platform\'s own addresses.'
+                if "platform" in called
+                else f'"{block.name}" calls an address the checker can\'t work out, and no run '
+                "picks it, so it could be one of the platform's own addresses.",
+                runs_anyway=_runs_anyway(block),
+            )
+        elif "run" in called:
+            yield _found(
+                "address_by_expression",
+                block.name,
+                f'"{block.name}" calls an address the run\'s data picks.',
+            )
 
 
-def _shown(value: JsonValue) -> str:
-    """An address as a finding names it, cut short, with anything shaped like a key hidden."""
-    text = value if isinstance(value, str) else json.dumps(value)
-    return KEY_SHAPE.sub("(hidden)", text)[:120]
+def _address_values(block: Block) -> list[JsonValue]:
+    """The values at the paths the class file names, and under every key named like an address
+    anywhere in the block's parameters."""
+    listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
+    return [*listed, *_keyed(dict(block.parameters))]
+
+
+def _keyed(value: JsonValue) -> Iterable[JsonValue]:
+    match value:
+        case dict():
+            for key, inner in value.items():
+                if key.lower() in ADDRESS_KEYS:
+                    yield inner
+                else:
+                    yield from _keyed(inner)
+        case list():
+            for inner in value:
+                yield from _keyed(inner)
+        case _:
+            return
+
+
+def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
+    """How one address value reads. A resource locator holds it in its value. An expression that
+    only joins literals is worked out and judged as written. One that names a platform host
+    anywhere is the platform's, whatever else it reads. One that reads no run data and can't be
+    worked out fails closed."""
+    if isinstance(value, dict) and value.get("__rl") is True:
+        value = value.get("value")
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return "unknown"
+    if not value.startswith("="):
+        return "platform" if addresses.named(value) else None
+    if addresses.mentioned(value):
+        return "platform"
+    rendered, worked_out, reads_run = _rendered(value[1:])
+    if worked_out:
+        return "platform" if addresses.named(rendered) else None
+    host = host_of(rendered)
+    if host is not None and PLACE not in host:
+        if addresses.own_host(host):
+            return "platform"
+        return "run" if reads_run else None
+    return "run" if reads_run else "unknown"
+
+
+PLACE: Final = "wabsomeplace"
+"""What stands for a part of an expression the checker can't work out, as a host would read."""
+_PART = re.compile(r"\{\{(.*?)\}\}", re.S)
+_LITERAL = re.compile(
+    r"""\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`$\\]|\\.)*)`|(-?[0-9]+(?:\.[0-9]+)?))\s*"""
+)
+_ESCAPED = re.compile(r"\\(.)", re.S)
+
+
+def _rendered(template: str) -> tuple[str, bool, bool]:
+    """An n8n expression's text, each {{ }} part that only joins literals worked out as JavaScript
+    would, and each other part as PLACE. Whether every part was worked out, and whether one that
+    wasn't reads the run's data, as every such read starts with $."""
+    worked_out = True
+    reads_run = False
+
+    def part(match: re.Match[str]) -> str:
+        nonlocal worked_out, reads_run
+        value = _joined_literals(match[1])
+        if value is None:
+            worked_out = False
+            reads_run = reads_run or "$" in match[1]
+            return PLACE
+        return value
+
+    return _PART.sub(part, template), worked_out, reads_run
+
+
+def _joined_literals(expression: str) -> str | None:
+    """The value of an expression made only of string and number literals joined by +, as
+    JavaScript makes it, or None for any other."""
+    values: list[str | float] = []
+    position = 0
+    while True:
+        literal = _LITERAL.match(expression, position)
+        if literal is None:
+            return None
+        text = next((g for g in literal.groups()[:3] if g is not None), None)
+        values.append(_ESCAPED.sub(r"\1", text) if text is not None else float(literal[4]))
+        position = literal.end()
+        if position == len(expression):
+            break
+        if expression[position] != "+":
+            return None
+        position += 1
+    joined: str | float = values[0]
+    for value in values[1:]:
+        if isinstance(joined, float) and isinstance(value, float):
+            joined += value
+        else:
+            joined = f"{_js(joined)}{_js(value)}"
+    return _js(joined)
+
+
+def _js(value: str | float) -> str:
+    """A value as JavaScript writes it in a string: 2130706433, not 2130706433.0."""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
 
 
 def public_address(value: object) -> bool:

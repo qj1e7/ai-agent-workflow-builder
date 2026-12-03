@@ -89,11 +89,12 @@ SYSTEMS = POSTS | {
 
 def test_the_ai_tools_n8n_makes_of_the_classed_blocks_are_each_off():
     """n8n makes a tool of each block marked usable by an AI agent. AI agents are off (ADR 0023),
-    so the file names each tool off."""
+    so the file names each tool off, and HTTP Request's for the address it calls (DG10)."""
     made = {name for name in the_file() if name.endswith("Tool")}
     hitl = {f"{name}HitlTool" for name in POSTS}
     tools = {f"{name}Tool" for name in SYSTEMS}
-    assert made == {"n8n-nodes-base.dateTimeTool", *tools, *hitl}
+    called = {"n8n-nodes-base.httpRequestTool"}
+    assert made == {"n8n-nodes-base.dateTimeTool", *tools, *hitl, *called}
     for tool in made:
         assert isinstance(NODE_CLASSES.verdict(tool, 2, {}), Off)
 

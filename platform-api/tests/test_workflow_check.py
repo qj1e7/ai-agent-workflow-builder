@@ -1059,9 +1059,8 @@ def test_a_read_that_needs_no_key_still_comes_after_one_of_our_steps() -> None:
     [
         "={{ $json.link }}",
         "=https://feeds.example/?q={{ $json.summary }}",
-        "={{ 'https://feeds.example/a.xml' }}",
     ],
-    ids=["from-the-run", "with-what-the-run-read", "written-as-an-expression"],
+    ids=["from-the-run", "with-what-the-run-read"],
 )
 def test_a_feed_whose_address_an_expression_picks_is_a_risk_note(url: str) -> None:
     """The run picks where it reads, which the Approver reads as a risk (ADR 0061, section 5).
@@ -2001,6 +2000,11 @@ def test_safety_an_expression_that_names_the_platform_s_address_stops(url: str) 
 def test_an_address_the_run_s_data_picks_is_a_risk_note(url: str) -> None:
     """The team lead's call: n8n's SSRF protection judges it when it runs."""
     assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == NOTED
+
+
+def test_an_address_written_as_an_expression_of_literals_is_judged_as_written() -> None:
+    url = "={{ 'https://feeds.example/' + 'a.xml' }}"
+    assert address_rules("n8n-nodes-base.httpRequest", 4.2, {"url": url}) == []
 
 
 @pytest.mark.parametrize(

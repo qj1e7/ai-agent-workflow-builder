@@ -93,6 +93,10 @@ _UNCLEAR = re.compile(r"[\s\\\x00-\x1f\x7f]")
 """What the WHATWG URL parser n8n uses drops (tab, line breaks) or reads as a slash (backslash),
 and what no host holds."""
 _ENDS_IN_NUMBER = re.compile(r"(^|\.)([0-9]+|0x[0-9a-f]*)$", re.IGNORECASE)
+_HOST_AT = re.compile(r"(?://|@|['\"`])\s*(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?=[:/?#\s'\"`)}\],;]|$)")
+"""A host where one stands in any text: after // or @, or just inside a quote."""
+_WHOLE = re.compile(r"(\[[0-9a-f:.]+\]|[a-z0-9_.-]+)(?::[0-9]{1,5})?(?:/\S*)?")
+"""A text that is a host alone, with its port and path."""
 """A host the WHATWG parser and resolvers read as an IPv4 address, in some form."""
 
 
@@ -124,8 +128,21 @@ class PlatformAddresses:
         """True when `address` names one of the platform's own addresses, or has no single host
         that n8n, libpq and this module all read the same way."""
         host = host_of(address)
-        if host is None:
-            return True
+        return host is None or self.own_host(host)
+
+    def mentioned(self, text: str) -> bool:
+        """True when `text` names one of the platform's own hosts where a host stands: after //
+        or @, just inside a quote, or as the whole text with its port and path. For an n8n
+        expression, or a parameter the checker can't read as an address, so a block can't hide
+        one there (the security review of DG10). A word in a sentence is not one."""
+        lowered = text.lower()
+        found = [match[1] for match in _HOST_AT.finditer(lowered)]
+        if (whole := _WHOLE.fullmatch(lowered.strip())) is not None:
+            found.append(whole[1])
+        return any(self.own_host(token.strip("[]").rstrip(".")) for token in found)
+
+    def own_host(self, host: str) -> bool:
+        """Whether a host, as `host_of` reads it, is one of the platform's own."""
         if (ip := _ip(host)) is not None:
             own = {carried(own_ip) for own in self.hosts if (own_ip := _ip(own)) is not None}
             return _machine_or_cloud(ip) or carried(ip) in own
