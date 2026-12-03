@@ -6,6 +6,7 @@ from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_views import (
     DraftAnswerIn,
     DraftChangeIn,
+    DraftedListView,
     DraftedWorkflowView,
     DraftInN8nIn,
     DraftSendIn,
@@ -113,6 +114,24 @@ async def build_in_sandbox(
     _refused(answer)
     assert isinstance(answer, DraftedWorkflowView)
     return answer
+
+
+@router.get(
+    "/drafted-workflows",
+    description="Drafted workflows not set up yet, the newest saved first, so a draft can be "
+    "found again once the chat that made it is gone: the ones you described, or with "
+    "use_case_id the one that becomes that workflow once set up, whoever described it, as anyone "
+    "on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links to "
+    "/workflows/{use_case_id}. One that couldn't be drafted is left out, and one set up is a "
+    "workflow on GET /api/v1/use-cases.",
+    responses={**SIGNED_IN},
+)
+async def list_drafted(
+    principal: CurrentPrincipal,
+    drafted: CurrentDrafted,
+    use_case_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+) -> DraftedListView:
+    return await drafted.listed(principal, use_case_id)
 
 
 @router.get(

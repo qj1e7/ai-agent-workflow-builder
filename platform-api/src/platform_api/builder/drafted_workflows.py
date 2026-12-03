@@ -62,10 +62,13 @@ from platform_api.builder.drafted_views import (
     DraftAnswerIn,
     DraftedApprovalView,
     DraftedInN8nView,
+    DraftedItemView,
+    DraftedListView,
     DraftedSetUpView,
     DraftedState,
     DraftedWorkflowView,
     FixEvidenceView,
+    ListedState,
     RefinementView,
     SandboxState,
     SetUpApprovalView,
@@ -767,6 +770,53 @@ class DraftedWorkflows:
             return None
         self._ensure_copy(kept)
         return await self._view(kept, viewer)
+
+    async def listed(self, person: Principal, use_case_id: str | None = None) -> DraftedListView:
+        """The drafted workflows not set up yet that the person described, the newest saved
+        first, so a draft can be found again once its chat is gone. With use_case_id, the one that
+        becomes that workflow, whoever described it, as anyone may read a drafted workflow: its
+        Sticky Note in n8n links there. One that couldn't be drafted has nothing to carry on, so
+        it is left out."""
+        which = "owner = %s" if use_case_id is None else "use_case_id = %s"
+        async with self._db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT drafted_id FROM builder.drafted_workflows"
+                    f" WHERE set_up_at IS NULL AND {which}",
+                    (person.user_id if use_case_id is None else use_case_id,),
+                )
+            ).fetchall()
+            kept = [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
+        items = [item for one in kept if (item := await self._item(one)) is not None]
+        return DraftedListView(drafted=sorted(items, key=lambda i: i.saved_at, reverse=True))
+
+    async def _item(self, kept: Kept) -> DraftedItemView | None:
+        """The drafted workflow as Workflows lists it, in the draft card's states, or None when
+        it couldn't be drafted."""
+        newest = kept.newest
+        state: ListedState
+        sent_at = None
+        if newest.state == "drafting" and self._drafting_now(newest):
+            state = "drafting"
+        elif newest.state != "drafted" or newest.plan is None:
+            return None
+        else:
+            latest = await self._approvals.latest(kept.drafted_id)
+            mine = (
+                latest if latest is not None and latest.request.revision == newest.number else None
+            )
+            state = _lived(kept, mine)
+            if mine is not None and state == "waiting":
+                sent_at = mine.request.created_at
+        return DraftedItemView(
+            drafted_id=kept.drafted_id,
+            use_case_id=kept.use_case_id,
+            name=next((r.plan.name for r in reversed(kept.revisions) if r.plan), None),
+            state=state,
+            in_n8n=kept.in_n8n is not None,
+            saved_at=newest.started_at,
+            sent_at=sent_at,
+        )
 
     def _ensure_copy(self, kept: Kept) -> None:
         """Asks again for the newest revision's copy, which a restart may have lost (ADR 0058,
@@ -1602,19 +1652,7 @@ class DraftedWorkflows:
             if checked.changes_access
             else None
         )
-        lived: DraftedState = "draft"
-        if mine is not None:
-            match mine.status:
-                case Approved() if _holds(kept, mine):
-                    lived = "approved"
-                case Approved():
-                    lived = "draft"
-                case Declined():
-                    lived = "declined"
-                case Closed():
-                    lived = "draft"
-                case _:
-                    lived = "waiting"
+        lived = _lived(kept, mine)
         editing = lived == "draft" and kept.in_n8n is None
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"
@@ -1821,6 +1859,24 @@ def _not_now(state: DraftedState) -> str | None:
             return STILL_DRAFTING
         case _:
             return None
+
+
+def _lived(
+    kept: Kept, mine: SetUpState | None
+) -> Literal["draft", "waiting", "approved", "declined"]:
+    """Where a drafted revision stands once drafted, from its own set-up approval, if any. An
+    approval that expired, was replaced, or whose set-up didn't hold leaves it a draft."""
+    if mine is None:
+        return "draft"
+    match mine.status:
+        case Approved() if _holds(kept, mine):
+            return "approved"
+        case Approved() | Closed():
+            return "draft"
+        case Declined():
+            return "declined"
+        case _:
+            return "waiting"
 
 
 def _approval_view(state: SetUpState) -> DraftedApprovalView:

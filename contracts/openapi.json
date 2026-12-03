@@ -5855,6 +5855,90 @@
         "title": "DraftedInN8nView",
         "type": "object"
       },
+      "DraftedItemView": {
+        "additionalProperties": false,
+        "description": "A drafted workflow not set up yet, as Workflows lists it, so it can be found again once\nthe chat that made it is gone.",
+        "properties": {
+          "drafted_id": {
+            "title": "Drafted Id",
+            "type": "string"
+          },
+          "in_n8n": {
+            "description": "Someone has it open in their own space in the sandbox n8n.",
+            "title": "In N8N",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The plan's name. Null until the first plan.",
+            "title": "Name"
+          },
+          "saved_at": {
+            "description": "When its newest revision was asked for.",
+            "format": "date-time",
+            "title": "Saved At",
+            "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When it was sent for approval, while it waits.",
+            "title": "Sent At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ListedState",
+            "description": "As the draft card reads it. approved while n8n is still taking it."
+          },
+          "use_case_id": {
+            "description": "The workflow it becomes once set up. Its Sticky Note in n8n links to /workflows/{use_case_id}, which opens this draft until then.",
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drafted_id",
+          "use_case_id",
+          "name",
+          "state",
+          "in_n8n",
+          "saved_at",
+          "sent_at"
+        ],
+        "title": "DraftedItemView",
+        "type": "object"
+      },
+      "DraftedListView": {
+        "additionalProperties": false,
+        "properties": {
+          "drafted": {
+            "description": "The newest saved first.",
+            "items": {
+              "$ref": "#/components/schemas/DraftedItemView"
+            },
+            "title": "Drafted",
+            "type": "array"
+          }
+        },
+        "required": [
+          "drafted"
+        ],
+        "title": "DraftedListView",
+        "type": "object"
+      },
       "DraftedSandboxView": {
         "additionalProperties": false,
         "description": "The newest revision's copy in the sandbox n8n, where drafts are built and changed (ADR\n0058). The builder's revision stays the record, and its copy is made again whenever it is\nmissing. The card's words for each state wait for the team lead's OK (point 9).",
@@ -9836,6 +9920,16 @@
         ],
         "title": "ListedSoftware",
         "type": "object"
+      },
+      "ListedState": {
+        "enum": [
+          "drafting",
+          "draft",
+          "waiting",
+          "approved",
+          "declined"
+        ],
+        "type": "string"
       },
       "LostView": {
         "additionalProperties": false,
@@ -21266,6 +21360,94 @@
       }
     },
     "/api/v1/drafted-workflows": {
+      "get": {
+        "description": "Drafted workflows not set up yet, the newest saved first, so a draft can be found again once the chat that made it is gone: the ones you described, or with use_case_id the one that becomes that workflow once set up, whoever described it, as anyone on the team who is signed in may read a drafted workflow. Its Sticky Note in n8n links to /workflows/{use_case_id}. One that couldn't be drafted is left out, and one set up is a workflow on GET /api/v1/use-cases.",
+        "operationId": "list_drafted_api_v1_drafted_workflows_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "use_case_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Use Case Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftedListView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "List Drafted",
+        "tags": [
+          "builder"
+        ]
+      },
       "post": {
         "description": "Starts the workflow drafter on an Operator's words, unchanged (ADR 0051). It answers at once with the drafted workflow drafting its first revision. Read it again to see the plan laid out, checked and reported. Words shaped like a key are refused, and nothing is kept or sent. The same Idempotency-Key answers the drafted workflow it started.",
         "operationId": "start_drafting_api_v1_drafted_workflows_post",

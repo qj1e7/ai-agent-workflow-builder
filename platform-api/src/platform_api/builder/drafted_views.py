@@ -26,6 +26,7 @@ from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
 type DraftedState = Literal["drafting", "not_drafted", "draft", "waiting", "approved", "declined"]
+type ListedState = Literal["drafting", "draft", "waiting", "approved", "declined"]
 
 
 class DraftedApprovalView(WireModel):
@@ -244,6 +245,28 @@ class DraftedWorkflowView(WireModel):
         description="The newest revision's copy in the sandbox n8n (ADR 0058). Null while "
         "drafting or when not drafted.",
     )
+
+
+class DraftedItemView(WireModel):
+    """A drafted workflow not set up yet, as Workflows lists it, so it can be found again once
+    the chat that made it is gone."""
+
+    drafted_id: str
+    use_case_id: str = Field(
+        description="The workflow it becomes once set up. Its Sticky Note in n8n links to "
+        "/workflows/{use_case_id}, which opens this draft until then."
+    )
+    name: str | None = Field(description="The plan's name. Null until the first plan.")
+    state: ListedState = Field(
+        description="As the draft card reads it. approved while n8n is still taking it."
+    )
+    in_n8n: bool = Field(description="Someone has it open in their own space in the sandbox n8n.")
+    saved_at: datetime = Field(description="When its newest revision was asked for.")
+    sent_at: datetime | None = Field(description="When it was sent for approval, while it waits.")
+
+
+class DraftedListView(WireModel):
+    drafted: list[DraftedItemView] = Field(description="The newest saved first.")
 
 
 class FixChangeView(WireModel):
