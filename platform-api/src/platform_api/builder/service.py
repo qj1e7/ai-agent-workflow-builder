@@ -154,6 +154,7 @@ from platform_api.orchestration import (
     SavedSchedule,
     Schedule,
     ScheduleBook,
+    SourceReads,
     Task,
     Unreadable,
     WriteEntry,
@@ -576,6 +577,7 @@ class Builder:
         time_zone: ZoneInfo = TEAM_TIME_ZONE,
         keys: MadeKeys | None = None,
         simulations: UseCaseSimulations | None = None,
+        reads: Mapping[str, SourceReads] | None = None,
     ) -> None:
         self._db = db
         self.simulations = simulations or UseCaseSimulations(db, Simulations(db, None))
@@ -591,7 +593,7 @@ class Builder:
         self._history = history
         self._n8n = n8n
         self.public_base_url = public_base_url
-        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys)
+        self.facts = BuilderWorkflowFacts(db, self, releases, writes, keys, reads)
         """What node calls ask of the builder, and what a draft is graded against."""
         self._jira_projects = frozenset(
             place.id for entry in writes if entry.connector == "jira" for place in entry.places

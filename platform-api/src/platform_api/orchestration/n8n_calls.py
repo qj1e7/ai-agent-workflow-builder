@@ -82,6 +82,9 @@ type Grade = Literal["safe", "writes_refused", "needs_a_fix"]
 START_LIFETIME = timedelta(seconds=240)
 """The node allows 60 s of clock skew and at most 300 s, so a start our API signs lives 240 s."""
 GITHUB_RELEASES = "github_releases"
+JIRA_TICKETS = "jira_tickets"
+CONFLUENCE_PAGE = "confluence_page"
+"""The Read block's three sources, as its `source` names them."""
 READ_LIMIT = 100
 """The most items one Read passes on (ADR 0027, long lists). It says when it stopped there."""
 

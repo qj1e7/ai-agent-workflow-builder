@@ -35,7 +35,6 @@ from platform_api.monitoring import (
 from platform_api.orchestration import self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
 from platform_api.orchestration.confluence_rest import (
-    CONFLUENCE_PAGE,
     ConfluencePages,
     confluence_identity,
     confluence_pages,
@@ -69,10 +68,13 @@ from platform_api.orchestration.dispatch import (
 )
 from platform_api.orchestration.jira import JiraWriteConnector, jira_site
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
+from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
+    CONFLUENCE_PAGE,
+    JIRA_TICKETS,
     NODE_WRITES,
     Ended,
     ExecutionFacts,
@@ -82,7 +84,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeCatalog,
     NodeOption,
     PlatformWorkflow,
-    ReadSources,
+    SourceReads,
     TryLater,
     WriteEntry,
 )
@@ -374,11 +376,25 @@ def n8n_parts(settings: Settings, db: Database, api: N8nApi | None) -> N8nParts:
     return N8nParts(api, executions, workflows, executions, workflows)
 
 
+def jira_projects(settings: Settings) -> tuple[str, ...]:
+    """The team's Jira projects: where a Read block may read tickets and where a Jira write may
+    land. One setting, WATCHLIST_JIRA_PROJECT, holds them for both, so a draft's one Jira question
+    offers the right projects for a read and for a write."""
+    return (settings.watchlist_jira_project,)
+
+
 def node_writes(settings: Settings) -> list[WriteEntry]:
-    """The writes a Propose a change block may name (`NODE_WRITES`), each in the Jira project the
-    platform writes to, since each is a Jira write."""
-    project = NodeOption(settings.watchlist_jira_project, settings.watchlist_jira_project)
-    return [replace(write, places=(project,)) for write in NODE_WRITES]
+    """The writes a Propose a change block may name (`NODE_WRITES`), each in the team's Jira
+    projects, since each is a Jira write."""
+    places = tuple(NodeOption(project, project) for project in jira_projects(settings))
+    return [replace(write, places=places) for write in NODE_WRITES]
+
+
+def read_sources(
+    settings: Settings, jira: JqlSearch, confluence: ConfluencePages
+) -> dict[str, SourceReads]:
+    """The Read block's sources besides GitHub's releases, which the builder reads itself."""
+    return {CONFLUENCE_PAGE: confluence, JIRA_TICKETS: JiraTickets(jira_projects(settings), jira)}
 
 
 def request_channel_for(settings: Settings) -> TeamsRequestChannel:
@@ -600,6 +616,7 @@ async def build(settings: Settings) -> Services:
         time_zone=settings.team_time_zone,
         keys=keys,
         simulations=use_case_simulations,
+        reads=read_sources(settings, jira, confluence),
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -618,7 +635,7 @@ async def build(settings: Settings) -> Services:
         except Exception:
             log.exception("could not sweep the workflows before any run")
     facts = builder.facts
-    sources = ReadSources({CONFLUENCE_PAGE: confluence}, facts)
+    sources = facts.sources
     tells, tell_flow = tell_outlet(settings, db)
     node_calls = NodeCalls(
         db,

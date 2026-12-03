@@ -39,10 +39,12 @@ from platform_api.orchestration import (
     ReadFailed,
     ReadReleasesRequest,
     ReadReleasesResult,
+    ReadSources,
     ReleasesNotFound,
     ReleasesNotRead,
     RunSpec,
     SourceRead,
+    SourceReads,
     WriteEntry,
     card_bindings,
     known_options,
@@ -126,6 +128,7 @@ class BuilderWorkflowFacts:
         releases: ReleaseReader | None,
         writes: Sequence[WriteEntry],
         keys: MadeKeys | None = None,
+        reads: Mapping[str, SourceReads] | None = None,
     ) -> None:
         self._db = db
         self._specs = specs
@@ -133,14 +136,22 @@ class BuilderWorkflowFacts:
         self._writes = writes
         self._keys = keys
         self._cards = CardLibrary(db)
+        self._read_sources = (GITHUB_RELEASES, *(reads or {}))
+        self.sources = ReadSources(reads or {}, self)
+        """Where a Read block reads: GitHub's releases here, and each other source with its own
+        reader. A run's reads, the editor's options and the checker all ask these."""
 
     async def known(self, adding: Mapping[str, Iterable[str]]) -> KnownOptions:
         """What the editor's lists hold now, and the places a use case about to be saved adds,
         since saving it lists them, and the keys the platform made in n8n, the only ones a block
         may name."""
         cards = await self._cards.list()
-        listed = [option.id for option in await self.places(GITHUB_RELEASES)]
-        places = {GITHUB_RELEASES: [*listed, WATCHLIST_PLACE.id, *adding.get(GITHUB_RELEASES, ())]}
+        listed = {
+            source: [option.id for option in await self.sources.places(source)]
+            for source in self._read_sources
+        }
+        listed[GITHUB_RELEASES].append(WATCHLIST_PLACE.id)
+        places = {source: [*ids, *adding.get(source, ())] for source, ids in listed.items()}
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
         keys = {} if self._keys is None else await self._keys.made()
         return known_options(agents, places, self._writes, keys)

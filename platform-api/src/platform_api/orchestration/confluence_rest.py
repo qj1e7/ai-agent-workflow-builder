@@ -20,14 +20,12 @@ import httpx
 
 from platform_api.jira_format import json_object
 from platform_api.orchestration.dispatch import Identity, identity_of
-from platform_api.orchestration.n8n_calls import NodeOption, ReadFailed, ReadItems
+from platform_api.orchestration.n8n_calls import CONFLUENCE_PAGE, NodeOption, ReadFailed, ReadItems
 from platform_api.settings import ConfluencePage, ConfluenceSettings
 
 type Sleep = Callable[[float], Awaitable[None]]
 type ConfluenceReach = Literal["working", "token_refused", "not_answering"]
 
-CONFLUENCE_PAGE: Final = "confluence_page"
-"""The Read block's source for a Confluence page."""
 TIMEOUT_SECONDS: Final = 10.0
 ATTEMPTS: Final = 3
 WAIT_SECONDS: Final = 1.0

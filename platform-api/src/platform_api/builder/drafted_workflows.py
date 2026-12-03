@@ -98,8 +98,10 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
+    CONFLUENCE_PAGE,
     DECLINE_REASONS,
     GITHUB_RELEASES,
+    JIRA_TICKETS,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     WATCHLIST_PLACE,
@@ -1709,19 +1711,13 @@ class DraftedWorkflows:
             else None
         )
         return DrafterFacts(
-            jira_projects=_places(known, "jira."),
-            confluence_pages=_places(known, "confluence."),
+            jira_projects=sorted(known.places.get(JIRA_TICKETS, frozenset())),
+            confluence_pages=sorted(known.places.get(CONFLUENCE_PAGE, frozenset())),
             repositories=sorted(
                 known.places.get(GITHUB_RELEASES, frozenset()) - {WATCHLIST_PLACE.id}
             ),
             channels=listed.channels,
         ), when
-
-
-def _places(known: KnownOptions, prefix: str) -> list[str]:
-    return sorted(
-        {p for action, places in known.writes.items() if action.startswith(prefix) for p in places}
-    )
 
 
 WHY_NOT: Final[Mapping[Refusal, str]] = {
