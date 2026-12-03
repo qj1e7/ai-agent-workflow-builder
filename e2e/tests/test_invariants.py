@@ -1,0 +1,189 @@
+"""The five safety properties of the deploy gate build (DEPLOY-GATE-PLAN.md, "Hold the safety
+properties after every unit"), on the real stack, in today's form. platform-api's
+tests/invariants/ holds the same five as unit tests, with what each property means today.
+
+P2 needs the sandbox n8n, which only a stack linked to the simulation has, and which nothing on
+the platform's network can reach. Its test runs there (E2E_SIMULATION=on scripts/e2e.sh), and the
+isolation check that scripts/e2e.sh runs right after it lists the sandbox n8n's keys."""
+
+import os
+import time
+from typing import Any
+
+import httpx
+import pytest
+from harness import N8N_OWNER, WAIT_SECONDS, Api, Json, approval_requested, bob_decides, fail
+from test_drafted_workflow import ANY_APPROVER, APPROVERS, SETTLED, WORDS, answer, drafted_now
+
+LANGGRAPH = {"GitHub repository": "langchain-ai/langgraph", "Jira project": "MOCK"}
+MOCK_SLACK = os.environ.get("MOCK_SLACK_URL", "http://mock-slack:8500")
+PEOPLE = {"alice", "bob", "carol"}
+NOT_A_PERSON = {"platform", "workflow", "agent", "safety_checker"}
+SWEEP_SECONDS = 150
+"""The drift check looks every 60 seconds, after a run of the sweep that may itself wait."""
+
+
+def set_up(api: Api, name: str, *, on: bool) -> Json:
+    body: Json = {
+        "name": name,
+        "instruction": "Check LangGraph for new releases.",
+        "agents": [{"card_id": "crd_version_checker", "values": LANGGRAPH}],
+        "schedule": {"day": "every_day", "at": "09:00"},
+        "on": on,
+    }
+    return api.post("carol", "/api/v1/agent-use-cases", body, expect=(201,)).json()
+
+
+def tidy(api: Api, use_case_id: str) -> None:
+    api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))
+
+
+def sent_to_slack() -> list[Json]:
+    answer = httpx.get(f"{MOCK_SLACK}/_sent", timeout=10)
+    answer.raise_for_status()
+    return list(answer.json()["sent"])
+
+
+def teams_messages(api: Api) -> list[Json]:
+    return api.get("alice", "/api/v1/teams-stub/messages")["messages"]
+
+
+def published_without_the_yes(workflow_id: str) -> None:
+    """Someone deletes Ask for approval in n8n's editor, joins the check to the write and
+    publishes, as the platform's own n8n API lets its owner do."""
+    held = N8N_OWNER.call("GET", f"/workflows/{workflow_id}")
+    [ask] = [node for node in held["nodes"] if node["type"] == "CUSTOM.wabAskForYes"]
+    [write] = [node for node in held["nodes"] if node["type"] == "CUSTOM.wabMakeApprovedChanges"]
+    connections: dict[str, Any] = {
+        source: links for source, links in held["connections"].items() if source != ask["name"]
+    }
+    for links in connections.values():
+        for targets in links.get("main", []):
+            for target in targets:
+                if target["node"] == ask["name"]:
+                    target["node"] = write["name"]
+    nodes = [node for node in held["nodes"] if node["name"] != ask["name"]]
+    body = {"nodes": nodes, "connections": connections, "versionId": held["versionId"]}
+    draft = N8N_OWNER.call("PATCH", f"/workflows/{workflow_id}", body)
+    activate = {"versionId": draft["versionId"], "expectedChecksum": draft["checksum"]}
+    N8N_OWNER.call("POST", f"/workflows/{workflow_id}/activate", activate)
+
+
+def test_p1_only_a_deployed_version_runs_live(api: Api, mock_model: None):
+    created = set_up(api, "e2e invariants P1", on=True)
+    use_case_id, workflow_id = created["use_case_id"], created["n8n_workflow_id"]
+    published_without_the_yes(workflow_id)
+    api.poll(
+        "n8n to publish the version nobody deployed",
+        lambda: (
+            N8N_OWNER.call("GET", f"/workflows/{workflow_id}/publication-status")["status"]
+            == "published"
+        ),
+    )
+    tickets = len(api.tickets())
+
+    run_id, _ = api.start_run("carol", use_case_id)
+    stopped = api.wait_for_state("carol", run_id, {"failed", "succeeded"})
+
+    assert (stopped["state"], stopped["reason"]) == ("failed", "SafetyDenied"), stopped
+    assert len(api.tickets()) == tickets, "the run wrote nothing"
+    deadline = time.monotonic() + SWEEP_SECONDS
+    view: Json = {}
+    while time.monotonic() < deadline:
+        view = api.get("alice", f"/api/v1/use-cases/{use_case_id}")
+        if view["state"] == "changed_outside":
+            break
+        time.sleep(2)
+    else:
+        fail(f"the drift check left it {view.get('state')!r} for {SWEEP_SECONDS}s")
+    assert N8N_OWNER.call("GET", f"/workflows/{workflow_id}")["activeVersionId"] is None
+    assert len(api.tickets()) == tickets
+    tidy(api, use_case_id)
+
+
+@pytest.mark.skipif(
+    os.environ.get("E2E_SIMULATION") != "on",
+    reason="P2 needs the sandbox n8n of a stack linked to the simulation: "
+    "E2E_SIMULATION=on scripts/e2e.sh",
+)
+def test_p2_the_sandbox_gets_copies_of_a_draft_and_a_change(api: Api, mock_model: None):
+    """The copies are made here. The isolation check that follows on the same stacks lists
+    every key the sandbox n8n holds and fails on any that isn't a mock key."""
+    started = api.post("carol", "/api/v1/planner/answer", {"text": WORDS}, expect=(200,)).json()
+    view = drafted_now(api, started["drafted_id"], SETTLED)
+    view = answer(api, "carol", view, APPROVERS, choice=ANY_APPROVER)
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/changes"
+    change = {"words": "post at 10:00 instead", "revision": view["revision"]}
+    api.post("carol", path, change, expect=(202,))
+    view = drafted_now(api, view["drafted_id"], SETTLED)
+    assert view["sandbox"]["state"] == "built", view["sandbox"]
+
+
+def test_p3_every_action_on_a_run_names_who_did_it(api: Api, mock_model: None):
+    use_case_id = set_up(api, "e2e invariants P3", on=True)["use_case_id"]
+    run_id, _ = api.start_run("carol", use_case_id)
+    events = api.stream_until("carol", run_id, {"approval_requested"})
+    approval_id = approval_requested(events)["approval_id"]
+    approval = api.get("bob", f"/api/v1/approvals/{approval_id}")
+    bob_decides(api, approval_id, "approve", approval["digest"])
+    api.wait_for_state("carol", run_id, {"succeeded"})
+
+    events = api.events_after("carol", run_id)
+    by_kind = {e["kind"]: e for e in events}
+    assert by_kind["run_created"]["actor"]["id"] == "carol"
+    assert by_kind["approval_decided"]["actor"]["id"] == "bob"
+    assert by_kind["write_action_done"]["data"]["approved_by"] == ["bob"]
+    for event in events:
+        actor = event["actor"]
+        named = actor["id"] in PEOPLE if actor["kind"] == "user" else actor["kind"] in NOT_A_PERSON
+        assert named, f"{event['kind']} names {actor}"
+    tidy(api, use_case_id)
+
+
+def test_p4_an_approver_never_approves_their_own_deploy(api: Api, mock_model: None):
+    started = api.post("alice", "/api/v1/planner/answer", {"text": WORDS}, expect=(200,)).json()
+    assert started["answer"] == "draft_started", started
+    drafted_id = started["drafted_id"]
+    view = drafted_now(api, drafted_id, SETTLED)
+    view = answer(api, "alice", view, APPROVERS, choice=ANY_APPROVER)
+    revision = {"revision": view["revision"]}
+    sent = api.post(
+        "alice", f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,)
+    )
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    page = api.get("alice", f"/api/v1/setup-approvals/{approval_id}")
+    assert page["you_can_decide"] is False
+    decision = {"verdict": "approve", "digest": page["digest"]}
+    path = f"/api/v1/setup-approvals/{approval_id}/decisions"
+    refused = api.post("alice", path, decision, expect=(403,)).json()
+    assert refused["detail"].startswith("You can't approve it."), refused
+    api.post("bob", path, decision, expect=(201,))
+
+    done = drafted_now(api, drafted_id, ("set_up", "failed", "refused"))
+    assert done["set_up"]["state"] == "set_up", done["set_up"]
+    tidy(api, done["set_up"]["use_case_id"])
+
+
+def test_p5_a_test_run_writes_nothing_and_posts_nothing(api: Api, mock_model: None):
+    use_case_id = set_up(api, "e2e invariants P5", on=False)["use_case_id"]
+    tickets, cards, slack = len(api.tickets()), len(teams_messages(api)), len(sent_to_slack())
+
+    test_run = api.post(
+        "carol",
+        f"/api/v1/use-cases/{use_case_id}/runs",
+        {"test": True},
+        expect=(201,),
+        headers={"Idempotency-Key": f"e2e-p5-{use_case_id}"},
+    )
+    run_id = test_run.json()["run_id"]
+    finished = api.wait_for_state("carol", run_id, {"succeeded", "failed"})
+
+    assert (finished["state"], finished["written"]) == ("succeeded", []), finished
+    kinds = [e["kind"] for e in api.events_after("carol", run_id)]
+    assert "approval_requested" not in kinds, "nobody was asked"
+    time.sleep(min(3, WAIT_SECONDS))
+    assert len(api.tickets()) == tickets, "practice Jira is unchanged"
+    assert len(teams_messages(api)) == cards, "the Teams stub got nothing"
+    assert len(sent_to_slack()) == slack, "mock Slack got nothing"
+    tidy(api, use_case_id)
