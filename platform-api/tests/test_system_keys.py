@@ -580,3 +580,21 @@ async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
     assert (jira.status_code, unknown.status_code) == (404, 404)
     assert connections.checked == [], "the connection named jira was not checked"
     assert not [c for c in sk.n8n.calls if c.endswith("/test")]
+
+
+@pytest.mark.parametrize(
+    "server",
+    ["https://ops:pw-1234@gitlab.example.test", "https://ops@gitlab.example.test/"],
+    ids=["user-and-password", "user"],
+)
+async def test_an_address_holding_a_user_or_password_is_refused_and_kept_nowhere(
+    sk: Lab, server: str
+):
+    """The Fable review of DG9, minor 6: an address is shown to everyone signed in and kept in
+    deploy records, unsealed, so a password typed into it would be too."""
+    refused = await sk.put("gitlab", {"server": server, "accessToken": "glpat-1234"})
+
+    assert refused.status_code == 422, refused.text
+    assert "pw-1234" not in refused.text
+    assert await sk.row("gitlab") is None
+    assert sk.creates() == [], "n8n was never asked"
