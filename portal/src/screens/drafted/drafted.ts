@@ -179,9 +179,9 @@ export type SetUpLine =
   | { readonly kind: 'failed'; readonly words: string }
   | { readonly kind: 'refused'; readonly words: string }
 
-/** Where an approved draft stands, in the words the card and the approval page both use. */
-export function setUpLine(setUp: DraftedSetUpView): SetUpLine {
-  if (setUp.state === 'setting_up') return { kind: 'setting_up', words: 'Setting it up in n8n.' }
+/** Where an approved draft stands, in the words the card and the approval page both use. Null before n8n was asked, which reads as setting up. */
+export function setUpLine(setUp: DraftedSetUpView | null): SetUpLine {
+  if (setUp === null || setUp.state === 'setting_up') return { kind: 'setting_up', words: 'Setting it up in n8n.' }
   if (setUp.state === 'set_up') return { kind: 'set_up', words: 'Set up as a draft.', useCaseId: setUp.use_case_id }
   return { kind: setUp.state, words: setUp.words ?? (setUp.state === 'failed' ? 'n8n didn’t take it.' : CHANGED_SINCE_CHECK) }
 }
