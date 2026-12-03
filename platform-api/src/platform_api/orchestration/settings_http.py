@@ -4,8 +4,15 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field, model_validator
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, ApprovalSwitchChange, CurrentPrincipal
 from platform_api.orchestration.agents import ConnectResult, ModelProblem, ModelStyle
+from platform_api.orchestration.approval_switch import (
+    ApprovalSwitch,
+    NotConfirmed,
+    Off,
+    OnlyAnApprover,
+    SwitchState,
+)
 from platform_api.orchestration.connections import (
     ConnectionCheck,
     ConnectionId,
@@ -399,3 +406,81 @@ async def check_connection(
     if checked is None:
         raise HTTPException(status_code=404, detail="No such connection")
     return connection_out(checked)
+
+
+class ApprovalSwitchView(WireModel):
+    on: bool = Field(description="Whether Deploy to live waits for an Approver.")
+    last_change: ApprovalSwitchChange | None = Field(
+        description="Who last turned it off or on, and when. Null while it is on as the platform "
+        "was set up."
+    )
+    you_can_change: bool = Field(description="True for an Approver.")
+
+
+class ApprovalSwitchIn(WireIn):
+    on: bool
+    confirmed: bool = Field(
+        default=False,
+        description="Turning approval off needs true, sent once the person confirmed. Turning it "
+        "on needs nothing.",
+    )
+
+
+def current_approval_switch(request: Request) -> ApprovalSwitch:
+    switch: ApprovalSwitch = request.app.state.approval_switch
+    return switch
+
+
+CurrentApprovalSwitch = Annotated[ApprovalSwitch, Depends(current_approval_switch)]
+
+
+def approval_view(state: SwitchState, principal: Principal) -> ApprovalSwitchView:
+    last = state.last
+    return ApprovalSwitchView(
+        on=not isinstance(state, Off),
+        last_change=None
+        if last is None
+        else ApprovalSwitchChange(by=last.by, by_name=last.by_name, at=last.at),
+        you_can_change=Role.APPROVER in principal.roles,
+    )
+
+
+@router.get(
+    "/api/v1/settings/approval",
+    tags=["settings"],
+    description="The approval switch (ADR 0061): whether Deploy to live waits for an Approver.",
+    responses=SIGNED_IN,
+)
+async def get_approval(
+    principal: CurrentPrincipal, switch: CurrentApprovalSwitch
+) -> ApprovalSwitchView:
+    return approval_view(await switch.state(), principal)
+
+
+@router.put(
+    "/api/v1/settings/approval",
+    tags=["settings"],
+    description="Turns the approval switch off or on. Only an Approver may, alone. Turning it "
+    "off needs `confirmed`. Each flip is in the settings history with who made it, and a repeat "
+    "changes nothing.",
+    responses={
+        **SIGNED_IN,
+        403: error_response("Not an Approver, or not on the People list"),
+        409: error_response("Turning approval off without the confirm"),
+    },
+)
+async def set_approval(
+    body: ApprovalSwitchIn, principal: CurrentPrincipal, switch: CurrentApprovalSwitch
+) -> ApprovalSwitchView:
+    flipped = (
+        await switch.turn_on(principal)
+        if body.on
+        else await switch.turn_off(principal, body.confirmed)
+    )
+    match flipped:
+        case OnlyAnApprover(message):
+            raise HTTPException(status_code=403, detail=message)
+        case NotConfirmed(message):
+            raise HTTPException(status_code=409, detail=message)
+        case state:
+            return approval_view(state, principal)

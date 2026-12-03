@@ -1,17 +1,24 @@
 from datetime import UTC, datetime
 
+from platform_api.auth import ApprovalSwitchChange, Me
 from platform_api.orchestration.agents import Connected, FoundModel, ModelProblem
+from platform_api.orchestration.approval_switch import Flip, Off, On
+from platform_api.orchestration.confirmations import SettingsChange
 from platform_api.orchestration.model_settings import (
     ModelChange,
     SettingsState,
     StoredModel,
 )
+from platform_api.orchestration.people_http import history_out
+from platform_api.orchestration.people_store import HistoryLine
 from platform_api.orchestration.settings_http import (
+    ApprovalSwitchIn,
     AwaitingConfirmationOut,
     ConnectionOut,
     ConnectionsView,
     SavedOut,
     TellSetupOut,
+    approval_view,
     view_of,
 )
 from platform_api.shared import Principal, Role, UserId
@@ -19,6 +26,7 @@ from platform_api.wire import WireModel
 
 ALICE = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
 BOB = Principal(UserId("bob"), frozenset({Role.APPROVER}), "Bob")
+CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
 TURNED_ON = datetime(2026, 11, 2, 6, 2, tzinfo=UTC)
 ASKED = datetime(2026, 11, 9, 3, 40, tzinfo=UTC)
 SENTENCE = "Two new LangGraph releases came out after 1.2.14: 1.2.16 and 1.2.15."
@@ -63,6 +71,24 @@ PENDING_STATE = SettingsState(True, ACTIVE, PENDING, [ASKED_CHANGE, TURNED_ON_CH
 
 
 CHECKED = datetime(2026, 11, 9, 1, 0, tzinfo=UTC)
+
+APPROVAL_ON = datetime(2026, 12, 2, 1, 30, tzinfo=UTC)
+APPROVAL_OFF = datetime(2026, 12, 3, 2, 12, tzinfo=UTC)
+BOB_TURNED_IT_OFF = Flip(BOB.user_id, BOB.display, APPROVAL_OFF)
+
+
+def approval_history() -> list[HistoryLine]:
+    flips = [(APPROVAL_OFF, BOB, "off"), (APPROVAL_ON, ALICE, "on"), (ASKED, BOB, "off")]
+    return [
+        HistoryLine(
+            SettingsChange(
+                at, "approval", who.user_id, None, None, f"{who.display} turned approval {to}."
+            ),
+            who.display,
+            None,
+        )
+        for at, who, to in flips
+    ]
 
 
 def connections_view() -> ConnectionsView:
@@ -144,6 +170,18 @@ def settings_fixtures() -> dict[str, WireModel]:
         "settings/model.active.json": view_of(ACTIVE_STATE, ALICE),
         "settings/model.pending.alice.json": view_of(PENDING_STATE, ALICE),
         "settings/model.pending.bob.json": view_of(PENDING_STATE, BOB),
+        "settings/approval.on.carol.json": approval_view(On(None), CAROL),
+        "settings/approval.off.bob.json": approval_view(Off(BOB_TURNED_IT_OFF), BOB),
+        "settings/approval.off.carol.json": approval_view(Off(BOB_TURNED_IT_OFF), CAROL),
+        "settings/approval.off.in.json": ApprovalSwitchIn(on=False, confirmed=True),
+        "settings/approval.on.in.json": ApprovalSwitchIn(on=True),
+        "settings/history.approval.json": history_out(approval_history()),
+        "settings/me.approval_off.json": Me(
+            id=ALICE.user_id,
+            display=ALICE.display,
+            roles=[Role.OPERATOR, Role.APPROVER],
+            approval_off=ApprovalSwitchChange(by=BOB.user_id, by_name=BOB.display, at=APPROVAL_OFF),
+        ),
         "settings/connections.json": connections_view(),
         "settings/connection.checked.json": connections_view().connections[0],
         "settings/connection.not_checked.json": ConnectionOut(

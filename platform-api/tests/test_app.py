@@ -149,6 +149,8 @@ ROUTES = {
     ("GET", "/api/v1/settings/connections"),
     ("POST", "/api/v1/settings/connections/{connection}/check"),
     ("GET", "/api/v1/settings/history"),
+    ("GET", "/api/v1/settings/approval"),
+    ("PUT", "/api/v1/settings/approval"),
     ("GET", "/api/v1/people"),
     ("POST", "/api/v1/people"),
     ("PUT", "/api/v1/people/{person_id}/operator"),

@@ -1,5 +1,6 @@
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any, Protocol
 from urllib.parse import urlsplit
 
@@ -314,6 +315,25 @@ def _without_default(schema: dict[str, Any]) -> None:
     schema.pop("default", None)
 
 
+class ApprovalSwitchChange(WireModel):
+    by: UserId
+    by_name: str
+    at: datetime
+
+
+class TurnedOff(Protocol):
+    @property
+    def by(self) -> UserId: ...
+    @property
+    def by_name(self) -> str: ...
+    @property
+    def at(self) -> datetime: ...
+
+
+class ApprovalNow(Protocol):
+    async def turned_off(self) -> TurnedOff | None: ...
+
+
 class Me(WireModel):
     id: UserId
     display: str
@@ -337,6 +357,12 @@ class Me(WireModel):
         description="The team time zone, such as Asia/Singapore, from the TEAM_TIME_ZONE "
         "setting. Every time the Portal shows without naming a zone is in it.",
     )
+    approval_off: ApprovalSwitchChange | None = Field(
+        default=None,
+        json_schema_extra=_without_default,
+        description="Who turned the approval switch off and when, while it is off, so every "
+        "screen can say so. Null while it is on.",
+    )
 
 
 me_router = APIRouter(tags=["sign-in"])
@@ -350,7 +376,7 @@ me_router = APIRouter(tags=["sign-in"])
         "`on_list: false` and no roles; every other route answers them 403."
     ),
 )
-def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
+async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
     zone: str = request.app.state.settings.team_time_zone.key
     if signed_in.person is None:
         identity = signed_in.identity
@@ -363,15 +389,21 @@ def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
             time_zone=zone,
         )
     principal = signed_in.person
-    # Set once the platform's services are wired. Before that, nobody edits in n8n here.
+    # Set once the platform's services are wired. Before that, nobody edits in n8n here, and the
+    # approval switch is on, as the platform is set up.
     editing = getattr(request.app.state, "n8n_editing", None)
     offered = bool(editing is not None and editing.offered)
+    switch: ApprovalNow | None = getattr(request.app.state, "approval_switch", None)
+    off = None if switch is None else await switch.turned_off()
     return Me(
         id=principal.user_id,
         display=principal.display,
         roles=[role for role in Role if role in principal.roles],
         n8n_access=principal.n8n_access and offered,
         time_zone=zone,
+        approval_off=None
+        if off is None
+        else ApprovalSwitchChange(by=off.by, by_name=off.by_name, at=off.at),
     )
 
 

@@ -34,6 +34,7 @@ from platform_api.monitoring import (
 )
 from platform_api.orchestration import self_test
 from platform_api.orchestration.agents import HttpAgentRuntime, ModelAccess, PlatformReady
+from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.confluence_rest import (
     ConfluencePages,
     confluence_identity,
@@ -164,6 +165,7 @@ class Services:
     confluence: ConfluencePages
     sandbox_staff: SandboxStaff
     trace_scores: TraceScores
+    approval_switch: ApprovalSwitch
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     teams_webhook: TeamsWorkflowsWebhook | None = None
@@ -265,6 +267,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.model_settings = services.model_settings
     app.state.connections = services.connections
     app.state.people = services.people
+    app.state.approval_switch = services.approval_switch
     app.state.confluence = services.confluence
     app.state.n8n_editing = services.sandbox_staff
     app.state.in_n8n = services.in_n8n
@@ -792,6 +795,7 @@ async def build(settings: Settings) -> Services:
         confluence=confluence,
         sandbox_staff=sandbox_staff,
         trace_scores=trace_scores,
+        approval_switch=ApprovalSwitch(db, people),
         copier=copier,
         cosmos=cosmos,
         teams_webhook=webhook,
