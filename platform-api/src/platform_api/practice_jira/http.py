@@ -12,7 +12,7 @@ import base64
 import binascii
 import hmac
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -54,11 +54,8 @@ def _errors(status: int, messages: list[str], errors: dict[str, str] | None = No
     return JSONResponse({"errorMessages": messages, "errors": errors or {}}, status_code=status)
 
 
-type Account = Literal["platform", "reader"]
-
-
-def _signed_in(practice: PracticeJira, header: str) -> Account | None:
-    """The platform's own account, or the second one, which may only browse."""
+def _signed_in(practice: PracticeJira, header: str) -> bool:
+    """The practice Jira's one account."""
     scheme, _, value = header.partition(" ")
     match scheme.lower():
         case "bearer":
@@ -67,21 +64,10 @@ def _signed_in(practice: PracticeJira, header: str) -> Account | None:
             try:
                 _, _, token = base64.b64decode(value.strip(), validate=True).decode().partition(":")
             except binascii.Error, UnicodeDecodeError:
-                return None
+                return False
         case _:
-            return None
-    if not token:
-        return None
-    if hmac.compare_digest(token.encode(), practice.token.encode()):
-        return "platform"
-    reader = practice.reader_token
-    if reader is not None and hmac.compare_digest(token.encode(), reader.encode()):
-        return "reader"
-    return None
-
-
-def _browses(request: Request) -> bool:
-    return request.method == "GET" or request.url.path.endswith(("/search", "/search/jql"))
+            return False
+    return bool(token) and hmac.compare_digest(token.encode(), practice.token.encode())
 
 
 def _gate(request: Request, practice: PracticeJira, version: str) -> JSONResponse | None:
@@ -96,13 +82,10 @@ def _gate(request: Request, practice: PracticeJira, version: str) -> JSONRespons
         return _errors(503, ["The practice Jira is switched off."])
     if version not in {"2", "3"}:
         return _errors(404, ["No such API version."])
-    account = _signed_in(practice, request.headers.get("authorization", ""))
-    if account is None:
+    if not _signed_in(practice, request.headers.get("authorization", "")):
         return _errors(
             401, ["You are not authenticated. Authentication required to perform this operation."]
         )
-    if account == "reader" and not _browses(request):
-        return _errors(403, ["You do not have permission to do this."])
     practice.calls.append(f"{request.method} {request.url.path.removeprefix('/practice-jira')}")
     return None
 
@@ -372,20 +355,19 @@ async def all_permissions(version: str, request: Request, practice: Practice) ->
 @router.get(API + "/mypermissions", include_in_schema=False)
 async def my_permissions(version: str, request: Request, practice: Practice) -> Response:
     """Whether the account may do each thing asked about, in any project, as Jira answers with
-    no project named. The platform's account may do everything; the second may only browse."""
+    no project named. Its one account may do everything."""
     if (refused := _gate(request, practice, version)) is not None:
         return refused
     asked = [p for p in request.query_params.get("permissions", "").split(",") if p]
     if not asked:
         return _errors(400, ["The permissions query parameter is required."])
-    platform = _signed_in(practice, request.headers.get("authorization", "")) == "platform"
     held = {
         name: {
             "id": str(number),
             "key": name,
             "name": name.replace("_", " ").title(),
             "type": "PROJECT",
-            "havePermission": platform or name in ("BROWSE_PROJECTS", "USER_PICKER"),
+            "havePermission": True,
         }
         for number, name in enumerate(asked, start=1)
     }

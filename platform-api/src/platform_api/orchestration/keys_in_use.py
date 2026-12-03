@@ -1,0 +1,47 @@
+"""The System key each system has now, as the platform's own blocks use it (DG13, ADR 0061,
+section 4).
+
+Our Read, Propose a change and Make the approved changes blocks call a system through platform-api,
+and n8n's own blocks call it with the key the platform made in n8n. Both use the one System key the
+system has on Settings, Systems: its row in orchestration.system_keys. So the place a deploy record
+names (the Systems port reads the same row), the place n8n's key reaches and the place our blocks
+call are one place, read from one row at the moment of each call.
+
+Pure."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+
+@dataclass(frozen=True)
+class KeyInUse:
+    system: str
+    kind: str
+    """n8n's credential type, which says how the key signs in."""
+    data: Mapping[str, Any] = field(repr=False)
+    """The key's fields, the secret included."""
+    address: str
+    """Where platform-api calls the system, and the address the record and Settings, Systems
+    name."""
+    account: str | None
+    from_settings: bool
+    """Key Vault gives it through the platform's settings, so the platform team chose the address.
+    An Operator's key is called only through the vetted transport (platform_addresses)."""
+
+
+class KeysInUse(Protocol):
+    async def in_use(self, system: str) -> KeyInUse | None:
+        """The system's key now, or None when it has none the platform can open."""
+        ...
+
+
+@dataclass(frozen=True)
+class SettingsKeys:
+    """The keys the platform's settings give, for a stack with no n8n, where no System key can be
+    made and none added (wiring.HeldNow names the same places)."""
+
+    keys: Mapping[str, KeyInUse]
+
+    async def in_use(self, system: str) -> KeyInUse | None:
+        return self.keys.get(system)

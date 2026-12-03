@@ -19,7 +19,7 @@ from fastapi import FastAPI
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
-from platform_api.builder.deploys import Renewal, SystemPlace
+from platform_api.builder.deploys import Renewal
 from platform_api.db import Database
 from platform_api.orchestration import n8n_credentials
 from platform_api.orchestration.model_settings import KeyBox
@@ -180,7 +180,7 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
 ):
     """The Fable review of DG9, minor 9: a renewal pauses nothing, so the history keeps the old
     and the new address and account, which is how a key now in another account is found."""
-    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
     await sk.put("zendesk", ZENDESK)
     await sk.put("zendesk", {**ZENDESK, "email": "carol@example.test"}, user="carol")
@@ -204,7 +204,7 @@ async def test_the_systems_port_names_each_renewed_key_with_who_renewed_it_last_
 ):
     """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the deploy
     card, the workflow and the run log say who renewed the key and when, from this."""
-    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
     await sk.put("zendesk", ZENDESK)
     held = SystemsHeld(sk.systems, {})
@@ -428,9 +428,7 @@ async def test_a_postgres_key_holds_the_address_the_platform_checked(sk: Lab):
 
 
 async def test_the_seed_keeps_today_s_credential_ids_and_the_sweep_limits_their_hosts(sk: Lab):
-    await sk.keys.adopt(
-        {"github": ("http://github", "reader"), "slack": ("http://slack/api", None)}
-    )
+    await sk.keys.adopt()
 
     await sk.keys.sweep()
 
@@ -441,7 +439,7 @@ async def test_the_seed_keeps_today_s_credential_ids_and_the_sweep_limits_their_
     assert sk.n8n.credentials["wab-slack-send"]["data"]["allowedDomains"] == "slack.com"
     assert sk.n8n.credentials["wab-github-read"]["data"]["allowedDomains"] == "github"
     places = await sk.systems.places()
-    assert places == {"GitHub": ("http://github", "reader"), "Slack": ("http://slack/api", None)}
+    assert places == {"GitHub": ("http://github", None), "Slack": ("http://slack/api", None)}
     listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()
     assert {r["system"]: r["from_settings"] for r in listed["added"]} == {
         "github": True,
@@ -450,11 +448,11 @@ async def test_the_seed_keeps_today_s_credential_ids_and_the_sweep_limits_their_
 
 
 async def test_an_operator_s_renewal_of_a_seeded_key_takes_its_place(sk: Lab):
-    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
 
     renewed = await sk.put("slack", {"accessToken": "xoxb-new-1234"})
-    await sk.keys.adopt({"slack": ("http://slack/api", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
 
     assert renewed.status_code == 200, renewed.text
@@ -502,7 +500,7 @@ async def test_check_now_keeps_what_n8n_s_test_says(sk: Lab):
 
 
 async def test_reads_and_changes_say_only_what_the_checker_lets_run(sk: Lab):
-    await sk.keys.adopt({"slack": ("http://slack/api", None), "github": ("http://github", None)})
+    await sk.keys.adopt()
     await sk.put("zendesk", ZENDESK)
 
     rows = {
@@ -550,7 +548,7 @@ async def test_check_now_on_a_system_checks_the_connection_of_the_same_name_too(
     """Home's Needs you reads the platform's own connection checks. Check now on Systems runs
     that check too, once the key check found the system added, so the two never disagree for
     long about Jira or GitHub."""
-    await sk.keys.adopt({"github": ("http://github", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
     connections = connections_of(sk)
 
@@ -563,7 +561,7 @@ async def test_check_now_on_a_system_checks_the_connection_of_the_same_name_too(
 async def test_check_now_is_an_operator_s_and_an_approver_calls_out_nowhere(sk: Lab):
     """The lead's security review of DG9: a check makes the platform call out to the system, so
     it is gated as adding, updating and fixing are."""
-    await sk.keys.adopt({"github": ("http://github", None)})
+    await sk.keys.adopt()
     await sk.keys.sweep()
     connections = connections_of(sk)
     sk.n8n.calls.clear()
@@ -615,100 +613,74 @@ def platform_keys(sk: Lab, given: Mapping[KeySystem, N8nKey]) -> PlatformKeys:
     return PlatformKeys(sk.db, api_for(sk.n8n), given, KeyBox("a-test-sealing-secret"), home)
 
 
-@pytest.mark.parametrize(
-    ("system", "fields", "where"),
-    [
-        ("jira", {"domain": "b.example.test", "email": "c@b", "apiToken": "jt-1234"}, "JIRA_"),
-        ("github", {"user": "c", "accessToken": "ghp-1234"}, "N8N_KEY_GITHUB_TOKEN"),
-    ],
-)
-async def test_a_system_our_own_blocks_use_from_the_settings_is_refused_with_where_it_is_set(
-    sk: Lab, system: str, fields: Mapping[str, str], where: str
-):
-    """The Fable review of DG9, M1: our own blocks still write to the settings' Jira and read
-    GitHub from the settings, so a key on Systems would make the deploy record and the approval
-    card name a Jira those blocks never use (until DG13)."""
+async def test_github_is_refused_while_our_read_block_reads_it_from_the_settings(sk: Lab):
+    """The Fable review of DG9, M1: our Read block still reads GitHub with the settings' key, so a
+    key on Systems would make the deploy record name a GitHub that block never reads."""
     wired(sk, sk.keys)
 
-    put = await sk.put(system, fields)
-    form = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
+    put = await sk.put("github", {"user": "c", "accessToken": "ghp-1234"})
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/github/form")
     offered = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()["offered"]
 
     assert put.status_code == 422, put.text
-    assert "platform's settings" in put.json()["detail"] and where in put.json()["detail"]
+    assert "N8N_KEY_GITHUB_TOKEN" in put.json()["detail"]
     assert (form.status_code, form.json()["detail"]) == (409, put.json()["detail"])
-    assert next(o for o in offered if o["system"] == system)["needs_setup"] == put.json()["detail"]
+    assert (
+        next(o for o in offered if o["system"] == "github")["needs_setup"] == put.json()["detail"]
+    )
     assert sk.creates() == [], "n8n was never asked"
 
 
-async def test_a_system_the_settings_hold_says_where_it_is_set_so_no_card_offers_update(sk: Lab):
-    """The Fable review of DG9, M1, on the card: Update would only lead to the refusal, so the
-    card says where the system is set in its place (principle 9)."""
+async def test_jira_is_added_and_renewed_on_systems_since_our_blocks_call_its_key(sk: Lab):
+    """DG13: our blocks call Jira with Jira's System key, so Jira is offered like any system and
+    its card offers Update."""
     keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
-    await keys.adopt({"jira": JIRA_PLACE}, frozenset(OUR_BLOCKS_USE))
+    await keys.adopt(in_settings=frozenset(OUR_BLOCKS_USE))
     await keys.sweep()
     wired(sk, keys)
     await sk.put("zendesk", ZENDESK)
 
+    renewed = await sk.put(
+        "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
+    )
     listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
 
+    assert renewed.status_code == 200, renewed.text
     assert {r["system"]: r["set_in_settings"] for r in listed} == {
-        "jira": OUR_BLOCKS_USE["jira"],
+        "jira": None,
         "github": OUR_BLOCKS_USE["github"],
         "slack": None,
         "zendesk": None,
     }
 
 
-async def test_an_operator_s_key_for_a_system_the_settings_hold_gives_way_at_startup(
-    sk: Lab, caplog: pytest.LogCaptureFixture
-):
-    """The lead's review of the M1 fix: a Jira key an Operator renewed before the refusal must
-    give way to the settings' key under the fixed id, and at no moment may the record name a
-    place n8n doesn't hold. Startup is the seed, then the first key sweep."""
+async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_held(sk: Lab):
+    """DG13: the settings' Jira key seeds Jira's System key, and an Operator's key replaces it for
+    good. A restart, its seed and its key sweep keep the Operator's, and the Systems port names
+    the place n8n's key reaches."""
     given: dict[KeySystem, N8nKey] = {**GIVEN, "jira": SETTINGS_JIRA}
     first = platform_keys(sk, given)
-    await first.adopt({"jira": JIRA_PLACE})
+    await first.adopt()
     await first.sweep()
     renewed = {"domain": "jira-b.example.test", "email": "carol@b", "apiToken": "operator-jira"}
     assert (await sk.put("jira", renewed)).status_code == 200
-    assert sk.n8n.credentials["wab-jira-read"]["data"]["apiToken"] == "operator-jira"
 
     restarted = platform_keys(sk, given)
-    await restarted.adopt({"jira": JIRA_PLACE}, frozenset(OUR_BLOCKS_USE))
-    systems = wired(sk, restarted)
-    held_while_n8n_has_the_operator_s = (await systems.places())["Jira"]
+    await restarted.adopt(in_settings=frozenset(OUR_BLOCKS_USE))
     await restarted.sweep()
+    systems = wired(sk, restarted)
 
-    assert held_while_n8n_has_the_operator_s == ("https://jira-b.example.test", "carol@b")
     key = sk.n8n.credentials["wab-jira-read"]
     assert (key["data"]["apiToken"], key["data"]["allowedDomains"]) == (
-        "settings-jira-token",
-        "jira.example.test",
+        "operator-jira",
+        "jira-b.example.test",
     )
-    assert (await systems.places())["Jira"] == JIRA_PLACE
+    assert (await systems.places())["Jira"] == ("https://jira-b.example.test", "carol@b")
+    in_use = await restarted.in_use("jira")
+    assert in_use is not None and not in_use.from_settings
+    assert (in_use.address, in_use.account) == ("https://jira-b.example.test", "carol@b")
     row = await sk.row("jira")
-    assert row is not None and row["from_settings"] is True
-    assert "alice" in caplog.text and "settings" in caplog.text, "who, and why"
-
-
-async def test_an_operator_s_key_the_settings_give_none_for_goes_and_the_settings_place_stands(
-    sk: Lab,
-):
-    """With no Jira key in the settings, our blocks still write to the settings' Jira, so the
-    Operator's key goes from n8n and the Systems port falls back to the settings' place."""
-    jira = {"domain": "jira.example.test", "email": "c@b", "apiToken": "jt-12"}
-    assert (await sk.put("jira", jira)).status_code == 200
-    [made] = [k for k, c in sk.n8n.credentials.items() if c["type"] == "jiraSoftwareCloudApi"]
-
-    restarted = platform_keys(sk, GIVEN)
-    await restarted.adopt({}, frozenset(OUR_BLOCKS_USE))
-    await restarted.sweep()
-    held = SystemsHeld(wired(sk, restarted), {"Jira": SystemPlace("Jira", *JIRA_PLACE)})
-
-    assert made not in sk.n8n.credentials
-    assert (await held.held())["Jira"] == SystemPlace("Jira", *JIRA_PLACE)
-    assert await sk.row("jira") is None
+    assert row is not None and row["from_settings"] is False
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):

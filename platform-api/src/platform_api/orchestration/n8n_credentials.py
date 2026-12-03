@@ -41,6 +41,7 @@ import httpx
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.confirmations import ConfirmationStore
+from platform_api.orchestration.keys_in_use import KeyInUse
 from platform_api.orchestration.n8n import N8nCredential, N8nError, platform_project
 from platform_api.orchestration.platform_keys import MadeKey, made_key
 from platform_api.orchestration.system_catalogue import (
@@ -237,7 +238,6 @@ class PlatformKeys:
         self._plant_failed: str | None = None
         """Why the last try to plant the daily key failed, until one succeeds."""
         self._sendable: dict[str, frozenset[str]] = {}
-        self._places: Mapping[str, tuple[str | None, str | None]] = {}
         self._in_settings: frozenset[str] = frozenset()
         """Systems our own blocks use from the platform's settings (system_catalogue
         .held_in_settings), whose key no Operator may hold."""
@@ -449,24 +449,35 @@ class PlatformKeys:
         data = self._data_of(row)
         return () if data is None else secrets_in(data)
 
-    async def adopt(
-        self,
-        places: Mapping[str, tuple[str | None, str | None]],
-        in_settings: Collection[str] = (),
-    ) -> None:
+    async def adopt(self, *, in_settings: Collection[str] = ()) -> None:
         """Each key Key Vault gives through the platform's settings becomes its system's System
         key, with its fixed id from before, unless an Operator has added that system: theirs is
-        the one in use until the sweep hands a system in `in_settings` back. `places` is each
-        system's address and account as deploy records held them before System keys, so nothing
-        live pauses at the upgrade (Appendix E)."""
-        self._places = dict(places)
+        the one in use until the sweep hands a system in `in_settings` back. Its address is where
+        platform-api calls the system with it, which is where deploy records named it before
+        (Appendix E), so nothing live pauses at the upgrade."""
         self._in_settings = frozenset(in_settings)
         async with self._db.transaction("orchestration") as uow:
             for system in self._keys:
                 await self._seed(uow, system)
 
+    async def in_use(self, system: str) -> KeyInUse | None:
+        """The key our own blocks call the system with now: the one its row names, so the place
+        a deploy record names is the place they call (DG13)."""
+        async with self._db.connection("orchestration") as conn:
+            row = await (await conn.execute(_ROW + " WHERE system = %s", (system,))).fetchone()
+        if row is None or row["address"] is None:
+            return None
+        data = self._data_of(row)
+        if data is None:
+            return None
+        from_settings = row["source"] == "settings"
+        return KeyInUse(
+            row["system"], row["kind"], data, row["address"], row["account"], from_settings
+        )
+
     async def _seed(self, uow: UnitOfWork, system: KeySystem) -> None:
-        address, account = self._places.get(system, (None, None))
+        key = self._keys[system]
+        address, account = key.asks, key.account
         await uow.conn.execute(
             "INSERT INTO orchestration.system_keys (id, system, kind, checked_at, source,"
             " address, account, added_at) VALUES (%s, %s, %s, %s, 'settings', %s, %s, %s)"

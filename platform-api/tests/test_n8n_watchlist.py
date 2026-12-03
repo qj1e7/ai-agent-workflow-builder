@@ -10,7 +10,6 @@ import pytest
 
 from platform_api.orchestration.agents import TaskOutput, WatchlistInputs
 from platform_api.orchestration.approvals import Refusal, Verdict
-from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_calls import (
     NOT_A_WATCHLIST_RUN,
     AgentCall,
@@ -74,7 +73,7 @@ async def check(w: Writes, execution: str) -> object:
 
 async def page(w: Writes) -> WatchlistStanding:
     """What the Software page reads about the watched software."""
-    facts = WatchFacts(w.h.db, w.h.jira, PRACTICE_SITE.identity)
+    facts = WatchFacts(w.h.db, w.h.jira)
     return await facts.standings(SPEC.use_case_id, {LANGGRAPH: Given("1.2.14", NOW)})
 
 

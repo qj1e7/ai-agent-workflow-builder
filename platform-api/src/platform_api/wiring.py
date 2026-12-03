@@ -96,9 +96,9 @@ from platform_api.orchestration.dispatch import (
     N8nWebhooks,
     identity_of,
 )
-from platform_api.orchestration.jira import JiraWriteConnector, jira_site
-from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
+from platform_api.orchestration.jira import JiraError, JiraWriteConnector
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
+from platform_api.orchestration.keys_in_use import KeyInUse, KeysInUse, SettingsKeys
 from platform_api.orchestration.model_settings import KeyBox, ModelSettings
 from platform_api.orchestration.n8n import N8nApi, N8nExecutions, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -130,7 +130,11 @@ from platform_api.orchestration.planning import (
     ProjectFinding,
     WorkflowDrafting,
 )
-from platform_api.orchestration.platform_addresses import platform_addresses
+from platform_api.orchestration.platform_addresses import (
+    PlatformAddresses,
+    VettedTransport,
+    platform_addresses,
+)
 from platform_api.orchestration.run_causes import RunCauses
 from platform_api.orchestration.runs import (
     Expired,
@@ -150,6 +154,7 @@ from platform_api.orchestration.simulation_driver import SimulationClient, Simul
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import held_in_settings
+from platform_api.orchestration.system_jira import JiraNow, SettingsJira, SystemJira, jira_now
 from platform_api.orchestration.system_keys import SystemKeys
 from platform_api.orchestration.team_request_card import TeamsRequestChannel
 from platform_api.orchestration.teams import TeamsStub, TeamsWorkflowsWebhook
@@ -157,12 +162,7 @@ from platform_api.orchestration.tell import TellFlow, TellOutlet, TellPractice, 
 from platform_api.orchestration.watch_store import WatchFacts
 from platform_api.orchestration.workflows import load_all
 from platform_api.orchestration.write_actions import WriteGateway
-from platform_api.practice_jira import (
-    PRACTICE_EMAIL,
-    PracticeJira,
-    practice_reader_token,
-    practice_token,
-)
+from platform_api.practice_jira import PRACTICE_EMAIL, PracticeJira, practice_token
 from platform_api.settings import GITHUB_API, KeySystem, N8nKey, Settings
 from platform_api.shared import N8nExecutionId, Principal, RunId, TaskId, UseCaseId, UserId
 
@@ -189,8 +189,7 @@ class Services:
     team_requests: TeamRequests
     request_channel: TeamsRequestChannel
     teams_stub: TeamsStub
-    jira: JiraRestAdapter
-    jira_client: httpx.AsyncClient
+    jira: SystemJira
     model_settings: ModelSettings
     connections: Connections
     people: People
@@ -264,27 +263,59 @@ def key_hint(token: str | None) -> str | None:
     return token[-2:] if token and len(token) >= KEY_HINT_MIN_LENGTH else None
 
 
-def jira_for(
-    settings: Settings, db: Database, client: httpx.AsyncClient
-) -> tuple[JiraRestAdapter, PracticeJira | None]:
-    """The one Jira adapter (ADR 0035). With no JIRA_BASE_URL it calls the practice Jira that
-    platform-api serves itself, over HTTP at its own internal address, as it would call a real
-    Jira. The practice Jira's token comes from the callback signing key."""
+def practice_jira_of(settings: Settings, db: Database) -> PracticeJira | None:
+    """The practice Jira platform-api serves itself while no JIRA_BASE_URL names a real one (ADR
+    0035). Its token comes from the callback signing key."""
+    if not settings.jira.practice:
+        return None
+    return PracticeJira(db, practice_token(settings.callback_signing_key), settings.public_base_url)
+
+
+def jira_key(settings: Settings) -> N8nKey:
+    """Jira's key from the platform's settings: JIRA_BASE_URL's account, or the practice Jira's.
+    It is the one Jira key our blocks and n8n's Jira block share (DG13), with the account approved
+    writes always went through. n8n reaches the practice Jira at its door, and platform-api at
+    its own address, which deploy records name."""
     jira = settings.jira
     if jira.base_url is None:
-        token = practice_token(settings.callback_signing_key)
-        reader = practice_reader_token(settings.callback_signing_key)
-        practice = PracticeJira(db, token, settings.public_base_url, reader)
-        base_url = f"{settings.platform_internal_url}/practice-jira"
-        auth = JiraAuth.of(jira.flavor, token, PRACTICE_EMAIL)
+        asks = f"{settings.platform_internal_url}/practice-jira"
+        door = asks if settings.blocks_api is None else f"{settings.blocks_api.url}/practice-jira"
+        token, email, account = practice_token(settings.callback_signing_key), PRACTICE_EMAIL, None
     else:
-        practice = None
-        base_url = jira.base_url
-        auth = JiraAuth.of(jira.flavor, jira.token or "", jira.email)
-    adapter = JiraRestAdapter(
-        base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
+        asks = door = jira.base_url
+        token, email, account = jira.token or "", jira.email or "", jira.email
+    if jira.flavor == "cloud":
+        data = {"domain": door, "email": email, "apiToken": token}
+        return N8nKey("jiraSoftwareCloudApi", data, asks, account)
+    return N8nKey("jiraSoftwareServerPatApi", {"domain": door, "personalAccessToken": token}, asks)
+
+
+def settings_jira(settings: Settings) -> SettingsJira:
+    practice = None if not settings.jira.practice else jira_key(settings).asks
+    return SettingsJira(settings.jira.issue_type, settings.jira.browse_url, practice)
+
+
+def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
+    return KeyInUse(system, key.kind, key.data, key.asks, key.account, from_settings=True)
+
+
+def system_jira(
+    settings: Settings, keys: KeysInUse | None, addresses: PlatformAddresses
+) -> SystemJira:
+    """The Jira our blocks call: Jira's System key, or with no n8n, the settings' key."""
+    client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
+    vetted = httpx.AsyncClient(
+        transport=VettedTransport(addresses), timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False
     )
-    return adapter, practice
+    found = keys or SettingsKeys({"jira": key_in_use("jira", jira_key(settings))})
+    return SystemJira(
+        found, settings_jira(settings), client, vetted, settings_jira_now(settings, client)
+    )
+
+
+def settings_jira_now(settings: Settings, client: httpx.AsyncClient) -> JiraNow:
+    """The Jira the platform's settings name, before any System key is read."""
+    return jira_now(key_in_use("jira", jira_key(settings)), settings_jira(settings), client)
 
 
 def install(app: FastAPI, services: Services) -> None:
@@ -432,23 +463,17 @@ class BuilderTrials:
 
 def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
     """Each system's address and account as the platform's settings and these keys hold them,
-    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). With
-    System keys, it holds only what no key names (`SystemsHeld`), and what deploy records held
-    before them, for the seed."""
+    by the name the workflow report gives it, for the deploy record (ADR 0061, section 4). A key's
+    place is where platform-api calls the system with it, which its System key names too
+    (n8n_credentials.adopt). With System keys, each key's row is read over these (`SystemsHeld`)."""
     held = {
-        "Jira": SystemPlace("Jira", settings.jira.base_url, settings.jira.email),
         "Confluence": SystemPlace(
             "Confluence", settings.confluence.base_url, settings.confluence.email
         ),
     }
-    for system, spec in KEYS.items():
-        key = keys.get(system)
-        if key is None or spec.said in held:
-            continue
-        account = key.data.get("email") or key.data.get("user") or None
-        held[spec.said] = SystemPlace(
-            spec.said, key.data.get("domain") or key.data.get("server") or key.asks, account
-        )
+    for system, key in keys.items():
+        said = KEYS[system].said
+        held[said] = SystemPlace(said, key.asks, key.account)
     # Our Read block reads GitHub's releases through the agent runtime, at GitHub's public API
     # unless the platform's own GitHub key names another. A record naming a system with no
     # address never runs (deploys.still_in_place), and the release check reads GitHub.
@@ -471,19 +496,11 @@ async def system_keys_of(
     people: People,
 ) -> SystemKeys | None:
     """Settings, Systems (DG9). Each key Key Vault gives through the settings becomes its
-    system's System key first, with the address and account deploy records hold for it now."""
+    system's System key first, at the address and account deploy records name for it now."""
     if keys is None or api is None or workflows is None:
         return None
-    before = deploy_systems(settings, n8n_keys(settings))
-    in_settings = held_in_settings(deploy_systems(settings, {}))
-    await keys.adopt(
-        {
-            system: (place.address, place.account)
-            for system, spec in KEYS.items()
-            if (place := before.get(spec.said)) is not None
-        },
-        frozenset(in_settings),
-    )
+    in_settings = held_in_settings(deploy_systems(settings, n8n_keys(settings)))
+    await keys.adopt(in_settings=frozenset(in_settings))
     return SystemKeys(
         db, keys, api, platform_addresses(settings), people, workflows.n8n_version, in_settings
     )
@@ -492,8 +509,9 @@ async def system_keys_of(
 @dataclass(frozen=True)
 class SystemsHeld:
     """The Systems port read from System keys (DG9): each added system's address and account,
-    over what the platform's settings hold for the systems no key names, such as our own blocks'
-    Jira and Confluence, GitHub's public API and the Tell flow's host."""
+    over what the platform's settings hold for the systems no key names, such as Confluence,
+    GitHub's public API and the Tell flow's host. Our own blocks call each system with the key
+    of the same row (keys_in_use, DG13)."""
 
     keys: SystemKeys
     settings_hold: Mapping[str, SystemPlace]
@@ -703,9 +721,7 @@ async def build(settings: Settings) -> Services:
             await people.seed_dev(DEV_PEOPLE)
         case OidcAuth():
             await people.seed_first(settings.first_people)
-    jira_client = httpx.AsyncClient(timeout=JIRA_TIMEOUT_SECONDS, follow_redirects=False)
-    jira, practice_jira = jira_for(settings, db, jira_client)
-    site = jira_site(settings.jira.base_url)
+    practice_jira = practice_jira_of(settings, db)
     teams = TeamsStub(db, settings.teams_channel)
     channel, webhook = approval_channel(settings, teams)
 
@@ -730,6 +746,7 @@ async def build(settings: Settings) -> Services:
     model_settings = ModelSettings(db, agents, box, people=people)
     n8n_api = n8n_api_of(settings)
     keys = None if n8n_api is None else PlatformKeys(db, n8n_api, n8n_keys(settings), box)
+    jira = system_jira(settings, keys, platform_addresses(settings))
     editing = n8n_editing_of(settings)
     in_sandbox = editing == "sandbox"
     editor_url = settings.simulation.editor_url if settings.simulation is not None else None
@@ -740,7 +757,7 @@ async def build(settings: Settings) -> Services:
     connections, channel = connections_for(
         settings, db, jira, channel, agents, model_settings, confluence
     )
-    gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
+    gateway = WriteGateway(db, [JiraWriteConnector(jira, db)])
     n8n = n8n_parts(settings, db, n8n_api)
     key_sweep = (
         None
@@ -769,7 +786,7 @@ async def build(settings: Settings) -> Services:
         starts=starts,
     )
     schedules = ScheduleBook(db)
-    watch_facts = WatchFacts(db, jira, site.identity)
+    watch_facts = WatchFacts(db, jira)
     software_page = f"{settings.public_base_url}/software"
     watchlist = Watchlist(
         db,
@@ -790,10 +807,15 @@ async def build(settings: Settings) -> Services:
     people.changed = sandbox_staff.nudge
     use_case_simulations = UseCaseSimulations(db, simulations)
     system_keys = await system_keys_of(settings, db, keys, n8n_api, n8n.drafts, people)
+    try:
+        # The seed has run, so the site a proposal is stamped with is Jira's System key's.
+        await jira.now()
+    except JiraError as error:
+        log.warning("Jira's System key can't be used yet: %s", error)
     systems = (
         HeldNow(deploy_systems(settings, n8n_keys(settings)))
         if system_keys is None
-        else SystemsHeld(system_keys, deploy_systems(settings, {}))
+        else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
     )
     builder = Builder(
         db,
@@ -999,7 +1021,6 @@ async def build(settings: Settings) -> Services:
         request_channel=request_channel,
         teams_stub=teams,
         jira=jira,
-        jira_client=jira_client,
         practice_jira=practice_jira,
         model_settings=model_settings,
         connections=connections,
@@ -1038,17 +1059,9 @@ async def build(settings: Settings) -> Services:
 
 
 def n8n_keys(settings: Settings) -> dict[KeySystem, N8nKey]:
-    """The keys Key Vault gives, and with none for Jira while the practice Jira serves, its
-    browse-only account, so n8n's Jira block reads the practice Jira as it would a real one. n8n
-    reaches it at its door, and platform-api asks it at its own address."""
-    keys = dict(settings.n8n_keys)
-    if "jira" not in keys and settings.jira.practice:
-        url = f"{settings.platform_internal_url}/practice-jira"
-        door = url if settings.blocks_api is None else f"{settings.blocks_api.url}/practice-jira"
-        token = practice_reader_token(settings.callback_signing_key)
-        data = {"domain": door, "personalAccessToken": token}
-        keys["jira"] = N8nKey("jiraSoftwareServerPatApi", data, url)
-    return keys
+    """The keys Key Vault gives through the platform's settings: Jira's, always (`jira_key`), and
+    GitHub's and Slack's when set."""
+    return {**settings.n8n_keys, "jira": jira_key(settings)}
 
 
 class Runner:
@@ -1119,7 +1132,7 @@ class Runner:
         if self._services.copier is not None:
             await self._services.copier.stop()
         await self._services.activity_log.stop()
-        await self._services.jira_client.aclose()
+        await self._services.jira.close()
         await self._services.confluence.close()
         if self._services.cosmos is not None:
             await self._services.cosmos.close()

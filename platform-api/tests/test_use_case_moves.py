@@ -184,7 +184,7 @@ def moving(lab: Lab, owner_url: str, simulations: UseCaseSimulations | None = No
         ModelConnected(),
         n8n=store,
         writes=WRITES,
-        open_runs=WatchFacts(lab.h.db, lab.h.jira, lab.h.jira.site.identity),
+        open_runs=WatchFacts(lab.h.db, lab.h.jira),
         requests=cancels,
         simulations=simulations,
         systems=HeldNow(HELD),

@@ -220,10 +220,6 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
 }
 SYSTEM_IDS: Final = tuple(CATALOGUE)
 SET_IN_SETTINGS: Final[Mapping[SystemId, str]] = {
-    "jira": (
-        "Jira is set in the platform's settings, JIRA_BASE_URL and N8N_KEY_JIRA_TOKEN, because the "
-        "platform's own blocks write to that Jira, so it can't be added or changed here yet."
-    ),
     "github": (
         "GitHub is set in the platform's settings, N8N_KEY_GITHUB_TOKEN, because the platform's "
         "own Read block reads GitHub with it, so it can't be added or changed here yet."

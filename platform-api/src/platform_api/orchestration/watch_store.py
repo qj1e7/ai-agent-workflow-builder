@@ -1,12 +1,12 @@
 import logging
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
 from platform_api.db import Database, UnitOfWork
 from platform_api.orchestration.dispatch import Identity
-from platform_api.orchestration.jira import JiraError
+from platform_api.orchestration.jira import JiraError, JiraSource
 from platform_api.orchestration.runs import (
     STATE_NAMES,
     Acting,
@@ -318,12 +318,6 @@ class WatchStore:
         )
 
 
-class TicketStatusPort(Protocol):
-    """Answers which of the given tickets are Done in Jira, and when. A read, so no approval."""
-
-    async def done_tickets(self, keys: Collection[str]) -> Mapping[str, datetime]: ...
-
-
 @dataclass(frozen=True)
 class WatchlistStanding:
     software: Mapping[SoftwareId, Standing]
@@ -345,19 +339,18 @@ class OpenRuns(Protocol):
 
 
 class WatchFacts:
-    def __init__(self, db: Database, tickets: TicketStatusPort, site: Identity) -> None:
+    def __init__(self, db: Database, jira: JiraSource) -> None:
         self._db = db
-        self._tickets = tickets
-        self._site = site
-        """The Jira site the TicketStatusPort reads. Wiring builds both from one Jira address."""
+        self._jira = jira
+        """The Jira our blocks use now, whose site names the tickets it can read (ADR 0041)."""
         self._store = WatchStore()
 
     async def standings(
         self, use_case_id: UseCaseId, given: Mapping[SoftwareId, Given | None]
     ) -> WatchlistStanding:
-        await self._refresh(use_case_id)
+        site = await self._refresh(use_case_id)
         async with self._db.transaction("orchestration") as uow:
-            facts = await self._store.facts(uow, use_case_id, self._site)
+            facts = await self._store.facts(uow, use_case_id, site)
             last_check = await self._store.last_check(uow, use_case_id)
         return WatchlistStanding(
             {
@@ -385,20 +378,25 @@ class WatchFacts:
             ).fetchone()
         return None if row is None else RunId(row["run_id"])
 
-    async def _refresh(self, use_case_id: UseCaseId) -> None:
-        async with self._db.transaction("orchestration") as uow:
-            written = await self._store.written_tickets(uow, use_case_id, self._site)
-        if not written:
-            return
+    async def _refresh(self, use_case_id: UseCaseId) -> Identity:
+        """The site of the Jira our blocks use now, with what it says is Done noted first."""
         try:
-            done = await self._tickets.done_tickets([ticket.key for ticket in written])
+            tickets, site = await self._jira.at()
+        except JiraError as error:
+            log.warning("could not ask Jira which tickets are done: %s", error)
+            return self._jira.site.identity
+        async with self._db.transaction("orchestration") as uow:
+            written = await self._store.written_tickets(uow, use_case_id, site.identity)
+        if not written:
+            return site.identity
+        try:
+            done = await tickets.done_tickets([ticket.key for ticket in written])
         except JiraError as error:
             # The watchlist still shows what the platform knows. The next view asks Jira again.
             log.warning("could not ask Jira which tickets are done: %s", error)
-            return
-        if not done:
-            return
+            return site.identity
         async with self._db.transaction("orchestration") as uow:
             for ticket in written:
                 if ticket.key in done:
                     await self._store.ticket_done(uow, use_case_id, ticket, done[ticket.key])
+        return site.identity

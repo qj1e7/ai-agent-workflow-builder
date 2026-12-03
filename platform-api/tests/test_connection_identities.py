@@ -32,7 +32,7 @@ from platform_api.orchestration.write_actions import Proposal, WriteAction, Writ
 from platform_api.practice_jira import practice_token
 from platform_api.settings import settings_from_env
 from platform_api.shared import ApprovalId, ProposalId, RunId
-from platform_api.wiring import approval_channel, connections_for, jira_for, key_hint
+from platform_api.wiring import approval_channel, connections_for, key_hint, settings_jira_now
 from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 from tests.support import ALICE, LOCAL_ENV, SPEC, MovingClock
@@ -138,7 +138,7 @@ class Walk:
         if self.jira_copy is not None:
             env["JIRA_BASE_URL"], env["JIRA_API_TOKEN"] = self.jira_copy
         settings = settings_from_env(env)
-        jira, _ = jira_for(settings, self.db, self.client)
+        jira = settings_jira_now(settings, self.client).port
         channel, _ = approval_channel(settings, TeamsStub(self.db, "Ops"), self.client)
         connections, channel = connections_for(
             settings,

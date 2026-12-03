@@ -6,6 +6,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.db import Database
+from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.runs import Pending
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
@@ -14,7 +15,6 @@ from platform_api.orchestration.write_actions import (
     WriteKey,
     digest,
 )
-from platform_api.practice_jira import PracticeJira, practice_reader_token, practice_token
 from platform_api.shared import ProposalId, RunId
 from tests.practice import BASE, PracticeKit
 from tests.support import ALICE, LOCAL_ENV, NOW, SPEC
@@ -23,7 +23,12 @@ pytestmark = pytest.mark.anyio
 
 RUN = RunId("run_1")
 PRP = ProposalId("prp_1")
-ACTION = WriteAction("jira", "create_ticket", {"project": "MOCK"}, {"title": "Upgrade", "body": ""})
+ACTION = WriteAction(
+    "jira",
+    "create_ticket",
+    {"project": "MOCK", "site": PRACTICE_SITE.identity},
+    {"title": "Upgrade", "body": ""},
+)
 AS_ALICE = {"X-Dev-User": "alice"}
 AS_BOB = {"X-Dev-User": "bob"}
 AS_CAROL = {"X-Dev-User": "carol"}
@@ -148,31 +153,3 @@ async def test_the_practice_jira_refuses_a_bad_date_in_updated_with_jiras_words(
     )
     assert response.status_code == 400
     assert "field 'updated'" in response.text
-
-
-@pytest.mark.parametrize("reader", [True, False])
-async def test_the_practice_jira_s_second_account_may_only_browse(db: Database, reader: bool):
-    """The key the platform makes for n8n's own Jira block from the practice Jira's second
-    account, which can't write. The platform's own account writes tickets."""
-    store = PracticeJira(
-        db, practice_token(SIGNING), "http://localhost:8080", practice_reader_token(SIGNING)
-    )
-    app = create_app(LOCAL_ENV)
-    app.state.practice_jira = store
-    token = store.reader_token if reader else store.token
-    assert token is not None
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as c:
-        made = await c.post(
-            "/practice-jira/rest/api/2/issue",
-            json={
-                "fields": {
-                    "project": {"key": "MOCK"},
-                    "summary": "x",
-                    "issuetype": {"name": "Task"},
-                }
-            },
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        assert (made.status_code == 403) is reader, "the second account cannot write"

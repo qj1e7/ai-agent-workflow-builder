@@ -1090,6 +1090,54 @@ async def test_a_version_has_one_record_that_counts(lab: Lab, postgres: Postgres
             await carry(uow, carrying, source, laid)
 
 
+def test_a_record_that_named_the_practice_jira_with_no_address_is_described_again(
+    postgres: PostgresUrls,
+):
+    """DG13: before it the practice Jira had no address, so every run of a version whose record
+    named Jira stopped at its first call. builder 0043 clears what such a record says it uses,
+    so the deploys' worker describes it again with Jira's System key's address. A record that
+    named Jira at an address keeps it."""
+    laid = lay_out(RELEASE_CHECK)
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0042")
+            _deployed(conn, "uc_practice", laid)
+            _deployed(conn, "uc_real", laid)
+            no_address = [{"system": "Jira", "address": None, "account": None}]
+            conn.execute(
+                "UPDATE builder.deploys SET systems = %s WHERE use_case_id = 'uc_practice'",
+                (json(no_address),),
+            )
+
+            upgrade("builder", postgres.owner)
+            upgrade("builder", postgres.owner)
+
+            rows = conn.execute(
+                "SELECT use_case_id, systems FROM builder.deploys"
+                " WHERE use_case_id IN ('uc_practice', 'uc_real') ORDER BY use_case_id"
+            ).fetchall()
+            assert rows == [
+                ("uc_practice", None),
+                (
+                    "uc_real",
+                    [
+                        {
+                            "system": "Jira",
+                            "address": HELD["Jira"].address,
+                            "account": "bot@example.test",
+                        }
+                    ],
+                ),
+            ]
+        finally:
+            conn.execute("DELETE FROM builder.deploy_steps WHERE deploy_id LIKE 'dep\\_uc\\_%'")
+            conn.execute("DELETE FROM builder.deploys WHERE use_case_id LIKE 'uc\\_%'")
+            for table in ("use_case_versions", "use_cases"):
+                conn.execute(
+                    f"DELETE FROM builder.{table} WHERE use_case_id IN ('uc_practice', 'uc_real')"
+                )
+
+
 def test_the_platform_holds_an_address_for_each_system_it_reaches_through_its_own_services():
     """DG7: a record that names a system with no address never runs, so the systems our own
     blocks reach through the platform, GitHub's releases and the Tell flow, have one. A Tell
