@@ -192,6 +192,9 @@ services:
       # it answers as slack.com, with the key made up here.
       MOCK_GITHUB_URL: http://mock-github:8200
       MOCK_SLACK_TOKEN: ${SIM_MOCK_SLACK_TOKEN:?run scripts/simulation.sh}
+      # Steers mock GitHub for a scenario. Only the gateway holds it, since any block reaches the
+      # mock too.
+      MOCK_GITHUB_ADMIN_TOKEN: ${SIM_MOCK_GITHUB_ADMIN_TOKEN:?run scripts/simulation.sh}
     networks:
       sim: {}
       # platform-api calls it http://simulation-gateway:8600 (SIMULATION_URL).
@@ -212,6 +215,9 @@ services:
       context: ../e2e/mock_github
       target: runtime
     image: wab/mock-github:sim
+    environment:
+      # Its /_admin routes answer only the gateway, so no block can change what a scenario reads.
+      MOCK_ADMIN_TOKEN: ${SIM_MOCK_GITHUB_ADMIN_TOKEN:?run scripts/simulation.sh}
     networks: [sim]
     healthcheck:
       test:

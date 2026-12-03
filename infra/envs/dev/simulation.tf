@@ -118,6 +118,9 @@ locals {
           WAB_NODE_KEY       = "node-key"
           WAB_START_SECRET   = "start-secret"
           N8N_OWNER_PASSWORD = "n8n-owner-password"
+          # Steers mock GitHub for a scenario. Only the gateway holds it, since any block in the
+          # simulation n8n reaches the mock too.
+          MOCK_GITHUB_ADMIN_TOKEN = "mock-github-admin-token"
         }
       }
 
@@ -132,7 +135,7 @@ locals {
         ingress        = { external = false, target_port = 8200 }
         internal_ports = []
         env            = {}
-        secrets        = {}
+        secrets        = { MOCK_ADMIN_TOKEN = "mock-github-admin-token" }
       }
     } : name => app if var.enable_simulation
   }
@@ -212,6 +215,7 @@ resource "random_password" "simulation" {
     "step-key",
     "node-key",
     "start-secret",
+    "mock-github-admin-token",
   ]) : toset([])
 
   length      = 48

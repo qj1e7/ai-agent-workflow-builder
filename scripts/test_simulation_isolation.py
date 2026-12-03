@@ -115,12 +115,14 @@ def good_sim() -> dict[str, Any]:
                     "N8N_OWNER_PASSWORD": made_up("SIM_N8N_OWNER_PASSWORD"),
                     "MOCK_GITHUB_URL": "http://mock-github:8200",
                     "MOCK_SLACK_TOKEN": made_up("SIM_MOCK_SLACK_TOKEN"),
+                    "MOCK_GITHUB_ADMIN_TOKEN": made_up("SIM_MOCK_GITHUB_ADMIN_TOKEN"),
                 },
                 "networks": {"sim": None, "link": {"aliases": ["simulation-gateway"]}},
             },
             "mock-github": {
                 "image": "wab/mock-github:sim",
                 "build": {"context": str(check.ROOT / "e2e/mock_github"), "target": "runtime"},
+                "environment": {"MOCK_ADMIN_TOKEN": made_up("SIM_MOCK_GITHUB_ADMIN_TOKEN")},
                 "networks": {"sim": None},
             },
             "mock-slack": {
@@ -347,6 +349,28 @@ class ComposeTest(unittest.TestCase):
                 sim["services"]["n8n"]["environment"][name] = value
                 self.assertIn(f"{name} differ from the platform", " ".join(findings(sim)))
 
+    def test_only_the_gateway_may_steer_mock_github(self) -> None:
+        """The sandbox n8n's blocks reach mock GitHub, so its admin routes take a token that the
+        gateway alone holds."""
+        token = made_up("SIM_MOCK_GITHUB_ADMIN_TOKEN")
+        cases = {
+            "the mock's routes open": lambda s: s["services"]["mock-github"].pop("environment"),
+            "the gateway without it": lambda s: s["services"]["gateway"]["environment"].pop(
+                "MOCK_GITHUB_ADMIN_TOKEN"
+            ),
+            "two tokens": lambda s: s["services"]["gateway"]["environment"].update(
+                MOCK_GITHUB_ADMIN_TOKEN=made_up("SIM_OTHER_TOKEN")
+            ),
+            "n8n holds it": lambda s: s["services"]["n8n"]["environment"].update(
+                WAB_NODE_KEY=token
+            ),
+        }
+        for label, change in cases.items():
+            with self.subTest(label):
+                sim = good_sim()
+                change(sim)
+                self.assertIn("mock GitHub's admin token", " ".join(findings(sim)))
+
     def test_n8n_turns_off_the_modules_that_save_a_key_or_call_out(self) -> None:
         for value in ("mcp-registry", "mcp-registry,instance-ai", "agents, instance-ai", None):
             with self.subTest(value=value):
@@ -354,7 +378,8 @@ class ComposeTest(unittest.TestCase):
                 sim["services"]["n8n"]["environment"]["N8N_DISABLED_MODULES"] = value
                 self.assertIn("N8N_DISABLED_MODULES leaves on", " ".join(findings(sim)))
         sim = good_sim()
-        sim["services"]["n8n"]["environment"]["N8N_DISABLED_MODULES"] = " agents,instance-ai, mcp-registry"
+        modules = " agents,instance-ai, mcp-registry"
+        sim["services"]["n8n"]["environment"]["N8N_DISABLED_MODULES"] = modules
         self.assertEqual(findings(sim), [])
 
     def test_an_image_built_under_the_platforms_tag_fails(self) -> None:

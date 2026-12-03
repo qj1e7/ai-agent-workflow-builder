@@ -122,10 +122,11 @@ async def test_mock_github_answers_not_found_only_at_the_gone_repositories() -> 
 
     def github(request: httpx.Request) -> httpx.Response:
         posted.append((request.url.path, json.loads(request.content)))
+        assert request.headers["Authorization"] == "Bearer the-gateway-s-own"
         return httpx.Response(200, json={})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(github))
-    mock = MockGitHub("http://mock-github:8200", client)
+    mock = MockGitHub("http://mock-github:8200", client, admin_token="the-gateway-s-own")
     await mock.play(GitHubPlay("ok", None, (GONE,)))
     await mock.play(None)
     await client.aclose()

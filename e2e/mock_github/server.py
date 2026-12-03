@@ -1,4 +1,6 @@
+import hmac
 import json
+import os
 import re
 import socket
 import threading
@@ -176,7 +178,10 @@ class State:
     sample (ADR 0054), until it clears them. They still follow the mode.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, admin_token: str | None = None) -> None:
+        self.admin_token = admin_token
+        """When set, every /_admin route asks for it as a bearer token. A simulation sets it, since
+        the sandbox n8n's blocks reach the mock too, and only the simulation gateway holds it."""
         self._lock = threading.Lock()
         self._mode = "ok"
         self._repo_modes: dict[str, str] = {}
@@ -291,8 +296,21 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
             scopes = "repo" if token == GOOD_TOKEN else ""
             self.send_json(200, {"login": "mock", "id": 1}, {"X-OAuth-Scopes": scopes})
 
+        def refused_admin(self, path: str) -> bool:
+            """Answers 401 to an /_admin request without the admin token, when the mock has one."""
+            if not path.startswith("/_admin/") or state.admin_token is None:
+                return False
+            given = self.headers.get("Authorization", "")
+            if hmac.compare_digest(given.encode(), f"Bearer {state.admin_token}".encode()):
+                return False
+            self.close_connection = True
+            self.send_json(401, {"message": "Requires the admin token"})
+            return True
+
         def do_GET(self) -> None:
             url = urlparse(self.path)
+            if self.refused_admin(url.path):
+                return
             if url.path == "/healthz":
                 self.send_json(200, {"status": "ok"})
             elif url.path == "/user":
@@ -368,6 +386,8 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
+            if self.refused_admin(path):
+                return
             if path not in ("/_admin/mode", "/_admin/releases"):
                 self.send_json(404, {"message": "Not Found"})
                 return
@@ -429,4 +449,5 @@ def build_server(host: str, port: int, state: State) -> ThreadingHTTPServer:
 
 
 if __name__ == "__main__":
-    build_server("0.0.0.0", 8200, State()).serve_forever()
+    token = os.environ.get("MOCK_ADMIN_TOKEN", "").strip() or None
+    build_server("0.0.0.0", 8200, State(admin_token=token)).serve_forever()

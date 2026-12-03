@@ -84,6 +84,7 @@ from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, v
 NODE_KEY = secrets.token_hex(24)
 START_SECRET = secrets.token_hex(24)
 SANDBOX_SECRET = secrets.token_hex(24)
+ADMIN_TOKEN = "made-up-mock-github-admin-token-" + "0" * 8
 OTHER_SECRET = secrets.token_hex(24)
 SLACK_TOKEN = secrets.token_hex(16)
 SETTINGS = GatewaySettings(
@@ -1405,6 +1406,28 @@ def test_the_gateway_reads_only_its_own_settings() -> None:
     mocks = ("MOCK_GITHUB_URL", "MOCK_JIRA_URL", "MOCK_SLACK_TOKEN")
     bare = gateway_settings_from_env({k: v for k, v in env.items() if k not in mocks})
     assert (bare.mock_github_url, bare.mock_jira_url, bare.mock_slack_token) == (None, None, None)
+    assert bare.mock_github_admin_token is None
+
+
+def test_the_gateway_alone_holds_mock_github_s_admin_token() -> None:
+    """The sandbox n8n's blocks reach mock GitHub too, so the token that steers it differs from
+    every secret the sandbox n8n holds."""
+    env = {
+        "WAB_NODE_KEY": NODE_KEY,
+        "WAB_START_SECRET": START_SECRET,
+        "N8N_BASE_URL": "http://n8n:5678/",
+        "N8N_OWNER_EMAIL": "owner@simulation.example",
+        "N8N_OWNER_PASSWORD": SETTINGS.n8n_owner.password,
+        "MOCK_GITHUB_URL": "http://mock-github:8200",
+        "MOCK_GITHUB_ADMIN_TOKEN": ADMIN_TOKEN,
+    }
+    settings = gateway_settings_from_env(env)
+    assert settings.mock_github_admin_token == ADMIN_TOKEN
+    assert ADMIN_TOKEN not in repr(settings)
+    for held in (START_SECRET, NODE_KEY):
+        with pytest.raises(ConfigError, match="MOCK_GITHUB_ADMIN_TOKEN") as refused:
+            gateway_settings_from_env({**env, "MOCK_GITHUB_ADMIN_TOKEN": held})
+        assert held not in str(refused.value)
 
 
 def test_a_start_secret_shorter_than_32_characters_is_refused() -> None:

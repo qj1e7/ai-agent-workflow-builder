@@ -270,9 +270,16 @@ REPO = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 class MockGitHub:
     """GitHub's releases from mock GitHub, in the items the Read block passes on."""
 
-    def __init__(self, base_url: str, client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        client: httpx.AsyncClient | None = None,
+        *,
+        admin_token: str | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=False)
+        self._admin = {} if admin_token is None else {"Authorization": f"Bearer {admin_token}"}
 
     async def releases(self, repo: str) -> SourceRead:
         if not REPO.match(repo) or ".." in repo:
@@ -319,7 +326,9 @@ class MockGitHub:
             *(("/_admin/mode", {"mode": "not_found", "repo": repo}) for repo in given.gone),
         ]
         for path, body in steps:
-            answer = await self._client.post(f"{self._base_url}{path}", json=body)
+            answer = await self._client.post(
+                f"{self._base_url}{path}", json=body, headers=self._admin
+            )
             answer.raise_for_status()
 
     async def close(self) -> None:
