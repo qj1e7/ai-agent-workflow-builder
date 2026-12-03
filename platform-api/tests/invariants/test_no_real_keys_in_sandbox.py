@@ -1,8 +1,9 @@
 """P2. No real key is in the sandbox n8n. A draft's copy goes there with every credential taken
 off its blocks, a copy for practice systems names only mock keys, the only credential the platform
-makes there is a mock key with made-up values, and a block that holds something shaped like a key
-stops the version before the platform keeps it. In production the sandbox n8n and the simulation
-n8n are one n8n; the test harness keeps them apart as `sandbox` and `simulation_n8n`."""
+makes there is a mock key with made-up values, nobody can add one by hand through its editor, and
+a block that holds something shaped like a key stops the version before the platform keeps it. In
+production the sandbox n8n and the simulation n8n are one n8n; the test harness keeps them apart
+as `sandbox` and `simulation_n8n`."""
 
 import ast
 import json
@@ -16,6 +17,7 @@ import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
 from platform_api.orchestration.mock_setup import MockSetup, MockSetups, plan_copy
 from platform_api.orchestration.sandbox import sandbox_form
+from platform_api.orchestration.sandbox_editor import Refused, read_request
 from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
@@ -151,3 +153,12 @@ async def test_words_shaped_like_a_key_stop_before_anything_is_drafted(lab: Lab)
     assert answer.status_code == 409, answer.text
     assert answer.json()["detail"] == KEY_PASTED
     assert lab.drafter.asked == []
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+def test_nobody_can_add_a_key_through_the_sandbox_editor(method: str):
+    host = "sandbox.localhost:5690"
+    head = f"{method} /rest/credentials HTTP/1.1\r\nHost: {host}\r\nContent-Length: 0\r\n\r\n"
+    with pytest.raises(Refused) as refused:
+        read_request(head.encode(), host)
+    assert refused.value.status == 403
