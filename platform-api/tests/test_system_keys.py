@@ -805,3 +805,19 @@ async def test_an_unexpected_answer_from_n8n_s_test_is_a_plain_refusal(sk: Lab):
     assert tried.status_code == 422, tried.text
     assert "n8n said" not in tried.json()["detail"]
     assert await sk.row("zendesk") is None and sk.n8n.credentials == {}
+
+
+async def test_a_key_is_recorded_bound_only_when_n8n_holds_it_to_its_host(
+    sk: Lab, caplog: pytest.LogCaptureFixture
+):
+    """The Fable review of DG9, M3: where n8n's type has no allowed-domain fields, the key is
+    made unbound, recorded so, and said in the log, so no generic block gets it."""
+    [pagerduty] = [t for t in sk.n8n.credential_types if t["name"] == "pagerDutyApi"]
+    pagerduty["_sendable"] = []
+
+    assert (await sk.put("zendesk", ZENDESK)).status_code == 200
+    assert (await sk.put("pagerduty", {"apiToken": "pd-token-1234"})).status_code == 200
+
+    made = {key.kind: key.bound for key in (await sk.keys.made()).values()}
+    assert made == {"zendeskApi": True, "pagerDutyApi": False}
+    assert "PagerDuty" in caplog.text and "own blocks" in caplog.text
