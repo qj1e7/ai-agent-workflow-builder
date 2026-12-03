@@ -2,7 +2,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any, Final, Literal
 from urllib.parse import urlsplit
 
@@ -1038,28 +1038,11 @@ def n8n_keys(settings: Settings) -> dict[KeySystem, N8nKey]:
     return keys
 
 
-FIRST_LOOK = timedelta(seconds=30)
-"""How long the start waits for the versions sweep's first look."""
-
-
 class Runner:
     def __init__(self, services: Services) -> None:
         self._services = services
         self._stop = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
-
-    async def grade_first(self, within: timedelta = FIRST_LOOK) -> None:
-        """One look by the versions sweep before anything else starts, so a version builder 0042
-        left ungraded is graded before a run, a turn on or a deploy can use it (the Fable review
-        of DG10, minor 4). What n8n doesn't answer for within `within` stays ungraded, which runs
-        nothing, until the sweep's next look."""
-        if (sweep := self._services.builder.sweep) is None:
-            return
-        try:
-            async with asyncio.timeout(within.total_seconds()):
-                await sweep.sweep()
-        except Exception:
-            log.exception("the versions sweep's first look did not finish")
 
     def start(self) -> None:
         self._tasks = [
