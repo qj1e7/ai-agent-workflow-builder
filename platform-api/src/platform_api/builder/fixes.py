@@ -104,6 +104,8 @@ from platform_api.orchestration import (
     CauseFound,
     Closed,
     Declined,
+    DeployApprovals,
+    DeployAsk,
     Ended,
     ExplainReworded,
     FixAccepted,
@@ -111,8 +113,6 @@ from platform_api.orchestration import (
     FixStartRequest,
     ModelAccess,
     RunInN8n,
-    SetUpApprovals,
-    SetUpAsk,
     SetUpFinished,
     SetUpState,
     StoppedRun,
@@ -600,7 +600,7 @@ class Fixes:
         activity: FixActivity,
         records: RunRecords,
         drafted: DraftedWorkflows,
-        approvals: SetUpApprovals,
+        approvals: DeployApprovals,
         runtime: FixRuntime,
         models: FixModels,
         tries: Tries,
@@ -1356,7 +1356,7 @@ class Fixes:
         same request, so a proposal the log took twice opens one."""
         assert row.version is not None and row.digest is not None
         request = await self._approvals.send(
-            SetUpAsk(
+            DeployAsk(
                 drafted_id=row.fix_id,
                 revision=row.version,
                 digest=Digest(row.digest),

@@ -58,10 +58,10 @@ from platform_api.shared import ApprovalId, Digest, Principal, UserId, new_id
 
 log = logging.getLogger(__name__)
 
-SET_UP_LINK: Final = "/setup-approvals/{approval_id}"
+DEPLOY_LINK: Final = "/deploy-approvals/{approval_id}"
 DECLINE_REASONS: Final = ("Too risky without approval", "Wrong project or channel", "Not needed")
 """Why an Approver declines a set-up, picked from a short list (chat-first README, decision 3)."""
-type SetUpDeclineReason = Literal[
+type DeployDeclineReason = Literal[
     "Too risky without approval", "Wrong project or channel", "Not needed"
 ]
 REASONS_NOW: Final[Mapping[str, str]] = {"Too risky without a yes": "Too risky without approval"}
@@ -90,8 +90,8 @@ STEPS: Final[Mapping[int, tuple[ApprovalStep, ...]]] = {
 }
 
 
-def set_up_link(approval_id: ApprovalId) -> str:
-    return SET_UP_LINK.format(approval_id=approval_id)
+def deploy_link(approval_id: ApprovalId) -> str:
+    return DEPLOY_LINK.format(approval_id=approval_id)
 
 
 def set_up_ended(ended: Ended) -> SetUpEnded:
@@ -100,7 +100,7 @@ def set_up_ended(ended: Ended) -> SetUpEnded:
 
 
 @dataclass(frozen=True)
-class SetUpAsk:
+class DeployAsk:
     """What the builder sends for approval: one revision, by its digest, with the parties it
     worked out and the words the Teams card shows."""
 
@@ -196,7 +196,7 @@ class NoSuchRequest:
 type SetUpDecision = Decided | DecisionRefused | NoSuchRequest
 
 
-class SetUpApprovals:
+class DeployApprovals:
     def __init__(
         self,
         db: Database,
@@ -222,7 +222,7 @@ class SetUpApprovals:
     def nudge(self) -> None:
         self._wake.set()
 
-    async def send(self, ask: SetUpAsk) -> SetUpRequest:
+    async def send(self, ask: DeployAsk) -> SetUpRequest:
         """A request for this revision. Sending the same revision again while its request still
         waits answers that request."""
         async with self._db.transaction("orchestration") as uow:
@@ -336,7 +336,7 @@ class SetUpApprovals:
         principal: Principal,
         verdict: Verdict,
         seen_digest: Digest,
-        reason: SetUpDeclineReason | None,
+        reason: DeployDeclineReason | None,
     ) -> SetUpDecision:
         """The gate's rules decide alone. A decline needs a reason from the short list, which the
         route holds to; it rides along only on a decline the gate recorded."""
@@ -449,8 +449,8 @@ class SetUpApprovals:
                     name=request.name,
                     in_short=request.in_short,
                     sent_by=names[request.sent_by],
-                    link=set_up_link(request.id),
-                    open_url=f"{self._public_base_url}{set_up_link(request.id)}",
+                    link=deploy_link(request.id),
+                    open_url=f"{self._public_base_url}{deploy_link(request.id)}",
                     not_deciding=tuple(sorted({names[p] for p in request.parties})),
                     approvers=2 if len(request.policy.steps) == 2 else 1,
                 )
@@ -598,7 +598,7 @@ class SetUpApprovals:
             verdict=verdict,
             by=by,
             use_case_name=request.name,
-            open_url=f"{self._public_base_url}{set_up_link(request.id)}",
+            open_url=f"{self._public_base_url}{deploy_link(request.id)}",
             reason=reason,
             nothing=NOTHING_SET_UP,
         )

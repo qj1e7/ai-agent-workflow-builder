@@ -142,6 +142,23 @@ from platform_api.orchestration.connections import (
     Connections,
     ConnectionState,
 )
+from platform_api.orchestration.deploy_approvals import (
+    DECLINE_REASONS,
+    ApprovedSetUp,
+    DeployApprovals,
+    DeployAsk,
+    DeployDeclineReason,
+    NoSuchRequest,
+    SetUpEnded,
+    SetUpFinished,
+    SetUps,
+    SetUpState,
+    TryAgain,
+    deploy_link,
+    set_up_ended,
+)
+from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
+from platform_api.orchestration.deploy_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
     Expected,
@@ -244,23 +261,6 @@ from platform_api.orchestration.schedule_store import (
     held_words,
 )
 from platform_api.orchestration.service import RunDetail
-from platform_api.orchestration.setup_approvals import (
-    DECLINE_REASONS,
-    ApprovedSetUp,
-    NoSuchRequest,
-    SetUpApprovals,
-    SetUpAsk,
-    SetUpDeclineReason,
-    SetUpEnded,
-    SetUpFinished,
-    SetUps,
-    SetUpState,
-    TryAgain,
-    set_up_ended,
-    set_up_link,
-)
-from platform_api.orchestration.setup_approvals import Decided as SetUpDecided
-from platform_api.orchestration.setup_approvals import DecisionRefused as SetUpRefused
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     DONT_FIT,
@@ -412,19 +412,19 @@ __all__ = [
     "Verdict",
     "DECLINE_REASONS",
     "ApprovedSetUp",
-    "SetUpDeclineReason",
+    "DeployDeclineReason",
     "SetUpEnded",
     "set_up_ended",
     "NoSuchRequest",
-    "SetUpApprovals",
+    "DeployApprovals",
     "SlackChannels",
     "ChannelList",
-    "SetUpAsk",
+    "DeployAsk",
     "SetUpFinished",
     "SetUps",
     "SetUpState",
     "TryAgain",
-    "set_up_link",
+    "deploy_link",
     "SetUpDecided",
     "SetUpRefused",
     "DrafterFacts",

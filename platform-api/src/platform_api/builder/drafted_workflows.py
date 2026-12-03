@@ -62,6 +62,8 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import (
     AfterYesView,
     ChangeEvidenceView,
+    DeployApprovalView,
+    DeployDecisionIn,
     DraftAnswerIn,
     DraftedApprovalView,
     DraftedInN8nView,
@@ -74,8 +76,6 @@ from platform_api.builder.drafted_views import (
     ListedState,
     RefinementView,
     SandboxState,
-    SetUpApprovalView,
-    SetUpDecisionIn,
     report_settings,
     setting_views,
 )
@@ -118,6 +118,8 @@ from platform_api.orchestration import (
     ChannelList,
     Closed,
     Declined,
+    DeployApprovals,
+    DeployAsk,
     DraftCopyOut,
     DrafterFacts,
     Ended,
@@ -141,8 +143,6 @@ from platform_api.orchestration import (
     SandboxEditing,
     SandboxRefused,
     SavedDraft,
-    SetUpApprovals,
-    SetUpAsk,
     SetUpDecided,
     SetUpFinished,
     SetUpRefused,
@@ -157,9 +157,9 @@ from platform_api.orchestration import (
     add_yes,
     attach_keys,
     block_id,
+    deploy_link,
     grade,
     set_up_ended,
-    set_up_link,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
@@ -566,7 +566,7 @@ class DraftedWorkflows:
         self,
         db: Database,
         drafting: Drafting,
-        approvals: SetUpApprovals,
+        approvals: DeployApprovals,
         facts: Facts,
         n8n: SettingUp | None,
         public_base_url: str,
@@ -937,7 +937,7 @@ class DraftedWorkflows:
                 )
                 return Refused(COULDNT_DRAFT)
             await self._approvals.send(
-                SetUpAsk(
+                DeployAsk(
                     drafted_id=drafted_id,
                     revision=newest.number,
                     digest=Digest(newest.digest),
@@ -1384,7 +1384,7 @@ class DraftedWorkflows:
 
     async def approval(
         self, approval_id: str, viewer: Principal, reworded: bool = False
-    ) -> SetUpApprovalView | None:
+    ) -> DeployApprovalView | None:
         state = await self._approvals.get(ApprovalId(approval_id))
         if state is None:
             return None
@@ -1398,7 +1398,7 @@ class DraftedWorkflows:
         checked = await self._checked(kept, revision, viewer.user_id)
         refusal = await self._approvals.why_not(state, viewer)
         why_not = WHY_NOT[refusal] if refusal is not None else _held_by_today(checked)
-        return SetUpApprovalView(
+        return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=kept.drafted_id,
             revision=revision.number,
@@ -1415,7 +1415,7 @@ class DraftedWorkflows:
 
     async def _side_approval(
         self, side: ApprovalSide, state: SetUpState, viewer: Principal, reworded: bool
-    ) -> SetUpApprovalView | None:
+    ) -> DeployApprovalView | None:
         """A fix's or a change's set-up approval: the new version's report and its evidence,
         which its side works out, under the gate's own rule."""
         shown = await side.approval(state, viewer, reworded)
@@ -1423,7 +1423,7 @@ class DraftedWorkflows:
             return None
         refusal = await self._approvals.why_not(state, viewer)
         why_not = WHY_NOT[refusal] if refusal is not None else shown.held
-        return SetUpApprovalView(
+        return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
             revision=state.request.revision,
@@ -1441,8 +1441,8 @@ class DraftedWorkflows:
         )
 
     async def decide(
-        self, approval_id: str, viewer: Principal, decision: SetUpDecisionIn
-    ) -> tuple[SetUpApprovalView, bool] | Forbidden | NotFound:
+        self, approval_id: str, viewer: Principal, decision: DeployDecisionIn
+    ) -> tuple[DeployApprovalView, bool] | Forbidden | NotFound:
         """The gate decides. True with a decision recorded now, False with one recorded before."""
         verdict = Verdict.APPROVE if decision.verdict == "approve" else Verdict.DECLINE
         if verdict is Verdict.APPROVE:
@@ -2107,7 +2107,7 @@ def _approval_view(state: SetUpState) -> DraftedApprovalView:
             status_words = "waiting"
     return DraftedApprovalView(
         approval_id=request.id,
-        link=set_up_link(request.id),
+        link=deploy_link(request.id),
         status=status_words,
         sent_by=state.names.get(request.sent_by, "Someone"),
         sent_at=request.created_at,

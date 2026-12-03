@@ -9,7 +9,7 @@ from platform_api.auth import DevUsers, Me
 from platform_api.builder import TEMPLATES
 from platform_api.builder.changes import ChangeView, WorkflowChangeOut
 from platform_api.builder.drafted_views import DraftedListView
-from platform_api.builder.drafted_workflows import DraftedWorkflowView, SetUpApprovalView
+from platform_api.builder.drafted_workflows import DeployApprovalView, DraftedWorkflowView
 from platform_api.builder.home import HomeOut
 from platform_api.builder.http import SuggestOut, TemplateList, UseCaseView
 from platform_api.builder.models import (
@@ -397,16 +397,16 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         )
     },
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
-    "builder/setup-approval.bob.json": TypeAdapter(SetUpApprovalView),
-    "builder/setup-approval.change.bob.json": TypeAdapter(SetUpApprovalView),
+    "builder/setup-approval.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/setup-approval.change.bob.json": TypeAdapter(DeployApprovalView),
     "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{
         f"builder/change.{state}.json": TypeAdapter(ChangeView)
         for state in ("open", "read-back", "checked", "waiting", "live", "declined")
     },
-    "builder/setup-approval.carol.json": TypeAdapter(SetUpApprovalView),
-    "builder/setup-approval.withdrawn.json": TypeAdapter(SetUpApprovalView),
+    "builder/setup-approval.carol.json": TypeAdapter(DeployApprovalView),
+    "builder/setup-approval.withdrawn.json": TypeAdapter(DeployApprovalView),
     **{
         f"builder/explain-wording.{path.stem}.json": TypeAdapter(CodeWording)
         for path in GOLDEN.glob("*.json")

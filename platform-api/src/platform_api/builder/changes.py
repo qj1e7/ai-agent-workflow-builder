@@ -98,6 +98,8 @@ from platform_api.orchestration import (
     CanEdit,
     Closed,
     Declined,
+    DeployApprovals,
+    DeployAsk,
     DraftCopyOut,
     Ended,
     Grade,
@@ -106,8 +108,6 @@ from platform_api.orchestration import (
     SandboxDidntAnswer,
     SandboxDown,
     SandboxRefused,
-    SetUpApprovals,
-    SetUpAsk,
     SetUpFinished,
     SetUpState,
     TryAgain,
@@ -536,7 +536,7 @@ class Changes:
     def __init__(
         self,
         db: Database,
-        approvals: SetUpApprovals,
+        approvals: DeployApprovals,
         editors: Editors | None,
         sandbox: Copying | None,
         simulations: Simulations,
@@ -764,7 +764,7 @@ class Changes:
         report = await self._report(row)
         base = await _version_document(conn, row.use_case_id, row.base_version)
         request = await self._approvals.send(
-            SetUpAsk(
+            DeployAsk(
                 drafted_id=change_id,
                 revision=row.base_version + 1,
                 digest=Digest(row.digest),

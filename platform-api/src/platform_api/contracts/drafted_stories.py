@@ -22,11 +22,11 @@ from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     READ_BACK,
     STILL_DRAFTING,
+    DeployApprovalView,
     DraftedApprovalView,
     DraftedInN8nView,
     DraftedSetUpView,
     DraftedWorkflowView,
-    SetUpApprovalView,
     answer_first,
     report_settings,
     setting_views,
@@ -48,7 +48,7 @@ from platform_api.orchestration import (
     WorkflowPlan,
     add_yes,
     attach_keys,
-    set_up_link,
+    deploy_link,
     workflow_digest,
 )
 from platform_api.orchestration.agents import FailureNote
@@ -305,7 +305,7 @@ def _approval(status: str, posted: str = "sent") -> DraftedApprovalView:
     return DraftedApprovalView.model_validate(
         {
             "approval_id": APPROVAL_ID,
-            "link": set_up_link(ApprovalId(APPROVAL_ID)),
+            "link": deploy_link(ApprovalId(APPROVAL_ID)),
             "status": status,
             "sent_by": "Carol",
             "sent_at": SENT,
@@ -343,7 +343,7 @@ def drafted_fixtures() -> dict[str, WireModel]:
             "sandbox": _sandbox(state="removed"),
         }
     )
-    page = SetUpApprovalView(
+    page = DeployApprovalView(
         approval_id=APPROVAL_ID,
         drafted_id=DRAFTED_ID,
         revision=2,

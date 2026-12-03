@@ -21,6 +21,7 @@ from platform_api.orchestration import (
     TeamsPost,
 )
 from platform_api.orchestration.connections import Reading
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people import Person
 from platform_api.orchestration.people_store import People, PersonRow
 from platform_api.orchestration.person_runs import runs_of
@@ -34,7 +35,6 @@ from platform_api.orchestration.runs import (
     Succeeded,
 )
 from platform_api.orchestration.service import RunDetail
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.store import RunRecord
 from platform_api.shared import (
     TEAM_TIME_ZONE,
@@ -57,10 +57,10 @@ from tests.test_builder_http import NothingLearned
 from tests.test_builder_lifecycle import ModelConnected
 from tests.test_card_runs import output, ticket
 from tests.test_connections import DOWN, Rig
+from tests.test_deploy_approvals import ASK, Channel
 from tests.test_n8n_builder import WRITES
 from tests.test_n8n_lifecycle import Workflows
 from tests.test_orchestrator import Harness, open_harness
-from tests.test_setup_approvals import ASK, Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -84,7 +84,7 @@ EMPTY = {
     "questions_for_me": [],
     "questions_for_me_total": 0,
     "needs_next": None,
-    "setup_approvals": [],
+    "deploy_approvals": [],
     "waiting_on_others": [],
     "waiting_on_others_total": 0,
     "waiting_on_others_next": None,
@@ -140,7 +140,7 @@ class Lab:
     client: httpx.AsyncClient
     people: People
     rig: Rig
-    setups: SetUpApprovals
+    setups: DeployApprovals
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         headers = {"X-Dev-User": user}
@@ -198,7 +198,7 @@ async def lab(postgres: PostgresUrls) -> AsyncIterator[Lab]:
         app.state.people = people
         requests = TeamRequests(h.db, NoTeams(), h.orchestrator, h.log, "http://localhost:8000")
         app.state.team_requests = requests
-        setups = SetUpApprovals(h.db, Channel(), people, "http://localhost:8000", TEAM_TIME_ZONE)
+        setups = DeployApprovals(h.db, Channel(), people, "http://localhost:8000", TEAM_TIME_ZONE)
         app.state.home = Home(
             builder, h.orchestrator, people, requests, connections, watchlist, setups
         )
@@ -736,18 +736,18 @@ async def test_a_set_up_approval_is_in_needs_you_for_each_approver_who_may_decid
     request = await lab.setups.send(ASK)
 
     bob = await lab.home("bob")
-    assert bob["setup_approvals"] == [
+    assert bob["deploy_approvals"] == [
         {
             "approval_id": request.id,
             "drafted_id": "dw_1",
             "name": "Release check",
             "sent_by_name": "Alice",
-            "sent_at": bob["setup_approvals"][0]["sent_at"],
-            "link": f"/setup-approvals/{request.id}",
+            "sent_at": bob["deploy_approvals"][0]["sent_at"],
+            "link": f"/deploy-approvals/{request.id}",
         }
     ]
-    assert (await lab.home("alice"))["setup_approvals"] == [], "Alice sent it"
-    assert (await lab.home("carol"))["setup_approvals"] == [], "Carol is no Approver"
+    assert (await lab.home("alice"))["deploy_approvals"] == [], "Alice sent it"
+    assert (await lab.home("carol"))["deploy_approvals"] == [], "Carol is no Approver"
 
 
 async def test_confirmations_come_the_newest_first(lab: Lab):

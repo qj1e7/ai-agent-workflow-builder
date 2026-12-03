@@ -21,7 +21,7 @@ from platform_api.builder.workflow_report import (
     Words,
     quoted,
 )
-from platform_api.orchestration import DrafterFacts, SetUpDeclineReason
+from platform_api.orchestration import DeployDeclineReason, DrafterFacts
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
@@ -384,7 +384,7 @@ class ChangeEvidenceView(WireModel):
     simulation: SimulationView = Field(description="Its scenarios on practice systems.")
 
 
-class SetUpApprovalView(WireModel):
+class DeployApprovalView(WireModel):
     """A set-up approval as the approval page shows it: code's report of the exact revision the
     digest binds, and whether this person may decide it now, by the run gate's own rule."""
 
@@ -450,10 +450,10 @@ class DraftSimulationIn(WireIn):
     revision: int = Field(ge=1, description="The newest revision, to try on practice systems.")
 
 
-class SetUpDecisionIn(WireIn):
+class DeployDecisionIn(WireIn):
     verdict: Literal["approve", "decline"]
     digest: str
-    reason: SetUpDeclineReason | None = Field(
+    reason: DeployDeclineReason | None = Field(
         default=None, description="Needed to decline, from the short list. None to approve."
     )
 

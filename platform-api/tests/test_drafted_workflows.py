@@ -50,17 +50,17 @@ from platform_api.orchestration import (
     WorkflowPlan,
     workflow_digest,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
 from platform_api.shared import TEAM_TIME_ZONE, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import hacker_news, release_check
-from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -364,7 +364,7 @@ class Facts:
 class Lab:
     db: Database
     drafted: DraftedWorkflows
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
     drafter: Drafter
     n8n: N8n
     channel: Channel
@@ -440,7 +440,7 @@ async def lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Lab]:
     assert await people.seed_dev(DEV_PEOPLE)
     channel, drafter, n8n = Channel(), Drafter(), N8n()
     sandbox, editors, facts = Sandbox(), Editors(), Facts()
-    approvals = SetUpApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db,
         drafter,
@@ -741,16 +741,16 @@ async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab
 
     assert sent.json()["state"] == "waiting"
     approval = sent.json()["approval"]
-    assert approval["link"] == f"/setup-approvals/{approval['approval_id']}"
+    assert approval["link"] == f"/deploy-approvals/{approval['approval_id']}"
     [notice] = lab.channel.posted
     assert sorted(notice.not_deciding) == ["Alice", "Carol"]
-    page = await lab.call("alice", "GET", f"/api/v1/setup-approvals/{approval['approval_id']}")
+    page = await lab.call("alice", "GET", f"/api/v1/deploy-approvals/{approval['approval_id']}")
     assert page.json()["you_can_decide"] is False
     assert page.json()["why_not"].startswith("You can't approve it.")
     refused = await lab.call(
         "alice",
         "POST",
-        f"/api/v1/setup-approvals/{approval['approval_id']}/decisions",
+        f"/api/v1/deploy-approvals/{approval['approval_id']}/decisions",
         {"verdict": "approve", "digest": page.json()["digest"]},
     )
     assert refused.status_code == 403
@@ -761,13 +761,13 @@ async def test_bob_s_yes_sets_the_approved_digest_up_as_a_draft(lab: Lab):
     drafted_id = view["drafted_id"]
     sent = (await lab.send(drafted_id, view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     assert page["you_can_decide"] is True
 
     r = await lab.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert r.status_code == 201, r.text
@@ -797,12 +797,12 @@ async def test_a_workflow_n8n_holds_otherwise_than_approved_is_not_set_up(lab: L
     view = await lab.start()
     sent = (await lab.send(view["drafted_id"], view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
 
     await lab.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     await lab.approvals.work_once()
@@ -817,8 +817,8 @@ async def test_a_decline_needs_a_reason_from_the_short_list(lab: Lab):
     view = await lab.start()
     sent = (await lab.send(view["drafted_id"], view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
-    path = f"/api/v1/setup-approvals/{approval_id}/decisions"
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+    path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
 
     bare = await lab.call("bob", "POST", path, {"verdict": "decline", "digest": page["digest"]})
     made_up = await lab.call(
@@ -843,11 +843,11 @@ async def test_a_set_up_n8n_didn_t_take_can_be_tried_again(lab: Lab, db: Databas
     view = await lab.start()
     sent = (await lab.send(view["drafted_id"], view["revision"])).json()
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     await lab.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     from datetime import timedelta

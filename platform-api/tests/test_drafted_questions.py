@@ -187,7 +187,7 @@ async def test_whoever_answers_is_a_party_to_the_set_up_approval(lab: Lab):
     sent = (await lab.send(view["drafted_id"], view["revision"], user="carol")).json()
 
     page = await lab.call(
-        "alice", "GET", f"/api/v1/setup-approvals/{sent['approval']['approval_id']}"
+        "alice", "GET", f"/api/v1/deploy-approvals/{sent['approval']['approval_id']}"
     )
     assert page.json()["you_can_decide"] is False
 

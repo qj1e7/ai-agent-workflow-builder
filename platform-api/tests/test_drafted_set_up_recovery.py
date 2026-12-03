@@ -31,7 +31,7 @@ __all__ = ["lab"]
 
 
 async def page(lab: Lab, approval_id: str, user: str = "bob") -> dict[str, Any]:
-    r = await lab.call(user, "GET", f"/api/v1/setup-approvals/{approval_id}")
+    r = await lab.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -43,7 +43,7 @@ async def decide(
     body: dict[str, Any] = {"verdict": verdict, "digest": digest}
     if verdict == "decline":
         body["reason"] = "Not needed"
-    return await lab.call(user, "POST", f"/api/v1/setup-approvals/{approval_id}/decisions", body)
+    return await lab.call(user, "POST", f"/api/v1/deploy-approvals/{approval_id}/decisions", body)
 
 
 async def sent(lab: Lab) -> tuple[str, str]:

@@ -17,6 +17,15 @@ from platform_api.orchestration.approvals import (
     Refusal,
     Verdict,
 )
+from platform_api.orchestration.deploy_approvals import (
+    ApprovedSetUp,
+    Decided,
+    DecisionRefused,
+    DeployApprovals,
+    DeployAsk,
+    SetUpFinished,
+    TryAgain,
+)
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalOutcome,
@@ -26,15 +35,6 @@ from platform_api.orchestration.dispatch import (
     SetUpNotice,
 )
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.setup_approvals import (
-    ApprovedSetUp,
-    Decided,
-    DecisionRefused,
-    SetUpApprovals,
-    SetUpAsk,
-    SetUpFinished,
-    TryAgain,
-)
 from platform_api.shared import TEAM_TIME_ZONE, Digest, Principal, SeedPerson
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL
@@ -42,7 +42,7 @@ from tests.support import ALICE, BOB, CAROL
 pytestmark = pytest.mark.anyio
 
 DIGEST = Digest("d" * 64)
-ASK = SetUpAsk(
+ASK = DeployAsk(
     drafted_id="dw_1",
     revision=1,
     digest=DIGEST,
@@ -89,7 +89,7 @@ class SetUps:
 
 @dataclass
 class Lab:
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
     channel: Channel
     setups: SetUps
 
@@ -103,7 +103,7 @@ async def lab(db: Database) -> Lab:
     people = People(db)
     assert await people.seed_dev(seed)
     channel, setups = Channel(), SetUps()
-    approvals = SetUpApprovals(
+    approvals = DeployApprovals(
         db,
         channel,
         people,
@@ -121,7 +121,7 @@ async def test_a_sent_revision_is_posted_in_teams_with_who_can_t_decide(lab: Lab
 
     [notice] = lab.channel.posted
     assert notice.approval_id == request.id
-    assert notice.open_url == f"https://portal.example/setup-approvals/{request.id}"
+    assert notice.open_url == f"https://portal.example/deploy-approvals/{request.id}"
     assert (notice.sent_by, notice.not_deciding) == ("Alice", ("Alice",))
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.post == "sent"
@@ -253,7 +253,7 @@ async def test_a_discarded_draft_withdraws_its_request_and_leaves_a_decided_one_
     assert state is not None and state.status == Closed(Ended.WITHDRAWN)
     assert [o.verdict for o in lab.channel.updated] == ["withdrawn"]
     assert lab.setups.asked == []
-    other = await lab.approvals.send(SetUpAsk(**{**ASK.__dict__, "drafted_id": "dw_2"}))
+    other = await lab.approvals.send(DeployAsk(**{**ASK.__dict__, "drafted_id": "dw_2"}))
     await lab.approvals.decide(other.id, BOB, Verdict.APPROVE, DIGEST, None)
     await lab.approvals.withdraw_waiting("dw_2")
     after = await lab.approvals.get(other.id)
@@ -263,7 +263,7 @@ async def test_a_discarded_draft_withdraws_its_request_and_leaves_a_decided_one_
 async def test_sending_another_revision_replaces_the_one_that_waits(lab: Lab):
     first = await lab.approvals.send(ASK)
     second = await lab.approvals.send(
-        SetUpAsk(**{**ASK.__dict__, "revision": 2, "digest": Digest("e" * 64)})
+        DeployAsk(**{**ASK.__dict__, "revision": 2, "digest": Digest("e" * 64)})
     )
 
     state = await lab.approvals.get(first.id)

@@ -1,5 +1,5 @@
 """P4. An Approver never approves their own work. Today a deploy is a set-up approval, decided at
-POST /setup-approvals/{id}/decisions, which also decides changes and fixes. Its parties are
+POST /deploy-approvals/{id}/decisions, which also decides changes and fixes. Its parties are
 everyone who described the draft, answered its questions, changed it or sent it, and each is
 refused there and told why on the approval page. Someone who isn't an Approver is refused too,
 and an Approver who isn't a party decides. A run waiting for approval refuses its own parties the
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab"]
 
 DECIDES = {
-    "/api/v1/setup-approvals/{approval_id}/decisions": "a set-up, a change or a fix going live, "
+    "/api/v1/deploy-approvals/{approval_id}/decisions": "a set-up, a change or a fix going live, "
     "today's deploy: test_a_party_to_a_set_up_never_approves_it",
     "/api/v1/approvals/{approval_id}/decisions": "a run waiting for approval: "
     "test_a_party_to_a_run_never_approves_it",
@@ -48,8 +48,8 @@ DECIDES = {
 """Every route that may decide an approval, and what it decides. A new one fails the check until
 it has a row here, and one that decides a deploy also refuses every party."""
 
-DECIDE = "/api/v1/setup-approvals/{}/decisions"
-PAGE = "/api/v1/setup-approvals/{}"
+DECIDE = "/api/v1/deploy-approvals/{}/decisions"
+PAGE = "/api/v1/deploy-approvals/{}"
 
 
 def test_every_route_that_may_decide_an_approval_is_listed():

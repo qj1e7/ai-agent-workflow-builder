@@ -66,11 +66,11 @@ async def test_a_sent_draft_stays_listed_until_it_is_set_up(lab: Lab):
     assert (waiting["state"], waiting["sent_at"]) == ("waiting", sent["approval"]["sent_at"])
 
     approval_id = sent["approval"]["approval_id"]
-    page = (await lab.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     r = await lab.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert r.status_code == 201, r.text

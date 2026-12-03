@@ -87,13 +87,13 @@ def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
     approval_id = sent["approval"]["approval_id"]
     assert sent["state"] == "waiting"
 
-    as_carol = api.get("carol", f"/api/v1/setup-approvals/{approval_id}")
+    as_carol = api.get("carol", f"/api/v1/deploy-approvals/{approval_id}")
     assert as_carol["you_can_decide"] is False, "the sender is a party"
-    page = api.get("bob", f"/api/v1/setup-approvals/{approval_id}")
+    page = api.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
     assert page["you_can_decide"] is True
     api.post(
         "bob",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
         expect=(201,),
     )
@@ -125,7 +125,7 @@ def test_a_drafted_release_check_is_approved_by_another_and_set_up_as_a_draft(
 
     messages = api.get("bob", "/api/v1/teams-stub/messages")["messages"]
     [card] = [m for m in messages if m["approval_id"] == approval_id]
-    assert (card["run_id"], card["link"]) == (None, f"/setup-approvals/{approval_id}")
+    assert (card["run_id"], card["link"]) == (None, f"/deploy-approvals/{approval_id}")
     api.delete("alice", f"/api/v1/use-cases/{use_case_id}", expect=(200,))
 
 

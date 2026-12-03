@@ -96,10 +96,10 @@ def test_a_workflow_built_in_the_sandbox_is_read_back_approved_and_set_up(
     revision = {"revision": view["revision"]}
     sent = api.post(erin, f"/api/v1/drafted-workflows/{drafted_id}/send", revision, expect=(200,))
     approval_id = sent.json()["approval"]["approval_id"]
-    page = api.get("bob", f"/api/v1/setup-approvals/{approval_id}")
+    page = api.get("bob", f"/api/v1/deploy-approvals/{approval_id}")
     api.post(
         "bob",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
         expect=(201,),
     )

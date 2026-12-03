@@ -57,20 +57,20 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals, DeployAsk, SetUpRequest
 from platform_api.orchestration.n8n import N8nError, N8nWorkflow
 from platform_api.orchestration.n8n_calls import Recorded
 from platform_api.orchestration.people_store import People
-from platform_api.orchestration.setup_approvals import SetUpApprovals, SetUpAsk, SetUpRequest
 from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTries
 from tests.support import TEAM_ZONE
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_workflows import Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_fix_turn_back_on import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
 from tests.test_n8n_versions import DAVE_IN_N8N, Versions, at_seven_thirty, lab, v, without_yes
-from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -101,7 +101,7 @@ class Gated:
 class ChangeLab:
     v: Versions
     changes: Changes
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
     sandbox: Sandbox
     tries: Tries
     channel: Channel
@@ -141,7 +141,7 @@ class ChangeLab:
         return use_case_id, workflow_id, await self.send(change)
 
     async def page(self, approval_id: str, user: str) -> dict[str, Any]:
-        r = await self.call(user, "GET", f"/api/v1/setup-approvals/{approval_id}")
+        r = await self.call(user, "GET", f"/api/v1/deploy-approvals/{approval_id}")
         assert r.status_code == 200, r.text
         return r.json()
 
@@ -151,7 +151,7 @@ class ChangeLab:
         if verdict == "decline":
             body["reason"] = "Not needed"
         return await self.call(
-            user, "POST", f"/api/v1/setup-approvals/{approval_id}/decisions", body
+            user, "POST", f"/api/v1/deploy-approvals/{approval_id}/decisions", body
         )
 
     def copy_of(self, change_id: str) -> str | None:
@@ -171,7 +171,7 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
     db = lab.h.db
     people: People = lab.app.state.people
     channel = Channel()
-    approvals = SetUpApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, channel, people, "https://portal.example", TEAM_TIME_ZONE)
     drafted = DraftedWorkflows(
         db,
         Drafter(),
@@ -705,7 +705,7 @@ async def test_a_change_to_who_can_use_a_system_needs_two_approvers_in_turn(
     bob = await c.page(approval_id, "bob")
     assert bob["you_can_decide"] is False, "nobody gives both"
     assert (await c.change(sent["change_id"]))["state"] == "sent"
-    carol = await c.call("carol", "GET", f"/api/v1/setup-approvals/{approval_id}")
+    carol = await c.call("carol", "GET", f"/api/v1/deploy-approvals/{approval_id}")
     assert carol.json()["you_can_decide"] is False
     decided = await c.call("carol", "POST", f"/api/v1/changes/{sent['change_id']}/discard")
     assert (decided.status_code, decided.json()["detail"]) == (409, DECIDED)
@@ -1002,7 +1002,7 @@ async def test_safety_a_reopen_and_done_while_it_is_sent_never_bind_the_yes_to_a
         done = await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/done")
         return done.status_code
 
-    async def asked_while_racing(ask: SetUpAsk) -> SetUpRequest:
+    async def asked_while_racing(ask: DeployAsk) -> SetUpRequest:
         raced.append(asyncio.ensure_future(reopened_and_done()))
         await waits_for_a_lock_or_ends(c, raced[0])
         return await send(ask)

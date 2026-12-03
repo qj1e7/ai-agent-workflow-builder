@@ -44,14 +44,15 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.workflow_report import HIDDEN
 from platform_api.db import Database, utcnow
 from platform_api.orchestration import SandboxRefused, SimulationClient
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.sandbox import SandboxAccount
 from platform_api.orchestration.sandbox_staff import SET_PASSWORD
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls, truncate_all
 from tests.fake_n8n import OWNER_PROJECT
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import (
     Channels,
@@ -63,7 +64,6 @@ from tests.test_drafted_workflows import (
     drafted,
 )
 from tests.test_n8n_versions import saved_in_n8ns_editor
-from tests.test_setup_approvals import Channel
 from tests.test_simulation_gateway import SANDBOX_SECRET, START_SECRET, Gateway, sandbox_of
 
 pytestmark = pytest.mark.anyio
@@ -89,7 +89,7 @@ class Lab:
     db: Database
     clock: Clock
     drafted: DraftedWorkflows
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
     drafter: Drafter
     sandbox: Sandbox
     client: httpx.AsyncClient
@@ -138,11 +138,11 @@ class Lab:
         sent = await self.call("carol", "POST", path, {"revision": view["revision"]})
         assert sent.status_code == 200, sent.text
         approval_id = sent.json()["approval"]["approval_id"]
-        page = (await self.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+        page = (await self.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
         decided = await self.call(
             "bob",
             "POST",
-            f"/api/v1/setup-approvals/{approval_id}/decisions",
+            f"/api/v1/deploy-approvals/{approval_id}/decisions",
             {"verdict": "approve", "digest": page["digest"]},
         )
         assert decided.status_code == 201, decided.text
@@ -195,7 +195,7 @@ async def lab_of(
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
     drafter = Drafter(answers=[drafted(release_check()), drafted(release_check("friday 09:00"))])
-    approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     editors = Editors()
     drafted_workflows = DraftedWorkflows(
         db,

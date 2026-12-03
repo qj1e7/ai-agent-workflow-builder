@@ -21,9 +21,9 @@ from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.db import Database
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.scenario_grades import WAIT_LIMIT_SECONDS
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_driver import (
     DIDNT_ANSWER,
     NotSimulated,
@@ -38,9 +38,9 @@ from platform_api.orchestration.simulation_gateway import (
 from platform_api.shared import TEAM_TIME_ZONE
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import WORDS, Channels, Drafter, Facts, N8n, drafted
-from tests.test_setup_approvals import Channel
 
 pytestmark = pytest.mark.anyio
 
@@ -120,7 +120,7 @@ class Bench:
     simulations: Simulations
     driver: Driver
     client: httpx.AsyncClient
-    approvals: SetUpApprovals
+    approvals: DeployApprovals
 
     async def call(self, user: str, method: str, path: str, body: Any = None) -> httpx.Response:
         return await self.client.request(method, path, headers={"X-Dev-User": user}, json=body)
@@ -165,7 +165,7 @@ async def bench_of(
 ) -> AsyncIterator[Bench]:
     people = People(db)
     assert await people.seed_dev(DEV_PEOPLE)
-    approvals = SetUpApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
     simulations = Simulations(db, driver) if limit is None else Simulations(db, driver, limit=limit)
     drafted_workflows = DraftedWorkflows(
         db,
@@ -558,11 +558,11 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     )
     assert sent.status_code == 200, sent.text
     approval_id = sent.json()["approval"]["approval_id"]
-    page = (await bench.call("bob", "GET", f"/api/v1/setup-approvals/{approval_id}")).json()
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
     decided = await bench.call(
         "bob",
         "POST",
-        f"/api/v1/setup-approvals/{approval_id}/decisions",
+        f"/api/v1/deploy-approvals/{approval_id}/decisions",
         {"verdict": "approve", "digest": page["digest"]},
     )
     assert decided.status_code == 201, decided.text

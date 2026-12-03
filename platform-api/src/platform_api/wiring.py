@@ -59,6 +59,7 @@ from platform_api.orchestration.connections import (
     model_probe,
     practice_teams,
 )
+from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     ApprovalChannel,
@@ -115,7 +116,6 @@ from platform_api.orchestration.runs import (
 from platform_api.orchestration.sandbox_staff import SandboxStaff
 from platform_api.orchestration.schedule_store import ScheduleBook
 from platform_api.orchestration.service import Orchestrator
-from platform_api.orchestration.setup_approvals import SetUpApprovals
 from platform_api.orchestration.simulation_driver import SimulationClient, SimulationDriver
 from platform_api.orchestration.simulation_model import SimulationModel, connected_model
 from platform_api.orchestration.slack_channels import SlackChannels
@@ -151,7 +151,7 @@ class Services:
     drafted: DraftedWorkflows
     simulations: Simulations
     use_case_simulations: UseCaseSimulations
-    setup_approvals: SetUpApprovals
+    deploy_approvals: DeployApprovals
     home: Home
     watchlist: Watchlist
     team_requests: TeamRequests
@@ -665,11 +665,11 @@ async def build(settings: Settings) -> Services:
     team_requests = TeamRequests(
         db, request_channel, orchestrator, activity, settings.public_base_url
     )
-    setup_approvals = SetUpApprovals(
+    deploy_approvals = DeployApprovals(
         db, webhook or teams, people, settings.public_base_url, settings.team_time_zone
     )
     home = Home(
-        builder, orchestrator, people, team_requests, connections, watchlist, setup_approvals
+        builder, orchestrator, people, team_requests, connections, watchlist, deploy_approvals
     )
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
@@ -677,7 +677,7 @@ async def build(settings: Settings) -> Services:
     drafted = DraftedWorkflows(
         db,
         WorkflowDrafting(db, model_settings, agents),
-        setup_approvals,
+        deploy_approvals,
         facts,
         n8n.drafts,
         settings.public_base_url,
@@ -690,13 +690,13 @@ async def build(settings: Settings) -> Services:
         sandbox=simulation_client,
         tell_flow=settings.teams_tell_webhook_url is not None,
     )
-    setup_approvals.serve(drafted)
+    deploy_approvals.serve(drafted)
     fixes = Fixes(
         db,
         activity,
         RunsInN8n(db, n8n.landing),
         drafted,
-        setup_approvals,
+        deploy_approvals,
         agents,
         ConnectedModel(connected_model(db, model_settings)),
         BuilderTries(builder, orchestrator),
@@ -712,7 +712,7 @@ async def build(settings: Settings) -> Services:
     # decision 5), so only where the sandbox's editor is linked.
     changes = Changes(
         db,
-        setup_approvals,
+        deploy_approvals,
         sandbox_staff,
         simulation_client if in_sandbox else None,
         simulations,
@@ -780,7 +780,7 @@ async def build(settings: Settings) -> Services:
             refinements,
         ),
         refinements=refinements,
-        setup_approvals=setup_approvals,
+        deploy_approvals=deploy_approvals,
         home=home,
         watchlist=watchlist,
         team_requests=team_requests,
@@ -850,7 +850,7 @@ class Runner:
             asyncio.create_task(self._services.connections.check_forever(self._stop))
         )
         self._tasks.append(
-            asyncio.create_task(self._services.setup_approvals.work_forever(self._stop))
+            asyncio.create_task(self._services.deploy_approvals.work_forever(self._stop))
         )
         if (fixes := self._services.fixes) is not None:
             self._tasks.append(asyncio.create_task(fixes.work_forever(self._stop)))
@@ -865,7 +865,7 @@ class Runner:
         self._stop.set()
         self._services.orchestrator.nudge()
         self._services.sandbox_staff.nudge()
-        self._services.setup_approvals.nudge()
+        self._services.deploy_approvals.nudge()
         # A simulation takes minutes. Past its limit an unfinished one shows as not finished.
         self._services.simulations.cancel()
         await self._services.drafted.settle()

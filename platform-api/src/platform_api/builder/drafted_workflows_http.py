@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_views import (
+    DeployApprovalView,
+    DeployDecisionIn,
     DraftAnswerIn,
     DraftChangeIn,
     DraftedListView,
@@ -12,8 +14,6 @@ from platform_api.builder.drafted_views import (
     DraftSendIn,
     DraftSimulationIn,
     DraftWorkflowIn,
-    SetUpApprovalView,
-    SetUpDecisionIn,
 )
 from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
@@ -360,7 +360,7 @@ async def set_up_drafted_again(
 
 
 @router.get(
-    "/setup-approvals/{approval_id}",
+    "/deploy-approvals/{approval_id}",
     description="A set-up approval as its page shows it: code's report of the exact revision "
     "its digest binds, and whether the signed-in person may decide it now. A party to it never "
     "may, and nobody may while today's rules find a flag in it, a setting still needed, or a "
@@ -378,7 +378,7 @@ async def read_set_up_approval(
             "is help for the reader, never the check, and stays null when any check fails."
         ),
     ] = False,
-) -> SetUpApprovalView:
+) -> DeployApprovalView:
     view = await drafted.approval(approval_id, principal, reworded)
     if view is None:
         raise HTTPException(404, NO_SUCH_SET_UP)
@@ -386,7 +386,7 @@ async def read_set_up_approval(
 
 
 @router.post(
-    "/setup-approvals/{approval_id}/decisions",
+    "/deploy-approvals/{approval_id}/decisions",
     status_code=201,
     description="An Approver's approve or decline to set up the revision with this digest. One "
     "Approver who is not a party decides. A decline needs a reason from the short list. Once "
@@ -395,7 +395,7 @@ async def read_set_up_approval(
     "or a change to someone's access. 200 when the same decision was recorded before.",
     responses={
         **SIGNED_IN,
-        200: {"model": SetUpApprovalView, "description": "Recorded before"},
+        200: {"model": DeployApprovalView, "description": "Recorded before"},
         403: error_response("This person can't decide it now, with why"),
         404: error_response(NO_SUCH_SET_UP),
         422: error_response(DECLINE_NEEDS_A_REASON),
@@ -403,11 +403,11 @@ async def read_set_up_approval(
 )
 async def decide_set_up(
     approval_id: str,
-    body: SetUpDecisionIn,
+    body: DeployDecisionIn,
     principal: CurrentPrincipal,
     drafted: CurrentDrafted,
     response: Response,
-) -> SetUpApprovalView:
+) -> DeployApprovalView:
     if body.verdict == "decline" and body.reason is None:
         raise HTTPException(422, DECLINE_NEEDS_A_REASON)
     if body.verdict == "approve" and body.reason is not None:
