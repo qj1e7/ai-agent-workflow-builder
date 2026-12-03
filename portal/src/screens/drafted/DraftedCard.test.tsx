@@ -348,6 +348,19 @@ describe('the drafted card’s simulation (ADR 0054, PR 7)', () => {
     expect(words).toContain('Passed Happy path')
   })
 
+  it('names only the block no mock stands in for as not tried, never HTTP Request or Code', () => {
+    const view = simulated as DraftedWorkflowView
+    const why = 'No mock stands in for this block in a simulation, so its output is pinned.'
+    const block = (name: string, kind: 'other') => ({ name, kind, badge: 'n8n' as const, tag: null, next: [] })
+    const blocks = [...view.blocks, block('Call the API', 'other'), block('Tidy the data', 'other'), block('Append to sheet', 'other')]
+    const cases = view.simulation!.cases.filter((c) => c.verdict === 'passed')
+    const sim = { ...view.simulation!, tried: cases.length, passed: cases.length, cases, not_tried: [{ block: 'Append to sheet', why }] }
+    const words = text(card({ ...view, blocks, simulation: sim }))
+    expect(words).toContain(`Tried ${String(cases.length)} cases on practice systems: ${String(cases.length)} passed, but no case tried “Append to sheet”.`)
+    expect(words).toContain(`Not tried in any case: “Append to sheet”. ${why}`)
+    expect(words).not.toMatch(/tried[^.]*(Call the API|Tidy the data|HTTP Request|Code)/)
+  })
+
   it('never blocks Deploy to live: a failed case leaves the same buttons as no simulation at all', () => {
     expect(buttons(card(simulated as DraftedWorkflowView))).toEqual(buttons(card(ready as DraftedWorkflowView)))
     expect(buttons(card(simulated as DraftedWorkflowView)).slice(-2)).toEqual(['Deploy to live', 'Discard'])

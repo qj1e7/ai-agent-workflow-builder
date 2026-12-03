@@ -7,7 +7,7 @@ export const SEE_WHAT_CHANGED = 'See what changed'
 export { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 export const DISCARD = 'Discard'
 export const BUILD_IN_SANDBOX = 'Build it in the sandbox'
-export const BUILT_THERE = 'Starts an empty workflow in the sandbox n8n. Nothing runs for real until an Approver says yes.'
+export const BUILT_THERE = 'Starts an empty workflow in the sandbox n8n. Nothing runs for real until it’s deployed to live.'
 export const SURE_DISCARD = 'Discard this change and its sandbox copy?'
 export { DONE_IN_SANDBOX }
 
