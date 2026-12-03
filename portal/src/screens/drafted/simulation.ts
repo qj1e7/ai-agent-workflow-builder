@@ -1,4 +1,5 @@
 import type { SimulationView, SimulatedCaseView } from '../../api/types'
+import { orList } from '../home/card'
 
 /** The six kinds of scenario, in the glossary's words (ADR 0054). */
 export const KIND_WORDS: Readonly<Record<SimulatedCaseView['kind'], string>> = {
@@ -31,11 +32,16 @@ export const NOT_TRIED_ANYWHERE = 'Not tried in any case:'
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
-/** The result first, as ADR 0054 words it: how many cases were tried and how many passed. Null until there is one. */
+/**
+ * The result first, as ADR 0054 words it: how many cases were tried and how many passed. A pass covers only the steps a case tried, so a
+ * step no case tried, such as a pinned read, is named beside the count. Null until there is one.
+ */
 export function simulationLead(simulation: SimulationView): string | null {
   if (simulation.state !== 'done') return null
   if (simulation.tried === 0) return 'No case could be tried on practice systems.'
-  return `Tried ${plural(simulation.tried, 'case')} on practice systems: ${simulation.passed} passed.`
+  const untried = simulation.not_tried.map((b) => `“${b.block}”`)
+  const but = untried.length > 0 ? `, but no case tried ${orList(untried)}` : ''
+  return `Tried ${plural(simulation.tried, 'case')} on practice systems: ${String(simulation.passed)} passed${but}.`
 }
 
 /** The most each case may take, from the platform's own number. */
