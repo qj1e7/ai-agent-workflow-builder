@@ -63,7 +63,7 @@ export function draftedRowWords(item: DraftedItemView, now: Date): { readonly na
     drafting: 'Drafting.',
     draft: item.in_n8n ? `In n8n. ${saved}` : saved,
     waiting: `Sent for approval ${runWhen(item.sent_at ?? item.saved_at, now)}.`,
-    approved: setUpLine(null).words,
+    approved: SETTING_UP,
     declined: `Declined. ${saved}`,
   }[item.state]
   return { name: draftedTitle(item), sub }
@@ -180,8 +180,10 @@ export type SetUpLine =
   | { readonly kind: 'refused'; readonly words: string }
 
 /** Where an approved draft stands, in the words the card and the approval page both use. */
+export const SETTING_UP = 'Setting it up in n8n.'
+
 export function setUpLine(setUp: DraftedSetUpView): SetUpLine {
-  if (setUp.state === 'setting_up') return { kind: 'setting_up', words: 'Setting it up in n8n.' }
+  if (setUp.state === 'setting_up') return { kind: 'setting_up', words: SETTING_UP }
   if (setUp.state === 'set_up') return { kind: 'set_up', words: 'Set up as a draft.', useCaseId: setUp.use_case_id }
   return { kind: setUp.state, words: setUp.words ?? (setUp.state === 'failed' ? 'n8n didn’t take it.' : CHANGED_SINCE_CHECK) }
 }
