@@ -1,0 +1,329 @@
+{
+  "edit_put": {
+    "status": 200,
+    "text": ""
+  },
+  "edited_run_published": {
+    "execution": "35",
+    "first_call": {
+      "block": "Read release",
+      "error": "This version failed the check.",
+      "execution_ms": 4045,
+      "output": [],
+      "output_is_pin": true,
+      "pinned": false,
+      "ran": true,
+      "status": "error"
+    },
+    "n8n_mode": "webhook",
+    "n8n_status": "error",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 digest."
+        ],
+        [
+          "run_failed",
+          "The run failed (SafetyDenied): This version failed the check. Start a new run."
+        ]
+      ],
+      "executions": [],
+      "outcome": null,
+      "reason": "SafetyDenied",
+      "run_id": "run_01M8XGBNW016QC6EH4R60AKWJS",
+      "state": "failed",
+      "written": null
+    },
+    "settings_ran": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "workflowVersionId": "1fb1fa64-035d-420a-95da-597ea421911a"
+  },
+  "edited_run_unpublished": {
+    "execution": "33",
+    "first_call": {
+      "block": "Read release",
+      "error": "This version failed the check.",
+      "execution_ms": 4057,
+      "output": [],
+      "output_is_pin": true,
+      "pinned": false,
+      "ran": true,
+      "status": "error"
+    },
+    "n8n_mode": "webhook",
+    "n8n_status": "error",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 digest."
+        ],
+        [
+          "run_failed",
+          "The run failed (SafetyDenied): This version failed the check. Start a new run."
+        ]
+      ],
+      "executions": [],
+      "outcome": null,
+      "reason": "SafetyDenied",
+      "run_id": "run_01M8XGBHC4MMA9Z4QSPW3EHFQA",
+      "state": "failed",
+      "written": null
+    },
+    "settings_ran": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "workflowVersionId": "1fb1fa64-035d-420a-95da-597ea421911a"
+  },
+  "ids": {
+    "activeVersionId": "40c91c7b-bef5-4cf2-849a-31d948cb1682",
+    "liveVersionId": "40c91c7b-bef5-4cf2-849a-31d948cb1682",
+    "settings": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "status": "published",
+    "versionId": "40c91c7b-bef5-4cf2-849a-31d948cb1682"
+  },
+  "ids_after_edit": {
+    "activeVersionId": "1fb1fa64-035d-420a-95da-597ea421911a",
+    "liveVersionId": "40c91c7b-bef5-4cf2-849a-31d948cb1682",
+    "settings": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "status": "in_progress",
+    "versionId": "1fb1fa64-035d-420a-95da-597ea421911a"
+  },
+  "ids_after_publish": {
+    "activeVersionId": "1fb1fa64-035d-420a-95da-597ea421911a",
+    "liveVersionId": "1fb1fa64-035d-420a-95da-597ea421911a",
+    "settings": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "status": "published",
+    "versionId": "1fb1fa64-035d-420a-95da-597ea421911a"
+  },
+  "real_run": {
+    "execution": "32",
+    "first_call": {
+      "block": "Read release",
+      "error": null,
+      "execution_ms": 26,
+      "output": [
+        {
+          "id": "1.2.16",
+          "kind": "release",
+          "name": "1.2.16",
+          "published_at": "2026-10-28T09:00:00Z"
+        },
+        {
+          "id": "1.2.15",
+          "kind": "release",
+          "name": "1.2.15",
+          "published_at": "2026-10-27T02:00:00Z"
+        }
+      ],
+      "output_is_pin": false,
+      "pinned": false,
+      "ran": true,
+      "status": "success"
+    },
+    "n8n_mode": "webhook",
+    "n8n_status": "waiting",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 digest."
+        ],
+        [
+          "execution_linked",
+          "n8n execution 32 is carrying the run (webhook)."
+        ],
+        [
+          "agent_joined",
+          "Planner brought in Version checker."
+        ],
+        [
+          "agent_message",
+          "Planner asked Version checker to do its part of the task."
+        ],
+        [
+          "agent_step_started",
+          "Version checker reads the releases of langchain-ai/langgraph."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker read 10 releases of langchain-ai/langgraph. The newest is 1.2.16."
+        ],
+        [
+          "agent_step_started",
+          "Version checker searches Jira project MOCK."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker found no tickets in MOCK."
+        ],
+        [
+          "agent_step_started",
+          "Version checker drafts a Jira ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_step_finished",
+          "Version checker proposed a ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_message",
+          "Version checker reported to the room: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "agent_message",
+          "Planner agreed and will propose the ticket for approval."
+        ],
+        [
+          "step_finished",
+          "Workflow step run_agents finished: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "write_action_proposed",
+          "The workflow proposed 1 change: Create Jira ticket in MOCK: New release 1.2.16 of langchain-ai/langgraph."
+        ],
+        [
+          "approval_requested",
+          "Approval requested. Waiting for the Team approver."
+        ],
+        [
+          "approval_announced",
+          "The approval request was posted to the Teams channel CODESparks Ops."
+        ]
+      ],
+      "executions": [
+        {
+          "execution_id": "32",
+          "mode": "webhook"
+        }
+      ],
+      "outcome": null,
+      "reason": null,
+      "run_id": "run_01M8XGBGSCZ3D2HNS1CFR3MVXJ",
+      "state": "awaiting_approval",
+      "written": null
+    },
+    "settings_ran": {
+      "errorWorkflow": "x8qPsm1HjqUojluh",
+      "executionOrder": "v1",
+      "saveExecutionProgress": true,
+      "saveManualExecutions": true,
+      "timezone": "Asia/Singapore"
+    },
+    "workflowVersionId": "40c91c7b-bef5-4cf2-849a-31d948cb1682"
+  },
+  "row": {
+    "changed_outside": null,
+    "changed_outside_at": "None",
+    "digest": "a1b21a9ebb8096e1a925a9a0eae061f93979696616e4df95fd004450b02f4300",
+    "grade": "safe",
+    "n8n_version_id": "40c91c7b-bef5-4cf2-849a-31d948cb1682",
+    "version": 1
+  },
+  "test_run": {
+    "execution": "31",
+    "run": {
+      "events": [
+        [
+          "run_created",
+          "Carol started a run of the dgs2 digest."
+        ],
+        [
+          "execution_linked",
+          "n8n execution 31 is carrying the run (manual)."
+        ],
+        [
+          "agent_joined",
+          "Planner brought in Version checker."
+        ],
+        [
+          "agent_message",
+          "Planner asked Version checker to do its part of the task."
+        ],
+        [
+          "agent_step_started",
+          "Version checker reads the releases of langchain-ai/langgraph."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker read 10 releases of langchain-ai/langgraph. The newest is 1.2.16."
+        ],
+        [
+          "agent_step_started",
+          "Version checker searches Jira project MOCK."
+        ],
+        [
+          "agent_step_finished",
+          "Version checker found no tickets in MOCK."
+        ],
+        [
+          "agent_step_started",
+          "Version checker drafts a Jira ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_step_finished",
+          "Version checker proposed a ticket for approval: New release 1.2.16 of langchain-ai/langgraph"
+        ],
+        [
+          "agent_message",
+          "Version checker reported to the room: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "agent_message",
+          "Planner agreed and will propose the ticket for approval."
+        ],
+        [
+          "step_finished",
+          "Workflow step run_agents finished: I finished my plan for MOCK. I proposed one ticket for it."
+        ],
+        [
+          "write_action_proposed",
+          "The workflow proposed 1 change: Create Jira ticket in MOCK: New release 1.2.16 of langchain-ai/langgraph."
+        ],
+        [
+          "run_succeeded",
+          "Test run passed up to the approval step. Nothing was written."
+        ]
+      ],
+      "executions": [
+        {
+          "execution_id": "31",
+          "mode": "manual"
+        }
+      ],
+      "outcome": "test_passed",
+      "reason": null,
+      "run_id": "run_01M8XGBG8VHR90ZNJWVVFHAPHJ",
+      "state": "succeeded",
+      "written": []
+    }
+  },
+  "workflow_id": "4VnbZ5xzUqgFXNX9"
+}
