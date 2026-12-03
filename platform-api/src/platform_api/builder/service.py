@@ -136,6 +136,7 @@ from platform_api.builder.versions import (
     Version,
     add_version,
     approved,
+    authors_json,
     authors_of,
     publish,
     run_digest,
@@ -1105,7 +1106,9 @@ class Builder:
                     if _own(row):
                         await _carry_n8n(uow, use_case_id, newest)
                     if in_n8n is not None:
-                        await _store_in_n8n(uow, use_case_id, newest + 1, in_n8n)
+                        await _store_in_n8n(
+                            uow, use_case_id, newest + 1, in_n8n, authors_of(versions[0])
+                        )
                         if source is not None and error_workflow is not None:
                             carrying = Carrying(
                                 "save_schedule",
@@ -2200,18 +2203,26 @@ def _agent_values(parameters: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-async def _store_in_n8n(uow: UnitOfWork, use_case_id: str, version: int, relaid: Relaid) -> None:
-    """A layout the Planner made again from the plan, which nobody can edit in n8n, so it has
-    no earlier authors and grades safe."""
+async def _store_in_n8n(
+    uow: UnitOfWork,
+    use_case_id: str,
+    version: int,
+    relaid: Relaid,
+    authors: Sequence[Publication] = (),
+) -> None:
+    """The version n8n holds now with a new schedule: the same workflow, so every author of the
+    version it was made from stays one of its authors (ADR 0026), and whoever puts it live joins
+    them (`_mark_published`). A Draft has none yet. The sweep grades it, findings included."""
     await uow.conn.execute(
         "UPDATE builder.use_case_versions SET n8n_version_id = %s, document = %s, digest = %s,"
-        " grade = %s, published_by = NULL, published_in = NULL, also = '[]'::jsonb,"
+        " grade = %s, published_by = NULL, published_in = NULL, also = %s,"
         " findings = NULL WHERE use_case_id = %s AND version = %s",
         (
             relaid.version_id,
             json(relaid.document),
             run_digest(relaid.document),
             relaid.grade,
+            authors_json(authors),
             use_case_id,
             version,
         ),
