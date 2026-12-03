@@ -630,12 +630,27 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
-ADDRESS_WORDS: Final = ("url", "uri", "endpoint", "host", "server", "address", "proxy", "domain")
-"""A parameter whose name contains one of these, in any case, holds an address a block may call,
-as nextURL, feedUrl and sseEndpoint do, wherever it sits in its parameters and whatever the class
-file says (the security review of DG10 and the Fable review of DG10, M1, deny by default). Every
-value under it is read as an address, a number or a flag too, so a street address built by an
-expression stops, and so does a flag such as Slack's unfurl_links."""
+type AddressName = Literal["calls", "address"]
+"""What a parameter's name says of the values under it: `calls`, an address a block may call, so
+each is judged; `address`, maybe a street or an email address, so only one that looks like a web
+or network address is judged (`looks_like_a_web_address`)."""
+CALLS_WORDS: Final = frozenset(
+    {
+        *("url", "uri", "endpoint", "host", "server", "proxy", "domain"),
+        *("urls", "uris", "endpoints", "hosts", "servers", "proxies", "domains"),
+        *("callbackurl", "webhookurl", "baseurl", "apiurl", "feedurl", "nexturl"),
+        *("endpointurl", "serverurl", "hosturl", "hostname"),
+    }
+)
+"""A word of a parameter's name that makes it hold an address a block may call, wherever it sits
+in its parameters and whatever the class file says (the security review of DG10 and the Fable
+review of DG10, M1, deny by default): an address word, its plural, or a name written as one
+lower-case word. A word counts whole, so url inside hourly or uri inside security is none (the
+team lead's call after the DG10 fix). hostname was one of the nine names read before M1."""
+ADDRESS_WORDS: Final = frozenset({"address", "addresses"})
+_WORD = re.compile(r"[A-Z]+s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+")
+"""One word of a name, split at case changes, digits and anything else, so nextURL is next and
+URL, allowedURLs is allowed and URLs, and proxy_grpc is proxy and grpc."""
 DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
     {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
 )
@@ -703,41 +718,95 @@ def _platform_words(name: str, called: set[Called | None]) -> str:
 
 def _address_values(block: Block) -> list[JsonValue]:
     """The values at the paths the class file names, and every value under a key named like an
-    address anywhere in the block's parameters."""
+    address anywhere in the block's parameters: all of them under a name that `calls`, and under
+    the word address only one that looks like a web or network address."""
     listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
-    return [*listed, *_keyed(dict(block.parameters))]
+    keyed = _keyed(dict(block.parameters))
+    return [
+        *listed,
+        *(v for v, named in keyed if named == "calls" or looks_like_a_web_address(_text(v))),
+    ]
 
 
-def _keyed(value: JsonValue, named: bool = False) -> Iterable[JsonValue]:
-    """Every value under a key named like an address: each one inside a mapping or a list, and a
-    resource locator whole. Fail closed (the security review of the DG10 fix): a number or a
-    flag is read too, since 2130706433 is 127.0.0.1."""
+def _address_name(key: str) -> AddressName | None:
+    words = {word.lower() for word in _WORD.findall(key)}
+    if words & CALLS_WORDS:
+        return "calls"
+    return "address" if words & ADDRESS_WORDS else None
+
+
+def _keyed(
+    value: JsonValue, named: AddressName | None = None
+) -> Iterable[tuple[JsonValue, AddressName]]:
+    """Every value under a key named like an address, with what the nearest such name says, or
+    `calls` once any name above it calls: each one inside a mapping or a list, and a resource
+    locator whole. Fail closed (the security review of the DG10 fix): a number is read too, since
+    2130706433 is 127.0.0.1."""
     match value:
         case dict() if named and value.get("__rl") is True:
-            yield value
+            yield value, named
         case dict():
             for key, inner in value.items():
-                yield from _keyed(inner, named or any(w in key.lower() for w in ADDRESS_WORDS))
+                yield from _keyed(
+                    inner, "calls" if named == "calls" else _address_name(key) or named
+                )
         case list():
             for inner in value:
                 yield from _keyed(inner, named)
         case _ if named:
-            yield value
+            yield value, named
         case _:
             return
+
+
+def _text(value: JsonValue) -> str:
+    """The text an address value reads as. A resource locator holds it in its value."""
+    if isinstance(value, dict) and value.get("__rl") is True:
+        value = value.get("value")
+    return "" if value is None or isinstance(value, bool) else str(value)
+
+
+SCHEME: Final = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+NETWORK_HOST: Final = re.compile(
+    r"""(?:[a-z0-9_-]+(?:(?:\.[a-z0-9_-]+)+\.?(?::[0-9]*)?|:[0-9]+)"""
+    r"""|\[?[0-9a-f.]*:[0-9a-f.]*:[0-9a-f:.]*(?:%\w+)?\]?(?::[0-9]+)?|[0-9]+|0x[0-9a-f]*)"""
+    r"""(?:[/?#]\S*)?""",
+    re.IGNORECASE,
+)
+"""A host with a dot or a port and no spaces, as blocks-api:8001 or 10.0.0.7, an IPv6 address,
+or one number, as 2130706433 and 0x7f000001 are 127.0.0.1, with any path after it."""
+_LITERAL: Final = re.compile(r"""'([^']*)'|"([^"]*)"|`([^`]*)`""")
+_BRACES: Final = re.compile(r"\{\{.*?\}\}", re.DOTALL)
+
+
+def looks_like_a_web_address(text: str) -> bool:
+    """Whether a value under the word address may be one a block calls, not a street or an email
+    address (the team lead's call after the DG10 fix): a scheme anywhere in it, or a part that is
+    an IP form or a host with a dot or a port and no spaces. A part is the whole value as written,
+    or, for an expression, each literal in it and the text outside its braces."""
+    if SCHEME.search(text):
+        return True
+    parts = [text]
+    if text.startswith("="):
+        parts = [
+            _BRACES.sub(" ", text[1:]),
+            *("".join(m.groups("")) for m in _LITERAL.finditer(text)),
+        ]
+    return any(NETWORK_HOST.fullmatch(part.strip()) for part in parts)
 
 
 def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
     """How one address value reads (the security review of DG10). Written out, it is judged as
     written. As an expression it is the run's data only when it is one plain reference to
     earlier data and nothing else. The checker works no JavaScript out, so any other expression,
-    a literal or a function in it included, can't be checked and fails closed. A number, a flag or
+    a literal or a function in it included, can't be checked and fails closed. A number or
     anything else that isn't text is judged as the text it reads as: one of the platform's own
-    stops as that, and any other that isn't a public web address can't be checked. A resource
-    locator holds the value in its value."""
+    stops as that, and any other that isn't a public web address can't be checked. A flag names
+    no place, so it is no address (the team lead's call after the DG10 fix). A resource locator
+    holds the value in its value."""
     if isinstance(value, dict) and value.get("__rl") is True:
         value = value.get("value")
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     if not isinstance(value, str):
         written = str(value)
