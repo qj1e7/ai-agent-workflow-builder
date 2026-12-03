@@ -96,6 +96,8 @@ class SystemRow:
     updated_by_name: str | None
     updated_at: datetime | None
     uses: Uses
+    set_in_settings: str | None = None
+    """Why an Operator can't renew it here: our own blocks use it from the platform's settings."""
 
 
 @dataclass(frozen=True)
@@ -324,7 +326,11 @@ class SystemKeys:
     async def _rows(self) -> list[SystemRow]:
         async with self._db.connection("orchestration") as conn:
             rows = await (await conn.execute(_ROWS + " ORDER BY k.added_at, k.system")).fetchall()
-        return [_row(row) for row in rows if row["system"] in CATALOGUE]
+        return [
+            replace(_row(row), set_in_settings=self._in_settings.get(row["system"]))
+            for row in rows
+            if row["system"] in CATALOGUE
+        ]
 
 
 async def renewals_in(conn: Connection) -> dict[str, tuple[str, datetime]]:
