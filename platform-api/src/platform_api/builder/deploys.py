@@ -79,10 +79,11 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
     "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
     "approved": frozenset({"moved", "failed", "withdrawn"}),
     "approval_off": frozenset({"moved", "failed", "withdrawn"}),
-    "moved": frozenset({"tested", "test_failed", "failed"}),
-    "tested": frozenset({"on", "failed"}),
+    "moved": frozenset({"tested", "test_failed", "failed", "withdrawn"}),
+    "tested": frozenset({"on", "failed", "withdrawn"}),
 }
-"""Every step a deploy may take. Nothing leaves an ended state."""
+"""Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
+gave up at any step before on (`ends_at_a_press`)."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
 """The steps logged in the name of the person who pressed: the press, the press with approval
 off, and the turn on, which publishes the version as theirs."""
@@ -278,25 +279,24 @@ class Deploys:
         self._wake.set()
 
     async def press(self, pressing: Pressing, person: Principal) -> Deploy:
-        """Deploy to live. With the switch on it asks an Approver; off, it goes at once. Pressing
-        again while a deploy is on its way answers that deploy, and tries a step that gave up
-        again, except that with the switch off a deploy still waiting for an Approver is
-        withdrawn and this press goes at once (ADR 0061, section 2)."""
-        off = await self._off()
-        going = await self.going(pressing.use_case_id)
-        if going is not None and going.state == "waiting" and off is not None:
-            if going.drafted_id is not None:
-                await self._approvals.withdraw_waiting(going.drafted_id)
-            await self._reach(going, Reached("withdrawn", {}, person.user_id))
-        elif going is not None:
-            if going.gave_up:
-                await self._again(going)
-            return going
+        """Deploy to live. With the switch on it asks an Approver; off, it goes at once. The
+        switch is read under the workflow's deploy lock, so the press and its record name the
+        same switch. Pressing again while a deploy is on its way answers that deploy, and tries a
+        step that gave up again, unless the switch says that deploy must end and this press start
+        afresh (`ends_at_a_press`)."""
         deploy_id = new_id("dep")
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"deploy:{pressing.use_case_id}", alone=True)
-            if (raced := await _going(uow.conn, pressing.use_case_id)) is not None:
-                return raced
+            off = await self._off()
+            going = await _going(uow.conn, pressing.use_case_id)
+            if going is not None and ends_at_a_press(going, off):
+                if going.state == "waiting" and going.drafted_id is not None:
+                    await self._approvals.withdraw_waiting(going.drafted_id)
+                await self._reach(going, Reached("withdrawn", {}, person.user_id))
+            elif going is not None:
+                if going.gave_up:
+                    await self._again(going)
+                return going
             described = await self._describe(pressing.document)
             await uow.conn.execute(
                 "INSERT INTO builder.deploys (deploy_id, use_case_id, drafted_id, revision,"
@@ -702,6 +702,17 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
         sql.SQL("{} = {}").format(sql.Identifier(name), sql.Placeholder(name)) for name in fields
     )
     return sql.SQL("UPDATE builder.deploys SET {} WHERE ").format(assignments) + sql.SQL(where)
+
+
+def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
+    """A press ends the deploy on its way, and starts a new one, when the switch has changed
+    what that deploy waits for (ADR 0061, section 2). With the switch off, one still waiting for
+    an Approver goes at once. With it on, one pressed with approval off that gave up asks an
+    Approver: pressing again must never take it live with no yes (DG4 safety review, M1). One
+    still trying is left to finish as it was pressed, since a step may be running."""
+    if off is not None:
+        return going.state == "waiting"
+    return going.approval == "off" and going.gave_up
 
 
 def write_words(write: AskedWrite) -> str:
