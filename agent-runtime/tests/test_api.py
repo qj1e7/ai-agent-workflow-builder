@@ -265,7 +265,6 @@ def test_a_malformed_task_is_refused_before_anything_runs():
 def test_settings_default_to_the_public_api_and_no_model():
     settings = Settings.from_env(BASE_ENV)
     assert settings.github_api_base == "https://api.github.com"
-    assert settings.github_token is None
     assert settings.summary_model is None
     assert settings.model_base_url is None
     assert settings.model_api_key is None
@@ -297,36 +296,17 @@ def test_the_runtime_reads_github_with_no_token_of_its_own(monkeypatch: pytest.M
     assert {key for _, key in sent} == {None}
 
 
-def test_a_github_token_with_a_trailing_newline_is_kept_without_it():
-    settings = Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": "ghp_example\n"})
-    assert settings.github_token == "ghp_example"
-
-
-def test_a_blank_github_token_means_no_token():
-    assert Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": " \n"}).github_token is None
-
-
-@pytest.mark.parametrize("token", ["ghp_tökén", "ghp_two words", "ghp_a\nb"])
-def test_a_github_token_that_cannot_be_sent_is_refused_without_quoting_it(token: str):
-    with pytest.raises(SettingsError) as refused:
-        Settings.from_env({**BASE_ENV, "GITHUB_TOKEN": token})
-    assert "GITHUB_TOKEN" in str(refused.value)
-    assert token not in str(refused.value)
-
-
 def test_settings_read_the_environment():
     settings = Settings.from_env(
         {
             **BASE_ENV,
             "GITHUB_API_BASE": "http://mock-github:8200",
-            "GITHUB_TOKEN": "ghp_example",
             "AGENT_SUMMARY_MODEL": "openai:gpt-4o-mini",
             "AGENT_MODEL_BASE_URL": "https://gateway.example",
             "AGENT_MODEL_API_KEY": "sk-example",
         }
     )
     assert settings.github_api_base == "http://mock-github:8200"
-    assert settings.github_token == "ghp_example"
     assert settings.summary_model == "openai:gpt-4o-mini"
     assert settings.model_base_url == "https://gateway.example"
     assert settings.model_api_key == "sk-example"

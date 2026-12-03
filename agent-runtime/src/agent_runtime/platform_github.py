@@ -1,7 +1,7 @@
 """Reading GitHub for a workflow's agents (DG13, ADR 0061 section 4). They read through the
 platform, which reads with GitHub's System key, so the place a deploy record names is the place
-they read, and the agent holds no GitHub key. The runtime's own GITHUB_API_BASE and GITHUB_TOKEN
-read only for the Planner's software search and the GitHub connection check."""
+they read, and the agent holds no GitHub key. The runtime's own GITHUB_API_BASE is read, with no
+token, only for the Planner's software search and the GitHub connection check."""
 
 from typing import Annotated, Final, Literal
 from urllib.parse import quote
