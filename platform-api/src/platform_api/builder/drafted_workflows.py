@@ -34,6 +34,7 @@ from platform_api.builder.cards import library_card
 from platform_api.builder.deploys import (
     Deploy,
     Deploys,
+    Described,
     Moved,
     Pressing,
     Stop,
@@ -535,8 +536,9 @@ class SideApproval:
     report: WorkflowExplained
     held: str | None
     """Why a yes can't be taken on it today, or None."""
-    after_yes: AfterYesView
-    """Where it stands, read as after a yes. Shown only once the approval says yes."""
+    after_yes: AfterYesView | None
+    """Where it stands, read as after a yes. Shown only once the approval says yes. None for a
+    side whose deploy record says it."""
     fix: FixEvidenceView | None = None
     change: ChangeEvidenceView | None = None
 
@@ -1420,31 +1422,25 @@ class DraftedWorkflows:
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
             deploy=None if deploy is None else await self._deploy_view(deploy),
-            systems=[]
-            if described is None
-            else [
-                DeploySystemView(system=p.system, address=p.address, account=p.account)
-                for p in described.systems
-            ],
-            writes=[]
-            if described is None
-            else [
-                DeployWriteView(block=w.block, asked=w.asked, words=write_words(w))
-                for w in described.writes
-            ],
+            systems=_systems_view(described),
+            writes=_writes_view(described),
             after_yes=None,
         )
 
     async def _side_approval(
         self, side: ApprovalSide, state: SetUpState, viewer: Principal, reworded: bool
     ) -> DeployApprovalView | None:
-        """A fix's or a change's deploy approval: the new version's report and its evidence,
-        which its side works out, under the gate's own rule."""
+        """A side's deploy approval: the new version's report and its evidence, which its side
+        works out, under the gate's own rule, with what its deploy record keeps once it has one,
+        as a Planner layout's has."""
         shown = await side.approval(state, viewer, reworded)
         if shown is None:
             return None
         refusal = await self._approvals.why_not(state, viewer)
         why_not = WHY_NOT[refusal] if refusal is not None else shown.held
+        deploys = self._deploys
+        deploy = None if deploys is None else await deploys.of_approval(state.request.id)
+        described = None if deploy is None else deploy.described
         return DeployApprovalView(
             approval_id=state.request.id,
             drafted_id=state.request.drafted_id,
@@ -1456,9 +1452,9 @@ class DraftedWorkflows:
             you_can_decide=why_not is None,
             why_not=why_not,
             decline_reasons=list(DECLINE_REASONS),
-            deploy=None,
-            systems=[],
-            writes=[],
+            deploy=None if deploy is None else await self._deploy_view(deploy),
+            systems=_systems_view(described),
+            writes=_writes_view(described),
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
             change=shown.change,
@@ -1847,21 +1843,7 @@ class DraftedWorkflows:
         return _of_newest(kept, await self._latest(kept))
 
     async def _deploy_view(self, deploy: Deploy) -> DeployView:
-        people = [p for p in (deploy.pressed_by, deploy.approved_by, deploy.approval_off_by) if p]
-        names = await self._approvals.names(people)
-        return DeployView(
-            deploy_id=deploy.deploy_id,
-            state=deploy.state,
-            approval=deploy.approval,
-            pressed_by=names[deploy.pressed_by],
-            approved_by=None if deploy.approved_by is None else names[deploy.approved_by],
-            approval_off_by=None
-            if deploy.approval_off_by is None
-            else names[deploy.approval_off_by],
-            use_case_id=None if deploy.version is None else deploy.use_case_id,
-            words=deploy.words or (STUCK if deploy.gave_up else None),
-            stuck=deploy.gave_up,
-        )
+        return await deploy_view(self._approvals, deploy)
 
     async def _viewed(
         self, drafted_id: str, viewer: Principal | None = None
@@ -2199,6 +2181,41 @@ def _lived(
             return "declined"
         case _:
             return "draft"
+
+
+async def deploy_view(approvals: DeployApprovals, deploy: Deploy) -> DeployView:
+    """One deploy as a card or a page shows it, with each person by name."""
+    people = [p for p in (deploy.pressed_by, deploy.approved_by, deploy.approval_off_by) if p]
+    names = await approvals.names(people)
+    return DeployView(
+        deploy_id=deploy.deploy_id,
+        state=deploy.state,
+        approval=deploy.approval,
+        pressed_by=names[deploy.pressed_by],
+        approved_by=None if deploy.approved_by is None else names[deploy.approved_by],
+        approval_off_by=None if deploy.approval_off_by is None else names[deploy.approval_off_by],
+        use_case_id=None if deploy.version is None else deploy.use_case_id,
+        words=deploy.words or (STUCK if deploy.gave_up else None),
+        stuck=deploy.gave_up,
+    )
+
+
+def _systems_view(described: Described | None) -> list[DeploySystemView]:
+    if described is None:
+        return []
+    return [
+        DeploySystemView(system=p.system, address=p.address, account=p.account)
+        for p in described.systems
+    ]
+
+
+def _writes_view(described: Described | None) -> list[DeployWriteView]:
+    if described is None:
+        return []
+    return [
+        DeployWriteView(block=w.block, asked=w.asked, words=write_words(w))
+        for w in described.writes
+    ]
 
 
 def _ask(kept: Kept, name: str, report: WorkflowExplained, by: UserId) -> DeployAsk:
