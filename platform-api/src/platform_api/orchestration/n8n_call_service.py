@@ -1274,7 +1274,8 @@ class NodeCalls:
             failure = Failure(FailureReason.SAFETY_DENIED, refused.detail, False, call.node_name)
             result, moved = refused, working.fail(failure)
         else:
-            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers)
+            binds = None if actions else asked.digest
+            request = request_for(record, proposal, uow.now, self._time_zone, step.approvers, binds)
             summary = await self._book.found(uow, record.run_id)
             steps = steps_view(request, ())
             result = Waiting(request.id)

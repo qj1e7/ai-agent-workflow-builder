@@ -78,6 +78,7 @@ from platform_api.shared import (
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
     ApprovalId,
+    Digest,
     N8nExecutionId,
     RunId,
     UserId,
@@ -239,6 +240,16 @@ class Asked:
     @property
     def shown(self) -> tuple[tuple[ShownField, ...], ...]:
         return tuple(shown_fields(item) for item in self.items)
+
+    @property
+    def digest(self) -> Digest:
+        """What a request with nothing proposed binds, so a decision names what its Approver saw:
+        the steps the step guards and the items Yes passes on (the Fable review of DG-ASK, minor
+        2). A request with a proposal binds the proposal's, which the gateway checks at the
+        write."""
+        seen = {"guards": [asdict(step) for step in self.guards], "items": list(self.items)}
+        text = json.dumps(seen, separators=(",", ":"), ensure_ascii=False)
+        return Digest("sha256:" + hashlib.sha256(text.encode()).hexdigest())
 
     @property
     def item_lines(self) -> tuple[str, ...]:

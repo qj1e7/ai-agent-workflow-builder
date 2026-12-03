@@ -493,16 +493,18 @@ def request_for(
     now: datetime,
     time_zone: ZoneInfo,
     approvers: int = 1,
+    binds: Digest | None = None,
 ) -> ApprovalRequest:
     """The request for a run's proposal. Everyone whose work the run is stays out of it, and it
     keeps the expiry it was made with (ADR 0024). `approvers` is the count of the Ask an Approver
     step that asks, from the deploy record: the request asks at least that many, one after the
-    other, and at least as many as the run's own policy."""
+    other, and at least as many as the run's own policy. `binds` is what an Approver's decision
+    names in place of the proposal's digest, for a step that asks with nothing proposed."""
     return ApprovalRequest(
         id=ApprovalId(new_id("apr")),
         run_id=record.run_id,
         proposal_id=proposal.id,
-        digest=proposal.digest,
+        digest=binds or proposal.digest,
         policy=with_approvers(record.spec.approval_policy, approvers),
         parties=record.parties,
         expires_at=after_working_time(now, record.spec.expires_after, time_zone),
