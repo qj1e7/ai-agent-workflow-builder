@@ -15,6 +15,7 @@ sandbox n8n through the simulation gateway, are left out too."""
 
 import ast
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal
 
@@ -83,42 +84,96 @@ and the turn on that puts it in use, whose record then reaches on (DG6). runs: s
 version n8n holds and changes no workflow; each write in the run still waits for its own yes.
 helper: classified by its callers."""
 
-PATHS: Final[dict[tuple[str, str, str], Why]] = {
-    ("bootstrap.py", "_upsert", "place.client.save_workflow"): "exempt",
-    ("bootstrap.py", "load_into_n8n", "client.run_by_hand"): "exempt",
-    ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"): "deploy",
-    ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): "deploy",
-    ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"): "deploy",
-    ("builder/in_n8n.py", "write_in_n8n", "n8n.change"): "helper",
-    ("builder/in_n8n.py", "write_in_n8n", "put_back"): "helper",
-    ("builder/in_n8n.py", "put_back", "n8n.go_live"): "helper",
-    ("builder/moves.py", "Moves.move", "self._n8n.save_draft"): "exempt",
-    ("builder/moves.py", "Moves.move", "self._n8n.go_live"): "exempt",
-    ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): "exempt",
-    ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): "exempt",
-    ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): "exempt",
-    ("builder/service.py", "Builder._put_in_use", "put_back"): "exempt",
-    ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): "exempt",
-    ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): "exempt",
-    ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): "exempt",
-    ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): "exempt",
-    ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): "deploy",
-    ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): "deploy",
-    ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): "exempt",
-    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.save_draft"): "exempt",
-    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.go_live"): "exempt",
-    ("legacy_n8n_drain.py", "LegacyN8nDrain._home", "self._api.transfer"): "exempt",
-    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._api.write"): "exempt",
-    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._n8n.go_live"): "exempt",
-    ("legacy_n8n_drain.py", "LegacyN8nDrain._end", "self._api.delete_user"): "exempt",
+type Records = Literal["deploy", "carried", "matches", "none"]
+"""What makes the version it puts in the platform's n8n deployed ("Hold one meaning of deployed
+version", DEPLOY-GATE-PLAN, and its paths table). deploy: its deploy's own record. carried: a
+carried record, which `carry` writes in the function `by` names, only for the change its path
+may make (DG7). matches: no record, because it writes a version whose run digest already matches
+a record that counts, and a run of any other stops at its first call. none: it puts no version
+of a workflow there: a key, a run, the platform's own workflows, or a tried version, which runs
+only as its deploy's test run."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    why: Why
+    records: Records
+    by: str | None = None
+    """For carried, the function that calls `carry`: the path's own, or its caller."""
+
+
+def entry(why: Why, records: Records, by: str | None = None) -> Entry:
+    return Entry(why, records, by)
+
+
+PATHS: Final[dict[tuple[str, str, str], Entry]] = {
+    ("bootstrap.py", "_upsert", "place.client.save_workflow"): entry("exempt", "none"),
+    ("bootstrap.py", "load_into_n8n", "client.run_by_hand"): entry("exempt", "none"),
+    ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"): entry("deploy", "deploy"),
+    ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/in_n8n.py", "write_in_n8n", "n8n.change"): entry("helper", "none"),
+    ("builder/in_n8n.py", "write_in_n8n", "put_back"): entry("helper", "none"),
+    ("builder/in_n8n.py", "put_back", "n8n.go_live"): entry("helper", "none"),
+    ("builder/moves.py", "Moves.move", "self._n8n.save_draft"): entry(
+        "exempt", "carried", "Moves.move"
+    ),
+    ("builder/moves.py", "Moves.move", "self._n8n.go_live"): entry(
+        "exempt", "carried", "Moves.move"
+    ),
+    ("builder/moves.py", "Moves.restore", "self._n8n.save_draft"): entry("exempt", "matches"),
+    ("builder/moves.py", "Moves.restore", "self._n8n.go_live"): entry("exempt", "matches"),
+    ("builder/service.py", "Builder._put_in_use", "self._n8n.put_back"): entry(
+        "exempt", "carried", "Builder._republish"
+    ),
+    ("builder/service.py", "Builder._put_in_use", "put_back"): entry("exempt", "matches"),
+    ("builder/service.py", "Builder._bring_back", "self._n8n.save_draft"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder._schedule_in_n8n", "write_in_n8n"): entry(
+        "exempt", "carried", "Builder._publish"
+    ),
+    ("builder/service.py", "Builder._follow_in_n8n", "self._n8n.go_live"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder._write_approved", "self._n8n.put_back"): entry(
+        "exempt", "matches"
+    ),
+    ("builder/service.py", "Builder.try_beside", "self._n8n.put_back"): entry("deploy", "none"),
+    ("builder/service.py", "Builder.put_tried_live", "self._n8n.put_back"): entry(
+        "deploy", "deploy"
+    ),
+    ("builder/watchlist.py", "Watchlist._schedule_in_n8n", "write_in_n8n"): entry(
+        "exempt", "carried", "Watchlist._schedule_in_n8n"
+    ),
+    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.save_draft"): entry(
+        "exempt", "carried", "Watchlist.move_to_n8n"
+    ),
+    ("builder/watchlist.py", "Watchlist.move_to_n8n", "on.drafts.go_live"): entry(
+        "exempt", "carried", "Watchlist.move_to_n8n"
+    ),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._home", "self._api.transfer"): entry("exempt", "none"),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._api.write"): entry("exempt", "none"),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._back_on", "self._n8n.go_live"): entry(
+        "exempt", "matches"
+    ),
+    ("legacy_n8n_drain.py", "LegacyN8nDrain._end", "self._api.delete_user"): entry(
+        "exempt", "none"
+    ),
     ("orchestration/n8n_credentials.py", "PlatformKeys._make", "self._api.create_credential"): (
-        "exempt"
+        entry("exempt", "none")
     ),
     ("orchestration/n8n_credentials.py", "PlatformKeys.plant", "self._api.create_credential"): (
-        "exempt"
+        entry("exempt", "none")
     ),
-    ("orchestration/n8n_starts.py", "N8nStarts._run_draft", "self._api.run_draft"): "runs",
-    ("orchestration/n8n_starts.py", "N8nStarts.retry", "self._api.retry"): "runs",
+    ("orchestration/n8n_starts.py", "N8nStarts._run_draft", "self._api.run_draft"): entry(
+        "runs", "none"
+    ),
+    ("orchestration/n8n_starts.py", "N8nStarts.retry", "self._api.retry"): entry("runs", "none"),
 }
 
 N8N_CLIENTS: Final = frozenset({"N8nApi", "N8nClient", "N8nWorkflows"})
@@ -217,7 +272,7 @@ def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
     change's or a fix's are its move beside the version in use and its turn on (DG6). The deploy
     takes them only once the press was approved or approval was off (builder/deploys.py,
     Deploys._step). Setting a Planner layout up writes nothing in the platform's n8n (DG5)."""
-    assert {key for key, why in PATHS.items() if why == "deploy"} == {
+    assert {key for key, row in PATHS.items() if row.why == "deploy"} == {
         ("builder/deploys.py", "Deploys._move", "self._target(deploy).move"),
         ("builder/drafted_workflows.py", "DraftedWorkflows.move", "n8n.save_draft"),
         ("builder/planner_deploys.py", "PlannerDeploys.move", "n8n.save_draft"),
@@ -228,6 +283,44 @@ def test_only_deploy_to_live_s_steps_put_a_new_version_in_n8n():
     assert {use for use in _uses({"_move"}) if use[0] == "builder/deploys.py"} == {
         ("builder/deploys.py", "Deploys._step", "self._move"),
     }
+
+
+def test_each_carry_path_records_through_carry():
+    """DG7. A path that makes a new version from a deployed one writes its carried record through
+    `carry`, in the function the row names, which is the path's own function or the one that
+    calls it. No other function carries."""
+    calls = _calls_by_function()
+    carriers = {(module, row.by) for (module, _, _), row in PATHS.items() if row.by is not None}
+    for (module, function, _), row in PATHS.items():
+        if row.records != "carried":
+            assert row.by is None, f"{function} names a carrier, so it records carried"
+            continue
+        assert row.by is not None, f"{function} records carried: name the function that carries"
+        carried_in = calls[module, row.by]
+        assert "carry" in carried_in, f"{row.by} must call carry"
+        assert row.by == function or function.split(".")[-1] in carried_in, (
+            f"{row.by} must be {function} or call it"
+        )
+    carrying = {
+        key for key, called in calls.items() if "carry" in called and key[0] != "builder/deploys.py"
+    }
+    assert carrying == carriers, "a function carries that no row of PATHS names"
+
+
+def _calls_by_function() -> dict[tuple[str, str], set[str]]:
+    found: dict[tuple[str, str], set[str]] = {}
+    for module, tree in _modules():
+
+        def visit(node: ast.AST, inside: tuple[str, ...], module: str = module) -> None:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                inside = (*inside, node.name)
+            if isinstance(node, ast.Call) and (name := _called_name(node)) is not None:
+                found.setdefault((module, ".".join(inside)), set()).add(name)
+            for child in ast.iter_child_nodes(node):
+                visit(child, inside)
+
+        visit(tree, ())
+    return found
 
 
 def _uses(names: set[str]) -> set[tuple[str, str, str]]:

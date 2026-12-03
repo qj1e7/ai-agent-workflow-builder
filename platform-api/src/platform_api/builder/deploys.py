@@ -399,9 +399,12 @@ class Deploys:
         return await self._one("deploy_id = %s", deploy_id)
 
     async def latest(self, use_case_id: str) -> Deploy | None:
-        """The newest deploy of the workflow, a record from before Deploy to live included."""
+        """The newest deploy of the workflow, a record from before Deploy to live included. A
+        carried record is no press, so it is never one."""
         return await self._one(
-            "use_case_id = %s ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1", use_case_id
+            "use_case_id = %s AND state <> 'carried' ORDER BY pressed_at DESC, deploy_id DESC"
+            " LIMIT 1",
+            use_case_id,
         )
 
     async def of_subject(self, subject_id: str) -> Deploy | None:

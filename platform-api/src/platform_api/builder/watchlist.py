@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 import httpx
 
 from platform_api.builder import layout
+from platform_api.builder.deploys import Carrying, NotCarried, carry, carry_from
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import discard, write_in_n8n
 from platform_api.builder.lifecycle import (
@@ -315,7 +316,9 @@ class NoWatchlist:
     pass
 
 
-type ScheduleRefused = N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince | HeldBefore
+type ScheduleRefused = (
+    N8nNotReady | DraftRefused | ChangedInN8n | ChangedSince | HeldBefore | NotCarried
+)
 type Move = MovedToN8n | AlreadyOnN8n | WaitsForRun | NoWatchlist | N8nNotReady | DraftRefused
 
 
@@ -815,9 +818,14 @@ class Watchlist:
             return laid
         if laid.document == n8n.document:
             return None
-        in_use = n8n.version_id
-        if in_use is None:
+        in_use, deployed = n8n.version_id, n8n.document
+        if in_use is None or deployed is None:
             return N8nNotReady("This version is not saved in n8n, so it cannot be changed there.")
+        source = await carry_from(
+            uow.conn, "save_schedule", record.use_case_id, deployed, laid.document
+        )
+        if isinstance(source, NotCarried):
+            return source
         live = is_on(record.lifecycle)
         written = await write_in_n8n(
             self._n8n.drafts, n8n.workflow_id, n8n.draft or in_use, in_use, laid.document, live
@@ -829,6 +837,16 @@ class Watchlist:
         await _keep_in_n8n(
             uow, record.use_case_id, moved.version, written, laid.graded.grade, publisher
         )
+        carrying = Carrying(
+            "save_schedule",
+            record.use_case_id,
+            moved.version,
+            n8n.workflow_id,
+            written.version_id,
+            written.document,
+            principal.user_id,
+        )
+        await carry(uow, carrying, source, deployed)
         return None
 
     async def move_to_n8n(self) -> Move:
@@ -880,11 +898,22 @@ class Watchlist:
                     "n8n did not turn the watchlist's workflow on. It runs as before."
                 )
             moved = await self._next_version(uow, record, record.software)
-            publisher = (record.owner if saved is None else saved.owner) if live else None
+            owner = record.owner if saved is None else saved.owner
+            publisher = owner if live else None
             held = Written(draft.version_id, draft.document)
             await _keep_in_n8n(
                 uow, record.use_case_id, moved.version, held, laid.graded.grade, publisher
             )
+            carrying = Carrying(
+                "engine_move",
+                record.use_case_id,
+                moved.version,
+                draft.workflow_id,
+                draft.version_id,
+                draft.document,
+                owner,
+            )
+            await carry(uow, carrying, None, laid.document)
             await uow.conn.execute(
                 "UPDATE builder.use_cases SET engine = 'own' WHERE use_case_id = %s",
                 (record.use_case_id,),

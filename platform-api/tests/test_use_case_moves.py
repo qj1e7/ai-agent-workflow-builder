@@ -15,6 +15,7 @@ import pytest
 
 from platform_api.bootstrap import ask_for_restore
 from platform_api.builder import Builder
+from platform_api.builder.deploys import record_of
 from platform_api.builder.layout import CREATE_TICKET, schedule_rule
 from platform_api.builder.models import UseCaseScheduleIn
 from platform_api.builder.moves import (
@@ -228,6 +229,15 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
     moved = await m.moves.move(use_case_id)
     assert isinstance(moved, MovedToN8n)
     version_id = (await m.version(use_case_id, 4))["n8n_version_id"]
+    async with m.lab.h.db.connection("builder") as conn:
+        record = await record_of(conn, moved.workflow_id, version_id)
+    assert record is not None
+    assert (record.state, record.carried_path, record.carried_from, record.pressed_by) == (
+        "carried",
+        "engine_move",
+        None,
+        ALICE.user_id,
+    ), "DG7: the move's record, in the name of whoever its scheduled runs ran for"
     assert await m.builder.facts.version(moved.workflow_id, version_id) == MOVED
     async with m.lab.h.db.connection("orchestration") as conn:
         saved = await saved_schedule(conn, UseCaseId(use_case_id))

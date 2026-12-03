@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 
+from platform_api.builder.deploys import Carrying, carry
 from platform_api.builder.in_n8n import discard
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.n8n_draft import Checked, DraftRefused, N8nNotReady, NotSafe
@@ -288,6 +289,17 @@ class Moves:
                 await _says(uow, row, NOT_TAKEN_WORDS)
                 return N8nNotReady(NOT_LIVE)
             version = await _record(uow, row, draft, laid, live, saved)
+            publisher = UserId(row["owner"]) if saved is None else saved.owner
+            moved = Carrying(
+                "engine_move",
+                use_case_id,
+                version,
+                draft.workflow_id,
+                draft.version_id,
+                draft.document,
+                publisher,
+            )
+            await carry(uow, moved, None, laid.document)
             # Laid out in n8n and graded, so it is tried on practice systems (ADR 0054).
             claimed = await self._simulations.claim(uow.conn, use_case_id, uow.now)
         await self._simulations.start(claimed)

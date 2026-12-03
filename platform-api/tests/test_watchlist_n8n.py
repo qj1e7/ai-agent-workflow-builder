@@ -147,6 +147,17 @@ async def test_the_move_copies_the_schedule_into_the_trigger_and_puts_it_live(wo
         "carol",
     )
     assert after.schedule.next_at is not None
+    assert await carried(world) == [(2, "engine_move", "carol", False)], (
+        "DG7: the move's record, from code's own layout, in the schedule owner's name"
+    )
+
+
+async def carried(world: World) -> list[tuple[int, str, str, bool]]:
+    rows = await world.rows(
+        "SELECT version, carried_path, pressed_by, carried_from IS NOT NULL AS sourced"
+        " FROM builder.deploys WHERE state = 'carried' ORDER BY version"
+    )
+    return [(r["version"], r["carried_path"], r["pressed_by"], r["sourced"]) for r in rows]
 
 
 async def test_a_second_move_changes_nothing(world: World):
@@ -238,6 +249,11 @@ async def test_a_new_schedule_changes_the_trigger_in_n8n_first(world: World):
     off = await world.on_n8n.turn_off_schedule(ALICE, saved.version)
     assert isinstance(off, WatchlistView) and off.schedule is None
     assert world.rule(moved.workflow_id) is None, "nothing in n8n starts it on a schedule"
+    assert await carried(world) == [
+        (2, "engine_move", "carol", False),
+        (3, "save_schedule", "alice", True),
+        (4, "save_schedule", "alice", True),
+    ], "DG7: each new time, and none, is carried from the version before"
 
 
 async def test_a_schedule_change_from_an_old_read_saves_nothing_in_n8n_or_here(world: World):
