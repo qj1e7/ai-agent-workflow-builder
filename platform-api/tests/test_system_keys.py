@@ -641,6 +641,25 @@ async def test_a_system_our_own_blocks_use_from_the_settings_is_refused_with_whe
     assert sk.creates() == [], "n8n was never asked"
 
 
+async def test_a_system_the_settings_hold_says_where_it_is_set_so_no_card_offers_update(sk: Lab):
+    """The Fable review of DG9, M1, on the card: Update would only lead to the refusal, so the
+    card says where the system is set in its place (principle 9)."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt({"jira": JIRA_PLACE}, frozenset(OUR_BLOCKS_USE))
+    await keys.sweep()
+    wired(sk, keys)
+    await sk.put("zendesk", ZENDESK)
+
+    listed = (await sk.call("bob", "GET", "/api/v1/settings/systems")).json()["added"]
+
+    assert {r["system"]: r["set_in_settings"] for r in listed} == {
+        "jira": OUR_BLOCKS_USE["jira"],
+        "github": OUR_BLOCKS_USE["github"],
+        "slack": None,
+        "zendesk": None,
+    }
+
+
 async def test_an_operator_s_key_for_a_system_the_settings_hold_gives_way_at_startup(
     sk: Lab, caplog: pytest.LogCaptureFixture
 ):
