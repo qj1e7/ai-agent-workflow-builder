@@ -22049,7 +22049,7 @@
                 }
               }
             },
-            "description": "Only the Operator who drafted it can discard it"
+            "description": "Only an Operator can do this, or the person is not on the People list"
           },
           "404": {
             "content": {

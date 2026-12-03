@@ -292,7 +292,6 @@ async def stop_drafted_in_n8n(
     "drafting, open in the sandbox, approved or set up. Discarding it again changes nothing.",
     responses={
         **OPERATORS_ONLY,
-        403: error_response("Only the Operator who drafted it can discard it"),
         404: error_response(NO_SUCH_DRAFT),
     },
 )
