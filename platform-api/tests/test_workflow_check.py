@@ -24,6 +24,7 @@ from platform_api.orchestration import (
     asked_before_writes,
     fed_by,
     grade,
+    holds_a_key,
     pin_for_tests,
     unpinned_for_tests,
 )
@@ -422,9 +423,13 @@ def test_a_block_n8n_loads_that_can_t_run_here_says_why_and_runs_anyway(
         "n8n-nodes-base.gitTool",
         "n8n-nodes-community.anything",
         "wab.read",
+        "n8n-nodes-base.noSuchBlock",
+        "CUSTOM.anything",
     ],
 )
 def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> None:
+    """The Fable review of DG10, minor 6: a name in n8n's package or ours that the image doesn't
+    serve loads no more than a community block, so the deploy page must not say it runs."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
         ("block_off", f'"Off" uses {block_type}, which our n8n doesn\'t load.', False)
     ]
@@ -1178,6 +1183,30 @@ def test_every_host_n8n_lets_past_its_ssrf_protection_by_name_is_one_no_block_ma
         assert PLATFORM.named(f"http://{host}:8001/"), host
 
 
+GITHUB_TOKEN_SHAPE = "ghp_" + "a1B2" * 9
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("pinData", {"Read release": [{"json": {"token": GITHUB_TOKEN_SHAPE}}]}),
+        ("settings", {"timezone": TEAM_ZONE, "note": GITHUB_TOKEN_SHAPE}),
+        ("staticData", {"node:Daily 8:00": {"seen": GITHUB_TOKEN_SHAPE}}),
+    ],
+)
+def test_safety_a_key_shape_beside_the_blocks_stops_and_never_shows(
+    field: str, value: dict[str, Any]
+) -> None:
+    """The Fable review of DG10, minor 5. A version keeps its pinned output, settings and saved
+    state as it keeps its blocks, so a real key there would leave the sandbox too (P2)."""
+    document = release_check()
+    document[field] = {**document.get(field, {}), **value}
+    [found] = [f for f in grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).stops]
+    assert (found.rule, found.block) == ("key_shaped", None)
+    assert GITHUB_TOKEN_SHAPE not in found.text
+    assert holds_a_key(document)
+
+
 def test_a_password_in_an_address_stops_as_a_key_and_never_shows() -> None:
     url = "https://user:secret@feeds.example.com/a.xml"
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
@@ -1848,9 +1877,11 @@ def test_a_tool_a_main_link_also_leads_to_runs_as_a_step_and_needs_its_own_pin()
 
 
 def test_a_link_in_a_shape_n8n_doesn_t_write_never_makes_a_block_one_that_runs_inside() -> None:
+    """Since minor 1 of the Fable review of DG10 the document is unreadable, so every block but
+    ours needs a pin."""
     document = with_an_agent(release_check())
     document["connections"]["Write tool"] = {"ai_tool": [{"node": "AI Agent"}]}
-    assert unpinned_for_tests(document) == ["AI Agent", "Write tool"]
+    assert {"AI Agent", "Write tool"} <= set(unpinned_for_tests(document))
 
 
 @pytest.mark.parametrize(
@@ -1915,6 +1946,116 @@ def test_a_webhook_s_way_in_counts_too_and_its_trigger_does_not() -> None:
     link(document, "Shape it", "Read release")
     found = grade(document, ERROR_WORKFLOW, TEAM_ZONE).findings
     assert {f.block for f in found if f.rule == "runs_before_ours"} == {"Shape it"}
+
+
+WEBHOOK = "n8n-nodes-base.webhook"
+
+
+def a_webhook_after_record_the_run() -> Doc:
+    """Start, Record the run and the rest, then a Webhook a link leads into, then HTTP Request."""
+    document = with_block(release_check(), WEBHOOK, "Hook", "Compare", 2, {"path": "in"})
+    return with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Hook", 4.2, {"url": FEED})
+
+
+def a_webhook_that_links_into_itself() -> Doc:
+    document = with_trigger(release_check(), WEBHOOK, "Hook")
+    with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Hook", 4.2, {"url": FEED})
+    return link(document, "Hook", "Hook")
+
+
+def an_mcp_server_linked_into_with_a_tool() -> Doc:
+    """An MCP client runs the tool directly, whatever leads into the MCP Server Trigger."""
+    document = with_block(
+        release_check(), "@n8n/n8n-nodes-langchain.mcpTrigger", "Serve tools", "Compare", 2
+    )
+    document["nodes"].append(
+        {
+            "id": "tool",
+            "name": "Call it",
+            "type": "n8n-nodes-base.httpRequestTool",
+            "typeVersion": 4.2,
+            "parameters": {"url": FEED},
+        }
+    )
+    document["connections"]["Call it"] = {
+        "ai_tool": [[{"node": "Serve tools", "type": "ai_tool", "index": 0}]]
+    }
+    return document
+
+
+def a_cron_after_the_yes() -> Doc:
+    """Cron fires on its own timer, so n8n's Jira update after it runs with no Ask and no
+    Record the run, whatever leads into Cron."""
+    document = with_trigger(release_check(), "n8n-nodes-base.cron", "Every hour")
+    link(document, "Ask an Approver", "Every hour", ASK_EXITS.index("Yes"))
+    return with_block(
+        document, "n8n-nodes-base.jira", "Update issue", "Every hour", 1, {"operation": "update"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("shape", "early"),
+    [
+        pytest.param(a_webhook_after_record_the_run, "Post it", id="after Record the run"),
+        pytest.param(a_webhook_that_links_into_itself, "Post it", id="a link into itself"),
+        pytest.param(an_mcp_server_linked_into_with_a_tool, "Call it", id="an MCP server's tool"),
+        pytest.param(a_cron_after_the_yes, "Update issue", id="Cron after the Ask's yes"),
+    ],
+)
+def test_safety_a_trigger_starts_runs_wherever_it_sits_and_whatever_links_into_it(
+    shape: Callable[[], Doc], early: str
+) -> None:
+    """The Fable review of DG10, B1. n8n registers every trigger of a workflow that is on by its
+    type, and a run it starts begins at that block, so what comes after it runs before any of
+    our steps."""
+    document = shape()
+    found = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert ("runs_before_ours", early, True) in [
+        (f.rule, f.block, f.runs_anyway) for f in found.stops
+    ]
+    assert ("runs_before_ours", early) in [
+        (f.rule, f.block) for f in platform_stops(document, KEYS_MADE, PLATFORM)
+    ]
+
+
+@pytest.mark.parametrize("trigger", ["n8n-nodes-base.jiraTrigger", "n8n-nodes-base.githubTrigger"])
+def test_a_trigger_that_registers_something_in_another_system_is_on_the_writes_list(
+    trigger: str,
+) -> None:
+    """The Fable review of DG10, minor 3. A Jira Trigger adds a webhook in Jira when the
+    workflow goes on, so the record names it as one of n8n's changes, never asked."""
+    document = link(
+        with_trigger(release_check(), trigger, "On a change"), "On a change", "Read release"
+    )
+    assert WriteAsked("On a change", False, False) in asked_before_writes(document)
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [WEBHOOK, "n8n-nodes-base.cron", "n8n-nodes-base.formTrigger", "n8n-nodes-base.manualTrigger"],
+)
+def test_a_trigger_that_only_keeps_time_or_waits_for_a_call_changes_nothing(trigger: str) -> None:
+    document = link(with_trigger(release_check(), trigger, "Start"), "Start", "Read release")
+    assert "Start" not in {w.block for w in asked_before_writes(document)}
+
+
+def test_safety_an_ai_link_in_another_shape_is_unreadable_as_a_main_link_is() -> None:
+    """The Fable review of DG10, minor 1. n8n reads a link list written as {"0": [...]} as it
+    reads a list, so the checker must not read it as no link at all, which made the tool a start
+    and its write unasked."""
+    document = an_mcp_server_linked_into_with_a_tool()
+    document["connections"]["Call it"]["ai_tool"] = {
+        "0": [{"node": "Serve tools", "type": "ai_tool", "index": 0}]
+    }
+    [found] = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
+    assert (found.rule, found.stops, found.runs_anyway) == ("unreadable", True, True)
+    assert [f.rule for f in platform_stops(document, KEYS_MADE, PLATFORM)] == ["unreadable"]
+
+
+def test_safety_a_write_after_a_trigger_past_the_yes_is_not_asked() -> None:
+    """The deploy record must not say an Approver is asked for n8n's write after Cron: Cron
+    starts runs of its own, and those never pass the Ask."""
+    assert WriteAsked("Update issue", False, False) in asked_before_writes(a_cron_after_the_yes())
 
 
 def test_the_deploy_record_names_n8n_s_own_writes_beside_ours() -> None:
@@ -2068,6 +2209,66 @@ def test_safety_any_block_n8n_loads_that_names_the_platform_s_address_stops(
     file names no address, every parameter that holds one is judged, and every string is read for
     one of the platform's hosts where a host stands."""
     assert address_rules(block_type, version, parameters) == STOPPED
+
+
+def next_page(address: str) -> dict[str, Any]:
+    pagination = {"paginationMode": "responseContainsNextURL", "nextURL": address}
+    return {"url": FEED, "options": {"pagination": {"pagination": pagination}}}
+
+
+NAMED_LIKE_AN_ADDRESS = [
+    pytest.param("n8n-nodes-base.httpRequest", 4.2, next_page, id="nextURL"),
+    pytest.param("n8n-nodes-base.rssFeedReadTrigger", 1, lambda a: {"feedUrl": a}, id="feedUrl"),
+    pytest.param(
+        "@n8n/n8n-nodes-langchain.mcpClientTool",
+        1.2,
+        lambda a: {"endpointUrl": a},
+        id="endpointUrl",
+    ),
+    pytest.param(
+        "@n8n/n8n-nodes-langchain.mcpClientTool", 1, lambda a: {"sseEndpoint": a}, id="sseEndpoint"
+    ),
+    pytest.param("n8n-nodes-base.elasticSecurity", 1, lambda a: {"apiUrl": a}, id="apiUrl"),
+    pytest.param("n8n-nodes-base.bannerbear", 1, lambda a: {"webhookUrl": a}, id="webhookUrl"),
+]
+
+
+@pytest.mark.parametrize(("block_type", "version", "parameters"), NAMED_LIKE_AN_ADDRESS)
+@pytest.mark.parametrize(
+    ("address", "found"),
+    [
+        ("http://blocks-api:8001/x", STOPPED),
+        ("={{ 'http://blocks' + '-api:8001/x' }}", STOPPED),
+        ("={{ $json.next }}", NOTED),
+        ("https://example.com/next", []),
+    ],
+    ids=["written-out", "joined", "one-plain-reference", "a-public-address"],
+)
+def test_safety_a_parameter_whose_name_holds_an_address_word_is_read_as_an_address(
+    block_type: str,
+    version: float,
+    parameters: Callable[[str], dict[str, Any]],
+    address: str,
+    found: list[Any],
+) -> None:
+    """The Fable review of DG10, M1: a name that contains url, uri, endpoint, host, server,
+    address, proxy or domain holds an address, as nextURL and feedUrl do. Written out it is
+    checked, one plain reference is a risk note, and anything else stops."""
+    assert address_rules(block_type, version, parameters(address)) == found
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"host": 2130706433}, {"url": 3232235521}, {"options": {"endpoint": True}}],
+    ids=["127.0.0.1-as-one-number", "192.168.0.1-as-one-number", "a-flag"],
+)
+def test_safety_a_number_or_a_flag_under_an_address_word_is_judged_never_skipped(
+    parameters: dict[str, Any],
+) -> None:
+    """The security review of the DG10 fix (MEDIUM, fail-open): 2130706433 is 127.0.0.1 written
+    as one number. Every value under a name that holds an address is judged: a number as the
+    address it reads as, and one that still can't be judged stops."""
+    assert address_rules("n8n-nodes-base.someNewBlock", 1, parameters) == STOPPED
 
 
 def test_the_class_file_names_the_address_of_each_block_known_to_call_one() -> None:

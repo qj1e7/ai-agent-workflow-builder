@@ -10,9 +10,14 @@ this module all read the same way is refused, and so is a scheme this module can
 
 Settings, Systems calls it (DG9, orchestration/system_keys.py) before n8n tests a key. A name
 in an n8n key is looked up again by n8n when it connects, and n8n's SSRF protection checks that
-lookup only for HTTP, so DG9 writes the address it checked into a non-HTTP key, and DG10 must
-judge a non-HTTP host with `reached`, since `named` can't see the other names Docker answers for
-a service."""
+lookup only for HTTP, so DG9 writes the address it checked into a non-HTTP key.
+
+The safety checker judges an address in a workflow with `named` alone and looks no name up, since
+n8n looks it up again when it runs. `named` can't see the other names Docker answers for a
+service, such as wab-n8n-1. For HTTP, n8n's SSRF protection refuses those, as they resolve to a
+private range it doesn't let through by name. A non-HTTP host n8n connects to comes from a key,
+which DG9 checks: in n8n 2.42.6's catalogue the only parameter that holds one is Weaviate's gRPC
+proxy, which runs only with a Weaviate key and which the checker reads as an address."""
 
 import asyncio
 import re

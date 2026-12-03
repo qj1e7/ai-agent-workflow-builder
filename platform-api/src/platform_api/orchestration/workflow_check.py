@@ -53,7 +53,7 @@ from platform_api.orchestration.node_classes import (
     Runs,
     Use,
 )
-from platform_api.orchestration.platform_addresses import PlatformAddresses
+from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 
 type Document = dict[str, Any]
@@ -69,16 +69,12 @@ class NodeType:
     retried: bool = False
     """The Planner sets retryOnFail, 3 tries 2 s apart (ENGINE-PLAN 2.2). Never on Ask for a
     yes, because a retried ask would send a second request."""
-    starts: bool = False
-    """It can start an execution."""
 
 
-STARTS: frozenset[BlockKind] = frozenset({"schedule", "start", "manual", "error"})
 RETRIED: frozenset[BlockKind] = frozenset({"record", "read", "agent", "propose", "write", "tell"})
 
 NODE_TYPES: Mapping[str, NodeType] = {
-    name: NodeType(kind, retried=kind in RETRIED, starts=kind in STARTS)
-    for name, kind in NODE_CLASSES.blocks().items()
+    name: NodeType(kind, retried=kind in RETRIED) for name, kind in NODE_CLASSES.blocks().items()
 }
 """Every type the class file turns on: our node pack, as n8n names a custom extension's nodes
 (`CUSTOM.<name>`, P7 Q11), n8n's three triggers, IF, Merge, No Op, Sticky Note and its data
@@ -92,13 +88,15 @@ GRADING_RULES = hashlib.sha256(
             node_classes.__file__,
             CLASS_FILE,
             n8n_blocks.__file__,
+            n8n_blocks.TYPES_FILE,
             n8n_schedule.__file__,
             pack_defaults.__file__,
         )
     )
 ).hexdigest()[:16]
 """The rules a grade is made under: this checker, the class file, the blocks n8n loads and holds,
-the schedule rules and our blocks' defaults, as this release holds them. The versions sweep grades
+the types the image serves and starts runs at, the schedule rules and our blocks' defaults, as
+this release holds them. The versions sweep grades
 again a version graded under others."""
 
 TYPE_OF: Mapping[BlockKind, str] = {
@@ -386,12 +384,13 @@ _AI_LINKS = TypeAdapter(list[list[_Target] | None])
 
 
 def _ai_links(links: object) -> list[list[_Target] | None]:
-    """n8n's ai_ links out of a block, read as its main links are. Links in another shape link
-    nothing, so a tool they would name is never reached, and a write there is never asked."""
+    """n8n's ai_ links out of a block, read as its main links are. Links in another shape make the
+    document unreadable, as main links in it do, since n8n may still read them (the Fable review
+    of DG10, minor 1)."""
     try:
         return _AI_LINKS.validate_python(links)
     except ValidationError:
-        return []
+        raise Unreadable("It is not an n8n workflow the platform can read.") from None
 
 
 def writes(document: Mapping[str, Any]) -> list[str]:
@@ -420,6 +419,7 @@ def grade(
         *_places(flow),
         *_words(flow),
         *_key_shaped(flow),
+        *_key_shaped_beside(document),
         *_schedules(flow),
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
@@ -587,10 +587,10 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
 
 
 def _off_blocks(flow: Flow) -> Iterable[Finding]:
-    """A block n8n holds off here, or never loads, stops the version. One the class file can't
-    describe by its type, its version or what it was asked to do is a risk note: n8n runs it as it
-    is, once the version is deployed (ADR 0061, section 5). The address a block calls is
-    `_addresses`'s."""
+    """A block n8n holds off here, or never loads, stops the version: only a type the image
+    serves loads (the Fable review of DG10, minor 6). One the class file can't describe by its
+    type, its version or what it was asked to do is a risk note: n8n runs it as it is, once the
+    version is deployed (ADR 0061, section 5). The address a block calls is `_addresses`'s."""
     for block in flow.blocks.values():
         if (hold := n8n_blocks.held(block.type)) is not None:
             yield _found(
@@ -604,7 +604,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
         verdict = NODE_CLASSES.verdict(block.type, block.version, block.parameters)
         if not isinstance(verdict, Off) or verdict.because == "address":
             continue
-        if verdict.because == "type" and n8n_blocks.loads(block.type):
+        if verdict.because == "type" and block.type in n8n_blocks.SERVED:
             yield _found(
                 "operation_off",
                 block.name,
@@ -630,11 +630,12 @@ CLOUD = frozenset({ipaddress.ip_address("168.63.129.16"), ipaddress.ip_address("
 metadata service."""
 
 
-ADDRESS_KEYS: Final = frozenset(
-    {"url", "uri", "endpoint", "baseurl", "host", "hostname", "server", "address", "proxy"}
-)
-"""Parameter names that hold an address a block calls, wherever they sit in its parameters, read
-whatever the class file says (the security review of DG10, deny by default)."""
+ADDRESS_WORDS: Final = ("url", "uri", "endpoint", "host", "server", "address", "proxy", "domain")
+"""A parameter whose name contains one of these, in any case, holds an address a block may call,
+as nextURL, feedUrl and sseEndpoint do, wherever it sits in its parameters and whatever the class
+file says (the security review of DG10 and the Fable review of DG10, M1, deny by default). Every
+value under it is read as an address, a number or a flag too, so a street address built by an
+expression stops, and so does a flag such as Slack's unfurl_links."""
 DOES_NO_CALL: Final[frozenset[BlockKind]] = frozenset(
     {"schedule", "manual", "error", "branch", "merge", "end", "note", "shape"}
 )
@@ -701,23 +702,27 @@ def _platform_words(name: str, called: set[Called | None]) -> str:
 
 
 def _address_values(block: Block) -> list[JsonValue]:
-    """The values at the paths the class file names, and under every key named like an address
-    anywhere in the block's parameters."""
+    """The values at the paths the class file names, and every value under a key named like an
+    address anywhere in the block's parameters."""
     listed = [_at_path(block.parameters, path) for path in NODE_CLASSES.addresses(block.type)]
     return [*listed, *_keyed(dict(block.parameters))]
 
 
-def _keyed(value: JsonValue) -> Iterable[JsonValue]:
+def _keyed(value: JsonValue, named: bool = False) -> Iterable[JsonValue]:
+    """Every value under a key named like an address: each one inside a mapping or a list, and a
+    resource locator whole. Fail closed (the security review of the DG10 fix): a number or a
+    flag is read too, since 2130706433 is 127.0.0.1."""
     match value:
+        case dict() if named and value.get("__rl") is True:
+            yield value
         case dict():
             for key, inner in value.items():
-                if key.lower() in ADDRESS_KEYS:
-                    yield inner
-                else:
-                    yield from _keyed(inner)
+                yield from _keyed(inner, named or any(w in key.lower() for w in ADDRESS_WORDS))
         case list():
             for inner in value:
-                yield from _keyed(inner)
+                yield from _keyed(inner, named)
+        case _ if named:
+            yield value
         case _:
             return
 
@@ -726,14 +731,19 @@ def _called(value: JsonValue, addresses: PlatformAddresses) -> Called | None:
     """How one address value reads (the security review of DG10). Written out, it is judged as
     written. As an expression it is the run's data only when it is one plain reference to
     earlier data and nothing else. The checker works no JavaScript out, so any other expression,
-    a literal or a function in it included, can't be checked and fails closed. A resource locator
-    holds the value in its value."""
+    a literal or a function in it included, can't be checked and fails closed. A number, a flag or
+    anything else that isn't text is judged as the text it reads as: one of the platform's own
+    stops as that, and any other that isn't a public web address can't be checked. A resource
+    locator holds the value in its value."""
     if isinstance(value, dict) and value.get("__rl") is True:
         value = value.get("value")
     if value is None or value == "":
         return None
     if not isinstance(value, str):
-        return "unknown"
+        written = str(value)
+        if host_of(written) is not None and addresses.named(written):
+            return "platform"
+        return None if public_address(written) else "unknown"
     if not value.startswith("="):
         return "platform" if addresses.named(value) else None
     return "run" if PLAIN_REFERENCE.fullmatch(value) else "unknown"
@@ -946,8 +956,9 @@ CANT_DESCRIBE: Final = "Does something the checker can't describe"
 
 
 def runs_here(node_type: str) -> bool:
-    """n8n loads the type and the platform doesn't hold it, so a deployed version runs it."""
-    return n8n_blocks.loads(node_type) and n8n_blocks.held(node_type) is None
+    """The image serves the type and the platform doesn't hold it, so a deployed version runs
+    it."""
+    return node_type in n8n_blocks.SERVED and n8n_blocks.held(node_type) is None
 
 
 def calls_platform(node_type: str) -> bool:
@@ -961,18 +972,20 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
     doesn't class. That call links the run, so it is recorded and shown, and checks the version
     first, so a version that is not deployed stops there before n8n reads, posts or changes
     anything. The block a run starts from is a trigger, which n8n runs to start it, so it is left
-    out, and one turned off starts nothing, as n8n never starts a run there. One of ours turned
+    out of its own runs but counts on another way that reaches it first, and one turned off
+    starts nothing, as n8n never starts a run there. One of ours turned
     off calls nothing, so it counts as absent, but one of n8n's turned off still counts (ADR
     0051). Code puts Record the run after each trigger (`layout.record_runs`), so this never limits
     a workflow."""
     early: dict[str, None] = {}
-    seen: set[tuple[str, bool]] = set()
+    seen: set[tuple[str, bool, bool]] = set()
     stack = [(name, False, True) for name in _starts(flow) if not flow.blocks[name].disabled]
     while stack:
-        name, called, first = stack.pop()
-        if (name, called) in seen:
+        state = stack.pop()
+        if state in seen:
             continue
-        seen.add((name, called))
+        seen.add(state)
+        name, called, first = state
         block = flow.blocks[name]
         if not (first or called or _ours(block.type)):
             early[name] = None
@@ -989,15 +1002,16 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
 
 
 def _starts(flow: Flow) -> list[str]:
-    """Every block a run can start from: a trigger the class file knows, and any block no link
-    leads to, so a trigger nobody classed, such as a Webhook, is never missed. A block n8n runs
-    from inside another, such as an agent's tool, starts nothing."""
+    """Every block a run can start from: each of a type n8n starts runs at, wherever it sits and
+    whatever links into it, a type the image doesn't serve included (`n8n_blocks.starts_runs`),
+    and any other block no link leads to. A block n8n runs from inside another, such as an
+    agent's tool, starts nothing unless its type does."""
     led_to = {edge.target for edge in flow.edges}
     run_inside = {block for _, block in flow.run_by}
     return [
         b.name
         for b in flow.blocks.values()
-        if (b.spec is not None and b.spec.starts) or (b.name not in led_to | run_inside)
+        if n8n_blocks.starts_runs(b.type) or b.name not in led_to | run_inside
     ]
 
 
@@ -1342,12 +1356,33 @@ def _key_shaped(flow: Flow) -> Iterable[Finding]:
             )
 
 
+BESIDE_THE_BLOCKS: Final = ("pinData", "settings", "staticData")
+"""What a version keeps beside its blocks: their pinned output, the workflow's settings, and what
+its triggers saved between runs."""
+
+
+def _key_shaped_beside(document: Mapping[str, Any]) -> Iterable[Finding]:
+    """The same stop for what a version keeps beside its blocks (the Fable review of DG10, minor
+    5)."""
+    if any(KEY_SHAPE.search(text) for text in _all_texts(_beside(document))):
+        yield _found(
+            "key_shaped",
+            None,
+            "Its pinned output, settings or saved state hold something shaped like a key. Take it "
+            "out, and add the key on Settings, Systems.",
+        )
+
+
+def _beside(document: Mapping[str, Any]) -> list[object]:
+    return [document.get(field) for field in BESIDE_THE_BLOCKS]
+
+
 def holds_a_key(document: Mapping[str, Any]) -> bool:
-    """Whether anything a read-back could keep is shaped like a key: the workflow's name, or any
-    string anywhere in a block, its name and parameters, expressions and code included."""
-    return any(
-        KEY_SHAPE.search(text) for text in _all_texts([document.get("name"), document.get("nodes")])
-    )
+    """Whether anything a read-back could keep is shaped like a key: the workflow's name, any
+    string anywhere in a block, its name and parameters, expressions and code included, and what
+    the version keeps beside its blocks."""
+    kept = [document.get("name"), document.get("nodes"), *_beside(document)]
+    return any(KEY_SHAPE.search(text) for text in _all_texts(kept))
 
 
 def _all_texts(value: object) -> Iterable[str]:
@@ -1416,14 +1451,22 @@ def _ours_writes(flow: Flow) -> frozenset[str]:
 
 def _n8ns_changes(flow: Flow) -> frozenset[str]:
     """n8n's own blocks that could change something, deny by default: every block but ours, a
-    trigger or data block, or a read the class file names at a public address (`_quiet`), and
-    one a run starts from, which runs nothing a run read. An agent's tool is one too."""
+    trigger or data block, or a read the class file names at a public address (`_quiet`). A
+    trigger counts unless it changes nothing outside n8n (`n8n_blocks.LISTENS`), since one such
+    as a Jira Trigger registers a webhook in its system as the workflow goes on. Any other block
+    a run starts from runs nothing a run read. An agent's tool is one too."""
     started = set(_starts(flow))
     return frozenset(
         block.name
         for block in flow.blocks.values()
-        if not _ours(block.type) and not _quiet(block) and block.name not in started
+        if not _ours(block.type)
+        and not _quiet(block)
+        and (block.name not in started or _registers(block.type))
     )
+
+
+def _registers(node_type: str) -> bool:
+    return n8n_blocks.starts_runs(node_type) and node_type not in n8n_blocks.LISTENS
 
 
 def _yes_before_writes(flow: Flow) -> Iterable[Finding]:

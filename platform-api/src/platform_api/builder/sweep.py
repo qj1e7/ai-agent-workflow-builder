@@ -379,7 +379,7 @@ class VersionsSweep:
             if workflow is not None and workflow.active_version_id is not None:
                 await self._n8n.go_off(workflow_id)
                 log.warning("n8n ran %s, a draft nobody has turned on: off again", use_case_id)
-            return None
+            return await _graded_again(uow, row, error_workflow, self._zone, known, mark)
         if workflow is None and await _restore_asked(uow, workflow_id):
             log.info("n8n lost %s, which the restore asked for saves again", workflow_id)
             return None
@@ -412,10 +412,7 @@ class VersionsSweep:
             record = await counted(uow.conn, use_case_id, row["digest"])
             if names := moved_systems(None if record is None else record.described, held):
                 return await self._systems_off(uow, row, names)
-        if row["graded_by"] == mark:
-            return None
-        graded = grade(row["document"], error_workflow, self._zone, known)
-        return await _regraded(uow, row, graded, mark)
+        return await _graded_again(uow, row, error_workflow, self._zone, known, mark)
 
     async def _first_digest(
         self,
@@ -539,6 +536,22 @@ class VersionsSweep:
 def _readable(document: Mapping[str, Any]) -> bool:
     """A record of the workflow the platform wrote: its blocks at least."""
     return isinstance(document.get("nodes"), list)
+
+
+async def _graded_again(
+    uow: UnitOfWork,
+    row: Mapping[str, Any],
+    error_workflow: str | None,
+    zone: str,
+    known: KnownOptions,
+    mark: str,
+) -> Regraded | None:
+    """The version in use graded under the rules in force when its grade was made under others or
+    none, as builder 0042 leaves an old one: a Draft's too, since Deploy to live's turn on reads
+    it (the Fable review of DG10, minor 4)."""
+    if row["graded_by"] == mark or row["document"] is None:
+        return None
+    return await _regraded(uow, row, grade(row["document"], error_workflow, zone, known), mark)
 
 
 async def _regraded(

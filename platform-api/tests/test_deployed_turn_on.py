@@ -5,6 +5,7 @@ moved, never one saved since."""
 import pytest
 
 from platform_api.builder.deploys import NOT_THE_MOVED_VERSION, Deploy, Live, Stop
+from platform_api.db import json
 from platform_api.wiring import BuilderTrials
 from tests.support import CAROL, NOW
 from tests.test_n8n_builder import N8nLab, lab
@@ -96,3 +97,34 @@ async def test_the_deploy_turns_on_the_version_it_moved_and_never_one_saved_sinc
     assert own.n8n.workflows[workflow_id]["activeVersionId"] == since
     published = await version_row(own, use_case_id, 1)
     assert published["published_by"] == "carol", "on in the presser's name"
+
+
+async def test_safety_a_schedule_saved_on_a_drafted_draft_keeps_every_author(own: N8nLab):
+    """The Fable review of DG10, M2. Dave and Carol drafted it, and its deploy's test failed, so
+    it is a Draft with both as authors. Alice saves its schedule, then Carol's deploy turns it on.
+    Its runs are Dave's work too, so Dave can't approve them (ADR 0026)."""
+    use_case_id, _ = await drafted(own, set_up_before_adr_0061=False)
+    authors = [{"by": "dave", "in": "portal"}, {"by": "carol", "in": "portal"}]
+    async with own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET also = %s WHERE use_case_id = %s AND version = 1",
+            (json(authors), use_case_id),
+        )
+    path = f"/api/v1/use-cases/{use_case_id}/schedule"
+    saved = await own.lab.call(
+        "alice", "PUT", path, {"day": "friday", "at": "17:30", "expected_version": 1}
+    )
+    assert saved.status_code == 200, saved.text
+    since = (await version_row(own, use_case_id, 1))["n8n_version_id"]
+    trials = BuilderTrials(own.lab.builder, own.lab.h.orchestrator)
+    assert await trials.turn_on(deploy_that_tested(use_case_id, since), CAROL) == Live(1, since)
+
+    row = await own.row(
+        "SELECT also, published_by FROM builder.use_case_versions"
+        " WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+
+    assert row is not None
+    assert row["published_by"] == "carol"
+    assert {"dave", "carol"} <= {a["by"] for a in row["also"]}, "both stay its authors"

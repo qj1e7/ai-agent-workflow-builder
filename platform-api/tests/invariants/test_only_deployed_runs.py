@@ -319,6 +319,7 @@ async def test_a_release_check_recorded_before_dg7_runs_again_once_described_aga
 
     downgrade("builder", postgres.owner, "0040")
     upgrade("builder", postgres.owner)
+    await v.sweep()  # The platform starts again, and grades first what builder 0042 left.
     await v.own.planner.deploys.work_once()
 
     answer, _ = await first_call(v, workflow_id, "trigger", stored)
@@ -378,6 +379,7 @@ async def test_a_deploy_on_its_way_before_dg7_runs_once_on(
 
     downgrade("builder", postgres.owner, "0040")
     upgrade("builder", postgres.owner)
+    await v.sweep()  # The platform starts again, and grades first what builder 0042 left.
     await goes_on(v, use_case_id)
     await v.own.planner.work()
 

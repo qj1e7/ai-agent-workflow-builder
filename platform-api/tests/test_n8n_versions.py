@@ -11,7 +11,7 @@ import logging
 from collections.abc import AsyncIterator, Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -500,6 +500,7 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
     [
         ("n8n-nodes-base.executeWorkflow", "which can't run on this platform"),
         ("n8n-nodes-base.executeCommand", "which our n8n doesn't load"),
+        ("n8n-nodes-base.somethingNobodyClassed", "which our n8n doesn't load"),
     ],
 )
 async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_type: str, said: str):
@@ -516,7 +517,7 @@ async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_ty
         "n8n-nodes-base.httpRequest",
         "n8n-nodes-base.code",
         "n8n-nodes-base.webhook",
-        "n8n-nodes-base.somethingNobodyClassed",
+        "n8n-nodes-base.crypto",
     ],
 )
 async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, node_type: str):
@@ -1320,13 +1321,14 @@ async def test_settings_saved_in_another_order_are_no_change(v: Versions):
 
 
 async def kept_before_the_allow_list(v: Versions, use_case_id: str) -> None:
-    """The version in use as a release before E11 kept it: graded safe with a block our n8n
-    doesn't load in it, put back in use by Carol over Bob's earlier version, after a move to
-    n8n."""
+    """The version in use as a release before E11 kept it: graded safe under that release's
+    rules with a block our n8n doesn't load in it, put back in use by Carol over Bob's earlier
+    version, after a move to n8n."""
     async with v.own.lab.h.db.transaction("builder") as uow:
         await uow.conn.execute(
             "UPDATE builder.use_case_versions SET document = jsonb_set(document, '{nodes}',"
-            " document -> 'nodes' || %s::jsonb), made = 'moved_to_n8n', also = %s::jsonb"
+            " document -> 'nodes' || %s::jsonb), made = 'moved_to_n8n', also = %s::jsonb,"
+            " graded_by = 'a release before E11'"
             " WHERE use_case_id = %s AND version = 1",
             (
                 '[{"name": "Send it out", "type": "n8n-nodes-base.executeCommand",'
@@ -1373,6 +1375,75 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
         use_case_id,
     )
     assert marked == {"graded_by": f"{GRADING_RULES} {ERROR_WORKFLOW} {TEAM_ZONE}"}
+
+
+async def test_safety_a_version_left_ungraded_runs_nothing_until_a_sweep_grades_it(
+    v: Versions, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of DG10, minor 4. Builder 0042 leaves a version graded under the old rules
+    ungraded: cant_run with no mark. From then on the first call refuses its runs, while n8n
+    can't be looked at too, until a sweep grades it under the rules in force, and the sweep does
+    that first, as it starts. So the window is closed, not short."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET grade = 'cant_run', graded_by = NULL"
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+    version_id = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    fired = ExecutionFacts(workflow_id, "trigger", None, None, version_id)
+
+    async def first_call() -> object:
+        ran = await as_linked(v.own.lab.h.db, v.builder.facts, workflow_id, version_id)
+        assert ran is not None
+        return decide_link(fired, None, None, ran, NOW)
+
+    assert await first_call() == VERSION_FAILED
+    sweep = v.builder.sweep
+    assert sweep is not None
+    look = sweep._n8n.look  # pyright: ignore[reportPrivateUsage]
+
+    async def unreachable(workflow_id: str) -> N8nWorkflow | None:
+        raise N8nError(f"n8n did not answer for {workflow_id}")
+
+    monkeypatch.setattr(sweep._n8n, "look", unreachable)  # pyright: ignore[reportPrivateUsage]
+    assert await sweep.sweep() == []
+    assert await first_call() == VERSION_FAILED, "still refused while n8n can't be looked at"
+    monkeypatch.setattr(sweep._n8n, "look", look)  # pyright: ignore[reportPrivateUsage]
+
+    stop = asyncio.Event()
+    started = asyncio.create_task(sweep.sweep_forever(stop, every=timedelta(hours=1)))
+    async with asyncio.timeout(10):
+        while (await v.view(use_case_id))["grade"] != "can_run":
+            await asyncio.sleep(0.05)
+    stop.set()
+    await started
+    assert await first_call() != VERSION_FAILED, "graded at start, not an hour later"
+
+
+async def test_safety_a_draft_left_ungraded_is_graded_by_the_sweep_before_its_deploy_goes_on(
+    v: Versions,
+):
+    """The Fable review of DG10, minor 4. A Draft whose deploy moved it before builder 0042 is
+    left ungraded too, and Deploy to live's turn on reads its grade. The sweep grades it as it
+    grades a version that is on, so the deploy goes on after the platform starts again."""
+    use_case_id, _ = await made(v.own)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET grade = 'cant_run', graded_by = NULL"
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+
+    await v.sweep()
+
+    row = await v.own.row(
+        "SELECT grade, graded_by FROM builder.use_case_versions"
+        " WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+    assert row == {"grade": "can_run", "graded_by": f"{GRADING_RULES} {ERROR_WORKFLOW} {TEAM_ZONE}"}
 
 
 async def test_a_look_that_fails_is_graded_at_the_next_sweep(

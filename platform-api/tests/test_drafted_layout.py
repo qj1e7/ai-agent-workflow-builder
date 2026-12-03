@@ -259,6 +259,23 @@ def test_record_the_run_comes_between_each_trigger_and_n8n_s_own_first_block():
     assert grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings == ()
 
 
+def test_record_the_run_comes_after_a_trigger_a_link_leads_into():
+    """The Fable review of DG10, B1: n8n starts runs at a Webhook wherever it sits."""
+    plan = hacker_news().model_dump()
+    plan["blocks"] += [
+        block("Hook", "n8n-nodes-base.webhook", 2, path="in"),
+        block("Top again", "n8n-nodes-base.hackerNews", 1, resource="all", operation="getAll"),
+    ]
+    plan["wires"] += [wire("Tell the team", "Hook"), wire("Hook", "Top again")]
+
+    document = checked(WorkflowPlan.model_validate(plan))
+
+    [after_hook] = [nodes(document)[e.target] for e in read_flow(document).after("Hook")]
+    assert after_hook["type"] == TYPE_OF["record"]
+    graded = grade(document, ERROR_WORKFLOW, ZONE, KNOWN)
+    assert "runs_before_ours" not in {f.rule for f in graded.findings}
+
+
 def test_record_the_run_is_added_once_and_never_after_one_of_ours_that_records_the_run():
     document = laid(hacker_news())
 
