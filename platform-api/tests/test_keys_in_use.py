@@ -22,7 +22,7 @@ from platform_api.orchestration.platform_addresses import VettedTransport
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
 from platform_api.practice_jira import PracticeJira, practice_reader_token, practice_token
 from platform_api.practice_jira import router as practice_router
-from platform_api.settings import settings_from_env
+from platform_api.settings import ConfigError, settings_from_env
 from platform_api.wiring import SystemsHeld, deploy_systems, key_in_use, n8n_keys
 from tests.fake_n8n import FakeN8n
 from tests.support import LOCAL_ENV
@@ -126,6 +126,22 @@ async def test_n8n_s_jira_key_from_the_settings_is_a_read_identity_never_the_wri
         assert (held["Jira"].address, held["Jira"].account) == stack.reads
     approved = held[APPROVED_JIRA]
     assert (approved.address, approved.account) == stack.writes
+
+
+@pytest.mark.parametrize("env", [REAL, CLOUD], ids=["Data Center", "Cloud"])
+def test_the_settings_never_give_n8n_the_writer_s_token(env: Mapping[str, str]):
+    """The Fable review of DG13, minor 1. A Jira key in n8n can be used by every Jira block, so
+    a read identity is no convention: the platform refuses to start with the writer's token in
+    N8N_KEY_JIRA_TOKEN."""
+    reader = {"N8N_KEY_JIRA_TOKEN": WRITER, "N8N_KEY_JIRA_EMAIL": "reader@example.test"}
+
+    with pytest.raises(ConfigError) as refused:
+        settings_from_env({**LOCAL_ENV, **env, **reader})
+
+    assert str(refused.value) == (
+        "N8N_KEY_JIRA_TOKEN is JIRA_API_TOKEN, the account that makes approved changes. Give n8n "
+        "a Jira account that can only read, or leave N8N_KEY_JIRA_TOKEN empty."
+    )
 
 
 def practice_jira(db: Database) -> httpx.AsyncClient:
