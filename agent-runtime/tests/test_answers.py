@@ -944,6 +944,37 @@ def test_the_models_approver_answer_is_never_overruled_even_when_its_quote_names
     )
 
 
+@pytest.mark.parametrize(
+    ("task", "said"),
+    [
+        (
+            "Every Friday at 5pm, read the Jira tickets closed this week and tell the team in "
+            "Teams",
+            "tell the team in Teams",
+        ),
+        (
+            "Every Monday, list the open bugs in MOCK and let the team know in Teams",
+            "let the team know in Teams",
+        ),
+        (
+            "Every Monday create a ticket listing open bugs in MOCK and post it to the team "
+            "before the approver sees it",
+            "post it to the team before the approver sees it",
+        ),
+    ],
+)
+def test_set_it_up_with_approval_is_never_offered_without_a_step_the_quote_holds(
+    task: str, said: str
+):
+    """The walkthrough of 3 Dec 2026: the model quoted "tell the team in Teams" as a skip, and
+    Set it up with approval drafted the request without the Teams part. Words that ask for a
+    step can't be cut out of the request without dropping that step, so the refusal offers
+    only Say it another way."""
+    skip = SkipRead(whose="an_approver_or_anyone_else", said=said)
+    answer = answer_of(read(skips_the_yes=skip), task)
+    assert answer == RefusedAnswer(said=said, rest="")
+
+
 def test_the_models_approver_answer_refuses_with_its_quote_or_the_words_naming_a_yes():
     """With no quote, the words that name a yes still come back as the refusal, in the
     person's own words rather than the whole request."""
