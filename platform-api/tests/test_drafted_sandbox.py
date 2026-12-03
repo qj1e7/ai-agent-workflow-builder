@@ -20,6 +20,7 @@ import pytest
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
+from platform_api.builder import drafted_workflows
 from platform_api.builder.drafted_sandbox import (
     FINDINGS_KEPT,
     Copying,
@@ -556,12 +557,18 @@ async def test_with_no_sandbox_nothing_is_asked_and_the_card_says_unavailable(ba
     assert bare.sandbox.asked == []
 
 
+async def _no_names() -> list[str]:
+    return []
+
+
 async def test_two_drafted_workflows_with_one_digest_never_touch_each_others_copy(
-    gatewayed: Gatewayed,
+    gatewayed: Gatewayed, monkeypatch: pytest.MonkeyPatch
 ):
-    """The same words drafted twice give the same plan and digest. Each drafted workflow gets its
-    own copy, and one's Edit, Done, move back, restart and removal leave the other's as it was."""
+    """The same words drafted twice at once can give the same plan, name and digest, since each
+    reads the names in use before either is saved. Each drafted workflow gets its own copy, and
+    one's Edit, Done, move back, restart and removal leave the other's as it was."""
     lab, sandbox = gatewayed.lab, gatewayed.gateway.sandbox
+    monkeypatch.setattr(drafted_workflows, "names_in_use", lambda *_: _no_names())
     mine = await lab.answer(await lab.start())
     theirs = await lab.answer(await lab.start())
     [*_, my_newest] = await lab.revisions(mine["drafted_id"])
