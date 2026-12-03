@@ -35,6 +35,14 @@ describe('drafted workflow words', () => {
     expect(labels).not.toContain('Start from the Portal')
   })
 
+  it('leaves Record the run out of the step line, since the platform adds it after every trigger', () => {
+    const blocks = (ready as DraftedWorkflowView).blocks
+    const record = { name: 'Record the run', kind: 'record', badge: 'ours', tag: null, next: [] } as unknown as (typeof blocks)[number]
+    const labels = stationsOf([blocks[0]!, record, ...blocks.slice(1)]).map((station) => station.label)
+    expect(labels).not.toContain('Record the run')
+    expect(labels[0]).toBe('Every Monday')
+  })
+
   it('names what the check added only when it added something', () => {
     expect(addedWords(0)).toBeNull()
     expect(addedWords(1)).toBe('Added 1 thing every workflow needs.')

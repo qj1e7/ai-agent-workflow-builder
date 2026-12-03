@@ -49,6 +49,8 @@ from platform_api.orchestration.n8n_calls import (
     ReadCall,
     ReadFailed,
     ReadItems,
+    RecordCall,
+    Recorded,
     Refused,
     TryLater,
     Work,
@@ -772,3 +774,37 @@ async def test_only_the_watchlist_s_own_workflow_is_offered_its_checker_and_its_
     for other in ({"workflow": WORKFLOW}, {}):
         assert WATCHLIST_CHECKER not in await t.calls.options("agents", other)
         assert WATCHLIST_PLACE not in await t.calls.options("places", {**releases, **other})
+
+
+RECORD = RecordCall()
+
+
+async def test_record_the_run_links_the_run_and_lets_the_blocks_after_it_go_on(t: Calls):
+    t.started("101")
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=True)
+    run = await t.only_run()
+    assert run.state == working_on(run.run_id, N8nExecutionId("101"), 1, NOW)
+    assert await t.kinds(run.run_id) == ["run_created", "execution_linked"]
+    assert t.sources.reads == [], "it reads nothing itself"
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=True)
+    assert await t.call("101") == Answer((RELEASE,)), "a block after it joins the same run"
+    assert [r["run_id"] for r in await t.node_calls()] == [run.run_id, run.run_id]
+
+
+async def test_record_the_run_stops_a_version_that_did_not_pass_the_check(t: Calls):
+    t.workflows.versions["v2"] = RanVersion("needs_a_fix", Publisher(ALICE))
+    t.started("101", version="v2")
+    assert await t.call("101", RECORD, "Record the run") == VERSION_FAILED
+    assert await t.runs() == []
+
+
+async def test_record_the_run_passes_nothing_on_in_a_run_that_is_skipped(t: Calls):
+    waiting = RunId("run_waiting")
+    state = AwaitingApproval(waiting, ProposalId("prp_w"), ApprovalId("apr_w"))
+    async with t.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(
+            uow, RunRecord(waiting, SPEC, ALICE, NOW, NOW, 1, state, (), None), "earlier"
+        )
+    t.started("101")
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=False)
+    assert await t.call("101", RECORD, "Record the run") == Recorded(goes_on=False)

@@ -160,7 +160,7 @@ export function shownOf(log: readonly BuildLineView[], lines: readonly BuildLine
   return { laid, yes: laid && (!noted || lines.some((line) => line.kind === 'note')) }
 }
 
-const ENTRIES: ReadonlySet<N8nBlockKind> = new Set(['start', 'manual'])
+const ENTRIES: ReadonlySet<N8nBlockKind> = new Set(['start', 'manual', 'record'])
 const WORK: ReadonlySet<N8nBlockKind> = new Set(['read', 'agent', 'propose'])
 const PAST_WORK: ReadonlySet<N8nBlockKind> = new Set(['branch', 'merge'])
 const WORKING: ReadonlySet<Phase['state']> = new Set(['pending', 'working'])

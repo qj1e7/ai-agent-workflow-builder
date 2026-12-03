@@ -74,7 +74,7 @@ from platform_api.orchestration.write_actions import (
 from platform_api.shared import JIRA_SITE_CHANGED, ApprovalId, N8nExecutionId, RunId, UserId
 from platform_api.wire import Trigger
 
-type NodeKind = Literal["read", "agent", "propose", "ask", "write", "tell"]
+type NodeKind = Literal["record", "read", "agent", "propose", "ask", "write", "tell"]
 type StartKind = Literal["run_now", "test", "retry"]
 type OptionKind = Literal["places", "agents", "agent_inputs", "write_actions"]
 type Grade = Literal["safe", "writes_refused", "needs_a_fix"]
@@ -292,6 +292,12 @@ catalogue the workflow drafter reads (`platform_api.n8n_catalogue`)."""
 
 
 @dataclass(frozen=True)
+class RecordCall:
+    """Record the run's one call (ADR 0051, section 3). It asks for nothing: like the first call
+    of any of our blocks, it links the run and checks its version, and that is all it does."""
+
+
+@dataclass(frozen=True)
 class ReadCall:
     source: str
     place: str
@@ -334,9 +340,10 @@ class TellCall:
     what: TellWhat
 
 
-type Work = ReadCall | AgentCall | ProposeCall | AskCall | WriteCall | TellCall
+type Work = RecordCall | ReadCall | AgentCall | ProposeCall | AskCall | WriteCall | TellCall
 
 KIND_OF: Mapping[type[Work], NodeKind] = {
+    RecordCall: "record",
     ReadCall: "read",
     AgentCall: "agent",
     ProposeCall: "propose",
@@ -370,6 +377,14 @@ class Answer:
     items: tuple[Mapping[str, Json], ...]
     replayed: bool = False
     cut_off: bool = False
+
+
+@dataclass(frozen=True)
+class Recorded:
+    """Record the run's answer. `goes_on` is False for a run that ends at its first call, such
+    as a skipped one, so the block passes nothing on and none of n8n's own blocks after it runs."""
+
+    goes_on: bool
 
 
 @dataclass(frozen=True)
@@ -425,7 +440,7 @@ class TryLater:
     detail: str
 
 
-type CallResult = Answer | AskAnswer | WriteAnswer | Told | Refused | TryLater
+type CallResult = Recorded | Answer | AskAnswer | WriteAnswer | Told | Refused | TryLater
 
 
 def read_answer(read: SourceRead) -> Answer | Refused | TryLater:
@@ -851,7 +866,7 @@ class NodeCatalog:
                     return unknown("change", action)
                 if place not in {option.id for option in entry.places}:
                     return unknown("place", place)
-            case AskCall() | WriteCall() | TellCall():
+            case RecordCall() | AskCall() | WriteCall() | TellCall():
                 pass
         return None
 

@@ -30,6 +30,8 @@ from platform_api.orchestration.n8n_calls import (
     OptionKind,
     ProposeCall,
     ReadCall,
+    RecordCall,
+    Recorded,
     Refused,
     TellCall,
     TryLater,
@@ -106,6 +108,17 @@ class _From(WireIn):
     workflow_id: Token | None
     node_name: str = Field(min_length=1, max_length=200)
     mode: str = Field(min_length=1, max_length=40)
+
+
+class RecordIn(_From):
+    """Only the fields every block sends. Record the run asks for nothing else."""
+
+
+class RecordOut(WireModel):
+    goes_on: bool = Field(
+        description="False when the run ends here, as a skipped run does, so the block passes "
+        "nothing on."
+    )
 
 
 class ReadIn(_From):
@@ -235,8 +248,12 @@ REFUSALS: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _answered(result: CallResult) -> AnswerOut | AskOut | WriteOut | TellOut | JSONResponse:
+def _answered(
+    result: CallResult,
+) -> RecordOut | AnswerOut | AskOut | WriteOut | TellOut | JSONResponse:
     match result:
+        case Recorded(goes_on):
+            return RecordOut(goes_on=goes_on)
         case WriteAnswer(made, of, results):
             changes = [ChangeOut.model_validate(change, from_attributes=True) for change in results]
             return WriteOut(made=made, of=of, results=changes)
@@ -259,7 +276,7 @@ def _answered(result: CallResult) -> AnswerOut | AskOut | WriteOut | TellOut | J
 async def _call(calls: NodeCalls, body: _From, work: Work) -> AnswerOut | JSONResponse:
     call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, work)
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AskOut | WriteOut | TellOut)
+    assert not isinstance(answer, RecordOut | AskOut | WriteOut | TellOut)
     return answer
 
 
@@ -284,6 +301,21 @@ async def options(
     of = {name: value for name, value in given.items() if value is not None}
     found = await calls.options(kind, of)
     return OptionsOut(options=[OptionOut(id=option.id, name=option.name) for option in found])
+
+
+@router.post(
+    "/calls/record",
+    response_model=RecordOut,
+    description="Record the run: links the execution to its run and checks the version it runs, "
+    "as the first call of any of our blocks does, and nothing else. A version that may not run "
+    "is refused here, before any of n8n's own blocks after it runs.",
+    responses=REFUSALS,
+)
+async def record(body: RecordIn, calls: CurrentNodeCalls) -> RecordOut | JSONResponse:
+    call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, RecordCall())
+    answer = _answered(await calls.call(call))
+    assert not isinstance(answer, AnswerOut | AskOut | WriteOut | TellOut)
+    return answer
 
 
 @router.post(
@@ -328,7 +360,7 @@ async def propose(body: ProposeIn, calls: CurrentNodeCalls) -> AnswerOut | JSONR
 async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
     call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, AskCall(body.resume_url))
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | WriteOut | TellOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | WriteOut | TellOut)
     return answer
 
 
@@ -343,7 +375,7 @@ async def ask(body: AskIn, calls: CurrentNodeCalls) -> AskOut | JSONResponse:
 async def write(body: WriteIn, calls: CurrentNodeCalls) -> WriteOut | JSONResponse:
     call = NodeCall(N8nExecutionId(body.execution_id), body.node_name, WriteCall())
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | AskOut | TellOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | AskOut | TellOut)
     return answer
 
 
@@ -359,7 +391,7 @@ async def tell(body: TellIn, calls: CurrentNodeCalls) -> TellOut | JSONResponse:
         N8nExecutionId(body.execution_id), body.node_name, TellCall(body.where, body.what)
     )
     answer = _answered(await calls.call(call))
-    assert not isinstance(answer, AnswerOut | AskOut | WriteOut)
+    assert not isinstance(answer, RecordOut | AnswerOut | AskOut | WriteOut)
     return answer
 
 

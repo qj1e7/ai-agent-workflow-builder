@@ -71,7 +71,7 @@ def test_the_file_classes_our_pack_n8n_s_triggers_flow_and_data_nodes_and_names_
     assert not OFF & included
     assert set(the_file()) > OFF, "each is named off, with why"
     assert included > SYSTEMS
-    assert len(included) == 42
+    assert len(included) == 43
 
 
 POSTS = {

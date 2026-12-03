@@ -4,6 +4,7 @@
 {"name":"CUSTOM.wabMakeApprovedChanges","version":1,"properties":[]},
 {"name":"CUSTOM.wabProposeChange","version":1,"properties":[]},
 {"name":"CUSTOM.wabRead","version":1,"properties":[]},
+{"name":"CUSTOM.wabRecordTheRun","version":1,"properties":[]},
 {"name":"CUSTOM.wabReportFailure","version":1,"properties":[]},
 {"name":"CUSTOM.wabStartFromPortal","version":1,"properties":[]},
 {"name":"CUSTOM.wabTell","version":1,"properties":[]},

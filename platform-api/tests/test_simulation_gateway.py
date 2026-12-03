@@ -38,6 +38,8 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadFailed,
     ReadItems,
+    RecordCall,
+    Recorded,
     TellCall,
     Waiting,
     WriteCall,
@@ -709,6 +711,24 @@ async def test_a_refused_write_counts_only_its_own_call_toward_the_size_limit() 
 
 
 @pytest.mark.anyio
+async def test_record_the_run_goes_on_once_the_start_links_the_simulated_run() -> None:
+    n8n = FakeN8n()
+    calls = SimulatedCalls(n8n, FakeWaker(), None, sleep=no_wait)
+    run = calls.start(WORKFLOW, Scenario.model_validate(scenario()))
+    n8n.started("41", run.nonce)
+    answer = await calls.call(NodeCall(N8nExecutionId("41"), "Record the run", RecordCall()))
+    assert answer == Recorded(goes_on=True)
+    record = calls.run(run.nonce)
+    assert record is not None and record.execution_id == "41"
+    assert [(c.block, c.kind, c.outcome) for c in record.calls] == [
+        ("Record the run", "record", "answered")
+    ]
+    n8n.started("42", None)
+    refused = await calls.call(NodeCall(N8nExecutionId("42"), "Record the run", RecordCall()))
+    assert getattr(refused, "status", None) == 403, "an execution no simulation started stops"
+
+
+@pytest.mark.anyio
 async def test_the_gateway_keeps_only_its_newest_runs() -> None:
     calls = SimulatedCalls(FakeN8n(), FakeWaker(), None, sleep=no_wait, run_limit=2)
     given = Scenario.model_validate(scenario())
@@ -1250,7 +1270,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
     platform = FastAPI()
     platform.include_router(n8n_calls_http.router)
     real = set(platform.openapi()["paths"])
-    assert len(real) == 8
+    assert len(real) == 9
     assert set(app.openapi()["paths"]) == {
         "/healthz",
         "/simulation/v1/starts",

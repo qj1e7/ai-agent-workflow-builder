@@ -4,12 +4,47 @@ import { Agent } from '../src/nodes/Agent.node';
 import { MakeApprovedChanges } from '../src/nodes/MakeApprovedChanges.node';
 import { ProposeChange } from '../src/nodes/ProposeChange.node';
 import { Read } from '../src/nodes/Read.node';
+import { RecordTheRun } from '../src/nodes/RecordTheRun.node';
 import { ReportFailure } from '../src/nodes/ReportFailure.node';
 import { Tell } from '../src/nodes/Tell.node';
 import { API_URL, FakeApi, NODE_KEY, executeContext, loadOptionsContext, setEnv } from './fake';
 
 beforeEach(() => setEnv({ WAB_API_URL: API_URL, WAB_NODE_KEY: NODE_KEY }));
 afterEach(() => setEnv({ WAB_API_URL: undefined, WAB_NODE_KEY: undefined }));
+
+describe('Record the run', () => {
+  const input = [{ json: { from: 'Start from the Portal' } }, { json: { from: 'the schedule' } }];
+
+  it('passes its items on unchanged once our API recorded the run', async () => {
+    const api = new FakeApi().answers(200, { goes_on: true });
+    const { ctx } = executeContext({ api, input });
+    expect(await new RecordTheRun().execute.call(ctx)).toEqual([input]);
+  });
+
+  it('passes nothing on for a run that ends at its first call', async () => {
+    const api = new FakeApi().answers(200, { goes_on: false });
+    const { ctx } = executeContext({ api, input });
+    expect(await new RecordTheRun().execute.call(ctx)).toEqual([[]]);
+  });
+
+  it('stops the run when our API refuses this version, so nothing after it runs', async () => {
+    const api = new FakeApi().answers(403, { detail: 'This version failed the check.' });
+    const { ctx } = executeContext({ api, input });
+    await expect(new RecordTheRun().execute.call(ctx)).rejects.toSatisfy(
+      (e) => e instanceof NodeOperationError && e.message === 'This version failed the check.',
+    );
+  });
+
+  it('fails when it cannot read the answer', async () => {
+    const api = new FakeApi().answers(200, {});
+    const { ctx } = executeContext({ api, input });
+    await expect(new RecordTheRun().execute.call(ctx)).rejects.toThrow(/cannot read/);
+  });
+
+  it('asks a person to fill in nothing', () => {
+    expect(new RecordTheRun().description.properties).toEqual([]);
+  });
+});
 
 describe('Read', () => {
   it('passes on each item our API read', async () => {

@@ -44,6 +44,7 @@ type BlockKind = Literal[
     "start",
     "manual",
     "error",
+    "record",
     "read",
     "agent",
     "propose",

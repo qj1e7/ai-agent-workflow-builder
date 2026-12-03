@@ -82,6 +82,7 @@ type N8nBlockKind = Literal[
     "start",
     "manual",
     "error",
+    "record",
     "read",
     "agent",
     "propose",
@@ -112,11 +113,11 @@ class N8nBlockView(WireModel):
     name: str = Field(description="The block's name, as n8n, the canvas and the run line show it.")
     kind: N8nBlockKind = Field(
         description="What the block does: schedule, start (Start from the Portal), manual and "
-        "error start a run; read, agent, propose, ask (Ask for approval), write (Make the approved "
-        "changes), tell and report are our blocks; branch (IF), merge and end (No Op) are n8n's; "
-        "other is one of n8n's own blocks that shapes the data, reads a system or posts a notice, "
-        "as its tag says; off is a block the class file turns off, or does not know, for what it "
-        "is or what it was asked to do."
+        "error start a run; record (Record the run), read, agent, propose, ask (Ask for approval), "
+        "write (Make the approved changes), tell and report are our blocks; branch (IF), merge "
+        "and end (No Op) are n8n's; other is one of n8n's own blocks that shapes the data, reads a "
+        "system or posts a notice, as its tag says; off is a block the class file turns off, or "
+        "does not know, for what it is or what it was asked to do."
     )
     badge: N8nBadge = Field(
         default="ours",

@@ -6,6 +6,15 @@
       "settings": {}
     },
     {
+      "type": "CUSTOM.wabRecordTheRun",
+      "displayName": "Record the run",
+      "settings": {
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 2000
+      }
+    },
+    {
       "type": "CUSTOM.wabRead",
       "displayName": "Read",
       "settings": {

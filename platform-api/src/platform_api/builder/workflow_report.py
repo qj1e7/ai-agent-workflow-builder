@@ -311,6 +311,7 @@ OUR_TAGS: Mapping[BlockKind, str] = {
     "start": STARTS,
     "manual": STARTS,
     "error": STARTS,
+    "record": "Records the run",
     "agent": "Runs an agent",
     "propose": "Shapes the change",
     "ask": "Waits for approval",

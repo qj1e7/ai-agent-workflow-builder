@@ -12,6 +12,7 @@ import { NodeOperationError } from 'n8n-workflow';
 export const NODE_KEY_HEADER = 'X-Wab-Node-Key';
 
 export type CallPath =
+  | 'calls/record'
   | 'calls/read'
   | 'calls/agent'
   | 'calls/propose'

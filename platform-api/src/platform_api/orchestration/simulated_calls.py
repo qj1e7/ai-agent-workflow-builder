@@ -15,6 +15,7 @@ There our blocks call the simulation gateway in place of platform-api, through t
 - Every write is refused, as the write gateway refuses a test run's write, and the changes it
   would have made are kept for the grader.
 - Tell sends nothing.
+- Record the run goes on, since the simulated run was linked when its start checked out.
 
 A simulated run starts from a start the gateway issued for one scenario. An execution's first call
 links it to that run by the nonce in its Start from the Portal item, which the gateway reads from
@@ -64,6 +65,8 @@ from platform_api.orchestration.n8n_calls import (
     ProposeCall,
     ReadCall,
     ReadFailed,
+    RecordCall,
+    Recorded,
     Refused,
     SourceRead,
     TellCall,
@@ -507,6 +510,8 @@ class SimulatedCalls:
 
     async def _answer(self, run: SimulatedRun, scenario: Scenario, call: NodeCall) -> CallResult:
         match call.work:
+            case RecordCall():
+                return Recorded(goes_on=True)
             case ReadCall(source, place):
                 return await self._read(scenario, call.node_name, source, place)
             case AgentCall() as agent:
@@ -659,6 +664,8 @@ def _given(scenario: Scenario, block: str) -> BlockAnswer | Refused:
 
 def _shown(answer: CallResult) -> tuple[Outcome, int, str | None, int | None]:
     match answer:
+        case Recorded():
+            return "answered", 200, None, None
         case Answer(items):
             return "answered", 200, None, len(items)
         case Waiting():

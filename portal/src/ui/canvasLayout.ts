@@ -57,7 +57,7 @@ export interface Laid {
 
 const STARTS: ReadonlySet<N8nBlockKind> = new Set(['schedule', 'start', 'manual', 'error'])
 /** The node pack's blocks (ADR 0027). Every other block is one of n8n's own. */
-const OURS: ReadonlySet<N8nBlockKind> = new Set(['read', 'agent', 'propose', 'ask', 'write', 'tell', 'report'])
+const OURS: ReadonlySet<N8nBlockKind> = new Set(['record', 'read', 'agent', 'propose', 'ask', 'write', 'tell', 'report'])
 
 /**
  * Columns and rows for the blocks: the blocks that start a run in the first column, each other block one column after the first

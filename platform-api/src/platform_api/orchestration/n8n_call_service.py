@@ -84,6 +84,7 @@ from platform_api.orchestration.n8n_calls import (
     NewRun,
     NodeCall,
     NodeCatalog,
+    NodeKind,
     NodeOption,
     NothingToChange,
     NothingToRun,
@@ -92,6 +93,8 @@ from platform_api.orchestration.n8n_calls import (
     PlatformWorkflow,
     ProposeCall,
     ReadCall,
+    RecordCall,
+    Recorded,
     Refused,
     SourceReads,
     StopRun,
@@ -241,7 +244,7 @@ class Writing:
 
 @dataclass(frozen=True)
 class Done:
-    answer: Answer
+    answer: Answer | Recorded
     actions: tuple[Mapping[str, Any], ...] = ()
     events: tuple[AgentEvent, ...] = ()
 
@@ -521,7 +524,7 @@ class NodeCalls:
         assert record is not None
         match record.state:
             case Skipped():
-                skipped = NothingToChange() if call.kind == "ask" else Answer(())
+                skipped = _quiet(call.kind)
                 await self._book.keep(uow, call, run_id, skipped)
                 return skipped
             case Working(execution=live) if live == call.execution_id:
@@ -627,17 +630,13 @@ class NodeCalls:
         execution is kept as ended quietly, so every later block of it gets the same answer,
         whatever changed meanwhile."""
         log.info("%s of n8n execution %s: %s", call.node_name, call.execution_id, nothing.why)
-        quiet: Answer | AskAnswer | Told | Refused
         match call.kind:
-            case "ask":
-                quiet = NothingToChange()
             case "write":
-                quiet = NO_YES
+                return NO_YES
             case "tell":
-                quiet = Told("nothing_to_report", NOTHING_TO_REPORT)
-            case _:
-                quiet = Answer(())
-        return quiet
+                return Told("nothing_to_report", NOTHING_TO_REPORT)
+            case kind:
+                return _quiet(kind)
 
     async def _link(
         self, uow: UnitOfWork, execution: N8nExecutionId, facts: ExecutionFacts
@@ -825,6 +824,8 @@ class NodeCalls:
 
     async def _work(self, admitted: Admitted, call: NodeCall) -> Work:
         match call.work:
+            case RecordCall():
+                return Done(Recorded(goes_on=True))
             case ReadCall(source, place) if (
                 source == GITHUB_RELEASES and place == WATCHLIST_PLACE.id
             ):
@@ -1099,13 +1100,17 @@ class NodeCalls:
                 return stopped
             case Done(answer, actions):
                 earlier = await self._book.answered_in_run(uow, admitted.run_id, call)
-                if earlier is not None:
+                if earlier is not None and isinstance(answer, Answer):
                     answer, actions = answer_of(earlier, replayed=True), ()
                 if not await self._book.keep(
                     uow, call, admitted.run_id, answer, actions, call_id=admitted.call_id
                 ):
                     return BUSY
-                if earlier is None and (found := _found(call, state, answer, actions)) is not None:
+                if (
+                    earlier is None
+                    and isinstance(answer, Answer)
+                    and (found := _found(call, state, answer, actions)) is not None
+                ):
                     await self._activity.append(uow, admitted.run_id, [found])
                 return answer
 
@@ -1285,6 +1290,18 @@ class NodeCalls:
 
 def _one(person: UserId | None) -> tuple[UserId, ...]:
     return () if person is None else (person,)
+
+
+def _quiet(kind: NodeKind) -> Recorded | Answer | NothingToChange:
+    """What a block gets in an execution that ends at its first call, so its path ends there
+    without a fault."""
+    match kind:
+        case "record":
+            return Recorded(goes_on=False)
+        case "ask":
+            return NothingToChange()
+        case _:
+            return Answer(())
 
 
 def _found(

@@ -65,7 +65,7 @@ class NodeType:
 
 
 STARTS: frozenset[BlockKind] = frozenset({"schedule", "start", "manual", "error"})
-RETRIED: frozenset[BlockKind] = frozenset({"read", "agent", "propose", "write", "tell"})
+RETRIED: frozenset[BlockKind] = frozenset({"record", "read", "agent", "propose", "write", "tell"})
 
 NODE_TYPES: Mapping[str, NodeType] = {
     name: NodeType(kind, retried=kind in RETRIED, starts=kind in STARTS)
@@ -668,7 +668,9 @@ def _runs_anyway(block: Block) -> bool:
     return n8n_blocks.loads(block.type) and not block.type.startswith(OURS)
 
 
-CALLS: frozenset[BlockKind] = frozenset({"read", "agent", "propose", "ask", "write", "tell"})
+CALLS: frozenset[BlockKind] = frozenset(
+    {"record", "read", "agent", "propose", "ask", "write", "tell"}
+)
 """Our blocks that call the platform, so a run that meets one is linked and its version checked
 before anything after it runs."""
 OURS_FIRST = "Add one of our steps first, so each run is recorded."

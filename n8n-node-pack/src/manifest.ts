@@ -4,6 +4,7 @@ import { AskForYes } from './nodes/AskForYes.node';
 import { MakeApprovedChanges } from './nodes/MakeApprovedChanges.node';
 import { ProposeChange } from './nodes/ProposeChange.node';
 import { Read } from './nodes/Read.node';
+import { RecordTheRun } from './nodes/RecordTheRun.node';
 import { ReportFailure } from './nodes/ReportFailure.node';
 import { StartFromPortal } from './nodes/StartFromPortal.node';
 import { Tell } from './nodes/Tell.node';
@@ -20,6 +21,7 @@ const NEVER_RETRIED: NodeSettings = {};
 
 const PACK: ReadonlyArray<[INodeType, NodeSettings]> = [
   [new StartFromPortal(), NEVER_RETRIED],
+  [new RecordTheRun(), RETRIED],
   [new Read(), RETRIED],
   [new Agent(), RETRIED],
   [new ProposeChange(), RETRIED],

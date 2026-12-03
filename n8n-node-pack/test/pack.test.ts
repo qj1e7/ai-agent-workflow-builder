@@ -6,9 +6,10 @@ import { manifest } from '../src/manifest';
 const RETRIED = { retryOnFail: true, maxTries: 3, waitBetweenTries: 2000 };
 
 describe('the pack', () => {
-  it('has the eight blocks, under the names n8n gives a custom extension', () => {
+  it('has the nine blocks, under the names n8n gives a custom extension', () => {
     expect(manifest().nodes.map((n) => [n.type, n.displayName])).toEqual([
       ['CUSTOM.wabStartFromPortal', 'Start from the Portal'],
+      ['CUSTOM.wabRecordTheRun', 'Record the run'],
       ['CUSTOM.wabRead', 'Read'],
       ['CUSTOM.wabAgent', 'Agent'],
       ['CUSTOM.wabProposeChange', 'Propose a change'],
@@ -23,6 +24,7 @@ describe('the pack', () => {
     const settings = Object.fromEntries(manifest().nodes.map((n) => [n.displayName, n.settings]));
     expect(settings).toEqual({
       'Start from the Portal': {},
+      'Record the run': RETRIED,
       Read: RETRIED,
       Agent: RETRIED,
       'Propose a change': RETRIED,

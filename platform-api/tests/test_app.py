@@ -130,6 +130,7 @@ ROUTES = {
     ("GET", "/internal/v1/runs/{run_id}/confluence/pages/{page}"),
     ("POST", "/internal/v1/workflow-failures"),
     ("GET", "/internal/v1/n8n/options"),
+    ("POST", "/internal/v1/n8n/calls/record"),
     ("POST", "/internal/v1/n8n/calls/read"),
     ("POST", "/internal/v1/n8n/calls/agent"),
     ("POST", "/internal/v1/n8n/calls/propose"),

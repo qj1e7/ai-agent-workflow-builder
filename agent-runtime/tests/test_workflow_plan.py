@@ -270,6 +270,7 @@ def test_what_n8n_doesn_t_have_or_won_t_take_goes_back_named(
         (block("X", "@acme/n8n-nodes-x.thing", 1), "community", "Community nodes stay off"),
         (block("X", "n8n-nodes-base.stickyNote", 1), "platform_adds", "the Sticky Note"),
         (block("X", "CUSTOM.wabStartFromPortal", 1), "platform_adds", "Start from the Portal"),
+        (block("X", "CUSTOM.wabRecordTheRun", 1), "platform_adds", "Record the run"),
         (block("X", "n8n-nodes-base.n8n", 1), "cant_run", "n8n's own API"),
         (block("X", "n8n-nodes-base.microsoftTeams", 2), "cant_run", "a person's own sign-in"),
     ],

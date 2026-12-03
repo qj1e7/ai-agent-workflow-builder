@@ -129,6 +129,7 @@ because each reaches n8n's own secrets, disk or host."""
 PLATFORM_ADDS: Final[Mapping[str, str]] = {
     "n8n-nodes-base.stickyNote": "the Sticky Note",
     f"{OURS}wabStartFromPortal": "Start from the Portal, beside any schedule",
+    f"{OURS}wabRecordTheRun": "Record the run, after each trigger",
     f"{OURS}wabReportFailure": "Report failure, in its error workflow",
 }
 CANT_RUN: Final[Mapping[str, str]] = {

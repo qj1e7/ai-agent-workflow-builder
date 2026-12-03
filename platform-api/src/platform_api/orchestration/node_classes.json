@@ -1,5 +1,6 @@
 {
   "CUSTOM.wabStartFromPortal": {"block": "start", "rows": [{"versions": [1], "class": "read"}]},
+  "CUSTOM.wabRecordTheRun": {"block": "record", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabRead": {"block": "read", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabAgent": {"block": "agent", "rows": [{"versions": [1], "class": "read"}]},
   "CUSTOM.wabProposeChange": {"block": "propose", "rows": [{"versions": [1], "class": "read"}]},

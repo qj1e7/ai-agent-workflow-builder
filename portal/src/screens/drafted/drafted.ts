@@ -120,6 +120,7 @@ const ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
   start: 'person',
   manual: 'person',
   error: 'read',
+  record: 'read',
   read: 'read',
   agent: 'read',
   propose: 'read',
@@ -134,10 +135,13 @@ const ICON: Readonly<Record<N8nBlockView['kind'], StepIcon>> = {
   off: 'read',
 }
 
-/** The small step line: the blocks in the order a run meets them, with Start from the Portal left out, since it is a second way to start the same steps. */
+/**
+ * The small step line: the blocks in the order a run meets them, with Start from the Portal left out, since it is a second way to
+ * start the same steps, and Record the run, which the platform puts after every trigger.
+ */
 export function stationsOf(blocks: readonly N8nBlockView[]): Station[] {
   return blocks
-    .filter((block) => block.kind !== 'start')
+    .filter((block) => block.kind !== 'start' && block.kind !== 'record')
     .map((block, index) => ({
       key: `${String(index)}:${block.name}`,
       spot: block.kind === 'ask' ? { at: 'gate' } : block.kind === 'write' ? { at: 'write' } : { at: 'agent', index },

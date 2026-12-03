@@ -104,6 +104,7 @@ describe('in the n8n editor', () => {
     );
     expect(shown).toEqual({
       'Start from the Portal': ['Portal'],
+      'Record the run': ['Portal'],
       Read: ['GitHub', 'Jira', 'Confluence'],
       Agent: ['Agent card'],
       'Propose a change': ['Jira'],

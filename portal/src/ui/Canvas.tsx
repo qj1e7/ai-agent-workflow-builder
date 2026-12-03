@@ -1,7 +1,7 @@
 import { useId, type CSSProperties } from 'react'
 import type { N8nBlockKind, N8nBlockView } from '../api/types'
 import { edgeKey, layOut, NODE, type EdgeState, type NodeState } from './canvasLayout'
-import { IconAlert, IconBell, IconClock, IconCompare, IconFork, IconGate, IconPencil, IconPlay, IconSearch, IconSend, IconStop, IconTicket, IconX, type Icon } from './icons'
+import { IconAlert, IconBell, IconClock, IconCompare, IconFork, IconGate, IconPencil, IconPlay, IconSearch, IconSend, IconShield, IconStop, IconTicket, IconX, type Icon } from './icons'
 import styles from './Canvas.module.css'
 
 const PICTURE: Readonly<Record<N8nBlockKind, Icon>> = {
@@ -9,6 +9,7 @@ const PICTURE: Readonly<Record<N8nBlockKind, Icon>> = {
   start: IconPlay,
   manual: IconPlay,
   error: IconAlert,
+  record: IconShield,
   read: IconSearch,
   agent: IconCompare,
   propose: IconSend,
@@ -29,6 +30,7 @@ const SUB: Readonly<Record<N8nBlockKind, string>> = {
   start: 'Start',
   manual: 'By hand',
   error: 'On error',
+  record: 'Records the run',
   read: 'Reads',
   agent: 'Agent',
   propose: 'Proposes',
