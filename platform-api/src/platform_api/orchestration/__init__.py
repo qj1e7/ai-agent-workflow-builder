@@ -419,7 +419,7 @@ from platform_api.orchestration.workflow_check import (
     writes,
     zone_words,
 )
-from platform_api.orchestration.write_actions import Binding
+from platform_api.orchestration.write_actions import Binding, listed
 
 __all__ = [
     "AskStep",
@@ -719,6 +719,7 @@ __all__ = [
     "Ask",
     "Because",
     "Binding",
+    "listed",
     "CardBlock",
     "CardDraft",
     "CardInput",

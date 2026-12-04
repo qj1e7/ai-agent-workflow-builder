@@ -25,7 +25,7 @@ from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, P
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.workflow_report import Flag, Quoted, Touch
 from platform_api.db import Database
-from platform_api.orchestration import CantRun, NeedsASetting
+from platform_api.orchestration import CantRun, NeedsAnAnswer, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE
@@ -376,6 +376,29 @@ def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_ch
 
     assert stop_words([no_slack], failing=1) is None
     assert stop_words([no_slack], failing=0) == (
-        "Can’t run on this platform as it is: uses a system the platform has no key for."
+        "Can’t run on this platform as it is: uses a system the platform has no key for "
+        "(“Post to Slack”)."
     )
     assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)
+
+
+def test_the_can_t_run_line_names_each_block_its_stop_is_in():
+    """Walk 11, minor 9: a sandbox draft read "Can’t run on this platform as it is: a block
+    nothing connects to.", and nothing on the card named “Loose code”."""
+    loose = Flag(
+        "block_not_connected",
+        Quoted("Loose code"),
+        "A block nothing connects to",
+        "",
+        NeedsAnAnswer(),
+        "",
+    )
+    stray = replace(loose, block=Quoted("Stray"))
+
+    assert stop_words([loose], failing=0) == (
+        "Can’t run on this platform as it is: a block nothing connects to (“Loose code”)."
+    )
+    assert stop_words([loose, stray, loose], failing=0) == (
+        "Can’t run on this platform as it is: a block nothing connects to (“Loose code” and "
+        "“Stray”)."
+    )
