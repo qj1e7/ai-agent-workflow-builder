@@ -924,6 +924,24 @@ async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_tr
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
 
 
+@pytest.mark.parametrize(
+    ("unended", "why"),
+    [("running", RETRY_STILL_RUNNING), ("unread", RETRY_UNREAD)],
+    ids=["running", "unread"],
+)
+async def test_a_test_run_starts_again_only_once_n8n_has_ended_its_run(
+    e: Engine, unended: str, why: str
+):
+    """W7c review, minor 5: a test run's start again skipped the check that its execution has
+    ended, so a new run of the draft could run beside one n8n still ran."""
+    run_id, execution = await failed_test_run(e)
+    getattr(e.failures, unended).add(execution)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(why)
+    await e.tick(timedelta(seconds=3))
+    assert len(e.records.draft_runs) == 1, "nothing started again"
+
+
 async def troubleshoot(e: Engine, postgres: PostgresUrls, run_id: RunId) -> dict[str, Any]:
     """The AI troubleshooter's answer to the run, through its route, as the Portal reads it."""
     application = app_for(e.h.log, postgres)
