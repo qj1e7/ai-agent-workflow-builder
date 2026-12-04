@@ -602,6 +602,18 @@ class DeployApprovalView(WireModel):
         description="For Deploy to live again, after a system's address or account changed: "
         "the version in use and each system that moved. Null otherwise.",
     )
+    simulation: SimulationView | None = Field(
+        default=None,
+        description="For a drafted workflow's deploy: the revision tried on practice systems, "
+        "with each case's result, as the card showed it to the Operator. Null for a fix, a "
+        "change or Deploy to live again, which have their own evidence.",
+    )
+    approvers: int | None = Field(
+        default=None,
+        description="For a drafted workflow's deploy: how many Approvers its Ask an Approver "
+        "step asks on each run, one after the other, whether or not a write follows. Null "
+        "when it has no such step.",
+    )
 
 
 class DraftWorkflowIn(WireIn):

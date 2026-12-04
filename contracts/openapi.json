@@ -5543,6 +5543,18 @@
             "title": "Approval Id",
             "type": "string"
           },
+          "approvers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a drafted workflow's deploy: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
+            "title": "Approvers"
+          },
           "change": {
             "anyOf": [
               {
@@ -5602,6 +5614,17 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "simulation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimulationView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a drafted workflow's deploy: the revision tried on practice systems, with each case's result, as the card showed it to the Operator. Null for a fix, a change or Deploy to live again, which have their own evidence."
           },
           "systems": {
             "description": "Each system it uses, with the address and account the deploy record keeps. Empty for a fix or a change until they deploy the same way.",

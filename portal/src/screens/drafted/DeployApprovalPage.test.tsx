@@ -134,6 +134,28 @@ describe('the deploy approval page an Approver reads', () => {
     expect(text(draw(skipping, null))).toContain('Make the ticket Some paths skip the Ask an Approver step')
   })
 
+  it('walk 8: shows the Approver the practice cases the Operator saw, and the Ask an Approver step with who approves', () => {
+    const failedCase = { kind: 'happy_path', verdict: 'failed', expected: 'It reaches the approval step.', happened: 'It ended with nothing new.', note: null } as const
+    const withCases: DeployApprovalView = {
+      ...view,
+      approvers: 2,
+      simulation: { state: 'done', started_at: null, case_seconds: 60, tried: 1, passed: 0, cases: [failedCase], not_tried: [], said: null, can_try_again: false },
+    }
+    const said = text(draw(withCases, null))
+    expect(said).toContain('Tried 1 case on practice systems: 0 passed.')
+    expect(said).toContain('Failed Happy path')
+    expect(said).toContain('A failed case doesn’t stop Deploy to live. You decide.')
+    expect(said).toContain('Who approves each run')
+    expect(said).toContain('2 Approvers but Carol, one after the other, in the Portal.')
+    expect(said.indexOf('Tried 1 case')).toBeLessThan(said.indexOf('What it reads and changes'))
+  })
+
+  it('walk 8: says nothing of cases or an Ask step when the platform sent none', () => {
+    const said = text(draw({ ...view, simulation: null, approvers: null }, null))
+    expect(said).not.toContain('practice systems')
+    expect(said).not.toContain('Who approves each run')
+  })
+
   it('offers one primary action, Approve and deploy, and Decline, with the reasons the platform lists', () => {
     const html = draw(view, null)
     expect(html).toContain('Approve and deploy')

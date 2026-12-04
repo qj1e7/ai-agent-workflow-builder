@@ -135,6 +135,7 @@ from platform_api.builder.workflow_report import (
     Flag,
     Team,
     WorkflowReport,
+    asked_approvers,
     workflow_report,
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
@@ -1500,6 +1501,10 @@ class DraftedWorkflows:
             systems=_systems_view(described, renewals),
             writes=_writes_view(described),
             after_yes=None,
+            simulation=None
+            if revision.digest is None
+            else await self._simulations.view(revision.digest, False),
+            approvers=asked_approvers(revision.document),
         )
 
     async def _side_approval(
