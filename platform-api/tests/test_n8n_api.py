@@ -523,6 +523,35 @@ async def test_the_execution_of_a_start_is_found_by_the_nonce_in_its_start_item(
     assert await failures.started_by("wf1", "start_c", since) is None
 
 
+async def test_the_lookup_reads_an_execution_whole_for_its_start_only_once() -> None:
+    """The Fable review of W9b, finding 8. Each sweep looks for each unused start among its
+    workflow's newest webhook runs. An execution's start item never changes, so one read for
+    another start is not read whole again, and only the one of the start looked for is, for its
+    state now. One whose start item n8n did not hold yet is read again."""
+    n8n = FakeN8n()
+    at = "2026-12-04T12:25:16.942Z"
+    n8n.execution("80", "success", nonce="start_b", started_at=at)
+    n8n.execution("81", "running", nonce="start_a", started_at=at)
+    n8n.execution("85", "running", started_at=at)
+    failures = failures_for(n8n)
+    since = datetime(2026, 12, 4, 12, 24, tzinfo=UTC)
+
+    assert await failures.started_by("wf1", "start_c", since) is None
+    assert sorted(n8n.data_reads) == ["80", "81", "85"]
+    n8n.data_reads.clear()
+    assert await failures.started_by("wf1", "start_c", since) is None
+    assert n8n.data_reads == ["85"], "only the one whose start item n8n did not hold"
+
+    n8n.data_reads.clear()
+    found = await failures.started_by("wf1", "start_a", since)
+    assert isinstance(found, StartedExecution) and found.execution_id == "81"
+    assert n8n.data_reads == ["81"]
+
+    n8n.execution("85", "running", nonce="start_d", started_at=at)
+    found = await failures.started_by("wf1", "start_d", since)
+    assert isinstance(found, StartedExecution) and found.execution_id == "85"
+
+
 @dataclass
 class UnlistedN8n(FakeN8n):
     """n8n while it restarts, for the list of a workflow's executions."""

@@ -1087,6 +1087,11 @@ def _platform_key(key: _ListedKey, owner: str) -> bool:
     )
 
 
+STARTS_KEPT = 2000
+"""How many executions' start nonces the platform keeps, the oldest read going first: many more
+than the newest hundred n8n lists for each workflow with an unused start."""
+
+
 class N8nApi:
     """One per process. It signs in once and makes an API key of its own, and a new one when n8n
     refuses it or it is KEY_RENEW_AGE old. It deletes only the platform's keys older than
@@ -1109,6 +1114,9 @@ class N8nApi:
         self._clock = clock
         self._wall = wall
         self._signed_in = False
+        self._started: dict[tuple[str, str, datetime], str] = {}
+        """The nonce of each execution's start item read so far, which never changes, by its
+        workflow, id and start time, so an n8n started afresh never reuses one."""
         self._user: str | None = None
         self._key: _HeldKey | None = None
         self._keying = asyncio.Lock()
@@ -1457,12 +1465,21 @@ class N8nApi:
         """The execution of the workflow n8n started, at `since` or later by its own clock, from
         the start with this nonce, read whole. Run now and a start again arrive as mode webhook
         (P7 Q1), and n8n's answer to a start names no execution, so the start item of each one
-        since is read."""
+        since is read. One whose start item was read for another start is not read again (the
+        Fable review of W9b, finding 8). One n8n did not hold the start item of yet is."""
         for each in await self.executions(workflow_id):
             if each.mode != "webhook" or each.started_at is None or each.started_at < since:
                 continue
+            read = (workflow_id, each.id, each.started_at)
+            if self._started.get(read, nonce) != nonce:
+                continue
             record = await self.execution(each.id)
-            if record is not None and record.start_nonce == nonce:
+            if record is None or record.start_nonce is None:
+                continue
+            self._started[read] = record.start_nonce
+            if len(self._started) > STARTS_KEPT:
+                del self._started[next(iter(self._started))]
+            if record.start_nonce == nonce:
                 return record
         return None
 
