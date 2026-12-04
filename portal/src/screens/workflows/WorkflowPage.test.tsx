@@ -85,7 +85,7 @@ interface Setup {
   readonly again?: DeployAgainView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved as DeployAgainView }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -953,7 +953,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])
 
   it('says what moved on one line for each system, and leads an Operator with Deploy to live again, never Put back', () => {
-    const html = render({ me: ALICE, useCase: MOVED, again: againReady as DeployAgainView })
+    const html = render({ me: ALICE, useCase: MOVED, again: againReady })
     const words = text(mainOf(html))
     expect(words).toContain('Jira’s address or account changed. Deploy to live again to turn it back on.')
     expect(words).toContain(LINE)
@@ -964,7 +964,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   })
 
   it('shows an Approver who is not an Operator the banner and the line, and no button', () => {
-    const html = render({ me: BOB, useCase: MOVED, again: againReady as DeployAgainView })
+    const html = render({ me: BOB, useCase: MOVED, again: againReady })
     expect(text(mainOf(html))).toContain(LINE)
     expect(named(html)).not.toContain('Deploy to live again')
     expect(named(html)).not.toContain(PUT_BACK)
@@ -984,7 +984,7 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
   })
 
   it('keeps Put back for a change made in n8n, where no system moved', () => {
-    const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved as DeployAgainView })
+    const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved })
     expect(named(html)).toContain(PUT_BACK)
     expect(named(html)).not.toContain('Deploy to live again')
     expect(text(mainOf(html))).toContain(CHANGED_OUTSIDE)
