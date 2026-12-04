@@ -166,6 +166,7 @@ from platform_api.orchestration.key_shapes import (
     KEY_SHAPE,
     KEY_SHAPE_SOURCES,
     RUNTIME_KEY_SHAPES,
+    shaped_like_a_key,
 )
 from platform_api.orchestration.n8n import (
     ChangedInN8n,
@@ -522,6 +523,7 @@ __all__ = [
     "KEY_SHAPE",
     "KEY_SHAPE_SOURCES",
     "RUNTIME_KEY_SHAPES",
+    "shaped_like_a_key",
     "Block",
     "CantRun",
     "Clears",

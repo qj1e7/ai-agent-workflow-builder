@@ -30,6 +30,7 @@ from platform_api.builder.models import (
 from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
     BLOCK_OPTIONS,
+    HIDDEN,
     TYPE_OF,
     Block,
     Day,
@@ -43,6 +44,7 @@ from platform_api.orchestration import (
     parameters_as_n8n_runs,
     read_flow,
     schedule_intervals,
+    shaped_like_a_key,
     workflow_digest,
     zone_name,
 )
@@ -624,7 +626,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
-            lines.append(f"Changed “{name}”.")
+            lines.append(_changed_words(name, was, block))
         if was.type != block.type:
             continue
         if was.version != block.version:
@@ -639,6 +641,80 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
     return lines or [NO_CHANGE]
+
+
+SETTINGS_SHOWN: Final = 3
+VALUE_SHOWN: Final = 40
+"""A value longer than this is not shown, only the setting it is in."""
+
+
+def _leaves(value: object, path: str = "") -> dict[str, object]:
+    """Every setting of a block as a dotted path to its value. A list or a mapping with nothing
+    in it is a value of its own."""
+    match value:
+        case Mapping() if value:
+            found: dict[str, object] = {}
+            for key, inner in cast(Mapping[str, object], value).items():
+                found.update(_leaves(inner, f"{path}.{key}" if path else str(key)))
+            return found
+        case list() if value:
+            found = {}
+            for at, inner in enumerate(cast(list[object], value)):
+                found.update(_leaves(inner, f"{path}[{at}]"))
+            return found
+        case _:
+            return {path: value}
+
+
+def _shown(value: object) -> str | None:
+    """A setting's value as the line says it, or None when it is too long to show. A value
+    shaped like a key is never shown."""
+    if shaped_like_a_key(value):
+        return HIDDEN
+    match value:
+        case bool():
+            return "true" if value else "false"
+        case int() | float():
+            return str(value)
+        case str() if len(value) <= VALUE_SHOWN:
+            return f"“{value}”"
+        case _:
+            return None
+
+
+def _changed_words(name: str, was: Block, now: Block) -> str:
+    """A block's changed settings by name, each with its old and new value. A block of another
+    kind has no settings to compare."""
+    if was.type != now.type:
+        return f"Changed “{name}”."
+    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    named = [
+        path
+        for path in [*old, *(p for p in new if p not in old)]
+        if old.get(path, _GONE) != new.get(path, _GONE)
+    ]
+    parts: list[str] = []
+    for path in named[:SETTINGS_SHOWN]:
+        before, after = (
+            _shown(old[path]) if path in old else None,
+            _shown(new[path]) if path in new else None,
+        )
+        if path not in new:
+            parts.append(f"{path} was removed")
+        elif path not in old:
+            parts.append(f"{path} was set to {after}" if after else f"{path} was set")
+        elif before and after:
+            parts.append(f"{path} from {before} to {after}")
+        else:
+            parts.append(f"{path} changed")
+    if len(named) > SETTINGS_SHOWN:
+        parts.append(f"and {len(named) - SETTINGS_SHOWN} more settings")
+    if not parts:
+        return f"Changed “{name}”."
+    return f"Changed “{name}”: {', '.join(parts)}."
+
+
+_GONE: Final = object()
 
 
 def _paired(old: Flow, new: Flow) -> dict[str, str]:

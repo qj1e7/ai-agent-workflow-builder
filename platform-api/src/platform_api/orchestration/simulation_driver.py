@@ -124,7 +124,7 @@ def version_of(document: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _quoted(names: Sequence[str]) -> str:
-    quoted = [f'“{name}”' for name in names]
+    quoted = [f"“{name}”" for name in names]
     return quoted[0] if len(quoted) == 1 else f"{', '.join(quoted[:-1])} or {quoted[-1]}"
 
 

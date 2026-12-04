@@ -496,7 +496,7 @@ async def test_safety_a_pin_on_a_tool_is_no_pin_so_its_agent_s_test_run_never_st
 
     assert e.records.draft_runs == []
     failed = await e.state(run_id)
-    assert isinstance(failed, Failed) and '“AI Agent”' in failed.failure.message
+    assert isinstance(failed, Failed) and "“AI Agent”" in failed.failure.message
 
 
 async def test_safety_a_test_run_runs_the_draft_by_hand_asks_nobody_and_writes_nothing(

@@ -457,7 +457,7 @@ async def test_a_draft_its_first_call_would_refuse_is_refused_at_set_up(n8n_lab:
     refused = await n8n_lab.create({**BODY, "agents": agents})
     assert refused.status_code == 422
     assert [e["msg"] for e in refused.json()["detail"]] == [
-        '“Compare” writes to a place the platform does not allow.'
+        "“Compare” writes to a place the platform does not allow."
     ]
     assert await n8n_lab.lab.listed() == []
 
@@ -557,7 +557,7 @@ async def test_an_agent_without_its_write_target_is_refused_never_given_a_defaul
 ):
     refused = await n8n_lab.facts().agent_run(VERSION_CHECKER_ID, {"GitHub repository": REPO})
     assert refused == CannotRun(
-        '“Version checker” needs “Jira project”, so our platform knows where its change goes.'
+        "“Version checker” needs “Jira project”, so our platform knows where its change goes."
     )
 
 

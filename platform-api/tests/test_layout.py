@@ -341,8 +341,8 @@ def test_without_the_platform_s_key_the_slack_notice_is_never_saved() -> None:
     refused = check_draft(laid, ERROR_WORKFLOW, TEAM_ZONE)
     assert isinstance(refused, DraftRefused)
     assert [f.text for f in refused.findings] == [
-        '“Tell Slack” has no key: the platform has none for it.',
-        '“Tell Slack” uses a key the platform did not make.',
+        "“Tell Slack” has no key: the platform has none for it.",
+        "“Tell Slack” uses a key the platform did not make.",
     ]
 
 

@@ -705,7 +705,7 @@ def block_stop(block: str | None, own_error: str | None = None) -> RunFailedData
             "stage": "working",
             "reason": "WorkflowNodeError",
             "retryable": True,
-            "message": f'“{block}” failed in n8n: m.',
+            "message": f"“{block}” failed in n8n: m.",
             "block": block,
             "own_error": own_error,
         }

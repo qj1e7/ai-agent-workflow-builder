@@ -352,6 +352,54 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     assert changes_between(before, before) == ["Published again, with no change to its blocks."]
 
 
+def _set_block(parameters: dict[str, object]) -> dict[str, object]:
+    return {
+        "nodes": [
+            {
+                "id": "n1",
+                "name": "Edit Fields",
+                "type": "n8n-nodes-base.noOp",
+                "parameters": parameters,
+            }
+        ],
+        "connections": {},
+        "settings": {},
+    }
+
+
+def test_a_change_to_a_setting_names_the_setting_and_its_old_and_new_value():
+    """Walk 8, S1a-13: the change approval read "Changed “Edit Fields”." with no setting named."""
+    before = _set_block({"mode": "manual", "keep": True, "count": 2, "fields": {"title": "Old"}})
+    after = _set_block({"mode": "raw", "keep": True, "count": 3, "fields": {"title": "New"}})
+    assert changes_between(before, after) == [
+        "Changed “Edit Fields”: mode from “manual” to “raw”, count from 2 to 3, "
+        "fields.title from “Old” to “New”."
+    ]
+
+
+def test_a_changed_setting_that_looks_like_a_key_is_named_and_its_value_hidden():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    after = _set_block({"token": secret})
+    said = changes_between(_set_block({"token": "none"}), after)
+    assert said == ["Changed “Edit Fields”: token from “none” to (hidden, looks like a key)."]
+    assert secret not in " ".join(said)
+
+
+def test_a_setting_added_removed_or_too_long_to_show_is_still_named():
+    before = _set_block({"gone": "x", "long": "a" * 200})
+    after = _set_block({"new": "y", "long": "b" * 200})
+    assert changes_between(before, after) == [
+        "Changed “Edit Fields”: gone was removed, long changed, new was set to “y”."
+    ]
+
+
+def test_more_than_three_changed_settings_say_how_many_more():
+    before = _set_block({str(n): "a" for n in range(5)})
+    after = _set_block({str(n): "b" for n in range(5)})
+    [line] = changes_between(before, after)
+    assert line.endswith("2 from “a” to “b”, and 2 more settings.")
+
+
 def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
     """n8n's editor keeps a block's id when it renames it, and moves its links to the new name
     (walk 6, H1-04)."""
@@ -375,7 +423,7 @@ def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
     reworded = {**after, "nodes": [read, {**renamed, "parameters": {"a": 2}}]}
     assert changes_between(before, reworded) == [
         "Renamed “Post in Teams” to “Post releases in Teams”.",
-        "Changed “Post releases in Teams”.",
+        "Changed “Post releases in Teams”: a from 1 to 2.",
     ]
     unlinked = {**after, "connections": {}}
     assert changes_between(before, unlinked) == [
@@ -554,7 +602,7 @@ async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_ty
     view = await v.view(use_case_id)
     assert view["grade"] == "cant_run"
     [finding] = view["findings"]
-    assert finding.startswith(f'“Added in n8n” uses {node_type}, {said}'), finding
+    assert finding.startswith(f"“Added in n8n” uses {node_type}, {said}"), finding
 
 
 @pytest.mark.parametrize(
@@ -571,7 +619,7 @@ async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, no
     view = await v.view(use_case_id)
     assert view["grade"] == "can_run"
     assert view["findings"] == [
-        f'“Added in n8n” uses {node_type}, which the checker can’t describe.'
+        f"“Added in n8n” uses {node_type}, which the checker can’t describe."
     ]
 
 
@@ -1436,12 +1484,16 @@ def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
     block: str, parameter: str, value: str
 ):
     changed = deepcopy(AT_DEFAULTS)
+    was: object = None
     for node in changed["nodes"]:
         if node["name"] == block:
+            was = node["parameters"].get(parameter)
             node["parameters"][parameter] = value
         saved_as_n8ns_editor_saves(node)
 
-    assert changes_between(AT_DEFAULTS, changed) == [f"Changed “{block}”."]
+    [line] = changes_between(AT_DEFAULTS, changed)
+    assert line.startswith(f"Changed “{block}”: {parameter} ") and f"to “{value}”" in line, line
+    assert was is None or f"from “{was}”" in line, (was, line)
     assert run_digest(changed) != run_digest(AT_DEFAULTS)
 
 
@@ -1521,7 +1573,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     view = await v.view(use_case_id)
     assert (view["version"], view["grade"]) == (1, "cant_run")
     assert view["findings"] == [
-        '“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        "“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load."
     ]
     assert await version_row(v.own, use_case_id, 1) == before
     row = await v.own.row(
@@ -1650,7 +1702,7 @@ async def test_safety_while_bootstrap_is_not_ready_the_grade_uses_the_error_work
     monkeypatch.setattr(drafts, "recorded_error_workflow_id", recorded)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "cant_run")]
     assert (await v.view(use_case_id))["findings"] == [
-        '“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        "“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load."
     ]
 
 

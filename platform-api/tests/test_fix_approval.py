@@ -42,10 +42,10 @@ from platform_api.builder.fix_parts import (
 from platform_api.builder.fixes import (
     CODE_IS_ITS_OWN,
     DECLINED,
+    FAILED_THE_CHECK,
     FIXABLE_KINDS,
     HANDED_BACK,
     NEVER_PROPOSED,
-    FAILED_THE_CHECK,
     NOT_IN_THE_WORKFLOW,
     NOT_ITS_KIND,
     ON,
@@ -1311,7 +1311,7 @@ async def test_a_run_stopped_by_the_safety_check_of_its_version_names_the_step_t
         ("WriteFailed", "Jira said no.", False),
         ("TimedOut", "Waited too long.", True),
         ("WorkflowNodeError", "GitHub returned 503 three times.", True),
-        ("WorkflowNodeError", '“Propose a ticket” failed in n8n: m.', False),
+        ("WorkflowNodeError", "“Propose a ticket” failed in n8n: m.", False),
     ],
 )
 async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refused(
