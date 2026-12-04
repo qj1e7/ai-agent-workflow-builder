@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter, model_validator
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
-from platform_api.monitoring import what_happened
+from platform_api.monitoring import CanRetry, what_happened
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
     Approved,
@@ -578,7 +578,7 @@ def run_view(detail: RunDetail, viewer: Principal) -> RunView:
                 **base,
                 stage=state.stage.value,
                 reason=state.failure.reason.value,
-                retryable=state.failure.retryable,
+                retryable=isinstance(detail.retry, CanRetry),
                 message=state.failure.message,
                 what_happened=what_happened(failed_data(state.stage, state.failure)),
             )

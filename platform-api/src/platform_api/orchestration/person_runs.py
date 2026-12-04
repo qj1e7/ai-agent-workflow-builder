@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, Protocol
 
+from platform_api.monitoring import CanRetry, RetryCheck, RunFailedData
 from platform_api.orchestration.approvals import (
     ApprovalRequest,
     Decision,
@@ -13,11 +14,11 @@ from platform_api.orchestration.approvals import (
     why_not,
 )
 from platform_api.orchestration.questions import Question, requester_of
-from platform_api.orchestration.runs import AwaitingApproval, Failed, Rejected
+from platform_api.orchestration.runs import AwaitingApproval, Failed, Rejected, failed_data
 from platform_api.orchestration.store import RunRecord
 from platform_api.orchestration.write_actions import Proposal
 from platform_api.shared import ApprovalId, Principal, Role, RunId, UseCaseId, UserId
-from platform_api.wire import FailureReason, FailureStage, Trigger
+from platform_api.wire import Trigger
 
 CHANGES_SHOWN = 3
 
@@ -65,10 +66,15 @@ class Waiting:
 class Stopped:
     run: RunFacts
     stopped_at: datetime
-    stage: FailureStage
-    reason: FailureReason
-    retryable: bool
-    message: str
+    failure: RunFailedData
+    """The stop, as its run_failed event records it."""
+    retry: RetryCheck | None
+    """The check the retry press would make now. None when it wasn't made, which offers no
+    Retry."""
+
+    @property
+    def retryable(self) -> bool:
+        return isinstance(self.retry, CanRetry)
 
 
 @dataclass(frozen=True)
@@ -110,6 +116,9 @@ class OpenRun(Protocol):
 
     @property
     def decisions(self) -> tuple[Decision, ...]: ...
+
+    @property
+    def retry(self) -> RetryCheck | None: ...
 
 
 def _facts(record: RunRecord) -> RunFacts:
@@ -168,16 +177,15 @@ def _waiting_or_ask(run: OpenRun, viewer: Principal) -> Ask | Waiting | None:
     return None
 
 
-def _stopped(record: RunRecord, state: Failed, viewer: Principal) -> Stopped | None:
+def _stopped(run: OpenRun, state: Failed, viewer: Principal) -> Stopped | None:
+    record = run.record
     if Role.OPERATOR not in viewer.roles or viewer.user_id not in record.parties:
         return None
     return Stopped(
         run=_facts(record),
         stopped_at=record.updated_at,
-        stage=state.stage.value,
-        reason=state.failure.reason.value,
-        retryable=state.failure.retryable,
-        message=state.failure.message,
+        failure=failed_data(state.stage, state.failure),
+        retry=run.retry,
     )
 
 
@@ -229,7 +237,7 @@ def runs_of(
                     case None:
                         pass
             case Failed() as failed:
-                if (stop := _stopped(run.record, failed, viewer)) is not None:
+                if (stop := _stopped(run, failed, viewer)) is not None:
                     stopped.append(stop)
             case Rejected() as rejected:
                 if (test := _declined_test(run, rejected, viewer)) is not None:

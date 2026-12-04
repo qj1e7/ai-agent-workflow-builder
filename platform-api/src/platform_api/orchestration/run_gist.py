@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from platform_api.monitoring import what_happened
+from platform_api.monitoring import CanRetry, what_happened
 from platform_api.orchestration.approvals import Verdict, why_not
 from platform_api.orchestration.runs import (
     AwaitingApproval,
@@ -99,7 +99,7 @@ def gist_of(detail: RunDetail, viewer: Principal | None) -> RunGist:
         tickets=len(counted) > 0 and all(w.operation == CREATE_TICKET for w in counted),
         you_can_decide=can_decide,
         you_can_open=can_open,
-        retryable=failed is not None and failed.failure.retryable,
+        retryable=isinstance(detail.retry, CanRetry),
         reason=None if failed is None else failed.failure.reason.value,
         outcome=state.outcome.value if isinstance(state, Succeeded) else None,
         stop=None

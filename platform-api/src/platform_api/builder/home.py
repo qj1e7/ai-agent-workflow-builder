@@ -20,7 +20,7 @@ from platform_api.builder.team_requests import (
     FollowingUpPage,
     TeamRequests,
 )
-from platform_api.monitoring import Advice, RunFailedData, explain_failure, what_happened
+from platform_api.monitoring import Advice, explain_failure, what_happened
 from platform_api.orchestration import (
     Ask,
     Because,
@@ -415,19 +415,16 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
 
 def _stopped(stop: Stopped, n8n_access: bool) -> StoppedItem:
     run = stop.run
-    failure = RunFailedData(
-        stage=stop.stage, reason=stop.reason, retryable=stop.retryable, message=stop.message
-    )
     return StoppedItem(
         run_id=run.run_id,
         use_case_id=run.use_case_id,
         use_case_name=run.use_case_name,
         started_at=run.started_at,
         stopped_at=stop.stopped_at,
-        reason=stop.reason,
+        reason=stop.failure.reason,
         retryable=stop.retryable,
-        what_happened=what_happened(failure),
-        advice=explain_failure(failure, n8n_access),
+        what_happened=what_happened(stop.failure),
+        advice=explain_failure(stop.failure, n8n_access, stop.retry),
     )
 
 

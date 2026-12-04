@@ -287,6 +287,9 @@ class RunDetail:
     approval: ApprovalRequest | None
     decisions: tuple[Decision, ...]
     post: Post | None = None
+    retry: RetryCheck | None = None
+    """For a stopped run, the check the retry press would make now (`check_retry`), which every
+    read that offers Retry says. None for a run read without it, which offers no Retry."""
 
 
 @dataclass(frozen=True)
@@ -1420,11 +1423,14 @@ class Orchestrator:
             record = await self._store.load_run(uow, run_id)
             if record is None:
                 return None
-            return await self._detail(uow, record)
+            detail = await self._detail(uow, record)
+        (checked,) = await self._checked([detail])
+        return checked
 
     async def list_runs(self) -> list[RunDetail]:
         async with self._db.transaction("orchestration") as uow:
-            return await self._details(uow, await self._store.list_runs(uow))
+            details = await self._details(uow, await self._store.list_runs(uow))
+        return await self._checked(details)
 
     async def newest_runs(
         self, use_case_ids: Sequence[UseCaseId], viewer: Principal | None = None
@@ -1435,7 +1441,7 @@ class Orchestrator:
         async with self._db.transaction("orchestration") as uow:
             records = await self._store.newest_runs(uow, use_case_ids)
             details = await self._details(uow, records)
-        return {d.record.spec.use_case_id: gist_of(d, viewer) for d in details}
+        return {d.record.spec.use_case_id: gist_of(d, viewer) for d in await self._checked(details)}
 
     async def decisions_of(
         self, viewer: Principal, verdict: Verdict | None, limit: int
@@ -1445,7 +1451,8 @@ class Orchestrator:
         async with self._db.transaction("orchestration") as uow:
             page = await self._store.decided_by(uow, viewer.user_id, verdict, limit)
             records = await self._store.load_runs(uow, {run_id for run_id, _ in page.decided})
-            details = {d.record.run_id: d for d in await self._details(uow, records)}
+            read = await self._details(uow, records)
+        details = {d.record.run_id: d for d in await self._checked(read)}
         return PastDecisions(
             tuple(
                 PastDecision(decision, details[run_id], gist_of(details[run_id], viewer))
@@ -1468,7 +1475,27 @@ class Orchestrator:
                 if d.approval is not None and isinstance(d.record.state, AwaitingApproval)
             ]
             asked = await load_questions_for(uow, waiting)
-        return runs_of(details, viewer, asked)
+        return runs_of(await self._checked(details), viewer, asked)
+
+    async def _checked(self, details: Sequence[RunDetail]) -> list[RunDetail]:
+        """Each stopped run with the check the press would make now. Read after the run's own
+        transaction, so n8n is never asked while one is open."""
+        stopped = [d.record for d in details if isinstance(d.record.state, Failed)]
+        if not stopped:
+            return list(details)
+        async with self._db.transaction("orchestration") as uow:
+            newest = {
+                r.run_id: await self._store.newest_execution(uow, r.run_id)
+                for r in stopped
+                if r.spec.n8n is not None
+            }
+        checks: dict[RunId, RetryCheck] = {}
+        for record in stopped:
+            assert isinstance(record.state, Failed)
+            checks[record.run_id] = await self._check(
+                record, record.state, newest.get(record.run_id)
+            )
+        return [replace(d, retry=checks.get(d.record.run_id)) for d in details]
 
     async def _detail(self, uow: UnitOfWork, record: RunRecord) -> RunDetail:
         (detail,) = await self._details(uow, [record])
