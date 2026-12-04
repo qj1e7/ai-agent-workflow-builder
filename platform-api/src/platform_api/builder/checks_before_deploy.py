@@ -218,6 +218,22 @@ async def version_checks(
     return (*lines, *practice_checks(called_hosts(document), await places.practice_hosts()))
 
 
+def refusal(checks: Sequence[Check]) -> str | None:
+    """Why a version can't go live, for a way to live that shows no list of checks: Deploy to
+    live again, Put back, Roll back, Undo, Save schedule, Resume, Restore and the move to its own
+    n8n workflow. Each check that didn't pass says why in the words its line has beside Deploy to
+    live, so every way refuses alike. None once every one passed."""
+    return " ".join(c.words for c in checks if not c.passed) or None
+
+
+async def why_not_live(
+    places: Places | None, document: Mapping[str, Any], report: WorkflowReport
+) -> str | None:
+    """The checks before deploy of a version that goes live some other way than Deploy to live,
+    as one refusal."""
+    return refusal(await version_checks(places, document, report))
+
+
 def practice_checks(
     called: Sequence[tuple[str, str]], practice: frozenset[str] | None
 ) -> list[Check]:

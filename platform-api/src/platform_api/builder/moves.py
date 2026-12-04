@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from platform_api.builder.deploys import Carrying, carry
+from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.in_n8n import discard
 from platform_api.builder.lifecycle import is_on, lifecycle_of
 from platform_api.builder.n8n_draft import (
@@ -88,7 +89,9 @@ class ScheduleHeld:
     hold: ScheduleHold
 
 
-type Move = MovedToN8n | AlreadyOnN8n | WaitsForRun | ScheduleHeld | N8nNotReady | DraftRefused
+type Move = (
+    MovedToN8n | AlreadyOnN8n | WaitsForRun | ScheduleHeld | N8nNotReady | DraftRefused | HeldBefore
+)
 
 
 @dataclass(frozen=True)
@@ -199,8 +202,11 @@ class Moves:
         watchlist: Watchlist | None = None,
         *,
         simulations: UseCaseSimulations,
+        why_not_live: Callable[[Mapping[str, Any]], Awaitable[str | None]] | None = None,
     ) -> None:
         self._db = db
+        self._why_not_live = why_not_live
+        """The checks Deploy to live runs, which a move puts live only once they pass."""
         self._simulations = simulations
         self._zone = team_zone
         self._n8n = n8n
@@ -269,6 +275,11 @@ class Moves:
             if not isinstance(laid, Checked):
                 await _says(uow, row, refusal_words(laid))
                 return laid
+            if self._why_not_live is not None and (
+                refused := await self._why_not_live(laid.document)
+            ):
+                await _says(uow, row, refused)
+                return HeldBefore(refused)
             if (error_workflow := await self._n8n.error_workflow_id()) is None:
                 await _says(uow, row, NOT_TAKEN_WORDS)
                 return N8nNotReady(NO_ERROR_WORKFLOW)

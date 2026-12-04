@@ -922,6 +922,31 @@ async def build(settings: Settings) -> Services:
         if system_keys is None
         else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
     )
+    # DG14: what the team's keys reach, for the defaults a new draft copies in and the checks
+    # before any version goes live (walk 6, M1).
+    slack_keys = keys or SettingsKeys(
+        {}
+        if (slack := settings.n8n_keys.get("slack")) is None
+        else {"slack": key_in_use("slack", slack)}
+    )
+    slack_channels = SlackChannels(
+        slack_keys,
+        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
+        httpx.AsyncClient(
+            transport=VettedTransport(platform_addresses(settings)),
+            timeout=SLACK_WAITS,
+            follow_redirects=False,
+        ),
+    )
+    places = KeyPlaces(
+        jira_reads,
+        confluence,
+        github,
+        slack_channels,
+        system_keys,
+        systems.held,
+        practice=None if simulation_client is None else simulation_client.practice_hosts,
+    )
     builder = Builder(
         db,
         orchestrator,
@@ -942,6 +967,7 @@ async def build(settings: Settings) -> Services:
         reads=read_sources(jira_reads, confluence),
         systems=systems,
         addresses=platform_addresses(settings),
+        places=places,
     )
     # Before any run can start: a run left on the shared run workflow, whose blocks are off, ends
     # first (E11), so the workflows it held back can move.
@@ -997,30 +1023,6 @@ async def build(settings: Settings) -> Services:
     trace_scores = trace_scores_for(settings)
     # One fact for the card, the capabilities and the Planner's prompts (ADR 0054, PR 7).
     ready_here: tuple[PlatformReady, ...] = ("workflows.simulate",) if simulations.available else ()
-    # DG14: what the team's keys reach, and the team's defaults a new draft copies in.
-    slack_keys = keys or SettingsKeys(
-        {}
-        if (slack := settings.n8n_keys.get("slack")) is None
-        else {"slack": key_in_use("slack", slack)}
-    )
-    slack_channels = SlackChannels(
-        slack_keys,
-        httpx.AsyncClient(timeout=SLACK_WAITS, follow_redirects=False),
-        httpx.AsyncClient(
-            transport=VettedTransport(platform_addresses(settings)),
-            timeout=SLACK_WAITS,
-            follow_redirects=False,
-        ),
-    )
-    places = KeyPlaces(
-        jira_reads,
-        confluence,
-        github,
-        slack_channels,
-        system_keys,
-        systems.held,
-        practice=None if simulation_client is None else simulation_client.practice_hosts,
-    )
     team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
     await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(
@@ -1059,7 +1061,14 @@ async def build(settings: Settings) -> Services:
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
-        db, deploy_approvals, deploys, builder, systems, n8n.drafts, BuilderTurnsOnAgain(builder)
+        db,
+        deploy_approvals,
+        deploys,
+        builder,
+        systems,
+        n8n.drafts,
+        BuilderTurnsOnAgain(builder),
+        places=places,
     )
     drafted.serve_side(redeploys.side)
     fixes = Fixes(
