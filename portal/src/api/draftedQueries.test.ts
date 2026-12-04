@@ -6,7 +6,8 @@ import ready from '../../../contracts/fixtures/builder/planner-deploy.ready.json
 import testFailed from '../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.json'
 import type { ApiClient } from './client'
-import { deployPlannerOptions, plannerDeployKey, plannerMoving } from './draftedQueries'
+import { deployPlannerOptions, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
+import { keys } from './queries'
 import type { PlannerDeployView } from './types'
 
 const view = (fixture: unknown) => fixture as PlannerDeployView
@@ -48,5 +49,28 @@ describe('pressing Deploy to live on a Planner layout', () => {
 
     expect(sent).toEqual([['/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: 'uc_01JD0' } } }]])
     expect(queryClient.getQueryData(plannerDeployKey('me', 'uc_01JD0'))).toEqual(view(waiting))
+  })
+})
+
+describe('once a Planner layout goes live', () => {
+  const read = (queryClient: QueryClient) => queryClient.getQueryState(keys.useCase('me', 'uc_01JD0'))?.isInvalidated
+
+  it('reads the workflow’s own page again after the press, so its pill leaves Draft (walk 4, minor 12)', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(keys.useCase('me', 'uc_01JD0'), {})
+    const client = { POST: () => Promise.resolve({ data: view(on), response: { ok: true, status: 200 } }) } as unknown as ApiClient
+
+    await deployPlannerOptions(client, queryClient, 'me', 'uc_01JD0').onSettled()
+
+    expect(read(queryClient)).toBe(true)
+  })
+
+  it('reads the workflow’s own page again when its deploy turns on later', async () => {
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(keys.useCase('me', 'uc_01JD0'), {})
+
+    await readAgainOnceLive(queryClient)
+
+    expect(read(queryClient)).toBe(true)
   })
 })
