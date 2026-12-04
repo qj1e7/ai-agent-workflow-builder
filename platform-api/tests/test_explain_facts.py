@@ -94,7 +94,7 @@ def test_each_of_n8n_s_blocks_that_runs_unasked_or_can_t_run_is_a_negated_fact()
         fact("reads", "reads", "GitHub", "fastapi/fastapi"),
         fact("writes", "change", "Jira", "Open an issue", negated=True),
         fact("posts", "post", "Slack", "Read FastAPI", "C0TEAM", negated=True),
-        fact("writes", "change", "send", "Call the hook", negated=True),
+        fact("writes", "change", "send", "hooks.example", "Call the hook", negated=True),
         fact("changes", "changes", "nothing", "else", negated=True),
     ]
 
