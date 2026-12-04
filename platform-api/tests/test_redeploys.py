@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.checks_before_deploy import Check
+from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING, refused_again
 from platform_api.builder.service import DeployedVersion, TurnedOff
@@ -207,24 +207,31 @@ async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that
     address, yet the page and Home still said to press it. A place the version names that isn't
     found, or a practice address, can only be cleared by a change, so the refusal leads with
     the way back that works. A system that isn't working is fixed in Settings, after which
-    Deploy to live again goes, so its line stands alone."""
-    practice = Check(
-        "not_found",
-        "“Get practice releases” calls mock-github, a practice address only the sandbox "
-        "reaches, so its runs would fail on the live n8n. Change it to the real address in the "
-        "sandbox.",
-        "Get practice releases",
-        None,
-        None,
+    Deploy to live again goes, so its line stands alone.
+
+    W9a's open point 6: the practice address's refusal read long and said "sandbox" three times.
+    It now says why first, then the way back, and names the sandbox once."""
+    [practice] = practice_checks(
+        [("Get practice releases", "mock-github")], frozenset({"mock-github"})
+    )
+    gone = Check(
+        "not_found", "GitHub repository langchain-ai/langgraph not found.", "GitHub", None, None
     )
     broken = Check(
         "not_working", "Jira isn’t working, so the workflow can’t reach it.", "Jira", "jira", None
     )
     passed = Check("passed", "Jira is added and working", "Jira", None, None)
 
-    assert refused_again([passed, practice]) == (
-        "It can’t go live again as it is. Change it through the sandbox, then deploy the change "
-        f"to live. {practice.words}"
+    refused = refused_again([passed, practice])
+    assert refused == (
+        "It can’t go live again as it is. “Get practice releases” calls mock-github, a practice "
+        "address that live runs can’t reach. Change it to the real address in the sandbox. Then "
+        "deploy the change to live."
+    )
+    assert refused.count("sandbox") == 1
+    assert refused_again([gone]) == (
+        "It can’t go live again as it is. GitHub repository langchain-ai/langgraph not found. "
+        "Change it through the sandbox, then deploy the change to live."
     )
     assert refused_again([broken]) == broken.words
     assert refused_again([passed]) is None

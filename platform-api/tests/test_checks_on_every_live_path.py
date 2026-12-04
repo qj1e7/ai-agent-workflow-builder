@@ -32,9 +32,14 @@ __all__ = ["lab"]
 
 GONE = "GitHub repository langchain-ai/langgraph not found."
 PRACTICE = (
-    "“Get practice releases” calls mock-github, a practice address only the sandbox reaches, so "
-    "its runs would fail on the live n8n. Change it to the real address in the sandbox."
+    "“Get practice releases” calls mock-github, a practice address that live runs can’t reach. "
+    "Change it to the real address in the sandbox."
 )
+AS_IT_IS = "It can’t go live again as it is."
+AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it through the sandbox, then deploy the change to live."
+AGAIN_PRACTICE = f"{AS_IT_IS} {PRACTICE} Then deploy the change to live."
+"""Deploy to live again's refusal (walk 7, minor 2): only a change clears a place not found or a
+practice address, so it says why, then that way back, naming the sandbox once."""
 
 
 @dataclass
@@ -108,8 +113,8 @@ async def test_deploy_to_live_again_waits_for_every_check_and_says_which_failed(
     shown = (await again(c.v, use_case_id)).json()
     pressed = await again(c.v, use_case_id, method="POST")
 
-    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, GONE)
-    assert (pressed.status_code, pressed.json()["detail"]) == (409, GONE)
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_GONE)
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_GONE)
 
 
 async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling_a_practice_address(
@@ -122,8 +127,9 @@ async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling
     shown = (await again(c.v, use_case_id)).json()
     pressed = await again(c.v, use_case_id, user="carol", method="POST")
 
-    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, PRACTICE)
-    assert (pressed.status_code, pressed.json()["detail"]) == (409, PRACTICE)
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_PRACTICE)
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_PRACTICE)
+    assert AGAIN_PRACTICE.count("sandbox") == 1
     assert await c.v.own.planner.approvals.latest(again_of(use_case_id)) is None
 
 
