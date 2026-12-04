@@ -879,6 +879,8 @@ class Fixes:
         ).fetchone()
         if held is None or held["document"] is None:
             return Refused(NOT_HELD)
+        # The plan was read before this, and a version's document is rewritten in place when n8n
+        # takes a deleted workflow back (moves._keep_restored, service._bring_back).
         if workflow_digest(held["document"]) != ran.digest:
             return Refused(NOT_HELD)
         for row in await _rows_of(conn, use_case_id):
@@ -1561,13 +1563,16 @@ class Fixes:
         )
 
     async def _parties(self, row: FixRow) -> frozenset[UserId]:
-        """The person who asked, the person who answered, and every author and the publisher
-        of the stopped version: none of them may approve the fix."""
+        """The person who asked, the person who answered, the workflow's owner, and every
+        author and the publisher of the stopped version: none of them may approve the fix. A
+        Planner layout's version names no author, so its owner, who described it, is a party
+        only as the owner (the Fable review of W10b, minor 4)."""
         async with self._db.connection("builder") as conn:
             version = await (
                 await conn.execute(
-                    "SELECT also, published_by FROM builder.use_case_versions"
-                    " WHERE use_case_id = %s AND version = %s",
+                    "SELECT v.also, v.published_by, u.owner FROM builder.use_case_versions v"
+                    " JOIN builder.use_cases u ON u.use_case_id = v.use_case_id"
+                    " WHERE v.use_case_id = %s AND v.version = %s",
                     (row.use_case_id, row.stopped_version),
                 )
             ).fetchone()
@@ -1575,6 +1580,7 @@ class Fixes:
         if row.answered_by is not None:
             authors.add(row.answered_by)
         if version is not None:
+            authors.add(UserId(version["owner"]))
             authors |= {a.by for a in authors_from(version["also"]) if a.by is not None}
             if version["published_by"] is not None:
                 authors.add(UserId(version["published_by"]))

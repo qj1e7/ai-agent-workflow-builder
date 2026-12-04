@@ -18,7 +18,10 @@ What code expects of each kind:
   odd data fails.
 
 A version with no write, or no Ask for a yes, proposes a change only when its data and its blocks
-lead it to one, so code doesn't hold it to the yes (walk 8, 4 Dec 2026). Its happy path and its
+lead it to one, so code doesn't hold it to the yes (walk 8, 4 Dec 2026). A version has no write
+only when every block is known to only read or is a notice that writes nothing: one of n8n's own
+blocks that could change something, such as a Jira create, is a write, though no run of it ever
+asks our gateway to write (the Fable review of W10a, major 1). Its happy path and its
 "Approver says no" pass when the run ends as the version says: at the yes, declined, run to the
 end or with nothing to approve, with each change it proposed the one its block names. A failure
 still fails, so a fix of a version with no write passes once the run gets past where it stopped.
@@ -270,7 +273,7 @@ def _problem(
         case "happy_path":
             if seen.ending != "reached_yes" or run is None:
                 return seen.happened
-            if run.would_have_written is None:
+            if plan.having("write") and run.would_have_written is None:
                 return "It reached the approval step, but never asked to make the changes."
             return _wrong_change(plan, run)
         case "nothing_new":
@@ -292,8 +295,9 @@ def _problem(
 
 
 def _writes(plan: SimulationPlan) -> bool:
-    """Whether the version asks for a yes before a write, which its happy path must reach."""
-    return bool(plan.having("ask")) and bool(plan.having("write"))
+    """Whether the version asks for a yes and has a block that could change something, ours or
+    one of n8n's own, so its happy path must reach the yes."""
+    return bool(plan.having("ask")) and bool(plan.could_change)
 
 
 def grade(
