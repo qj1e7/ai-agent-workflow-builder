@@ -82,6 +82,8 @@ class FakeFailures:
     """The executions n8n cannot be read for just now."""
     running: set[str] = field(default_factory=set[str])
     """The executions n8n still runs or waits in."""
+    waits_for_good: set[str] = field(default_factory=set[str])
+    """The executions n8n waits in with no time limit."""
     held: dict[str, asyncio.Event] = field(default_factory=dict[str, asyncio.Event])
     """The executions n8n answers for only once their event is set."""
     answering: int = 0
@@ -123,6 +125,8 @@ class FakeFailures:
             self.answering -= 1
         if execution_id in self.unread:
             return TryLater("n8n cannot be read.")
+        if execution_id in self.waits_for_good:
+            return StillRunning(waits_without_limit=True)
         if execution_id in self.running:
             return StillRunning()
         return self.failed.get(execution_id)

@@ -3,23 +3,25 @@
 as spike P7 recorded n8n answering, to our API's node calls."""
 
 import asyncio
+import gc
 import json
-from collections.abc import AsyncIterator, Callable, Mapping
+import logging
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 import httpx
 import pytest
 
-from platform_api.monitoring.troubleshooter import CanRetry
+from platform_api.monitoring.troubleshooter import CannotRetry, CanRetry
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.agents import CardsInputs, CardSpec
 from platform_api.orchestration.dispatch import RETRY_POLICY, N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.model_settings import KeyBox
-from platform_api.orchestration.n8n import N8nApi
+from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     NOT_ON,
@@ -27,9 +29,12 @@ from platform_api.orchestration.n8n_calls import (
     RETRY_DELETED,
     RETRY_NOT_ON,
     RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_PAST_A_WAIT,
+    RETRY_STILL_RUNNING,
     RETRY_UNKNOWN_PUBLISHER,
     RETRY_UNREAD,
     RETRY_VERSION_FAILED,
+    RETRY_WAITS_WITHOUT_LIMIT,
     START_OTHER_WORKFLOW,
     TEST_RUN_STOPS,
     TEST_RUN_WRITES_NOTHING,
@@ -45,6 +50,7 @@ from platform_api.orchestration.n8n_calls import (
     OwnWorkflow,
     Publisher,
     RanVersion,
+    RetryFrom,
     TellCall,
     WriteAnswer,
     decide_link,
@@ -94,6 +100,7 @@ from tests.fake_n8n import FakeN8n as N8nRecords
 from tests.support import ALICE, BOB, NOW, SPEC
 from tests.test_monitoring_http import ALICE as DEV_ALICE
 from tests.test_monitoring_http import app_for
+from tests.test_n8n_api import stopped_at
 from tests.test_n8n_calls import (
     CARD,
     DEPLOYED,
@@ -652,6 +659,25 @@ async def test_a_retry_from_the_first_step_n8n_holds_no_failure_for_says_check_f
     assert "Nothing was written" not in said["what_affected"]
 
 
+async def test_a_run_n8n_cancelled_while_its_own_post_ran_never_says_nothing_was_written(
+    e: Engine, postgres: PostgresUrls
+):
+    """W7c review, M1: n8n keeps no run data for the block it was running when it cancelled the
+    execution, so its post read as never run and Safe to retry said a retry is safe, though a
+    start again posts again."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    stopped_at(e.records, execution, "canceled", "Slack post")
+    read = await N8nWorkflows(e.api, e.h.db).failure(N8nExecutionId(execution))
+    assert isinstance(read, FailedExecution)
+    e.failures.failed[execution] = read
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"] != "Yes. Nothing was written, so a retry is safe."
+    assert said["safe_to_retry"].startswith("Check first.")
+    assert "“Slack post”" in said["safe_to_retry"]
+
+
 async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next_step(
     e: Engine, postgres: PostgresUrls
 ):
@@ -673,12 +699,34 @@ async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next
     assert e.records.retries == []
 
 
+async def test_a_run_n8n_waits_in_with_no_time_limit_offers_report_instead_of_waiting(
+    e: Engine, postgres: PostgresUrls
+):
+    """W7c review, minor 4: n8n waits with no time limit for an answer nobody sends a stopped run,
+    so the page waited for n8n to end the run, reading again every 3 s with no button."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    del e.failures.failed[execution]
+    e.failures.waits_for_good.add(execution)
+    waits = (
+        "This run is still waiting in n8n for an answer, with no time limit, so it can’t be "
+        "retried."
+    )
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert (said["retry"]["possible"], said["next"]) == (False, "report")
+    assert said["safe_to_retry"] == f"No. {waits}"
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(waits)
+    await e.tick(timedelta(seconds=3))
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now"], "nothing started again"
+
+
 async def test_safety_a_run_stopped_while_it_waited_for_a_yes_starts_again_and_asks_again(
     e: Engine,
 ):
-    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's own retry of an execution stopped while a block waited
-    runs on past it as if woken, so n8n's blocks after the yes would run with nobody's yes. Such a
-    run starts again from its trigger, where its Ask asks again, and n8n's retry is never asked."""
+    """Spikes, 4 Dec 2026, n8n 2.42.6: n8n's own retry of an execution stopped while our Ask
+    waited passes it by No answer, so that branch would run with nobody deciding. Such a run starts
+    again from its trigger, where its Ask asks again, and n8n's retry is never asked."""
     run_id, execution = await e.stopped_at_n8n_s_own_block()
     ask = {"name": "Ask an Approver", "type": TYPE_OF["ask"]}
     e.failures.failed[execution] = replace(e.failures.failed[execution], block=ask, waited=True)
@@ -712,6 +760,124 @@ async def test_a_start_again_from_the_first_step_never_posts_a_tell_that_already
 
     assert await e.call(again, TellCall("channel", "result"), "Tell you") == told
     assert len(e.flow.posts) == 1, "posted once"
+
+
+async def started_again_and_stopped(e: Engine) -> tuple[RunId, str, str]:
+    """A run whose first execution stopped at n8n's own block, then started again from its trigger
+    as a second execution, whose run data starts fresh, which stopped there too."""
+    run_id, first = await e.stopped_at_n8n_s_own_block()
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+    second = e.trigger.executions[-1]
+    await e.call(second, READ, "Read release")
+    e.stopped_at(second, TOP_STORIES)
+    await e.calls.sweep()
+    assert isinstance(await e.state(run_id), Failed)
+    return run_id, first, second
+
+
+async def started_again_and_stopped_at_the_write(e: Engine) -> tuple[RunId, str, str]:
+    """A run whose first execution stopped at n8n's own block, and whose start again, a second
+    execution, stopped at our write while it made the approved changes."""
+    run_id, first = await e.stopped_at_n8n_s_own_block()
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+    second = e.trigger.executions[-1]
+    await stop_while_acting(e, run_id, second)
+    e.stopped_at(second, {"name": "Make the changes", "type": TYPE_OF["write"]})
+    return run_id, first, second
+
+
+async def test_a_start_again_names_n8n_s_post_an_earlier_execution_of_the_run_made(
+    e: Engine, postgres: PostgresUrls
+):
+    """W7c review, minor 1: a start again makes a new execution whose run data starts fresh, so
+    reading only the newest missed the post the first execution made, and Safe to retry said a
+    retry is safe though a start again posts again. Lists say what the run's page says."""
+    run_id, first, _ = await started_again_and_stopped(e)
+    e.failures.failed[first] = replace(e.failures.failed[first], changed=("Slack post",))
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"] == (
+        "Check first. A retry starts again from the first step, so “Slack post” runs again."
+    )
+    assert "“Slack post”" in said["what_affected"]
+    [listed] = [run for run in await e.orchestrator.list_runs() if run.record.run_id == run_id]
+    assert isinstance(listed.retry, CanRetry) and listed.retry.ran == ("Slack post",)
+
+
+@pytest.mark.parametrize(
+    ("first_ran", "safe"),
+    [
+        (
+            ("Slack post",),
+            "Check first. “Slack post” ran in an earlier try of this run, and a retry may run it "
+            "again.",
+        ),
+        (
+            None,
+            "Check first. The platform can’t tell which steps an earlier try of this run ran. A "
+            "step that changes or sends something may run again.",
+        ),
+    ],
+    ids=["earlier-post", "earlier-gone-from-n8n"],
+)
+async def test_n8n_s_retry_after_an_earlier_execution_of_the_run_says_check_first(
+    e: Engine, postgres: PostgresUrls, first_ran: tuple[str, ...] | None, safe: str
+):
+    """W7c review, minor 1: n8n's retry carries the newest execution on, and n8n's post that an
+    earlier execution of the run made, which the newest didn't, may run again. An earlier
+    execution n8n no longer holds can't be read. Neither says Yes."""
+    run_id, first, _ = await started_again_and_stopped_at_the_write(e)
+    if first_ran is None:
+        del e.failures.failed[first]
+    else:
+        e.failures.failed[first] = replace(e.failures.failed[first], changed=first_ran)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"] == safe
+    assert said["retry"]["possible"] is True
+
+
+@pytest.mark.parametrize(
+    ("unended", "why"),
+    [("running", RETRY_STILL_RUNNING), ("unread", RETRY_UNREAD)],
+    ids=["running", "unread"],
+)
+async def test_a_retry_waits_while_any_execution_of_the_run_hasn_t_ended(
+    e: Engine, postgres: PostgresUrls, unended: str, why: str
+):
+    """W7c review, minor 1: a start again would run beside the run's earlier execution, whose
+    blocks may still change or send something."""
+    run_id, first, _ = await started_again_and_stopped(e)
+    getattr(e.failures, unended).add(first)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["retry"]["possible"] is False
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(why)
+    await e.tick(timedelta(seconds=3))
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now", "retry"], "nothing started"
+
+
+async def test_a_queued_retry_waits_while_an_earlier_execution_of_the_run_can_t_be_read(
+    e: Engine,
+):
+    """The checks are made again when n8n is asked, over every execution of the run, as the
+    press made them."""
+    run_id, first, second = await started_again_and_stopped_at_the_write(e)
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    e.failures.unread.add(first)
+
+    await e.tick(timedelta(seconds=3))
+
+    [row] = await e.outbox(RETRY)
+    assert row["status"] == "pending" and e.records.retries == []
+    e.failures.unread.clear()
+    await e.tick(timedelta(seconds=5))
+    assert e.records.retries == [second]
 
 
 async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_again(e: Engine):
@@ -759,6 +925,24 @@ async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_tr
 
     assert e.records.retries == [] and await e.outbox(RETRY) == [], "n8n's own retry is never asked"
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+@pytest.mark.parametrize(
+    ("unended", "why"),
+    [("running", RETRY_STILL_RUNNING), ("unread", RETRY_UNREAD)],
+    ids=["running", "unread"],
+)
+async def test_a_test_run_starts_again_only_once_n8n_has_ended_its_run(
+    e: Engine, unended: str, why: str
+):
+    """W7c review, minor 5: a test run's start again skipped the check that its execution has
+    ended, so a new run of the draft could run beside one n8n still ran."""
+    run_id, execution = await failed_test_run(e)
+    getattr(e.failures, unended).add(execution)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(why)
+    await e.tick(timedelta(seconds=3))
+    assert len(e.records.draft_runs) == 1, "nothing started again"
 
 
 async def troubleshoot(e: Engine, postgres: PostgresUrls, run_id: RunId) -> dict[str, Any]:
@@ -838,6 +1022,13 @@ async def stopped_at_the_write_kept_retryable(e: Engine) -> tuple[RunId, str]:
     run_id = await e.start()
     await e.tick()
     execution = e.trigger.executions[-1]
+    await stop_while_acting(e, run_id, execution)
+    return run_id, execution
+
+
+async def stop_while_acting(e: Engine, run_id: RunId, execution: str) -> None:
+    """The execution asks, is said yes to and makes the approved changes, and the run stops there
+    when the engine doesn't come back, kept as one that can be retried."""
     acting = (await e.acting(execution)).state
     assert isinstance(acting, Acting)
     gone = Failure(
@@ -851,7 +1042,6 @@ async def stopped_at_the_write_kept_retryable(e: Engine) -> tuple[RunId, str]:
         assert record is not None
         await Store().save_run(uow, record, moved.state)
         await e.h.log.append(uow, run_id, moved.events)
-    return run_id, execution
 
 
 async def test_a_stop_at_the_write_whose_execution_n8n_finished_says_no_before_the_press(
@@ -972,6 +1162,27 @@ async def test_a_retry_at_the_write_n8n_can_t_say_where_it_carries_on_names_each
     assert said["safe_to_retry"].startswith("Check first.")
     assert "“Slack post”" in said["safe_to_retry"]
     assert KEYED not in said["safe_to_retry"]
+
+
+@pytest.mark.parametrize("end", ["canceled", "crashed"])
+async def test_safety_a_stop_at_the_write_n8n_holds_no_step_for_is_never_n8n_s_retry(
+    e: Engine, postgres: PostgresUrls, end: Literal["canceled", "crashed"]
+):
+    """W7c review, minor 2: n8n's record of a cancelled or crashed execution names no step its
+    retry would carry on at, so nobody can say where n8n's retry would go on."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    facts = e.n8n.executions[execution]
+    e.failures.failed[execution] = FailedExecution(
+        N8nExecutionId(execution), facts, None, None, None, (), end=end
+    )
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    refused = await e.orchestrator.retry(run_id, ALICE)
+
+    assert said["safe_to_retry"] == f"No. {RETRY_NOTHING_TO_CARRY_ON}"
+    assert refused == NotRetryable(RETRY_NOTHING_TO_CARRY_ON)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
 async def test_safety_a_stop_at_the_write_while_a_block_waited_is_never_n8n_s_retry(e: Engine):
@@ -1121,23 +1332,36 @@ async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_late
     assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
+RETRY_REFUSALS = (
+    RETRY_DELETED,
+    RETRY_NOT_ON,
+    RETRY_UNKNOWN_PUBLISHER,
+    RETRY_VERSION_FAILED,
+    RETRY_UNREAD,
+    RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_STILL_RUNNING,
+    RETRY_WAITS_WITHOUT_LIMIT,
+    RETRY_PAST_A_WAIT,
+    NOT_CHECKED,
+    NO_EXECUTION,
+    TEST_STARTS_AGAIN,
+    *(start.retry.why for start in (NO_START, DRAFT_MOVED, DRAFT_GONE)),
+)
+"""Every reason the platform gives for refusing a retry, which Safe to retry shows."""
+
+
 def test_every_reason_a_retry_is_refused_reads_with_curly_apostrophes():
     """Safe to retry shows each in the Portal, before the press as after it."""
-    starts = (NO_START, DRAFT_MOVED, DRAFT_GONE)
-    said = [
-        RETRY_DELETED,
-        RETRY_NOT_ON,
-        RETRY_UNKNOWN_PUBLISHER,
-        RETRY_VERSION_FAILED,
-        RETRY_UNREAD,
-        RETRY_NOTHING_TO_CARRY_ON,
-        NOT_CHECKED,
-        NO_EXECUTION,
-        TEST_STARTS_AGAIN,
-        *(start.retry.why for start in starts),
-    ]
-    for words in said:
+    for words in RETRY_REFUSALS:
         assert "'" not in words and "\u2014" not in words, words
+
+
+def test_no_reason_a_retry_is_refused_sends_anyone_to_n8n():
+    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's own Retry passes our Ask an Approver by its No answer
+    exit with nobody deciding, so nothing sends a person to n8n to retry or stop a run. Each
+    reason says only what the person can do here."""
+    for words in RETRY_REFUSALS:
+        assert "n8n access" not in words and "stop it" not in words, words
 
 
 async def test_a_start_names_its_kind_and_a_test_run_never_goes_to_the_trigger(e: Engine):
@@ -1210,6 +1434,47 @@ async def test_a_list_asks_n8n_about_its_stopped_runs_together_and_waits_only_br
     for event in e.failures.held.values():
         event.set()
     assert all(isinstance(run.retry, CanRetry) for run in await e.orchestrator.list_runs())
+
+
+@dataclass
+class OneCheckBreaks:
+    """The platform's retry checks, where the check of one execution raises, as a bug in it
+    would."""
+
+    checks: NodeCalls
+    breaks: str
+
+    async def retry_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
+        if execution == self.breaks:
+            raise RuntimeError("the check broke")
+        return await self.checks.retry_from(workflow_id, execution, test, starts_again, earlier)
+
+
+async def test_a_list_still_lists_every_run_when_one_run_s_retry_check_breaks(
+    e: Engine, caplog: pytest.LogCaptureFixture
+):
+    """W7c review, minor 8: one check that raised failed the whole list, so Home and the
+    Workflows list failed for one run. That run offers no Retry there, the others still do, and
+    the error is logged, never left for asyncio to call unretrieved."""
+    stopped = [await e.stopped_at_n8n_s_own_block() for _ in range(3)]
+    broken, execution = stopped[1]
+    e.orchestrator.serve_retries(OneCheckBreaks(e.calls, execution))
+
+    with caplog.at_level(logging.WARNING):
+        runs = {run.record.run_id: run.retry for run in await e.orchestrator.list_runs()}
+        gc.collect()
+
+    assert runs[broken] == CannotRetry(NOT_CHECKED)
+    assert all(isinstance(runs[run_id], CanRetry) for run_id, _ in stopped if run_id != broken)
+    assert broken in caplog.text and "the check broke" in caplog.text
+    assert "never retrieved" not in caplog.text
 
 
 async def test_a_run_s_own_page_waits_for_its_retry_check(e: Engine):

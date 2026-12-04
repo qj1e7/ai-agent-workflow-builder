@@ -675,6 +675,7 @@ class FakeN8n:
         retry_of: str | None = None,
         failed: tuple[str, str] | None = None,
         last_node: str | None = None,
+        wait_till: str | None = None,
     ) -> None:
         run_data = (
             {}
@@ -692,6 +693,7 @@ class FakeN8n:
             "mode": mode,
             "retryOf": retry_of,
             "workflowVersionId": version_id,
+            "waitTill": wait_till,
             "data": {"resultData": {"runData": run_data}},
         }
         result = self.executions[execution_id]["data"]["resultData"]

@@ -1002,11 +1002,14 @@ class FromTheStop:
     after it runs (2.3.10)."""
 
     changed: tuple[str, ...] | None = ()
-    """n8n's own blocks that could change or send something, which ran before the stop. n8n's
-    retry keeps them as they ran. None when nobody can tell."""
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. n8n's retry keeps the newest's as they ran. None when nobody can tell."""
     at_our_write: bool = False
     """The block is Make the approved changes, whose write finds what an earlier try made
     instead of making it again."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
 
 
 @dataclass(frozen=True)
@@ -1016,10 +1019,14 @@ class FromTheTrigger:
     a stop at one of n8n's own blocks would run on with nothing checked."""
 
     changed: tuple[str, ...] | None = ()
-    """n8n's own blocks that could change or send something, which ran before the run stopped.
-    Starting again from the trigger runs them again. None when nobody can tell."""
+    """n8n's own blocks that could change or send something, which any execution of the run ran
+    before it stopped. Starting again from the trigger runs them again. None when nobody can
+    tell."""
     stopped_at: str | None = None
     """The block n8n's own retry would pick up at, from n8n's record. None when it doesn't say."""
+    earlier: tuple[str, ...] | None = ()
+    """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
+    newest may run them again. None when nobody can tell what an earlier one ran."""
 
     def runs_again_in_n8n(self) -> tuple[str, ...] | None:
         """Those of `changed` that n8n's own retry runs again: the block it picks up at. None
@@ -1044,19 +1051,27 @@ RETRY_NOTHING_TO_CARRY_ON = (
     f"{WRITE_STOP_ADVICE}"
 )
 """Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
-an execution that stopped, and this one finished or is gone."""
+an execution that stopped, and this one finished or is gone, or was cancelled or crashed with no
+step saved for n8n's retry to carry on at."""
 RETRY_STILL_RUNNING = (
-    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends, or "
-    "ask someone with n8n access to stop it."
+    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends."
 )
-"""A retry would run beside an execution whose blocks may still change or send something."""
+"""A retry would run beside an execution whose blocks may still change or send something. The
+words send nobody to n8n: n8n's own Retry passes an Ask an Approver with nobody deciding."""
+RETRY_WAITS_WITHOUT_LIMIT = (
+    "This run is still waiting in n8n for an answer, with no time limit, so it can’t be retried."
+)
+"""n8n waits in the run's execution for an answer nobody sends a stopped run, so it never ends
+and waiting for it is no next step. The words offer Report and send nobody to n8n."""
 RETRY_PAST_A_WAIT = (
     "The run stopped while it waited for an answer, and n8n’s retry would go on without one, so "
     f"the run can’t be retried. {WRITE_STOP_ADVICE}"
 )
-"""n8n's own retry of an execution stopped while a block waited runs on past that block as if it
-had been woken (n8n 2.42.6, spike 4 Dec 2026), so n8n's blocks after an Ask an Approver would run
-with nobody's yes. Only a run that can't start again from its trigger meets it."""
+"""n8n's own retry of an execution stopped while a block waited leaves that block by its first
+exit, without running the block's code (n8n 2.42.6, spikes 4 Dec 2026). For our Ask an Approver
+that is No answer, and the platform is never asked, so the run would report that nobody answered
+and its No answer branch would run with nobody deciding. Only a run that can't start again from
+its trigger meets it."""
 
 
 def retry_refusal(
@@ -1143,8 +1158,10 @@ class FailedExecution:
     """n8n's own blocks that could change or send something, which the execution ran. None when
     n8n's record holds no workflow for it, so nobody can tell."""
     waited: bool = False
-    """`block` was waiting when the execution stopped. n8n's own retry then runs it as if its wait
-    had ended, with no answer, and goes on past it."""
+    """`block` was waiting when the execution stopped. n8n's own retry then passes it by its first
+    exit without running it, for our Ask an Approver No answer, with nobody deciding."""
+    end: Literal["error", "canceled", "crashed"] = "error"
+    """How n8n says the execution ended. One cancelled or crashed holds no error of its own."""
 
 
 @dataclass(frozen=True)
@@ -1157,6 +1174,10 @@ class Finished:
 @dataclass(frozen=True)
 class StillRunning:
     """n8n still runs the execution, or waits in it."""
+
+    waits_without_limit: bool = False
+    """n8n waits in it with no time limit, as our Ask an Approver waits, so it never ends by
+    itself."""
 
 
 type Ended = Finished | FailedExecution

@@ -595,7 +595,31 @@ async def test_an_execution_n8n_still_runs_or_waits_in_is_still_running() -> Non
         n8n.execution(status, status, failed=("Read release", "words"))
     failures = failures_for(n8n)
     for status in ("running", "waiting", "new"):
-        assert await failures.failure(N8nExecutionId(status)) == StillRunning(), status
+        assert isinstance(await failures.failure(N8nExecutionId(status)), StillRunning), status
+
+
+@pytest.mark.parametrize(
+    ("status", "wait_till", "for_good"),
+    [
+        ("waiting", "3000-01-01T00:00:00.000Z", True),
+        ("waiting", None, True),
+        ("waiting", "2026-12-04T07:46:58.941Z", False),
+        ("running", None, False),
+        ("new", None, False),
+    ],
+)
+async def test_an_execution_n8n_waits_in_with_no_time_limit_is_told_from_one_that_runs(
+    status: str, wait_till: str | None, for_good: bool
+) -> None:
+    """W7c review, minor 4: n8n waits with no time limit until 3000-01-01, as our Ask an Approver
+    does (spike q4b-waiting and q9-after-restart), and such a wait never ends by itself. A Wait
+    with a time ends at it (q4-waiting)."""
+    n8n = FakeN8n()
+    n8n.execution("45", status, wait_till=wait_till)
+
+    found = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert found == StillRunning(waits_without_limit=for_good)
 
 
 STOPPED_BEFORE_THE_WRITE = {
@@ -648,6 +672,20 @@ async def test_a_cancelled_or_crashed_execution_is_a_failure_with_what_it_ran(st
     assert failed.block is not None and failed.block["name"] == "Make the changes"
     assert failed.block["type"] == TYPE_OF["write"]
     assert not failed.waited
+    assert failed.end == status
+
+
+async def test_a_run_cancelled_while_n8n_s_own_block_ran_counts_that_block_as_run() -> None:
+    """W7c review, M1: n8n saves no run data for the block it was running when it cancelled the
+    execution (spike q2-slow-stopped.trim.json), so a cancelled post read as never having run."""
+    n8n = FakeN8n()
+    stopped_at(n8n, "45", "canceled", "Slack post")
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution)
+    assert failed.changed == ("Slack post",)
+    assert failed.end == "canceled"
 
 
 async def test_a_run_cancelled_while_it_waited_says_n8n_s_retry_would_pass_the_wait() -> None:
