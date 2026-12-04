@@ -3,6 +3,7 @@ turned off because it was changed outside the platform, n8n runs the version an 
 again, read back by its run digest, and the workflow is as it was before: on, or paused if an
 Operator had paused it. It needs no sandbox n8n, so it works where there is none, as on Azure."""
 
+import json
 from collections.abc import Callable
 from typing import Any
 
@@ -14,7 +15,7 @@ from platform_api.builder.service import (
     NOT_CHANGED_OUTSIDE,
     NOT_PUT_BACK,
 )
-from platform_api.builder.sweep import Drifted
+from platform_api.builder.sweep import UNNAMED, Drifted
 from platform_api.builder.versions import run_digest
 from platform_api.orchestration import N8nError
 from tests.test_n8n_api import api_for
@@ -24,6 +25,7 @@ from tests.test_n8n_versions import (
     Versions,
     at_seven_thirty,
     lab,
+    recorded_before_approvers,
     v,
     without_yes,
 )
@@ -107,6 +109,42 @@ async def test_put_back_writes_the_approved_settings_too(v: Versions):
     assert (await put_back(v, use_case_id)).status_code == 200
     assert await running_digest(v, workflow_id) == await approved_digest(v, use_case_id)
     assert v.n8n.workflows[workflow_id]["settings"]["timezone"] != "Europe/London"
+
+
+async def turned_off_for_nothing(v: Versions, use_case_id: str, workflow_id: str) -> None:
+    """As a sweep that compared a digest stored under an older rule left the Software watchlist
+    on 4 Dec 2026: off in n8n and marked, though n8n holds the version the platform wrote."""
+    await Workflows(v.n8n, v.own.lab.h.db).go_off(workflow_id)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET changed_outside_at = %s, changed_outside = %s::jsonb,"
+            " n8n_draft_id = %s WHERE use_case_id = %s",
+            (
+                uow.now,
+                json.dumps([UNNAMED]),
+                v.n8n.workflows[workflow_id]["versionId"],
+                use_case_id,
+            ),
+        )
+
+
+@pytest.mark.parametrize("changed", [True, False], ids=["changed in n8n", "for nothing"])
+async def test_put_back_writes_back_a_version_recorded_under_an_older_digest_rule(
+    v: Versions, monkeypatch: pytest.MonkeyPatch, changed: bool
+):
+    """Turned off under a release whose run digest left out a default this one fills in. A
+    restart sweeps before the Portal can ask, and then n8n keeps the version as written."""
+    use_case_id, workflow_id = await recorded_before_approvers(v, monkeypatch, change=changed)
+    if not changed:
+        await turned_off_for_nothing(v, use_case_id, workflow_id)
+    assert await v.sweep() == 0, "off, so nothing runs that could differ"
+
+    answer = await put_back(v, use_case_id)
+
+    assert answer.status_code == 200, answer.text
+    assert (answer.json()["state"], answer.json()["changed_outside"]) == ("on", [])
+    assert await running_digest(v, workflow_id) == await approved_digest(v, use_case_id)
+    assert await v.sweep() == 0, "what n8n runs is the approved version"
 
 
 async def test_put_back_is_refused_on_a_workflow_not_changed_outside(v: Versions):
