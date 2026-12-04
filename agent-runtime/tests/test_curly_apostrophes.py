@@ -40,6 +40,10 @@ TOOL = "What a tool or a check tells a model, never shown to a person."
 TYPED = "Words matched against what a person types, which comes with straight apostrophes."
 MODEL = "Words matched against what a model writes, which comes with straight apostrophes."
 STANDS_FOR_TYPED = "Stands for what a person typed."
+OFFER = (
+    "An offer's request, sent as the person's next message as if they typed it, and the task of"
+    " the eval cases that cover the offer."
+)
 
 STAYS_STRAIGHT: dict[str, str] = {
     "abilities.py::RUN_PLACES": TYPED,
@@ -47,6 +51,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "abilities.py::PERSONS": TYPED,
     "abilities.py::commands_a_change": TYPED,
     "abilities.py::_lead_in": TYPED,
+    "abilities.py::WEEKLY_BUGS": OFFER,
     "answers.py::ANSWER_SYSTEM": PROMPT,
     "card_runner.py::_AgentRun.go": PROMPT,
     "card_runner.py::_refused_day": TOOL,
