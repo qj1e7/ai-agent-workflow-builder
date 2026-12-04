@@ -1051,20 +1051,25 @@ class Fixes:
         """Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked
         to fix, and how the draft widened the change, so the refusal can be checked later (P3).
         It is never a version, and its cause is never the fix's `cause`, which only `store`
-        fills once it checked it: only a fix that stored none keeps one, or NotStored says why."""
+        fills once it checked it. Only the first is kept, and only while the fix drafts: once it
+        stored a version, was handed back or was dropped, NotStored says so."""
         async with self._db.transaction("builder") as uow:
             kept = await (
                 await uow.conn.execute(
-                    "UPDATE builder.fixes SET refused_plan = %s, refused_by = %s,"
-                    " refused_cause = %s WHERE fix_id = %s AND run_id = %s"
-                    " AND stored_at IS NULL RETURNING fix_id",
-                    (
-                        json(refused.model_dump(mode="json")),
-                        widened_by,
-                        None if cause is None else json(cause.model_dump(mode="json")),
-                        fix_id,
-                        run_id,
-                    ),
+                    "UPDATE builder.fixes SET refused_plan = coalesce(refused_plan, %(plan)s),"
+                    " refused_by = CASE WHEN refused_plan IS NULL THEN %(by)s"
+                    " ELSE refused_by END,"
+                    " refused_cause = CASE WHEN refused_plan IS NULL THEN %(cause)s"
+                    " ELSE refused_cause END"
+                    " WHERE fix_id = %(fix_id)s AND run_id = %(run_id)s AND stored_at IS NULL"
+                    " AND handed_back_at IS NULL AND dropped_at IS NULL RETURNING fix_id",
+                    {
+                        "plan": json(refused.model_dump(mode="json")),
+                        "by": widened_by,
+                        "cause": None if cause is None else json(cause.model_dump(mode="json")),
+                        "fix_id": fix_id,
+                        "run_id": run_id,
+                    },
                 )
             ).fetchone()
         if kept is None:

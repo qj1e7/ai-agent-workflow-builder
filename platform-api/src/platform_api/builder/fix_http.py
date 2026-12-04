@@ -171,8 +171,13 @@ async def store_fix(
     status_code=204,
     description="Keeps the draft the runtime's scope check refused, the cause the Fix drafter "
     "was asked to fix and how the draft widened the change, so the refusal can be checked later. "
-    "It is never a version: only a fix that stored none keeps one.",
-    responses={**REFUSED, 409: error_response("The fix stored a version, or isn't this run's")},
+    "It is never a version. Only the first is kept, and only while the fix is drafting.",
+    responses={
+        **REFUSED,
+        409: error_response(
+            "The fix stored a version, was handed back or dropped, or isn't this run's"
+        ),
+    },
 )
 async def keep_refused(
     run_id: RunId, fix_id: FixId, body: FixRefusalIn, _: Authorized, fixes: AllFixes
