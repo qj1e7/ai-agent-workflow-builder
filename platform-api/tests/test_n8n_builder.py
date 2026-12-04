@@ -690,6 +690,19 @@ async def test_safety_steps_worked_out_again_never_come_from_a_layout_edited_aft
     assert n8n_lab.n8n.workflows["wf1"]["activeVersionId"] is None, "nothing went live"
 
 
+async def test_a_layout_s_deploy_approval_says_who_approves_each_run(n8n_lab: N8nLab):
+    """W12a, item 1 (W11c open point 6): the layout has an Ask an Approver step, so its deploy
+    approval page names how many Approvers decide each run, as a change's and a fix's do."""
+    use_case_id = (await n8n_lab.create()).json()["use_case_id"]
+    await n8n_lab.planner.switch.turn_on(BOB)
+    pressed = await n8n_lab.planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    page = await n8n_lab.lab.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    assert page.status_code == 200, page.text
+    assert page.json()["approvers"] == 1
+
+
 async def test_the_safety_checker_knows_which_agents_can_propose_a_change(n8n_lab: N8nLab):
     """The Fable review of W11b, minor 5: the Watchlist checker and each card with a write tool,
     never a card that only reads, so a step after that card alone gets a risk note."""

@@ -438,6 +438,7 @@ class PlannerApprovals:
             report=await _explained(self._cards, self._rules, layout),
             held=await self.held_now(state),
             after_yes=None,
+            document=layout.document,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

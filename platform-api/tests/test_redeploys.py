@@ -85,6 +85,7 @@ async def test_with_approval_on_an_author_of_the_version_never_approves_it(
     assert page.status_code == 200, page.text
     moved = page.json()["again"]["moved"]
     assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
+    assert page.json()["approvers"] == 1, "W12a: who approves each run shows on this page too"
     alice = await v.own.planner.approve(approval_id, user="alice")
     assert alice.status_code == 403, alice.text
     assert (await v.view(use_case_id))["state"] == "changed_outside"
