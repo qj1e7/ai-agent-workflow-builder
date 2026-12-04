@@ -1,13 +1,11 @@
 import type { ChangeEvidenceView } from '../../api/types'
-import { SimulationResult } from './SimulationResult'
+import { NO_TRY_AGAIN, SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
 
 export const WHAT_CHANGED = 'What changed'
 export const WHAT_THE_PLATFORM_CHECKED = 'What the platform checked'
 export const keepsRunning = (version: number): string => `Version ${version} keeps running until an Approver says yes.`
 export const deployOfAChange = (madeBy: string): string => `Deploy to live, a change from ${madeBy}’s sandbox copy`
-
-const noTryAgain = { pending: false, press: () => undefined }
 
 /**
  * What an Approver reads first on a change to a live workflow (ADR 0058, decision 5): what differs from the live version in plain
@@ -37,7 +35,7 @@ export function ChangeEvidence({ change, waiting }: { change: ChangeEvidenceView
             </li>
           ))}
         </ul>
-        <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={noTryAgain} onWorkflowPage closing="none" />
+        <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing="none" />
       </section>
     </>
   )

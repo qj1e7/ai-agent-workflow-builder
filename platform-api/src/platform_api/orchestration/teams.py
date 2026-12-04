@@ -48,6 +48,9 @@ LINE_LIMIT = 300
 SUMMARY_LIMIT = 300
 OUTCOME_ID = "outcome"
 OUTCOME_NOTE_ID = "outcome_note"
+ASKING_ID = "ask"
+"""The start of the id of each part of a card that asks for a decision. A decided card drops
+them and keeps what was asked (walk 11, minor 10)."""
 
 type Weight = Literal["default", "bolder"]
 type Color = Literal["default", "good", "attention"]
@@ -112,6 +115,15 @@ class AdaptiveCard(CardPart):
 
 def _runs(*runs: TextRun) -> RichTextBlock:
     return RichTextBlock(inlines=list(runs))
+
+
+def _asking(part: str, elements: list[CardElement]) -> list[CardElement]:
+    """The elements of one part that asks for a decision, each with an id of its own."""
+    return [e.model_copy(update={"id": f"{ASKING_ID}_{part}_{n}"}) for n, e in enumerate(elements)]
+
+
+def _asks(element: CardElement) -> bool:
+    return element.id is not None and element.id.startswith(f"{ASKING_ID}_")
 
 
 _IGNORABLE_MARKS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
@@ -191,13 +203,15 @@ def _what(notice: ApprovalNotice) -> list[CardElement]:
     owner: list[CardElement] = (
         [_runs(TextRun(text="Set up by "), _plain(notice.owner_name))] if notice.owner_name else []
     )
-    said = (
-        f" wants to make {_changes(len(lines))}. Nothing is written until an Approver approves it."
+    wants = f" wants to make {_changes(len(lines))}." if lines else " wants to carry on."
+    waits = (
+        "Nothing is written until an Approver approves it."
         if lines
-        else " wants to carry on. Its next steps wait until an Approver approves them."
+        else "Its next steps wait until an Approver approves them."
     )
     return [
-        _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=said)),
+        _runs(_plain(notice.use_case_name, weight="bolder"), TextRun(text=wants)),
+        *_asking("wait", [_runs(TextRun(text=waits))]),
         *owner,
         *_listed_lines(lines),
     ]
@@ -216,12 +230,15 @@ def _read(notice: ApprovalNotice) -> list[CardElement]:
     if not notice.read_count:
         return []
     count = "1 item" if notice.read_count == 1 else f"{notice.read_count} items"
-    return [
-        TextBlock(text="What the run read", weight="bolder"),
-        _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
-        *(_runs(_plain(f"• {line}")) for line in notice.read),
-        _runs(TextRun(text=SEE_ALL)),
-    ]
+    return _asking(
+        "read",
+        [
+            TextBlock(text="What the run read", weight="bolder"),
+            _runs(TextRun(text=f"{count}. Approving passes them on to the next steps.")),
+            *(_runs(_plain(f"• {line}")) for line in notice.read),
+            _runs(TextRun(text=SEE_ALL)),
+        ],
+    )
 
 
 SEE_ALL: Final = "See all on the approval page, in full, before you decide."
@@ -275,7 +292,7 @@ def approval_card(notice: ApprovalNotice) -> AdaptiveCard:
             *_next_steps(notice),
             *_read(notice),
             *_found(notice),
-            *_deciders(notice),
+            *_asking("who", _deciders(notice)),
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
@@ -345,12 +362,20 @@ def deploy_card(notice: SetUpNotice) -> AdaptiveCard:
                 _plain(notice.name, weight="bolder"),
                 TextRun(text=", from "),
                 _plain(notice.sent_by, weight="bolder"),
-                TextRun(text=". Nothing goes live until an Approver approves it."),
+                TextRun(text="."),
+            ),
+            *_asking(
+                "wait", [_runs(TextRun(text="Nothing goes live until an Approver approves it."))]
             ),
             _runs(_plain(notice.in_short, SUMMARY_LIMIT)),
-            TextBlock(text="Who can decide", weight="bolder"),
-            _runs(TextRun(text=WHO_CAN_DECIDE)),
-            *not_deciding,
+            *_asking(
+                "who",
+                [
+                    TextBlock(text="Who can decide", weight="bolder"),
+                    _runs(TextRun(text=WHO_CAN_DECIDE)),
+                    *not_deciding,
+                ],
+            ),
         ],
         actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
     )
@@ -364,8 +389,9 @@ def practice_deploy_text(notice: SetUpNotice) -> str:
 
 
 def with_outcome(card: AdaptiveCard, outcome: ApprovalOutcome) -> AdaptiveCard:
-    """The card as a bot would edit it once the request is decided: the outcome on top."""
-    rest = [e for e in card.body if e.id not in (OUTCOME_ID, OUTCOME_NOTE_ID)]
+    """The card as a bot would edit it once the request is decided: the outcome on top, then
+    what was asked, with no part that asks for a decision."""
+    rest = [e for e in card.body if e.id not in (OUTCOME_ID, OUTCOME_NOTE_ID) and not _asks(e)]
     return card.model_copy(update={"body": [*_outcome_blocks(outcome), *rest]})
 
 

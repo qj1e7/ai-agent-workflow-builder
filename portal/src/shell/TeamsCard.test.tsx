@@ -52,6 +52,14 @@ describe('the approval card', () => {
     expect(html).toMatch(/<strong[^>]*data-color="good"[^>]*>Approved by Bob<\/strong>/)
   })
 
+  it('drops the lines that ask for a decision once it is decided', () => {
+    for (const card of [DECIDED, DECLINED]) {
+      const words = text(draw(card))
+      for (const asking of ['until an Approver approves', 'Who can decide', 'Any Approver', 'can’t decide']) expect(words).not.toContain(asking)
+      expect(words).toContain('• Create Jira ticket in MOCK on the practice Jira')
+    }
+  })
+
   it('gives the declined record on top, with the reason, and offers nothing that decides', () => {
     const html = draw(DECLINED)
     expect(text(html).startsWith('Declined by Bob Nothing was written. Reason: Wrong version. Software watchlist wants to make 1 change.')).toBe(true)

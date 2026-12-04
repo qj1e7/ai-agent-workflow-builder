@@ -1,0 +1,80 @@
+{
+  "change_id": "chg_01JCHANGERELEASE",
+  "use_case_id": "uc_01JDRAFTRELEASE",
+  "name": "Release check",
+  "state": "checked",
+  "said": "Not every scenario passed on practice systems.",
+  "base_version": 1,
+  "opened_by": "carol",
+  "opened_by_name": "Carol",
+  "opened_at": "2026-11-19T01:03:00Z",
+  "editor_url": null,
+  "changes": [
+    "Now runs every Monday at 17:00."
+  ],
+  "grade": "can_run",
+  "findings": [],
+  "simulation": {
+    "state": "done",
+    "started_at": "2026-11-17T01:03:00Z",
+    "case_seconds": 120,
+    "tried": 5,
+    "passed": 4,
+    "cases": [
+      {
+        "kind": "happy_path",
+        "verdict": "passed",
+        "expected": "It reaches the approval step with the expected change.",
+        "happened": "It reached the approval step and would have made 1 change, which the simulation refused.",
+        "note": null
+      },
+      {
+        "kind": "nothing_new",
+        "verdict": "passed",
+        "expected": "It ends as Nothing new and proposes nothing.",
+        "happened": "It ended with nothing new and proposed nothing.",
+        "note": null
+      },
+      {
+        "kind": "source_not_found",
+        "verdict": "failed",
+        "expected": "It stops with a reason when the source is not found, and writes nothing.",
+        "happened": "n8n stopped it before any block ran, and gave no reason.",
+        "note": "\u201cRead new releases\u201d stopped the run with no reason people can act on when \u201cRead new releases\u201d could not find its source."
+      },
+      {
+        "kind": "timeout",
+        "verdict": "not_tried",
+        "expected": "It stops with a reason when the source is too slow, and writes nothing.",
+        "happened": "No block here can play this case, so it was not tried.",
+        "note": null
+      },
+      {
+        "kind": "approver_says_no",
+        "verdict": "passed",
+        "expected": "It ends as Declined, with nothing written.",
+        "happened": "It ended as Declined, with nothing written.",
+        "note": null
+      },
+      {
+        "kind": "odd_data",
+        "verdict": "passed",
+        "expected": "It ends in one of the cases above, never in a failure with no reason.",
+        "happened": "It reached the approval step and would have made 1 change, which the simulation refused.",
+        "note": null
+      }
+    ],
+    "not_tried": [],
+    "said": null,
+    "can_try_again": false
+  },
+  "approval_id": null,
+  "live_version": null,
+  "reason": null,
+  "can_done": false,
+  "can_deploy": true,
+  "why_not_deploy": null,
+  "approval_off": false,
+  "can_discard": true,
+  "checks": []
+}

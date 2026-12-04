@@ -674,7 +674,10 @@ async def test_a_draft_with_a_stop_can_t_be_deployed_and_says_why(lab: Lab):
     view = await lab.start()
 
     assert (view["risky"], view["can_deploy"]) == (0, False)
-    why = "Can’t run on this platform as it is: proposes a change the team hasn’t allowed."
+    why = (
+        "Can’t run on this platform as it is: proposes a change the team hasn’t allowed "
+        "(“Propose a ticket”)."
+    )
     assert view["why_not_deploy"] == why
     assert [f["rule"] for f in view["report"]["flags"]] == ["change_not_allowed"]
     refused = await lab.deploy(view["drafted_id"], view["revision"])

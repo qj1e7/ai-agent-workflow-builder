@@ -5,6 +5,7 @@ import { pressOnce, useLatch } from '../../api/latch'
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
+import { NO_TRY_AGAIN, SimulationResult } from '../drafted/SimulationResult'
 import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
 import { KEEP_THE_CHANGE, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, SURE_DISCARD } from './sandboxChange'
@@ -84,6 +85,7 @@ const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
+ * A checked change shows its cases on practice systems with their marks, a failed one in view, as the draft card does.
  */
 export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
   const { change } = offer
@@ -101,6 +103,11 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
       </div>
       {!change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_deploy}</p> : null}
+      {change.state === 'checked' && change.simulation?.state === 'done' ? (
+        <div className={styles['bannerMore']}>
+          <SimulationResult simulation={{ ...change.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} onWorkflowPage closing={change.can_deploy ? 'deploy' : 'none'} />
+        </div>
+      ) : null}
       {change.state === 'read_back' || change.state === 'checked' ? (
         <CheckLines checks={change.checks ?? []} notFound={<MakeASandboxCopy useCaseId={useCaseId} offer={offer} leads={false} running={false} />} />
       ) : null}

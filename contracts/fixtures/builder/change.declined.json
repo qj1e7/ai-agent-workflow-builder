@@ -18,7 +18,7 @@
     "state": "done",
     "started_at": "2026-11-17T01:03:00Z",
     "case_seconds": 120,
-    "tried": 5,
+    "tried": 4,
     "passed": 4,
     "cases": [
       {
@@ -34,13 +34,6 @@
         "expected": "It ends as Nothing new and proposes nothing.",
         "happened": "It ended with nothing new and proposed nothing.",
         "note": null
-      },
-      {
-        "kind": "source_not_found",
-        "verdict": "failed",
-        "expected": "It stops with a reason when the source is not found, and writes nothing.",
-        "happened": "n8n stopped it before any block ran, and gave no reason.",
-        "note": "\u201cRead new releases\u201d stopped the run with no reason people can act on when \u201cRead new releases\u201d could not find its source."
       },
       {
         "kind": "timeout",

@@ -205,6 +205,7 @@ from platform_api.orchestration import (
     grade,
     hidden_back,
     holds_a_key,
+    listed,
     set_up_ended,
     workflow_digest,
     zone_name,
@@ -335,23 +336,28 @@ def answer_first(needed: int) -> str:
     )
 
 
-def cant_run(what: str) -> str:
-    """Why a revision with a stop can't be deployed, naming the first."""
-    return f"Can’t run on this platform as it is: {what[:1].lower()}{what[1:]}."
+def cant_run(what: str, blocks: Sequence[str] = ()) -> str:
+    """Why a revision with a stop can't be deployed, naming the first, and each block it is in."""
+    named = listed([f"“{b}”" for b in dict.fromkeys(blocks)])
+    return f"Can’t run on this platform as it is: {what[:1].lower()}{what[1:]}" + (
+        f" ({named})." if named else "."
+    )
 
 
 def stop_words(stops: Sequence[Flag], failing: int) -> str | None:
-    """Why the stops keep a revision from being deployed, or None when every one is a system an
-    Operator adds on Settings, Systems while a check fails: that check's line names the system
-    with its Add button, so the card says Fix N checks first beside it (walk 4, minor 8). Deploy
-    to live still waits, for the checks."""
-    if not stops:
+    """Why the stops keep a revision from being deployed, naming the first stop's blocks. While a
+    check fails, a system an Operator adds on Settings, Systems is left to that check's line, which
+    names it with its Add button, so with only those the card says Fix N checks first beside it
+    (walk 4, minor 8). Deploy to live still waits, for the checks."""
+    said = [
+        s
+        for s in stops
+        if not (failing and s.rule == "no_platform_key" and isinstance(s.clears, NeedsASetting))
+    ]
+    if not said:
         return None
-    if failing and all(
-        s.rule == "no_platform_key" and isinstance(s.clears, NeedsASetting) for s in stops
-    ):
-        return None
-    return cant_run(stops[0].what)
+    first = said[0]
+    return cant_run(first.what, [s.block.text for s in said if s.rule == first.rule and s.block])
 
 
 @dataclass(frozen=True)

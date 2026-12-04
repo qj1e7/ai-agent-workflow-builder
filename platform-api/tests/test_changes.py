@@ -25,6 +25,7 @@ from platform_api.builder.changes import (
     COPY_GONE,
     COPY_REFUSED,
     DONE_FIRST,
+    EDIT_TO_FIX,
     FLAGGED,
     LIVE,
     NOTHING_CHANGED,
@@ -48,7 +49,7 @@ from platform_api.builder.layout import (
 )
 from platform_api.builder.lifecycle import On
 from platform_api.builder.place_links import Named
-from platform_api.builder.simulations import SIMULATING, Simulations
+from platform_api.builder.simulations import SIMULATING, Simulating, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
 from platform_api.db import hold_workflow
@@ -76,6 +77,7 @@ from tests.support import BOB, TEAM_ZONE
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
+from tests.test_drafted_simulations import Driver, case, simulated
 from tests.test_drafted_workflows import HELD, Channels, Drafter, Editors, Facts, N8n, Sandbox
 from tests.test_fix_deploy import fields_set_first, record_the_run
 from tests.test_n8n_lifecycle import MONDAY_NINE, made, version_row
@@ -203,7 +205,7 @@ class ChangeLab:
 def lab_of(
     v: Versions,
     sandbox: Sandbox | None,
-    driver: Gated | None = None,
+    driver: Simulating | None = None,
     places: FakePlaces | None = None,
 ) -> ChangeLab:
     lab = v.own.lab
@@ -407,6 +409,42 @@ async def test_its_scenarios_run_before_it_can_be_deployed(v: Versions):
     assert (await c.change(change["change_id"]))["state"] == "checked"
 
 
+async def test_the_words_follow_what_its_scenarios_found_on_practice_systems(v: Versions):
+    """Walk 11, major 3: a change whose only case failed read "Checked on practice systems.
+    Deploy it to live when it’s ready." The words lead with what failed, the cases show with
+    their marks, and Deploy to live stays, since the Approver reads the result too."""
+    failed = simulated(case("happy_path", "failed", "It failed at “Edit Fields”."))
+    passed = simulated(case("happy_path", "passed"))
+    c = lab_of(v, Sandbox(), Driver(answers=[failed, passed]))
+    use_case_id, _ = await c.live()
+
+    change = await c.open(use_case_id)
+    c.edit(change, at_seven_thirty)
+    await c.done(change)
+    await c.simulations.settle()
+    shown = await c.change(change["change_id"])
+
+    assert shown["said"] == "Not every scenario passed on practice systems."
+    assert [(x["kind"], x["verdict"]) for x in shown["simulation"]["cases"]] == [
+        ("happy_path", "failed")
+    ]
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None)
+
+    def renamed_too(workflow: dict[str, Any]) -> None:
+        """A candidate of its own, since a digest is tried once."""
+        at_seven_thirty(workflow)
+        workflow["name"] = "Release check, again"
+
+    await c.call("alice", "POST", f"/api/v1/changes/{change['change_id']}/discard")
+    again = await c.open(use_case_id)
+    c.edit(again, renamed_too)
+    await c.done(again)
+    await c.simulations.settle()
+    assert (await c.change(again["change_id"]))["said"] == (
+        "Checked on practice systems. Deploy it to live when it’s ready."
+    )
+
+
 def held_off(workflow: dict[str, Any]) -> None:
     """Adds a block the platform holds off, which can't run here whatever anyone approves."""
     workflow["nodes"].append(
@@ -427,8 +465,31 @@ async def test_a_change_with_a_stop_can_t_be_deployed(c: ChangeLab):
     done = await c.done(change)
     assert done["grade"] == "cant_run" and done["findings"]
     refused = await c.press(change)
-    assert (refused.status_code, refused.json()["detail"]) == (409, FLAGGED)
+    assert (refused.status_code, refused.json()["detail"]) == (409, done["why_not_deploy"])
     assert await c.deploys.of_subject(change["change_id"]) is None
+
+
+async def test_a_change_with_a_stop_says_why_and_the_next_step_for_whoever_reads_it(c: ChangeLab):
+    """Walk 11, major 2: the page said only that it can't run, and to make a sandbox copy, while
+    the copy was already open. The checker's words for each stop say why, and a risk note isn't
+    one. Only the person who made the copy can edit it in the sandbox."""
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+
+    def stopped_and_risky(workflow: dict[str, Any]) -> None:
+        held_off(workflow)
+        without_yes(workflow)
+
+    c.edit(change, stopped_and_risky)
+    done = await c.done(change)
+    note = "“Create ticket” makes its changes with no approval on each run."
+    stops = [f for f in done["findings"] if f != note]
+    assert note in done["findings"] and any("“Run another workflow”" in f for f in stops)
+
+    assert done["why_not_deploy"] == " ".join([FLAGGED, *stops, EDIT_TO_FIX])
+    assert note not in done["why_not_deploy"], "a risk note never stops it"
+    carol = (await c.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
+    assert carol["change"]["why_not_deploy"] == " ".join([FLAGGED, *stops]), "not her copy"
 
 
 async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeLab):

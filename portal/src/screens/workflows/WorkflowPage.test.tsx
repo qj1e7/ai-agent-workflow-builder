@@ -18,6 +18,8 @@ import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
 import changechecks from '../../../../contracts/fixtures/builder/change.checks.json'
+import changefailedpractice from '../../../../contracts/fixtures/builder/change.failed-practice.json'
+import changeflagged from '../../../../contracts/fixtures/builder/change.flagged.json'
 import changeapprovaloff from '../../../../contracts/fixtures/builder/change.approval-off.json'
 import changedeployingoff from '../../../../contracts/fixtures/builder/change.deploying-approval-off.json'
 import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
@@ -895,6 +897,35 @@ describe('the workflow page with a sandbox n8n', () => {
     expect(text(mainOf(html))).toContain('Checked on practice systems. Deploy it to live when it’s ready.')
     expect(buttons(html)).toEqual(expect.arrayContaining(['Deploy to live', 'Discard']))
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
+  })
+
+  it('shows a checked copy’s cases with their marks, every one passed', () => {
+    const shown = text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))
+    expect(shown).toContain('Tried 4 cases on practice systems: 4 passed.')
+    expect(shown).toContain('Deploy to live still runs the real test, which writes nothing.')
+  })
+
+  it('leads a copy whose case failed on practice systems with what failed, shows its cases, and keeps Deploy to live (walk 11, major 3)', () => {
+    const html = render({ me: withN8n, change: asOffer(changefailedpractice) })
+    const shown = text(mainOf(html))
+    const lead = 'Not every scenario passed on practice systems.'
+    expect(shown).toContain(lead)
+    expect(shown).not.toContain('Deploy it to live when it’s ready')
+    const at = (s: string) => shown.indexOf(s)
+    expect(at(lead)).toBeLessThan(at('Tried 5 cases on practice systems: 4 passed.'))
+    expect(at('Tried 5 cases on practice systems: 4 passed.')).toBeLessThan(at('Failed Source not found'))
+    expect(shown).toContain('A failed case doesn’t stop Deploy to live. You decide.')
+    expect(buttons(html)).toContain('Deploy to live')
+  })
+
+  it('says why a copy can’t run, in the checker’s words, and that its maker edits it in the sandbox (walk 11, major 2)', () => {
+    const html = render({ me: withN8n, change: asOffer(changeflagged) })
+    const shown = text(mainOf(html))
+    expect(shown).toContain(changeflagged.why_not_deploy)
+    for (const finding of changeflagged.findings) expect(shown).toContain(finding)
+    expect(shown).toContain('Edit in the sandbox to fix it.')
+    expect(shown).not.toContain('Change it through a sandbox copy first')
+    expect(buttons(html)).not.toContain('Deploy to live')
   })
 
   it('says approval is off beside Deploy to live while the switch is off, and not while it is on', () => {

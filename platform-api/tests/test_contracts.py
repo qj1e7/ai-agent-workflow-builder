@@ -475,6 +475,8 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "open",
             "read-back",
             "checked",
+            "failed-practice",
+            "flagged",
             "checks",
             "waiting",
             "approval-off",
