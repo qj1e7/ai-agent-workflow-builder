@@ -412,6 +412,19 @@ def test_approver_says_no_must_take_the_no_exit_of_a_step_that_asks_with_nothing
     assert graded.happened == "It ended with nothing new and proposed nothing."
 
 
+def test_a_version_with_more_than_a_hundred_steps_that_ask_with_nothing_proposed_stages():
+    """The Fable review of W11b, minor 7. The gateway took at most 100 such steps, so a version
+    with more failed to stage though each of its blocks fits."""
+    steps = [f"Ask {n}" for n in range(1, 102)]
+    nodes = [ours(START, "StartFromPortal"), *(ours(step, "AskForYes") for step in steps)]
+    edges = {START: to(steps[0])}
+    for step, after in zip(steps, steps[1:], strict=False):
+        edges[step] = {"main": [[], [{"node": after, "type": "main", "index": 0}], [], []]}
+    plan = planned({"name": "Many steps", "nodes": nodes, "connections": edges, "settings": {}})
+    assert plan.asks_with_nothing_proposed == set(steps)
+    assert staged(plan)["approver_says_no"].gateway.asks_with_nothing_proposed == sorted(steps)
+
+
 def test_a_step_after_a_proposal_asks_with_nothing_proposed_only_before_n8ns_own_change():
     assert planned(release_check()).asks_with_nothing_proposed == frozenset()
     assert planned(release_check(write=False)).asks_with_nothing_proposed == frozenset()
@@ -441,6 +454,66 @@ def test_a_version_with_a_write_still_must_reach_the_yes_and_be_declined() -> No
         assert graded.verdict == "failed", kind
         assert graded.expected == EXPECTED[kind]
         assert graded.happened == "It ended with nothing new and proposed nothing."
+
+
+ASK_ALONE = "Ask with nothing before it"
+ALONE_EXITS = ("Alone no answer", "Alone done", "Alone declined", "Alone nothing to change")
+
+
+def a_proposal_on_one_branch() -> dict[str, Any]:
+    """An IF whose true branch proposes a change and then asks an Approver, and whose false
+    branch asks with nothing before it that proposes. Neither branch writes."""
+    condition = {
+        "id": "c1",
+        "leftValue": "={{ $json.new }}",
+        "rightValue": "",
+        "operator": {"type": "boolean", "operation": "true", "singleValue": True},
+    }
+    conditions = {
+        "options": {"caseSensitive": True, "typeValidation": "loose", "version": 2},
+        "conditions": [condition],
+        "combinator": "and",
+    }
+    nodes = [
+        ours(START, "StartFromPortal"),
+        block(IS_IT_NEW, "n8n-nodes-base.if", 2, conditions=conditions, options={}),
+        ours("Propose a change", "ProposeChange", **PROPOSE),
+        ours("Ask an Approver", "AskForYes"),
+        ours(ASK_ALONE, "AskForYes"),
+        *(block(e, "n8n-nodes-base.noOp") for e in (*EXITS, *ALONE_EXITS)),
+    ]
+    edges = {
+        START: to(IS_IT_NEW),
+        IS_IT_NEW: {
+            "main": [
+                [{"node": "Propose a change", "type": "main", "index": 0}],
+                [{"node": ASK_ALONE, "type": "main", "index": 0}],
+            ]
+        },
+        "Propose a change": to("Ask an Approver"),
+        "Ask an Approver": {"main": [[{"node": e, "type": "main", "index": 0}] for e in EXITS]},
+        ASK_ALONE: {"main": [[{"node": e, "type": "main", "index": 0}] for e in ALONE_EXITS]},
+    }
+    return {"name": "New workflow 10", "nodes": nodes, "connections": edges, "settings": {}}
+
+
+def test_approver_says_no_takes_the_no_exit_only_of_a_step_the_run_reached_with_nothing_proposed():
+    """The Fable review of W11b, minor 6. The case was held to the No exit whenever the version
+    had any step that asks with nothing proposed, so a run that rightly took the other branch
+    and left by Nothing to change failed."""
+    plan = planned(a_proposal_on_one_branch())
+    assert plan.asks_with_nothing_proposed == {ASK_ALONE}
+    made = staged(plan)["approver_says_no"]
+    by_the_proposal = (START, IS_IT_NEW, "Propose a change", "Ask an Approver", EXITS[3])
+    graded = grade(plan, made, simulated(), execution("success", by_the_proposal))
+    assert (graded.verdict, graded.expected) == ("passed", NO_WRITE_EXPECTED["approver_says_no"])
+    left_alone = (START, IS_IT_NEW, ASK_ALONE, ALONE_EXITS[3])
+    graded = grade(plan, made, simulated(), execution("success", left_alone))
+    assert (graded.verdict, graded.expected) == ("failed", EXPECTED["approver_says_no"])
+    declined = (START, IS_IT_NEW, ASK_ALONE, ALONE_EXITS[2])
+    no = simulated(approver="no", woke="delivered")
+    graded = grade(plan, made, no, execution("success", declined))
+    assert (graded.verdict, graded.expected) == ("passed", EXPECTED["approver_says_no"])
 
 
 # A version with an Ask and one of n8n's own writes (the Fable review of W10a, major 1)

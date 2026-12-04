@@ -232,6 +232,13 @@ describe('a workflow page', () => {
     expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits at the Ask an Approver step for an Approver.')
   })
 
+  it('says a step after a proposal asks only when a run proposes a change (the Fable review of W11b, minor 5)', () => {
+    const proposed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2, only_when_proposed: true } : block)) }
+    const said = sectionText(render({ useCase: proposed }), 'Who approves')
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run that proposes a change waits at the Ask an Approver step for 2 Approvers, one after the other\. A run that proposes nothing isn’t asked, and the steps after Yes don’t run\. Approvers get a notice in Teams\./)
+    expect(said).not.toContain('Each run waits')
+  })
+
   it('says from its deploy record how its version went live, and who turned approval off (walk 4, minor 12)', () => {
     expect(text(mainOf(render({ useCase: turnedOn as UseCaseView })))).toContain('Approved by Bob, and deployed to live.')
     const off = text(mainOf(render({ useCase: liveApprovalOff as UseCaseView })))

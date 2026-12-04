@@ -23,21 +23,24 @@
       "name": "Version checker",
       "description": "Checks a public GitHub repository for a new release and proposes a Jira ticket for it.",
       "kind": "agent",
-      "approvers": null
+      "approvers": null,
+      "only_when_proposed": null
     },
     {
       "key": "approval_gate",
       "name": "Approval gate",
       "description": "An Approver reviews what the agents propose in the Portal before anything is written. Teams gets a notice.",
       "kind": "approval",
-      "approvers": 1
+      "approvers": 1,
+      "only_when_proposed": null
     },
     {
       "key": "jira_create_ticket",
       "name": "Create Jira tickets",
       "description": "Create a Jira ticket, written only after approval.",
       "kind": "write_action",
-      "approvers": null
+      "approvers": null,
+      "only_when_proposed": null
     }
   ],
   "agents": [

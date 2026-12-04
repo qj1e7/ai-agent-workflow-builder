@@ -51,18 +51,20 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 /** The runs a row calls Running. Anything counting running workflows asks this, so a count never outruns the rows. */
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
 
-/** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide. Null when no step stands before its writes. */
-export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number; readonly writes: boolean } | null => {
+/** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide and whether it asks only on a run that proposes a change. Null when no step stands before its writes. */
+export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number; readonly writes: boolean; readonly onlyWhenProposed: boolean } | null => {
   const step = useCase.plan.find((block) => block.kind === 'approval')
-  return step ? { approvers: step.approvers ?? 1, writes: useCase.plan.some((block) => block.kind === 'write_action') } : null
+  return step ? { approvers: step.approvers ?? 1, writes: useCase.plan.some((block) => block.kind === 'write_action'), onlyWhenProposed: step.only_when_proposed === true } : null
 }
 
 /**
  * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
- * Approvers decide in the Portal, and Teams carries the notice.
+ * A step after a proposal asks only when the run proposes a change. Approvers decide in the Portal, and Teams carries the notice.
  */
-export function approvalRule(approvers: number, writes = true): string {
-  if (!writes) return `Each run waits at the Ask an Approver step for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`}. Approvers get a notice in Teams.`
+export function approvalRule(approvers: number, writes = true, onlyWhenProposed = false): string {
+  const who = approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`
+  if (!writes && onlyWhenProposed) return `Each run that proposes a change waits at the Ask an Approver step for ${who}. A run that proposes nothing isn’t asked, and the steps after Yes don’t run. Approvers get a notice in Teams.`
+  if (!writes) return `Each run waits at the Ask an Approver step for ${who}. Approvers get a notice in Teams.`
   return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
 }
 

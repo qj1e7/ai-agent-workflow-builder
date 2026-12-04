@@ -137,6 +137,7 @@ from platform_api.orchestration.scenarios import (
     plays_of,
 )
 from platform_api.orchestration.simulated_calls import (
+    VERSION_BLOCKS_LIMIT,
     MockGitHub,
     Scenario,
     SimulatedCalls,
@@ -313,7 +314,7 @@ class VersionIn(WireIn):
     """A workflow version as n8n's public API holds one, with its pinned output if it has any."""
 
     name: str = Field(min_length=1, max_length=200)
-    nodes: list[dict[str, JsonValue]] = Field(min_length=1, max_length=200)
+    nodes: list[dict[str, JsonValue]] = Field(min_length=1, max_length=VERSION_BLOCKS_LIMIT)
     connections: dict[str, JsonValue]
     settings: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     pin_data: dict[str, JsonValue] | None = Field(default=None, alias="pinData")

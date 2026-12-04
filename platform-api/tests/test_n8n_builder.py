@@ -2,9 +2,10 @@
 (ENGINE-PLAN 2.5), kept as a draft until Deploy to live moves it into the platform's n8n (ADR
 0061), and node calls learn about it from the builder's facts."""
 
+import importlib
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, LiteralString, Protocol
 from zoneinfo import ZoneInfo
 
@@ -13,9 +14,12 @@ import pytest
 from fastapi import FastAPI
 
 from platform_api.builder import Builder
+from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import (
+    POLL,
+    PRESSED_BEFORE_ITS_STEPS,
     Deploy,
     Deploys,
     HeldNow,
@@ -26,12 +30,13 @@ from platform_api.builder.deploys import (
     counted_for,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.models import CardBlock, CardDefinition
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.redeploys import Redeploys
 from platform_api.builder.versions import run_digest
-from platform_api.db import Database
+from platform_api.db import Database, json
 from platform_api.orchestration import (
     AgentToRun,
     ApprovalOff,
@@ -52,7 +57,7 @@ from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.keys_in_use import SettingsKeys
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
-from platform_api.orchestration.n8n_calls import SourceReads
+from platform_api.orchestration.n8n_calls import WATCHLIST_CHECKER, SourceReads
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
@@ -623,3 +628,79 @@ async def test_a_repository_github_does_not_have_is_not_found_at_the_source(n8n_
         "github_releases", gone, None
     )
     assert read == NotFoundAtSource("GitHub", gone)
+
+
+WORK_OUT_AGAIN: LiteralString = importlib.import_module(
+    "platform_api.migrations.builder.versions.0050_asks_after_a_proposal"
+).WORK_OUT_AGAIN
+AS_BEFORE_0050: LiteralString = (
+    "UPDATE builder.deploys SET asks = (SELECT jsonb_object_agg(key, value - 'after_a_proposal')"
+    " FROM jsonb_each(asks)) WHERE deploy_id = %s"
+)
+"""A record's steps as code from before builder 0050 kept them."""
+ASK = "Ask an Approver"
+
+
+async def ask_set_to(n8n_lab: N8nLab, use_case_id: str, approvers: int) -> None:
+    """The layout's step set to ask this many Approvers, in place, as a draft in n8n changes its
+    version."""
+    row = await n8n_lab.row(
+        "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s", use_case_id
+    )
+    assert row is not None
+    document = row["document"]
+    next(n for n in document["nodes"] if n["name"] == ASK)["parameters"]["approvers"] = approvers
+    async with n8n_lab.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET document = %s, digest = %s"
+            " WHERE use_case_id = %s",
+            (json(document), run_digest(document), use_case_id),
+        )
+
+
+@pytest.mark.parametrize("state", ["moved", "tested"])
+async def test_safety_steps_worked_out_again_never_come_from_a_layout_edited_after_its_move(
+    n8n_lab: N8nLab, state: str
+):
+    """The Fable review of W11b, major 1. Builder 0050 forgets the steps of a deploy on its way,
+    and the worker worked them out again from the layout as it is now, not as it was pressed. The
+    record then said 1 Approver while n8n ran the version that asks 2. It reads only the version
+    whose digest is the press's, and a deploy past its move that can't be read again ends, to be
+    pressed again."""
+    use_case_id = (await n8n_lab.create()).json()["use_case_id"]
+    await ask_set_to(n8n_lab, use_case_id, 2)
+    await n8n_lab.planner.deployed(use_case_id, passes=False)
+    if state == "tested":
+        n8n_lab.planner.runs.passes = True
+        await n8n_lab.planner.deploys.work_once(datetime.now(UTC) + POLL)
+    going = await n8n_lab.planner.deploys.going(use_case_id)
+    assert going is not None and going.state == state
+    assert going.asks is not None and going.asks[ASK].approvers == 2
+
+    await ask_set_to(n8n_lab, use_case_id, 1)
+    async with n8n_lab.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(AS_BEFORE_0050, (going.deploy_id,))
+        await uow.conn.execute(WORK_OUT_AGAIN)
+    await n8n_lab.planner.work()
+
+    after = await n8n_lab.planner.deploys.get(going.deploy_id)
+    assert after is not None
+    assert after.asks is None, "never the edited layout's steps"
+    assert (after.state, after.words) == ("failed", PRESSED_BEFORE_ITS_STEPS)
+    assert n8n_lab.n8n.workflows["wf1"]["activeVersionId"] is None, "nothing went live"
+
+
+async def test_the_safety_checker_knows_which_agents_can_propose_a_change(n8n_lab: N8nLab):
+    """The Fable review of W11b, minor 5: the Watchlist checker and each card with a write tool,
+    never a card that only reads, so a step after that card alone gets a risk note."""
+    only_reads = CardDefinition(
+        name="Release reader",
+        purpose="Reads releases.",
+        blocks=[CardBlock(say="Read the releases.", tool="github.read_releases")],
+    )
+    reader = await CardLibrary(n8n_lab.lab.h.db).create(BOB, only_reads)
+
+    known = await n8n_lab.facts().known()
+
+    assert reader.card_id in known.agents
+    assert known.proposes == {WATCHLIST_CHECKER.id, "crd_version_checker"}

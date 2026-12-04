@@ -35,6 +35,7 @@ from platform_api.builder.workflow_report import (
     Unasked,
     Words,
     WorkflowReport,
+    block_steps,
     workflow_report,
 )
 from platform_api.orchestration import (
@@ -77,6 +78,7 @@ ABOUT_A_PART = frozenset(
         "yes_leads_nowhere",
         "proposed_after_the_step",
         "reads_before_the_step",
+        "agent_never_proposes",
         "change_not_allowed",
         "unknown_agent",
         "unknown_agent_input",
@@ -1298,6 +1300,51 @@ def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
     said = text(report_of(ask_without_a_write(approvers)).in_short)
     assert "It changes nothing." in said
     assert f"An Ask an Approver step holds each run until {who}." in said
+
+
+def ask_after_a_proposal(approvers: int | None) -> Doc:
+    """Walk 8's shape with a Propose a change between Start and the step: shape E of W11b."""
+    document = ask_without_a_write(approvers)
+    propose = {"action": "jira.create_ticket", "place": "MOCK", "title": "t", "body": "b"}
+    document["nodes"].append(
+        {
+            "name": "Propose a change",
+            "type": "CUSTOM.wabProposeChange",
+            "typeVersion": 1,
+            "parameters": propose,
+        }
+    )
+    to = [{"node": "Propose a change", "type": "main", "index": 0}]
+    document["connections"]["Start"]["main"] = [to]
+    document["connections"]["Propose a change"] = {
+        "main": [[{"node": "Ask an Approver", "type": "main", "index": 0}]]
+    }
+    return document
+
+
+@pytest.mark.parametrize(
+    ("approvers", "who"),
+    [(1, "an Approver says yes"), (2, "2 Approvers say yes, one after the other")],
+)
+def test_an_ask_step_after_a_proposal_says_it_asks_only_when_a_run_proposes_a_change(
+    approvers: int, who: str
+) -> None:
+    """The Fable review of W11b, minor 5, and W11b's open point 1: a run that proposes nothing
+    leaves the step by Nothing to change, so the words never say each run waits."""
+    said = text(report_of(ask_after_a_proposal(approvers)).in_short)
+    assert (
+        f"An Ask an Approver step asks only when a run proposes a change, and holds that run "
+        f"until {who}."
+    ) in said
+    assert "holds each run" not in said
+
+
+def test_the_run_line_says_whether_its_ask_step_asks_on_each_run_or_only_on_a_proposal() -> None:
+    """So the workflow page's Who approves says it as the short words do."""
+    after = {s.kind: s.only_when_proposed for s in block_steps(ask_after_a_proposal(1))}
+    alone = {s.kind: s.only_when_proposed for s in block_steps(ask_without_a_write(1))}
+    assert (after["approval"], alone["approval"]) == (True, False)
+    assert after["step"] is None and alone["step"] is None
 
 
 def test_a_workflow_with_no_ask_step_keeps_its_short_words() -> None:

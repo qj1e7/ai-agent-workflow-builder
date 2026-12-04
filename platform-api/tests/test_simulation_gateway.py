@@ -32,6 +32,8 @@ from platform_api.orchestration.dispatch import (
 from platform_api.orchestration.mock_setup import MockSetups, mock_keys
 from platform_api.orchestration.n8n import ExecutionRecord, N8nApi
 from platform_api.orchestration.n8n_calls import (
+    ASKED_BYTES_LIMIT,
+    ASKED_ITEMS_LIMIT,
     TEST_RUN_WRITES_NOTHING,
     AskCall,
     EditorList,
@@ -46,6 +48,7 @@ from platform_api.orchestration.n8n_calls import (
     TellCall,
     Waiting,
     WriteCall,
+    not_shown,
 )
 from platform_api.orchestration.sandbox import DraftCopies, SandboxAccounts, copy_owner
 from platform_api.orchestration.simulated_calls import (
@@ -137,6 +140,8 @@ class FakeWaker:
     def __init__(self, refusals: int = 0) -> None:
         self.refusals = refusals
         self.wakes: list[tuple[HeldWait, ApprovalId, WakeDecision]] = []
+        self.passed: list[tuple[Mapping[str, Any], ...]] = []
+        """The items each wake passed on, in turn."""
 
     async def wake(
         self,
@@ -149,6 +154,7 @@ class FakeWaker:
             self.refusals -= 1
             raise DispatchFailure("n8n answered the wake with 404")
         self.wakes.append((held, request_id, decision))
+        self.passed.append(tuple(items))
         return Delivered()
 
 
@@ -551,6 +557,84 @@ def test_a_step_that_asks_with_nothing_proposed_waits_for_the_scenario_s_answer(
     nonce = gw.run({**scenario(approver="no"), "asks_with_nothing_proposed": [ASK["node_name"]]})
     assert gw.call("calls/ask", ASK).json()["status"] == "waiting"
     assert gw.record(nonce)["approver"] == "no"
+
+
+HELD = ({"status": "ok", "count": 3},)
+KEY_SHAPED = ({"note": "token=" + "abcdefgh1"},)
+TOO_MANY = tuple({"n": n} for n in range(ASKED_ITEMS_LIMIT + 1))
+TOO_LARGE = ({"text": "x" * ASKED_BYTES_LIMIT},)
+BROKEN = ({"text": "\ud800"},)
+ASK_NAME = "Ask for a yes"
+
+
+class Practice:
+    """The simulation gateway's calls, with the simulation n8n's records and the wakes it sent."""
+
+    def __init__(self) -> None:
+        self.n8n, self.waker = FakeN8n(), FakeWaker()
+        self.calls = SimulatedCalls(self.n8n, self.waker, None, sleep=no_wait)
+
+    async def ask(
+        self,
+        items: tuple[Mapping[str, Any], ...],
+        *,
+        propose: bool = False,
+        approver: WakeDecision = "yes",
+        execution: str = "41",
+    ) -> object:
+        """A run whose step asks about these items, with nothing proposed or after a
+        proposal."""
+        given = {**scenario(approver=approver), "asks_with_nothing_proposed": [ASK_NAME]}
+        run = self.calls.start(WORKFLOW, Scenario.model_validate(given))
+        self.n8n.started(execution, run.nonce)
+        at = N8nExecutionId(execution)
+        if propose:
+            made = ProposeCall("jira.create_ticket", "MOCK", "Upgrade", "x", None)
+            await self.calls.call(NodeCall(at, "Propose a change", made))
+        asked = await self.calls.call(NodeCall(at, ASK_NAME, AskCall(RESUME, items)))
+        await self.calls.settle()
+        return asked
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("propose", [False, True], ids=["nothing proposed", "after a proposal"])
+@pytest.mark.parametrize(
+    "items",
+    [KEY_SHAPED, TOO_MANY, TOO_LARGE, BROKEN],
+    ids=["shaped like a key", "too many", "too large", "broken text"],
+)
+async def test_practice_stops_at_the_step_where_platform_api_s_ask_stops_the_run(
+    items: tuple[Mapping[str, Any], ...], propose: bool
+) -> None:
+    """The Fable review of W11b, minor 3. Practice waited and took the scenario's answer, so a
+    case passed that live stops before anyone is asked."""
+    refused = not_shown(items)
+    assert refused is not None
+    practice = Practice()
+    assert await practice.ask(items, propose=propose) == refused
+    assert practice.waker.wakes == []
+
+
+@pytest.mark.anyio
+async def test_practice_asks_while_another_run_of_the_workflow_waits_where_live_skips_it() -> None:
+    practice = Practice()
+    first = await practice.ask(HELD, approver="no_answer")
+    second = await practice.ask(HELD, approver="no_answer", execution="42")
+    assert isinstance(first, Waiting) and isinstance(second, Waiting)
+    assert len(practice.waker.wakes) == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("approver", "passed"), [("yes", HELD), ("no", ()), ("no_answer", ())])
+async def test_yes_passes_on_the_items_the_step_held_as_platform_api_s_wake_does(
+    approver: WakeDecision, passed: tuple[Mapping[str, Any], ...]
+) -> None:
+    """The Fable review of W11b, minor 4. Practice woke the step with no items, so the steps
+    after its Yes exit got the decision in place of the run's items, and could go another way
+    than live."""
+    practice = Practice()
+    assert isinstance(await practice.ask(HELD, approver=approver), Waiting)
+    assert practice.waker.passed == [passed]
 
 
 @pytest.mark.parametrize("approver", ["yes", "no", "no_answer"])

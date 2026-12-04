@@ -265,11 +265,15 @@ def _played(staged: Staged, plan: SimulationPlan) -> frozenset[str]:
 
 
 def _problem(
-    plan: SimulationPlan, staged: Staged, run: SimulatedRun | None, seen: _Seen
+    plan: SimulationPlan,
+    staged: Staged,
+    run: SimulatedRun | None,
+    seen: _Seen,
+    ran: tuple[str, ...],
 ) -> str | None:
     """None when the run is what the kind expects, else the words of what happened instead."""
     match staged.kind:
-        case "happy_path" | "approver_says_no" if _as_the_version_says(plan, staged.kind):
+        case "happy_path" | "approver_says_no" if _as_the_version_says(plan, staged.kind, ran):
             if seen.ending not in NO_WRITE_ENDINGS[staged.kind]:
                 return seen.happened
             return _wrong_change(plan, run) if seen.ending == "reached_yes" and run else None
@@ -303,11 +307,11 @@ def _writes(plan: SimulationPlan) -> bool:
     return bool(plan.having("ask")) and bool(plan.could_change)
 
 
-def _as_the_version_says(plan: SimulationPlan, kind: ScenarioKind) -> bool:
+def _as_the_version_says(plan: SimulationPlan, kind: ScenarioKind, ran: tuple[str, ...]) -> bool:
     """Whether a case about the yes may end as the version says, not only at the yes: the version
-    has no write, and for "Approver says no", no step that asks with nothing proposed, whose No
-    exit the case must take."""
-    if kind == "approver_says_no" and plan.asks_with_nothing_proposed:
+    has no write, and for "Approver says no", the run reached no step that asks with nothing
+    proposed, whose No exit the case must then take."""
+    if kind == "approver_says_no" and plan.asks_with_nothing_proposed.intersection(ran):
         return False
     return not _writes(plan)
 
@@ -320,12 +324,12 @@ def grade(
 ) -> Graded:
     """One scenario's verdict, from the gateway's record and n8n's."""
     seen = _seen(plan, run, execution)
-    failed = seen.ending in ("failed", "wrong_write", "did_not_end")
-    problem = seen.happened if failed else _problem(plan, staged, run, seen)
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
+    failed = seen.ending in ("failed", "wrong_write", "did_not_end")
+    problem = seen.happened if failed else _problem(plan, staged, run, seen, ran)
     expected = EXPECTED[staged.kind]
-    if _as_the_version_says(plan, staged.kind):
+    if _as_the_version_says(plan, staged.kind, ran):
         expected = NO_WRITE_EXPECTED.get(staged.kind, expected)
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem

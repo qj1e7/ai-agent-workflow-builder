@@ -53,6 +53,7 @@ from tests.test_scenario_grades import (
 from tests.test_scenarios import (
     GITHUB_URL,
     START,
+    block,
     github_read,
     jira_read,
     our_read,
@@ -157,13 +158,15 @@ class LineN8n(FakeSimulationN8n):
             if name in pins:
                 count = len(pins[name])
             elif node["type"].startswith("CUSTOM."):
-                count, exit_index, stop = await self._ours(execution, node)
+                held = self.served.get(before or "", [])
+                count, exit_index, stop = await self._ours(execution, node, held)
             elif node["type"] == "n8n-nodes-base.github":
                 count, stop = self._github(node)
             elif node["type"] == "n8n-nodes-base.if":
                 count, exit_index = 1, if_exit(node, self.served.get(before or "", []))
             elif node["type"] == "n8n-nodes-base.set":
                 count, stop = 1, set_stop(node, nodes)
+                self.served[name] = set_items(node, self.served.get(before or "", []))
             else:
                 count = 1
             ran[name] = "error" if stop else "success"
@@ -179,7 +182,9 @@ class LineN8n(FakeSimulationN8n):
             before, name = name, following(document, name, exit_index)
         self.records[execution] = record(execution, workflow, nonce, "success", ran)
 
-    async def _ours(self, execution: str, node: Mapping[str, Any]) -> tuple[int, int, str | None]:
+    async def _ours(
+        self, execution: str, node: Mapping[str, Any], held: list[Any]
+    ) -> tuple[int, int, str | None]:
         assert self.calls is not None and self.waker is not None
         p = node["parameters"]
         kind = node["type"].removeprefix("CUSTOM.wab")
@@ -192,7 +197,7 @@ class LineN8n(FakeSimulationN8n):
             case "ProposeChange":
                 work = ProposeCall(p["action"], p["place"], p["title"], p["body"], p.get("subject"))
             case "AskForYes":
-                work = AskCall("http://n8n:5678/webhook-waiting/1?signature=made-up")
+                work = AskCall("http://n8n:5678/webhook-waiting/1?signature=made-up", tuple(held))
             case "MakeApprovedChanges":
                 work = WriteCall()
             case "Tell":
@@ -204,9 +209,11 @@ class LineN8n(FakeSimulationN8n):
             case Answer(items):
                 self.served[node["name"]] = [dict(item) for item in items]
                 return (len(items) if kind == "Read" else 1), 0, None
-            case Waiting():
+            case Waiting(request_id):
                 await self.calls.settle()
                 decision = self.waker.wakes[-1][2]
+                told = {"request_id": request_id, "decision": decision}
+                self.served[node["name"]] = list(self.waker.passed[-1]) or [told]
                 return 1, EXIT_OF[decision], None
             case NothingToChange():
                 return 1, 3, None
@@ -246,6 +253,18 @@ def set_stop(node: Mapping[str, Any], nodes: Mapping[str, Any]) -> str | None:
     fields = ((node["parameters"].get("assignments") or {}).get("assignments")) or []
     named = {m.group(1) for f in fields for m in READS_A_BLOCK.finditer(str(f.get("value", "")))}
     return REFERENCED if named - set(nodes) else None
+
+
+def set_items(node: Mapping[str, Any], items: list[Any]) -> list[dict[str, Any]]:
+    """n8n's Set block, for each item it gets: each field set to its value, or to a field of the
+    item where the value reads one."""
+    fields = ((node["parameters"].get("assignments") or {}).get("assignments")) or []
+
+    def value(field: Mapping[str, Any], item: Mapping[str, Any]) -> Any:
+        read = IS_TRUE.match(str(field.get("value", "")))
+        return item.get(read.group(1)) if read else field.get("value")
+
+    return [{f["name"]: value(f, item) for f in fields} for item in items or [{}]]
 
 
 def following(document: Mapping[str, Any], name: str, exit_index: int) -> str | None:
@@ -702,6 +721,22 @@ async def test_a_fix_that_takes_out_a_read_of_a_block_that_isn_t_there_passes_it
     }
     exit_of = {"reached_yes": "Done", "declined": "Declined"}
     assert all(g.ran[-2:] == (ASK_TWO, exit_of[str(g.ending)]) for g in fixed.results)
+
+
+@pytest.mark.anyio
+async def test_the_step_after_yes_reads_the_items_the_approvers_saw_in_practice_as_live(
+    stack: Stack,
+) -> None:
+    """The Fable review of W11b, minor 4. Practice woke the step with no items, so the Edit
+    Fields after its Yes exit read the decision n8n passes on in their place, not the field the
+    Approvers saw, while live passes on those items."""
+    version = set_then_ask("ok")
+    seen = {"id": "a2", "name": "seen", "value": "={{ $json.x }}", "type": "string"}
+    done = block("Done", "n8n-nodes-base.set", 3.4, assignments={"assignments": [seen]})
+    version["nodes"] = [done if n["name"] == "Done" else n for n in version["nodes"]]
+    simulation = await stack.simulate(version, [{"kind": "happy_path"}])
+    assert verdicts(simulation) == {"happy_path": "passed"}
+    assert stack.n8n.served["Done"] == [{"seen": "ok"}]
 
 
 @pytest.mark.anyio

@@ -18,7 +18,8 @@ ran, so no approval can be skipped through it (the lead's security reviews).
 
 From DG-ASK an Ask an Approver step in a workflow asks one or two Approvers, one after the other,
 as the deploy record of the version that runs names its count, for the block n8n's own record
-says runs. Two means two different Approvers, and no party to the run is either of them."""
+says runs. Two means two different Approvers, and no party to the run is either of them. From
+W11b that holds too for a step with nothing before it that proposes, which asks on each run."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
@@ -265,15 +266,23 @@ async def test_a_change_proposed_under_another_block_s_name_is_never_made_with_n
 
 
 TWO_APPROVERS = "Ask 2 Approvers"
+REMOVE = GuardedStep("Remove from group", "Could change data in Microsoft Entra", None, True)
+ASKS_WITH_NOTHING_PROPOSED = [
+    pytest.param(AskStep(2, (REMOVE,), after_a_proposal=True), id="n8n's own change after Yes"),
+    pytest.param(AskStep(2, ()), id="no proposal before it"),
+]
+"""The access review's step (tests/golden/n8n/access_review.json), and walk 9's New workflow 8,
+whose step has nothing before it that proposes and nothing after it that changes anything."""
 
 
+@pytest.mark.parametrize("step", ASKS_WITH_NOTHING_PROPOSED)
 async def test_a_step_that_asks_two_approvers_needs_two_different_ones_and_never_a_party(
-    w: Writes,
+    w: Writes, step: AskStep
 ):
-    """The access review's step (tests/golden/n8n/access_review.json). Alice owns the workflow
-    and deployed it, so the run is her work. Carol is not an Approver."""
-    remove = GuardedStep("Remove from group", "Could change data in Microsoft Entra", None, True)
-    asks = {TWO_APPROVERS: AskStep(2, (remove,))}
+    """A run that proposed nothing is asked at both steps. Alice owns the workflow and deployed
+    it, so the run is her work. Carol is not an Approver."""
+    assert step.asks_with_nothing_proposed
+    asks = {TWO_APPROVERS: step}
     w.workflows.versions["v1"] = replace(
         SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, {}, asks=asks)
     )
