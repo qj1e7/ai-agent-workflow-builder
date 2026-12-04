@@ -76,6 +76,7 @@ from platform_api.orchestration.n8n_calls import (
     WouldMake,
     WriteAnswer,
     WriteCall,
+    not_shown,
     read_answer,
     release_compared,
     release_of,
@@ -551,8 +552,8 @@ class SimulatedCalls:
                 run.proposed.append(change)
                 self._count(run, change)
                 return Answer(())
-            case AskCall(resume_url):
-                return self._ask(run, scenario, call, resume_url)
+            case AskCall() as asked:
+                return self._ask(run, scenario, call, asked)
             case WriteCall():
                 if run.would_have_written is None:
                     run.would_have_written = len(run.proposed)
@@ -624,16 +625,21 @@ class SimulatedCalls:
         return None
 
     def _ask(
-        self, run: SimulatedRun, scenario: Scenario, call: NodeCall, resume_url: str
+        self, run: SimulatedRun, scenario: Scenario, call: NodeCall, asked: AskCall
     ) -> CallResult:
-        """With nothing proposed, the block leaves by Nothing to change, as platform-api's ask
-        does, unless the version's step asks then too. Otherwise it waits, and the scenario's
-        answer wakes it."""
+        """As platform-api's ask: with nothing proposed, the block leaves by Nothing to change,
+        unless the version's step asks then too, and items an Approver can't be shown in full
+        stop the run there (the Fable review of W11b, minor 3). Otherwise it waits, and the
+        scenario's answer wakes it. Unlike platform-api's,
+        it never skips a run while another run of the workflow waits: a simulation runs one
+        scenario at a time, each on a copy of its own."""
         if not run.proposed and call.node_name not in scenario.asks_with_nothing_proposed:
             return NothingToChange()
+        if (refused := not_shown(asked.items)) is not None:
+            return refused
         request = ApprovalId(new_id("simapr"))
         run.approver = scenario.approver
-        held = HeldWait(call.execution_id, resume_url)
+        held = HeldWait(call.execution_id, asked.resume_url)
         self._spawn(self._wake(run, held, request, scenario.approver))
         return Waiting(request)
 
