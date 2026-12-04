@@ -648,6 +648,11 @@ export function movedBanner(banner: Banner, again: DeployAgainView | null, chang
   if (again === null) return { ...banner, action: null }
   if (again.moved.length === 0) return banner
   const said = changes.join(' ').replaceAll("'", '’')
+  if (again.changed_in_n8n) {
+    // Put back and Deploy to live again would both be refused, so the platform's one way back takes Deploy to live again's place.
+    const why = (again.why_not_deploy ?? '').replaceAll("'", '’')
+    return { tone: 'bad', text: `${said.replace(TURN_BACK_ON, '').trim()} ${why}`.trim(), action: null, moved: again.moved.map(movedLine), notes: [], link: null }
+  }
   const text = said !== '' ? said : `A system it uses changed, so it was turned off. ${TURN_BACK_ON}`
   return {
     tone: 'bad',
