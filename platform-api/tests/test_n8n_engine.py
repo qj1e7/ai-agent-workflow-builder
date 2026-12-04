@@ -51,6 +51,7 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     RanVersion,
     RetryFrom,
+    StartedExecution,
     TellCall,
     WriteAnswer,
     decide_link,
@@ -372,6 +373,28 @@ async def test_run_now_starts_the_workflow_through_its_own_signed_trigger(e: Eng
     state = await e.state(run_id)
     assert isinstance(state, Working) and state.execution == execution
     assert (await e.record(run_id)).started_by == ALICE.user_id
+
+
+async def test_run_now_of_a_workflow_whose_start_leads_to_no_block_of_ours_ends_as_n8n_ended_it(
+    e: Engine,
+):
+    """Walk 7, major 2: Start from the Portal checks the start's signature and passes its nonce
+    on, and calls nothing. In "New workflow" it led to no block of ours, so n8n ran execution 81
+    to its end in 36 ms, no call linked it, and the run timed out 4 minutes later as if n8n had
+    not come back."""
+    run_id = await e.start()
+    await e.tick()
+    [execution] = e.trigger.executions
+    [post] = e.trigger.posts
+    facts = e.n8n.executions.pop(execution)
+    e.failures.starts[post["nonce"]] = StartedExecution(N8nExecutionId(execution), facts)
+    e.failures.finished.add(execution)
+
+    await e.calls.sweep()
+
+    assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+    await e.tick(timedelta(minutes=9))
+    assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
 
 
 async def test_run_now_goes_from_the_trigger_to_bob_s_yes_and_one_ticket(e: Engine):

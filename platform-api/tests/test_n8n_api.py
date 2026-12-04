@@ -32,6 +32,7 @@ from platform_api.orchestration.n8n_calls import (
     Finished,
     PlatformWorkflow,
     Publisher,
+    StartedExecution,
     StillRunning,
     TryLater,
 )
@@ -498,6 +499,28 @@ async def test_the_sweep_reads_how_each_execution_ended_from_n8n_s_own_record() 
     assert await failures.ended(N8nExecutionId("waiting")) is None
     assert isinstance(await failures.ended(N8nExecutionId("crashed")), FailedExecution)
     assert await failures.ended(N8nExecutionId("gone")) is None
+
+
+async def test_the_execution_of_a_start_is_found_by_the_nonce_in_its_start_item() -> None:
+    """n8n answers a start to Start from the Portal with "Workflow was started" and no execution
+    id, so the execution is found among the workflow's webhook runs since the start."""
+    n8n = FakeN8n()
+    at = "2026-12-04T12:25:16.942Z"
+    n8n.execution("80", "success", nonce="start_b", started_at=at)
+    n8n.execution("81", "success", nonce="start_a", started_at=at)
+    n8n.execution("82", "success", nonce="start_a", started_at="2026-12-04T12:20:00.000Z")
+    n8n.execution("83", "success", nonce="start_a", mode="manual", started_at=at)
+    n8n.execution("84", "success", nonce="start_a", workflow_id="wf2", started_at=at)
+    failures = failures_for(n8n)
+    since = datetime(2026, 12, 4, 12, 24, tzinfo=UTC)
+
+    found = await failures.started_by("wf1", "start_a", since)
+
+    assert found == StartedExecution(
+        N8nExecutionId("81"), ExecutionFacts("wf1", "webhook", None, "start_a", "v1")
+    )
+    assert "82" not in n8n.data_reads, "one started before the start is never read whole"
+    assert await failures.started_by("wf1", "start_c", since) is None
 
 
 async def test_a_failure_is_the_block_and_the_words_from_n8n_s_own_record() -> None:

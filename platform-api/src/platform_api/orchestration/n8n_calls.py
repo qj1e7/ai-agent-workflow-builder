@@ -1192,6 +1192,16 @@ type Ended = Finished | FailedExecution
 
 
 @dataclass(frozen=True)
+class StartedExecution:
+    """The execution n8n started for one of our starts, found in n8n's own record by the nonce in
+    its Start from the Portal item. A workflow whose start leads to no block of ours makes no
+    first call, so this is how its run learns its execution."""
+
+    execution_id: N8nExecutionId
+    facts: ExecutionFacts
+
+
+@dataclass(frozen=True)
 class PlatformWorkflow:
     """One of the platform's own n8n workflows, as the last bootstrap that was ready recorded
     it."""
@@ -1226,6 +1236,14 @@ class N8nFailures(Protocol):
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         """How the execution ended, from n8n's own record. None while it runs or waits, or when
         n8n cannot be read."""
+        ...
+
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | None:
+        """The execution of the workflow that n8n started, at `since` or later, from the start
+        with this nonce, ended or not, from n8n's own record. None while n8n holds none, or
+        cannot be read."""
         ...
 
     async def failure(

@@ -123,6 +123,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeOption,
     PlatformWorkflow,
     SourceReads,
+    StartedExecution,
     TryLater,
     WriteEntry,
 )
@@ -629,6 +630,11 @@ class NoN8nReads:
         return False
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
+        return None
+
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | None:
         return None
 
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | None:

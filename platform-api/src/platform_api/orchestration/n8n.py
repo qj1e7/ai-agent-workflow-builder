@@ -27,6 +27,7 @@ from platform_api.orchestration.n8n_calls import (
     Finished,
     PlatformWorkflow,
     Publisher,
+    StartedExecution,
     StillRunning,
     TryLater,
 )
@@ -655,6 +656,8 @@ class ExecutionRecord:
     data."""
     wait_till: datetime | None = None
     """When n8n wakes the execution by itself, while it waits."""
+    started_at: datetime | None = None
+    """When n8n started it, by n8n's clock."""
 
 
 @dataclass(frozen=True)
@@ -858,6 +861,7 @@ class _ExecutionOut(_Data):
     data: dict[str, JsonValue] | None = None
     workflow_data: dict[str, JsonValue] | None = Field(default=None, alias="workflowData")
     wait_till: datetime | None = Field(default=None, alias="waitTill")
+    started_at: datetime | None = Field(default=None, alias="startedAt")
 
 
 class _KeyOwner(_Data):
@@ -1027,6 +1031,7 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _running(execution),
         execution.workflow_data,
         execution.wait_till,
+        execution.started_at,
     )
 
 
@@ -1947,6 +1952,23 @@ class N8nWorkflows:
         status = await self._api.wait_published(workflow_id)
         if status.live_version_id != version_id:
             raise N8nError(f"n8n has another version of {workflow_id} live")
+
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | None:
+        """Run now and a start again arrive as mode webhook (P7 Q1), and n8n's answer to the
+        start names no execution, so the start item of each one since is read."""
+        try:
+            listed = await self._api.executions(workflow_id)
+            for each in listed:
+                if each.mode != "webhook" or each.started_at is None or each.started_at < since:
+                    continue
+                record = await self._api.execution(each.id)
+                if record is not None and record.start_nonce == nonce:
+                    return StartedExecution(N8nExecutionId(record.id), _facts(record))
+        except (N8nError, httpx.HTTPError) as error:
+            log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
+        return None
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         """Its status alone, and its data only once it failed, for the block and the words."""
