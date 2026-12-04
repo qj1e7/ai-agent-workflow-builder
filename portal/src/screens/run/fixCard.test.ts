@@ -106,9 +106,15 @@ describe('who is offered the button', () => {
     expect(askFix({ ...base, offer: null })).toBeNull()
   })
 
-  it('offers nothing for an outage a retry fixes', () => {
-    expect(askFix({ ...base, next: 'retry' })).toBeNull()
-    expect(askFix({ ...base, next: undefined })).toBeNull()
+  it('offers it beside Retry when the platform says a fix can start, as for a block whose own code broke (walk 7)', () => {
+    expect(askFix({ ...base, next: 'retry' })).toEqual({ is: 'button' })
+    expect(askFix({ ...base, next: undefined })).toEqual({ is: 'button' })
+    expect(askFix({ ...base, next: 'retry', operator: false })).toEqual({ is: 'note', words: ONLY_OPERATORS })
+  })
+
+  it('keeps the platform’s reason out beside Retry, which is the step for an outage', () => {
+    const offer = { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' }
+    expect(askFix({ ...base, next: 'retry', offer })).toBeNull()
   })
 
   it('offers nothing while a fix is under way or done, and again only after a no or a dropped fix', () => {
