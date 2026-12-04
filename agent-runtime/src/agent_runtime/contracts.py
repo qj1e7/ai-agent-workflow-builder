@@ -1297,7 +1297,9 @@ def fix_start_request() -> FixStart:
                 stage="working",
                 reason="WorkflowNodeError",
                 retryable=True,
-                message='"Read releases" failed in n8n: Referenced node doesn\'t exist.',
+                message=(
+                    '"Read releases" failed in n8n: URL parameter must be a string, got undefined.'
+                ),
                 block="Read releases",
                 own_error="setting",
             ),
