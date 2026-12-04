@@ -21,6 +21,12 @@ from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     NOT_ON,
     NOT_OURS,
+    RETRY_DELETED,
+    RETRY_NOT_ON,
+    RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_UNKNOWN_PUBLISHER,
+    RETRY_UNREAD,
+    RETRY_VERSION_FAILED,
     START_OTHER_WORKFLOW,
     TEST_RUN_STOPS,
     TEST_RUN_WRITES_NOTHING,
@@ -40,7 +46,7 @@ from platform_api.orchestration.n8n_calls import (
     decide_link,
     start_signature,
 )
-from platform_api.orchestration.n8n_starts import N8nStarts
+from platform_api.orchestration.n8n_starts import DRAFT_GONE, DRAFT_MOVED, NO_START, N8nStarts
 from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
@@ -55,6 +61,8 @@ from platform_api.orchestration.runs import (
     fail,
 )
 from platform_api.orchestration.service import (
+    NO_EXECUTION,
+    NOT_CHECKED,
     TEST_STARTS_AGAIN,
     NotRetryable,
     Orchestrator,
@@ -888,14 +896,14 @@ def deleted(e: Engine) -> None:
 @pytest.mark.parametrize(
     ("since", "said"),
     [
-        (cant_run, "This version failed the check, so the run can't be retried."),
+        (cant_run, "This version failed the check, so the run can’t be retried."),
         (
             by_someone_unknown,
-            "Someone we don't know published this version, so the run can't be retried.",
+            "Someone we don’t know published this version, so the run can’t be retried.",
         ),
-        (tried_beside, "This version failed the check, so the run can't be retried."),
-        (paused, "This workflow is not on, so the run can't be retried."),
-        (deleted, "This workflow was deleted, so the run can't be retried."),
+        (tried_beside, "This version failed the check, so the run can’t be retried."),
+        (paused, "This workflow is not on, so the run can’t be retried."),
+        (deleted, "This workflow was deleted, so the run can’t be retried."),
     ],
 )
 async def test_safety_a_retry_is_refused_before_n8n_is_asked_when_its_first_call_would_be(
@@ -916,9 +924,9 @@ async def test_safety_a_retry_is_refused_before_n8n_is_asked_when_its_first_call
 @pytest.mark.parametrize(
     ("since", "said"),
     [
-        (paused, "This workflow is not on, so the run can't be retried."),
-        (deleted, "This workflow was deleted, so the run can't be retried."),
-        (cant_run, "This version failed the check, so the run can't be retried."),
+        (paused, "This workflow is not on, so the run can’t be retried."),
+        (deleted, "This workflow was deleted, so the run can’t be retried."),
+        (cant_run, "This version failed the check, so the run can’t be retried."),
     ],
 )
 async def test_safety_a_retry_is_checked_again_when_n8n_is_asked_after_the_delay(
@@ -951,17 +959,40 @@ async def test_a_retry_n8n_can_t_say_where_stopped_at_the_delay_is_asked_again_l
     assert e.records.retries == [execution]
 
 
-async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_later(e: Engine):
+async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_later(
+    e: Engine, postgres: PostgresUrls
+):
+    """Said before the press as after it, so neither claims a retry was tried."""
     run_id, execution = await e.failed_run()
     e.failures.unread.add(execution)
+    unread = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
 
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
     refused = await e.orchestrator.retry(run_id, ALICE)
 
-    assert refused == NotRetryable(
-        "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
-    )
+    assert said["safe_to_retry"] == f"No. {unread}"
+    assert refused == NotRetryable(unread)
     await e.tick(timedelta(seconds=3))
     assert e.records.retries == [] and await e.outbox(RETRY) == []
+
+
+def test_every_reason_a_retry_is_refused_reads_with_curly_apostrophes():
+    """Safe to retry shows each in the Portal, before the press as after it."""
+    starts = (NO_START, DRAFT_MOVED, DRAFT_GONE)
+    said = [
+        RETRY_DELETED,
+        RETRY_NOT_ON,
+        RETRY_UNKNOWN_PUBLISHER,
+        RETRY_VERSION_FAILED,
+        RETRY_UNREAD,
+        RETRY_NOTHING_TO_CARRY_ON.removesuffix(WRITE_STOP_ADVICE),
+        NOT_CHECKED,
+        NO_EXECUTION,
+        TEST_STARTS_AGAIN,
+        *(start.retry.why for start in starts),
+    ]
+    for words in said:
+        assert "'" not in words and "\u2014" not in words, words
 
 
 async def test_a_start_names_its_kind_and_a_test_run_never_goes_to_the_trigger(e: Engine):
