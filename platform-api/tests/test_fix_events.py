@@ -369,13 +369,13 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened", widened_by="adds_a_write"),
-            "I couldn’t fix this. The Fix drafter’s change changes what a block does, so the "
+            "I couldn’t fix this. The Fix drafter’s change makes a block do something else, so the "
             "platform refused it. Nothing was changed.",
         ),
         (
             handoff(found="widened", widened_by="adds_a_write"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
-            "changes what a block does, so the platform refused it.",
+            "makes a block do something else, so the platform refused it.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="round_limit"),

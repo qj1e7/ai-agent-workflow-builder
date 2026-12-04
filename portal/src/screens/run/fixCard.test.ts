@@ -73,7 +73,7 @@ describe('why a fix was handed back', () => {
   })
 
   it('is the reason the fix kept once the platform answers, the same as its hand-back in the run’s history (walk 11)', () => {
-    const refused = 'The Fix drafter’s change changes what a block does, so the platform refused it.'
+    const refused = 'The Fix drafter’s change makes a block do something else, so the platform refused it.'
     const back = fix({ ended: 'handed_back', why: 'widened' })
     expect(handedBackWords(back, view({ state: 'handed_back', why_handed_back: refused }), BEFORE)).toBe(refused)
     expect(handedBackWords(back, view({ state: 'handed_back', why_handed_back: null }), BEFORE)).toBe(HAND_BACK_WORDS.widened)
