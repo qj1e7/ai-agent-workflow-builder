@@ -61,6 +61,7 @@ from platform_api.builder.fixes import (
     Fixes,
     FixSettings,
 )
+from platform_api.builder.kept_keys import KEPT
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
 from platform_api.builder.place_links import Named
 from platform_api.db import Database
@@ -1556,6 +1557,29 @@ async def test_a_refused_draft_is_kept_once_and_only_while_the_fix_is_drafting(
             )
     assert (await fix_lab.internal("/refusals", other)).status_code == 409
     assert await kept_refusal(fix_lab, fix_id) == kept
+
+
+async def test_a_refused_draft_is_kept_with_each_key_kept_out(fix_lab: FixLab):
+    """W13a review, minor 5: a draft refused as adding a key is the one that may hold a key, and
+    it was kept as the runtime sent it. It is kept with each key kept out, as a fix's plan is."""
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    key = "sk-ant-api03-" + "x" * 24
+    stopped = fix_lab.stopped()
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, "authorization": f"Bearer {key}"}})
+        if b.name == PROPOSE
+        else b
+        for b in stopped.blocks
+    ]
+    refused = stopped.model_copy(update={"blocks": blocks})
+    body = {"version": refused.model_dump(mode="json"), "cause": CAUSE, "widened_by": "adds_a_key"}
+    assert (await fix_lab.internal("/refusals", body)).status_code == 204
+    plan, by, _ = await kept_refusal(fix_lab, fix_id)
+    assert by == "adds_a_key"
+    assert key not in json.dumps(plan)
+    [kept] = [b for b in WorkflowPlan.model_validate(plan).blocks if b.name == PROPOSE]
+    assert kept.parameters["authorization"] == KEPT
 
 
 async def test_a_hand_back_with_no_reason_kept_reads_as_the_run_s_history_says(fix_lab: FixLab):
