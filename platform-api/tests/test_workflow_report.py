@@ -429,7 +429,9 @@ def test_a_block_our_n8n_doesn_t_load_or_holds_off_can_t_run_whatever_an_approva
         "Does something the checker can't describe",
         "Can't run on this platform",
     )
-    assert text(report.in_short) == MADE_IN_N8N_IN_SHORT
+    assert text(report.in_short) == MADE_IN_N8N_IN_SHORT.replace(" at “hooks.example”", ""), (
+        "only an HTTP Request names the address it calls"
+    )
 
 
 def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_posts() -> None:
@@ -843,8 +845,8 @@ MADE_IN_N8N_IN_SHORT = (
     "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
     "It could change data in Jira through “Open an issue”, with no approval on each run. "
     "It posts what “Read FastAPI” returned in Slack “C0TEAM”, with no approval on each run. "
-    "It could change or send data through “Call the hook”, but it can't run on this "
-    "platform. It changes nothing else."
+    "It could change or send data at “hooks.example” through “Call the hook”, but it can't run "
+    "on this platform. It changes nothing else."
 )
 
 

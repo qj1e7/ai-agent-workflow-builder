@@ -2285,7 +2285,7 @@ def _writes_view(described: Described | None) -> list[DeployWriteView]:
     if described is None:
         return []
     return [
-        DeployWriteView(block=w.block, asked=w.asked, words=write_words(w))
+        DeployWriteView(block=w.block, asked=w.asked, words=write_words(w, described.asks))
         for w in described.writes
     ]
 

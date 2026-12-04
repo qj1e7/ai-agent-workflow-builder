@@ -24,6 +24,7 @@ from platform_api.builder.versions import schedule_of, schedule_words
 from platform_api.orchestration import (
     FLAG_RULES,
     HIDDEN,
+    HTTP_REQUEST,
     KEY_FOR_TYPE,
     KEY_SHAPE,
     NODE_CLASSES,
@@ -56,6 +57,7 @@ from platform_api.orchestration import (
     read_flow,
     some_paths_skip,
     write_tools_used,
+    written_host,
 )
 
 
@@ -673,15 +675,26 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case None if not seen.ours:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
-            does = (
-                f"could change data in {system} through "
-                if system is not None and name in version.changes
-                else "could change or send data through "
-            )
+            host = _called_host(block)
+            if system is not None and name in version.changes:
+                does: Words = (f"could change data in {system} through ",)
+            elif host is not None:
+                does = ("could change or send data at ", host, " through ")
+            else:
+                does = ("could change or send data through ",)
             then = HELD if name in version.held else NO_YES_EACH_RUN
-            return [Touch("writes", system, None, quoted, (does, quoted, then))]
+            return [Touch("writes", system, host, quoted, (*does, quoted, then))]
         case _:
             return []
+
+
+def _called_host(block: Block) -> Quoted | None:
+    """The host an HTTP Request calls, when the block writes its address out. None for any other
+    block, and for an address a run's data picks."""
+    if block.type != HTTP_REQUEST:
+        return None
+    host = written_host(block.parameters.get("url"))
+    return None if host is None else _quote(host)
 
 
 def _reads(system: str, at: Quoted | None, count: int | None = None) -> Words:

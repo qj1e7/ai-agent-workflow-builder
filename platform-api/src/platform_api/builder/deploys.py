@@ -125,6 +125,7 @@ WORK_EVERY: Final = timedelta(seconds=5)
 ASKED_WORDS: Final = "Waits for an Approver"
 TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
+NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
 TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
@@ -1342,14 +1343,16 @@ def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     return going.approval == "off" and going.gave_up
 
 
-def write_words(write: AskedWrite) -> str:
+def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
     """How the deploy approval page says whether the write waits for an Approver on each run,
-    and for how many. A trigger that registers itself says so instead, since nothing asks
-    before a run starts."""
+    and for how many. One no step guards waits for nobody, and one a step guards on some paths
+    only says some paths skip it. A trigger that registers itself says so instead, since nothing
+    asks before a run starts."""
     if write.registers_in is not None:
         return f"Starts runs from {write.registers_in} and registers itself there"
     if not write.asked:
-        return SKIPPED_WORDS
+        guarded = any(step.block == write.block for ask in asks.values() for step in ask.guards)
+        return SKIPPED_WORDS if guarded else NO_STEP_WORDS
     return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
 
 

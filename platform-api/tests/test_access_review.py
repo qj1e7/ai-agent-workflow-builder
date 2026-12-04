@@ -58,7 +58,8 @@ def test_the_deploy_record_says_the_removal_waits_for_two_approvers():
     assert asked(document) == {"Read group members": False, REMOVE: True}
     assert write_approvers(document)[REMOVE] == 2
     words = write_words(
-        AskedWrite(REMOVE, True, (), False, approvers=write_approvers(document)[REMOVE])
+        AskedWrite(REMOVE, True, (), False, approvers=write_approvers(document)[REMOVE]),
+        ask_steps(document),
     )
     assert words == TWO_ASKED_WORDS == "Waits for 2 Approvers, one after the other"
 
@@ -78,7 +79,7 @@ def test_the_deploy_record_says_two_approvers_when_a_card_s_tool_needs_two_and_t
     [write] = described_writes(document, report)
 
     assert (write.block, write.approvers) == ("Create ticket", 2)
-    assert write_words(write) == TWO_ASKED_WORDS
+    assert write_words(write, ask_steps(document)) == TWO_ASKED_WORDS
     plain = workflow_report(SetUp("planner", document, {VERSION_CHECKER_ID: VERSION_CHECKER}), TEAM)
     assert [w.approvers for w in described_writes(document, plain)] == [1]
 
