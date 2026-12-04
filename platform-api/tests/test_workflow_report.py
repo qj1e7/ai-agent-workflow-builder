@@ -438,8 +438,8 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
         ("reads", "GitHub", Quoted("fastapi/fastapi"), "Read FastAPI"),
         ("writes", "Jira", None, "Open an issue"),
         ("posts", "Slack", Quoted("C0TEAM"), "Post summary"),
-        ("writes", None, None, "Call the hook"),
-    ]
+        ("writes", None, Quoted("hooks.example"), "Call the hook"),
+    ], "an HTTP Request names the address written in it (walk 4, minor 7)"
     post = next(t for t in report.touches if t.action == "posts")
     assert "“Read FastAPI”" in text(post.phrase), "which block's output the words read"
     assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
@@ -454,6 +454,13 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
         ("Post summary", False, "Posts in Slack"),
         ("Call the hook", False, "Can't run on this platform"),
     ]
+
+
+def test_an_http_request_whose_address_a_run_s_data_picks_names_no_place() -> None:
+    document = made_in_n8n()
+    node(document, "Call the hook")["parameters"]["url"] = "={{ $json.hook }}"
+    [call] = [t for t in report_of(document, "n8n").touches if t.block.text == "Call the hook"]
+    assert (call.system, call.place) == (None, None)
 
 
 def test_a_post_that_calls_out_a_whole_channel_is_a_risk_note_and_runs_unasked():
