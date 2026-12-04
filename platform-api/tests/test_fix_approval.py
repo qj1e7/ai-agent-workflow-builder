@@ -169,7 +169,7 @@ class Records:
     async def read(self, run_id: RunId) -> RunInN8n | None:
         nodes: dict[str, NodeState] = {
             name: ("failed" if name == self.stopped_at else "done")
-            for name in ("Every Monday", READ, PROPOSE)
+            for name in dict.fromkeys(("Every Monday", READ, PROPOSE, self.stopped_at))
         }
         return RunInN8n(run_id, "", "Failed", "exec-1", "wf1", "v1", nodes, True)
 
@@ -693,7 +693,9 @@ async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_ap
         "every_scenario_passed": True,
         "safety_check": True,
         "settings_unchanged": True,
+        "approvers_kept": True,
     }
+    assert evidence["approvers"] == []
     assert page["report"]["reworded"] is None
 
 
@@ -709,10 +711,11 @@ async def test_a_proposal_that_isn_t_the_stored_revision_is_refused(fix_lab: Fix
     assert (after["state"], after["can_deploy"]) == ("drafting", False)
 
 
-def asks_two(plan: WorkflowPlan) -> WorkflowPlan:
-    """The plan with its Ask an Approver step set to two Approvers, one after the other."""
+def asking(plan: WorkflowPlan, approvers: Any = 2) -> WorkflowPlan:
+    """The plan with its Ask an Approver step set to ask this many Approvers, one after the
+    other."""
     blocks = [
-        b.model_copy(update={"parameters": {**b.parameters, "approvers": 2}})
+        b.model_copy(update={"parameters": {**b.parameters, "approvers": approvers}})
         if b.type == TYPE_OF["ask"]
         else b
         for b in plan.blocks
@@ -720,12 +723,16 @@ def asks_two(plan: WorkflowPlan) -> WorkflowPlan:
     return plan.model_copy(update={"blocks": blocks})
 
 
+ASK = "Ask for a yes"
+STOPPED_AT_THE_ASK = {**CAUSE, "failed_part": [ASK]}
+
+
 async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live_with_one(
     fix_lab: FixLab,
 ):
     """ADR 0061 amends ADR 0055: a fix goes live through Deploy to live with one Approver, and
     two Approvers apply inside the Ask an Approver step, which the fix keeps."""
-    fix_lab.lab.drafter.answers = [drafted(asks_two(release_check()))]
+    fix_lab.lab.drafter.answers = [drafted(asking(release_check()))]
     await fix_lab.set_up_and_stop()
     ready = await fix_lab.handed_in()
     assert (ready["state"], ready["can_deploy"], ready["why_not_deploy"]) == ("ready", True, None)
@@ -736,6 +743,63 @@ async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live
     assert page["you_can_decide"] is True
     assert "Waits for two Approvers in Teams on each run, one after the other." in str(page)
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
+
+
+def without_the_ask(plan: WorkflowPlan) -> WorkflowPlan:
+    """The plan with its Ask an Approver step gone, the write wired straight after the ticket."""
+    blocks = [b for b in plan.blocks if b.name != ASK]
+    wires = [
+        w.model_copy(update={"from_block": PROPOSE, "exit": "main", "exit_index": 0})
+        if w.from_block == ASK
+        else w
+        for w in plan.wires
+        if w.to_block != ASK
+    ]
+    return plan.model_copy(update={"blocks": blocks, "wires": wires})
+
+
+@pytest.mark.parametrize("change", ["lowered", "removed"])
+async def test_safety_a_fix_never_lowers_or_removes_an_ask_an_approver_step(
+    fix_lab: FixLab, change: str
+):
+    """The final review of the deploy gate, M1: the drafter set the step to two Approvers, the
+    run stopped there, and the fix drafter's model hands back the step with one, or with none.
+    The step a person chose stays binding (ADR 0061), so neither is stored."""
+    fix_lab.lab.drafter.answers = [drafted(asking(release_check()))]
+    fix_lab.records.stopped_at = ASK
+    await fix_lab.set_up_and_stop()
+    await fix_lab.ask()
+    stopped = fix_lab.stopped()
+    plan = asking(stopped, 1) if change == "lowered" else without_the_ask(stopped)
+    await fix_lab.proven(plan)
+
+    refused = await fix_lab.internal(
+        "/revisions", {"version": plan.model_dump(mode="json"), "cause": STOPPED_AT_THE_ASK}
+    )
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, SETTING)
+
+
+async def test_a_fix_that_asks_more_approvers_shows_the_count_on_its_own_row(fix_lab: FixLab):
+    """A fix may raise a step's Approver count. The approval page shows it as its own row, never
+    as a value among the data the fix changed."""
+    fix_lab.records.stopped_at = ASK
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.ask()
+    raised = asking(fix_lab.stopped(), 2)
+    await fix_lab.proven(raised)
+    stored = await fix_lab.internal(
+        "/revisions", {"version": raised.model_dump(mode="json"), "cause": STOPPED_AT_THE_ASK}
+    )
+    assert stored.status_code == 200, stored.text
+    assert (await fix_lab.propose(**stored.json())).json() == {"refused": None}
+
+    pressed = await fix_lab.deploy(view["fix_id"])
+    assert pressed.status_code == 202, pressed.text
+    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
+    assert evidence["approvers"] == [{"step": ASK, "before": 1, "after": 2}]
+    assert evidence["changes"] == []
+    assert {c["check"]: c["passed"] for c in evidence["checks"]}["approvers_kept"] is True
 
 
 async def test_deploy_to_live_on_a_fix_waits_until_every_check_passes(fix_lab: FixLab):
