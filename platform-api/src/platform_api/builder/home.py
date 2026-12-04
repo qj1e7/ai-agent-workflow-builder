@@ -20,7 +20,7 @@ from platform_api.builder.team_requests import (
     FollowingUpPage,
     TeamRequests,
 )
-from platform_api.monitoring import Advice, RunFailedData, explain_failure, what_happened
+from platform_api.monitoring import Advice, explain_failure, what_happened
 from platform_api.orchestration import (
     Ask,
     Because,
@@ -196,16 +196,19 @@ class FixItem(WireModel):
     use_case_name: str
     why: FixReason = Field(
         description="Why it can't run: no deploy record counts for its version in use "
-        "(not_deployed), or it has a stop the safety checker found (cant_run)."
+        "(not_deployed), it has a stop the safety checker found (cant_run), or, for an "
+        "Operator, the platform turned it off because a system it uses moved (system_moved, "
+        "Deploy to live again turns it back on) or it was changed in n8n (changed_in_n8n, Put "
+        "back does)."
     )
 
 
-def fix_items(use_cases: Sequence[UseCaseView]) -> list[FixItem]:
-    """The workflows that are on and can't run."""
+def fix_items(use_cases: Sequence[UseCaseView], operator: bool) -> list[FixItem]:
+    """The workflows that need someone before they can run, as `fix_of` names them."""
     return [
         FixItem(use_case_id=u.use_case_id, use_case_name=u.name, why=why)
         for u in use_cases
-        if (why := fix_of(u)) is not None
+        if (why := fix_of(u, operator)) is not None
     ]
 
 
@@ -325,9 +328,9 @@ class HomeOut(WireModel):
     coming_up: ComingUp | None = Field(description="The workflow that runs next, if any.")
     workflows: int = Field(description="How many workflows the team has.")
     fixes: list[FixItem] = Field(
-        description="Workflows that are on and can't run, which this person has a button for: a "
-        "version that needs a fix, or writes the safety checker refused (for an Operator). They "
-        "are part of Needs you."
+        description="Workflows that can't run, which this person has a button for: a version "
+        "that needs a fix, or, for an Operator, one the platform turned off. They are part of "
+        "Needs you."
     )
     addresses: list[AddressItem] = Field(
         description="For an Operator, the watched software whose repository GitHub moved or "
@@ -412,19 +415,16 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
 
 def _stopped(stop: Stopped, n8n_access: bool) -> StoppedItem:
     run = stop.run
-    failure = RunFailedData(
-        stage=stop.stage, reason=stop.reason, retryable=stop.retryable, message=stop.message
-    )
     return StoppedItem(
         run_id=run.run_id,
         use_case_id=run.use_case_id,
         use_case_name=run.use_case_name,
         started_at=run.started_at,
         stopped_at=stop.stopped_at,
-        reason=stop.reason,
+        reason=stop.failure.reason,
         retryable=stop.retryable,
-        what_happened=what_happened(failure),
-        advice=explain_failure(failure, n8n_access),
+        what_happened=what_happened(stop.failure),
+        advice=explain_failure(stop.failure, n8n_access, stop.retry),
     )
 
 
@@ -682,7 +682,7 @@ class Home:
             replied=replied,
             coming_up=_coming_up(use_cases),
             workflows=len(use_cases),
-            fixes=fix_items(use_cases),
+            fixes=fix_items(use_cases, operator),
             addresses=[_address(a) for a in addresses],
             connections=[_connection(c) for c in connections],
         )

@@ -28,6 +28,7 @@ from platform_api.builder.models import (
 from platform_api.builder.planner import RegistryUnavailable
 from platform_api.builder.planner_facts import STATUS_WORDS, PlannerFactsReader
 from platform_api.db import Database
+from platform_api.monitoring.troubleshooter import alone
 from platform_api.orchestration import (
     AbilitiesAnswer,
     Answered,
@@ -94,6 +95,7 @@ from platform_api.orchestration.runs import (
     Stage,
     Succeeded,
     WriteDone,
+    failed_data,
 )
 from platform_api.orchestration.runs import (
     FailureReason as RunFailure,
@@ -422,7 +424,11 @@ class RunBook:
             None,
         )
         proposal = Proposal(ProposalId("prp_1"), run_id, (TICKET,) * proposed, Digest("d"))
-        self.runs.append(RunDetail(record, 0, proposal if proposed else None, None, decisions))
+        retry = (
+            alone(failed_data(state.stage, state.failure)) if isinstance(state, Failed) else None
+        )
+        detail = RunDetail(record, 0, proposal if proposed else None, None, decisions, retry=retry)
+        self.runs.append(detail)
         return run_id
 
 

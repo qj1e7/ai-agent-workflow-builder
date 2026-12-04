@@ -99,7 +99,7 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
 export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean }) {
   const note = failureText(failure.message)
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
-  const waitsForModel = failure.retryable && modelOff
+  const waitsForModel = advice?.answers.retry.possible === true && modelOff
   const details = [cause, note ? `The failure text: ${note}` : ''].filter((part) => part !== '')
   return (
     <>
@@ -129,19 +129,22 @@ export function StopAnswers({ failure, advice, loading, modelOff = false, safeId
 }
 
 /**
- * Under the answers, the one next step: Retry when the platform says the run can run again, the step the platform names when a retry
- * would stop the same way (Do a test run again, or Change it on the workflow's page), or Report to support. Retry asks stoppedActions,
- * the same rule Home uses. With no AI model a retry would fail again, so there is none. While the side panel shows the run, the chat's
- * copy has none, because the panel has them (a flow shows once).
+ * Under the answers, the one next step: Retry when the platform's check says the press would retry the run, the step the platform names
+ * when a retry would stop the same way (Do a test run again, or Change it on the workflow's page), or Report to support. Retry asks
+ * stoppedActions, the same rule Home uses, with the check's answer, never the stop's own flag. A stop that allows a retry waits for that
+ * answer. With no AI model a retry would fail again, so there is none. While the side panel shows the run, the chat's copy has none,
+ * because the panel has them (a flow shows once).
  */
-export function StopNext({ runId, useCaseId, failure, advice, me, reports, nameOf, modelOff = false, quiet = false, safeId }: Omit<TroubleshootingProps, 'loading'> & { safeId: string }) {
+export function StopNext({ runId, useCaseId, failure, advice, loading = false, me, reports, nameOf, modelOff = false, quiet = false, safeId }: TroubleshootingProps & { safeId: string }) {
   const beside = useShownInPanel({ kind: 'run', id: runId })
-  const [first] = stoppedActions(runId, failure.retryable, modelOff)
+  const possible = advice?.answers.retry.possible === true
+  const [first] = stoppedActions(runId, possible, modelOff)
   const retry = first?.kind === 'retry'
-  const waitsForModel = failure.retryable && modelOff
+  const waitsForModel = possible && modelOff
   const found = [advice ? withCurrentNames(advice.answers.what_happened) : '', failureText(failure.message)].filter((part) => part !== '').join(' ')
   const next = advice?.answers.next
-  if (waitsForModel || beside) return null
+  const checking = advice === undefined && loading && failure.retryable
+  if (waitsForModel || beside || checking) return null
   if (retry) {
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
   }

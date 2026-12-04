@@ -33,13 +33,14 @@ import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
 import liveApprovalOff from '../../../../contracts/fixtures/builder/use-case.live-approval-off.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
+import draftedTestFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { DeployAgainView, WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
-import { deployAgainKey } from '../../api/draftedQueries'
+import { deployAgainKey, draftedKey } from '../../api/draftedQueries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
 import { CHANGED_OUTSIDE, formatterFactory } from './workflow'
@@ -85,9 +86,11 @@ interface Setup {
   readonly drafted?: DraftedItemView[]
   /** What GET /api/v1/use-cases/{id}/deploy-again answered. Left out, no system moved. */
   readonly again?: DeployAgainView
+  /** What GET /api/v1/drafted-workflows/{drafted_id} answered for the drafted workflow the draft was set up from. */
+  readonly card?: DraftedWorkflowView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved, card }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -102,6 +105,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)
   if (drafted) queryClient.setQueryData(['drafted', scope, 'list', useCaseId], drafted)
   queryClient.setQueryData(deployAgainKey(scope, useCaseId), again)
+  if (card) queryClient.setQueryData(draftedKey(scope, card.drafted_id), card)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -768,6 +772,14 @@ describe('the page as the sketch lays it out', () => {
     expect(html).not.toMatch(/class="[^"]*_actions_/)
   })
 
+  it('offers the drafted workflow’s Deploy to live on a draft whose deploy’s test run failed, with why it stayed off', () => {
+    const card = draftedTestFailed as DraftedWorkflowView
+    const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
+    expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
+    expect(text(html)).toMatch(/The test run didn.t pass, so it stays off\./)
+    expect(text(html)).not.toContain('A draft. It runs only as a test')
+  })
+
   it('shows a draft whose test run stopped as Draft alone, with no Test run mark and no Stopped banner', () => {
     const html = mainOf(render({ useCase: DRAFT, last: { test: true } }))
     expect(html).not.toMatch(/class="[^"]*_banner_/)
@@ -865,7 +877,7 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows a checked copy with Deploy to live as the one main button', () => {
     const html = render({ me: withN8n, change: asOffer(changechecked) })
-    expect(text(mainOf(html))).toContain("Checked on practice systems. Deploy it to live when it's ready.")
+    expect(text(mainOf(html))).toContain('Checked on practice systems. Deploy it to live when it’s ready.')
     expect(buttons(html)).toEqual(expect.arrayContaining(['Deploy to live', 'Discard']))
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
   })
@@ -948,14 +960,14 @@ describe('the workflow page with a sandbox n8n', () => {
 })
 
 describe('a workflow changed outside the platform', () => {
-  const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
+  const DRIFTED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'changed_in_n8n', needs_you: 'fix', next_run_at: null, changed_outside: (changedOutside as UseCaseView).changed_outside ?? [] }
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
 
-  it('reads Paused, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
+  it('reads Needs you for the Operator it needs, says what changed in n8n, and leads with Put back the approved version, the sandbox copy second', () => {
     const html = render({ me: withN8n, useCase: DRIFTED, change: OFFER })
     const words = text(mainOf(html))
     expect(words).toContain(`${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”. ${PUT_BACK_OR_SANDBOX}`)
-    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Paused</)
+    expect(mainOf(html)).toMatch(/data-life="changed_outside"[^>]*>Needs you</)
     expect(named(html).filter((name) => name === PUT_BACK)).toHaveLength(1)
     expect(named(html).filter((name) => name === MAKE)).toHaveLength(1)
     expect(named(html).some((name) => name === 'Resume' || name === 'Run now' || name === 'Pause')).toBe(false)
@@ -994,7 +1006,7 @@ describe('a workflow changed outside the platform', () => {
 })
 
 describe('a workflow turned off because a system it uses moved (DG15b)', () => {
-  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
   const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])

@@ -189,6 +189,11 @@ async def test_a_run_in_n8n_has_each_block_s_state_from_its_calls_then_n8n_s_rec
         "Ask an Approver": "failed",
     }, "n8n's own record says what ran, so nothing is guessed on top of it"
     assert (await s.call("bob", "GET", "/api/v1/runs/run_n8n/n8n")).status_code == 403
+    ran = await s.call("bob", "GET", "/api/v1/runs/run_n8n/blocks")
+    assert ran.status_code == 200, "the steps everyone reads say what ran (walk 5, M3-01)"
+    assert ran.json() == {"run_id": "run_n8n", "states": ended["states"], "from_n8n": True}
+    missing = await s.call("bob", "GET", "/api/v1/runs/run_none/blocks")
+    assert missing.status_code == 404
 
 
 async def test_the_planner_says_nobody_opens_a_workflow_in_the_platform_s_n8n(s: InN8n):

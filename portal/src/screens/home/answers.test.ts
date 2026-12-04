@@ -124,6 +124,7 @@ describe('the sentence for each answer', () => {
   it('never promises more than the answer’s own kind', () => {
     expect(sayOf({ ...(answers['card'] as SetupCardReply), similar: null })).toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['card']!), 'a workflow of the same name leads with the one they have').toBe('You already have this one.')
+    expect(sayOf(answers['card']!, 'operator', { plan: null, matches: [], open: 1 }), 'once Set up another draws the card, its lead follows the card (walk 5, M1-03)').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['part']!), 'the sketch leads every set-up card the same way, a cross or not, and counts the open parts').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['cant']!)).toBe('I can’t do all of that, but I can set up something close.')
     const instead = { ...CANT, alternative: null, cant: CANT.cant.map((row) => ({ ...row, instead: 'Run results show here, in the chat.' })) }
@@ -246,6 +247,11 @@ describe('Check my workflows counts what its rows show', () => {
     const rows = [row('a', 'failed'), row('b', 'awaiting_approval'), row('c', null), row('d', 'succeeded'), row('e', 'working')]
     expect(workflowsSay(rows)).toBe('You have 5 workflows. 1 stopped, 1 is waiting for approval, 1 is running.')
     expect(workflowsSay([row('c', null), row('d', 'succeeded')])).toBe('You have 2 workflows. None needs you.')
+  })
+
+  it('tells a workflow the platform turned off from one a person paused', () => {
+    const off: Row = { useCase: { ...caseOf('t', 'on', null), state: 'changed_outside' }, action: null }
+    expect(workflowsSay([row('p', null, 'paused'), off])).toBe('You have 2 workflows. 1 is paused, 1 was turned off.')
   })
 })
 

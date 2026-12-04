@@ -118,6 +118,7 @@
 }
 
 .large .todo,
+.large .notrun,
 .large .no,
 .large .skip {
   border-style: dashed;

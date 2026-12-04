@@ -73,6 +73,7 @@ from platform_api.builder.models import (
     DraftView,
     KeyRenewedView,
     LastRunView,
+    OffBecause,
     PlanOut,
     RepublishIn,
     SuggestOut,
@@ -201,7 +202,7 @@ from platform_api.orchestration import (
     workflow_digest,
     write_tools_used,
 )
-from platform_api.shared import TEAM_TIME_ZONE, Principal, UseCaseId, UserId, new_id
+from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, UseCaseId, UserId, new_id
 
 log = logging.getLogger(__name__)
 
@@ -367,6 +368,8 @@ def _view(
     keys_renewed: Sequence[KeyRenewedView] = (),
     not_deployed: bool = False,
     live: HowLive | None = None,
+    turned_off: OffBecause | None = None,
+    drafted_id: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -410,10 +413,12 @@ def _view(
         made_in_n8n_by=row["made_in_n8n_by"],
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
         went_live=None
-        if live is None or state == "draft"
+        if live is None or state in ("draft", "changed_outside")
         else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),
         keys_renewed=list(keys_renewed),
         not_deployed=NOT_DEPLOYED if not_deployed else None,
+        turned_off=turned_off if state == "changed_outside" else None,
+        drafted_id=drafted_id if state == "draft" else None,
     )
 
 
@@ -805,8 +810,10 @@ class Builder:
         moving = await self._moving(rows)
         renewed = await self._keys_renewed(rows)
         unrecorded = await self._never_deployed(rows)
+        turned_off = await self._turned_off(rows)
         async with self._db.connection("builder") as conn:
             live = await how_live(conn, [row["use_case_id"] for row in rows])
+            drafted = await _set_up_from(conn, [row["use_case_id"] for row in rows if row["draft"]])
         views = [
             _view(
                 row,
@@ -819,6 +826,8 @@ class Builder:
                 renewed.get(row["use_case_id"], []),
                 row["use_case_id"] in unrecorded,
                 live.get(row["use_case_id"]),
+                turned_off.get(row["use_case_id"]),
+                drafted.get(row["use_case_id"]),
             )
             for row in rows
         ]
@@ -827,15 +836,33 @@ class Builder:
             if self._history is None or viewer is None
             else await self._history.needing_you(viewer, off_workflows(views))
         )
+        operator = viewer is not None and Role.OPERATOR in viewer.roles
         return [
             view.model_copy(
                 update={
                     "needs_you": needing.get(UseCaseId(view.use_case_id))
-                    or ("fix" if fix_of(view) else None)
+                    or ("fix" if fix_of(view, operator) else None)
                 }
             )
             for view in views
         ]
+
+    async def _turned_off(self, rows: Sequence[Mapping[str, Any]]) -> Mapping[str, OffBecause]:
+        """Why each workflow the platform turned off is off, as Put back and Deploy to live
+        again tell it: a system the record that counts for its version in use names has another
+        address or account now, or else it was changed in n8n."""
+        off = [row for row in rows if _state(lifecycle_of(row)) == "changed_outside"]
+        if not off:
+            return {}
+        held = None if self._systems is None else await self._systems.held()
+        found: dict[str, OffBecause] = {}
+        async with self._db.connection("builder") as conn:
+            for row in off:
+                digest = await _digest_of(conn, row["use_case_id"], row["version"])
+                record = None if digest is None else await counted(conn, row["use_case_id"], digest)
+                moved = held is not None and moved_systems(record and record.described, held)
+                found[row["use_case_id"]] = "system_moved" if moved else "changed_in_n8n"
+        return found
 
     async def _never_deployed(self, rows: Sequence[Mapping[str, Any]]) -> set[str]:
         """The workflows on or paused in an n8n workflow of their own whose version in use no
@@ -2354,6 +2381,20 @@ async def _put_back_last(uow: UnitOfWork, use_case_id: str) -> bool:
         )
     ).fetchone()
     return row is not None and row["move"] == "put_back"
+
+
+async def _set_up_from(conn: Connection, use_case_ids: Sequence[str]) -> Mapping[str, str]:
+    """The drafted workflow each of these workflows was set up from, if any."""
+    if not use_case_ids:
+        return {}
+    rows = await (
+        await conn.execute(
+            "SELECT use_case_id, drafted_id FROM builder.drafted_workflows"
+            " WHERE use_case_id = ANY(%s) AND set_up_at IS NOT NULL",
+            (list(use_case_ids),),
+        )
+    ).fetchall()
+    return {row["use_case_id"]: row["drafted_id"] for row in rows}
 
 
 async def _digest_of(conn: Connection, use_case_id: str, version: int) -> str | None:

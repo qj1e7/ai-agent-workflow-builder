@@ -975,7 +975,10 @@ type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 class WorkflowFact(WireModel):
     name: WorkflowName
-    state: Literal["draft", "on", "paused"]
+    state: Literal["draft", "on", "paused", "turned_off"] = Field(
+        description="turned_off: the platform turned it off, because a system it uses moved or "
+        "someone changed it in n8n. Nobody paused it, and an Operator turns it back on."
+    )
     last_run: str | None = Field(
         max_length=40, description="The state of the newest run, in the words the Portal uses."
     )

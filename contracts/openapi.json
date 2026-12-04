@@ -9105,10 +9105,12 @@
             "type": "string"
           },
           "why": {
-            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), or it has a stop the safety checker found (cant_run).",
+            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), it has a stop the safety checker found (cant_run), or, for an Operator, the platform turned it off because a system it uses moved (system_moved, Deploy to live again turns it back on) or it was changed in n8n (changed_in_n8n, Put back does).",
             "enum": [
               "cant_run",
-              "not_deployed"
+              "not_deployed",
+              "system_moved",
+              "changed_in_n8n"
             ],
             "title": "Why",
             "type": "string"
@@ -10626,7 +10628,7 @@
             "type": "array"
           },
           "fixes": {
-            "description": "Workflows that are on and can't run, which this person has a button for: a version that needs a fix, or writes the safety checker refused (for an Operator). They are part of Needs you.",
+            "description": "Workflows that can't run, which this person has a button for: a version that needs a fix, or, for an Operator, one the platform turned off. They are part of Needs you.",
             "items": {
               "$ref": "#/components/schemas/FixItem"
             },
@@ -12308,6 +12310,13 @@
       "Note": {
         "maxLength": 1000,
         "minLength": 1,
+        "type": "string"
+      },
+      "OffBecause": {
+        "enum": [
+          "system_moved",
+          "changed_in_n8n"
+        ],
         "type": "string"
       },
       "OfferedOut": {
@@ -15665,6 +15674,36 @@
         "maxLength": 200,
         "minLength": 1,
         "type": "string"
+      },
+      "RunBlocksView": {
+        "additionalProperties": false,
+        "description": "Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.\nIt names no more than those steps already show.",
+        "properties": {
+          "from_n8n": {
+            "description": "n8n's own record of the ended run was read, so a block that is not in states never ran.",
+            "title": "From N8N",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "states": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NodeState"
+            },
+            "description": "As RunN8nView's states.",
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "states",
+          "from_n8n"
+        ],
+        "title": "RunBlocksView",
+        "type": "object"
       },
       "RunCreated": {
         "additionalProperties": false,
@@ -19640,6 +19679,18 @@
             "title": "Deployed With Approval Off",
             "type": "boolean"
           },
+          "drafted_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is a draft that a drafted workflow set up, as one whose deploy's test run failed: that drafted workflow, whose Deploy to live (POST /api/v1/drafted-workflows/{drafted_id}/deploy) puts it live. Null otherwise, as for a Planner layout, whose Deploy to live is POST /api/v1/use-cases/{use_case_id}/deploy.",
+            "title": "Drafted Id"
+          },
           "findings": {
             "description": "What the safety checker found in the version in use, in its words, one per stop or risk note. Empty when it found nothing.",
             "items": {
@@ -19818,6 +19869,17 @@
             "title": "Template",
             "type": "string"
           },
+          "turned_off": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OffBecause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While state is changed_outside, why the platform turned it off: system_moved, a system its deploy record names has another address or account now, so Deploy to live again turns it back on; or changed_in_n8n, someone changed it in n8n, so Put back does. Either way it needs an Operator (needs_you). Null otherwise."
+          },
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
@@ -19835,7 +19897,7 @@
                 "type": "null"
               }
             ],
-            "description": "How its version in use went live, from its deploy record: approved by an Approver, or with approval off and who had turned it off. Null for a draft, and for a version no record counts for or with no Approver on record."
+            "description": "How its version in use went live, from its deploy record: approved by an Approver, or with approval off and who had turned it off. Null for a draft, for one the platform turned off (changed_outside), and for a version no record counts for or with no Approver on record."
           }
         },
         "required": [
@@ -27417,6 +27479,97 @@
         "summary": "Get Run",
         "tags": [
           "orchestration"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/blocks": {
+      "get": {
+        "description": "Which of a run's blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
+        "operationId": "run_blocks_api_v1_runs__run_id__blocks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunBlocksView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Run Blocks",
+        "tags": [
+          "builder"
         ]
       }
     },

@@ -90,6 +90,28 @@ describe('the order of what needs you', () => {
     expect(wordsOf(row, NOW).title).toBe('LangGraph release check needs a fix')
   })
 
+  it('lists a workflow the platform turned off in Needs you, says why and its next step, and opens its page to turn it back on', () => {
+    const moved = { use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' } as const
+    const changed = { use_case_id: 'uc_changed', use_case_name: 'Software watchlist', why: 'changed_in_n8n' } as const
+    const home = { ...BOB, fixes: [moved, changed] } as HomeOut
+    expect(needsTotal(home)).toBe(needsTotal({ ...home, fixes: [] }) + 2)
+    const fixes = needsOf(home).shown.filter((need) => need.kind === 'fix')
+    const [first, second] = [fixes.find((need) => need.key === 'fix:uc_moved'), fixes.find((need) => need.key === 'fix:uc_changed')] as [Need, Need]
+    expect(groupOf(first)).toBe('now')
+    expect(lineOf(first, NOW)).toEqual({ tone: 'err', subject: 'Weekly closed tickets to Teams', rest: 'was turned off', short: 'turned off' })
+    expect(wordsOf(first, NOW)).toMatchObject({
+      title: 'Weekly closed tickets to Teams was turned off',
+      meta: 'Turned off',
+      why: 'A system it uses has another address or account now. Deploy to live again to turn it back on.',
+    })
+    expect(wordsOf(second, NOW)).toMatchObject({
+      title: 'Software watchlist was turned off',
+      why: 'Someone changed it in n8n outside the platform. Put it back to undo the change.',
+    })
+    expect(actionsOf(first)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_moved' }])
+    expect(actionsOf(second)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
+  })
+
   it('puts a reply from the team last of Do now, before the Set up group, and counts it', () => {
     const reply = (ALICE.replied as [FollowingUpItem])[0]
     const home: HomeOut = { ...BOB, replied: [reply], stopped: [STOP], stopped_total: 1 }

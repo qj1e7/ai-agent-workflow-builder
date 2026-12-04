@@ -17,7 +17,7 @@ from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.monitoring import AgentEvent, PendingEvent, user_actor
+from platform_api.monitoring import AgentEvent, CannotRetry, PendingEvent, user_actor
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -59,6 +59,7 @@ from platform_api.orchestration.n8n_calls import (
     NOT_THE_RUNNING_BLOCK,
     NOTHING_READ,
     RETRY_DELETED,
+    RETRY_NOTHING_TO_CARRY_ON,
     RETRY_UNREAD,
     SELF_TEST_FAILS,
     START_TOO_LATE,
@@ -174,7 +175,6 @@ from platform_api.orchestration.service import (
     ActiveModel,
     ActivityLogPort,
     CallbackMinter,
-    NotRetryable,
     approval_link,
     enqueue_announcement,
     request_for,
@@ -460,16 +460,23 @@ class NodeCalls:
         return FailedRun(run_id)
 
     async def retry_from(
-        self, workflow_id: str, execution: N8nExecutionId | None, test: bool
-    ) -> RetryFrom | NotRetryable:
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+    ) -> RetryFrom | CannotRetry:
         """Where a failed run of this workflow may carry on from, by the checks its first call
         makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
         ours that calls the platform, whose call checks the version again. From any other stop,
-        or one n8n has no failure for, the run starts again from its trigger. A test run always
-        starts again from its trigger: n8n's retry isn't a run by hand, so n8n may run a block
-        that has pinned output for real, and the start checks every block has its pin."""
+        or one n8n has no failure for, the run starts again from its trigger when `starts_again`
+        says it may, as only a run that stopped before its write step may. n8n retries only an
+        execution that failed, so a run that may not, with no failure n8n holds, can't be
+        retried. A test run always starts again from its trigger: n8n's retry isn't a run by
+        hand, so n8n may run a block that has pinned output for real, and the start checks every
+        block has its pin."""
         if await self._workflows.deleted(workflow_id):
-            return NotRetryable(RETRY_DELETED)
+            return CannotRetry(RETRY_DELETED)
         own = await self._workflows.workflow(workflow_id)
         version = None
         if execution is not None:
@@ -478,17 +485,22 @@ class NodeCalls:
             if ran is not None and ran.version_id is not None:
                 version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
-            return NotRetryable(refused)
-        if test or execution is None or self._failures is None:
+            return CannotRetry(refused)
+        if test or self._failures is None:
             return FromTheTrigger()
-        match await self._failures.failure(execution):
+        found = None if execution is None else await self._failures.failure(execution)
+        match found:
             case TryLater():
-                return NotRetryable(RETRY_UNREAD)
-            case FailedExecution(block=block) if block is not None and calls_platform(
+                return CannotRetry(RETRY_UNREAD)
+            case FailedExecution(block=block) as failed if block is not None and calls_platform(
                 str(block.get("type"))
             ):
-                return FromTheStop()
-            case _:
+                return FromTheStop(failed.changed)
+            case FailedExecution() as failed:
+                return FromTheTrigger(failed.changed, failed.node)
+            case None if not starts_again:
+                return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+            case None:
                 return FromTheTrigger()
 
     async def sweep(self) -> list[RunId]:

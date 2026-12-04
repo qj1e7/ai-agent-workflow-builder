@@ -30,8 +30,8 @@ export interface Viewer {
   readonly approver: boolean
 }
 
-/** A workflow changed outside the platform reads Paused, marked as a problem, as the sketch draws it (ADR 0058, decision 5). */
-const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft', changed_outside: 'Paused' }
+/** Nobody paused a workflow the platform turned off, because a system it uses moved or it was changed in n8n, so it never reads Paused. */
+const LIFE_WORDS: Readonly<Record<UseCaseView['state'], string>> = { on: 'On', paused: 'Paused', draft: 'Draft', changed_outside: 'Turned off' }
 
 /** Starts no run: paused by a person, or turned off because it was changed outside the platform. */
 export const isOff = (state: UseCaseView['state']): boolean => state === 'paused' || state === 'changed_outside'
@@ -84,7 +84,7 @@ export const LAST_RUN_STOPPED = 'On · last run stopped'
 export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>): Status {
   if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
   if (useCase.state === 'paused') return { four: 'paused', label: 'Paused', tone: undefined }
-  if (useCase.state === 'changed_outside') return { four: 'paused', label: 'Paused', tone: 'bad' }
+  if (useCase.state === 'changed_outside') return { four: 'paused', label: LIFE_WORDS.changed_outside, tone: 'bad' }
   if (useCase.state === 'draft') return { four: 'draft', label: 'Draft', tone: undefined }
   const { last_run: last } = useCase
   switch (last?.state) {
@@ -212,8 +212,8 @@ type ByHandFacts = Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'st
 export const runsOnlyByHand = ({ state, schedule, start_refused: refused }: ByHandFacts): boolean => state === 'on' && !schedule && !refused
 
 export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string {
-  if (isOff(useCase.state)) return 'Paused'
-  if (useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return 'Not running'
+  if (useCase.state === 'paused') return 'Paused'
+  if (useCase.state === 'changed_outside' || useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return 'Not running'
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.next_run_at ? nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone) : 'Not scheduled'
 }

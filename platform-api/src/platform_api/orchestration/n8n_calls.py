@@ -77,6 +77,7 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    WRITE_STOP_ADVICE,
     ApprovalId,
     Digest,
     N8nExecutionId,
@@ -1000,6 +1001,10 @@ class FromTheStop:
     platform. Its call is the retry's first, so it checks the version again before any block
     after it runs (2.3.10)."""
 
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which ran before the stop. n8n's
+    retry keeps them as they ran."""
+
 
 @dataclass(frozen=True)
 class FromTheTrigger:
@@ -1007,16 +1012,28 @@ class FromTheTrigger:
     blocks runs. n8n's retry keeps every block before the stop as it ran, Record the run too, so
     a stop at one of n8n's own blocks would run on with nothing checked."""
 
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped.
+    Starting again from the trigger runs them again."""
+    stopped_at: str | None = None
+    """The block n8n's record says the run stopped at, where n8n's own retry would pick up."""
+
 
 type RetryFrom = FromTheStop | FromTheTrigger
 
-RETRY_DELETED = "This workflow was deleted, so the run can't be retried."
-RETRY_NOT_ON = "This workflow is not on, so the run can't be retried."
+RETRY_DELETED = "This workflow was deleted, so the run can’t be retried."
+RETRY_NOT_ON = "This workflow is not on, so the run can’t be retried."
 RETRY_UNKNOWN_PUBLISHER = (
-    "Someone we don't know published this version, so the run can't be retried."
+    "Someone we don’t know published this version, so the run can’t be retried."
 )
-RETRY_VERSION_FAILED = "This version failed the check, so the run can't be retried."
-RETRY_UNREAD = "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
+RETRY_VERSION_FAILED = "This version failed the check, so the run can’t be retried."
+RETRY_UNREAD = "n8n can’t be read just now, so the run can’t be retried yet. Try again in a minute."
+RETRY_NOTHING_TO_CARRY_ON = (
+    "n8n has no failed step in this run to carry on from, so the run can’t be retried. "
+    f"{WRITE_STOP_ADVICE}"
+)
+"""Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
+an execution that failed, and this one finished, still runs, or is gone."""
 
 
 def retry_refusal(
@@ -1097,6 +1114,8 @@ class FailedExecution:
     message: str | None
     block: Mapping[str, Any] | None = None
     """The failed block as the execution ran it, when n8n's record holds it."""
+    changed: tuple[str, ...] = ()
+    """n8n's own blocks that could change or send something, which the execution ran."""
 
 
 @dataclass(frozen=True)

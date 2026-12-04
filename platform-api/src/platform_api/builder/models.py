@@ -208,6 +208,7 @@ class UseCaseAgentView(WireModel):
 
 
 type UseCaseState = Literal["draft", "on", "paused", "changed_outside"]
+type OffBecause = Literal["system_moved", "changed_in_n8n"]
 OFF: frozenset[UseCaseState] = frozenset({"paused", "changed_outside"})
 """The states that start no run until a person acts."""
 
@@ -419,6 +420,21 @@ class UseCaseView(WireModel):
         "Approver approved, in plain words, one per line. Its versions are as the platform kept "
         "them: the change made in n8n is never kept as a version. Empty otherwise.",
     )
+    drafted_id: str | None = Field(
+        default=None,
+        description="While it is a draft that a drafted workflow set up, as one whose deploy's "
+        "test run failed: that drafted workflow, whose Deploy to live "
+        "(POST /api/v1/drafted-workflows/{drafted_id}/deploy) puts it live. Null otherwise, as "
+        "for a Planner layout, whose Deploy to live is "
+        "POST /api/v1/use-cases/{use_case_id}/deploy.",
+    )
+    turned_off: OffBecause | None = Field(
+        default=None,
+        description="While state is changed_outside, why the platform turned it off: "
+        "system_moved, a system its deploy record names has another address or account now, so "
+        "Deploy to live again turns it back on; or changed_in_n8n, someone changed it in n8n, so "
+        "Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
+    )
     deployed_with_approval_off: bool = Field(
         default=False,
         description="While state is changed_outside: the version Put back writes went live by "
@@ -428,8 +444,9 @@ class UseCaseView(WireModel):
     went_live: WentLiveView | None = Field(
         default=None,
         description="How its version in use went live, from its deploy record: approved by an "
-        "Approver, or with approval off and who had turned it off. Null for a draft, and for a "
-        "version no record counts for or with no Approver on record.",
+        "Approver, or with approval off and who had turned it off. Null for a draft, for one the "
+        "platform turned off (changed_outside), and for a version no record counts for or with "
+        "no Approver on record.",
     )
     keys_renewed: list[KeyRenewedView] = Field(
         default_factory=list[KeyRenewedView],
@@ -1184,20 +1201,24 @@ class DraftList(WireModel):
     )
 
 
-FixReason = Literal["cant_run", "not_deployed"]
+FixReason = Literal["cant_run", "not_deployed", "system_moved", "changed_in_n8n"]
 
 
 def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
     """The workflows that start no run until a person acts. A run that stopped waits out of
-    Needs you while its workflow is one, since the workflow's Paused pill says what to do."""
+    Needs you while its workflow is one, since the workflow's own state says what to do."""
     return {UseCaseId(view.use_case_id) for view in views if view.state in OFF}
 
 
-def fix_of(view: UseCaseView) -> FixReason | None:
-    """Why a workflow that is on can't run: no deploy record counts for its version in use, or
+def fix_of(view: UseCaseView, operator: bool) -> FixReason | None:
+    """Why a workflow needs someone before it can run. One the platform turned off needs an
+    Operator, whose one next step is Deploy to live again or Put back, so it is never for an
+    Approver. One that is on can't run when no deploy record counts for its version in use, or
     it has a stop, which its page says how to fix to both roles. A risk note never is one. A
     workflow that could not move to n8n has no button, so it is not here. One rule for the pill
     and for Home's Needs you row, so a workflow whose every run is refused never reads On."""
+    if view.turned_off is not None:
+        return view.turned_off if operator else None
     if view.state != "on":
         return None
     if view.not_deployed is not None:

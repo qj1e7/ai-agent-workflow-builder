@@ -682,6 +682,11 @@ describe('the set-up card after Set up', () => {
     expect(text(html)).not.toContain('Remove the step')
   })
 
+  it('says a step the person’s words left out in their terms, never that they removed it (walk 5, M1-03)', () => {
+    const asked = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: true }] }
+    expect(stepRows(building({ planner: asked }))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+  })
+
   it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {
     const html = render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />)
     expect(stepRows(html)).toHaveLength(1)
@@ -729,7 +734,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run didn\'t pass, so it stays off. Nothing went live.')
+    expect(text(html)).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 
@@ -744,7 +749,7 @@ describe('the set-up card after Set up', () => {
     const no = { ...READY, can_deploy: false, why_not_deploy: 'This platform isn\'t connected to n8n, so nothing can go live.' }
     const html = building({ planner: no })
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('This platform isn\'t connected to n8n, so nothing can go live.')
+    expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
     expect(html).not.toMatch(/<button[^>]*disabled/)
   })
 

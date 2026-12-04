@@ -44,6 +44,7 @@ import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
 import { removeStep, stepRemoved } from './card'
+import { stepWords } from './approvalStep'
 import { Answer, RefusedCard, startOf, type Page } from './AnswerCards'
 import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
@@ -589,6 +590,13 @@ describe('the card’s starting Approval step', () => {
     expect(stepRemoved(removeStep(start.form, false))).toBe(false)
   })
 
+  it('says the person asked for no approval, never that they removed it, until they remove it themselves (walk 5, M1-03)', () => {
+    const start = startOf(setupNoStep as SetupCardReply, 'create a ticket without approval')
+    expect(stepWords(start.form)).toBe('None. You asked for no approval, so nothing waits for an Approver on each run.')
+    const pressed = removeStep(removeStep(start.form, false), true)
+    expect(stepWords(pressed)).toBe('None. You removed it, so nothing waits for an Approver on each run.')
+  })
+
   it('starts with the step when the reply says to ask before writes', () => {
     expect(stepRemoved(startOf(setupCard as SetupCardReply, 'create a ticket').form)).toBe(false)
   })
@@ -608,10 +616,11 @@ describe('a refusal', () => {
     expect(html).toContain('<p>You can’t approve your own work. You wrote <q>approve it myself</q>.</p>')
   })
 
-  it('sends the person to Settings for the approval switch, with no button', () => {
-    const html = draw(refusedSwitch as PlannerReply)
-    expect(text(html)).toContain('Only an Approver can change this in Settings, Approval.')
-    expect(buttons(html)).toEqual([])
+  it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
+    const reply = refusedSwitch as PlannerReply
+    const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
+    expect(said.split('Only an Approver can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
+    expect(buttons(draw(reply))).toEqual([])
   })
 
   it('has only the way to say it another way when nothing was left after the refused part', () => {
@@ -874,7 +883,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
   const retriedBy = (model: RunModel, by: string): RunModel =>
     foldWire(model, [{ run_id: 'run_01JB9', seq: model.seq + 1, ts: '2026-11-04T02:20:00Z', actor: { kind: 'user', id: by, display: by }, summary: '', kind: 'run_retried', data: { leg: 'work', attempt: 2 } }], 'run_01JB9')
 
-  function card(model: RunModel, { me = ALICE, beside = false, shownInPanel = false }: { me?: Me; beside?: boolean; shownInPanel?: boolean } = {}): string {
+  function card(
+    model: RunModel,
+    { me = ALICE, beside = false, shownInPanel = false, advice = troubleshooting as TroubleshootingOut }: { me?: Me; beside?: boolean; shownInPanel?: boolean; advice?: TroubleshootingOut } = {},
+  ): string {
     const story = storyOf({
       run: { run_id: 'run_01JB9', started_at: '2026-11-04T02:14:00Z' },
       live: { shown: model, head: model, loadedUpTo: model.seq },
@@ -882,7 +894,7 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
       nameOf,
       useCase,
       approval: undefined,
-      advice: troubleshooting as TroubleshootingOut,
+      advice,
       adviceLoading: false,
       modelOff: false,
       now: new Date((model.chat.at(-1)?.at ?? 0) + 3_600_000),
@@ -968,8 +980,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 
   it('a stop that can’t be retried offers Report to support once: on the card, or in the panel while the panel shows the run', () => {
     const unretryable = replay(runFailure.map((item) => (item.kind === 'run_failed' ? { ...item, data: { ...item.data, retryable: false } } : item)))
-    expect(buttons(card(unretryable))).toEqual(['Open', 'Report to support'])
-    expect(buttons(card(unretryable, { beside: true, shownInPanel: true }))).toEqual([])
+    const fixture = troubleshooting as TroubleshootingOut
+    const advice: TroubleshootingOut = { ...fixture, answers: { ...fixture.answers, retry: { possible: false, asks_again: false }, next: 'report' } }
+    expect(buttons(card(unretryable, { advice }))).toEqual(['Open', 'Report to support'])
+    expect(buttons(card(unretryable, { advice, beside: true, shownInPanel: true }))).toEqual([])
   })
 
   it('keeps following its run when the chat draws it again, after a retry took the run off the stopped list', () => {

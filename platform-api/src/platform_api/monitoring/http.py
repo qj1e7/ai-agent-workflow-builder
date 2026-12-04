@@ -20,6 +20,7 @@ from platform_api.monitoring.troubleshooter import (
     AskedCause,
     CauseFinder,
     FoundCause,
+    RetryChecks,
     answers,
     asks_the_model,
     explain_failure,
@@ -81,6 +82,11 @@ def _cause_wait_seconds(request: Request) -> float:
     return getattr(request.app.state, "cause_wait_seconds", CAUSE_WAIT_SECONDS)
 
 
+def _retry_checks(request: Request) -> RetryChecks | None:
+    """The orchestrator, whose check the retry press acts on."""
+    return getattr(request.app.state, "orchestrator", None)
+
+
 Log = Annotated[ActivityLog, Depends(_activity_log)]
 AppSettings = Annotated[Settings, Depends(_settings)]
 KeepAlive = Annotated[float, Depends(_keep_alive_seconds)]
@@ -88,6 +94,7 @@ Recheck = Annotated[float, Depends(_recheck_seconds)]
 Directory = Annotated[PeopleDirectory, Depends(_people)]
 Finder = Annotated[CauseFinder | None, Depends(_cause_finder)]
 CauseWait = Annotated[float, Depends(_cause_wait_seconds)]
+Checks = Annotated[RetryChecks | None, Depends(_retry_checks)]
 
 router = APIRouter()
 
@@ -206,6 +213,7 @@ async def troubleshoot(
     settings: AppSettings,
     finder: Finder,
     wait: CauseWait,
+    checks: Checks,
     find_cause: Annotated[
         bool, Query(description="Ask the AI model for the cause and the failed part.")
     ] = False,
@@ -220,12 +228,16 @@ async def troubleshoot(
     if find_cause and finder is not None and asks_the_model(failure.data):
         summaries = [e.summary for e in events]
         found = await _found(finder, AskedCause(run_id, failure.seq, failure.data, summaries, wait))
+    check = None if checks is None else await checks.check_retry(run_id)
     return TroubleshootingOut(
         run_id=run_id,
         failure=failure.data,
-        advice=explain_failure(failure.data, principal.n8n_access),
+        advice=explain_failure(failure.data, principal.n8n_access, check),
         answers=answers(
-            failure.data, failure.ts.astimezone(settings.team_time_zone), principal.n8n_access
+            failure.data,
+            failure.ts.astimezone(settings.team_time_zone),
+            principal.n8n_access,
+            check,
         ),
         found=found,
     )

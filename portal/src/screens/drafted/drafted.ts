@@ -4,6 +4,9 @@ import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
 import { DECLINED, WAITING } from '../run/approvalWords'
 
+/** The platform's own words with each straight apostrophe curled, as every other word on the page has it. */
+export const curly = (words: string): string => words.replaceAll("'", '’')
+
 export interface PillWords {
   readonly label: string
   readonly tone: StageTone | 'on'
@@ -22,6 +25,7 @@ const DEPLOYING_PILL: PillWords = { label: 'Deploying', tone: 'wait' }
 const IN_N8N: PillWords = { label: 'In n8n', tone: 'quiet' }
 export const ON: PillWords = { label: 'On', tone: 'on' }
 const PAUSED: PillWords = { label: 'Paused', tone: 'quiet' }
+const TURNED_OFF: PillWords = { label: 'Turned off', tone: 'bad' }
 const DISCARDED: PillWords = { label: 'Discarded', tone: 'quiet' }
 
 /**
@@ -40,7 +44,7 @@ export function draftedPill(state: DraftedWorkflowView['state'], inN8n = false, 
     case 'deploying':
       return DEPLOYING_PILL
     case 'deployed':
-      return life === 'paused' || life === 'changed_outside' ? PAUSED : life === 'draft' ? DRAFT : ON
+      return life === 'paused' ? PAUSED : life === 'changed_outside' ? TURNED_OFF : life === 'draft' ? DRAFT : ON
     case 'waiting':
       return WAITING
     case 'declined':
@@ -276,7 +280,7 @@ export function deployLines(view: Facts): DeployLine[] {
     lines.push(deploy.stuck ? { tone: 'said', words: deploy.words ?? NOT_TAKEN } : BY_DEPLOY_STATE[deploy.state](deploy, view))
   }
   if (view.approval_off && view.can_deploy) lines.push({ tone: 'note', words: APPROVAL_OFF_WORDS })
-  return lines
+  return lines.map((line) => ({ ...line, words: curly(line.words) }))
 }
 
 export const DEPLOY_AGAIN = 'Deploy to live again'
@@ -293,8 +297,6 @@ const placeWords = (address: string | null, account: string | null): string => `
 
 /** One system that moved, as the sketch draws it: where it was, and where the platform holds it now. */
 export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWords(moved.was_address, moved.was_account)}, now ${placeWords(moved.address, moved.account)}`
-
-const curly = (words: string): string => words.replaceAll("'", '’')
 
 /**
  * Where Deploy to live again stands, in the card's own words: the stage's line, and for an Operator the platform's reason it can't be
@@ -319,7 +321,7 @@ const plain = (words: string): string => words.replaceAll('’', "'")
  */
 export function deployWords(view: Facts): string {
   const lines = deployLines(view).map((line) => line.words)
-  const why = view.why_not_deploy
+  const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
   return [...lines, why !== null && !lines.some((line) => plain(line) === plain(why)) ? why : null].filter(Boolean).join(' ')
 }
 

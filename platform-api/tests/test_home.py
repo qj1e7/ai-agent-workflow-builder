@@ -13,6 +13,7 @@ from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, Home, TeamRequests, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.models import WatchedSoftwareView
+from platform_api.monitoring import CannotRetry
 from platform_api.orchestration import (
     AnyApprover,
     ApprovalPolicy,
@@ -24,7 +25,7 @@ from platform_api.orchestration.connections import Reading
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people import Person
 from platform_api.orchestration.people_store import People, PersonRow
-from platform_api.orchestration.person_runs import runs_of
+from platform_api.orchestration.person_runs import PersonRuns, runs_of
 from platform_api.orchestration.runs import (
     AwaitingApproval,
     Failed,
@@ -34,7 +35,7 @@ from platform_api.orchestration.runs import (
     StepName,
     Succeeded,
 )
-from platform_api.orchestration.service import RunDetail
+from platform_api.orchestration.service import Orchestrator, RunDetail
 from platform_api.orchestration.store import RunRecord
 from platform_api.shared import (
     TEAM_TIME_ZONE,
@@ -539,6 +540,39 @@ async def test_a_stopped_run_shows_to_the_operators_who_started_or_own_it_with_t
         assert item["advice"]["suggested_action"] == "retry"
     for not_a_party in ("dave", "bob"):
         assert (await lab.home(not_a_party))["stopped"] == [], not_a_party
+
+
+@dataclass
+class Refused:
+    """The orchestrator's runs, with each stop's check refusing a retry its own kind allows."""
+
+    runs: Orchestrator
+
+    async def runs_for(self, viewer: Principal) -> PersonRuns:
+        found = await self.runs.runs_for(viewer)
+        refused = CannotRetry("The workflow changed in n8n.", "test_again")
+        return replace(found, stopped=tuple(replace(s, retry=refused) for s in found.stopped))
+
+
+async def test_a_stopped_row_offers_a_retry_only_when_the_check_the_press_makes_allows_it(
+    lab: Lab,
+):
+    use_case_id = await workflow(lab, owner="alice")
+    await stopped_run(lab, use_case_id)
+    lab.app.state.home = Home(
+        lab.app.state.builder,
+        Refused(lab.h.orchestrator),
+        lab.people,
+        lab.app.state.team_requests,
+        lab.rig.connections,
+        lab.app.state.watchlist,
+    )
+
+    (item,) = (await lab.home("alice"))["stopped"]
+
+    assert item["retryable"] is False
+    assert item["advice"]["suggestion"] == "The workflow changed in n8n."
+    assert item["advice"]["suggested_action"] == "test_again"
 
 
 async def test_a_stopped_run_leaves_home_when_it_is_retried_or_a_newer_run_starts(lab: Lab):

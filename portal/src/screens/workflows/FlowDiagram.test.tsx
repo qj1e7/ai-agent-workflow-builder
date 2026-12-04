@@ -79,6 +79,7 @@ describe("the key's swatches", () => {
     expect(rule('kd-wait')).toContain('var(--wait-line)')
     expect(rule('kd-err')).toContain('var(--stop)')
     expect(rule('kd-todo')).toMatch(/dashed/)
+    expect(rule('kd-notrun'), 'a step that never ran is dashed like one not reached').toMatch(/dashed/)
     expect(rule('kd')).toContain('var(--edge)')
     expect(css).not.toContain('--line-strong')
   })

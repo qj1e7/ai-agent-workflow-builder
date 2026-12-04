@@ -273,7 +273,7 @@ export function DeployApproval({ view, now = new Date() }: { view: DeployApprova
         </section>
       ) : null}
       {waiting && view.you_can_decide && !view.change && !view.fix && !view.again ? <p className={styles['said']}>{NEEDS_YOUR_APPROVAL}</p> : null}
-      {view.change ? <ChangeEvidence change={view.change} /> : null}
+      {view.change ? <ChangeEvidence change={view.change} waiting={waiting} /> : null}
       <p className={styles['said']} data-in-short>
         <Words segments={report.in_short} />
       </p>

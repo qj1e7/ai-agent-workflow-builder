@@ -245,7 +245,18 @@ function connectionWords(item: ConnectionItem, now: Date): ItemWords {
   }
 }
 
+/** Why the platform turned a workflow off, and the one next step its page offers an Operator, in the banner's words. */
+const TURNED_OFF_WHY: Readonly<Record<TurnedOff, string>> = {
+  system_moved: 'A system it uses has another address or account now. Deploy to live again to turn it back on.',
+  changed_in_n8n: 'Someone changed it in n8n outside the platform. Put it back to undo the change.',
+}
+
+type TurnedOff = Extract<FixItem['why'], 'system_moved' | 'changed_in_n8n'>
+
+const turnedOff = (why: FixItem['why']): why is TurnedOff => why === 'system_moved' || why === 'changed_in_n8n'
+
 function fixWords(item: FixItem): ItemWords {
+  if (turnedOff(item.why)) return { tone: 'bad', title: `${item.use_case_name} was turned off`, meta: 'Turned off', lines: [], note: null, why: TURNED_OFF_WHY[item.why] }
   return { tone: 'bad', title: `${item.use_case_name} needs a fix`, meta: 'Needs a fix', lines: [], note: null, why: null }
 }
 
@@ -391,7 +402,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
         ? line('wait', need.item.name, `moved to ${need.item.moved_to} on GitHub`, 'moved')
         : line('wait', need.item.name, 'can’t be found on GitHub', 'not found')
     case 'fix':
-      return line('err', need.item.use_case_name, 'needs a fix')
+      return turnedOff(need.item.why) ? line('err', need.item.use_case_name, 'was turned off', 'turned off') : line('err', need.item.use_case_name, 'needs a fix')
     case 'confirmation':
       return need.item.kind === 'approver'
         ? line('wait', need.item.about_name ?? 'A new person', 'waits to be confirmed as an Approver', 'waits to be confirmed')
@@ -427,7 +438,7 @@ export function actionsOf(need: Need, modelOff = false): readonly Action[] {
     case 'address':
       return [{ kind: 'open', label: 'Show it on the watchlist', to: softwarePath(need.item.software_id), item: { kind: 'software', id: need.item.software_id } }]
     case 'fix':
-      return [{ kind: 'open', label: 'See what to fix', to: `/workflows/${need.item.use_case_id}` }]
+      return [{ kind: 'open', label: turnedOff(need.item.why) ? 'Turn it back on' : 'See what to fix', to: `/workflows/${need.item.use_case_id}` }]
     case 'confirmation':
       return [{ kind: 'open', label: 'Review in Settings', to: need.item.kind === 'approver' ? '/settings?tab=people' : '/settings?tab=model' }]
     case 'stopped':

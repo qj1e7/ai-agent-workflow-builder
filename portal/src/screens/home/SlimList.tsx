@@ -60,7 +60,7 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
 
 function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }) {
   const pill = statusPill(useCase)
-  // Paused is one word with one mark here, whatever stopped it. Why it stopped is said on its own page.
+  // Paused is one quiet mark here. Why a workflow stopped is said on its own page.
   const tone = pill.label === 'Paused' ? undefined : pill.tone
   const { label } = pill
   return (

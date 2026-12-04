@@ -4,7 +4,8 @@ import { isOperator } from '../../api/me'
 import type { ApprovalView, Me, RunView, UseCaseView } from '../../api/types'
 import { declineReasons, foundOf } from './decision'
 import type { LiveRun } from './liveRun'
-import { planOf, stationsOf, type RunModel, type Station } from './runModel'
+import { useRunBlocks } from '../../api/workflowQueries'
+import { isFinished, planOf, stationsOf, type BlocksRan, type RunModel, type Station } from './runModel'
 import { stageAnswers, type Answer } from './stageAnswers'
 import { settledOf, stageFactsOf, triggerWords, type NameOf, type Settled, type StageFacts } from './words'
 import type { TroubleshootingProps } from './Outcome'
@@ -50,13 +51,15 @@ export interface StoryInputs {
   readonly adviceLoading: boolean
   readonly modelOff: boolean
   readonly now: Date
+  /** Which of the run's blocks ran, for a workflow of n8n blocks. It colours the steps only once the run shown has ended. */
+  readonly ran?: BlocksRan | null
 }
 
 /** The run's story from what was read: the pure part of useRunStory, so a card can be drawn from fixture events. */
-export function storyOf({ run, live, me, nameOf, useCase, approval, advice, adviceLoading, modelOff, now }: StoryInputs): Omit<RunStory, 'useCase' | 'approvalId'> {
+export function storyOf({ run, live, me, nameOf, useCase, approval, advice, adviceLoading, modelOff, now, ran = null }: StoryInputs): Omit<RunStory, 'useCase' | 'approvalId'> {
   const { shown, head, loadedUpTo } = live
   const quick = declineReasons(useCase?.template)
-  const stations = stationsOf(shown, planOf(useCase), triggerWords(shown, useCase?.schedule ?? null, nameOf, run.started_at))
+  const stations = stationsOf(shown, planOf(useCase), triggerWords(shown, useCase?.schedule ?? null, nameOf, run.started_at), isFinished(shown.phase) ? ran : null)
   const found = foundOf(head.found, approval?.found)
   return {
     model: shown,
@@ -94,6 +97,8 @@ export function useRunStory(run: RunView, live: LiveRun): RunStory {
   const approval = useApproval(approvalId ?? '', { poll: waiting, enabled: approvalId !== null })
   const attempt = live.head.chat.filter((item) => item.kind === 'retried').length
   const troubleshoot = useTroubleshoot(run.run_id, live.shown.phase.state === 'failed' && live.head.phase.state === 'failed', attempt)
-  const story = storyOf({ run, live, me, nameOf, useCase: useCase.data, approval: approval.data, advice: troubleshoot.data, adviceLoading: troubleshoot.isPending, modelOff, now: new Date() })
+  const blocks = (useCase.data?.blocks?.length ?? 0) > 0
+  const ran = useRunBlocks(blocks ? { runId: run.run_id, seq: run.last_seq, ended: isFinished(run) } : null).data ?? null
+  const story = storyOf({ run, live, me, nameOf, useCase: useCase.data, approval: approval.data, advice: troubleshoot.data, adviceLoading: troubleshoot.isPending, modelOff, now: new Date(), ran })
   return { ...story, useCase, approvalId }
 }

@@ -80,6 +80,10 @@
   border-style: dashed;
 }
 
+.kd-notrun {
+  border-style: dashed;
+}
+
 .scroll {
   overflow-x: auto;
   padding: var(--space-3) var(--space-3) var(--space-1) 0;

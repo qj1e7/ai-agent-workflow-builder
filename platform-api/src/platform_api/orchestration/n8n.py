@@ -9,6 +9,7 @@ import asyncio
 import logging
 import secrets
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -28,7 +29,11 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, pin_for_tests
+from platform_api.orchestration.workflow_check import (
+    ERROR_WORKFLOW,
+    pin_for_tests,
+    skipped_in_tests,
+)
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 
@@ -478,6 +483,8 @@ VOUCHED = frozenset({"running", "waiting"})
 """The only execution statuses whose node calls our API takes: n8n says the execution is live."""
 ENDED = frozenset({"success", "error", "crashed", "canceled"})
 """The statuses of an execution n8n will run no further."""
+ENDED_KEPT = 1024
+"""How many ended executions a process keeps the failure of: the ones it read last."""
 LANDED = frozenset({"running", "success", "error"})
 """A wake that met a 409 after an earlier try still landed when n8n shows the execution running
 or finished: the earlier try resumed it, and only its answer was lost."""
@@ -639,6 +646,9 @@ class ExecutionRecord:
     running: str | None = None
     """The block n8n runs now, the head of the execution stack it saved. Read only with the
     execution's data."""
+    workflow: Mapping[str, JsonValue] | None = None
+    """The workflow the execution ran, from its workflowData. Read only with the execution's
+    data."""
 
 
 @dataclass(frozen=True)
@@ -1008,6 +1018,7 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         node_runs(_at(execution.data, *result, "runData")),
         _settings_ran(execution),
         _running(execution),
+        execution.workflow_data,
     )
 
 
@@ -1579,8 +1590,14 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
 
 
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
+    could = skipped_in_tests(record.workflow or {})
     return FailedExecution(
-        execution_id, _facts(record), record.failed_node, record.error, record.failed_block
+        execution_id,
+        _facts(record),
+        record.failed_node,
+        record.error,
+        record.failed_block,
+        tuple(name for name in could if name in record.ran),
     )
 
 
@@ -1724,6 +1741,9 @@ class N8nWorkflows:
     def __init__(self, api: N8nApi, db: Database) -> None:
         self._api = api
         self._db = db
+        self._ended: OrderedDict[N8nExecutionId, FailedExecution | None] = OrderedDict()
+        """How each execution that ended ended, as `failure` answered it. n8n's record of an
+        ended execution no longer changes, and every read of a stopped run asks it."""
 
     async def error_workflow_id(self) -> str | None:
         """The error workflow, as the last bootstrap that was ready loaded it."""
@@ -1924,12 +1944,19 @@ class N8nWorkflows:
 
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
         """The block that failed and n8n's words for it, from n8n's own record. None unless n8n
-        has the execution and it ended in an error."""
+        has the execution and it ended in an error. n8n is asked once for one that ended."""
+        if execution_id in self._ended:
+            return self._ended[execution_id]
         try:
             record = await self._api.execution(execution_id)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
             return N8N_UNREADABLE
-        if record is None or record.status != "error":
-            return None
-        return _failed(execution_id, record)
+        found = (
+            None if record is None or record.status != "error" else _failed(execution_id, record)
+        )
+        if record is not None and record.status in ENDED:
+            self._ended[execution_id] = found
+            if len(self._ended) > ENDED_KEPT:
+                self._ended.popitem(last=False)
+        return found

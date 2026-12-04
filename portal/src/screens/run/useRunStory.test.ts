@@ -6,6 +6,36 @@ import { announcementOf, logRowsOf, runPill, stageWords } from './words'
 const event = (seq: number, kind: string, data: Record<string, unknown>) => ({ run_id: 'run_1', seq, ts: '2026-12-03T02:35:46Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: '', kind, data })
 
 describe('a test run’s story', () => {
+  it('draws only the blocks n8n ran as done on the run page, once n8n’s record is in (walk 5, M3-01)', () => {
+    const model = foldWire(
+      emptyModel,
+      [event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }), event(2, 'run_succeeded', { outcome: 'nothing_to_write' })],
+      'run_1',
+    )
+    const useCase = {
+      plan: [
+        { key: 'step_1', name: 'Read closed tickets', description: 'Reads Jira', kind: 'step' },
+        { key: 'step_2', name: 'Shape releases', description: 'Does something the checker can’t describe', kind: 'step' },
+      ],
+      agents: [],
+      schedule: null,
+    } as unknown as Parameters<typeof storyOf>[0]['useCase']
+    const story = storyOf({
+      run: { run_id: 'run_1', started_at: '2026-12-03T02:35:46Z', test: true },
+      live: { shown: model, head: model, loadedUpTo: model.seq },
+      me: undefined,
+      nameOf: (id) => id,
+      useCase,
+      approval: undefined,
+      advice: undefined,
+      adviceLoading: false,
+      modelOff: false,
+      now: new Date('2026-12-03T02:40:00Z'),
+      ran: { states: { 'Read closed tickets': 'done' }, from_n8n: true },
+    })
+    expect(story.stations.map((station) => station.state)).toEqual(['done', 'done', 'notrun'])
+  })
+
   it('says Test run passed on its page, as its row in Recent runs does (walkthrough 2, E-10)', () => {
     const model = foldWire(
       emptyModel,

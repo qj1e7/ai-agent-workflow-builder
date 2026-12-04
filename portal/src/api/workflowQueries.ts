@@ -341,6 +341,22 @@ export function useRunInN8n(runId: string, seq: number, ended: boolean) {
   })
 }
 
+/**
+ * Which of a run's blocks ran, for the steps everyone reads, at the run's last event. Once the run ended it is read again a few times
+ * until n8n's own record is in. Off for a run on the shared run workflow, whose steps are its agents.
+ */
+export function useRunBlocks(run: { readonly runId: string; readonly seq: number; readonly ended: boolean } | null) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.runBlocks(user, run?.runId ?? '', run?.seq ?? 0),
+    queryFn: run ? async () => unwrap(await client.GET('/api/v1/runs/{run_id}/blocks', { params: { path: { run_id: run.runId } } })) : skipToken,
+    placeholderData: (before) => before,
+    refetchInterval: (query) => (run?.ended && query.state.data?.from_n8n === false && query.state.dataUpdateCount < RECORD_TRIES ? RECORD_EVERY_MS : false),
+    retry: false,
+  })
+}
+
 /** Asks the platform to look in n8n for this workflow now, once, as its In n8n tab opens (ENGINE-PLAN section 1, row 5). */
 export function useSweepOnOpen(useCaseId: string): void {
   const client = useApiClient()

@@ -1,4 +1,4 @@
-import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, N8nBlockView, RunOutcome, Trigger, UseCaseView, Verdict } from '../../api/types'
+import type { ApprovalStepStatus, ApproverRef, BlockKind, FailureReason, FailureStage, N8nBlockView, N8nRunState, RunBlocksView, RunOutcome, RunView, Trigger, UseCaseView, Verdict } from '../../api/types'
 import { runId as asRunId, type RunTime } from '../../stream/brand'
 import { parseEvent, type DataOf, type EventOf, type RunEvent } from '../../stream/parse'
 import type { StepIcon, StepState } from '../../ui/StepLine'
@@ -738,7 +738,13 @@ function stateOf(model: RunModel, station: Skeleton, index: number, current: num
   return index === current ? 'now' : 'todo'
 }
 
-const FACE: Readonly<Record<StepState, FaceState>> = { todo: 'idle', now: 'working', wait: 'waiting', done: 'success', err: 'error', no: 'idle', skip: 'stopped' }
+/** Which of a run's blocks ran, as GET /api/v1/runs/{run_id}/blocks answers it. */
+export type BlocksRan = Pick<RunBlocksView, 'states' | 'from_n8n'>
+
+/** A block's state in n8n's own record of the ended run. A block it doesn't name never ran. */
+const RAN_AS: Readonly<Record<N8nRunState | 'none', StepState>> = { done: 'done', failed: 'err', running: 'now', waiting: 'wait', none: 'notrun' }
+
+const FACE: Readonly<Record<StepState, FaceState>> = { todo: 'idle', now: 'working', wait: 'waiting', done: 'success', err: 'error', no: 'idle', skip: 'stopped' , notrun: 'idle' }
 const PLANNER: AgentRef = { id: PLANNER_ID, display: 'Planner' }
 
 /** Before any agent joins, the Planner is picking them under the first step, so its face is the one at work there, or stopped. */
@@ -795,12 +801,13 @@ function sentNothing(model: RunModel, station: Skeleton | undefined): boolean {
  * The run line: the workflow's blocks and nothing else. What started the run, one step per agent, the gate and the write.
  * The plan, when known, names the steps and fixes how many there are, so the line does not grow as agents join.
  */
-export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string): Station[] {
+export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, trigger: string, ran: BlocksRan | null = null): Station[] {
   const stations = skeleton(model, plan, trigger)
   const current = stationOf(stations, model.spot)
   const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
+  const record = ran?.from_n8n && fromBlocks(plan) ? ran.states : null
   return stations.map((station, index) => {
-    const reached = stateOf(model, station, index, current, failed)
+    const reached = record && station.key !== 'trigger' ? RAN_AS[record[station.label] ?? 'none'] : stateOf(model, station, index, current, failed)
     const state = reached === 'done' && sentNothing(model, station) ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]
@@ -814,6 +821,6 @@ export function declinedOf(model: RunModel): Declined | null {
   return phase.state === 'rejected' ? { by: phase.by, approvedBy: model.approvedBy, reason: model.declineReason } : null
 }
 
-export function isFinished(phase: Phase): boolean {
+export function isFinished(phase: Pick<Phase, 'state'> | { readonly state: RunView['state'] }): boolean {
   return ['succeeded', 'rejected', 'failed', 'skipped', 'expired', 'lost'].includes(phase.state)
 }
