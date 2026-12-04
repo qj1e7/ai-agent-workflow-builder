@@ -15,6 +15,7 @@ from agent_runtime.contract import WorkflowPlan
 from agent_runtime.fixing.events import FixHandedBackData, FixWidening
 
 CASES = {case.id: case for case in FIX.cases()}
+YES = "Ask for a yes"
 FIXABLE = (
     "fixable-renamed-repository",
     "fixable-jira-key-in-a-second-round",
@@ -112,6 +113,22 @@ def test_a_widened_fix_says_how_in_its_hand_back_and_keeps_the_draft_code_refuse
     assert (handed_back.why, handed_back.widened_by) == ("widened", "adds_a_write")
     draft = run.fixing.ledger.drafts[-1]
     assert run.fakes.revisions.refused == [(draft.plan, run.fixing.ledger.cause, "adds_a_write")]
+
+
+def test_the_plan_stored_is_the_plan_the_scope_check_passed():
+    """W13a review, minor 3: the scope check read a normalised copy of the draft and threw it away,
+    and the raw draft was simulated, checked and stored. A drafter that writes a default out as
+    another value n8n reads the same, as approvers true on an Ask for a yes, passed as inside, and
+    that value was what would be stored. The plan the check passed is the plan that goes on."""
+    case = CASES["fixable-renamed-repository"]
+    [draft] = case.drafts
+    assert not isinstance(draft, str)
+    loose = draft.model_copy(update={"set": {**draft.set, YES: {"approvers": True}}})
+    run = run_case(case.model_copy(update={"drafts": [loose]}))
+    [stored] = run.fakes.revisions.stored
+    [asked] = [b for b in case.version.plan().blocks if b.name == YES]
+    assert [b for b in stored.blocks if b.name == YES] == [asked]
+    assert stored == run.fakes.simulation.versions[-1], "the plan simulated is the plan stored"
 
 
 def test_a_hand_back_for_anything_else_names_no_widening():
