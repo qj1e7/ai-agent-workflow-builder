@@ -504,11 +504,11 @@ class NodeCalls:
         or one n8n has no failure for, the run starts again from its trigger when `starts_again`
         says it may, as only a run that stopped before its write step may. n8n retries only an
         execution that failed, so a run that may not, with no failure n8n holds, can't be
-        retried. A test run always starts again from its trigger: n8n's retry isn't a run by
-        hand, so n8n may run a block that has pinned output for real, and the start checks every
-        block has its pin. `earlier`: the run's other executions, oldest first. A start again
-        makes a new execution whose run data starts fresh, so what the run ran is read from
-        every one, and none may still be running."""
+        retried. A test run always starts again from its trigger, once n8n has ended its run:
+        n8n's retry isn't a run by hand, so n8n may run a block that has pinned output for real,
+        and the start checks every block has its pin. `earlier`: the run's other executions,
+        oldest first. A start again makes a new execution whose run data starts fresh, so what
+        the run ran is read from every one, and none may still be running."""
         if await self._workflows.deleted(workflow_id):
             return CannotRetry(RETRY_DELETED)
         own = await self._workflows.workflow(workflow_id)
@@ -520,10 +520,12 @@ class NodeCalls:
                 version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
             return CannotRetry(refused)
-        if test or self._failures is None:
+        if self._failures is None:
             return FromTheTrigger()
         if execution is None:
-            return FromTheTrigger() if starts_again else CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+            if starts_again or test:
+                return FromTheTrigger()
+            return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
         found = [await self._failures.failure(each) for each in (*earlier, execution)]
         ended = [each for each in found if each is None or isinstance(each, FailedExecution)]
         if any(isinstance(each, TryLater) for each in found):
@@ -532,6 +534,8 @@ class NodeCalls:
             return CannotRetry(RETRY_WAITS_WITHOUT_LIMIT, "report")
         if len(ended) < len(found):
             return CannotRetry(RETRY_STILL_RUNNING, "wait")
+        if test:
+            return FromTheTrigger()
         *before, newest = ended
         ran = _ran_in(ended)
         match newest:
