@@ -537,4 +537,10 @@ describe('a read that failed, and where each read came from', () => {
     const model = fold({ releases: 2, tags: ['0.165.0', '0.164.0'], source: 'GitHub', repo: 'fastapi/fastapi' })
     expect(model.chat).toMatchObject([{ kind: 'checked', newest: '0.165.0', problem: null, source: 'GitHub', software: 'fastapi/fastapi' }])
   })
+
+  it('keeps what the software check made of the newest release: not newer than our version, or the first check (walk 10, minor 10)', () => {
+    const model = fold({ software_id: 'sw_1', state: 'starting_point', newest: '1.2.25', software: 'LangGraph', source: 'GitHub' }, 'read_source')
+    expect(model.chat).toMatchObject([{ kind: 'checked', newest: '1.2.25', state: 'starting_point' }])
+    expect(fold({ releases: 1, tags: ['0.165.0'], source: 'GitHub', repo: 'fastapi/fastapi' }).chat).toMatchObject([{ kind: 'checked', state: null }])
+  })
 })
