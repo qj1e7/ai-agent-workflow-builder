@@ -659,6 +659,7 @@ def answers_per_minute_from_env(env: Mapping[str, str]) -> int:
         raise ConfigError("PLANNER_ANSWERS_PER_MINUTE must be a whole number of at least 1.")
     return int(raw)
 
+
 def db_pool_size_from_env(env: Mapping[str, str]) -> int:
     raw = env.get("DB_POOL_SIZE", "").strip()
     if not raw:
