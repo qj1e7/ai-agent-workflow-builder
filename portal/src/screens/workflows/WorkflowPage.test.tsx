@@ -1042,6 +1042,15 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
     expect(named(html)).toContain('Deploy to live again')
   })
 
+  it('names the way that works, with no button and no earlier decline, once a check refuses Deploy to live again (walk 7, S1-01)', () => {
+    const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. Jira project MOCK not found.'
+    const failed = againTestFailed as DeployAgainView
+    const refused: DeployAgainView = { ...failed, can_deploy: false, why_not_deploy: REFUSED, deploy: { ...failed.deploy!, state: 'declined', words: 'Too risky as it is' } }
+    const words = text(mainOf(render({ me: ALICE, useCase: MOVED, again: refused })))
+    expect(words).toContain(`Jira’s address or account changed. ${REFUSED}`)
+    expect(words).not.toMatch(/Deploy to live again|Declined/)
+  })
+
   it('keeps Put back for a change made in n8n, where no system moved', () => {
     const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved })
     expect(named(html)).toContain(PUT_BACK)

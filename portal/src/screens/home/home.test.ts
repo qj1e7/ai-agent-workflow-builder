@@ -102,7 +102,7 @@ describe('the order of what needs you', () => {
     expect(wordsOf(first, NOW)).toMatchObject({
       title: 'Weekly closed tickets to Teams was turned off',
       meta: 'Turned off',
-      why: 'A system it uses has another address or account now. Deploy to live again to turn it back on.',
+      why: 'A system it uses has another address or account now.',
     })
     expect(wordsOf(second, NOW)).toMatchObject({
       title: 'Software watchlist was turned off',

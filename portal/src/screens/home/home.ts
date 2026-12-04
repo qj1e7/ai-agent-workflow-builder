@@ -245,11 +245,18 @@ function connectionWords(item: ConnectionItem, now: Date): ItemWords {
   }
 }
 
-/** Why the platform turned a workflow off, and the one next step its page offers an Operator, in the banner's words. */
+/**
+ * Why the platform turned a workflow off, and for a change made in n8n the next step its page offers an Operator, in the banner's words.
+ * For a system that moved the step follows, as `movedStepOf` names it, since only the platform's answer says whether Deploy to live
+ * again may be pressed.
+ */
 const TURNED_OFF_WHY: Readonly<Record<TurnedOff, string>> = {
-  system_moved: 'A system it uses has another address or account now. Deploy to live again to turn it back on.',
+  system_moved: 'A system it uses has another address or account now.',
   changed_in_n8n: 'Someone changed it in n8n outside the platform. Put it back to undo the change.',
 }
+
+/** The workflow whose next step its page's banner decides (`movedStep`): one turned off because a system it uses moved. */
+export const movedStepOf = (need: Need): string | null => (need.kind === 'fix' && need.item.why === 'system_moved' ? need.item.use_case_id : null)
 
 type TurnedOff = Extract<FixItem['why'], 'system_moved' | 'changed_in_n8n'>
 

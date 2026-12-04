@@ -1,8 +1,13 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
-import type { HomeOut } from '../../api/types'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
+import { ApiProvider } from '../../api/context'
+import { deployAgainKey } from '../../api/draftedQueries'
+import { createDevSession } from '../../api/session'
+import type { DeployAgainView, HomeOut } from '../../api/types'
 import { needsOf } from './home'
 import { NeedRows } from './NeedsSection'
 
@@ -31,15 +36,29 @@ describe('Needs you’s two looks', () => {
     expect(html).not.toMatch(/_dot_/)
   })
 
-  it('draws the next step under a turned-off workflow’s tile, and not in the compact rows', () => {
+  it('draws the next step under a turned-off workflow’s tile, as its page’s banner says it, and not in the compact rows', () => {
     const home = { ...(aliceHome as unknown as HomeOut), fixes: [{ use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' as const }] }
-    const drawn = (tiles: boolean) =>
-      renderToStaticMarkup(
-        <MemoryRouter>
-          <NeedRows needs={needsOf(home).shown} now={NOW} more={null} tiles={tiles} {...(tiles ? { level: 3 as const } : {})} />
-        </MemoryRouter>,
+    const drawn = (tiles: boolean, again?: DeployAgainView) => {
+      const session = createDevSession(null)
+      const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+      if (again) client.setQueryData(deployAgainKey(session.cacheScope(), 'uc_moved'), again)
+      return renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+            <MemoryRouter>
+              <NeedRows needs={needsOf(home).shown} now={NOW} more={null} tiles={tiles} {...(tiles ? { level: 3 as const } : {})} />
+            </MemoryRouter>
+          </ApiProvider>
+        </QueryClientProvider>,
       )
-    expect(drawn(true)).toContain('Deploy to live again to turn it back on.')
-    expect(drawn(false)).not.toContain('Deploy to live again to turn it back on.')
+    }
+    const ready = { ...(againReady as DeployAgainView), use_case_id: 'uc_moved' }
+    expect(drawn(true, ready)).toContain('A system it uses has another address or account now. Deploy to live again to turn it back on.')
+    expect(drawn(false, ready)).not.toContain('Deploy to live again to turn it back on.')
+    const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live.'
+    const refused = drawn(true, { ...ready, can_deploy: false, why_not_deploy: REFUSED })
+    expect(refused, 'a step a check refuses is never offered (walk 7, minor 2)').toContain(`A system it uses has another address or account now. ${REFUSED}`)
+    expect(refused).not.toContain('Deploy to live again')
+    expect(drawn(true), 'until the platform has answered, no step').not.toContain('Deploy to live again')
   })
 })

@@ -2,6 +2,7 @@ import { useId, useState, type AnimationEvent, type CSSProperties } from 'react'
 import { Link } from '../../ui/Link'
 import { useChatNavigate } from '../../ui/fromChat'
 import { useErrorWords } from '../../api/context'
+import { useDeployAgain } from '../../api/draftedQueries'
 import { useLatch } from '../../api/latch'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfter } from '../../api/queries'
@@ -15,9 +16,10 @@ import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
+import { movedStep } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
-import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
+import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
 import styles from './Home.module.css'
 
 const TONE_ICON: Record<Tone, Icon> = { wait: IconShield, tool: IconShield, bad: IconAlert, info: IconInfo, off: IconX }
@@ -127,6 +129,17 @@ function ActionButton({ action, primary, describedBy }: { action: Action; primar
   )
 }
 
+/** After why a workflow was turned off because a system moved, the next step its page's banner offers, once the platform has answered. */
+function MovedStep({ need }: { need: Need }) {
+  const useCaseId = movedStepOf(need)
+  return useCaseId === null ? null : <StepOf useCaseId={useCaseId} />
+}
+
+function StepOf({ useCaseId }: { useCaseId: string }) {
+  const step = movedStep(useDeployAgain(useCaseId, true).data)
+  return step === null ? null : <> {step}</>
+}
+
 interface NeedProps {
   readonly need: Need
   readonly card: boolean
@@ -163,6 +176,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
           {words.why ? (
             <span className={styles['rowWhy']}>
               <b>AI troubleshooter:</b> {words.why}
+              <MovedStep need={need} />
             </span>
           ) : null}
         </div>
@@ -192,6 +206,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
             <p>
               <b>AI troubleshooter</b>
               {words.why}
+              <MovedStep need={need} />
             </p>
           </div>
         ) : null}
@@ -226,7 +241,12 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
       )}
       <span className={styles['needText']}>
         <b>{subject}</b> {rest}
-        {next ? <span className={styles['needNext']}>{next}</span> : null}
+        {next ? (
+          <span className={styles['needNext']}>
+            {next}
+            <MovedStep need={need} />
+          </span>
+        ) : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>

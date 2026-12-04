@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import stopped from '../../../../contracts/fixtures/builder/use-case.stopped.json'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
 import checkWorkflows from '../../../../contracts/fixtures/planner/answer.check_workflows.json'
 import needsMe from '../../../../contracts/fixtures/planner/answer.needs_me.json'
 import decide from '../../../../contracts/fixtures/planner/answer.decide.json'
@@ -14,7 +15,8 @@ import waitingRun from '../../../../contracts/fixtures/views/success.awaiting_ap
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { ApprovalView, HomeOut, Me, PlannerReply, UseCaseView, WatchlistView } from '../../api/types'
+import { deployAgainKey } from '../../api/draftedQueries'
+import type { ApprovalView, DeployAgainView, HomeOut, Me, PlannerReply, UseCaseView, WatchlistView } from '../../api/types'
 import { OpensInPanel } from '../../ui/sidePanel'
 import { Thread } from './Thread'
 import { EMPTY, threadReducer, type Thread as ThreadState } from './threadState'
@@ -37,7 +39,7 @@ type RunRead = 'fresh' | 'cached'
 
 function draw(
   thread: ThreadState,
-  { me = ALICE, home, useCases = [STOPPED], watchlist = WATCHLIST, run = waitingRun, runRead = 'fresh' }: { me?: Me; home?: HomeOut; useCases?: UseCaseView[]; watchlist?: WatchlistView; run?: object; runRead?: RunRead } = {},
+  { me = ALICE, home, useCases = [STOPPED], watchlist = WATCHLIST, run = waitingRun, runRead = 'fresh', again }: { me?: Me; home?: HomeOut; useCases?: UseCaseView[]; watchlist?: WatchlistView; run?: object; runRead?: RunRead; again?: DeployAgainView } = {},
 ): string {
   const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
   const scope = session.cacheScope()
@@ -51,6 +53,7 @@ function draw(
   if (me.id === 'alice') client.setQueryData(['approval', scope, 'apr_01JB8'], aliceApproval)
   client.setQueryData(['use-cases', scope], useCases)
   client.setQueryData(['watchlist', scope], watchlist)
+  if (again) client.setQueryData(deployAgainKey(scope, again.use_case_id), again)
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -102,6 +105,20 @@ describe('the Workflows card (show my workflows)', () => {
   it('ends with a way to the whole list, opened beside the chat, only when rows are left out', () => {
     expect(draw(answered(reply), { useCases: many(WORKFLOWS_SHOWN + 1) })).toMatch(/<button[^>]*data-opens="workflows:"[^>]*>See all workflows/)
     expect(text(draw(answered(reply), { useCases: many(WORKFLOWS_SHOWN) }))).not.toContain('See all workflows')
+  })
+})
+
+describe('Check my workflows about one the platform turned off because a system moved (walk 7)', () => {
+  const MOVED: UseCaseView = { ...STOPPED, name: 'LangGraph release check 2', state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const asked = answered({ ...(checkWorkflows as PlannerReply), use_case_id: MOVED.use_case_id } as PlannerReply)
+  const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. Jira project MOCK not found.'
+  const ready = { ...(againReady as DeployAgainView), use_case_id: MOVED.use_case_id }
+
+  it('names the step its page’s banner offers, Deploy to live again while it may be pressed, and the way that works once it is refused', () => {
+    expect(text(draw(asked, { useCases: [MOVED], again: ready }))).toContain('Jira’s address or account changed. Deploy to live again to turn it back on.')
+    const refused = text(draw(asked, { useCases: [MOVED], again: { ...ready, can_deploy: false, why_not_deploy: REFUSED } }))
+    expect(refused).toContain(`Jira’s address or account changed. ${REFUSED}`)
+    expect(refused).not.toContain('Deploy to live again')
   })
 })
 

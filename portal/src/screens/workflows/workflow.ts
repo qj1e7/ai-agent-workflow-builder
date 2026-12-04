@@ -1,4 +1,5 @@
 import { ApiError } from '../../api/client'
+import { againMoving } from '../../api/draftedQueries'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
 import type { Day, DeployAgainView, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
@@ -7,7 +8,7 @@ import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stage
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
-import { againLines, movedLine, type DeployLine } from '../drafted/drafted'
+import { againLines, curly, movedLine, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -652,39 +653,54 @@ function changedOutsideNext(changes: readonly string[], sandbox: boolean, operat
 
 const TURN_BACK_ON = 'Deploy to live again to turn it back on.'
 
+type AgainFacts = Pick<DeployAgainView, 'can_deploy' | 'why_not_deploy' | 'deploy'>
+
 /**
- * Why the platform turned a workflow off, and the step its page banner offers, in the banner's words: the platform's lines on a system
- * that moved, which name Deploy to live again, or what changed in n8n and Put back. The chat's answer about it says these, so the two
- * never offer different steps. The sandbox the page may also offer is left out, as the answer can't tell whether one is linked.
+ * The one next step for a workflow turned off because a system it uses moved, as the platform's Deploy to live again answer decides it:
+ * Deploy to live again while it may be pressed or one is on its way, else the platform's reason it can't be, which names what works
+ * instead, such as a change through the sandbox deployed to live. Null until the platform has answered. The page's banner, its side
+ * panel, Home's Needs you and the chat's answer all say this step, so none offers one the others refuse.
  */
-export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside' | 'deployed_with_approval_off'>, operator: boolean): string {
+export function movedStep(again: AgainFacts | null | undefined): string | null {
+  if (again == null) return null
+  if (again.can_deploy || againMoving(again)) return TURN_BACK_ON
+  return again.why_not_deploy === null ? null : curly(again.why_not_deploy)
+}
+
+/** What moved, in the platform's words from when it turned the workflow off, without the step they named then, which may no longer work. */
+const whatMoved = (changes: readonly string[]): string => curly(changes.join(' ')).replace(TURN_BACK_ON, '').trim()
+
+/**
+ * Why the platform turned a workflow off, and the step its page banner offers, in the banner's words: what moved and `step`, from
+ * `movedStep`, or what changed in n8n and Put back. The chat's answer about it says these, so the two never offer different steps.
+ * The sandbox the page may also offer for a change made in n8n is left out, as the answer can't tell whether one is linked.
+ */
+export function turnedOffWhy(useCase: Pick<UseCaseView, 'turned_off' | 'changed_outside'> & Partial<Pick<UseCaseView, 'deployed_with_approval_off'>>, operator: boolean, step: string | null): string {
   const changes = useCase.changed_outside ?? []
   if (useCase.turned_off !== 'system_moved') return `It was changed outside the platform. ${changedOutsideNext(changes, false, operator, putBackOf(useCase))}`
-  const said = changes.join(' ').replaceAll("'", '’')
-  return said !== '' ? said : `A system it uses changed. ${TURN_BACK_ON}`
+  return [whatMoved(changes) || 'A system it uses changed.', step].filter((part) => part !== null).join(' ')
 }
 
 /**
- * The banner of a workflow the sweep turned off because a system it uses moved (DG9), from the platform's own words on what changed,
- * the lines of each system that moved, and Deploy to live again for an Operator while it may be pressed. Where it can't be, the reason
- * or the deploy's progress stands in the button's place, so no button is dead. Put back would be refused, so it is not offered.
- * Where no system moved (a change made in n8n) the banner stays as it was. Until the platform has answered it offers no button.
+ * The banner of a workflow the sweep turned off because a system it uses moved (DG9): what moved, the lines of each system that moved,
+ * and the one next step (`movedStep`). While that is Deploy to live again, an Operator gets its button, or its progress stands in the
+ * button's place, so no button is dead. Once the platform refuses it, as for a version n8n holds otherwise or one a check refuses as it
+ * is, the platform's reason names the way back instead, with no button and no ending of an earlier press, which no longer matters.
+ * Put back would be refused, so it is not offered. Where no system moved (a change made in n8n) the banner stays as it was. Until
+ * the platform has answered it offers no button.
  */
 export function movedBanner(banner: Banner, again: DeployAgainView | null, changes: readonly string[], viewer: Viewer): Banner {
   if (again === null) return { ...banner, action: null }
   if (again.moved.length === 0) return banner
-  const said = changes.join(' ').replaceAll("'", '’')
-  if (again.changed_in_n8n) {
-    // Put back and Deploy to live again would both be refused, so the platform's one way back takes Deploy to live again's place.
-    const why = (again.why_not_deploy ?? '').replaceAll("'", '’')
-    return { tone: 'bad', text: `${said.replace(TURN_BACK_ON, '').trim()} ${why}`.trim(), action: null, moved: again.moved.map(movedLine), notes: [], link: null }
-  }
-  const text = said !== '' ? said : `A system it uses changed, so it was turned off. ${TURN_BACK_ON}`
+  const said = whatMoved(changes) || 'A system it uses changed, so it was turned off.'
+  const step = movedStep(again)
+  const moved = again.moved.map(movedLine)
+  if (step !== TURN_BACK_ON) return { tone: 'bad', text: [said, step].filter((part) => part !== null).join(' '), action: null, moved, notes: [], link: null }
   return {
     tone: 'bad',
-    text,
+    text: `${said} ${TURN_BACK_ON}`,
     action: viewer.operator && again.can_deploy ? { kind: 'deployagain' } : null,
-    moved: again.moved.map(movedLine),
+    moved,
     notes: againLines(again, viewer.operator),
     link: again.approval_link,
   }

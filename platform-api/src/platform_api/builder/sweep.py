@@ -226,9 +226,12 @@ def systems_moved(names: Sequence[str]) -> str:
     return f"{what_moved(names)} Deploy to live again to turn it back on."
 
 
+CHANGE_THROUGH_SANDBOX: Final = "Change it through the sandbox, then deploy the change to live."
+"""The way back for a version that can't go live again as it is."""
+
 CHANGED_IN_N8N_TOO: Final = (
-    "n8n holds another version of it now, so it can’t go live again as it was. Change it through "
-    "the sandbox, then deploy the change to live."
+    f"n8n holds another version of it now, so it can’t go live again as it was. "
+    f"{CHANGE_THROUGH_SANDBOX}"
 )
 """The one way back for a workflow off for a changed system that was then changed in n8n too:
 Put back would write the version whose record names the old places, and Deploy to live again

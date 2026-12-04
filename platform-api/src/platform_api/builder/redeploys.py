@@ -10,7 +10,7 @@ puts it live and clears the mark (`lifecycle.deployed_again`). While it goes the
 the workflow (`deploys.deploying_again`): until its record reaches on, the record that counts
 still names the places that moved."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final, Protocol, cast
 
@@ -18,7 +18,7 @@ import httpx
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
-from platform_api.builder.checks_before_deploy import Places, why_not_live
+from platform_api.builder.checks_before_deploy import Check, Places, refusal, version_checks
 from platform_api.builder.deploys import (
     AGAIN,
     GONE,
@@ -42,7 +42,7 @@ from platform_api.builder.drafted_workflows import NotFound, Refused, SideApprov
 from platform_api.builder.explain import WorkflowExplained, view_of
 from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
-from platform_api.builder.sweep import CHANGED_IN_N8N_TOO, what_moved
+from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, CHANGED_IN_N8N_TOO, what_moved
 from platform_api.builder.versions import authors_from, run_digest
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow
@@ -78,6 +78,18 @@ MOVED_AGAIN: Final = (
     "can press Deploy to live again to ask again."
 )
 SAME_VERSION: Final = "The workflow itself didn’t change."
+AS_IT_IS: Final = f"It can’t go live again as it is. {CHANGE_THROUGH_SANDBOX}"
+
+
+def refused_again(checks: Sequence[Check]) -> str | None:
+    """Why the checks before deploy refuse Deploy to live again, as one refusal. A place the
+    version names that isn't found, or a practice address it calls, can only be cleared by a
+    change, so the refusal then leads with that way back. A system that isn't added, isn't
+    working or didn't answer says so alone: once it is fixed, Deploy to live again goes."""
+    refused = refusal(checks)
+    if refused is not None and any(c.state == "not_found" for c in checks):
+        return f"{AS_IT_IS} {refused}"
+    return refused
 
 
 class DeployAgainView(WireModel):
@@ -242,7 +254,8 @@ class Redeploys:
         if changed_in_n8n:
             why_not = CHANGED_IN_N8N
         if marked and why_not is None:
-            why_not = await why_not_live(self._places, in_use.document, await self._report(in_use))
+            report = await self._report(in_use)
+            why_not = refused_again(await version_checks(self._places, in_use.document, report))
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
