@@ -4180,14 +4180,16 @@ function renderApOff() {
   const x = apOffBy();
   el.innerHTML = `${ICON.alert}<span>${nw(`<b>Approval is off.</b> Workflows go live without an Approver.${x ? ` ${x.by} turned it off ${x.at}.` : ''}`)}</span>${W.user === 'bob' ? `<button class="linkbtn" type="button" data-apgo>${nw('Change it in Settings')}</button>` : ''}`;
 }
-function canDo(S) {
-  const grp = (t, items) => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw('Nothing yet')}</span>`}</dd></div>`;
-  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${grp('Changes', [...S.p, ...S.c, ...S.n])}</dl>`;
+/* Jira's System key only reads; approved changes go through their own card (walk 4, minor 9). */
+function canDo(S, changesElsewhere = '') {
+  const grp = (t, items, none = 'Nothing yet') => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw(none)}</span>`}</dd></div>`;
+  const changes = changesElsewhere ? grp('Changes', [], changesElsewhere) : grp('Changes', [...S.p, ...S.c, ...S.n]);
+  return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${changes}</dl>`;
 }
 const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
 /* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
-const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
-    <p class="s">${nw('The account our Make the approved changes block writes with, after an Approver says yes.')}</p>
+const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('https://codesparks.atlassian.net · changes@codesparks.example')}</p><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
+    <p class="s">${nw('The account our Make the approved changes block writes with.')}</p>
     <dl class="uses can" aria-label="What approved changes can do in Jira"><div><dt>${nw('Changes')}</dt><dd><ul>${CAT.jira.c.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></div></dl></article>`;
 function connCard(id) {
   const S = CAT[id];
@@ -4205,7 +4207,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S)}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S, jira ? 'None with this key. See Jira, for approved changes.' : '')}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }

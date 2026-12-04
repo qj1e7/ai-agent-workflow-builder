@@ -335,13 +335,13 @@ New words for the team lead to confirm: "Discard", "Discard this fix? You can’
 
 ### Settings, Systems shows Jira twice (DG13)
 
-Two cards. "Jira" is Jira's System key, where our reads and n8n's Jira block go. It keeps Update, Renew and Check now, and says "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read." (the Portal's words, from the system catalogue). "Jira, for approved changes" is the account our Make the approved changes block writes with. It is set in the platform's settings, so it has no form, no Update and no status. Everyone sees both, and an Operator can change only the first.
+Two cards. "Jira" is Jira's System key, where our reads and n8n's Jira block go. It keeps Update, Renew and Check now, and says "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read." (the Portal's words, from the system catalogue). Its key changes nothing, so its Changes row says "None with this key. See Jira, for approved changes." "Jira, for approved changes" is the account our Make the approved changes block writes with. It names its address and account, as the deploy record does, and lists what that block changes there. It is set in the platform's settings, so it has no form, no Update and no status. Everyone sees both, and an Operator can change only the first.
 
 Where to click: Settings, Systems, as Alice and as Bob.
 
-Open points: the Portal's Systems tab does not draw the second card yet, so its words come from the brief. The sketch's canvas still names the block "Make approved changes", and the brief says "Make the approved changes". Which one?
+Open points: the sketch's canvas still names the block "Make approved changes", and the brief says "Make the approved changes". Which one? The Portal leaves out "after an Approver says yes", since with approval off a workflow with no Ask an Approver step writes with no yes.
 
-New words for the team lead to confirm: "System key. Our reads and n8n’s Jira block go here.", "Jira, for approved changes", "Set in the platform’s settings, not here." and "The account our Make the approved changes block writes with, after an Approver says yes." The "Workflows read whatever…" sentence is the Portal's.
+New words for the team lead to confirm: "System key. Our reads and n8n’s Jira block go here.", "Jira, for approved changes", "Set in the platform’s settings, not here.", "The account our Make the approved changes block writes with." and "None with this key. See Jira, for approved changes." The "Workflows read whatever…" sentence is the Portal's.
 
 ### Deploy to live again, after a system changed (DG9)
 
