@@ -107,6 +107,15 @@ describe('the In n8n tab', () => {
   })
 })
 
+describe('a workflow with no n8n workflow of its own', () => {
+  it('says so at once, without waiting for an answer the platform can only refuse', () => {
+    const own = { ...ON, state: 'draft', blocks: [] } as UseCaseView
+    const html = text(main(render({ view: null, useCase: own, path: `/workflows/${own.use_case_id}?view=n8n` })))
+    expect(html).toContain('This workflow has no n8n workflow of its own yet.')
+    expect(html).not.toContain('Loading the workflow in n8n')
+  })
+})
+
 describe('the n8n login under Make a sandbox copy to change', () => {
   const LOGIN = 'dana.n8ntest@example.test'
   const SENTENCE = `Opens in n8n as ${LOGIN}.`
