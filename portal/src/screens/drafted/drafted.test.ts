@@ -56,8 +56,9 @@ describe('drafted workflow words', () => {
     expect([...unwired.unjoined]).toEqual(unwired.stations.map((station) => station.key))
 
     const fromStart = stepLineOf([block('Start from the Portal', 'start', 'Record the run'), manual, block('Record the run', 'record', 'Edit Fields'), block('Edit Fields', 'other')])
-    expect(fromStart.stations.map((station) => station.label)).toEqual(['Start from the Portal', 'When clicking ‘Execute workflow’', 'Edit Fields'])
-    const [start, trigger, edit] = fromStart.stations
+    // The line starts from Start from the Portal and draws its real wire to Edit Fields. The unwired trigger sits last, with no link (walk 9, m3).
+    expect(fromStart.stations.map((station) => station.label)).toEqual(['Start from the Portal', 'Edit Fields', 'When clicking ‘Execute workflow’'])
+    const [start, edit, trigger] = fromStart.stations
     expect(fromStart.unjoined.has(edit!.key)).toBe(false)
     expect(fromStart.unjoined.has(trigger!.key) && fromStart.unjoined.has(start!.key)).toBe(true)
 

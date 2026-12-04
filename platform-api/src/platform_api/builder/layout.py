@@ -679,7 +679,7 @@ def record_runs(document: Document, key: str) -> Document:
                 "name": name,
                 "type": TYPE_OF["record"],
                 "typeVersion": 1,
-                "position": [x + STEP // 2, y + ROW // 2],
+                "position": _clear_spot(nodes, name, x, y),
                 "parameters": {},
                 **RETRY,
             }
@@ -690,6 +690,56 @@ def record_runs(document: Document, key: str) -> Document:
         for trigger in triggers:
             connections[trigger]["main"][0] = [{"node": name, "type": "main", "index": 0}]
     return result
+
+
+type Rect = tuple[float, float, float, float]
+"""Left, top, right and bottom, as n8n's editor draws it."""
+NODE_SIZE = 100
+LABEL_ROW = 50
+"""A block's name is drawn under it, about this high, as wide as its words up to LABEL_MOST."""
+LABEL_MOST = 180
+STICKY_SIZE = (240, 160)
+"""A sticky note's width and height when n8n's editor has not stored them."""
+
+
+def footprint(node: Mapping[str, Any]) -> list[Rect]:
+    """The room a block takes on n8n's canvas: its box and its name under it. A sticky note is
+    one box of its own size."""
+    x, y = cast(list[float], node.get("position") or [0, 0])
+    if node.get("type") == "n8n-nodes-base.stickyNote":
+        parameters = cast(Mapping[str, float], node.get("parameters") or {})
+        return [
+            (
+                x,
+                y,
+                x + parameters.get("width", STICKY_SIZE[0]),
+                y + parameters.get("height", STICKY_SIZE[1]),
+            )
+        ]
+    wide = max(NODE_SIZE, min(LABEL_MOST, 8 * len(str(node.get("name", "")))))
+    middle = x + NODE_SIZE / 2
+    return [
+        (x, y, x + NODE_SIZE, y + NODE_SIZE),
+        (middle - wide / 2, y + NODE_SIZE, middle + wide / 2, y + NODE_SIZE + LABEL_ROW),
+    ]
+
+
+def overlaps(one: Sequence[Rect], other: Sequence[Rect]) -> bool:
+    return any(
+        a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for a in one for b in other
+    )
+
+
+def _clear_spot(nodes: Sequence[Mapping[str, Any]], name: str, x: float, y: float) -> list[float]:
+    """Where a block named `name` goes beside (x, y) without sitting over another block or its
+    name: halfway across and down first, then up, then further down and across."""
+    taken = [rect for node in nodes for rect in footprint(node)]
+    for across in (STEP // 2, STEP * 3 // 2):
+        for down in (ROW // 2, -ROW // 2, ROW, -ROW, ROW * 3 // 2, -ROW * 3 // 2):
+            spot = [x + across, y + down]
+            if not overlaps(footprint({"name": name, "position": spot}), taken):
+                return spot
+    return [x + STEP // 2, y + ROW // 2]
 
 
 def _records(node: Mapping[str, Any] | None) -> bool:

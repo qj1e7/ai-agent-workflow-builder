@@ -28,6 +28,7 @@ from platform_api.orchestration import (
     pin_for_tests,
     unpinned_for_tests,
 )
+from platform_api.orchestration.n8n_blocks import plain_type as plain
 from platform_api.orchestration.node_classes import (
     NODE_CLASSES,
     Classed,
@@ -491,7 +492,11 @@ def test_a_block_n8n_loads_that_the_checker_can_t_describe_is_a_risk_note(
     """n8n loads every built-in block (ADR 0051, build step 12), so it runs this one as it is
     once the version is deployed. The Approver reads the note (ADR 0061, section 5)."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("operation_off", f"“Off” uses {block_type}, which the checker can’t describe.", False)
+        (
+            "operation_off",
+            f"“Off” uses the {plain(block_type)} block, which the checker can’t describe.",
+            False,
+        )
     ]
 
 
@@ -510,7 +515,9 @@ def test_a_block_n8n_loads_that_can_t_run_here_says_why_and_runs_anyway(
 ) -> None:
     [(rule, text, runs_anyway)] = off_findings(with_block(release_check(), block_type, "Held"))
     assert (rule, runs_anyway) == ("block_held", True)
-    assert text.startswith(f"“Held” uses {block_type}, which can’t run on this platform. {because}")
+    assert text.startswith(
+        f"“Held” uses the {plain(block_type)} block, which can’t run on this platform. {because}"
+    )
 
 
 @pytest.mark.parametrize(
@@ -533,7 +540,11 @@ def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> 
     """The Fable review of DG10, minor 6: a name in n8n's package or ours that the image doesn't
     serve loads no more than a community block, so the deploy page must not say it runs."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("block_off", f"“Off” uses {block_type}, which our n8n doesn’t load.", False)
+        (
+            "block_off",
+            f"“Off” uses the {plain(block_type)} block, which our n8n doesn’t load.",
+            False,
+        )
     ]
 
 
@@ -544,10 +555,26 @@ CANT_DESCRIBE = "the checker can’t describe"
 @pytest.mark.parametrize(
     ("version", "parameters", "says"),
     [
-        (9, {}, f"“Date” uses version 9 of {DATE}, which nobody here has checked."),
-        (None, {}, f"“Date” uses version None of {DATE}, which nobody here has checked."),
-        ("2", {}, f"“Date” uses version 2 of {DATE}, which nobody here has checked."),
-        (1, {}, f"“Date” uses version 1 of {DATE}, which nobody here has checked."),
+        (
+            9,
+            {},
+            f"“Date” uses version 9 of the {plain(DATE)} block, which nobody here has checked.",
+        ),
+        (
+            None,
+            {},
+            f"“Date” uses version None of the {plain(DATE)} block, which nobody here has checked.",
+        ),
+        (
+            "2",
+            {},
+            f"“Date” uses version 2 of the {plain(DATE)} block, which nobody here has checked.",
+        ),
+        (
+            1,
+            {},
+            f"“Date” uses version 1 of the {plain(DATE)} block, which nobody here has checked.",
+        ),
         (2, {"operation": "teleport"}, f"“Date” does something {CANT_DESCRIBE}: teleport."),
         (2, {"operation": 3}, f"“Date” does something {CANT_DESCRIBE}: 3."),
     ],
@@ -1063,7 +1090,7 @@ def test_a_key_on_one_of_our_own_blocks_is_not_the_platform_s_either() -> None:
 def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_runs_anyway() -> None:
     document = with_block(release_notice(), "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     assert notice_findings(document) == [
-        ("“Post it” uses n8n-nodes-base.httpRequest, which the checker can’t describe.", False)
+        ("“Post it” uses the Http request block, which the checker can’t describe.", False)
     ]
 
 
@@ -1080,7 +1107,11 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
     assert notice_findings(document) == [
-        (f"“Old” uses version {version:g} of {block_type}, which nobody here has checked.", False)
+        (
+            f"“Old” uses version {version:g} of the {plain(block_type)} block, "
+            "which nobody here has checked.",
+            False,
+        )
     ]
 
 

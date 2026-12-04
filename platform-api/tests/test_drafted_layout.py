@@ -9,7 +9,9 @@ from platform_api.builder.layout import (
     RETRY,
     START,
     DraftedLayout,
+    footprint,
     lay_out_drafted,
+    overlaps,
     record_runs,
 )
 from platform_api.builder.workflow_report import WRITE_TAG_ASKED, WRITE_TAG_UNASKED, block_steps
@@ -334,3 +336,31 @@ def test_a_trigger_that_leads_to_one_of_ours_turned_off_gets_record_the_run():
     again = record_runs(document, "uc_01JDRAFTED")
 
     assert [e.target for e in read_flow(again).after("Every Monday")] == [RECORD]
+
+
+def test_record_the_run_is_placed_clear_of_every_block_and_its_label():
+    """Walk 9, m9: it sat over the manual trigger's label in the sandbox copy."""
+    manual = "n8n-nodes-base.manualTrigger"
+
+    def node(name: str, type_: str, x: int, y: int) -> dict[str, Any]:
+        return {"name": name, "type": type_, "typeVersion": 1, "position": [x, y], "parameters": {}}
+
+    trigger_name = "When clicking ‘Execute workflow’"
+    edit = "n8n-nodes-base.set"
+    document: dict[str, Any] = {
+        "nodes": [
+            node(trigger_name, manual, 0, 0),
+            node(START, TYPE_OF["start"], 0, 200),
+            node("Edit Fields", edit, 220, 0),
+        ],
+        "connections": {START: {"main": [[{"node": "Edit Fields", "type": "main", "index": 0}]]}},
+    }
+
+    result = record_runs(document, "uc_01JDRAFTED")
+
+    placed = {str(n["name"]): n for n in result["nodes"]}
+    assert RECORD in placed
+    mine = footprint(placed[RECORD])
+    for name, other in placed.items():
+        if name != RECORD:
+            assert not overlaps(mine, footprint(other)), name
