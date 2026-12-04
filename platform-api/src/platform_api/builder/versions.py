@@ -742,11 +742,61 @@ def _shown(path: str, value: object) -> str | None:
             return None
 
 
+SET_TYPE: Final = "n8n-nodes-base.set"
+NOTE_TYPE: Final = "n8n-nodes-base.stickyNote"
+FIELDS: Final = "assignments"
+"""Where a Set block keeps the fields it sets, each with n8n's id, its name, its type and its
+value."""
+
+
+def _fields(parameters: Mapping[str, object]) -> dict[str, Mapping[str, object]]:
+    """A Set block's fields, each by n8n's id for it, else by its name."""
+    held = parameters.get(FIELDS)
+    listed = cast(Mapping[str, object], held).get(FIELDS) if isinstance(held, Mapping) else None
+    found: dict[str, Mapping[str, object]] = {}
+    for field in cast(list[object], listed) if isinstance(listed, list) else []:
+        if isinstance(field, Mapping):
+            one = cast(Mapping[str, object], field)
+            found[str(one.get("id") or one.get("name"))] = one
+    return found
+
+
+def _field_name(field: Mapping[str, object]) -> str | None:
+    """A field's name, which is safe to show, as its value isn't. None for a name shaped like a
+    key."""
+    named = field.get("name")
+    if not isinstance(named, str) or not named or shaped_like_a_key(named):
+        return None
+    return f"“{_cut(named, PATH_SHOWN)}”"
+
+
+def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[str]:
+    """Each field a Set block's change touched, by its name: changed, removed or new."""
+    old, new = _fields(was), _fields(now)
+    parts: list[str] = []
+    for key in [*old, *(k for k in new if k not in old)]:
+        if old.get(key) == new.get(key):
+            continue
+        named = _field_name(new.get(key) or old[key])
+        field = f"the field {named}" if named else "a field"
+        if key not in new:
+            parts.append(f"{field} was removed")
+        elif key not in old:
+            parts.append(f"a new field {named}" if named else "a new field")
+        else:
+            parts.append(field)
+    return parts
+
+
 def _changed_words(name: str, was: Block, now: Block) -> str:
     """A block's changed settings by name. The old and new value come only for a setting a
-    change may show (`SHOWN_SETTINGS`). A block of another kind has no settings to compare."""
+    change may show (`SHOWN_SETTINGS`). A Set block's fields are named one by one. A note is
+    words for people, so its change is said in one line. A block of another kind has no
+    settings to compare."""
     if was.type != now.type:
         return f"Changed “{name}”."
+    if now.type == NOTE_TYPE:
+        return "Changed the note."
     old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
     named = [
         path
@@ -757,6 +807,10 @@ def _changed_words(name: str, was: Block, now: Block) -> str:
     for path in dict.fromkeys(
         _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
     ):
+        if was.type == SET_TYPE and path == FIELDS:
+            fields = _field_words(was.parameters, now.parameters)
+            parts.extend(fields or [f"{path} changed"])
+            continue
         if not _may_show(was.type, path):
             parts.append(f"{path} changed")
             continue
