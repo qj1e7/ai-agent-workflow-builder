@@ -584,6 +584,9 @@ class SystemsHeld:
     async def renewals(self) -> Mapping[str, Renewal]:
         return {said: Renewal(by, at) for said, (by, at) in (await self.keys.renewals()).items()}
 
+    async def key_savers(self) -> Mapping[str, UserId]:
+        return await self.keys.savers()
+
 
 TELL_SYSTEMS: Final = ("Teams", "email", "Teams and email")
 """The systems the workflow report names for a Tell (builder/workflow_report.py, TELL_PLACES)."""

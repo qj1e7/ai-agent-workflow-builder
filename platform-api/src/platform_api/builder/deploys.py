@@ -339,6 +339,10 @@ class Systems(Protocol):
         """Each system whose key was renewed, by the same name, with the last renewal."""
         ...
 
+    async def key_savers(self) -> Mapping[str, UserId]:
+        """Each system whose key a person saved, by the same name, with who saved it last."""
+        ...
+
 
 @dataclass(frozen=True)
 class HeldNow:
@@ -346,12 +350,16 @@ class HeldNow:
     it runs. DG9 reads System keys instead."""
 
     places: Mapping[str, SystemPlace]
+    savers: dict[str, UserId] = field(default_factory=dict[str, UserId])
 
     async def held(self) -> Mapping[str, SystemPlace]:
         return self.places
 
     async def renewals(self) -> Mapping[str, Renewal]:
         return {}
+
+    async def key_savers(self) -> Mapping[str, UserId]:
+        return self.savers
 
 
 class Switch(Protocol):

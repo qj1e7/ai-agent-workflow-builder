@@ -159,7 +159,8 @@ class Redeploys:
         self, use_case_id: str, person: Principal
     ) -> DeployAgainView | Refused | NotFound:
         """Deploy to live again, while the workflow is off for a system that moved. Its parties
-        are the person who pressed and the version's authors."""
+        are the person who pressed, the version's authors and whoever last saved the key of a
+        system that moved, whose change is all it deploys."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             in_use = await _in_use(uow.conn, use_case_id)
@@ -174,7 +175,7 @@ class Redeploys:
                     subject_id=again_of(use_case_id),
                     revision=in_use.version,
                     digest=in_use.digest,
-                    ask=self._ask(in_use, person.user_id, [m.system for m in view.moved]),
+                    ask=await self._ask(in_use, person.user_id, [m.system for m in view.moved]),
                     document=in_use.document,
                 ),
                 person,
@@ -222,14 +223,15 @@ class Redeploys:
             else deploy_link(waiting.approval_id),
         )
 
-    def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
+    async def _ask(self, in_use: InUse, by: UserId, moved: list[str]) -> DeployAsk:
+        savers = await self._systems.key_savers()
         return DeployAsk(
             drafted_id=again_of(in_use.use_case_id),
             revision=in_use.version,
             digest=Digest(in_use.digest),
             name=in_use.name,
             in_short=f"{what_moved(moved)} {SAME_VERSION}" if moved else SAME_VERSION,
-            parties=in_use.authors | {by},
+            parties=in_use.authors | {by} | {savers[s] for s in moved if s in savers},
             sent_by=by,
         )
 
@@ -248,7 +250,7 @@ class Redeploys:
             if (in_use.version, in_use.digest) != (deploy.revision, deploy.digest):
                 return Stop(CHANGED)
             moved = await self._moved_now(conn, in_use)
-        return self._ask(in_use, deploy.pressed_by, [m.system for m in moved])
+        return await self._ask(in_use, deploy.pressed_by, [m.system for m in moved])
 
     async def document(self, deploy: Deploy) -> Mapping[str, Any] | None:
         async with self._db.connection("builder") as conn:

@@ -229,6 +229,9 @@ class Renewed:
     async def renewals(self) -> Mapping[str, Renewal]:
         return self.renewed
 
+    async def key_savers(self) -> Mapping[str, UserId]:
+        return {}
+
 
 async def test_the_deploy_card_says_who_renewed_a_system_s_key_last_and_when(lab: Lab):
     """ADR 0061, section 4, as the lead kept it on 4 Dec: a renewal pauses nothing, so the

@@ -193,6 +193,23 @@ class SystemKeys:
             if row["system"] in CATALOGUE
         }
 
+    async def savers(self) -> dict[str, UserId]:
+        """Each system whose key a person saved, by the name the workflow report gives it, with
+        who saved it last. A key Key Vault gave through the settings has none."""
+        async with self._db.connection("orchestration") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT system, coalesce(updated_by, added_by) AS by"
+                    " FROM orchestration.system_keys"
+                    " WHERE coalesce(updated_by, added_by) IS NOT NULL"
+                )
+            ).fetchall()
+        return {
+            CATALOGUE[row["system"]].said: UserId(row["by"])
+            for row in rows
+            if row["system"] in CATALOGUE
+        }
+
     async def renewals(self) -> dict[str, tuple[str, datetime]]:
         """Each system whose key an Operator renewed, by the name the workflow report gives it,
         with who renewed it last and when."""
