@@ -7,12 +7,14 @@ from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
     answers,
+    asks_the_model,
     explain,
     explain_failure,
     what_happened,
 )
 from platform_api.shared import (
     DRAFT_CHANGED,
+    FINISHED_WITHOUT_THE_CHANGE,
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
     WRITE_STOP_ADVICE,
@@ -528,6 +530,17 @@ def test_a_test_run_with_a_block_that_would_run_for_real_offers_to_change_it():
     )
     assert (said.retry.possible, said.next) == (False, "change")
     assert "workflow engine" not in said.safe_to_retry
+
+
+def test_a_run_whose_execution_finished_without_the_change_says_so_and_guesses_nothing():
+    """Walk 4, minor 4: the troubleshooter guessed at a run n8n had finished long before."""
+    stop = failure("WorkflowNodeError", False, "acting", FINISHED_WITHOUT_THE_CHANGE)
+    said = answers(stop)
+    assert said.what_happened == FINISHED_WITHOUT_THE_CHANGE
+    assert said.what_affected == "The approved change wasn't made."
+    assert (said.retry.possible, said.next) == (False, "change")
+    assert "Yes exit" in explain_failure(stop).likely_cause
+    assert not asks_the_model(stop)
 
 
 def test_only_an_engine_that_did_not_answer_is_blamed_on_the_engine():

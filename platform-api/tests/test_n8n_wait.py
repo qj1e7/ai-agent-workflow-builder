@@ -48,6 +48,8 @@ from platform_api.orchestration.runs import (
     Acting,
     AwaitingApproval,
     Expired,
+    Failed,
+    FailureReason,
     Lost,
     Outcome,
     Pending,
@@ -59,7 +61,15 @@ from platform_api.orchestration.service import Decided, DecisionRefused, Orchest
 from platform_api.orchestration.spec import RunSpec
 from platform_api.orchestration.store import WAKE, RunRecord, Store
 from platform_api.orchestration.write_actions import WriteGateway
-from platform_api.shared import ApprovalId, N8nExecutionId, Principal, Role, RunId, UserId
+from platform_api.shared import (
+    FINISHED_WITHOUT_THE_CHANGE,
+    ApprovalId,
+    N8nExecutionId,
+    Principal,
+    Role,
+    RunId,
+    UserId,
+)
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, LOCAL_ENV, NOW, SPEC
 from tests.test_n8n_calls import JIRA, REPO, WORKFLOW, FakeN8n, FakeSources, FakeWorkflows
@@ -125,9 +135,13 @@ class FakeLanding:
     """What n8n's record of each execution says after a wake met a 409."""
 
     ran: set[str] = field(default_factory=set[str])
+    finished: set[str] = field(default_factory=set[str])
 
     async def landed(self, execution_id: N8nExecutionId) -> bool:
         return execution_id in self.ran
+
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        return execution_id in self.finished
 
 
 @dataclass
@@ -366,6 +380,35 @@ async def test_a_yes_wakes_n8n_and_the_run_acts_only_once_n8n_takes_it(w: Wait):
     assert url == resume_url("101")
     assert body["decision"] == "yes" and node_accepts(body, "101", approval_id)
     assert (await w.h.kinds(run.run_id))[-1] == "execution_resumed"
+
+
+async def test_a_run_whose_execution_finished_after_the_yes_ends_saying_so(w: Wait):
+    """Walk 4, minor 4: n8n left the Ask step by a Yes exit that led nowhere and finished, while
+    the run waited in Acting for a write that never came, then said n8n never came back."""
+    await w.ask()
+    await w.decide(BOB)
+    await w.tick()
+    assert isinstance((await w.run()).state, Acting)
+    w.landing.finished.add("101")
+
+    await w.tick(DEADLINES[Acting] + timedelta(seconds=1))
+
+    run = await w.run()
+    assert isinstance(run.state, Failed)
+    assert (run.state.failure.reason, run.state.failure.message) == (
+        FailureReason.WORKFLOW_NODE_ERROR,
+        FINISHED_WITHOUT_THE_CHANGE,
+    )
+    assert not run.state.failure.retryable, "a retry can't run an execution n8n finished"
+
+
+async def test_a_run_whose_execution_still_runs_at_its_deadline_times_out(w: Wait):
+    await w.ask()
+    await w.decide(BOB)
+    await w.tick()
+    await w.tick(DEADLINES[Acting] + timedelta(seconds=1))
+    run = await w.run()
+    assert isinstance(run.state, Failed) and run.state.failure.reason is FailureReason.TIMED_OUT
 
 
 async def test_a_no_ends_the_run_declined_and_wakes_n8n_with_no(w: Wait):
