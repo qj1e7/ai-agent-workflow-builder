@@ -289,22 +289,29 @@ def jira_for(
     platform-api serves itself, over HTTP at its own internal address, as it would call a real
     Jira. The practice Jira's token comes from the callback signing key."""
     jira = settings.jira
-    if jira.base_url is None:
-        token = practice_token(settings.callback_signing_key)
+    token = jira_writer_token(settings) or ""
+    practice = None
+    if jira.practice:
         reader = practice_reader_token(settings.callback_signing_key)
         practice = PracticeJira(
             db, token, settings.public_base_url, reader, (settings.watchlist_jira_project,)
         )
-        base_url = jira_address(settings)
-        auth = JiraAuth.of(jira.flavor, token, jira_account(settings))
-    else:
-        practice = None
-        base_url = jira.base_url
-        auth = JiraAuth.of(jira.flavor, jira.token or "", jira_account(settings))
+    auth = JiraAuth.of(jira.flavor, token, jira_account(settings))
+    base_url = jira_address(settings)
     adapter = JiraRestAdapter(
         base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
     )
     return adapter, practice
+
+
+def jira_writer_token(settings: Settings) -> str | None:
+    """The token the write connector signs in to Jira with: the practice Jira's own, made from
+    the callback signing key, or JIRA_API_TOKEN."""
+    return (
+        practice_token(settings.callback_signing_key)
+        if settings.jira.practice
+        else settings.jira.token
+    )
 
 
 def jira_address(settings: Settings) -> str:
@@ -576,6 +583,7 @@ async def system_keys_of(
         people,
         workflows.n8n_version,
         ApprovedChanges(APPROVED_JIRA, jira_address(settings), jira_account(settings)),
+        jira_writer_token(settings),
     )
 
 

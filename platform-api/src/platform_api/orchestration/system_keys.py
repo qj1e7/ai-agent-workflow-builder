@@ -13,8 +13,9 @@ runs stop at the first call until they are deployed again (builder/n8n_facts.py)
 keeps both pauses nothing, so `renewals` says who renewed each key last and when, for the deploy
 card, each workflow that uses the system and its runs' logs (ADR 0061, section 4)."""
 
+import hmac
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any, Final, Literal, Protocol, cast
@@ -75,6 +76,10 @@ ONLY_OPERATORS: Final = "Only an Operator can add, update or fix a system."
 NOT_DESCRIBED: Final = "n8n doesn't describe {name}, so it can't be added here."
 N8N_DOWN: Final = "The platform can't read what n8n asks for now. Try again in a minute."
 CANT_KEEP: Final = "Systems can't be saved until SETTINGS_ENCRYPTION_KEY is set for platform-api."
+WRITER_TOKEN: Final = (
+    "That token belongs to the Jira account that makes approved changes, and every Jira block in "
+    "n8n could use it. Give a Jira account that can only read."
+)
 
 
 class CredentialTypes(Protocol):
@@ -172,9 +177,14 @@ class SystemKeys:
         people: RolesNow,
         pin: Callable[[], Awaitable[str | None]],
         approved_changes: ApprovedChanges | None = None,
+        jira_writer_token: str | None = None,
     ) -> None:
         self._db = db
         self._approved_changes = approved_changes
+        self._jira_writer_token = jira_writer_token
+        """The token the write connector signs in to Jira with, which no Jira key in n8n may hold,
+        as the settings refuse it for N8N_KEY_JIRA_TOKEN (the Fable review of walk 4's fixes,
+        minor 2)."""
         self._keys = keys
         self._n8n = n8n
         self._addresses = addresses
@@ -276,6 +286,13 @@ class SystemKeys:
                 )
         return saving
 
+    def _holds_the_writer_s_token(self, values: Iterable[object]) -> bool:
+        writer = self._jira_writer_token
+        return writer is not None and any(
+            isinstance(value, str) and hmac.compare_digest(value.encode(), writer.encode())
+            for value in values
+        )
+
     async def _save(self, system_id: str, given: Mapping[str, object], person: Principal) -> Saving:
         async with self._db.transaction("orchestration") as uow:
             roles = await self._people.roles_now(uow, person.user_id)
@@ -289,6 +306,8 @@ class SystemKeys:
         values = values_of(drawn, given)
         if isinstance(values, Refused):
             return values
+        if drawn.system.id == "jira" and self._holds_the_writer_s_token(values.values()):
+            return Refused(WRITER_TOKEN)
         place = place_of(drawn, values)
         if isinstance(place, Refused):
             return place
