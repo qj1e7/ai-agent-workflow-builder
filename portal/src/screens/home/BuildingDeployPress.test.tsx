@@ -42,4 +42,15 @@ describe('Deploy to live on the set-up card', () => {
 
     expect(world.sent).toEqual([DRAWN])
   })
+
+  it('waits until it knows the version it drew', () => {
+    world.useCase = { ...(draft as UseCaseView), digest: null }
+    world.planner = { ...(planner as PlannerDeployView), can_deploy: true, deploy: null }
+
+    const card = testHooks.draw(() => Building({ useCaseId: 'uc_1', title: 'Release check', parts: [], newAgents: [], draftKept: false })) as ReactElement<{ actions: Drawn }>
+    press(card.props.actions)
+
+    expect(card.props.actions.props['disabled']).toBe(true)
+    expect(world.sent).toEqual([])
+  })
 })
