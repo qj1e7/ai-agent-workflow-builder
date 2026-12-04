@@ -960,9 +960,12 @@ def _quiet(block: Block) -> bool:
     )
 
 
-def pins_digest(document: Mapping[str, Any]) -> str:
-    """A digest of the document's pinned output, which n8n changes without a new version id."""
-    canonical = json.dumps(_pins(document), sort_keys=True, separators=(",", ":"))
+def pins_digest(pins: object) -> str:
+    """A digest of a draft's pinned output, which n8n changes without a new version id. It takes
+    the pins alone, as `N8nWorkflow.pins` and n8n's `pinData` hold them, never a whole document:
+    one read keeps them apart from the document and the other inside it (walk 4, major 3)."""
+    held = dict(cast(Mapping[str, Any], pins)) if isinstance(pins, Mapping) else {}
+    canonical = json.dumps(held, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 

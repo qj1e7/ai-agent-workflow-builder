@@ -28,7 +28,9 @@ async def test_safety_a_test_run_starts_only_with_the_pins_the_platform_checked(
     checked = replace(
         OWN,
         stops_at_gate=True,
-        n8n=replace(target, draft_version=draft["versionId"], draft_pins=pins_digest(draft)),
+        n8n=replace(
+            target, draft_version=draft["versionId"], draft_pins=pins_digest(draft.get("pinData"))
+        ),
     )
     draft["pinData"] = {"Read release": [{"json": {"made": "up"}}]}
     await e.start(checked)
@@ -38,7 +40,11 @@ async def test_safety_a_test_run_starts_only_with_the_pins_the_platform_checked(
     await e.start(
         replace(
             checked,
-            n8n=replace(target, draft_version=draft["versionId"], draft_pins=pins_digest(draft)),
+            n8n=replace(
+                target,
+                draft_version=draft["versionId"],
+                draft_pins=pins_digest(draft.get("pinData")),
+            ),
         )
     )
     await e.tick()

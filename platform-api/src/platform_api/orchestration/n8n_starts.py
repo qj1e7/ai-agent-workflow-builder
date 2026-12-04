@@ -140,7 +140,8 @@ class N8nStarts:
                 )
             if target.draft_version is not None and draft.get("versionId") != target.draft_version:
                 raise DispatchFailure(DRAFT_CHANGED)
-            if target.draft_pins is not None and pins_digest(draft) != target.draft_pins:
+            pins = pins_digest(draft.get("pinData"))
+            if target.draft_pins is not None and pins != target.draft_pins:
                 raise DispatchFailure(DRAFT_CHANGED)
             if unpinned := unpinned_for_tests(draft):
                 raise DispatchRefused(would_run_for_real(unpinned))
