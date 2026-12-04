@@ -608,3 +608,16 @@ def test_a_retry_after_none_of_n8n_s_blocks_that_change_things_ran_is_safe():
     said = answers(failure("WorkflowNodeError", True), check=CanRetry(True))
     assert said.safe_to_retry == "Yes. Nothing was written, so a retry is safe."
     assert said.what_affected == "Nothing was written."
+
+
+def test_a_retry_at_the_write_says_it_finds_an_earlier_ticket_only_where_our_write_runs_again():
+    """Our write is keyed, so a retry of it never makes a second ticket. A retry that runs one of
+    n8n's own blocks again at the write step can say no such thing for it."""
+    stop = failure("WorkflowNodeError", True, "acting")
+    ours = answers(stop, check=CanRetry(False, ("Slack post",)))
+    assert "it finds a ticket an earlier try made" in ours.safe_to_retry
+    theirs = answers(stop, check=CanRetry(False, ("Slack post",), ("Slack post",)))
+    assert "ticket" not in theirs.safe_to_retry
+    assert theirs.safe_to_retry.startswith("Check first.")
+    assert NAMED[0] in theirs.safe_to_retry and NAMED[0] in theirs.what_affected
+    assert (theirs.retry.possible, theirs.retry.asks_again) == (True, False)

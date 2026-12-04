@@ -771,6 +771,43 @@ async def test_a_stop_at_the_write_n8n_failed_at_one_of_ours_is_carried_on_by_n8
     assert e.records.retries == [execution]
 
 
+KEYED = "it finds a ticket an earlier try made"
+"""Safe to retry's claim for a retry at the write step, which holds only where our keyed write
+is what runs again."""
+
+
+async def test_a_retry_at_the_write_that_runs_n8n_s_own_post_again_makes_no_keyed_claim(
+    e: Engine, postgres: PostgresUrls
+):
+    """n8n's retry picks up at n8n's own block that stopped. Our write is keyed, so it never
+    makes a second ticket, but n8n's post runs again and may have posted before it stopped."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    slack = {"name": "Slack post", "type": RUN_FOR_REAL["Slack post"][0]}
+    e.stopped_at(execution, slack)
+    e.failures.failed[execution] = replace(e.failures.failed[execution], changed=("Slack post",))
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert (said["retry"]["possible"], said["retry"]["asks_again"]) == (True, False)
+    assert KEYED not in said["safe_to_retry"]
+    assert said["safe_to_retry"].startswith("Check first.")
+    assert "“Slack post”" in said["safe_to_retry"]
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [execution], "n8n's own retry, from the post"
+
+
+async def test_a_retry_at_the_write_that_carries_on_at_our_write_keeps_the_keyed_claim(
+    e: Engine, postgres: PostgresUrls
+):
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    e.stopped_at(execution, {"name": "Make the changes", "type": TYPE_OF["write"]})
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["safe_to_retry"].startswith("Yes. ") and KEYED in said["safe_to_retry"]
+
+
 async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: Engine):
     """Only a run that stopped while making changes can't start again, which a test run never
     reaches today. Were one to, it is refused rather than carried on by n8n's retry, which isn't a
