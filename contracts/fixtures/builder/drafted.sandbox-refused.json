@@ -549,6 +549,10 @@
         {
           "value": "Any Approver on the team",
           "label": "Any Approver on the team"
+        },
+        {
+          "value": "2 Approvers, one after the other",
+          "label": "2 Approvers, one after the other"
         }
       ],
       "typed": null,

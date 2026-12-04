@@ -10,6 +10,7 @@ import pytest
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
+    TWO_APPROVERS,
     Answered,
     SettingNow,
     Source,
@@ -23,7 +24,7 @@ from platform_api.builder.drafted_settings import (
     typed_time,
     with_answer,
 )
-from platform_api.orchestration import DrafterFacts, WorkflowPlan
+from platform_api.orchestration import TYPE_OF, DrafterFacts, WorkflowPlan
 from platform_api.shared import UserId
 from tests.test_drafted_layout import block, release_check, setting, wire
 
@@ -152,7 +153,23 @@ def test_the_questions_come_one_at_a_time_in_the_adr_s_order():
     asked = next_question(last, FACTS)
     assert asked is not None and asked.id == APPROVERS
     assert asking(asked, FACTS).words == "Who approves “Make the ticket” on each run?"
+    assert [c.label for c in asking(asked, FACTS).choices] == [ANY_APPROVER, TWO_APPROVERS]
+
+
+def test_two_approvers_is_offered_only_where_an_ask_an_approver_step_can_ask_two():
+    plan = release_check()
+    asks = {b.name for b in plan.blocks if b.type == TYPE_OF["ask"]}
+    unasked = plan.model_copy(
+        update={
+            "blocks": [b for b in plan.blocks if b.name not in asks],
+            "wires": [w for w in plan.wires if not {w.from_block, w.to_block} & asks],
+        }
+    )
+    asked = by_id(settings_of(unasked, {}))[APPROVERS]
+
     assert [c.label for c in asking(asked, FACTS).choices] == [ANY_APPROVER]
+    two = {APPROVERS: Source(TWO_APPROVERS, "chose", None)}
+    assert by_id(settings_of(unasked, two))[APPROVERS].mark == "needed", "no step to count"
 
 
 def test_a_place_s_choices_come_from_the_team_s_own_data():

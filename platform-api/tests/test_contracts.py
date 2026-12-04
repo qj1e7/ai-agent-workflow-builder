@@ -440,6 +440,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "declined",
             "discarded",
             "defaults",
+            "defaults-two",
             "link",
             "checks",
             "check-not-found",

@@ -1,4 +1,6 @@
-"""Team defaults (DG14): the Jira project and who approves, each a value or "Ask each time".
+"""Team defaults (DG14): the Jira project and who approves, each a value or "Ask each time". Who
+approves is any Approver on the team, or 2 Approvers, one after the other, at each Ask an Approver
+step (DG15).
 
 A default is copied into a draft's plan when the draft is made, as a guess the card shows with
 Change, and nothing reads it at run time. So changing a default changes no live workflow until a
@@ -14,7 +16,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal
 
-from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, Source, Sources
+from platform_api.builder.drafted_settings import (
+    ANY_APPROVER,
+    APPROVERS,
+    TWO_APPROVERS,
+    Source,
+    Sources,
+)
 from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
 from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, WorkflowPlan
@@ -78,9 +86,11 @@ def copied_into(
     facts: DrafterFacts,
 ) -> tuple[WorkflowPlan, dict[str, Source]]:
     """The plan with each Jira project nobody gave filled in from the team's default, as a guess,
-    and the Approvers of a write through our blocks too, with where each came from. A project
-    goes where Propose a change writes only when the change may go there. Nothing else changes,
-    and a run time is never filled."""
+    and who approves too, with where each came from. A project goes where Propose a change writes
+    only when the change may go there. Any Approver fills the Approvers of a write through our
+    blocks, and two Approvers fills them only where an Ask an Approver step can ask two, which
+    the layout then sets to two (`counted`). Nothing else changes, and a run time is never
+    filled."""
     project = defaults.get("jira_project")
     proposes = {b.name for b in plan.blocks if b.type == TYPE_OF["propose"]}
     added: dict[str, Source] = {}
@@ -93,9 +103,13 @@ def copied_into(
             setting = setting.model_copy(update={"value": project, "mark": "guessed"})
             added[setting.id] = Source(project, "default", None)
         settings.append(setting)
-    approves = any(b.type == TYPE_OF["write"] for b in plan.blocks)
-    if approves and defaults.get("approvers") == ANY_APPROVER and APPROVERS not in sources:
-        added[APPROVERS] = Source(ANY_APPROVER, "default", None)
+    who = defaults.get("approvers")
+    fits = {
+        ANY_APPROVER: any(b.type == TYPE_OF["write"] for b in plan.blocks),
+        TWO_APPROVERS: any(b.type == TYPE_OF["ask"] for b in plan.blocks),
+    }
+    if who is not None and fits.get(who, False) and APPROVERS not in sources:
+        added[APPROVERS] = Source(who, "default", None)
     return plan.model_copy(update={"settings": settings}), added
 
 
@@ -150,7 +164,7 @@ class TeamDefaults:
         """What the default can be set to, and why some may be missing, as when Jira can't list
         its projects just now."""
         if key == "approvers":
-            return (Named(ANY_APPROVER, ANY_APPROVER),), None
+            return (Named(ANY_APPROVER, ANY_APPROVER), Named(TWO_APPROVERS, TWO_APPROVERS)), None
         listed = NotAdded() if self._reach is None else await self._reach.listed("jira_project")
         return ours_first((Named(value, value) for value in self._writes), listed)
 

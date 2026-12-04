@@ -68,7 +68,9 @@ from platform_api.builder.drafted_settings import (
     Source,
     Sources,
     Unread,
+    as_read_back,
     asking,
+    counted,
     never_guessed,
     next_question,
     read_answer,
@@ -696,18 +698,12 @@ class DraftedWorkflows:
                 return Refused(NEWER_BELOW)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
-            laid = await self._laid(kept.use_case_id, plan, error_workflow)
+            newest = kept.newest
+            sources = carried(newest.sources, plan, {}, by)
+            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
             if laid.grade != "can_run":
                 return Refused(NO_LONGER_PASSES)
-            newest = kept.newest
-            made = Made(
-                by,
-                REFINED,
-                "refined",
-                plan,
-                carried(newest.sources, plan, {}, by),
-                newest.catalogue,
-            )
+            made = Made(by, REFINED, "refined", plan, sources, newest.catalogue)
             new = await self._keep(uow.conn, kept, made, laid, uow.now)
         await self._started(drafted_id, new)
         return new.number, workflow_digest(laid.document)
@@ -758,7 +754,7 @@ class DraftedWorkflows:
         if kept is None or error_workflow is None:
             return None
         if document is None:
-            document = await self._check(kept.use_case_id, plan, error_workflow)
+            document = await self._check(kept.use_case_id, plan, error_workflow, sources)
         graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
         report, _, _ = await self._report(document, plan, sources, None)
         return FixLaid(dict(document), graded.grade, report)
@@ -1046,6 +1042,7 @@ class DraftedWorkflows:
             source = Source(read.value, how, person.user_id, None if named is None else named.name)
             given = {setting.id: source} if read.filled else {}
             before = {k: v for k, v in newest.sources.items() if k != setting.id}
+            sources = carried(before, plan, given, person.user_id)
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1054,10 +1051,10 @@ class DraftedWorkflows:
                     _answered_words(setting, read),
                     "answer",
                     plan,
-                    carried(before, plan, given, person.user_id),
+                    sources,
                     newest.catalogue,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources),
                 uow.now,
             )
         await self._started(drafted_id, new)
@@ -1182,6 +1179,9 @@ class DraftedWorkflows:
             if isinstance(read, NotReadBack):
                 return await self._put_back(uow, kept, copy, person, Refused(read.words))
             plan = never_guessed(read.plan)
+            sources = as_read_back(
+                plan, carried(opened.sources, plan, read.sources, person.user_id)
+            )
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1190,11 +1190,11 @@ class DraftedWorkflows:
                     READ_BACK,
                     "n8n",
                     plan,
-                    carried(opened.sources, plan, read.sources, person.user_id),
+                    sources,
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources),
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
@@ -1346,7 +1346,7 @@ class DraftedWorkflows:
                     (drafted_id, person.user_id, uow.now, use_case_id, idempotency_key),
                 )
                 made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", FROM_NOTHING, {}, None)
-                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow)
+                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow, {})
                 await _insert_revision(uow.conn, drafted_id, 1, made, laid, None, uow.now)
                 number = 1
             else:
@@ -1743,8 +1743,8 @@ class DraftedWorkflows:
             # Copied now, as guesses: nothing reads a team default once the draft is made (DG14).
             defaults = await self._defaults.values()
             plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
-        laid = await self._laid(kept.use_case_id, plan, error_workflow)
         sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
+        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
         claimed = await _finish(
             self._db,
             kept.drafted_id,
@@ -1784,22 +1784,25 @@ class DraftedWorkflows:
             return Refused(SIMULATING)
         return await self._viewed(drafted_id, person)
 
-    async def _laid(self, use_case_id: str, plan: WorkflowPlan, error_workflow: str) -> Laid:
-        document = await self._check(use_case_id, plan, error_workflow)
+    async def _laid(
+        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
+    ) -> Laid:
+        document = await self._check(use_case_id, plan, error_workflow, sources)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
 
     async def _check(
-        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str
+        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
     ) -> dict[str, Any]:
-        """Laid out with what every layout adds and the Ask an Approver steps the plan has, then
-        the platform's keys, as Made in n8n's set-up does."""
+        """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
+        asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's
+        set-up does."""
         laid = lay_out_drafted(
             DraftedLayout(
                 use_case_id,
                 f"{self._public_base_url}/workflows/{use_case_id}",
-                plan,
+                counted(plan, sources),
                 error_workflow,
                 self._zone,
             ),

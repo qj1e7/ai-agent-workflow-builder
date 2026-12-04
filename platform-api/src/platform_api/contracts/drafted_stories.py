@@ -14,7 +14,10 @@ from platform_api.builder.drafted_sandbox import sent_back_words
 from platform_api.builder.drafted_settings import (
     ANY_APPROVER,
     APPROVERS,
+    TWO_APPROVERS,
     Source,
+    Sources,
+    counted,
     next_question,
     settings_of,
 )
@@ -180,13 +183,15 @@ def release_check(run_time: str | None) -> WorkflowPlan:
     )
 
 
-def drafted_release_check(run_time: str | None) -> tuple[WorkflowPlan, dict[str, object]]:
+def drafted_release_check(
+    run_time: str | None, sources: Sources | None = None
+) -> tuple[WorkflowPlan, dict[str, object]]:
     plan = release_check(run_time)
     laid = lay_out_drafted(
         DraftedLayout(
             USE_CASE_ID,
             f"https://portal.example/workflows/{USE_CASE_ID}",
-            plan,
+            counted(plan, sources or {}),
             ERROR_WORKFLOW,
             ZONE,
         ),
@@ -263,13 +268,17 @@ def _view(
     typed_in_n8n: tuple[str, ...] = (),
     defaulted: bool = False,
     linked: bool = False,
+    who: str = ANY_APPROVER,
     **changes: object,
 ) -> DraftedWorkflowView:
     """Carol's drafted release check, its copy built in the sandbox n8n. Her words named the run
     time, or only its day, or she typed a setting in the sandbox n8n, and she chose who says yes
     on each run, or hasn't yet. Or the team's defaults filled the Jira project and who approves
-    (DG14), or she pasted a link to the repository."""
-    plan, document = drafted_release_check(run_time)
+    (DG14), as any Approver or two, one after the other, at its step (DG15), or she pasted a
+    link to the repository."""
+    plan, document = drafted_release_check(
+        run_time, {APPROVERS: Source(who, "default", None)} if defaulted else None
+    )
     if defaulted:
         plan = plan.model_copy(
             update={
@@ -286,7 +295,7 @@ def _view(
     }
     if defaulted:
         sources["jira_project"] = Source("MOCK", "default", None)
-        sources[APPROVERS] = Source(ANY_APPROVER, "default", None)
+        sources[APPROVERS] = Source(who, "default", None)
     elif answered:
         sources[APPROVERS] = Source(ANY_APPROVER, "chose", CAROL)
     if linked:
@@ -492,6 +501,9 @@ def drafted_fixtures() -> dict[str, WireModel]:
         ),
         "builder/drafted.question.json": _view("monday", answered=False),
         "builder/drafted.defaults.json": _view("monday 09:00", answered=False, defaulted=True),
+        "builder/drafted.defaults-two.json": _view(
+            "monday 09:00", answered=False, defaulted=True, who=TWO_APPROVERS
+        ),
         "builder/drafted.link.json": _view("monday 09:00", linked=True),
         "builder/drafted.checks.json": _view(
             "monday 09:00",

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from platform_api.auth import ApprovalSwitchChange, Me
+from platform_api.builder.drafted_settings import ANY_APPROVER, TWO_APPROVERS
 from platform_api.builder.team_defaults_http import (
     ASKED as ASKED_EACH_TIME,
 )
@@ -347,9 +348,7 @@ def team_defaults(principal: Principal) -> TeamDefaultsOut:
                 value=None,
                 words=ASKED_EACH_TIME,
                 choices=[
-                    DefaultChoiceOut(
-                        value="Any Approver on the team", label="Any Approver on the team"
-                    )
+                    DefaultChoiceOut(value=who, label=who) for who in (ANY_APPROVER, TWO_APPROVERS)
                 ],
                 can_change=can,
                 why_short=None,

@@ -23,6 +23,7 @@ from typing import Any, Final, Literal, cast
 from platform_api.builder.versions import SCHEDULE_TYPE, schedule_words
 from platform_api.orchestration import (
     NODE_CLASSES,
+    STEP_APPROVERS,
     TYPE_OF,
     Day,
     DrafterFacts,
@@ -44,8 +45,12 @@ type Mark = SettingMark
 
 APPROVERS: Final = "approvers"
 ANY_APPROVER: Final = "Any Approver on the team"
-"""The one choice the platform can keep for now: a use case can't name its Approvers until ADR
-0024's names are built."""
+"""A use case can't name its Approvers until ADR 0024's names are built, so any Approver who
+isn't a party decides. Each Ask an Approver step keeps the count the plan gives it."""
+TWO_APPROVERS: Final = "2 Approvers, one after the other"
+"""Each Ask an Approver step asks two different Approvers, one after the other (DG-ASK). Offered
+only to a plan with a step to count (DG15)."""
+APPROVER_COUNTS: Final[Mapping[str, int]] = {ANY_APPROVER: 1, TWO_APPROVERS: 2}
 KEY_PREFIX: Final = "key:"
 PLACEHOLDER: Final = re.compile(r"<<([a-z][a-z0-9_]{0,39})>>")
 CHOOSERS: Final = frozenset({"select"})
@@ -141,6 +146,8 @@ class SettingNow:
     """For the Approvers and a key: the block it is for, shown in quotes."""
     writes: bool = False
     """It fills where Propose a change writes, which takes only the team's own Jira projects."""
+    asks: bool = False
+    """For the Approvers: the plan has an Ask an Approver step, so two Approvers can be asked."""
 
 
 @dataclass(frozen=True)
@@ -193,9 +200,11 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
                 )
             )
     writes = [b.name for b in plan.blocks if b.type == TYPE_OF["write"]]
-    if writes:
-        given = sources.get(APPROVERS)
-        filled = given is not None and given.value == ANY_APPROVER
+    asks = any(b.type == TYPE_OF["ask"] for b in plan.blocks)
+    given = sources.get(APPROVERS)
+    filled = given is not None and given.value in APPROVER_COUNTS
+    filled = filled and (asks or given is not None and given.value == ANY_APPROVER)
+    if writes or (asks and filled):
         defaulted = given is not None and given.how == "default"
         mark: Mark = "needed" if not filled else "guessed" if defaulted else "filled"
         settings.append(
@@ -203,13 +212,38 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
                 APPROVERS,
                 "approvers",
                 "Who approves on each run",
-                ANY_APPROVER if filled else None,
+                given.value if filled and given is not None else None,
                 mark,
                 given if filled else None,
                 writes[0] if len(writes) == 1 else None,
+                asks=asks,
             )
         )
     return tuple(settings)
+
+
+def counted(plan: WorkflowPlan, sources: Sources) -> WorkflowPlan:
+    """The plan as it is laid out: with the Approvers set to two, one after the other, each Ask an
+    Approver step asks two. A step is never laid out with fewer than the plan gives it, so one
+    the drafter set to two keeps two whatever the Approvers say."""
+    given = sources.get(APPROVERS)
+    if given is None or given.value != TWO_APPROVERS:
+        return plan
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, STEP_APPROVERS: 2}})
+        if b.type == TYPE_OF["ask"]
+        else b
+        for b in plan.blocks
+    ]
+    return plan.model_copy(update={"blocks": blocks})
+
+
+def as_read_back(plan: WorkflowPlan, sources: Sources) -> Sources:
+    """The sources of a plan read back from n8n: two Approvers is dropped when a step there asks
+    fewer, as a person who lowered it left it, so their change stands and the card asks again."""
+    if counted(plan, sources) == plan:
+        return sources
+    return {k: v for k, v in sources.items() if k != APPROVERS}
 
 
 RUN_TIME_LABEL: Final = "Run time"
@@ -311,7 +345,8 @@ def asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None = Non
         case "approvers":
             about = "its writes" if setting.block is None else f"“{setting.block}”"
             words = f"Who approves {about} on each run?"
-            return Asking("Approval from", words, (Choice(ANY_APPROVER, ANY_APPROVER),), None, None)
+            counts = (ANY_APPROVER, TWO_APPROVERS) if setting.asks else (ANY_APPROVER,)
+            return Asking("Approval from", words, tuple(Choice(c, c) for c in counts), None, None)
         case "key":
             return Asking(
                 "Key", f"Which write key should “{setting.block}” use?", (), None, KEYS_LATER
