@@ -820,7 +820,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const crosses = crossParts(
     form.marked.filter((part) => part.mark === 'cant'),
     { when: form.when, short: true },
-    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can't do yet: ${part.text}`} /> : null),
+    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can’t do yet: ${part.text}`} /> : null),
   )
 
   if (phase.kind === 'dropped')

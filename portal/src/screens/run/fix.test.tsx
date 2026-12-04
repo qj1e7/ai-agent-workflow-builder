@@ -116,7 +116,7 @@ describe('how a fix ends', () => {
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('working')
     expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe(`${STATUS} Fix drafter`)
     expect(troubleFaceOf('failed', model.fix, ENDS_BY)).toBe('idle')
-    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={ENDS_BY} loadedUpTo={0} />))).toBe("I couldn't fix this. Fix drafter")
+    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={ENDS_BY} loadedUpTo={0} />))).toBe('I couldn’t fix this. Fix drafter')
   })
 
   it('says a ready fix waits for an Approver, and the faces are pleased', () => {
@@ -132,7 +132,7 @@ describe('how a fix ends', () => {
     const model = withFix(started(), wire('fix_handed_back', "I couldn't fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }))
     expect(model.fix?.ended).toBe('handed_back')
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('idle')
-    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe("I couldn't fix this.")
+    expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe('I couldn’t fix this.')
     expect(logRowsOf(model.chat, nameOf, []).at(-1)).toMatchObject({ tone: 'bad', text: "I couldn't fix this. A round made no progress. Nothing was changed." })
   })
 

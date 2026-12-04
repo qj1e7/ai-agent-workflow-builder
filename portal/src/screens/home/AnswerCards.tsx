@@ -66,7 +66,7 @@ export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardRe
  * platform won’t do gets Ask the team, so no can’t is ever bare (ADR 0047): the team can still hear that someone needs it.
  */
 function OneLineCant({ row, typed }: { row: CantRowView; typed: string }) {
-  const why = row.unsupported ? 'It won\'t do this' : 'It can\'t do this yet'
+  const why = row.unsupported ? 'It won’t do this' : 'It can’t do this yet'
   return (
     <Card title={row.note.replace(/\.$/, '')} foot={<AskTheTeam capability={row.system ?? row.text} starter={`I asked the Planner for: ${typed}\n\n${why}: ${row.text}`} />}>
       <p className="muted">{row.instead}</p>
@@ -99,7 +99,7 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
           foot={
             <AskTheTeam
               capability={reply.cant.find((row) => row.system && !oneLine(row))?.system ?? rows[0]?.text ?? 'something new'}
-              starter={`I asked the Planner for: ${typed}\n\nIt can't do this yet: ${rows.map((line) => line.text).join('; ')}`}
+              starter={`I asked the Planner for: ${typed}\n\nIt can’t do this yet: ${rows.map((line) => line.text).join('; ')}`}
               secondary={alternative !== null}
             />
           }

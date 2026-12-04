@@ -189,7 +189,7 @@ describe('progress under the stop', () => {
   it('says a fix that ran out of time is over, and offers no spinner', () => {
     const html = draw({ fix: fix(), now: ENDS })
     expect(text(html)).not.toContain('Drafting')
-    expect(text(html)).toContain("I couldn't fix this. Here's the cause and what I tried.")
+    expect(text(html)).toContain('I couldn’t fix this. Here’s the cause and what I tried.')
     expect(text(html)).toContain('I reached the time limit for one fix.')
   })
 })
@@ -203,7 +203,7 @@ describe('the hand-back card', () => {
 
   it('says the team lead’s sentence, why it stopped and each round it tried', () => {
     const words = text(draw({ fix: back, view: view({ state: 'handed_back', said: "I couldn't fix this. Here's the cause and what I tried." }) }))
-    expect(words).toContain("I couldn't fix this. Here's the cause and what I tried.")
+    expect(words).toContain('I couldn’t fix this. Here’s the cause and what I tried.')
     expect(words).toContain('A round made no progress.')
     expect(words).toContain('Round 1: 0 of 3 scenarios passed.')
     expect(words).toContain('Round 2: 0 of 3 scenarios passed, no better than before.')
