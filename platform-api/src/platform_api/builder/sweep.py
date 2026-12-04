@@ -44,7 +44,14 @@ from typing import Any, Final, Protocol
 
 import httpx
 
-from platform_api.builder.deploys import Described, SystemPlace, Systems, counted
+from platform_api.builder.deploys import (
+    Described,
+    SystemPlace,
+    Systems,
+    counted,
+    deploying_again,
+    moved_places,
+)
 from platform_api.builder.lifecycle import (
     ChangedOutside,
     Draft,
@@ -58,7 +65,7 @@ from platform_api.builder.lifecycle import (
 from platform_api.builder.moves import RESTORE_ASK_LIVES
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import NO_CHANGE, changes_between, run_digest
-from platform_api.db import Database, UnitOfWork, json
+from platform_api.db import Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     GRADING_RULES,
     Grade,
@@ -209,24 +216,24 @@ def drift(row: Mapping[str, Any], workflow: N8nWorkflow, running: Mapping[str, A
 
 
 def moved_systems(described: Described | None, held: Mapping[str, SystemPlace]) -> list[str]:
-    """The systems a deploy record names whose address or account the platform holds otherwise
-    now (ADR 0061, section 4). A record not yet described names none."""
-    if described is None:
-        return []
-    return [place.system for place in described.systems if held.get(place.system) != place]
+    """The names of the systems a deploy record names that moved (`moved_places`)."""
+    return [was.system for was, _ in moved_places(described, held)]
 
 
 def systems_moved(names: Sequence[str]) -> str:
-    """Why a workflow whose systems changed is off, and the way back (DG9)."""
+    """Why a workflow whose systems changed is off, and the way back (DG9): Deploy to live
+    again (`redeploys`)."""
+    return f"{what_moved(names)} Deploy to live again to turn it back on."
+
+
+def what_moved(names: Sequence[str]) -> str:
     if len(names) == 1 and " " not in names[0]:
-        changed = f"{names[0]}'s address or account changed."
-    elif len(names) == 1:
+        return f"{names[0]}'s address or account changed."
+    if len(names) == 1:
         # A name with a comma in it, as "Jira, for approved changes", closes with one.
         closing = "," if "," in names[0] else ""
-        changed = f"The address or account of {names[0]}{closing} changed."
-    else:
-        changed = f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
-    return f"{changed} Deploy to live again to turn it back on."
+        return f"The address or account of {names[0]}{closing} changed."
+    return f"The address or account of {', '.join(names[:-1])} and {names[-1]} changed."
 
 
 def what_changed(approved: Mapping[str, Any], running: Mapping[str, Any]) -> tuple[str, ...]:
@@ -373,6 +380,9 @@ class VersionsSweep:
         mark: str,
         held: Mapping[str, SystemPlace] | None,
     ) -> Seen | None:
+        # Before the row, in the order a press takes them, so a press and a look never wait on
+        # each other in a ring.
+        await hold_workflow(uow.conn, f"deploy:{use_case_id}", alone=False)
         mine = _OWN + " AND u.use_case_id = %s FOR UPDATE OF u"
         row = await (await uow.conn.execute(mine, (use_case_id,))).fetchone()
         if row is None:
@@ -412,7 +422,11 @@ class VersionsSweep:
             if not is_on(lifecycle_of(row)):
                 await self._n8n.go_off(workflow_id)
                 log.warning("n8n ran %s, which the platform has off: off again", use_case_id)
-        if held is not None and isinstance(lifecycle_of(row), On | Paused):
+        if (
+            held is not None
+            and isinstance(lifecycle_of(row), On | Paused)
+            and not await deploying_again(uow.conn, use_case_id)
+        ):
             record = await counted(uow.conn, use_case_id, row["digest"])
             if names := moved_systems(None if record is None else record.described, held):
                 return await self._systems_off(uow, row, names)

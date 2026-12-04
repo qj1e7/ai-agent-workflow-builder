@@ -1,0 +1,19 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": null,
+  "approval_off": false,
+  "moved": [],
+  "deploy": {
+    "deploy_id": "dep_01JPLANNERRELEASE",
+    "state": "on",
+    "approval": "asked",
+    "pressed_by": "Alice",
+    "approved_by": "Bob",
+    "approval_off_by": null,
+    "use_case_id": "uc_01JD0",
+    "words": null,
+    "stuck": false
+  },
+  "approval_link": null
+}

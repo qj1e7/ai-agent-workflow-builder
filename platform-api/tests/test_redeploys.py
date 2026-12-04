@@ -1,0 +1,182 @@
+"""Deploy to live again (DEPLOY-GATE-PLAN DG15): a workflow the sweep turned off because a system
+it uses has another address or account goes live again as the same version, recorded with the
+places held today, with an Approver's yes while the switch is on."""
+
+from typing import Any
+
+import pytest
+
+from platform_api.builder.deploys import SystemPlace, again_of
+from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING
+from platform_api.builder.service import DeployedVersion, TurnedOff
+from platform_api.builder.sweep import Drifted, systems_moved
+from platform_api.orchestration import ApprovalOff
+from platform_api.shared import Principal, Role, UseCaseId, UserId
+from tests.support import BOB
+from tests.test_n8n_lifecycle import made
+from tests.test_n8n_versions import Versions, lab, without_yes
+from tests.test_put_back import drifted
+from tests.test_sweep_takes_off import moving, sweep_of
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["lab", "moving"]
+
+ELSEWHERE = "https://elsewhere.example.test"
+JIRA_MOVED = systems_moved(["Jira"])
+
+
+async def off_for_jira(v: Versions, held: dict[str, SystemPlace]) -> tuple[str, str]:
+    """Deployed and on, then Jira's address changed and the sweep turned it off."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    held["Jira"] = SystemPlace("Jira", ELSEWHERE, held["Jira"].account)
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
+    return use_case_id, workflow_id
+
+
+async def again(v: Versions, use_case_id: str, user: str = "alice", method: str = "GET") -> Any:
+    return await v.call(user, method, f"/api/v1/use-cases/{use_case_id}/deploy-again")
+
+
+async def test_it_goes_live_again_as_the_same_version_with_todays_places(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    v, held = moving
+    use_case_id, workflow_id = await off_for_jira(v, held)
+    live_before = v.n8n.workflows[workflow_id]["versionId"]
+    shown = (await again(v, use_case_id)).json()
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None)
+    assert [(m["system"], m["address"]) for m in shown["moved"]] == [("Jira", ELSEWHERE)]
+
+    await v.own.planner.approval_off()
+    pressed = await again(v, use_case_id, method="POST")
+    assert pressed.status_code == 200, pressed.text
+    await v.own.planner.work()
+
+    record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert record is not None and record.state == "on"
+    assert record.described is not None and held["Jira"] in record.described.systems
+    assert v.own.planner.runs.marked[-1] is True, "its test run started on the marked workflow"
+    held_now = v.n8n.workflows[workflow_id]
+    assert (held_now["versionId"], held_now["activeVersionId"]) == (live_before, live_before)
+    view = await v.view(use_case_id)
+    assert (view["state"], view["changed_outside"]) == ("on", [])
+    assert await sweep_of(v.builder.sweep).sweep() == []
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == live_before
+
+
+async def test_with_approval_on_an_author_of_the_version_never_approves_it(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """Alice published the version, so she is a party, as Carol is for pressing. Bob approves,
+    on a page that leads with what moved."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+    assert not isinstance(await v.own.planner.switch.state(), ApprovalOff)
+
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
+    assert pressed.json()["why_not_deploy"] == WAITING
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    page = await v.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")
+    assert page.status_code == 200, page.text
+    moved = page.json()["again"]["moved"]
+    assert [(m["system"], m["address"]) for m in moved] == [("Jira", ELSEWHERE)]
+    alice = await v.own.planner.approve(approval_id, user="alice")
+    assert alice.status_code == 403, alice.text
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+    bob = await v.own.planner.approve(approval_id)
+    assert bob.status_code == 201, bob.text
+    await v.own.planner.work()
+
+    record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert record is not None and (record.state, record.approved_by) == ("on", BOB.user_id)
+    assert (await v.view(use_case_id))["state"] == "on"
+
+
+async def test_a_copy_n8n_holds_otherwise_never_goes_live(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """Someone saved the draft in n8n while it was off, so the test run would try another
+    version than the one that goes live: it stays off."""
+    v, held = moving
+    use_case_id, workflow_id = await off_for_jira(v, held)
+    v.n8n.save_draft(workflow_id, without_yes)
+
+    await v.own.planner.approval_off()
+    assert (await again(v, use_case_id, method="POST")).status_code == 200
+    await v.own.planner.work()
+
+    record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert record is not None and (record.state, record.words) == ("failed", CHANGED_IN_N8N)
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_a_workflow_changed_in_n8n_is_put_back_instead(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    v, _ = moving
+    use_case_id, _ = await drifted(v)
+
+    shown = (await again(v, use_case_id)).json()
+    assert (shown["can_deploy"], shown["why_not_deploy"], shown["moved"]) == (
+        False,
+        NOTHING_MOVED,
+        [],
+    )
+    refused = await again(v, use_case_id, method="POST")
+    assert (refused.status_code, refused.json()["detail"]) == (409, NOTHING_MOVED)
+
+
+async def test_only_an_operator_presses_it(moving: tuple[Versions, dict[str, SystemPlace]]):
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    assert (await again(v, use_case_id, user="bob", method="POST")).status_code == 403
+
+
+async def test_the_sweep_holds_off_while_it_goes(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """Between the turn on and its record reaching on, the record that counts still names the
+    old Jira. The sweep leaves the workflow on until the deploy ends."""
+    v, held = moving
+    use_case_id, workflow_id = await off_for_jira(v, held)
+    await v.own.planner.approval_off()
+    v.own.planner.runs.passes = False
+    assert (await again(v, use_case_id, method="POST")).status_code == 200
+    await v.own.planner.work()
+    going = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert going is not None and going.state == "moved"
+    assert going.version is not None and going.n8n_version_id is not None
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
+    await v.builder.turn_on_again(
+        use_case_id, alice, DeployedVersion(going.version, going.n8n_version_id)
+    )
+    assert (await v.view(use_case_id))["state"] == "on"
+
+    assert await sweep_of(v.builder.sweep).sweep() == []
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is not None
+
+    v.own.planner.runs.passes = True
+    await v.own.planner.work()
+    assert await sweep_of(v.builder.sweep).sweep() == []
+    assert (await v.view(use_case_id))["state"] == "on"
+
+
+async def test_its_test_run_starts_only_on_the_marked_workflow_it_was_asked_for(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """Every other test run is refused on a workflow marked changed outside, as before."""
+    v, held = moving
+    use_case_id, _ = await off_for_jira(v, held)
+    alice = Principal(UserId("alice"), frozenset({Role.OPERATOR, Role.APPROVER}), "Alice")
+
+    refused = await v.builder.start_run(UseCaseId(use_case_id), alice, "k1", test=True)
+    assert isinstance(refused, TurnedOff)
+    live = await v.builder.start_run(UseCaseId(use_case_id), alice, "k2", test=False, marked=True)
+    assert isinstance(live, TurnedOff), "only a test run"
+    started = await v.builder.start_run(UseCaseId(use_case_id), alice, "k3", test=True, marked=True)
+    assert not isinstance(started, TurnedOff), started

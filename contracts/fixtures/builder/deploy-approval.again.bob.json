@@ -1,0 +1,401 @@
+{
+  "approval_id": "apr_01JCHANGERELEASE",
+  "drafted_id": "again_uc_01JDRAFTRELEASE",
+  "revision": 1,
+  "name": "Release check",
+  "digest": "f8397c7061931f05bae26684e57336cacf25f88194c85b534b9a58a30a3c80e8",
+  "approval": {
+    "approval_id": "apr_01JCHANGERELEASE",
+    "link": "/deploy-approvals/apr_01JCHANGERELEASE",
+    "status": "waiting",
+    "sent_by": "Carol",
+    "sent_at": "2026-11-19T01:23:00Z",
+    "expires_at": "2026-11-21T01:03:00Z",
+    "decided_by": null,
+    "decided_at": null,
+    "reason": null,
+    "posted": "sent"
+  },
+  "report": {
+    "use_case_id": "uc_01JDRAFTRELEASE",
+    "name": "Release check",
+    "grade": "can_run",
+    "in_short": [
+      {
+        "text": "Every Monday at 9:00",
+        "quoted": false
+      },
+      {
+        "text": ", it ",
+        "quoted": false
+      },
+      {
+        "text": "reads ",
+        "quoted": false
+      },
+      {
+        "text": "GitHub ",
+        "quoted": false
+      },
+      {
+        "text": "langchain-ai/langgraph",
+        "quoted": true
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It ",
+        "quoted": false
+      },
+      {
+        "text": "can create Jira tickets",
+        "quoted": false
+      },
+      {
+        "text": " in ",
+        "quoted": false
+      },
+      {
+        "text": "MOCK",
+        "quoted": true
+      },
+      {
+        "text": ", each after approval",
+        "quoted": false
+      },
+      {
+        "text": ".",
+        "quoted": false
+      },
+      {
+        "text": " It changes nothing else.",
+        "quoted": false
+      }
+    ],
+    "reworded": null,
+    "steps": [
+      {
+        "name": "Every Monday",
+        "ours": false,
+        "tag": "Starts it"
+      },
+      {
+        "name": "Start from the Portal",
+        "ours": true,
+        "tag": "Starts it"
+      },
+      {
+        "name": "Read new releases",
+        "ours": true,
+        "tag": "Reads GitHub"
+      },
+      {
+        "name": "Propose a ticket",
+        "ours": true,
+        "tag": "Shapes the change"
+      },
+      {
+        "name": "Ask an Approver",
+        "ours": true,
+        "tag": "Waits for approval"
+      },
+      {
+        "name": "Make the ticket",
+        "ours": true,
+        "tag": "Writes after approval"
+      }
+    ],
+    "touches": [
+      {
+        "action": "reads",
+        "system": "GitHub",
+        "place": "langchain-ai/langgraph",
+        "block": "Read new releases",
+        "phrase": [
+          {
+            "text": "reads GitHub ",
+            "quoted": false
+          },
+          {
+            "text": "langchain-ai/langgraph",
+            "quoted": true
+          }
+        ],
+        "key": null
+      },
+      {
+        "action": "writes",
+        "system": "Jira",
+        "place": "MOCK",
+        "block": "Make the ticket",
+        "phrase": [
+          {
+            "text": "can create Jira tickets",
+            "quoted": false
+          },
+          {
+            "text": " in ",
+            "quoted": false
+          },
+          {
+            "text": "MOCK",
+            "quoted": true
+          },
+          {
+            "text": ", each after approval",
+            "quoted": false
+          }
+        ],
+        "key": null
+      }
+    ],
+    "flags": [],
+    "fixed": [],
+    "passed": [
+      {
+        "rule": "unreadable",
+        "words": "The checker read the whole workflow."
+      },
+      {
+        "rule": "block_off",
+        "words": "Every block loads in our n8n."
+      },
+      {
+        "rule": "block_held",
+        "words": "No block is one this platform holds off."
+      },
+      {
+        "rule": "version_off",
+        "words": "Every block is a version the platform has classed."
+      },
+      {
+        "rule": "picked_by_expression",
+        "words": "Every block does one thing, written in the block."
+      },
+      {
+        "rule": "operation_off",
+        "words": "The checker can describe what each block does."
+      },
+      {
+        "rule": "address_by_expression",
+        "words": "Every address a block calls is written out in the block."
+      },
+      {
+        "rule": "platform_address",
+        "words": "No block calls one of the platform's own addresses."
+      },
+      {
+        "rule": "nothing_starts",
+        "words": "A schedule or Start from the Portal starts it."
+      },
+      {
+        "rule": "no_error_workflow",
+        "words": "A stopped run is reported in the Portal."
+      },
+      {
+        "rule": "other_time_zone",
+        "words": "Runs on the team's time zone."
+      },
+      {
+        "rule": "test_runs_not_kept",
+        "words": "n8n keeps its test runs."
+      },
+      {
+        "rule": "progress_not_saved",
+        "words": "n8n saves each step of a run."
+      },
+      {
+        "rule": "tell_place",
+        "words": "Every Tell goes to one of the fixed places."
+      },
+      {
+        "rule": "notice_place_expression",
+        "words": "Every post goes to a place written in the block."
+      },
+      {
+        "rule": "notice_words_expression",
+        "words": "Every post's words are written in the block."
+      },
+      {
+        "rule": "notice_words_unreadable",
+        "words": "The checker read every post's words."
+      },
+      {
+        "rule": "calls_everyone",
+        "words": "No post calls out a whole channel."
+      },
+      {
+        "rule": "no_platform_key",
+        "words": "The platform has a key for every system a block uses."
+      },
+      {
+        "rule": "not_platform_key",
+        "words": "Every block uses the platform's key for its system."
+      },
+      {
+        "rule": "key_not_made",
+        "words": "No block uses a key the platform didn't make."
+      },
+      {
+        "rule": "key_for_other_block",
+        "words": "Each key is on the kind of block it was made for."
+      },
+      {
+        "rule": "key_shaped",
+        "words": "No block holds anything shaped like a key."
+      },
+      {
+        "rule": "runs_before_ours",
+        "words": "One of our steps comes first, so every run is recorded."
+      },
+      {
+        "rule": "ours_set_to_go_on",
+        "words": "Each of our steps stops the run when the platform says no."
+      },
+      {
+        "rule": "no_run_time",
+        "words": "Its schedule names a time."
+      },
+      {
+        "rule": "run_time_unshowable",
+        "words": "The Portal can show each next run."
+      },
+      {
+        "rule": "unknown_agent",
+        "words": "Every agent is a saved card."
+      },
+      {
+        "rule": "unknown_agent_input",
+        "words": "Every agent gets only its own inputs."
+      },
+      {
+        "rule": "write_place_not_allowed",
+        "words": "Writes only to places the team allows."
+      },
+      {
+        "rule": "change_not_allowed",
+        "words": "Proposes only changes the team allows."
+      },
+      {
+        "rule": "no_yes_before_write",
+        "words": "An Approver is asked before each ticket is made."
+      },
+      {
+        "rule": "second_yes",
+        "words": "No path asks for approval twice."
+      },
+      {
+        "rule": "proposed_after_the_step",
+        "words": "Each change is proposed before the approval step."
+      },
+      {
+        "rule": "reads_before_the_step",
+        "words": "Each step after an approval takes its data from the items the Approvers saw."
+      }
+    ],
+    "approves": [
+      {
+        "block": "Make the ticket",
+        "decides": "each_run",
+        "approvers": 1,
+        "words": "Waits for an Approver in Teams on each run. Nobody who started the run or made the workflow can approve it."
+      }
+    ],
+    "settings": [
+      {
+        "label": [
+          {
+            "text": "Run time",
+            "quoted": false
+          }
+        ],
+        "value": [
+          {
+            "text": "every Monday at 9:00",
+            "quoted": false
+          }
+        ],
+        "mark": "set",
+        "said": "Set in n8n"
+      },
+      {
+        "label": [
+          {
+            "text": "Where ",
+            "quoted": false
+          },
+          {
+            "text": "Read new releases",
+            "quoted": true
+          },
+          {
+            "text": " reads",
+            "quoted": false
+          }
+        ],
+        "value": [
+          {
+            "text": "langchain-ai/langgraph",
+            "quoted": true
+          }
+        ],
+        "mark": "set",
+        "said": "Set in n8n"
+      },
+      {
+        "label": [
+          {
+            "text": "Who approves on each run",
+            "quoted": false
+          }
+        ],
+        "value": [
+          {
+            "text": "Any Approver",
+            "quoted": false
+          }
+        ],
+        "mark": "set",
+        "said": "Set in n8n"
+      }
+    ],
+    "approval": "None needed. An Operator with n8n access set it up.",
+    "needs_an_answer": 0
+  },
+  "you_can_decide": true,
+  "why_not": null,
+  "decline_reasons": [
+    "Too risky as it is",
+    "Wrong project or channel",
+    "Not needed"
+  ],
+  "deploy": null,
+  "systems": [
+    {
+      "system": "Jira",
+      "address": "https://acme-new.atlassian.net",
+      "account": "ops@acme.test",
+      "renewed_by": null,
+      "renewed_at": null
+    }
+  ],
+  "writes": [],
+  "after_yes": null,
+  "fix": null,
+  "change": null,
+  "again": {
+    "use_case_id": "uc_01JDRAFTRELEASE",
+    "version": 1,
+    "moved": [
+      {
+        "system": "Jira",
+        "was_address": "https://acme.atlassian.net",
+        "was_account": "ops@acme.test",
+        "address": "https://acme-new.atlassian.net",
+        "account": "ops@acme.test"
+      }
+    ]
+  }
+}

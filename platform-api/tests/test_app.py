@@ -38,6 +38,8 @@ ROUTES = {
     ("POST", "/api/v1/use-cases/{use_case_id}/turn-on"),
     ("GET", "/api/v1/use-cases/{use_case_id}/deploy"),
     ("POST", "/api/v1/use-cases/{use_case_id}/deploy"),
+    ("GET", "/api/v1/use-cases/{use_case_id}/deploy-again"),
+    ("POST", "/api/v1/use-cases/{use_case_id}/deploy-again"),
     ("POST", "/api/v1/use-cases/{use_case_id}/put-back"),
     ("PUT", "/api/v1/use-cases/{use_case_id}/schedule"),
     ("GET", "/api/v1/use-cases/{use_case_id}/versions"),

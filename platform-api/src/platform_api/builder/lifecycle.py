@@ -156,6 +156,16 @@ def went_live(state: Lifecycle) -> Lifecycle:
             return state
 
 
+def deployed_again(state: Lifecycle) -> Lifecycle | AlreadyDeleted:
+    """Deploy to live again put the same version live with today's places, which clears the
+    sweep's mark as a new version does (`went_live`). A deleted workflow stays deleted."""
+    match state:
+        case Deleted():
+            return AlreadyDeleted()
+        case _:
+            return went_live(state)
+
+
 def delete(state: Lifecycle, now: datetime, by: UserId) -> Deleted:
     match state:
         case Draft() | On() | Paused() | ChangedOutside():

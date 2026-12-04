@@ -91,6 +91,10 @@ _Avoid_: one-time check
 One press that moves a version of a workflow from the sandbox n8n to the platform's n8n, where it runs with real keys, runs a test run that writes nothing, and turns the workflow on if the test passes. It is the only approval gate: with the approval switch on, it waits for a deploy approval, and with it off, it happens when the Operator presses it. A drafted workflow, a Planner layout, a change to a live workflow and a fix all go live through it (ADR 0061).
 _Avoid_: Publish, go live, set up, Send for approval, Turn on (for a version not yet live)
 
+**Deploy to live again**:
+Deploy to live for a workflow the platform turned off because a system it uses changed its address or account. It moves nothing: the version in use, exactly as n8n holds it, is recorded with the address and account each system has now, approved by an Approver who isn't a party while the approval switch is on, and tried with the real test run before it goes back on (DG15).
+_Avoid_: Put back (which writes the same record back), Resume
+
 **Deployed version**:
 A version of a workflow that went live through Deploy to live, or that one of the platform's own paths, such as Save schedule, made from such a version. Only a deployed version runs in the platform's n8n, and it stops counting once a system it uses changes its address or account (ADR 0061).
 _Avoid_: Approved version (approval may be off), live version, stored version

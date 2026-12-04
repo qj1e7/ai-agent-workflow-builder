@@ -1,0 +1,17 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": true,
+  "why_not_deploy": null,
+  "approval_off": false,
+  "moved": [
+    {
+      "system": "Jira",
+      "was_address": "https://acme.atlassian.net",
+      "was_account": "ops@acme.test",
+      "address": "https://acme-new.atlassian.net",
+      "account": "ops@acme.test"
+    }
+  ],
+  "deploy": null,
+  "approval_link": null
+}

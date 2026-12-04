@@ -1,0 +1,27 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": "Waiting for an Approver. You can't approve your own deploy.",
+  "approval_off": false,
+  "moved": [
+    {
+      "system": "Jira",
+      "was_address": "https://acme.atlassian.net",
+      "was_account": "ops@acme.test",
+      "address": "https://acme-new.atlassian.net",
+      "account": "ops@acme.test"
+    }
+  ],
+  "deploy": {
+    "deploy_id": "dep_01JPLANNERRELEASE",
+    "state": "waiting",
+    "approval": "asked",
+    "pressed_by": "Alice",
+    "approved_by": null,
+    "approval_off_by": null,
+    "use_case_id": null,
+    "words": null,
+    "stuck": false
+  },
+  "approval_link": "/deploy-approvals/apr_01JPLANNERRELEASE"
+}

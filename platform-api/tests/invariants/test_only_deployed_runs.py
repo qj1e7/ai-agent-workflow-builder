@@ -26,6 +26,7 @@ from platform_api.builder.deploys import (
     PRESSED_BEFORE_THE_UPGRADE,
     HeldNow,
     SystemPlace,
+    again_of,
 )
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
@@ -40,7 +41,9 @@ from platform_api.orchestration.n8n_calls import (
     VERSION_FAILED,
     ExecutionFacts,
     NodeCatalog,
+    RanWith,
     Refused,
+    counted_for,
 )
 from platform_api.shared import N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
@@ -60,7 +63,7 @@ from tests.test_n8n_versions import (
 )
 from tests.test_orchestrator import mint
 from tests.test_put_back import put_back
-from tests.test_sweep_takes_off import moving, sweep_of
+from tests.test_sweep_takes_off import JIRA_MOVED, moving, sweep_of
 
 pytestmark = pytest.mark.anyio
 
@@ -553,3 +556,38 @@ async def test_a_record_with_a_write_of_ours_and_no_writer_is_described_again_on
     assert first is not None and first.described is not None
     assert {held["Jira"], held[APPROVED_JIRA], SLACK} <= set(first.described.systems)
     assert again == first, "described once"
+
+
+async def test_a_version_whose_system_moved_runs_only_as_its_deploy_again_test_until_that_is_on(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """DG15. Its record names a Jira that moved, so the version is deployed no longer and a live
+    start stops at its first call. Deploy to live again's deploy names today's Jira: while it
+    tests, the version runs only as its test run, and once its record is on, live runs go on."""
+    v, held = moving
+    use_case_id, workflow_id = await made(v.own, on=True)
+    stored = (await version_row(v.own, use_case_id, 1))["n8n_version_id"]
+    ran = RanWith(v.n8n.workflows[workflow_id]["settings"])
+    held["Jira"] = SystemPlace("Jira", "https://elsewhere.example.test", held["Jira"].account)
+    facts = v.builder.facts
+    assert await facts.version(workflow_id, stored, ran) is None
+    assert await sweep_of(v.builder.sweep).sweep() == [Drifted(use_case_id, (JIRA_MOVED,))]
+
+    await v.own.planner.approval_off()
+    v.own.planner.runs.passes = False
+    pressed = await v.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/deploy-again")
+    assert pressed.status_code == 200, pressed.text
+    await v.own.planner.work()
+
+    testing = await facts.version(workflow_id, stored, ran)
+    assert testing is not None and testing.deployed is None and testing.trial is not None
+    assert counted_for(testing, test=False) is None, "no live start"
+    assert counted_for(testing, test=True) is testing, "its test run only"
+
+    await its_test_passes(v, use_case_id)
+    await v.own.planner.work()
+    again = await v.own.planner.deploys.of_subject(again_of(use_case_id))
+    assert again is not None and again.state == "on"
+    live = await facts.version(workflow_id, stored, ran)
+    assert live is not None and live.deployed is not None
+    assert live.deployed.record == again.deploy_id

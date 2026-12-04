@@ -79,6 +79,7 @@ from platform_api.builder.drafted_settings import (
 )
 from platform_api.builder.drafted_views import (
     AfterYesView,
+    AgainEvidenceView,
     ChangeEvidenceView,
     CheckView,
     DeployApprovalView,
@@ -564,6 +565,7 @@ class SideApproval:
     side whose deploy record says it."""
     fix: FixEvidenceView | None = None
     change: ChangeEvidenceView | None = None
+    again: AgainEvidenceView | None = None
 
 
 class ApprovalSide(Protocol):
@@ -1507,6 +1509,7 @@ class DraftedWorkflows:
             after_yes=shown.after_yes if isinstance(state.status, Approved) else None,
             fix=shown.fix,
             change=shown.change,
+            again=shown.again,
         )
 
     async def decide(

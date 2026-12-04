@@ -44,6 +44,7 @@ from platform_api.builder.lifecycle import (
     Paused,
     TooLate,
     delete,
+    deployed_again,
     is_on,
     lifecycle_of,
     only_stops,
@@ -860,6 +861,23 @@ class Builder:
         moved = await self._move(
             use_case_id,
             lambda state, _template, _now: turn_on(state),
+            principal.user_id,
+            deployed=deployed,
+        )
+        if isinstance(moved, NotThatVersion):
+            return moved
+        return await self._after(use_case_id, principal, moved)
+
+    async def turn_on_again(
+        self, use_case_id: str, principal: Principal, deployed: DeployedVersion
+    ) -> UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None:
+        """Deploy to live again's last step, in the name of the person who pressed: the version
+        in use, which a changed system took off, goes live again and its mark is cleared, as a
+        new version clears it (`went_live`). One an Operator paused stays paused. When the
+        version in use is another, nothing goes live."""
+        moved = await self._move(
+            use_case_id,
+            lambda state, _template, _now: deployed_again(state),
             principal.user_id,
             deployed=deployed,
         )
@@ -1922,6 +1940,7 @@ class Builder:
         principal: Principal,
         idempotency_key: str,
         test: bool = False,
+        marked: bool = False,
     ) -> (
         RunStarted
         | None
@@ -1937,7 +1956,9 @@ class Builder:
         """A test run of a draft stops at the approval gate (ADR 0044). Whether it is a draft
         is read under the lock, so a draft turned on since runs as any test run does. A test run
         runs the n8n draft, so it starts only when it has no stop n8n would run past our first
-        call (`platform_stops`)."""
+        call (`platform_stops`). `marked`, for Deploy to live again's test run only, lets a test
+        run start on a workflow the sweep marked changed outside, since its version is the one
+        n8n holds and only the places its record names moved."""
         view = await self.get_use_case(use_case_id)
         # Its first run after a run that held it back runs on its own n8n workflow. Read it again
         # whatever the move answers, since a move may also have landed meanwhile.
@@ -1953,7 +1974,7 @@ class Builder:
             return None
         if view.state == "paused":
             return UseCasePaused()
-        if view.state == "changed_outside":
+        if view.state == "changed_outside" and not (test and marked):
             return TurnedOff()
         if view.state == "draft" and not test:
             return NotOnYet()
@@ -1987,14 +2008,14 @@ class Builder:
                     return None
                 case Paused():
                     return UseCasePaused()
-                case ChangedOutside():
+                case ChangedOutside() if not (test and marked):
                     return TurnedOff()
                 case Draft() if not test:
                     return NotOnYet()
                 case Draft():
                     trial = replace(spec, stops_at_gate=True)
                     return await self._runs.start_run(trial, principal, idempotency_key)
-                case On():
+                case On() | ChangedOutside():
                     return await self._runs.start_run(spec, principal, idempotency_key)
 
     async def try_beside(

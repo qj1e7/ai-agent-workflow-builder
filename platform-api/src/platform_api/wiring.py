@@ -34,10 +34,12 @@ from platform_api.builder.fix_parts import FixLayouts, FixParts
 from platform_api.builder.fixes import STALE, Fixes, FixSettings
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.key_sweep import KeySweep
+from platform_api.builder.models import UseCaseView
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.n8n_view import InN8nViews
 from platform_api.builder.planner_deploys import PlannerDeploys
 from platform_api.builder.planner_facts import PlannerFactsReader
+from platform_api.builder.redeploys import Redeploys
 from platform_api.builder.refinements import Refinements, RefineSettings
 from platform_api.builder.service import (
     NOT_TAKEN,
@@ -213,6 +215,7 @@ class Services:
     approval_switch: ApprovalSwitch
     deploys: Deploys
     planner_deploys: PlannerDeploys
+    redeploys: Redeploys
     copier: Copier | None = None
     cosmos: CosmosEvents | None = None
     teams_webhook: TeamsWorkflowsWebhook | None = None
@@ -364,6 +367,7 @@ def install(app: FastAPI, services: Services) -> None:
     app.state.team_defaults = services.team_defaults
     app.state.deploys = services.deploys
     app.state.planner_deploys = services.planner_deploys
+    app.state.redeploys = services.redeploys
     app.state.confluence = services.confluence
     app.state.github = services.github
     app.state.n8n_editing = services.sandbox_staff
@@ -439,8 +443,13 @@ class BuilderTrials:
         self._builder = builder
         self._runs = runs
 
-    async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop:
-        match await self._builder.start_run(UseCaseId(use_case_id), by, key, test=True):
+    async def start(
+        self, use_case_id: str, by: Principal, key: str, marked: bool = False
+    ) -> str | Stop:
+        started = await self._builder.start_run(
+            UseCaseId(use_case_id), by, key, test=True, marked=marked
+        )
+        match started:
             case RunStarted(run_id=run_id):
                 return run_id
             case NoTestRun(words) | NotMovedYet(words):
@@ -465,19 +474,44 @@ class BuilderTrials:
     async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
         assert deploy.version is not None and deploy.n8n_version_id is not None
         deployed = DeployedVersion(deploy.version, deploy.n8n_version_id)
-        match await self._builder.turn_on_deployed(deploy.use_case_id, by, deployed):
-            case N8nNotReady(detail):
-                return TryAgain(detail)
-            case NotSafe():
-                return Stop(NOT_SAFE_NOW)
-            case NotThatVersion():
-                return Stop(NOT_THE_MOVED_VERSION)
-            case HeldBefore(words):
-                return Stop(words)
-            case None:
-                return Stop(GONE)
-            case _:
-                return Live(deploy.version, deploy.n8n_version_id)
+        return _turned_on(
+            deploy, await self._builder.turn_on_deployed(deploy.use_case_id, by, deployed)
+        )
+
+
+class BuilderTurnsOnAgain:
+    """Deploy to live again's turn on: the version in use goes live again, and the sweep's mark
+    is cleared, in the name of the person who pressed."""
+
+    def __init__(self, builder: Builder) -> None:
+        self._builder = builder
+
+    async def turn_on(self, deploy: Deploy, by: Principal) -> Live | Stop | TryAgain:
+        assert deploy.version is not None and deploy.n8n_version_id is not None
+        deployed = DeployedVersion(deploy.version, deploy.n8n_version_id)
+        return _turned_on(
+            deploy, await self._builder.turn_on_again(deploy.use_case_id, by, deployed)
+        )
+
+
+def _turned_on(
+    deploy: Deploy,
+    answer: UseCaseView | N8nNotReady | NotSafe | HeldBefore | NotThatVersion | None,
+) -> Live | Stop | TryAgain:
+    assert deploy.version is not None and deploy.n8n_version_id is not None
+    match answer:
+        case N8nNotReady(detail):
+            return TryAgain(detail)
+        case NotSafe():
+            return Stop(NOT_SAFE_NOW)
+        case NotThatVersion():
+            return Stop(NOT_THE_MOVED_VERSION)
+        case HeldBefore(words):
+            return Stop(words)
+        case None:
+            return Stop(GONE)
+        case _:
+            return Live(deploy.version, deploy.n8n_version_id)
 
 
 def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict[str, SystemPlace]:
@@ -979,6 +1013,10 @@ async def build(settings: Settings) -> Services:
     planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
+    redeploys = Redeploys(
+        db, deploy_approvals, deploys, builder, systems, n8n.drafts, BuilderTurnsOnAgain(builder)
+    )
+    drafted.serve_side(redeploys.side)
     fixes = Fixes(
         db,
         activity,
@@ -1091,6 +1129,7 @@ async def build(settings: Settings) -> Services:
         approval_switch=approval_switch,
         deploys=deploys,
         planner_deploys=planner_deploys,
+        redeploys=redeploys,
         copier=copier,
         cosmos=cosmos,
         teams_webhook=webhook,

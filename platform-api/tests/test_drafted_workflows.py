@@ -409,7 +409,9 @@ class Trials:
     on: list[tuple[str, str, int, str]] = field(default_factory=list[tuple[str, str, int, str]])
     """Each workflow turned on, with who turned it on and the version and n8n version named."""
 
-    async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop:
+    async def start(
+        self, use_case_id: str, by: Principal, key: str, marked: bool = False
+    ) -> str | Stop:
         return self.runs.setdefault(key, f"run_{len(self.runs) + 1}")
 
     async def outcome(self, run_id: str) -> Passed | Stop | None:

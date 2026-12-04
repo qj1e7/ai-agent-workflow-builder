@@ -313,7 +313,12 @@ class Trials(TurnsOn, Protocol):
     """The use case builder's test run and turn on, which the deploy runs in the name of the
     person who pressed."""
 
-    async def start(self, use_case_id: str, by: Principal, key: str) -> str | Stop: ...
+    async def start(
+        self, use_case_id: str, by: Principal, key: str, marked: bool = False
+    ) -> str | Stop:
+        """`marked`: the workflow may be marked changed outside, as Deploy to live again's is
+        while it goes. Every other target's test run is refused on a marked workflow."""
+        ...
 
     async def outcome(self, run_id: str) -> Passed | Stop | None:
         """None while the test run still runs."""
@@ -401,13 +406,16 @@ class Deploys:
         self._systems = systems
         self._retry = retry
         self._cards = CardLibrary(db)
-        self._targets: list[tuple[Target, TurnsOn]] = []
+        self._targets: list[_Served] = []
         self._wake = asyncio.Event()
 
-    def serve(self, target: Target, turns_on: TurnsOn | None = None) -> None:
+    def serve(
+        self, target: Target, turns_on: TurnsOn | None = None, *, tests_marked: bool = False
+    ) -> None:
         """A target, bound once both are built, with its own turn on where the builder's isn't
-        the one, as for a version that replaces the one in use."""
-        self._targets.append((target, turns_on or self._trials))
+        the one, as for a version that replaces the one in use. `tests_marked`: its test run
+        starts on a workflow marked changed outside, as Deploy to live again's does."""
+        self._targets.append(_Served(target, turns_on or self._trials, tests_marked))
 
     def nudge(self) -> None:
         self._wake.set()
@@ -613,7 +621,8 @@ class Deploys:
     async def _test(self, deploy: Deploy, presser: Principal) -> Step:
         if deploy.test_run_id is None:
             key = f"deploy-test:{deploy.deploy_id}"
-            match await self._trials.start(deploy.use_case_id, presser, key):
+            marked = self._served(deploy).tests_marked
+            match await self._trials.start(deploy.use_case_id, presser, key, marked):
                 case Stop(words):
                     return Reached("test_failed", {"words": words})
                 case run_id:
@@ -832,11 +841,14 @@ class Deploys:
         names = await self._approvals.names([deploy.pressed_by])
         return Principal(deploy.pressed_by, roles, names[deploy.pressed_by])
 
+    def _served(self, deploy: Deploy) -> _Served:
+        return next(served for served in self._targets if served.target.owns(deploy))
+
     def _target(self, deploy: Deploy) -> Target:
-        return next(target for target, _ in self._targets if target.owns(deploy))
+        return self._served(deploy).target
 
     def _turns_on(self, deploy: Deploy) -> TurnsOn:
-        return next(turns_on for target, turns_on in self._targets if target.owns(deploy))
+        return self._served(deploy).turns_on
 
     async def _attempt(self, deploy_id: str) -> int:
         async with self._db.connection("builder") as conn:
@@ -872,6 +884,13 @@ class Deploys:
                 )
             ).fetchall()
         return [_deploy(row) for row in rows]
+
+
+@dataclass(frozen=True)
+class _Served:
+    target: Target
+    turns_on: TurnsOn
+    tests_marked: bool
 
 
 @dataclass(frozen=True)
@@ -981,6 +1000,20 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
             "SELECT * FROM builder.deploys WHERE use_case_id = %s AND run_digest = %s"
             " AND state IN ('on', 'carried') ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
             (use_case_id, run_digest),
+        )
+    ).fetchone()
+    return None if row is None else _deploy(row)
+
+
+async def counted_before(conn: Connection, deploy: Deploy) -> Deploy | None:
+    """The newest other record that counted for the deploy's version when it was pressed, as
+    Deploy to live again's approval page compares them."""
+    row = await (
+        await conn.execute(
+            "SELECT * FROM builder.deploys WHERE use_case_id = %s AND run_digest = %s"
+            " AND state IN ('on', 'carried') AND deploy_id <> %s AND pressed_at <= %s"
+            " ORDER BY pressed_at DESC, deploy_id DESC LIMIT 1",
+            (deploy.use_case_id, deploy.digest, deploy.deploy_id, deploy.pressed_at),
         )
     ).fetchone()
     return None if row is None else _deploy(row)
@@ -1227,6 +1260,21 @@ def _objects(value: object) -> list[dict[str, Any]]:
     return [found for item in items if (found := _object(item))]
 
 
+def moved_places(
+    described: Described | None, held: Mapping[str, SystemPlace]
+) -> list[tuple[SystemPlace, SystemPlace]]:
+    """Each system a record names whose address or account the platform holds otherwise now
+    (ADR 0061, section 4), as the record names it and as it is held now. A record not yet
+    described names none."""
+    if described is None:
+        return []
+    return [
+        (place, held.get(place.system, SystemPlace(place.system, None, None)))
+        for place in described.systems
+        if held.get(place.system) != place
+    ]
+
+
 def still_in_place(described: Described | None, held: Mapping[str, SystemPlace]) -> bool:
     """Every system a record names still has the address and account it names, as "Hold one
     meaning of deployed version" asks. A system recorded with no address is never in place,
@@ -1272,6 +1320,28 @@ def write_words(write: AskedWrite) -> str:
     if not write.asked:
         return SKIPPED_WORDS
     return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
+
+
+AGAIN: Final = "again_"
+"""How the subject of a Deploy to live again starts: its workflow's id follows."""
+
+
+def again_of(use_case_id: str) -> str:
+    """The subject Deploy to live again files its deploys and their approvals under."""
+    return f"{AGAIN}{use_case_id}"
+
+
+async def deploying_again(conn: Connection, use_case_id: str) -> bool:
+    """Deploy to live again is on its way for the workflow. Until its record reaches on, the
+    record that counts still names the places the sweep found moved."""
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.deploys WHERE use_case_id = %s AND subject_id = %s"
+            " AND state = ANY(%s)",
+            (use_case_id, again_of(use_case_id), sorted(GOING)),
+        )
+    ).fetchone()
+    return row is not None
 
 
 async def _going(conn: Connection, use_case_id: str) -> Deploy | None:

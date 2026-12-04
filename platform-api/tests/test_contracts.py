@@ -42,6 +42,7 @@ from platform_api.builder.planner import (
     PlannerReply,
 )
 from platform_api.builder.planner_deploys import PlannerDeployView
+from platform_api.builder.redeploys import DeployAgainView
 from platform_api.builder.simulation_views import UseCaseSimulationView
 from platform_api.builder.team_defaults_http import TeamDefaultIn, TeamDefaultsOut
 from platform_api.monitoring.agent_events import AgentEventPost
@@ -415,6 +416,18 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         )
     },
     **{
+        f"builder/deploy-again.{state}.json": TypeAdapter(DeployAgainView)
+        for state in (
+            "ready",
+            "approval-off",
+            "waiting",
+            "deploying",
+            "on",
+            "test-failed",
+            "nothing-moved",
+        )
+    },
+    **{
         f"builder/drafted.{state}.json": TypeAdapter(DraftedWorkflowView)
         for state in (
             "drafting",
@@ -448,6 +461,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
     "builder/deploy-approval.bob.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
+    "builder/deploy-approval.again.bob.json": TypeAdapter(DeployApprovalView),
     "builder/workflow-change.json": TypeAdapter(WorkflowChangeOut),
     "builder/workflow-change.unavailable.json": TypeAdapter(WorkflowChangeOut),
     **{

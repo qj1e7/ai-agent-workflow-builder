@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.deploys import TEST_FAILED
-from platform_api.builder.drafted_views import DeployView
+from platform_api.builder.drafted_views import DeployView, MovedSystemView
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
 from platform_api.builder.models import (
@@ -39,6 +39,9 @@ from platform_api.builder.n8n_draft import (
 )
 from platform_api.builder.planner_deploys import DEPLOYING, PlannerDeployView
 from platform_api.builder.planner_deploys import WAITING as WAITS_FOR_AN_APPROVER
+from platform_api.builder.redeploys import DEPLOYING as DEPLOYING_AGAIN
+from platform_api.builder.redeploys import NOTHING_MOVED, DeployAgainView
+from platform_api.builder.redeploys import WAITING as WAITS_FOR_AN_APPROVER_AGAIN
 from platform_api.contracts.cards_stories import INSTRUCTION, USE_CASE_NAME, VALUES
 from platform_api.contracts.cards_stories import USE_CASE as AGENT_USE_CASE
 from platform_api.contracts.stories import (
@@ -327,6 +330,52 @@ PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
         update={"deploy": _deploy("declined", words="Too risky as it is")}
     ),
 }
+# Alice's workflow, off since Jira's address changed, on its way back: ready, waiting for an
+# Approver, being deployed, on, back to her with the reason, or off for a change made in n8n.
+JIRA_MOVED = MovedSystemView(
+    system="Jira",
+    was_address="https://acme.atlassian.net",
+    was_account="ops@acme.test",
+    address="https://acme-new.atlassian.net",
+    account="ops@acme.test",
+)
+READY_AGAIN = DeployAgainView(
+    use_case_id=AGENT_USE_CASE.use_case_id,
+    can_deploy=True,
+    why_not_deploy=None,
+    approval_off=False,
+    moved=[JIRA_MOVED],
+    deploy=None,
+    approval_link=None,
+)
+DEPLOY_AGAIN: dict[str, DeployAgainView] = {
+    "ready": READY_AGAIN,
+    "approval-off": READY_AGAIN.model_copy(update={"approval_off": True}),
+    "waiting": READY_AGAIN.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": WAITS_FOR_AN_APPROVER_AGAIN,
+            "deploy": _deploy("waiting"),
+            "approval_link": APPROVAL_LINK,
+        }
+    ),
+    "deploying": READY_AGAIN.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": DEPLOYING_AGAIN,
+            "deploy": _deploy("moved"),
+        }
+    ),
+    "on": READY_AGAIN.model_copy(
+        update={"can_deploy": False, "moved": [], "deploy": _deploy("on")}
+    ),
+    "test-failed": READY_AGAIN.model_copy(
+        update={"deploy": _deploy("test_failed", words=TEST_FAILED)}
+    ),
+    "nothing-moved": READY_AGAIN.model_copy(
+        update={"can_deploy": False, "why_not_deploy": NOTHING_MOVED, "moved": []}
+    ),
+}
 DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(
     update={
         "state": "draft",
@@ -369,4 +418,5 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/use-case.draft.json": DRAFT_USE_CASE,
         "builder/use-case.turned-on.json": TURNED_ON,
         **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
+        **{f"builder/deploy-again.{name}.json": view for name, view in DEPLOY_AGAIN.items()},
     }

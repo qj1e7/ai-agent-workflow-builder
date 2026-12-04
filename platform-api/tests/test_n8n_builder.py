@@ -28,6 +28,7 @@ from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.planner_deploys import PlannerDeploys
+from platform_api.builder.redeploys import Redeploys
 from platform_api.builder.versions import run_digest
 from platform_api.db import Database
 from platform_api.orchestration import (
@@ -54,7 +55,7 @@ from platform_api.orchestration.n8n_calls import SourceReads
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
-from platform_api.wiring import BuilderTrials
+from platform_api.wiring import BuilderTrials, BuilderTurnsOnAgain
 from tests import test_builder_lifecycle
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD, FakeN8n
 from tests.support import BOB, TEAM_ZONE
@@ -107,7 +108,11 @@ class FakedTestRuns:
     on: BuilderTrials
     passes: bool = True
 
-    async def start(self, use_case_id: str, by: Principal, key: str) -> str:
+    marked: list[bool] = field(default_factory=list[bool])
+    """Whether each test run started on a workflow marked changed outside."""
+
+    async def start(self, use_case_id: str, by: Principal, key: str, marked: bool = False) -> str:
+        self.marked.append(marked)
         return f"run_{key}"
 
     async def outcome(self, run_id: str) -> Passed | None:
@@ -139,6 +144,7 @@ class Planner:
     approvals: DeployApprovals
     switch: ApprovalSwitch
     runs: FakedTestRuns
+    redeploys: Redeploys
 
     async def read(self, use_case_id: str, user: str = "alice") -> dict[str, Any]:
         r = await self.lab.call(user, "GET", f"/api/v1/use-cases/{use_case_id}/deploy")
@@ -207,10 +213,15 @@ def planner_for(lab: LabLike, n8n: FakeN8n, systems: Systems = AS_HELD) -> Plann
     planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
+    redeploys = Redeploys(
+        db, approvals, deploys, builder, systems, Drafts(n8n, db), BuilderTurnsOnAgain(builder)
+    )
+    drafted.serve_side(redeploys.side)
     lab.app.state.drafted = drafted
     lab.app.state.approval_switch = switch
     lab.app.state.planner_deploys = planner_deploys
-    return Planner(lab, n8n, drafted, deploys, approvals, switch, runs)
+    lab.app.state.redeploys = redeploys
+    return Planner(lab, n8n, drafted, deploys, approvals, switch, runs, redeploys)
 
 
 @dataclass

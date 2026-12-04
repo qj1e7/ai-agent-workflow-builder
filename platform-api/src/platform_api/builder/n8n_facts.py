@@ -236,9 +236,7 @@ class BuilderWorkflowFacts:
                 )
             ).fetchall()
             record = await record_of(conn, n8n_workflow_id, version_id, settings)
-            deployed = (
-                None if record is None else _deployed(record, await pressed_for(conn, record))
-            )
+            pressed = None if record is None else await pressed_for(conn, record)
             testing = (
                 await moved_for_its_test(conn, n8n_workflow_id, version_id)
                 if record is None
@@ -254,13 +252,17 @@ class BuilderWorkflowFacts:
                         (n8n_workflow_id, version_id),
                     )
                 ).fetchone()
-        if record is not None:
-            if not still_in_place(record.described, await self._systems.held()):
-                return None
-        elif testing is not None:
+        if record is not None and not still_in_place(record.described, await self._systems.held()):
+            # A place its record names moved, so it is deployed no longer. It runs only as
+            # Deploy to live again's test run, whose deploy names today's places.
+            record = None
+            async with self._db.connection("builder") as conn:
+                testing = await moved_for_its_test(conn, n8n_workflow_id, version_id)
+        deployed = None if record is None or pressed is None else _deployed(record, pressed)
+        if deployed is None and testing is not None:
             if not runs_with(settings, testing.settings):
                 return None
-        elif tried is None:
+        elif deployed is None and tried is None:
             return None
         trial = None if testing is None else _deployed(testing, testing)
         if not rows:

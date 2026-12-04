@@ -24,11 +24,15 @@ from platform_api.builder.changes import (
     WorkflowChangeOut,
     and_meanwhile,
 )
+from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
+    AgainEvidenceView,
     ChangeCheckView,
     ChangeEvidenceView,
     DeployApprovalView,
+    DeploySystemView,
     DraftedApprovalView,
+    MovedSystemView,
 )
 from platform_api.builder.explain import view_of
 from platform_api.builder.lifecycle import On
@@ -54,6 +58,16 @@ from platform_api.orchestration import DECLINE_REASONS, NO_SANDBOX, deploy_link,
 from platform_api.shared import ApprovalId
 from platform_api.wire import WireModel
 
+JIRA_ACCOUNT = "ops@acme.test"
+JIRA_NOW = "https://acme-new.atlassian.net"
+JIRA_MOVED = MovedSystemView(
+    system="Jira",
+    was_address="https://acme.atlassian.net",
+    was_account=JIRA_ACCOUNT,
+    address=JIRA_NOW,
+    account=JIRA_ACCOUNT,
+)
+"""Deploy to live again's Jira, which moved since the version's record named it."""
 CHANGE_ID = "chg_01JCHANGERELEASE"
 APPROVAL_ID = "apr_01JCHANGERELEASE"
 NAME = "Release check"
@@ -215,6 +229,25 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,
         "builder/deploy-approval.change.bob.json": page,
+        "builder/deploy-approval.again.bob.json": page.model_copy(
+            update={
+                "drafted_id": again_of(USE_CASE_ID),
+                "revision": 1,
+                "digest": workflow_digest(live),
+                "report": view_of(
+                    workflow_report(
+                        SetUp("n8n", live, {}), Team(ERROR_WORKFLOW, ZONE, KNOWN, tell_flow=True)
+                    ),
+                    USE_CASE_ID,
+                    NAME,
+                ),
+                "change": None,
+                "systems": [
+                    DeploySystemView(system="Jira", address=JIRA_NOW, account=JIRA_ACCOUNT)
+                ],
+                "again": AgainEvidenceView(use_case_id=USE_CASE_ID, version=1, moved=[JIRA_MOVED]),
+            }
+        ),
         "builder/change.live.json": waiting.model_copy(
             update={**over, "state": "live", "said": LIVE.format(live=2), "live_version": 2}
         ),

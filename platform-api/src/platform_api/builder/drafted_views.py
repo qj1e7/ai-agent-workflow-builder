@@ -491,6 +491,25 @@ class ChangeEvidenceView(WireModel):
     simulation: SimulationView = Field(description="Its scenarios on practice systems.")
 
 
+class MovedSystemView(WireModel):
+    """A system whose address or account changed since the version's deploy record named it."""
+
+    system: str
+    was_address: str | None = Field(description="Where the record named it.")
+    was_account: str | None
+    address: str | None = Field(description="Where the platform holds it now.")
+    account: str | None
+
+
+class AgainEvidenceView(WireModel):
+    """What the approval page shows first of Deploy to live again: the version in use, which
+    doesn't change, and each system that moved since its record. All of it is code's."""
+
+    use_case_id: str
+    version: int = Field(description="The version in use, which goes live again as it is.")
+    moved: list[MovedSystemView]
+
+
 class DeployApprovalView(WireModel):
     """A deploy approval as its page shows it: code's report of the exact version the digest
     binds, what the deploy record says it reaches and whether each write waits for an Approver on
@@ -529,6 +548,11 @@ class DeployApprovalView(WireModel):
         default=None,
         description="For a change to a live workflow made in the sandbox n8n (ADR 0058): what "
         "differs from the live version, then code's checks and scenarios. Null otherwise.",
+    )
+    again: AgainEvidenceView | None = Field(
+        default=None,
+        description="For Deploy to live again, after a system's address or account changed: "
+        "the version in use and each system that moved. Null otherwise.",
     )
 
 

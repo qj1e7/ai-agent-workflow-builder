@@ -735,6 +735,35 @@
         "title": "AfterYesView",
         "type": "object"
       },
+      "AgainEvidenceView": {
+        "additionalProperties": false,
+        "description": "What the approval page shows first of Deploy to live again: the version in use, which\ndoesn't change, and each system that moved since its record. All of it is code's.",
+        "properties": {
+          "moved": {
+            "items": {
+              "$ref": "#/components/schemas/MovedSystemView"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version in use, which goes live again as it is.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "version",
+          "moved"
+        ],
+        "title": "AgainEvidenceView",
+        "type": "object"
+      },
       "AgentAddressee": {
         "additionalProperties": false,
         "properties": {
@@ -5279,6 +5308,80 @@
         ],
         "type": "string"
       },
+      "DeployAgainView": {
+        "additionalProperties": false,
+        "description": "A workflow on its way back after a system it uses changed: whether Deploy to live again\nmay be pressed now, each system that moved, and its newest Deploy to live again.",
+        "properties": {
+          "approval_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The deploy approval's page while its deploy waits for an Approver.",
+            "title": "Approval Link"
+          },
+          "approval_off": {
+            "description": "The approval switch is off, so a press goes live with no Approver.",
+            "title": "Approval Off",
+            "type": "boolean"
+          },
+          "can_deploy": {
+            "description": "Deploy to live again may be pressed now.",
+            "title": "Can Deploy",
+            "type": "boolean"
+          },
+          "deploy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeployView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its newest Deploy to live again, or null before the first."
+          },
+          "moved": {
+            "description": "Each system the version's deploy record names whose address or account the platform holds otherwise now. Empty when none moved.",
+            "items": {
+              "$ref": "#/components/schemas/MovedSystemView"
+            },
+            "title": "Moved",
+            "type": "array"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          },
+          "why_not_deploy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it can't be pressed now, in words to show in its place. Null when it can, and while the workflow isn't off for a change.",
+            "title": "Why Not Deploy"
+          }
+        },
+        "required": [
+          "use_case_id",
+          "can_deploy",
+          "why_not_deploy",
+          "approval_off",
+          "moved",
+          "deploy",
+          "approval_link"
+        ],
+        "title": "DeployAgainView",
+        "type": "object"
+      },
       "DeployApprovalItem": {
         "additionalProperties": false,
         "description": "A drafted workflow's deploy approval that this person may decide now (ADR 0051).",
@@ -5335,6 +5438,17 @@
               }
             ],
             "description": "A fix's or a change's state once approved. Null until it is approved, and for a drafted workflow."
+          },
+          "again": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgainEvidenceView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For Deploy to live again, after a system's address or account changed: the version in use and each system that moved. Null otherwise."
           },
           "approval": {
             "$ref": "#/components/schemas/DraftedApprovalView"
@@ -11441,6 +11555,71 @@
           "message"
         ],
         "title": "ModelTrouble",
+        "type": "object"
+      },
+      "MovedSystemView": {
+        "additionalProperties": false,
+        "description": "A system whose address or account changed since the version's deploy record named it.",
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the platform holds it now.",
+            "title": "Address"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          },
+          "was_account": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Was Account"
+          },
+          "was_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the record named it.",
+            "title": "Was Address"
+          }
+        },
+        "required": [
+          "system",
+          "was_address",
+          "was_account",
+          "address",
+          "account"
+        ],
+        "title": "MovedSystemView",
         "type": "object"
       },
       "MyN8nOut": {
@@ -30129,6 +30308,196 @@
           }
         ],
         "summary": "Deploy Planner Layout",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/use-cases/{use_case_id}/deploy-again": {
+      "get": {
+        "description": "A workflow the versions sweep turned off because a system it uses has another address or account now (ADR 0061, section 4): whether Deploy to live again may be pressed now, each system that moved, and its newest Deploy to live again. 404 for a workflow the platform's n8n doesn't carry, or one that is deleted.",
+        "operationId": "get_deploy_again_api_v1_use_cases__use_case_id__deploy_again_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeployAgainView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow in the platform's n8n"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Get Deploy Again",
+        "tags": [
+          "builder"
+        ]
+      },
+      "post": {
+        "description": "Deploy to live again, for a workflow a changed system turned off. It moves nothing: the version in use, as n8n holds it, is recorded with the address and account each system has now. With the approval switch on, an Approver who didn't press it and isn't an author of the version approves first. Then the real test run, which writes nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't be pressed now, with the words to show.",
+        "operationId": "deploy_again_api_v1_use_cases__use_case_id__deploy_again_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use_case_id",
+            "required": true,
+            "schema": {
+              "title": "Use Case Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeployAgainView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such workflow in the platform's n8n"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Waiting for an Approver. You can't approve your own deploy. Or: It's being deployed to live now. Or: No system it uses has changed since it was deployed, so put back the approved version instead."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Deploy Again",
         "tags": [
           "builder"
         ]

@@ -25,6 +25,9 @@ from platform_api.builder.planner_deploys import (
     PlannerDeploys,
     PlannerDeployView,
 )
+from platform_api.builder.redeploys import DEPLOYING as AGAIN_DEPLOYING
+from platform_api.builder.redeploys import NOTHING_MOVED, DeployAgainView, Redeploys
+from platform_api.builder.redeploys import WAITING as AGAIN_WAITING
 from platform_api.builder.service import (
     NO_APPROVED_RECORD,
     NOT_CHANGED_OUTSIDE,
@@ -251,6 +254,58 @@ async def deploy_planner_layout(
     match await planner.press(use_case_id, principal):
         case NotFound():
             raise HTTPException(404, NO_SUCH_LAYOUT)
+        case Refused(words):
+            raise HTTPException(409, words)
+        case view:
+            return view
+
+
+def current_redeploys(request: Request) -> Redeploys:
+    redeploys: Redeploys = request.app.state.redeploys
+    return redeploys
+
+
+CurrentRedeploys = Annotated[Redeploys, Depends(current_redeploys)]
+NO_SUCH_IN_N8N = "No such workflow in the platform's n8n"
+
+
+@router.get(
+    "/use-cases/{use_case_id}/deploy-again",
+    description="A workflow the versions sweep turned off because a system it uses has another "
+    "address or account now (ADR 0061, section 4): whether Deploy to live again may be pressed "
+    "now, each system that moved, and its newest Deploy to live again. 404 for a workflow the "
+    "platform's n8n doesn't carry, or one that is deleted.",
+    responses={**SIGNED_IN, 404: error_response(NO_SUCH_IN_N8N)},
+)
+async def get_deploy_again(
+    use_case_id: str, principal: CurrentPrincipal, redeploys: CurrentRedeploys
+) -> DeployAgainView:
+    view = await redeploys.view(use_case_id)
+    if view is None:
+        raise HTTPException(404, NO_SUCH_IN_N8N)
+    return view
+
+
+@router.post(
+    "/use-cases/{use_case_id}/deploy-again",
+    description="Deploy to live again, for a workflow a changed system turned off. It moves "
+    "nothing: the version in use, as n8n holds it, is recorded with the address and account "
+    "each system has now. With the approval switch on, an Approver who didn't press it and "
+    "isn't an author of the version approves first. Then the real test run, which writes "
+    "nothing, and the turn on, which clears the mark, in the presser's name. 409 when it can't "
+    "be pressed now, with the words to show.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response(NO_SUCH_IN_N8N),
+        409: error_response(f"{AGAIN_WAITING} Or: {AGAIN_DEPLOYING} Or: {NOTHING_MOVED}"),
+    },
+)
+async def deploy_again(
+    use_case_id: str, principal: WorkflowOperator, redeploys: CurrentRedeploys
+) -> DeployAgainView:
+    match await redeploys.press(use_case_id, principal):
+        case NotFound():
+            raise HTTPException(404, NO_SUCH_IN_N8N)
         case Refused(words):
             raise HTTPException(409, words)
         case view:
