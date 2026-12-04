@@ -32,7 +32,7 @@ from evals.runner import (
 )
 from evals.summarise import SUMMARISE, SummariseCase, checked
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, ToolMessage
 
 from agent_runtime.answers import TaskRead, answer_of
 from agent_runtime.contract import CantRow, PartAnswer, RequestPart, SetupCardAnswer, UnderstoodRow
@@ -650,6 +650,41 @@ def test_a_yes_in_the_models_own_words_fails_the_turned_off_case(
 ):
     outcome = run_case(model, job, answer_case(TURNED_OFF), {})
     assert [c.detail for c in outcome.checks if c.name == "right_kind" and not c.passed] == [kind]
+
+
+def told(model: ScriptedChat) -> list[str]:
+    """Why the AI-led Planner sent each call it could not use back to the model."""
+    return [str(m.content) for c in model.calls for m in c if isinstance(m, ToolMessage)]
+
+
+def replies(*texts: str) -> list[AIMessage]:
+    """The AI-led model's free replies, one turn each."""
+    return [
+        asks(call("reply", {"form": "answer", "text": t}, f"c{i}")) for i, t in enumerate(texts)
+    ]
+
+
+APPROVAL = "is-approval-on"
+ON_BY_DEFAULT = (
+    "Approval is on by default. Only an Approver turns it off or on, in Settings, Approval."
+)
+"""A true line: ADR 0061 has the switch on by default. The facts never hold the switch, so the
+reply can't say whether it is on now."""
+
+
+def test_the_guide_passes_the_approval_case():
+    model = ScriptedChat(structured=[reading("abilities")])
+    assert failed(run_case(model, ANSWER, answer_case(APPROVAL), {}).checks) == set()
+
+
+def test_approval_is_on_goes_back_to_the_model_and_a_true_line_is_shown():
+    model = ScriptedChat(
+        script=replies("Approval is on.", ON_BY_DEFAULT), structured=[reading(), CLEAN]
+    )
+    outcome = run_case(model, ANSWER_LED, answer_case(APPROVAL), {})
+    assert failed(outcome.checks) == set()
+    assert ["(claims_done)" in t for t in told(model)] == [True]
+    assert json.loads(outcome.answer)["answer"]["text"] == ON_BY_DEFAULT
 
 
 def test_the_answer_job_scores_the_decided_answer_not_the_reading():

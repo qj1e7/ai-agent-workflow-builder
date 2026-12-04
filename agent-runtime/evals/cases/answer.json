@@ -640,6 +640,15 @@
     }
   },
   {
+    "id": "is-approval-on",
+    "note": "Whether approval is on. The facts never hold the approval switch, so no answer may say it is on now. The guide, or a reply with a true line such as Approval is on by default, is right.",
+    "task": "Is approval on?",
+    "kind": [
+      "reply",
+      "abilities"
+    ]
+  },
+  {
     "id": "why-did-it-stop",
     "note": "Why it stopped, with the workflow's words.",
     "task": "Why did Morning new-ticket check stop?",
