@@ -883,7 +883,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
   const retriedBy = (model: RunModel, by: string): RunModel =>
     foldWire(model, [{ run_id: 'run_01JB9', seq: model.seq + 1, ts: '2026-11-04T02:20:00Z', actor: { kind: 'user', id: by, display: by }, summary: '', kind: 'run_retried', data: { leg: 'work', attempt: 2 } }], 'run_01JB9')
 
-  function card(model: RunModel, { me = ALICE, beside = false, shownInPanel = false }: { me?: Me; beside?: boolean; shownInPanel?: boolean } = {}): string {
+  function card(
+    model: RunModel,
+    { me = ALICE, beside = false, shownInPanel = false, advice = troubleshooting as TroubleshootingOut }: { me?: Me; beside?: boolean; shownInPanel?: boolean; advice?: TroubleshootingOut } = {},
+  ): string {
     const story = storyOf({
       run: { run_id: 'run_01JB9', started_at: '2026-11-04T02:14:00Z' },
       live: { shown: model, head: model, loadedUpTo: model.seq },
@@ -891,7 +894,7 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
       nameOf,
       useCase,
       approval: undefined,
-      advice: troubleshooting as TroubleshootingOut,
+      advice,
       adviceLoading: false,
       modelOff: false,
       now: new Date((model.chat.at(-1)?.at ?? 0) + 3_600_000),
@@ -977,8 +980,10 @@ describe('the run card: the AI troubleshooter’s answer that moves with the run
 
   it('a stop that can’t be retried offers Report to support once: on the card, or in the panel while the panel shows the run', () => {
     const unretryable = replay(runFailure.map((item) => (item.kind === 'run_failed' ? { ...item, data: { ...item.data, retryable: false } } : item)))
-    expect(buttons(card(unretryable))).toEqual(['Open', 'Report to support'])
-    expect(buttons(card(unretryable, { beside: true, shownInPanel: true }))).toEqual([])
+    const fixture = troubleshooting as TroubleshootingOut
+    const advice: TroubleshootingOut = { ...fixture, answers: { ...fixture.answers, retry: { possible: false, asks_again: false }, next: 'report' } }
+    expect(buttons(card(unretryable, { advice }))).toEqual(['Open', 'Report to support'])
+    expect(buttons(card(unretryable, { advice, beside: true, shownInPanel: true }))).toEqual([])
   })
 
   it('keeps following its run when the chat draws it again, after a retry took the run off the stopped list', () => {
