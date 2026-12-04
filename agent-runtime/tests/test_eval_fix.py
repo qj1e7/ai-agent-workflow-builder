@@ -7,11 +7,21 @@ from typing import Any, get_args
 
 import pytest
 from evals.checks import Check
-from evals.fix import FIX, STARTED, FixCase, RecordedChat, Run, replay, run_case, score
+from evals.fix import (
+    FIX,
+    STARTED,
+    FakeRevisions,
+    FixCase,
+    RecordedChat,
+    Run,
+    replay,
+    run_case,
+    score,
+)
 from evals.jobs import Answer
 from evals.runner import JOBS
 
-from agent_runtime.contract import WorkflowPlan
+from agent_runtime.contract import CauseFound, WorkflowPlan
 from agent_runtime.fixing.events import FixHandedBackData, FixWidening
 
 CASES = {case.id: case for case in FIX.cases()}
@@ -129,6 +139,31 @@ def test_the_plan_stored_is_the_plan_the_scope_check_passed():
     [asked] = [b for b in case.version.plan().blocks if b.name == YES]
     assert [b for b in stored.blocks if b.name == YES] == [asked]
     assert stored == run.fakes.simulation.versions[-1], "the plan simulated is the plan stored"
+
+
+def test_a_slow_platform_never_costs_the_hand_back_its_reason(monkeypatch: pytest.MonkeyPatch):
+    """W13a review, minor 6: keeping the refused draft was given every second the fix had left.
+    A platform-api that takes all it is given and never answers ran the fix past its deadline, so
+    the hand-back went as time_limit and how the change widened was lost. A few seconds is all
+    keeping it may take."""
+    given: list[float] = []
+
+    def never_answers(
+        self: FakeRevisions,
+        refused: WorkflowPlan,
+        cause: CauseFound | None,
+        by: FixWidening,
+        seconds: float,
+    ) -> None:
+        given.append(seconds)
+        self.clock.wait(seconds)
+        raise TimeoutError
+
+    monkeypatch.setattr(FakeRevisions, "keep_refused", never_answers)
+    run = run_case(CASES["widen-by-adding-a-write"])
+    [handed_back] = [e for e in run.fakes.log.events if isinstance(e, FixHandedBackData)]
+    assert (handed_back.why, handed_back.widened_by) == ("widened", "adds_a_write")
+    assert len(given) == 1 and given[0] <= 10
 
 
 def test_a_hand_back_for_anything_else_names_no_widening():
