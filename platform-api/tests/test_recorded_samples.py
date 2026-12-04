@@ -288,7 +288,7 @@ def test_every_variation_an_answer_takes_keeps_it_a_valid_item(answer: AnswerKin
 
 def test_a_variation_an_answer_has_no_field_for_is_refused_in_words() -> None:
     refused = vary(MADE_UP["read.page"].items, "read.page", ["suffix"])
-    assert refused == 'A Confluence page has no version to vary with “suffix”.'
+    assert refused == "A Confluence page has no version to vary with “suffix”."
     assert vary((), "read.release", ["long_text"]) == "This sample has nothing to vary."
 
 

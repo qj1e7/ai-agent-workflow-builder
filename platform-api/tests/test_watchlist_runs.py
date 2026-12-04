@@ -723,7 +723,7 @@ HELD_SPEC = replace(
         (
             WATCHLIST_SPEC,
             [upgrade_ticket(LANGGRAPH, "LangGraph", "1.2.14", "1.2.17")],
-            'differently from “Upgrade LangGraph from 1.2.14 to 1.2.16”',
+            "differently from “Upgrade LangGraph from 1.2.14 to 1.2.16”",
         ),
     ],
     ids=["unknown", "unnamed", "twice", "held", "mistitled"],
