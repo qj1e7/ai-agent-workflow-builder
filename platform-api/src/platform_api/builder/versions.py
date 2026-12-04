@@ -12,6 +12,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal, cast
+from urllib.parse import urlsplit
 
 from platform_api.builder.layout import (
     CRON_DAYS,
@@ -648,26 +649,19 @@ SETTINGS_SHOWN: Final = 3
 VALUE_SHOWN: Final = 40
 PATH_SHOWN: Final = 50
 """A value or a path longer than this is cut."""
-_CONDITIONS: Final = frozenset(
-    {"conditions.conditions[].leftValue", "conditions.conditions[].rightValue"}
-)
 SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
     "CUSTOM.wabRead": frozenset({"place"}),
-    "CUSTOM.wabProposeChange": frozenset({"place", "title", "body", "subject"}),
+    "CUSTOM.wabProposeChange": frozenset({"place"}),
     "CUSTOM.wabTell": frozenset({"what"}),
-    "CUSTOM.wabAgent": frozenset({"inputs"}),
-    "n8n-nodes-base.httpRequest": frozenset({"url"}),
     "n8n-nodes-base.github": frozenset({"owner", "repository"}),
-    "n8n-nodes-base.if": _CONDITIONS,
-    "n8n-nodes-base.filter": _CONDITIONS,
-    "n8n-nodes-base.set": frozenset({"assignments.assignments[].value"}),
-    "n8n-nodes-base.slack": frozenset({"text"}),
+    "n8n-nodes-base.httpRequest": frozenset({"url"}),
 }
-"""The only settings whose old and new value a change line shows, by block type: the paths a fix
-may change (the runtime's fixing/scope.py MAY_CHANGE, less a request's query parameters), where
-a place or the words people see stand. A path allows what is under it, and [] stands for any item
-of a list. Every other setting is named and never shown, as a header, a query parameter, a
-password or anything a person typed there may hold a secret. A test holds the two together."""
+"""The only settings whose old and new value a change line shows, by block type: names and places
+that are never secret by design (a repository, where our block reads or proposes, how our block
+tells) and an address, which shows only its scheme, host and path. A path allows what is under
+it. Every other setting is named and never shown: a Set value, a condition operand, a query
+parameter, a header, a password, a title or a message may hold what a person typed, and a secret
+with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
 
 
 def _leaves(value: object, path: str = "") -> dict[str, object]:
@@ -708,9 +702,28 @@ def _setting_name(path: str, shown: bool) -> str:
     return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
 
 
-def _shown(value: object) -> str | None:
+def _address(value: str) -> str | None:
+    """An address as its scheme, host and path, with no user, port, query or fragment. None for
+    one that isn't a plain address, such as an expression."""
+    if value.startswith("="):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    return f"{parts.scheme}://{host}{_cut(parts.path, VALUE_SHOWN)}"
+
+
+def _shown(path: str, value: object) -> str | None:
     """A value of a setting that may be shown, as the line says it, or None when it is no plain
     value. A value shaped like a key is never shown."""
+    if path == "url":
+        value = _address(value) if isinstance(value, str) else None
+        if value is None:
+            return None
     if shaped_like_a_key(value):
         return HIDDEN
     match value:
@@ -743,8 +756,8 @@ def _changed_words(name: str, was: Block, now: Block) -> str:
             parts.append(f"{path} changed")
             continue
         before, after = (
-            _shown(old[path]) if path in old else None,
-            _shown(new[path]) if path in new else None,
+            _shown(path, old[path]) if path in old else None,
+            _shown(path, new[path]) if path in new else None,
         )
         if path not in new:
             parts.append(f"{_setting_name(path, True)} was removed")

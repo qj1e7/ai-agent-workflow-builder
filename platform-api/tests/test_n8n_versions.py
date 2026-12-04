@@ -371,15 +371,51 @@ def _assign(value: str) -> dict[str, object]:
     return {"assignments": {"assignments": [{"name": "a", "type": "string", "value": value}]}}
 
 
-def test_a_change_to_a_known_safe_setting_names_it_with_its_old_and_new_value():
+def test_a_change_to_a_place_that_is_never_secret_shows_its_old_and_new_value():
     """Walk 8, S1a-13: the change approval read "Changed “Edit Fields”." with no setting named."""
-    said = changes_between(_set_block(_assign("Old"), SET), _set_block(_assign("New"), SET))
-    assert said == ["Changed “Edit Fields”: assignments.assignments[0].value from “Old” to “New”."]
     said = changes_between(
         _set_block({"owner": "a", "repository": "x"}, GITHUB),
         _set_block({"owner": "b", "repository": "x"}, GITHUB),
     )
     assert said == ["Changed “Edit Fields”: owner from “a” to “b”."]
+    said = changes_between(
+        _set_block({"place": "one/x"}, "CUSTOM.wabRead"),
+        _set_block({"place": "two/x"}, "CUSTOM.wabRead"),
+    )
+    assert said == ["Changed “Edit Fields”: place from “one/x” to “two/x”."]
+
+
+def test_safety_a_url_shows_only_its_scheme_host_and_path():
+    def get(url: str) -> dict[str, object]:
+        return _set_block({"url": url}, "n8n-nodes-base.httpRequest")
+
+    said = changes_between(
+        get("https://user:pass@api.example.test/v1/a?token=abc123#frag"),
+        get("https://api.example.test/v2/b?token=def456&x=1"),
+    )
+    assert said == [
+        "Changed “Edit Fields”: url from “https://api.example.test/v1/a” "
+        "to “https://api.example.test/v2/b”."
+    ]
+    assert not any(w in said[0] for w in ("pass", "token", "abc123", "def456", "frag"))
+    expression = changes_between(get("https://a.test/x"), get("={{ $env.KEY }}"))
+    assert expression == ["Changed “Edit Fields”: url changed."]
+
+
+def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_shown():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = changes_between(_set_block(_assign("none"), SET), _set_block(_assign("hunter2"), SET))
+    assert "hunter2" not in " ".join(said) and "none" not in " ".join(said)
+    assert "assignments changed" in said[0]
+
+    def condition(operand: str) -> dict[str, object]:
+        return {"conditions": {"conditions": [{"leftValue": operand, "rightValue": "x"}]}}
+
+    for kind in ("n8n-nodes-base.if", "n8n-nodes-base.filter"):
+        line = " ".join(
+            changes_between(_set_block(condition("old"), kind), _set_block(condition(secret), kind))
+        )
+        assert secret not in line and "old" not in line and "conditions changed" in line
 
 
 def test_safety_a_password_like_value_is_never_shown():
@@ -417,15 +453,16 @@ def test_safety_a_path_that_is_shaped_like_a_key_is_not_named_and_a_long_one_is_
     assert long not in cut and len(cut) < 120
 
 
-def test_a_safe_value_that_looks_like_a_key_or_is_long_is_hidden_or_cut():
+def test_a_shown_value_that_looks_like_a_key_is_hidden_and_a_long_one_cut():
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
-    said = changes_between(_set_block(_assign("none"), SET), _set_block(_assign(secret), SET))
-    assert said == [
-        "Changed “Edit Fields”: assignments.assignments[0].value from “none” to "
-        "(hidden, looks like a key)."
-    ]
+    said = changes_between(
+        _set_block({"owner": "none"}, GITHUB), _set_block({"owner": secret}, GITHUB)
+    )
+    assert said == ["Changed “Edit Fields”: owner from “none” to (hidden, looks like a key)."]
     cut = " ".join(
-        changes_between(_set_block(_assign("a"), SET), _set_block(_assign("b" * 200), SET))
+        changes_between(
+            _set_block({"owner": "a"}, GITHUB), _set_block({"owner": "b" * 200}, GITHUB)
+        )
     )
     assert "b" * 200 not in cut and "…" in cut
 
@@ -434,9 +471,9 @@ def test_a_setting_added_or_removed_is_named_and_not_shown():
     before = _set_block({"gone": "x"})
     after = _set_block({"new": "y"})
     assert changes_between(before, after) == ["Changed “Edit Fields”: gone changed, new changed."]
-    flow = _set_block({}, SET)
-    assert changes_between(flow, _set_block(_assign("y"), SET)) == [
-        "Changed “Edit Fields”: assignments changed, assignments.assignments[0].value was set."
+    flow = _set_block({"owner": "x"}, GITHUB)
+    assert changes_between(flow, _set_block({}, GITHUB)) == [
+        "Changed “Edit Fields”: owner was removed."
     ]
 
 
@@ -447,18 +484,21 @@ def test_more_than_three_changed_settings_say_how_many_more():
     assert line.endswith("2 changed, and 2 more settings.")
 
 
-def test_the_settings_a_change_may_show_are_the_paths_a_fix_may_change():
-    """The allow-list is the fix scope's, less the query parameters."""
+def test_the_settings_a_change_may_show_are_within_the_paths_a_fix_may_change():
+    """Every path whose value is shown is one a fix may change, and not one that holds typed
+    text: those say only that they changed."""
     scope = json.loads(
         (Path(__file__).parents[2] / "contracts/fixtures/agent/fix-scope.json").read_text()
     )["may_change"]
-    expected = {
-        kind: {p for p in paths if not p.startswith("queryParameters")}
-        for kind, paths in scope.items()
-    }
-    assert {k: set(v) for k, v in SHOWN_SETTINGS.items() if v} == {
-        k: v for k, v in expected.items() if v
-    }
+    for kind, paths in SHOWN_SETTINGS.items():
+        assert paths <= set(scope[kind]), kind
+    assert {
+        "CUSTOM.wabRead": {"place"},
+        "CUSTOM.wabProposeChange": {"place"},
+        "CUSTOM.wabTell": {"what"},
+        "n8n-nodes-base.github": {"owner", "repository"},
+        "n8n-nodes-base.httpRequest": {"url"},
+    } == SHOWN_SETTINGS
 
 
 def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
@@ -1552,7 +1592,7 @@ def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
 
     [line] = changes_between(AT_DEFAULTS, changed)
     assert line.startswith(f"Changed “{block}”: {parameter} "), line
-    if parameter in {"what", "subject"}:
+    if parameter == "what":
         assert f"to “{value}”" in line, line
     else:
         assert line == f"Changed “{block}”: {parameter} changed.", "a setting off the list"
