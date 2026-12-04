@@ -723,31 +723,57 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
   return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
 }
 
-function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number): StepState {
+/** What a step says when a test run stopped at it. A test run stops at the Ask an Approver step by design, so this is no failure. */
+export const TEST_STOPS_HERE = 'The test run stops here and asks nobody.'
+
+const testPassed = (model: RunModel): boolean => model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+
+/**
+ * How far along a line of n8n blocks the run's events show it went: the gate once it asked, a write it made, and each block a Read
+ * or a Tell names. A passed test run stops at the gate. The events say nothing of n8n's own blocks, so a block past this is drawn not
+ * reached until n8n's record says whether it ran.
+ */
+function provenOf(model: RunModel, stations: readonly Skeleton[]): number {
+  const named = new Set(model.chat.flatMap((item) => (item.kind === 'read' || item.kind === 'told' ? [item.block] : [])))
+  const tested = testPassed(model)
+  return stations.reduce((furthest, station, index) => {
+    const { at } = station.spot
+    const shown = (at === 'gate' && (model.approvalId !== null || tested)) || (at === 'write' && model.written.length > 0) || (at === 'step' && named.has(station.label))
+    return shown ? index : furthest
+  }, 0)
+}
+
+function stateOf(model: RunModel, station: Skeleton, index: number, current: number, failed: number, proven: number): StepState {
   const { phase } = model
   const at = station.spot.at
   const unfilled = at === 'agent' && station.agent === null
   if (at === 'started') return phase.state === 'failed' && index === failed ? 'err' : 'done'
+  const passed: StepState = at === 'step' ? (index <= proven ? 'done' : 'todo') : unfilled ? 'skip' : 'done'
   switch (phase.state) {
     case 'failed':
       if (index === failed) return 'err'
       return index < failed ? (unfilled ? 'skip' : 'done') : 'todo'
     case 'succeeded':
-      if (phase.outcome !== 'written' && (at === 'gate' || at === 'write')) return 'skip'
-      return unfilled ? 'skip' : 'done'
+      if (at === 'gate') return model.approvalId !== null ? 'done' : 'skip'
+      if (at === 'write') return phase.outcome === 'written' ? 'done' : 'skip'
+      return passed
     case 'rejected':
       if (at === 'gate') return 'no'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'skipped':
       return 'skip'
     case 'expired':
     case 'lost':
       if (at === 'gate') return phase.state === 'lost' ? 'done' : 'skip'
       if (at === 'write') return 'skip'
-      return unfilled ? 'skip' : 'done'
+      return passed
     case 'awaiting_approval':
       if (at === 'gate') return 'wait'
+      break
+    case 'acting':
+      if (at === 'gate') return 'done'
+      if (at === 'step') return passed
       break
     default:
       break
@@ -799,7 +825,8 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   }
   const written = model.written.filter((write) => write.ref !== '')
   if (at === 'write' && state === 'done' && written.length > 0) return { kind: 'tickets', written }
-  const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+  const tested = testPassed(model)
+  if (at === 'gate' && state === 'skip' && tested) return { kind: 'note', text: TEST_STOPS_HERE }
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
   const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
   if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Tell flow isn’t set up' : 'Nothing sent' }
@@ -817,6 +844,15 @@ function sentNothing(model: RunModel, station: Skeleton | undefined): DataOf<'to
 }
 
 /**
+ * A step as n8n's record has it, with the two Ask steps the record can't tell apart: the one that was declined, which n8n ran, and the
+ * one a test run stopped at, which n8n records as failed.
+ */
+function recordedStateOf(model: RunModel, station: Skeleton, declined: boolean, ran: StepState): StepState {
+  if (declined) return 'no'
+  return station.spot.at === 'gate' && ran === 'err' && testPassed(model) ? 'skip' : ran
+}
+
+/**
  * The run line: the workflow's blocks and nothing else. What started the run, one step per agent, the gate and the write.
  * The plan, when known, names the steps and fixes how many there are, so the line does not grow as agents join.
  */
@@ -824,9 +860,13 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   const stations = skeleton(model, plan, trigger)
   const current = stationOf(stations, model.spot)
   const failed = model.phase.state === 'failed' ? stoppedStationOf(stations, plan, model) : -1
+  const proven = provenOf(model, stations)
   const record = ran?.from_n8n && fromBlocks(plan) ? ran.states : null
+  // n8n ran the Ask step that was declined, so its record reads it done. The run's events say it was declined.
+  const declined = record && model.phase.state === 'rejected' ? stations.findLastIndex((station) => station.spot.at === 'gate' && record[station.label] !== undefined) : -1
   return stations.map((station, index) => {
-    const reached = record && station.key !== 'trigger' ? RAN_AS[record[station.label] ?? 'none'] : stateOf(model, station, index, current, failed)
+    const recorded = record && station.key !== 'trigger' ? recordedStateOf(model, station, index === declined, RAN_AS[record[station.label] ?? 'none']) : null
+    const reached = recorded ?? stateOf(model, station, index, current, failed, proven)
     const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
     const agent = faceAgent(model, station, state)
     const face = agent === null ? 'idle' : agent.id === PLANNER_ID && state === 'now' ? 'thinking' : FACE[state]

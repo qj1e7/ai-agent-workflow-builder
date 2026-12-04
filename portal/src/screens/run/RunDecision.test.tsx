@@ -285,3 +285,28 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(words).toContain('bko@codesparks.example')
   })
 })
+
+describe('the line over a request that proposes nothing, for each reader (walk 10, minor 1)', () => {
+  const sent = (people: readonly [string, string][]) => people.map(([id, display]) => ({ id, display }))
+  const step = (index: number, over: Partial<ApprovalStepView>): ApprovalStepView => ({ index, label: 'Team approver', status: 'waiting', post: 'sent', sent_at: AT, sent_to: [], decided_by: null, decided_at: null, reason: null, ...over })
+  const bobAndErin = sent([['bob', 'Bob'], ['erin', 'Erin']])
+  const firstStep = [step(0, { status: 'open', sent_to: bobAndErin }), step(1, { sent_to: bobAndErin })]
+  const secondStep = [step(0, { status: 'approved', decided_by: 'bob', decided_at: AT }), step(1, { status: 'open', sent_to: sent([['erin', 'Erin']]) })]
+  const asked = (steps: readonly ApprovalStepView[], you: boolean, whyNot: ApprovalView['why_not']): ApprovalView => ({ ...ERIN, owner: 'carol', started_by: 'alice', requester: 'alice', steps: [...steps], you_can_decide: you, why_not: whyNot })
+  const lead = (approval: ApprovalView, me: string) => text(draw(approval, { found: null, me })).split(' Next steps ')[0]
+
+  it('tells Alice, who pressed Run now, and Carol, the owner, whose approval it waits for, never that it waits for theirs', () => {
+    expect(lead(asked(firstStep, false, 'own_work'), 'alice')).toBe('Its next steps wait for approval from Bob or Erin.')
+    expect(lead(asked(firstStep, false, 'own_work'), 'carol')).toBe('Its next steps wait for approval from Bob or Erin.')
+  })
+
+  it('tells Bob, after he approved the first step, that it now waits for Erin', () => {
+    expect(lead(asked(secondStep, false, 'decided_earlier_step'), 'bob')).toBe('You approved. Its next steps now wait for Erin’s approval.')
+  })
+
+  it('tells someone who can decide that it waits for theirs, and anyone else, before it is in Teams, that it waits for an Approver', () => {
+    expect(lead(asked(secondStep, true, null), 'erin')).toBe('Its next steps wait for your approval.')
+    const unsent = asked([step(0, { status: 'open', post: 'waiting' }), step(1, { post: 'waiting' })], false, 'own_work')
+    expect(lead(unsent, 'alice')).toBe('Its next steps wait for an Approver.')
+  })
+})

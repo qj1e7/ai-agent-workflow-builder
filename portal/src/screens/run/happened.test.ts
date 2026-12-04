@@ -43,6 +43,7 @@ describe('the line of what was found', () => {
 
 describe('what the run wants to do', () => {
   const one = [{ connector: 'jira', operation: 'create_ticket', target: { project: 'MOCK' } }]
+  const ANYONE = { steps: [], canDecide: false, me: undefined }
 
   it.each([
     ['wants', 'This run wants to create 1 Jira ticket in MOCK:'],
@@ -50,17 +51,17 @@ describe('what the run wants to do', () => {
     ['did', 'This run created 1 Jira ticket in MOCK:'],
     ['wanted', 'This run wanted to create 1 Jira ticket in MOCK:'],
   ] as const)('says it in the %s tense', (tense, words) => {
-    expect(wantsLine(one, tense)).toBe(words)
+    expect(wantsLine(one, tense, ANYONE)).toBe(words)
   })
 
   it('counts tickets', () => {
-    expect(wantsLine([], 'wants')).toBe('Its next steps wait for your approval.')
-    expect(wantsLine([], 'doing')).toBe('Its next steps are running.')
-    expect(wantsLine([...one, ...one], 'wants')).toBe('This run wants to create 2 Jira tickets in MOCK:')
+    expect(wantsLine([], 'wants', { steps: [], canDecide: true, me: 'bob' })).toBe('Its next steps wait for your approval.')
+    expect(wantsLine([], 'doing', ANYONE)).toBe('Its next steps are running.')
+    expect(wantsLine([...one, ...one], 'wants', ANYONE)).toBe('This run wants to create 2 Jira tickets in MOCK:')
   })
 
   it('says a write that is not a ticket as a change, and where', () => {
-    expect(wantsLine([{ connector: 'confluence', operation: 'update_page', target: {} }], 'wants')).toBe('This run wants to write 1 change in Confluence:')
+    expect(wantsLine([{ connector: 'confluence', operation: 'update_page', target: {} }], 'wants', ANYONE)).toBe('This run wants to write 1 change in Confluence:')
   })
 })
 

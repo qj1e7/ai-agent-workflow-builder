@@ -1,7 +1,7 @@
 import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, Refusal, WriteActionView } from '../../api/types'
 import { releasedOn, sinceWhen } from '../workflows/times'
-import { approvalTitle } from './approvalWords'
+import { approvalTitle, orList } from './approvalWords'
 import type { Release } from './runModel'
 import { andList, count, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
@@ -45,17 +45,38 @@ function inWhere(actions: readonly Pick<ApprovalActionView, 'connector'>[]): str
   return where.size === 1 ? ` in ${[...where].join('')}` : ''
 }
 
-/** The line over the next steps of a request that proposes nothing, in each tense. */
-const NEXT_STEPS_LINE: Readonly<Record<Tense, string>> = {
-  wants: 'Its next steps wait for your approval.',
+/** The line over the next steps of a request that proposes nothing, once it no longer waits. */
+const NEXT_STEPS_LINE: Readonly<Record<Exclude<Tense, 'wants'>, string>> = {
   doing: 'Its next steps are running.',
   did: 'Its next steps ran after approval.',
   wanted: 'Its next steps waited for approval.',
 }
 
+/** Who reads the request: whether they may decide the step it waits at now, and who they are. */
+export interface Reader {
+  readonly steps: readonly ApprovalStepView[]
+  readonly canDecide: boolean
+  readonly me: string | undefined
+}
+
+const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
+
+/**
+ * Whose approval the next steps wait for, true for the reader: theirs, the people the open step went to in Teams, or an Approver
+ * before it is in Teams. Someone who approved an earlier step reads that they did.
+ */
+function nextStepsWait({ steps, canDecide, me }: Reader): string {
+  if (canDecide) return 'Its next steps wait for your approval.'
+  const open = stepAt(steps)
+  const before = new Set(steps.flatMap((step) => (open && step.index < open.index && step.decided_by ? [step.decided_by] : [])))
+  const names = open?.post === 'sent' ? (open.sent_to ?? []).filter((person) => person.id !== me && !before.has(person.id)).map((person) => person.display) : []
+  const whose = names.length === 1 ? `${names.join('')}’s approval` : names.length > 1 ? `approval from ${orList(names)}` : 'an Approver'
+  return me !== undefined && before.has(me) ? `You approved. Its next steps now wait for ${whose}.` : `Its next steps wait for ${whose}.`
+}
+
 /** "This run wants to create 1 Jira ticket in MOCK:", the line over the ticket preview. */
-export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense): string {
-  if (actions.length === 0) return NEXT_STEPS_LINE[tense]
+export function wantsLine(actions: readonly Pick<ApprovalActionView, 'connector' | 'operation' | 'target'>[], tense: Tense, reader: Reader): string {
+  if (actions.length === 0) return tense === 'wants' ? nextStepsWait(reader) : NEXT_STEPS_LINE[tense]
   const tickets = actions.length > 0 && actions.every(isTicket)
   const projects = [...new Set(actions.flatMap((action) => (typeof action.target['project'] === 'string' ? [action.target['project']] : [])))]
   const where = tickets ? (projects.length === 1 ? ` in ${projects.join('')}` : '') : inWhere(actions)
@@ -97,7 +118,6 @@ function whyOf(whyNot: Refusal, party: Party | null): string | undefined {
   return WHY_NOT[whyNot]
 }
 
-const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
 
 /**
  * "An Approver decides in the Portal (notice in Teams 9:01)." and, for someone who may not decide, why not them: the person who started the run

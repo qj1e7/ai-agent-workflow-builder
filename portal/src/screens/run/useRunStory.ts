@@ -1,10 +1,11 @@
+import { useEffect, useRef } from 'react'
 import { displayName, usePeople } from '../../api/people'
 import { useApproval, useMe, useModelOff, useTroubleshoot, useUseCase } from '../../api/queries'
 import { isOperator } from '../../api/me'
 import type { ApprovalView, Me, RunBlocksView, RunView, UseCaseView } from '../../api/types'
 import { declineReasons, foundOf } from './decision'
 import type { LiveRun } from './liveRun'
-import { useRunBlocks } from '../../api/workflowQueries'
+import { useRunBlocks, type BlocksRead } from '../../api/workflowQueries'
 import { isFinished, planOf, stationsOf, type BlocksRan, type RunModel, type Station } from './runModel'
 import { stageAnswers, type Answer } from './stageAnswers'
 import { settledOf, stageFactsOf, triggerWords, type NameOf, type Settled, type StageFacts } from './words'
@@ -88,6 +89,30 @@ export function storyOf({ run, live, me, nameOf, useCase, approval, advice, advi
 }
 
 /**
+ * Which blocks of the run to read, from the live events and never from the run as the page first read it: once while the run goes,
+ * for the steps of the version it ran, and again at its last event once it ended, until n8n's own record is in.
+ */
+export function blocksReadOf(run: Pick<RunView, 'run_id'>, head: RunModel): BlocksRead {
+  const ended = isFinished(head.phase)
+  return { runId: run.run_id, seq: ended ? head.seq : 0, ended }
+}
+
+/** What the run's approval says changes at each decision and at the run's end, so the page reads it again then. */
+export function approvalMomentOf(model: RunModel): string {
+  return `${String(model.chat.filter((item) => item.kind === 'decided').length)}:${String(isFinished(model.phase))}`
+}
+
+/** Reads again when the moment moves on, not when the page first draws. */
+function useReadAgainAt(moment: string, read: (() => unknown) | null): void {
+  const seen = useRef(moment)
+  useEffect(() => {
+    if (moment === seen.current) return
+    seen.current = moment
+    read?.()
+  }, [moment, read])
+}
+
+/**
  * Everything the card, the panel and the page say about one run, read once from the run's own events and its workflow, so the
  * three never disagree (principle 7). The stage is the run's state in the words every screen shares.
  */
@@ -99,10 +124,11 @@ export function useRunStory(run: RunView, live: LiveRun): RunStory {
   const approvalId = approvalIdOf(run, live.head)
   const waiting = live.shown.phase.state === 'awaiting_approval'
   const approval = useApproval(approvalId ?? '', { poll: waiting, enabled: approvalId !== null })
+  useReadAgainAt(approvalMomentOf(live.head), approvalId === null ? null : approval.refetch)
   const attempt = live.head.chat.filter((item) => item.kind === 'retried').length
   const troubleshoot = useTroubleshoot(run.run_id, live.shown.phase.state === 'failed' && live.head.phase.state === 'failed', attempt)
   const blocks = (useCase.data?.blocks?.length ?? 0) > 0
-  const ran = useRunBlocks(blocks ? { runId: run.run_id, seq: run.last_seq, ended: isFinished(run) } : null).data ?? null
+  const ran = useRunBlocks(blocks ? blocksReadOf(run, live.head) : null).data ?? null
   const story = storyOf({ run, live, me, nameOf, useCase: useCase.data, approval: approval.data, advice: troubleshoot.data, adviceLoading: troubleshoot.isPending, modelOff, now: new Date(), ran })
   return { ...story, useCase, approvalId }
 }

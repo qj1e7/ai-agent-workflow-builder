@@ -538,3 +538,35 @@ describe('a read that failed, and where each read came from', () => {
     expect(model.chat).toMatchObject([{ kind: 'checked', newest: '0.165.0', problem: null, source: 'GitHub', software: 'fastapi/fastapi' }])
   })
 })
+
+describe('a declined run of n8n blocks, once n8n’s record is in (walk 10, minor 2)', () => {
+  const plan = planOf([
+    { key: 'step_1', name: 'Edit Fields', kind: 'step' },
+    { key: 'step_2', name: 'Ask an Approver', kind: 'approval' },
+    { key: 'step_3', name: 'Edit Fields1', kind: 'step' },
+  ])
+  const bob = { kind: 'user', id: 'bob', display: 'Bob' }
+  const steps = [{ index: 0, label: 'Team approver', status: 'open', post: 'waiting', sent_to: [], sent_at: null, decided_by: null, decided_at: null, reason: null }]
+  const model = foldAll(emptyModel, [
+    event(1, 'run_created', { started_by: 'carol', use_case_id: 'uc_nw8', trigger: 'person' }),
+    event(2, 'approval_requested', { approval_id: 'apr_1', link: '/approvals/apr_1', steps }),
+    event(3, 'approval_decided', { approval_id: 'apr_1', by: 'bob', step: 0, verdict: 'decline', digest: 'sha256:1' }, bob),
+    event(4, 'run_rejected', { by: 'bob', step: 0, reason: null }),
+  ])
+
+  it('draws the Ask step declined, though n8n ran it, and the step after it not run', () => {
+    const ran = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'done' as const }, from_n8n: true }
+    expect(stationsOf(model, plan, STARTED, ran).map((s) => `${s.label}: ${s.state}`)).toEqual(['Started by Alice: done', 'Edit Fields: done', 'Ask an Approver: no', 'Edit Fields1: notrun'])
+  })
+
+  it('draws an approved Ask step done from the same record', () => {
+    const yes = foldAll(emptyModel, [
+      event(1, 'run_created', { started_by: 'carol', use_case_id: 'uc_nw8', trigger: 'person' }),
+      event(2, 'approval_requested', { approval_id: 'apr_1', link: '/approvals/apr_1', steps }),
+      event(3, 'approval_decided', { approval_id: 'apr_1', by: 'bob', step: 0, verdict: 'approve', digest: 'sha256:1' }, bob),
+      event(4, 'run_succeeded', { outcome: 'nothing_to_write' }),
+    ])
+    const ran = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'done' as const, 'Edit Fields1': 'done' as const }, from_n8n: true }
+    expect(stationsOf(yes, plan, STARTED, ran).map((s) => s.state)).toEqual(['done', 'done', 'done', 'done'])
+  })
+})

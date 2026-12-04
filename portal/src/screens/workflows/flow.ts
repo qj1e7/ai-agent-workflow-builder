@@ -1,6 +1,6 @@
 import type { UseCaseView } from '../../api/types'
 import type { StepIcon, StepState } from '../../ui/StepLine'
-import { emptyModel, foldWire, planOf, stationsOf, type AgentRef, type BlocksRan } from '../run/runModel'
+import { emptyModel, foldWire, planOf, stationsOf, TEST_STOPS_HERE, type AgentRef, type BlocksRan } from '../run/runModel'
 import { stageFactsOf, stageWords, type StageFacts } from '../run/words'
 import { templateLine } from './line'
 import { lineWhen } from './times'
@@ -29,7 +29,8 @@ export interface FlowStep {
 
 export interface FlowNote {
   readonly key: string
-  readonly tone: 'err' | 'wait'
+  /** Quiet for the Ask step a test run stops at by design. */
+  readonly tone: 'err' | 'wait' | 'quiet'
   readonly text: string
 }
 
@@ -67,7 +68,8 @@ export function flowOf(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'blocks'
     return { steps: designed.map((station) => ({ key: station.key, label: station.label, icon: station.icon, agent: station.agent, tag: tagOf(station), state: null })), note: null, ranWhen: null }
   }
   const model = foldWire(emptyModel, run.events, run.runId)
-  const reached = new Map(stationsOf(model, planOf(useCase), '', run.ran ?? null).map((station) => [station.key, station.state]))
+  const stations = stationsOf(model, planOf(useCase), '', run.ran ?? null)
+  const reached = new Map(stations.map((station) => [station.key, station.state]))
   const steps = designed.map(
     (station): FlowStep => {
       const state = reached.get(station.key) ?? 'todo'
@@ -75,6 +77,11 @@ export function flowOf(useCase: Pick<UseCaseView, 'schedule' | 'plan' | 'blocks'
     },
   )
   const at = steps.find((step) => step.state === 'err' || step.state === 'wait')
-  const note: FlowNote | null = at ? { key: at.key, tone: at.state === 'err' ? 'err' : 'wait', text: stageWords(run.stage ?? stageFactsOf(model), (id) => id) } : null
+  const testStop = stations.find((station) => station.under?.kind === 'note' && station.under.text === TEST_STOPS_HERE)
+  const note: FlowNote | null = at
+    ? { key: at.key, tone: at.state === 'err' ? 'err' : 'wait', text: stageWords(run.stage ?? stageFactsOf(model), (id) => id) }
+    : testStop
+      ? { key: testStop.key, tone: 'quiet', text: TEST_STOPS_HERE }
+      : null
   return { steps, note, ranWhen: ranWords(run.startedAt, now) }
 }

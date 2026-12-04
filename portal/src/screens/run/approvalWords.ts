@@ -118,7 +118,7 @@ export function waitingFor(steps: readonly ApprovalStepView[]): readonly string[
   return open?.post === 'sent' ? (open.sent_to ?? []).map((person) => person.display) : []
 }
 
-const orList = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`)
+export const orList = (names: readonly string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names.at(-1) ?? ''}`)
 
 /**
  * The line over the cards: whose yes the requests need. Someone whose own request waits reads who it waits for, "This waits for

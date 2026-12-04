@@ -113,10 +113,12 @@ describe('the flow of a workflow n8n carries with no agent', () => {
     expect(flow.steps.some((step) => step.label === 'Record the run')).toBe(false)
   })
 
-  it('draws every block done once a run of it succeeds, none skipped, while n8n’s own record is not read', () => {
+  it('draws no block done or skipped that the events don’t show, while n8n’s own record is not read (walk 10, major 1)', () => {
     const done = run([created, event(2, 'run_succeeded', { outcome: 'nothing_to_write' })])
-    expect(statesOf(flowOf(N8N, done, NOW))).toEqual(['done', 'done', 'done'])
-    expect(statesOf(flowOf(N8N, { ...done, ran: { states: {}, from_n8n: false } }, NOW))).toEqual(['done', 'done', 'done'])
+    expect(statesOf(flowOf(N8N, done, NOW))).toEqual(['done', 'todo', 'todo'])
+    expect(statesOf(flowOf(N8N, { ...done, ran: { states: {}, from_n8n: false } }, NOW))).toEqual(['done', 'todo', 'todo'])
+    const read = run([created, event(2, 'read', { block: 'Read langgraph releases', found: 1, line: 'Found 1.2.16.' }), event(3, 'run_succeeded', { outcome: 'nothing_to_write' })])
+    expect(statesOf(flowOf(N8N, read, NOW)), 'a Read that answered shows the run got there').toEqual(['done', 'done', 'todo'])
   })
 
   it('draws only the blocks n8n ran once its record is read, and every other block as not run (walk 5, M3-01)', () => {
@@ -140,5 +142,29 @@ describe('the flow of a workflow n8n carries with no agent', () => {
     const done = run([created, event(2, 'run_succeeded', { outcome: 'test_passed' })])
     expect(flowOf(starts, null, NOW).steps.map((step) => step.label)).toEqual(['Run now'])
     expect(flowOf(starts, done, NOW).steps.map((step) => [step.label, step.state])).toEqual([['Run now', 'done']])
+  })
+})
+
+describe('the flow after a test run, which stops at the Ask an Approver step by design (walk 10, minor 4)', () => {
+  const NW11: UseCaseView = {
+    ...UC,
+    agents: [],
+    plan: [
+      { key: 'step_1', name: 'Edit Fields', description: 'Shapes the data', kind: 'step' },
+      { key: 'step_2', name: 'Ask an Approver', description: 'Waits for approval', kind: 'approval' },
+      { key: 'step_3', name: 'Edit Fields1', description: 'Shapes the data', kind: 'step' },
+    ],
+  }
+  const event = (seq: number, kind: string, data: object) => ({ run_id: 'run_test', seq, ts: '2026-11-04T02:14:00Z', actor: { kind: 'platform', id: 'platform', display: 'Platform' }, summary: kind, kind, data })
+  const tested = run([event(1, 'run_created', { use_case_id: 'uc_nw11', use_case_version: 1, started_by: 'carol', trigger: 'person' }), event(2, 'run_succeeded', { outcome: 'test_passed' })])
+  const record = { states: { 'Edit Fields': 'done' as const, 'Ask an Approver': 'failed' as const }, from_n8n: true }
+
+  it('never marks the Ask step stopped beside Test run passed, and says the test run stops there and asks nobody', () => {
+    for (const flow of [flowOf(NW11, { ...tested, ran: record }, NOW), flowOf(NW11, tested, NOW)]) {
+      expect(flowKeyOf(flow)).not.toContain('err')
+      expect(flow.steps[2]?.state).toBe('skip')
+      expect(flow.note).toEqual({ key: flow.steps[2]?.key, tone: 'quiet', text: 'The test run stops here and asks nobody.' })
+    }
+    expect(flowOf(NW11, { ...tested, ran: record }, NOW).steps.map((step) => step.state)).toEqual(['done', 'done', 'skip', 'notrun'])
   })
 })

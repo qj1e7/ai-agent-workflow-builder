@@ -263,6 +263,11 @@
   color: var(--wait-text);
 }
 
+.note[data-note='quiet'] {
+  background: var(--sunk);
+  color: var(--text-2);
+}
+
 .note > svg {
   flex: none;
   width: 14px;
