@@ -253,17 +253,26 @@ export function useSaveWorkflowSchedule(useCaseId: string) {
   return useMutation(saveScheduleOptions(client, queryClient, user, useCaseId))
 }
 
-/** The versions of the workflow as it is at `version`, so a new version reads them again. A workflow at version 1 has no list to show, so nothing is read. */
-export function useVersions(useCaseId: string, version: number) {
-  const client = useApiClient()
-  const user = useCacheScope()
-  return useQuery({
+/** How often an open page reads the versions again, as often as its Recent runs, so a change that goes live shows as the one in use without a reload. */
+export const VERSIONS_REFRESH_MS = 15_000
+
+/** The versions list's query: it reads again on its own while a page shows it, and at once when the workflow's version moves. */
+export function versionsQuery(client: ApiClient, user: string, useCaseId: string, version: number) {
+  return queryOptions({
     queryKey: keys.versions(user, useCaseId, version),
     queryFn: async () =>
       unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/versions', { params: { path: { use_case_id: useCaseId } } })).versions,
     enabled: version > 1,
-    placeholderData: (before) => before,
+    refetchInterval: VERSIONS_REFRESH_MS,
+    placeholderData: (before: VersionView[] | undefined) => before,
   })
+}
+
+/** The versions of the workflow as it is at `version`. A workflow at version 1 has no list to show, so nothing is read. */
+export function useVersions(useCaseId: string, version: number) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery(versionsQuery(client, user, useCaseId, version))
 }
 
 /**
