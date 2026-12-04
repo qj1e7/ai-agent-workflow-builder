@@ -57,6 +57,7 @@ from platform_api.builder.fixes import (
     STALE,
     TEST_FAILED,
     TESTING,
+    VERSION_UNKNOWN,
     YES_FIRST,
     Fixes,
     FixSettings,
@@ -1641,8 +1642,10 @@ async def test_a_run_whose_n8n_version_can_t_be_read_offers_no_fix(fix_lab: FixL
                 (use_case_id,),
             )
     offer = await fix_lab.fixes.offer(RUN)
-    assert (offer.can, offer.why_not) == (False, NOT_LIVE_YET)
-    assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
+    assert (offer.can, offer.why_not) == (False, VERSION_UNKNOWN), (
+        "never says test run of a live run"
+    )
+    assert (await fix_lab.ask(status=409))["detail"] == VERSION_UNKNOWN
     assert fix_lab.runtime.started == []
 
 

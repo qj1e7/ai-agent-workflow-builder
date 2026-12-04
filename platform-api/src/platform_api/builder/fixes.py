@@ -178,7 +178,13 @@ NOT_LIVE_YET: Final = (
     "This test run tried a version that isn’t live yet, so a fix can’t help. Change that version "
     "through a sandbox copy instead."
 )
-CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET})
+VERSION_UNKNOWN: Final = (
+    "The platform can’t tell which version this run used, so a fix can’t start. Change it through "
+    "a sandbox copy instead."
+)
+CHANGE_INSTEAD: Final = frozenset(
+    {CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET, VERSION_UNKNOWN}
+)
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
     {
@@ -864,9 +870,10 @@ class Fixes:
         record = await self._records.read(run_id)
         # A fix starts from the version the run names, so only when n8n ran that version. A test
         # run runs n8n's draft, which a change or a failed fix test may have left there.
-        if record is None or record.version_id is None:
-            return Refused(NOT_LIVE_YET)
-        if record.version_id != await self._n8n_version_of(created):
+        named = await self._n8n_version_of(created)
+        if record is None or record.version_id is None or named is None:
+            return Refused(VERSION_UNKNOWN)
+        if record.version_id != named:
             return Refused(NOT_LIVE_YET)
         ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
         if ran is None:
