@@ -1507,6 +1507,11 @@ const FIX = {
   back: 'I couldn’t fix this. Here’s the cause and what I tried.',
   declined: 'An Approver said no, so the fix stays off. The workflow stays as it was.',
 };
+/* Discard sits last among the fix's buttons, for an Operator, while the fix is ready (waiting with no decision) or handed back. It asks first, withdraws an approval that still waits, and the record keeps who. */
+const canDiscardFix = () => canEdit() && ['ready', 'back'].includes(W.fix);
+const fixDiscardBtn = () => (canDiscardFix() ? `<button class="btn ghost sm" type="button" data-fix="discard">${nw('Discard')}</button>` : '');
+const fixDiscardAsk = () => `<p class="fx-say" role="alert">${nw(W.fix === 'ready' ? 'Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this fix? You can’t get it back.')}</p><div class="c-act"><button class="btn ghost sm" type="button" data-fix="discardno">${nw('Keep the fix')}</button><button class="btn danger sm" type="button" data-fix="discardyes">${nw('Yes, discard it')}</button></div>`;
+const FIX_DISCARDED = () => nw('Discarded by Alice. Nothing changed.');
 const FIX_CRUMBS = [
   ['8:02:10', 'Alice asked for a fix.'],
   ['8:02:14', 'I found the cause in the “Read release” block, and the platform checked the run stopped there.'],
@@ -1527,19 +1532,21 @@ function fixHTML() {
     const ask = canEdit()
       ? '<div class="c-act"><button class="btn ghost" type="button" data-fix="answer|fastapi/fastapi">fastapi/fastapi</button><button class="btn ghost" type="button" data-fix="answer|tiangolo/fastapi">tiangolo/fastapi</button></div>'
       : '<p class="fx-note">An Operator answers this.</p>';
-    return `<p class="fx-say">${FIX.back}</p>${fixCrew()}<dl class="qa"><div><dt>Why I stopped</dt><dd>A round made no progress.</dd></div><div><dt>What I tried</dt><dd><ul class="fx-rows"><li>Round 1: 0 of 3 scenarios passed.</li><li>Round 2: 0 of 3 scenarios passed, no better than before.</li></ul></dd></div></dl><p><b>GitHub</b> Which repository should “Read release” read?</p>${ask}<p>Open the workflow and change it yourself, or report this to support.</p><div class="c-act"><button class="btn ghost sm" type="button" data-open="wf:fastapi">Open the workflow</button></div>`;
+    return `<p class="fx-say">${FIX.back}</p>${fixCrew()}<dl class="qa"><div><dt>Why I stopped</dt><dd>A round made no progress.</dd></div><div><dt>What I tried</dt><dd><ul class="fx-rows"><li>Round 1: 0 of 3 scenarios passed.</li><li>Round 2: 0 of 3 scenarios passed, no better than before.</li></ul></dd></div></dl><p><b>GitHub</b> Which repository should “Read release” read?</p>${ask}<p>Open the workflow and change it yourself, or report this to support.</p>${W.fixAsk && canDiscardFix() ? fixDiscardAsk() : `<div class="c-act"><button class="btn ghost sm" type="button" data-open="wf:fastapi">Open the workflow</button>${fixDiscardBtn()}</div>`}`;
   }
+  if (f === 'discarded') return `<p class="fx-say">${FIX_DISCARDED()}</p>${canEdit() ? '<div class="c-act"><button class="btn" type="button" data-fix="again">Fix it for me</button></div>' : ''}`;
   const say = { ready: 'A fix is ready. Nothing changes until an Approver approves it.', approved: FIX.approved, testing: FIX.testing, on: FIX.on, failed: FIX.failed, declined: FIX.declined }[f];
   let act = '';
-  if (f === 'ready') act = `<button class="btn ${W.user === 'bob' ? '' : 'ghost'} sm" type="button" data-open="fixappr">${W.user === 'bob' ? 'Review the fix' : 'Open the approval'}</button>`;
+  if (f === 'ready') act = `<button class="btn ${W.user === 'bob' ? '' : 'ghost'} sm" type="button" data-open="fixappr">${W.user === 'bob' ? 'Review the fix' : 'Open the approval'}</button>${fixDiscardBtn()}`;
   if (f === 'declined') act = canEdit() ? '<button class="btn" type="button" data-fix="again">Fix it for me</button>' : '';
   if (f === 'approved') act = canEdit() ? '<button class="btn" type="button" data-fix="on">Turn back on</button>' : '<span class="c-left">An Operator turns it back on.</span>';
   const tone = f === 'on' ? 'okline' : f === 'failed' || f === 'declined' ? 'fx-say' : 'fx-say';
-  return `<p class="${tone}"${['testing', 'ready'].includes(f) ? ' role="status"' : ''}>${f === 'on' ? ICON.check : ''}${say}</p>${f === 'ready' || f === 'testing' ? fixCrew() : ''}${act ? `<div class="c-act">${act}</div>` : ''}`;
+  const ask = f === 'ready' && W.fixAsk && canDiscardFix();
+  return `<p class="${tone}"${['testing', 'ready'].includes(f) ? ' role="status"' : ''}>${f === 'on' ? ICON.check : ''}${say}</p>${f === 'ready' || f === 'testing' ? fixCrew() : ''}${ask ? fixDiscardAsk() : act ? `<div class="c-act">${act}</div>` : ''}`;
 }
 function fixLogRows() {
-  const f = W.fix;
-  if (f === 'none') return [];
+  const f = W.fix === 'discarded' ? W.fixWas : W.fix;
+  if (f === 'none' || !f) return [];
   const l = [...FIX_CRUMBS];
   if (f === 'back') l.push(['8:03:02', 'Round 1: 0 of 3 scenarios passed.'], ['8:03:40', 'Round 2: 0 of 3 scenarios passed, no better than before.'], ['8:03:41', 'I couldn’t fix this. A round made no progress. Nothing was changed.', 'bad']);
   if (['ready', 'approved', 'testing', 'on', 'failed', 'declined'].includes(f)) l.push(['8:02:48', 'I ran 3 scenarios in the simulation, and 3 passed.'], ['8:02:49', 'The platform checked the fixed version, and it passed.'], ['8:02:50', 'A fix is ready as version 4. Nothing changes until an Approver approves it.', 'now']);
@@ -1547,9 +1554,10 @@ function fixLogRows() {
   if (['approved', 'testing', 'on', 'failed'].includes(f)) l.push(['8:09:00', 'Bob approved the fix.']);
   if (f === 'on') l.push(['8:10:30', 'The fix passed its test run, so the workflow is back on with it. Bob approved it.']);
   if (f === 'failed') l.push(['8:10:30', 'The fix’s test run didn’t pass, so the workflow stays as it was. Bob approved it.', 'bad']);
+  if (W.fix === 'discarded') l.push(['8:06:00', nw('Alice discarded the fix. Nothing changed.'), 'bad']);
   return l;
 }
-const fixPill = () => ({ none: null, drafting: ['Drafting a fix', 'run'], ready: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], back: ['Handed back', 'err'], approved: ['Approved', 'ok'], testing: ['Testing', 'run'], on: ['Back on', 'ok'], failed: ['Test failed', 'err'], declined: ['Declined', 'idle'] })[W.fix];
+const fixPill = () => ({ none: null, drafting: ['Drafting a fix', 'run'], ready: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], back: ['Handed back', 'err'], approved: ['Approved', 'ok'], testing: ['Testing', 'run'], on: ['Back on', 'ok'], failed: ['Test failed', 'err'], declined: ['Declined', 'idle'], discarded: ['Discarded', 'idle'] })[W.fix];
 function patchFix(el) {
   const html = fixHTML();
   el.hidden = !html;
@@ -1576,6 +1584,8 @@ function fixApprView() {
     foot = W.user === 'bob'
       ? '<button class="btn ghost" type="button" data-fix="no">Decline</button><span class="c-act"><button class="btn" type="button" data-fix="ok">Approve</button></span>'
       : '<span class="c-left">You can’t approve your own work. You asked for this fix.</span>';
+  } else if (W.fix === 'discarded') {
+    foot = `<span class="c-left">${nw('Withdrawn, because the fix was discarded. Nothing changed.')}</span>`;
   } else if (decided) {
     foot = `<span class="c-left ${W.fix === 'declined' ? '' : 'okline'}">${W.fix === 'declined' ? 'Declined by Bob: not what I wanted. The fix stays off.' : `${ICON.check}Approved by Bob.`}</span>`;
   }
@@ -1592,7 +1602,7 @@ function fixApprView() {
 }
 function patchFixAppr(el) {
   const p = fixPill();
-  $$('[data-live="fix-pill"]', el).forEach((x) => { if (p) { x.textContent = p[0]; x.dataset.s = p[1]; } });
+  $$('[data-live="fix-pill"]', el).forEach((x) => { if (p) { x.innerHTML = W.fix === 'discarded' ? nw(p[0]) : esc(p[0]); x.dataset.s = p[1]; } });
   const foot = $('.pv-foot', el);
   if (foot) foot.innerHTML = $('.pv-foot', document.createRange().createContextualFragment(fixApprView()))?.innerHTML ?? '';
 }
@@ -4442,7 +4452,7 @@ function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', 
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
 const whoWorld = (u, keepFix = false) => {
-  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
+  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '', fixWas: W.fixWas || '' } : {}) };
   return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
 };
 const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
@@ -4577,9 +4587,12 @@ app.addEventListener('click', (e) => {
     if (a === 'ask') quiet(fixAsk());
     if (a === 'ok') { W.fix = 'approved'; refresh(); }
     if (a.startsWith('answer|')) { W.fixAns = a.slice(7); W.fix = 'ready'; refresh(); }
-    if (a === 'again') { W.fix = 'none'; W.fixAns = ''; quiet(fixAsk()); }
+    if (a === 'again') { W.fix = 'none'; W.fixAns = ''; W.fixAsk = false; quiet(fixAsk()); }
     if (a === 'no') { W.fix = 'declined'; refresh(); }
     if (a === 'on') quiet(fixOn());
+    if (a === 'discard' && canDiscardFix()) { W.fixAsk = true; refresh(); vis('[data-fix="discardno"]')?.focus(); }
+    if (a === 'discardno') { W.fixAsk = false; refresh(); }
+    if (a === 'discardyes' && canDiscardFix()) { Object.assign(W, { fixWas: W.fix, fix: 'discarded', fixAsk: false, fixAns: '' }); if (paging) renderPage(); refresh(); }
     return;
   }
   if (pick('[data-open]')) { quiet(openView(pick('[data-open]').dataset.open, inP)); return; }

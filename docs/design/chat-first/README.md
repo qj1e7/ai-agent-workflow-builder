@@ -318,3 +318,17 @@ Open questions for the team lead, besides ADR 0061's own:
 - Principle 6 says nobody decides inside Teams, yet the Teams drawer has shown Approve on a run card since 26 Nov. The deploy card follows the drawer, with "Approve and deploy". Keep it, or offer only "Open in AI Workflow Builder"?
 - "Put back the approved version" reads wrong for a version deployed while approval was off. "Put back the deployed version"?
 - Should turning approval off need a second Approver to confirm, as a new Approver does today?
+
+## Four sections the app now has, 4 Dec 2026 (DG15b)
+
+Status: **built or being built**. Where it differs from an earlier section of this README, this section wins. Words come from the Portal source where it exists, and from the plan (`DEPLOY-GATE-PLAN.md`) where it does not yet.
+
+### Discard a fix nobody has decided on
+
+On the run's AI troubleshooter card, an Operator has Discard, last among the fix's buttons, while the fix is ready (waiting with no decision) or handed back. It asks first, as a drafted workflow's Discard does: "Discard this fix? You can’t get it back.", or while it waits for approval "Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.", with "Keep the fix" and "Yes, discard it". The record keeps who: "Discarded by Alice. Nothing changed." The fix's approval page reads "Discarded" with "Withdrawn, because the fix was discarded. Nothing changed." and no Approve, and the fix leaves Bob's Needs you. An Approver who isn't an Operator has no Discard. Discard isn't offered while the fix is drafting, approved, testing, on, failed or declined.
+
+Where to click: set "Why it stopped" to "A field moved", open the run as Alice, press "Fix it for me", then "Discard". Set "Fix it for me" to "Handed back" first to see it on a handed-back fix. To see the withdrawn approval, press "Review the fix" as Bob before Alice discards.
+
+Open point: after a discard the sketch offers "Fix it for me" again, as it does after a decline. The plan does not say.
+
+New words for the team lead to confirm: "Discard", "Discard this fix? You can’t get it back.", "Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.", "Keep the fix", "Yes, discard it", "Discarded by Alice. Nothing changed.", "Alice discarded the fix. Nothing changed." (the log line), "Discarded" (the pill) and "Withdrawn, because the fix was discarded. Nothing changed."
