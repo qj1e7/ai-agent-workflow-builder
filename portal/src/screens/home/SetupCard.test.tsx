@@ -11,6 +11,8 @@ import deploying from '../../../../contracts/fixtures/builder/planner-deploy.dep
 import deployedApprovalOff from '../../../../contracts/fixtures/builder/planner-deploy.on-approval-off.json'
 import deployed from '../../../../contracts/fixtures/builder/planner-deploy.on.json'
 import plannerChecks from '../../../../contracts/fixtures/builder/planner-deploy.checks.json'
+import githubPlaces from '../../../../contracts/fixtures/builder/place-choices.github_repo.json'
+import pagePlaces from '../../../../contracts/fixtures/builder/place-choices.confluence_page.json'
 import ready from '../../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../../contracts/fixtures/builder/planner-deploy.waiting.json'
@@ -24,7 +26,7 @@ import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
 import planUseOne from '../../../../contracts/fixtures/cards/plan.use-one.json'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
-import type { FindOut, DraftedWorkflowView, Me, PlanOut, PlannerDeployView, SetupCardReply, SimulationView, UseCaseCreated, UseCaseSimulationView, UseCaseView, WatchlistView } from '../../api/types'
+import type { FindOut, DraftedWorkflowView, PlaceChoicesOut, Me, PlanOut, PlannerDeployView, SetupCardReply, SimulationView, UseCaseCreated, UseCaseSimulationView, UseCaseView, WatchlistView } from '../../api/types'
 import type { Made, SetUp } from '../../api/workflowQueries'
 import { Building } from './Building'
 import { BuildPanel } from './BuildPanel'
@@ -65,13 +67,15 @@ interface World {
   readonly found?: { readonly name: string; readonly answer: FindOut }
   /** The finder's call failed, as the platform or the network answered it. */
   readonly findFailed?: { readonly name: string; readonly error: Error }
+  /** What the key can reach, as GET /api/v1/place-choices/{kind} answers it. */
+  readonly places?: PlaceChoicesOut
   /** Who is signed in. Alice, an Operator, unless a test says otherwise. */
   readonly who?: Me
 }
 
 const HELD: SetUp = { created: CREATED, at: Date.now() - 60_000 }
 
-function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, planner, simulation, projects, tools, found, findFailed, who = ALICE }: World = {}): string {
+function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread = false, watched, made, planner, simulation, projects, tools, found, findFailed, places, who = ALICE }: World = {}): string {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], who)
   if (planner) queryClient.setQueryData(plannerDeployKey(scope, planner.use_case_id), planner)
@@ -82,6 +86,7 @@ function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread =
   if (projects || tools) queryClient.setQueryData(keys.tools(), { tools: tools ?? [], jira_projects: projects ?? [] })
   if (found) queryClient.setQueryData(keys.softwareFind(scope, found.name), found.answer)
   if (findFailed) queryClient.getQueryCache().build(queryClient, { queryKey: keys.softwareFind(scope, findFailed.name) }).setState({ status: 'error', error: findFailed.error, fetchStatus: 'idle' })
+  if (places) queryClient.setQueryData(keys.placeChoices(scope, places.kind), places)
   if (made) queryClient.setQueryData(keys.made(scope, made.key), made.made)
   if (simulation) queryClient.setQueryData(keys.useCaseSimulation(scope, simulation.use_case_id), simulation)
   const memory = newCardMemory()
@@ -521,6 +526,58 @@ describe('a choice shows in its row whatever state the row was in', () => {
     const html = render(<SetupCard start={start} />)
     expect(partText(html, 'Watch')).toContain('langchain-ai/langgraph')
     expect(buttons(html)).toContain('Change the repository')
+    expect(html.match(/data-mark="ask"/g)).toBeNull()
+  })
+})
+
+describe('a place the key can reach is picked from a list, never typed alone', () => {
+  const ROWS: SetupCardReply['rows'] = [
+    { kind: 'schedule', text: 'Every weekday at 9am', state: 'understood', note: null },
+    { kind: 'look_for', text: 'New releases', state: 'understood', note: null },
+    { kind: 'do', text: 'Tell me here', state: 'understood', note: null },
+    { kind: 'where', text: 'Here in the chat', state: 'understood', note: null },
+  ]
+  const input = (kind: string, name: string) => ({ name, kind, what: 'It reads this.', example: '' })
+  const start = (kind: string, name: string, typed: Record<string, string> = {}): CardStart => {
+    const form = cardFrom('Checker', ROWS, 'x', [])
+    const answer = { decision: 'use_one', agents: [{ card: { card_id: 'crd_x', name: 'Checker', inputs: [input(kind, name)], blocks: [] }, values: {}, part: '', missing: [] }], reason: '', questions: [] } as unknown as PlanOut
+    return { form: { ...form, typed }, plan: { task: taskWithoutSchedule(form.rows), answer }, draftId: null, similar: null }
+  }
+  const github = (places?: PlaceChoicesOut) => render(<SetupCard start={start('github_repo', 'GitHub repository')} />, places ? { places } : {})
+  const page = (places?: PlaceChoicesOut, typed: Record<string, string> = {}) => render(<SetupCard start={start('confluence_page', 'Confluence page', typed)} />, places ? { places } : {})
+
+  it('offers the repositories the key reaches as picks, with Another repository', () => {
+    const html = github(githubPlaces as PlaceChoicesOut)
+    expect(text(html)).toContain('Which GitHub repository should it read?')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['langchain-ai/langgraph', 'codesparks/ops-runbooks', 'Another repository']))
+    expect(html).not.toMatch(/<input[^>]*type="text"/)
+  })
+
+  it('says why the key could not list them in place of the picks, and opens the box', () => {
+    const html = github({ kind: 'github_repo', choices: [], why_short: 'GitHub returned 503 Service Unavailable.' })
+    expect(text(html)).toContain('GitHub returned 503 Service Unavailable.')
+    expect(buttons(html)).not.toContain('Another repository')
+    expect(html).toMatch(/<input[^>]*type="text"/)
+  })
+
+  it('asks for a Confluence page with its titles as picks, whose value is the page id', () => {
+    const html = page({ ...(pagePlaces as PlaceChoicesOut), why_short: null })
+    expect(text(html)).toContain('Which Confluence page should it read?')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Software inventory', 'Another page']))
+    expect(html).not.toMatch(/<input[^>]*type="text"/)
+    expect(html).not.toContain('123456')
+  })
+
+  it('shows why the pages could not be listed in place of the picks', () => {
+    const html = page(pagePlaces as PlaceChoicesOut)
+    expect(text(html)).toContain('Confluence could not list the pages (503).')
+    expect(buttons(html)).not.toContain('Software inventory')
+  })
+
+  it('shows a page picked by its title, with Change, and no question left', () => {
+    const html = render(<SetupCard start={start('confluence_page', 'Confluence page', { '0:Confluence page': '123456' })} />, { places: { ...(pagePlaces as PlaceChoicesOut), why_short: null } })
+    expect(text(html)).toContain('Software inventory')
+    expect(buttons(html)).toContain('Change the Confluence page')
     expect(html.match(/data-mark="ask"/g)).toBeNull()
   })
 })

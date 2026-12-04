@@ -1269,3 +1269,18 @@ describe('a workflow that runs only when someone presses Run now', () => {
     expect(restoreDraft(saved(content)).form.when).toMatchObject({ often: 'manual' })
   })
 })
+
+describe('a Confluence page input', () => {
+  it('is kept as one, and only the page id fits it', () => {
+    expect(valueProblem('confluence_page', '123456')).toBeNull()
+    expect(valueProblem('confluence_page', 'Software inventory')).toBe('Write the page id, the digits after /pages/ in its address, such as 123456.')
+    expect(valueProblem('confluence_page', '')).toBe('Fill this in.')
+    expect(valueProblem('confluence_page', '123456789012345678901')).not.toBeNull()
+  })
+
+  it('is asked as its own question once the plan has it', () => {
+    const answer = { decision: 'new_agent', draft: { name: 'Reader', inputs: [{ name: 'Confluence page', kind: 'confluence_page', what: 'The page.' }], blocks: [] }, problems: [], missing_tools: [] } as unknown as PlanOut
+    const plan = planView(answer, [])
+    expect(plan.kind === 'agents' && plan.agents[0]?.inputs[0]?.kind).toBe('confluence_page')
+  })
+})

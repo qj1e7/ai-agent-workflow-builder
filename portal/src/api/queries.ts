@@ -44,6 +44,7 @@ export const keys = {
   templates: () => ['templates'] as const,
   tools: () => ['tools'] as const,
   softwareFind: (user: string, name: string) => ['software-find', user, name] as const,
+  placeChoices: (user: string, kind: string) => ['place-choices', user, kind] as const,
   agentCards: (user: string) => ['agent-cards', user] as const,
   approval: (user: string, approvalId: string) => ['approval', user, approvalId] as const,
   troubleshoot: (user: string, runId: string, attempt: number) => ['troubleshoot', user, runId, attempt] as const,
@@ -486,6 +487,22 @@ export function useSoftwareFind(name: string | null, allowed: boolean) {
     // Only an Operator may ask, so nobody else's card calls it.
     enabled: allowed && name !== null && name !== '',
     staleTime: Infinity,
+    retry: false,
+  })
+}
+
+/**
+ * The places the key can reach, for a question that asks for one: the repositories, or the Confluence pages with their titles. Only an
+ * Operator may ask. The platform keeps its own lookup for a short time, so a card read again doesn't ask the system again.
+ */
+export function usePlaceChoices(kind: 'github_repo' | 'confluence_page', allowed: boolean) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.placeChoices(user, kind),
+    queryFn: async () => unwrap(await client.GET('/api/v1/place-choices/{kind}', { params: { path: { kind } } })),
+    enabled: allowed,
+    staleTime: 30_000,
     retry: false,
   })
 }

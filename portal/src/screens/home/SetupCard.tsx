@@ -6,7 +6,8 @@ import { useErrorWords, useSession } from '../../api/context'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { refusedWords, useCheckPart, useDeleteDraft, usePlanFor, useReadAgentCards, useSaveDraft } from '../../api/plannerQueries'
-import { useAgentCards, useJiraProjects, useMe, useSaveCard, useSoftwareFind, useTools, useWatchlist } from '../../api/queries'
+import { isOperator } from '../../api/me'
+import { useAgentCards, useJiraProjects, useMe, usePlaceChoices, useSaveCard, useSoftwareFind, useTools, useWatchlist } from '../../api/queries'
 import { useMadeBySetUp, useSetUpOff } from '../../api/workflowQueries'
 import type { DraftView, InputKind, SimilarWorkflow, ToolId, ToolView } from '../../api/types'
 import { Button, buttonClassName } from '../../ui/Button'
@@ -47,6 +48,7 @@ import {
   PROJECT_BOX,
   REPO_CHOICE,
   REPO_FOUND,
+  PAGE_HINT,
   REPO_HINT,
   repoMissing,
   softwareOf,
@@ -212,7 +214,7 @@ interface KeyPick {
  * which repository to watch. The box opens only from the link, or at once when nothing is offered, and a key is checked the way
  * the card checks one. Nothing here is ever a free-text sentence.
  */
-function KeyAsk({ labelId, kind, picks, other, boxLabel, hint, onChoose }: { labelId: string; kind: 'jira_project' | 'github_repo'; picks: readonly KeyPick[]; other: string; boxLabel: string; hint?: string; onChoose: (key: string) => void }) {
+function KeyAsk({ labelId, kind, picks, other, boxLabel, hint, onChoose }: { labelId: string; kind: 'jira_project' | 'github_repo' | 'confluence_page'; picks: readonly KeyPick[]; other: string; boxLabel: string; hint?: string; onChoose: (key: string) => void }) {
   const [typing, setTyping] = useState(picks.length === 0)
   const [typed, setTyped] = useState('')
   const [tried, setTried] = useState(false)
@@ -354,6 +356,45 @@ function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; pro
         <Button onClick={onDone}>Done</Button>
       </div>
     </div>
+  )
+}
+
+const PLACE_WORDS = {
+  github_repo: { other: 'Another repository', box: 'Repository, as owner/name', hint: REPO_HINT, looking: 'Looking for the repositories on GitHub…', done: 'Repository', change: ' the repository' },
+  confluence_page: { other: 'Another page', box: 'Page id', hint: PAGE_HINT, looking: 'Looking for the pages in Confluence…', done: 'Confluence page', change: ' the Confluence page' },
+} as const
+
+/**
+ * A question about a place the key can reach: its picks are what the key reads from the real system, never a guess. When the system
+ * can't list them, the platform's short reason stands in their place and the box opens at once. The box stays for a place the list
+ * left out, as the platform takes a typed one.
+ */
+function PlaceAsk({ kind, labelId, onChoose }: { kind: 'github_repo' | 'confluence_page'; labelId: string; onChoose: (value: string) => void }) {
+  const operator = isOperator(useMe().data)
+  const places = usePlaceChoices(kind, operator)
+  const words = PLACE_WORDS[kind]
+  const why = places.data?.why_short ?? null
+  const picks = why === null ? (places.data?.choices ?? []).map((choice) => ({ key: choice.value, label: choice.label })) : []
+  return (
+    <>
+      {places.isLoading ? <span className={styles['pnote']}>{words.looking}</span> : null}
+      {why ? <span className={styles['pnote']}>{why}</span> : null}
+      <KeyAsk key={`${String(places.isLoading)}-${String(picks.length)}`} labelId={labelId} kind={kind} picks={picks} other={words.other} boxLabel={words.box} hint={words.hint} onChoose={onChoose} />
+    </>
+  )
+}
+
+/** A Confluence page already chosen, said by its title when the key's list has it, with Change. */
+function PageDone({ value, onChange }: { value: string; onChange: () => void }) {
+  const operator = isOperator(useMe().data)
+  const label = usePlaceChoices('confluence_page', operator).data?.choices.find((choice) => choice.value === value)?.label ?? value
+  return (
+    <>
+      <span>{`${PLACE_WORDS.confluence_page.done}: ${label}`}</span>
+      <button type="button" className={styles['link']} onClick={onChange}>
+        Change<span className="visually-hidden">{PLACE_WORDS.confluence_page.change}</span>
+      </button>
+    </>
   )
 }
 
@@ -970,11 +1011,18 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           input.kind === 'jira_project' ? (
             <KeyAsk labelId={`${id}-q-input`} kind="jira_project" picks={projectPicks(now.choices ?? [])} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseJira} />
           ) : (
-            <KeyAsk labelId={`${id}-q-input`} kind="github_repo" picks={[]} other="Another repository" boxLabel="Repository, as owner/name" hint={REPO_HINT} onChoose={chooseGithub} />
+            <PlaceAsk kind="github_repo" labelId={`${id}-q-input`} onChoose={chooseGithub} />
           ),
           'q-input',
         ),
       }
+    }
+    if (input.kind === 'confluence_page') {
+      const own = valueKey(agent.index, input.name)
+      if (now !== null) return { mark: 'ask', body: asked(now.words, <PlaceAsk kind="confluence_page" labelId={`${id}-q-input`} onChoose={(page) => edit((before) => ({ ...before, typed: { ...before.typed, [own]: page } }))} />, 'q-input') }
+      const page = valueOf(form, agent, input.name)
+      if (valueProblem(input.kind, page) !== null) return { mark: 'later', body: <span className="muted">{`${input.name}: ${ASKED_NEXT.toLowerCase()}`}</span> }
+      return { mark: 'ok', body: <PageDone value={page} onChange={() => edit((before) => ({ ...before, typed: { ...before.typed, [own]: '' } }))} /> }
     }
     const fieldId = `${id}-value-${String(agent.index)}-${input.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
     const key = valueKey(agent.index, input.name)
