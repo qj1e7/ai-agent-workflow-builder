@@ -34,7 +34,12 @@ from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_addresses import IpAddress, PlatformAddresses
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 from platform_api.orchestration.system_github import SystemGitHub
-from platform_api.orchestration.system_keys import NOT_FOUND, OWN_ADDRESS, SystemKeys
+from platform_api.orchestration.system_keys import (
+    NOT_FOUND,
+    OWN_ADDRESS,
+    ApprovedChanges,
+    SystemKeys,
+)
 from platform_api.settings import KeySystem, N8nKey
 from platform_api.wiring import SystemsHeld
 from tests.fake_n8n import FakeN8n
@@ -617,7 +622,12 @@ SETTINGS_JIRA = N8nKey(
 JIRA_PLACE = ("https://jira.example.test", "bot@a")
 
 
-def wired(sk: Lab, keys: PlatformKeys, addresses: PlatformAddresses = ADDRESSES) -> SystemKeys:
+def wired(
+    sk: Lab,
+    keys: PlatformKeys,
+    addresses: PlatformAddresses = ADDRESSES,
+    approved_changes: ApprovedChanges | None = None,
+) -> SystemKeys:
     """Settings, Systems as wiring builds it, over these keys."""
 
     async def pin() -> str:
@@ -630,6 +640,7 @@ def wired(sk: Lab, keys: PlatformKeys, addresses: PlatformAddresses = ADDRESSES)
         addresses,
         People(sk.db),
         pin,
+        approved_changes=approved_changes,
     )
     sk.app.state.system_keys = systems
     return systems
@@ -799,6 +810,30 @@ async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_addres
         NOT_FOUND.format(host="sneaky.example.test"),
     )
     assert len(sk.creates()) == tried, "n8n was never asked to test either"
+
+
+async def test_everyone_sees_where_approved_changes_go_and_nobody_changes_it_here(sk: Lab):
+    """Walk 4, minor 9: deploy records name "Jira, for approved changes", the account our Make
+    the approved changes block writes with, and Systems had no card for it. It is set in the
+    platform's settings, so everyone sees it and nobody changes it there."""
+    await sk.keys.adopt()
+    writer = ApprovedChanges(
+        "Jira, for approved changes", "http://platform-api:8000/practice-jira", "p@x"
+    )
+    wired(sk, sk.keys, approved_changes=writer)
+    views = [(await sk.call(u, "GET", "/api/v1/settings/systems")).json() for u in ("alice", "bob")]
+
+    for view in views:
+        assert view["approved_changes"] == {
+            "system": "jira",
+            "name": "Jira, for approved changes",
+            "address": "http://platform-api:8000/practice-jira",
+            "account": "p@x",
+            "changes": ["Create a Jira ticket"],
+        }
+    wired(sk, sk.keys)
+    plain = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
+    assert plain["approved_changes"] is None
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
