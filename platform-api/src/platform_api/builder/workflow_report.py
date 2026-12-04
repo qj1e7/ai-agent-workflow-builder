@@ -1028,15 +1028,25 @@ def _set_settings(
     if flow.of_kind("write"):
         asks = each_run_approvers(document)
         count = None if asks is None else max(asks, approvers)
-        who = (
-            NOBODY_EACH_RUN
+        who: Words = (
+            (NOBODY_EACH_RUN,)
             if count is None
-            else "Any Approver"
-            if count == 1
-            else f"{count} Approvers, one after the other"
+            else ("Any Approver" if count == 1 else f"{count} Approvers, one after the other",)
+            + _only_for(document)
         )
-        settings.append(Setting(("Who approves on each run",), (who,), "set", said))
+        settings.append(Setting(("Who approves on each run",), who, "set", said))
     return tuple(settings)
+
+
+def _only_for(document: Mapping[str, Any]) -> Words:
+    """When some write or change waits for nobody, the version's own writes the Approvers decide
+    on, so the line never reads as covering one that isn't asked (the Fable review of walk 4's
+    fixes, minor 3)."""
+    writes = asked_before_writes(document)
+    if all(write.asked for write in writes):
+        return ()
+    ours = [(_quote(write.block),) for write in writes if write.ours]
+    return (", for ", *_joined(ours), " only")
 
 
 def _n8n_settings(flow: Flow, name: str, said: str) -> list[Setting]:
