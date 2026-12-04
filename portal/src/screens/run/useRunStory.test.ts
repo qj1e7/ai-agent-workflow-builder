@@ -89,3 +89,46 @@ describe('a test run’s story', () => {
     expect([...rows, last, stageWords(story.facts, (id) => id)].join(' ')).not.toMatch(/nothing (new )?to write/i)
   })
 })
+
+describe('the story of a run of an older version', () => {
+  it('draws the steps of the version it ran, not the one in use, with its stop where it stopped (walk 6, S2-04)', () => {
+    const model = foldWire(
+      emptyModel,
+      [
+        event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 1 }),
+        event(2, 'told', { line: 'Posted to CODESparks Ops.', block: 'Post in Teams', status: 'sent' }),
+        event(3, 'run_failed', { stage: 'working', reason: 'WorkflowNodeError', retryable: true, message: 'mock-github could not be reached.', block: 'HTTP Request' }),
+      ],
+      'run_1',
+    )
+    const read = { key: 'step_1', name: 'Read latest releases', description: 'Reads GitHub', kind: 'step' }
+    const post = { key: 'step_2', name: 'Post in Teams', description: 'Posts in Teams', kind: 'step' }
+    const block = (name: string, kind: string) => ({ name, kind, badge: 'ours', tag: null, next: [] })
+    const inUse = { plan: [read, post], blocks: [block('Read latest releases', 'read'), block('Post in Teams', 'tell')], agents: [], schedule: null } as unknown as Parameters<typeof storyOf>[0]['useCase']
+    const ran = {
+      plan: [read, post, { key: 'step_3', name: 'HTTP Request', description: 'Calls a web address', kind: 'step' }],
+      blocks: [block('Read latest releases', 'read'), block('Post in Teams', 'tell'), block('HTTP Request', 'other')],
+      states: { 'Read latest releases': 'done', 'Post in Teams': 'done', 'HTTP Request': 'failed' },
+      from_n8n: true,
+    } as unknown as NonNullable<Parameters<typeof storyOf>[0]['ran']>
+    const story = storyOf({
+      run: { run_id: 'run_1', started_at: '2026-12-03T02:35:46Z' },
+      live: { shown: model, head: model, loadedUpTo: model.seq },
+      me: undefined,
+      nameOf: (id) => id,
+      useCase: inUse,
+      approval: undefined,
+      advice: undefined,
+      adviceLoading: false,
+      modelOff: false,
+      now: new Date('2026-12-03T02:40:00Z'),
+      ran,
+    })
+    expect(story.stations.slice(1).map((station) => [station.label, station.state])).toEqual([
+      ['Read latest releases', 'done'],
+      ['Post in Teams', 'done'],
+      ['HTTP Request', 'err'],
+    ])
+    expect(story.stations[0]?.state).toBe('done')
+  })
+})
