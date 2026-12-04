@@ -328,6 +328,26 @@ def test_a_retryable_stop_at_the_write_step_says_retry():
     assert ACTING.fail(WRITE_DOWN).events[0].summary.endswith(" You can retry.")
 
 
+ENGINE_GONE = Failure(
+    FailureReason.TIMED_OUT,
+    "The workflow engine did not come back while the run was acting",
+    retryable=True,
+)
+
+
+def test_a_stop_at_the_write_step_nobody_can_account_for_is_never_retried():
+    """Walk 5, minor 4 (run_01M8ZEY46TV28T20ZEXHHV7JVE): after the yes the workflow engine didn't
+    come back, so nobody can say from the run whether the change was made, yet the run offered a
+    plain retry. Only the write gateway's own answer is retried, which asks again with its key."""
+    moved = ACTING.fail(ENGINE_GONE)
+    assert moved.events[0].data.model_dump()["retryable"] is False
+    assert moved.events[0].summary.endswith(" " + WRITE_STOP_ADVICE)
+    kept_before = Failed(RUN, Stage.ACTING, ENGINE_GONE, ResumeAct(PROPOSAL, APPROVAL, 2))
+    assert not kept_before.retryable, "a run kept as retryable before this rule"
+    assert ACTING.fail(WRITE_DOWN).state.retryable
+    assert WORKING.fail(AGENT_DOWN).state.retryable
+
+
 def test_retry_after_a_work_leg_failure_starts_the_work_leg_again():
     moved = FAILED.retry(ALICE, LATER)
     assert isinstance(moved.state, Pending)
