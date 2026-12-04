@@ -170,3 +170,19 @@ describe('the story of a run whose Tell the practice copy kept', () => {
     expect(logRowsOf(model.chat, (id) => id, []).map((row) => row.text)).toEqual([line])
   })
 })
+
+describe('the history of a run whose Read answered', () => {
+  it('lists what the Read found, so it never says 0 steps beside a done Read (walk 6, S2-01)', () => {
+    const model = foldWire(
+      emptyModel,
+      [
+        event(1, 'run_created', { trigger: 'person', started_by: 'alice', use_case_id: 'uc_1', use_case_version: 1 }),
+        event(2, 'execution_linked', { execution_id: '54', mode: 'manual' }),
+        event(3, 'read', { block: 'Read closed tickets', found: 0, line: 'Found no tickets in Jira.' }),
+        event(4, 'run_succeeded', { outcome: 'nothing_to_write' }),
+      ],
+      'run_1',
+    )
+    expect(logRowsOf(model.chat, (id) => id, []).map((row) => row.text)).toEqual(['Found no tickets in Jira.'])
+  })
+})
