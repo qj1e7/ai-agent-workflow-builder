@@ -816,7 +816,8 @@ describe('the set-up card tried on practice systems (ADR 0054)', () => {
 describe('The build panel', () => {
   it('draws the blocks, says what the builder did and lists the checks, with the footnote that holds today', () => {
     const html = render(<BuildPanel id={CREATED.use_case_id} />, { planner: READY })
-    expect(text(html)).toContain('Setting it up…')
+    expect(text(html), 'not still setting up beside Ready to deploy to live').not.toContain('Setting it up…')
+    expect(text(html)).toContain('Set up as a draft. Version 1.')
     expect(text(html), 'no title names n8n').not.toContain('Building in n8n')
     expect(text(html)).toContain('Ready to deploy to live.')
     expect(html).toContain('<svg')
