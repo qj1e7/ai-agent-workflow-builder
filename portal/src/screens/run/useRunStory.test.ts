@@ -132,3 +132,41 @@ describe('the story of a run of an older version', () => {
     expect(story.stations[0]?.state).toBe('done')
   })
 })
+
+describe('the story of a run whose Tell the practice copy kept', () => {
+  it('says under the step why nothing was sent, as its history does (walk 6, S2-07)', () => {
+    const line = 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.'
+    const model = foldWire(
+      emptyModel,
+      [
+        event(1, 'run_created', { trigger: 'person', started_by: 'carol', use_case_id: 'uc_1', use_case_version: 3 }),
+        event(2, 'told', { line, block: 'Post releases in Teams', status: 'not_set_up' }),
+        event(3, 'run_succeeded', { outcome: 'nothing_to_write' }),
+      ],
+      'run_1',
+    )
+    const useCase = {
+      plan: [
+        { key: 'step_1', name: 'Read latest releases', description: 'Reads GitHub', kind: 'step' },
+        { key: 'step_2', name: 'Post releases in Teams', description: 'Posts in Teams', kind: 'step' },
+      ],
+      agents: [],
+      schedule: null,
+    } as unknown as Parameters<typeof storyOf>[0]['useCase']
+    const story = storyOf({
+      run: { run_id: 'run_1', started_at: '2026-12-03T02:35:46Z' },
+      live: { shown: model, head: model, loadedUpTo: model.seq },
+      me: undefined,
+      nameOf: (id) => id,
+      useCase,
+      approval: undefined,
+      advice: undefined,
+      adviceLoading: false,
+      modelOff: false,
+      now: new Date('2026-12-03T02:40:00Z'),
+    })
+    const tell = story.stations.at(-1)
+    expect([tell?.label, tell?.state, tell?.under]).toEqual(['Post releases in Teams', 'skip', { kind: 'note', text: 'Tell flow isn’t set up' }])
+    expect(logRowsOf(model.chat, (id) => id, []).map((row) => row.text)).toEqual([line])
+  })
+})
