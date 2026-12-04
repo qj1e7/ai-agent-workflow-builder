@@ -27,6 +27,8 @@ from platform_api.orchestration.n8n_calls import (
     RETRY_DELETED,
     RETRY_NOT_ON,
     RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_PAST_A_WAIT,
+    RETRY_STILL_RUNNING,
     RETRY_UNKNOWN_PUBLISHER,
     RETRY_UNREAD,
     RETRY_VERSION_FAILED,
@@ -1121,23 +1123,35 @@ async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_late
     assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
+RETRY_REFUSALS = (
+    RETRY_DELETED,
+    RETRY_NOT_ON,
+    RETRY_UNKNOWN_PUBLISHER,
+    RETRY_VERSION_FAILED,
+    RETRY_UNREAD,
+    RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_STILL_RUNNING,
+    RETRY_PAST_A_WAIT,
+    NOT_CHECKED,
+    NO_EXECUTION,
+    TEST_STARTS_AGAIN,
+    *(start.retry.why for start in (NO_START, DRAFT_MOVED, DRAFT_GONE)),
+)
+"""Every reason the platform gives for refusing a retry, which Safe to retry shows."""
+
+
 def test_every_reason_a_retry_is_refused_reads_with_curly_apostrophes():
     """Safe to retry shows each in the Portal, before the press as after it."""
-    starts = (NO_START, DRAFT_MOVED, DRAFT_GONE)
-    said = [
-        RETRY_DELETED,
-        RETRY_NOT_ON,
-        RETRY_UNKNOWN_PUBLISHER,
-        RETRY_VERSION_FAILED,
-        RETRY_UNREAD,
-        RETRY_NOTHING_TO_CARRY_ON,
-        NOT_CHECKED,
-        NO_EXECUTION,
-        TEST_STARTS_AGAIN,
-        *(start.retry.why for start in starts),
-    ]
-    for words in said:
+    for words in RETRY_REFUSALS:
         assert "'" not in words and "\u2014" not in words, words
+
+
+def test_no_reason_a_retry_is_refused_sends_anyone_to_n8n():
+    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's own Retry passes our Ask an Approver by its No answer
+    exit with nobody deciding, so nothing sends a person to n8n to retry or stop a run. Each
+    reason says only what the person can do here."""
+    for words in RETRY_REFUSALS:
+        assert "n8n access" not in words and "stop it" not in words, words
 
 
 async def test_a_start_names_its_kind_and_a_test_run_never_goes_to_the_trigger(e: Engine):
