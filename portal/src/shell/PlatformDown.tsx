@@ -10,7 +10,7 @@ export function platformIsDown(error: unknown): boolean {
 export function PlatformDown({ onRetry }: { onRetry: () => void }) {
   return (
     <>
-      <PageHead heading="We can't reach the platform" lead="Check your connection, or try again in a moment." />
+      <PageHead heading="We can’t reach the platform" lead="Check your connection, or try again in a moment." />
       <Button variant="primary" onClick={onRetry}>
         Try again
       </Button>

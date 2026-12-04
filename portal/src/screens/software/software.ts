@@ -203,6 +203,7 @@ export function ticketFact(row: Pick<WatchedSoftwareView, 'status' | 'open_ticke
 }
 
 export const PAUSED_WORDS = 'Paused. No check runs until an Operator resumes it.'
+export const TURNED_OFF_WORDS = 'Turned off. No check runs until it is turned back on.'
 
 /** True when the schedule starts checks: it is set, and not held because its owner can no longer run it. */
 export function scheduleRuns(schedule: ScheduleView | null | undefined): boolean {
@@ -233,8 +234,9 @@ export function nextCheckOf(view: Pick<WatchlistView, 'state' | 'schedule'> | nu
   return { at: schedule.next_at, zone: schedule.time_zone }
 }
 
-export function nextCheckWords(schedule: ScheduleView, paused: boolean): string {
+export function nextCheckWords(schedule: ScheduleView, paused: boolean, turnedOff = false): string {
   const held = heldWords(schedule)
+  if (turnedOff) return TURNED_OFF_WORDS
   if (held && !paused) return held
   if (schedule.next_at === null) return PAUSED_WORDS
   return `Next check ${dateAndClock(schedule.next_at, schedule.time_zone)}, ${timesZone(schedule.time_zone)}.`
@@ -243,7 +245,8 @@ export function nextCheckWords(schedule: ScheduleView, paused: boolean): string 
 /** The schedule's note says this with or without a schedule. The side panel's When row leaves it out. */
 export const ONE_APPROVAL = 'One approval covers all the upgrade tickets.'
 
-export function noScheduleWords({ operator, paused }: { readonly operator: boolean; readonly paused: boolean }): string {
+export function noScheduleWords({ operator, paused, turnedOff = false }: { readonly operator: boolean; readonly paused: boolean; readonly turnedOff?: boolean }): string {
+  if (turnedOff) return `No schedule. ${TURNED_OFF_WORDS}`
   if (paused) return `No schedule. ${PAUSED_WORDS}`
   return operator ? 'No schedule. Press Run now to check by hand.' : 'No schedule. An Operator can press Run now to check by hand.'
 }

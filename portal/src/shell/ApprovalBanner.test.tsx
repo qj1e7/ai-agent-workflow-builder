@@ -11,6 +11,17 @@ import { setTeamZone } from '../screens/workflows/times'
 import { ApprovalBanner } from './ApprovalBanner'
 
 const asked: boolean[] = []
+const meRefresh: (number | undefined)[] = []
+vi.mock('../api/queries', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../api/queries')>()
+  return {
+    ...real,
+    useMe: (enabled?: boolean, refreshMs?: number) => {
+      meRefresh.push(refreshMs)
+      return real.useMe(enabled, refreshMs)
+    },
+  }
+})
 vi.mock('../api/plannerQueries', async (importOriginal) => {
   const real = await importOriginal<typeof import('../api/plannerQueries')>()
   return {
@@ -54,6 +65,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' '
 describe('the approval-off banner', () => {
   beforeEach(() => {
     asked.length = 0
+    meRefresh.length = 0
     setTeamZone('Asia/Singapore')
   })
 
@@ -83,5 +95,11 @@ describe('the approval-off banner', () => {
     expect(text(html)).toContain('Approval is off.')
     expect(html).not.toContain('Change it in Settings')
     expect(html).not.toContain('<button')
+  })
+
+  it('reads who is signed in again every so often, so a switch another person turns shows without a reload', () => {
+    render(ALICE_ON)
+    expect(meRefresh.length).toBeGreaterThan(0)
+    expect(meRefresh.every((ms) => typeof ms === 'number' && ms > 0 && ms <= 30_000)).toBe(true)
   })
 })

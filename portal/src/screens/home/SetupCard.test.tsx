@@ -110,8 +110,8 @@ const pill = (html: string) => text(/<span[^>]*data-draft-pill[^>]*>([\s\S]*?)<\
 const view = (fixture: unknown) => fixture as PlannerDeployView
 const READY = view(ready)
 
-function building(world: World = {}): string {
-  return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} />, { planner: READY, ...world })
+function building(world: World = {}, askedNoApproval = false): string {
+  return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} askedNoApproval={askedNoApproval} />, { planner: READY, ...world })
 }
 
 describe('the set-up card before Set up', () => {
@@ -685,6 +685,12 @@ describe('the set-up card after Set up', () => {
   it('says a step the person’s words left out in their terms, never that they removed it (walk 5, M1-03)', () => {
     const asked = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: true }] }
     expect(stepRows(building({ planner: asked }))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+  })
+
+  it('keeps saying the person asked for no approval after Set it up, when the card said it before, and the platform names no source (walk 6, S5-12)', () => {
+    const removed = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: false }] }
+    expect(stepRows(building({ planner: removed }, true))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+    expect(stepRows(building({ planner: removed }, false))).toEqual(['! Risk note: Approval step None. You removed it, so nothing waits for an Approver on each run.'])
   })
 
   it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {

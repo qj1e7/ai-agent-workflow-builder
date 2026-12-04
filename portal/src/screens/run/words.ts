@@ -258,7 +258,7 @@ export function fixWords(fix: FixState, now: number): string {
     case 'proposed':
       return 'A fix is ready. Nothing changes until it is deployed to live.'
     case 'handed_back':
-      return "I couldn't fix this."
+      return 'I couldn’t fix this.'
   }
 }
 

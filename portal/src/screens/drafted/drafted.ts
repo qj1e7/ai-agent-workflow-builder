@@ -100,7 +100,7 @@ const SANDBOX_BUILT = 'Built in the sandbox. It has only practice keys, which ar
 const SANDBOX_NO_ANSWER = 'The sandbox didn’t answer.'
 const REFUSED_ADVICE = 'Ask for a change and say what to do differently.'
 /** The platform's words when it won't deploy a draft because the sandbox didn't answer. Try again stands in their place. */
-export const SANDBOX_DIDNT_ANSWER = "The sandbox didn't answer. Try again."
+export const SANDBOX_DIDNT_ANSWER = 'The sandbox didn’t answer. Try again.'
 
 export interface SandboxLine {
   readonly words: string
@@ -130,7 +130,7 @@ export function sandboxLine(view: Pick<DraftedWorkflowView, 'state' | 'sandbox'>
 }
 
 /** Whether Try again stands where Deploy to live would be: the platform won't deploy the draft because the sandbox didn't answer, and nothing else stops it first. */
-export const sandboxTryAgain = (view: Pick<DraftedWorkflowView, 'sandbox' | 'why_not_deploy'>): boolean => view.sandbox?.state === 'not_answered' && view.why_not_deploy === SANDBOX_DIDNT_ANSWER
+export const sandboxTryAgain = (view: Pick<DraftedWorkflowView, 'sandbox' | 'why_not_deploy'>): boolean => view.sandbox?.state === 'not_answered' && view.why_not_deploy !== null && curly(view.why_not_deploy) === SANDBOX_DIDNT_ANSWER
 
 /** What a draft open in n8n says at the left of its foot: how to use it for the person who opened it, and who has it for anyone else. Null when it is not open there. */
 export function inN8nWords(view: Pick<DraftedWorkflowView, 'state' | 'in_n8n'>): string | null {
@@ -305,7 +305,8 @@ export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWord
 export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>, operator: boolean): DeployLine[] {
   const { deploy } = view
   const asked = deploy?.state === 'waiting' && !operator ? `${deploy.pressed_by} asked to deploy it to live again. It waits for your approval.` : null
-  const lines = deployLines({ ...view, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
+  // These lines sit in the banner of a workflow turned off, so an earlier deploy that went on says nothing of where it stands now.
+  const lines = deployLines({ ...view, deploy: deploy?.state === 'on' ? null : deploy, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
   const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
   if (asked !== null) return [{ tone: 'said', words: asked }]
   if (deploy?.state === 'waiting') return [{ tone: 'said', words: why ?? AGAIN_WAITING }]

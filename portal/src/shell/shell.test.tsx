@@ -387,7 +387,7 @@ describe('when the platform is down', () => {
     ['a 500', new ApiError(500, null)],
   ])('after %s, still shows the rail and says it cannot reach the platform', (_name, meError) => {
     const html = render({ meError })
-    expect(headings(html)).toEqual(["We can't reach the platform"])
+    expect(headings(html)).toEqual(['We can’t reach the platform'])
     expect(text(mainOf(html))).toContain('Check your connection, or try again in a moment.')
     expect(mainOf(html)).toMatch(/<button\b[^>]*>Try again<\/button>/)
     expect(railOf(html)).toContain('aria-label="AI Workflow Builder"')

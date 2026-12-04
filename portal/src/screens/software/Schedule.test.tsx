@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { testHooks } from '../../ui/testHooks'
 import { buttonIn, elementsOf, press, pressKey, wordsOf, type Drawn } from '../../ui/testing'
-import { Schedule, TurnOffSchedule } from './Schedule'
+import { Schedule, ScheduleNote, TurnOffSchedule } from './Schedule'
 
 vi.mock('react', async (importOriginal) => (await import('../../ui/testHooks')).withTestHooks(await importOriginal<object>()))
 vi.mock('react-dom', async (importOriginal) => ({ ...(await importOriginal<object>()), flushSync: (update: () => void) => update() }))
@@ -51,6 +51,23 @@ function schedule(version = LIST.version, shown = LIST.schedule): Drawn[] {
     DRAWN_OUT,
   )
 }
+
+describe('a watchlist that the platform turned off', () => {
+  it('says it is turned off, not paused or waiting for an Operator', () => {
+    const words = JSON.stringify(ScheduleNote({ schedule: LIST.schedule, operator: true, paused: true, turnedOff: true }))
+    expect(words).toContain('Turned off. No check runs until it is turned back on.')
+    expect(words).not.toContain('Paused')
+    expect(words).not.toContain('resumes it')
+    expect(JSON.stringify(ScheduleNote({ schedule: null, operator: true, paused: true, turnedOff: true }))).toContain('No schedule. Turned off. No check runs until it is turned back on.')
+  })
+
+  it('offers no schedule action that cannot help', () => {
+    const drawn = JSON.stringify(testHooks.draw(() => Schedule({ schedule: LIST.schedule, version: LIST.version, operator: true, paused: true, turnedOff: true })))
+    expect(drawn).not.toContain('Change schedule')
+    expect(drawn).not.toContain('schedule-off')
+    expect(drawn).not.toContain('"confirming"')
+  })
+})
 
 const questionIn = (elements: readonly Drawn[]) => elements.find((element) => element.props['role'] === 'group')
 const labelsIn = (elements: readonly Drawn[]) => elements.filter((element) => element.type === 'button').map((element) => wordsOf(element))
