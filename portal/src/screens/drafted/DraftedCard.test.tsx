@@ -245,7 +245,7 @@ describe('the drafted workflow card', () => {
 
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
-    expect(text(html)).toContain("The test run didn't pass, so it stays off. Nothing went live.")
+    expect(text(html)).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
     expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
   })
 

@@ -299,7 +299,8 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
 export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState): string | null {
   switch (reply.answer) {
     case 'setup_card':
-      if (reply.similar) return SAY.alreadyHave
+      // Once Set up another draws the set-up card, the lead follows the card.
+      if (reply.similar && card === undefined) return SAY.alreadyHave
       return leadWords(reply.parts.some((part) => part.mark === 'cant') ? SAY.setupCrossed : SAY.setup_card, reply, card)
     case 'part':
       return leadWords(SAY.part, reply, card)

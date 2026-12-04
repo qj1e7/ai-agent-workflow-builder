@@ -260,10 +260,13 @@ export function valueOf(form: Form, agent: PlanAgent, input: string): string {
 export const REPO_CHOICE = 'github_repo'
 /** The Operator removed the Approval step on the card. It is kept in `typed` so the draft, a resumed card and the built card all say the same. */
 export const STEP_REMOVED = 'approval_step_removed'
-export const stepRemoved = (form: Form): boolean => form.typed[STEP_REMOVED] === '1'
-export function removeStep(form: Form, removed: boolean): Form {
+/** '1' when the person pressed Remove the step, and 'words' when their own words asked for no approval. */
+const BY_WORDS = 'words'
+export const stepRemoved = (form: Form): boolean => form.typed[STEP_REMOVED] !== undefined
+export const stepRemovedByWords = (form: Form): boolean => form.typed[STEP_REMOVED] === BY_WORDS
+export function removeStep(form: Form, removed: boolean, byWords = false): Form {
   const typed = { ...form.typed }
-  if (removed) typed[STEP_REMOVED] = '1'
+  if (removed) typed[STEP_REMOVED] = byWords ? BY_WORDS : '1'
   else delete typed[STEP_REMOVED]
   return { ...form, typed }
 }

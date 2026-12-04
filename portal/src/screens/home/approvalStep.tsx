@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { stepRemoved, stepRemovedByWords, type Form } from './card'
 import type { Part } from './PartsList'
 import styles from './SetupCard.module.css'
 
@@ -11,6 +12,10 @@ export const FROM_YOUR_WORDS = 'From your words'
 /** What a set-up card says of the step it lays out before each ticket. */
 export const STEP_KEPT_WORDS = 'It waits for an Approver on each run, before each ticket is made.'
 export const STEP_REMOVED_WORDS = 'None. You removed it, so nothing waits for an Approver on each run.'
+export const STEP_ASKED_NONE_WORDS = 'None. You asked for no approval, so nothing waits for an Approver on each run.'
+
+/** The step row's words on a set-up card, in the person's terms: kept, left out by their own words, or removed with the button. */
+export const stepWords = (form: Form): string => (!stepRemoved(form) ? STEP_KEPT_WORDS : stepRemovedByWords(form) ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS)
 /** The risk note a removed step leaves. It stops nothing: it says what the person chose. */
 export const NO_APPROVAL_RISK = 'Creates each ticket with no approval on each run'
 export const NO_APPROVAL_WHY = 'Without “Ask an Approver”, nobody sees a ticket before it is made.'

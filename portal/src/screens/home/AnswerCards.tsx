@@ -53,7 +53,7 @@ const withCrosses = <T extends PlannerReply>(inner: T, outer: PlannerReply, keep
 /** A set-up card from the Planner’s rows and parts. The person’s own words go with it, so a saved draft keeps them. */
 export function startOf(reply: SetupCardReply | PartReply, typed: string, offered = false): CardStart {
   const form = cardFrom(reply.name, reply.rows, typed, partsOf(reply))
-  return { form: reply.ask_before_writes === false ? removeStep(form, true) : form, plan: null, draftId: null, similar: reply.similar, offered }
+  return { form: reply.ask_before_writes === false ? removeStep(form, true, true) : form, plan: null, draftId: null, similar: reply.similar, offered }
 }
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
@@ -294,13 +294,8 @@ export function RefusedCard({ reply, typed, page, used, onUse }: { reply: Extrac
   const { rest } = operator ? refusalNext(reply) : { rest: null }
   const newest = useMainButton()
   const main = operator ? newest : 'secondary'
-  if (reply.reason === 'approval_switch') {
-    return (
-      <Card title="How approvals work">
-        <p>Only an Approver can change this in Settings, Approval.</p>
-      </Card>
-    )
-  }
+  // The crossed part above says who changes the approval switch and where, so no card says it again.
+  if (reply.reason === 'approval_switch') return null
   return (
     <Card
       title="How approvals work"

@@ -88,7 +88,7 @@ import { DiscardDialog } from '../workflows/Sections'
 import { CardMemoryContext, type Keeping } from './cardMemory'
 import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
-import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, STEP_KEPT_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
+import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, useMainButton } from './primary'
 import styles from './SetupCard.module.css'
@@ -1156,7 +1156,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           {
             key: '0',
             kept: !removed,
-            words: removed ? STEP_REMOVED_WORDS : STEP_KEPT_WORDS,
+            words: stepWords(form),
             action: (
               <button type="button" className={styles['link']} data-step-button onClick={changeStep}>
                 {removed ? PUT_IT_BACK : REMOVE_THE_STEP}

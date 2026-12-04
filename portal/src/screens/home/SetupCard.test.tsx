@@ -734,7 +734,7 @@ describe('the set-up card after Set up', () => {
   it('stays a Draft when the test run didn’t pass, says nothing went live, and offers Deploy to live again', () => {
     const html = building({ planner: view(testFailed) })
     expect(pill(html)).toBe('Draft')
-    expect(text(html)).toContain('The test run didn\'t pass, so it stays off. Nothing went live.')
+    expect(text(html)).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
     expect(buttons(html)).toEqual(['Deploy to live'])
   })
 
@@ -749,7 +749,7 @@ describe('the set-up card after Set up', () => {
     const no = { ...READY, can_deploy: false, why_not_deploy: 'This platform isn\'t connected to n8n, so nothing can go live.' }
     const html = building({ planner: no })
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toContain('This platform isn\'t connected to n8n, so nothing can go live.')
+    expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
     expect(html).not.toMatch(/<button[^>]*disabled/)
   })
 

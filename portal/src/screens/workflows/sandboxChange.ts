@@ -1,5 +1,5 @@
 import type { ChangeView, WorkflowChangeOut } from '../../api/types'
-import { DONE_IN_SANDBOX, EDIT_IN_SANDBOX } from '../drafted/drafted'
+import { curly, DONE_IN_SANDBOX, EDIT_IN_SANDBOX } from '../drafted/drafted'
 
 export const MAKE_A_SANDBOX_COPY = 'Make a sandbox copy to change'
 export const KEEPS_RUNNING = 'The live version keeps running until you deploy the copy.'
@@ -43,7 +43,7 @@ export function changeWords(offer: WorkflowChangeOut): ChangeWords | null {
   const { change } = offer
   if (!showsChange(change)) return null
   const someoneElses = WITH_OPENER.has(change.state) && !offer.can_change && offer.why_not !== null
-  return { tone: BAD.has(change.state) ? 'bad' : change.state === 'sent' ? 'wait' : 'off', text: someoneElses ? (offer.why_not ?? change.said) : change.said }
+  return { tone: BAD.has(change.state) ? 'bad' : change.state === 'sent' ? 'wait' : 'off', text: curly(someoneElses ? (offer.why_not ?? change.said) : change.said) }
 }
 
 /** The button the copy's state leads with, or null. A page that draws one more main button draws it as a plain one. */

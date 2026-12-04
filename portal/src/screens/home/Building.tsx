@@ -23,7 +23,7 @@ import { RUN_NOW_ONLY, runsOnlyByHand } from '../workflows/workflow'
 import { UseCaseSimulation } from '../workflows/UseCaseSimulation'
 import { buildLine, buildStage, draftPill, LINE_STEP_MS, notesOf, replayAt, shownOf, type BuildStage, type Replay } from './build'
 import { useShowBesideOnWide } from './autoOpen'
-import { approvalStepParts, STEP_REMOVED_WORDS } from './approvalStep'
+import { approvalStepParts, STEP_ASKED_NONE_WORDS, STEP_REMOVED_WORDS } from './approvalStep'
 import { useMainButton } from './primary'
 import { PartsList, type Part } from './PartsList'
 import styles from './SetupCard.module.css'
@@ -92,7 +92,7 @@ interface BuildingProps {
 
 /** One row for each write: the Ask an Approver step laid out before it, or its removal and the risk note. The layout is made, so there is no button here. */
 const stepParts = (steps: PlannerDeployView['approval_steps']): Part[] =>
-  approvalStepParts(steps.map((step, index) => ({ key: String(index), kept: step.kept, words: step.kept ? step.words : STEP_REMOVED_WORDS })))
+  approvalStepParts(steps.map((step, index) => ({ key: String(index), kept: step.kept, words: step.kept ? step.words : step.from_words ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS })))
 
 /**
  * The set-up card once Set up made the workflow as a Draft the platform keeps. Its lines appear as the build log says the blocks

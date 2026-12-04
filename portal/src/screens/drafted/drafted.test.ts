@@ -165,7 +165,7 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   })
 
   it('says why a deploy that did not go live stays off, and that nothing went live', () => {
-    expect(words(testFailed)).toEqual(["The test run didn't pass, so it stays off. Nothing went live."])
+    expect(words(testFailed)).toEqual(['The test run didn’t pass, so it stays off. Nothing went live.'])
   })
 
   it('says a decline with who and why, as the card and the approval page both do', () => {
