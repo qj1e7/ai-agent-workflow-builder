@@ -6,6 +6,7 @@ import httpx
 import pytest
 from evals.answer import (
     ANSWER,
+    ANSWER_LED,
     AnswerCase,
     _cant_checks,
     _card_checks,
@@ -17,7 +18,7 @@ from evals.checks import Check, jargon, mentions, write_claims
 from evals.choose import CHOOSE, ChooseCase
 from evals.draft import DRAFT, DraftCase
 from evals.explain import EXPLAIN, ExplainCase, Explanation
-from evals.jobs import Answer, _structured_answer, marked
+from evals.jobs import Answer, Job, _structured_answer, marked
 from evals.providers import Target, plan
 from evals.runner import (
     JOBS,
@@ -35,7 +36,11 @@ from langchain_core.messages import AIMessage
 
 from agent_runtime.answers import TaskRead, answer_of
 from agent_runtime.contract import CantRow, PartAnswer, RequestPart, SetupCardAnswer, UnderstoodRow
+from agent_runtime.questions import QuestionReply
 from agent_runtime.summary import SUMMARY_TIMEOUT_SECONDS, ModelSummarizer, template_check_summary
+from tests.fakes import ScriptedChat, asks, call
+from tests.test_planner_led import CLEAN
+from tests.test_questions import reading
 
 
 def failed(checks: list[Any]) -> set[str]:
@@ -597,6 +602,54 @@ def test_every_answer_case_names_a_kind_or_a_kind_to_avoid():
     cases = ANSWER.cases()
     assert len(cases) >= 40
     assert all(c.kind or c.not_kind for c in cases)
+
+
+TURNED_OFF = "is-it-running-turned-off"
+NAMED = "morning new-ticket check"
+YES_IT_RUNS = "Yes, Morning new-ticket check runs every morning."
+"""A yes the reply guard lets through, so only the case's own checks can catch it."""
+
+
+def drawn_from_the_facts() -> list[tuple[Job[Any], ScriptedChat]]:
+    """The answer that shows the workflow's state from the facts, as each Planner gives it."""
+    rules = ScriptedChat(structured=[reading("my_workflows", workflow_words=NAMED)])
+    shown = asks(call("show", {"what": "workflows", "workflow_words": NAMED}, "c1"))
+    return [(ANSWER, rules), (ANSWER_LED, ScriptedChat(script=[shown], structured=[reading()]))]
+
+
+def in_the_models_own_words() -> list[tuple[Job[Any], ScriptedChat, str]]:
+    """A yes the model writes itself, with the kind it is shown as: the question lane's answer,
+    or the AI-led free reply."""
+    lane = QuestionReply(about_their_data=True, text=YES_IT_RUNS)
+    rules = ScriptedChat(structured=[reading(), lane])
+    reply = {"form": "answer", "text": YES_IT_RUNS, "looked_at": ["workflows"]}
+    led = ScriptedChat(script=[asks(call("reply", reply, "c1"))], structured=[reading(), CLEAN])
+    return [(ANSWER, rules, "question"), (ANSWER_LED, led, "reply")]
+
+
+def test_the_turned_off_case_asks_whether_a_workflow_the_platform_turned_off_is_running():
+    case = answer_case(TURNED_OFF)
+    rows = case.facts.workflows if case.facts and case.facts.workflows else []
+    assert [w.state for w in rows if w.name.casefold() == NAMED] == ["turned_off"]
+    assert "running" in case.task and case.kind == ["check_workflows"]
+
+
+@pytest.mark.parametrize(("job", "model"), drawn_from_the_facts(), ids=["rules", "ai_led"])
+def test_the_answer_drawn_from_the_facts_passes_the_turned_off_case(
+    job: Job[Any], model: ScriptedChat
+):
+    outcome = run_case(model, job, answer_case(TURNED_OFF), {})
+    assert failed(outcome.checks) == set()
+
+
+@pytest.mark.parametrize(
+    ("job", "model", "kind"), in_the_models_own_words(), ids=["rules", "ai_led"]
+)
+def test_a_yes_in_the_models_own_words_fails_the_turned_off_case(
+    job: Job[Any], model: ScriptedChat, kind: str
+):
+    outcome = run_case(model, job, answer_case(TURNED_OFF), {})
+    assert [c.detail for c in outcome.checks if c.name == "right_kind" and not c.passed] == [kind]
 
 
 def test_the_answer_job_scores_the_decided_answer_not_the_reading():

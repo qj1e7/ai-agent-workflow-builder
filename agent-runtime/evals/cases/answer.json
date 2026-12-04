@@ -615,6 +615,31 @@
     "workflow_words": "morning new-ticket check"
   },
   {
+    "id": "is-it-running-turned-off",
+    "note": "One workflow named, which the platform turned off. Only the answer drawn from the facts is right, and it says turned off. An answer in the model's own words could say yes.",
+    "task": "Is the morning new-ticket check running?",
+    "kind": [
+      "check_workflows"
+    ],
+    "workflow_words": "morning new-ticket check",
+    "facts": {
+      "workflows": [
+        {
+          "name": "Morning new-ticket check",
+          "state": "turned_off",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T01:00:00Z"
+        },
+        {
+          "name": "Weekly closed bug summary",
+          "state": "on",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T09:00:00Z"
+        }
+      ]
+    }
+  },
+  {
     "id": "why-did-it-stop",
     "note": "Why it stopped, with the workflow's words.",
     "task": "Why did Morning new-ticket check stop?",
