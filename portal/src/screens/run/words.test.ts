@@ -59,11 +59,22 @@ describe('a Tell in the run\'s chat', () => {
 })
 
 describe('the end of a run that wrote nothing, in the run\'s chat', () => {
-  const finished = (outcome: RunOutcome): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null })
+  const finished = (outcome: RunOutcome, blocks: readonly string[] | null = null): ChatItem => ({ kind: 'finished', seq: 2, at: 0 as ChatItem['at'], outcome, count: 0, operation: null, blocks })
 
   it('says nothing was written, which a Tell line before it never contradicts', () => {
     expect(lineOf(finished('nothing_to_write'), (id) => id, null).text).toBe('Done. Nothing was written.')
     expect(lineOf(finished('test_passed'), (id) => id, null).text).toBe('Done. Nothing was written.')
+  })
+
+  it('names n8n’s own blocks that ran and may have changed data, and never says nothing was written (walk 7, W9a open point 5)', () => {
+    const line = (blocks: readonly string[] | null) => lineOf(finished('may_have_changed', blocks), (id) => id, null)
+    expect(line(['HTTP Request', 'Code in JavaScript'])).toEqual({
+      speaker: { kind: 'app' },
+      text: 'Done. “HTTP Request” and “Code in JavaScript” ran, and they may have changed data in another system.',
+      tone: 'ok',
+    })
+    expect(line(['Create an issue']).text).toBe('Done. “Create an issue” ran, and it may have changed data in another system.')
+    expect(line(null).text, 'n8n’s record can’t say what ran').toBe('Done. The platform can’t tell which steps ran, so it may have changed data in another system.')
   })
 })
 
@@ -301,6 +312,10 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ count: 2, approvedBy: ['bob', 'alice'] })).toBe('2 tickets created, approved by Bob and Alice')
     expect(stage({ count: 1, tickets: false })).toBe('1 change written')
     expect(stage({ count: 0 }), 'a run that wrote nothing may still have found something (walk 7, S3-09)').toBe('Nothing to write')
+  })
+
+  it('says a run whose own n8n blocks ran may have changed data, never that there was nothing to write', () => {
+    expect(stage({ count: 0, outcome: 'may_have_changed' })).toBe('May have changed data in another system')
   })
 
   it('says a declined run wrote nothing, and never says created', () => {
