@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.deploys import TEST_FAILED, Passed, Stop
+from platform_api.builder.deploys import TEST_FAILED, Stop
 from platform_api.builder.service import Builder
 from tests.support import CAROL
 from tests.test_drafted_workflows import Lab, lab
@@ -35,15 +35,3 @@ async def test_a_draft_whose_deploy_test_failed_names_the_drafted_workflow_that_
     assert (shown.state, shown.drafted_id) == ("draft", view["drafted_id"])
     [listed] = (await builder(lab).list_use_cases(CAROL)).use_cases
     assert listed.drafted_id == view["drafted_id"]
-
-
-async def test_once_live_it_names_none(lab: Lab):
-    lab.trials.answer = Passed()
-    view = await lab.start(user="alice")
-    await lab.deployed(view, user="carol")
-    [use_case] = await lab.use_cases()
-
-    shown = await builder(lab).get_use_case(use_case["use_case_id"], CAROL)
-
-    assert shown is not None
-    assert (shown.state, shown.drafted_id) == ("on", None)

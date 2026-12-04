@@ -420,6 +420,14 @@ class UseCaseView(WireModel):
         "Approver approved, in plain words, one per line. Its versions are as the platform kept "
         "them: the change made in n8n is never kept as a version. Empty otherwise.",
     )
+    drafted_id: str | None = Field(
+        default=None,
+        description="While it is a draft that a drafted workflow set up, as one whose deploy's "
+        "test run failed: that drafted workflow, whose Deploy to live "
+        "(POST /api/v1/drafted-workflows/{drafted_id}/deploy) puts it live. Null otherwise, as "
+        "for a Planner layout, whose Deploy to live is "
+        "POST /api/v1/use-cases/{use_case_id}/deploy.",
+    )
     turned_off: OffBecause | None = Field(
         default=None,
         description="While state is changed_outside, why the platform turned it off: "

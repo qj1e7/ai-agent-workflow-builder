@@ -58,6 +58,7 @@
     "Now runs every day at 7:30.",
     "Deleted \u201cAsk an Approver\u201d."
   ],
+  "drafted_id": null,
   "turned_off": "changed_in_n8n",
   "deployed_with_approval_off": true,
   "went_live": null,

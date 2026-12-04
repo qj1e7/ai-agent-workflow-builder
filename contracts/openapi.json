@@ -19649,6 +19649,18 @@
             "title": "Deployed With Approval Off",
             "type": "boolean"
           },
+          "drafted_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While it is a draft that a drafted workflow set up, as one whose deploy's test run failed: that drafted workflow, whose Deploy to live (POST /api/v1/drafted-workflows/{drafted_id}/deploy) puts it live. Null otherwise, as for a Planner layout, whose Deploy to live is POST /api/v1/use-cases/{use_case_id}/deploy.",
+            "title": "Drafted Id"
+          },
           "findings": {
             "description": "What the safety checker found in the version in use, in its words, one per stop or risk note. Empty when it found nothing.",
             "items": {

@@ -369,6 +369,7 @@ def _view(
     not_deployed: bool = False,
     live: HowLive | None = None,
     turned_off: OffBecause | None = None,
+    drafted_id: str | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -417,6 +418,7 @@ def _view(
         keys_renewed=list(keys_renewed),
         not_deployed=NOT_DEPLOYED if not_deployed else None,
         turned_off=turned_off if state == "changed_outside" else None,
+        drafted_id=drafted_id if state == "draft" else None,
     )
 
 
@@ -811,6 +813,7 @@ class Builder:
         turned_off = await self._turned_off(rows)
         async with self._db.connection("builder") as conn:
             live = await how_live(conn, [row["use_case_id"] for row in rows])
+            drafted = await _set_up_from(conn, [row["use_case_id"] for row in rows if row["draft"]])
         views = [
             _view(
                 row,
@@ -824,6 +827,7 @@ class Builder:
                 row["use_case_id"] in unrecorded,
                 live.get(row["use_case_id"]),
                 turned_off.get(row["use_case_id"]),
+                drafted.get(row["use_case_id"]),
             )
             for row in rows
         ]
@@ -2377,6 +2381,20 @@ async def _put_back_last(uow: UnitOfWork, use_case_id: str) -> bool:
         )
     ).fetchone()
     return row is not None and row["move"] == "put_back"
+
+
+async def _set_up_from(conn: Connection, use_case_ids: Sequence[str]) -> Mapping[str, str]:
+    """The drafted workflow each of these workflows was set up from, if any."""
+    if not use_case_ids:
+        return {}
+    rows = await (
+        await conn.execute(
+            "SELECT use_case_id, drafted_id FROM builder.drafted_workflows"
+            " WHERE use_case_id = ANY(%s) AND set_up_at IS NOT NULL",
+            (list(use_case_ids),),
+        )
+    ).fetchall()
+    return {row["use_case_id"]: row["drafted_id"] for row in rows}
 
 
 async def _digest_of(conn: Connection, use_case_id: str, version: int) -> str | None:
