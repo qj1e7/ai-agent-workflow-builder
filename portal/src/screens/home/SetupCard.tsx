@@ -365,16 +365,16 @@ const PLACE_WORDS = {
 } as const
 
 /**
- * A question about a place the key can reach: its picks are what the key reads from the real system, never a guess. When the system
- * can't list them, the platform's short reason stands in their place and the box opens at once. The box stays for a place the list
- * left out, as the platform takes a typed one.
+ * A question about a place the key can reach: its picks are what the key reads from the real system and the team's own, never a guess.
+ * When the system can't list them, the platform's short reason shows beside the team's own. The box stays for a place the list left
+ * out, as the platform takes a typed one.
  */
 function PlaceAsk({ kind, labelId, onChoose }: { kind: 'github_repo' | 'confluence_page'; labelId: string; onChoose: (value: string) => void }) {
   const operator = isOperator(useMe().data)
   const places = usePlaceChoices(kind, operator)
   const words = PLACE_WORDS[kind]
   const why = places.data?.why_short ?? null
-  const picks = why === null ? (places.data?.choices ?? []).map((choice) => ({ key: choice.value, label: choice.label })) : []
+  const picks = (places.data?.choices ?? []).map((choice) => ({ key: choice.value, label: choice.label }))
   return (
     <>
       {places.isLoading ? <span className={styles['pnote']}>{words.looking}</span> : null}

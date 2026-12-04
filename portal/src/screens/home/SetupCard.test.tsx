@@ -553,7 +553,7 @@ describe('a place the key can reach is picked from a list, never typed alone', (
     expect(html).not.toMatch(/<input[^>]*type="text"/)
   })
 
-  it('says why the key could not list them in place of the picks, and opens the box', () => {
+  it('says why the key could not list them, and with no picks opens the box', () => {
     const html = github({ kind: 'github_repo', choices: [], why_short: 'GitHub returned 503 Service Unavailable.' })
     expect(text(html)).toContain('GitHub returned 503 Service Unavailable.')
     expect(buttons(html)).not.toContain('Another repository')
@@ -568,10 +568,10 @@ describe('a place the key can reach is picked from a list, never typed alone', (
     expect(html).not.toContain('123456')
   })
 
-  it('shows why the pages could not be listed in place of the picks', () => {
+  it('shows why the pages could not be listed beside the team’s own, which stay picks', () => {
     const html = page(pagePlaces as PlaceChoicesOut)
     expect(text(html)).toContain('Confluence could not list the pages (503).')
-    expect(buttons(html)).not.toContain('Software inventory')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Software inventory', 'Another page']))
   })
 
   it('shows a page picked by its title, with Change, and no question left', () => {
