@@ -78,6 +78,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
+from platform_api.builder.kept_keys import keys_kept_out
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import authors_from, changed_words
 from platform_api.builder.workflow_report import WorkflowReport
@@ -1052,7 +1053,8 @@ class Fixes:
         to fix, and how the draft widened the change, so the refusal can be checked later (P3).
         It is never a version, and its cause is never the fix's `cause`, which only `store`
         fills once it checked it. Only the first is kept, and only while the fix drafts: once it
-        stored a version, was handed back or was dropped, NotStored says so."""
+        stored a version, was handed back or was dropped, NotStored says so. The draft is kept
+        with each key kept out, and a reader treats it as untrusted data."""
         async with self._db.transaction("builder") as uow:
             kept = await (
                 await uow.conn.execute(
@@ -1064,7 +1066,7 @@ class Fixes:
                     " WHERE fix_id = %(fix_id)s AND run_id = %(run_id)s AND stored_at IS NULL"
                     " AND handed_back_at IS NULL AND dropped_at IS NULL RETURNING fix_id",
                     {
-                        "plan": json(refused.model_dump(mode="json")),
+                        "plan": json(keys_kept_out(refused).plan.model_dump(mode="json")),
                         "by": widened_by,
                         "cause": None if cause is None else json(cause.model_dump(mode="json")),
                         "fix_id": fix_id,
