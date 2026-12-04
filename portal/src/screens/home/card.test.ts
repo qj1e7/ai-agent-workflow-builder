@@ -17,6 +17,9 @@ import {
   answerWhen,
   cardFrom,
   chooseProject,
+  clearProject,
+  fillProjectDefault,
+  isDefaultProject,
   cardBlockers,
   nextQuestion,
   answerFirst,
@@ -770,6 +773,33 @@ describe('the Planner’s set-up card', () => {
     it('keeps the Planner’s own words for the where part, so changing it back puts them back', () => {
       const chosen = chooseProject(ticket(), 'OPS')
       expect(chosen.rows[3]?.planner).toMatchObject({ text: '', state: 'missing' })
+    })
+
+    describe('the team’s Jira project as a guess', () => {
+      const writePlan = () => planView({ ...(NEW_AGENT as object), project: null } as PlanOut, [])
+
+      it('fills the project once the plan writes a ticket, marks it as the team’s, and asks nothing', () => {
+        const filled = fillProjectDefault(ticket(), writePlan(), ['MOCK'], 'MOCK')
+        expect(filled.typed[JIRA_CHOICE]).toBe('MOCK')
+        expect(isDefaultProject(filled)).toBe(true)
+        expect(nextQuestion(filled, writePlan(), ['MOCK'])).toBeNull()
+      })
+
+      it('leaves it asked when there is no default, the plan writes no ticket, or the platform does not list the project', () => {
+        const form = ticket()
+        expect(fillProjectDefault(form, writePlan(), ['MOCK'], null)).toBe(form)
+        expect(fillProjectDefault(form, null, ['MOCK'], 'MOCK')).toBe(form)
+        expect(fillProjectDefault(form, writePlan(), ['OPS'], 'MOCK')).toBe(form)
+      })
+
+      it('stays changeable: Change asks again, and the default is never put back over a hand’s choice', () => {
+        const cleared = clearProject(fillProjectDefault(ticket(), writePlan(), ['MOCK'], 'MOCK'))
+        expect(cleared.typed[JIRA_CHOICE]).toBeUndefined()
+        expect(fillProjectDefault(cleared, writePlan(), ['MOCK'], 'MOCK')).toBe(cleared)
+        const byHand = chooseProject(ticket(), 'OPS')
+        expect(isDefaultProject(byHand)).toBe(false)
+        expect(fillProjectDefault(byHand, writePlan(), ['MOCK', 'OPS'], 'MOCK')).toBe(byHand)
+      })
     })
 
     it('uses the same words when a drafted agent’s Jira project is still empty', () => {

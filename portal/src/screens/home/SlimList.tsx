@@ -59,7 +59,10 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
 }
 
 function WorkflowRow({ useCase }: { useCase: Board['tiles'][number]['useCase'] }) {
-  const { label, tone } = statusPill(useCase)
+  const pill = statusPill(useCase)
+  // Paused is one word with one mark here, whatever stopped it. Why it stopped is said on its own page.
+  const tone = pill.label === 'Paused' ? undefined : pill.tone
+  const { label } = pill
   return (
     <li>
       <OpenLink item={{ kind: 'workflow', id: useCase.use_case_id }} to={workflowPath(useCase)} state={FROM_LIST} className={styles['row']}>

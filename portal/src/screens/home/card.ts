@@ -236,6 +236,8 @@ export const valueKey = (agent: number, input: string) => `${agent}:${input}`
 
 /** The Jira project picked on the card for the whole request, kept in `typed` beside each agent's own values. */
 export const JIRA_CHOICE = 'jira_project'
+/** Where the picked project came from: the team's default, or a hand. Absent until something fills it. */
+export const JIRA_SOURCE = 'jira_project_source'
 
 export function valueOf(form: Form, agent: PlanAgent, input: string): string {
   const kind = agent.inputs.find((one) => one.name === input)?.kind
@@ -609,6 +611,7 @@ export const isChosenProject = (row: Row, form: Form): boolean => row.kind === '
 
 /** Change on a picked project: the part about where the result goes is asked again, and nothing is guessed. */
 export function clearProject(form: Form): Form {
+  form = { ...form, typed: { ...form.typed, [JIRA_SOURCE]: 'hand' } }
   const rows = form.rows.map((row): Row => (isChosenProject(row, form) ? { kind: 'where', text: '', state: 'missing', note: null, planner: null } : row))
   const typed = { ...form.typed }
   delete typed[JIRA_CHOICE]
@@ -621,7 +624,20 @@ export function chooseProject(form: Form, key: string): Form {
     if (row.kind !== 'where' || row.state !== 'missing') return row
     return { kind: 'where', text: `In the ${key} project`, state: 'edited', note: null, planner: row.planner ?? { text: row.text, state: 'missing', note: row.note } }
   })
-  return { ...form, rows, typed: { ...form.typed, [JIRA_CHOICE]: key } }
+  return { ...form, rows, typed: { ...form.typed, [JIRA_CHOICE]: key, [JIRA_SOURCE]: 'hand' } }
+}
+
+export const FROM_TEAM_DEFAULT = 'From your team’s defaults.'
+export const isDefaultProject = (form: Form): boolean => form.typed[JIRA_SOURCE] === 'default' && form.typed[JIRA_CHOICE] !== undefined
+
+/**
+ * The team's Jira project, as a guess the card shows and Change can undo. It fills once, when the plan writes a ticket and the
+ * project is one the platform may use. A project picked or cleared by hand is never overwritten.
+ */
+export function fillProjectDefault(form: Form, plan: PlanView | null, projects: readonly string[], team: string | null): Form {
+  if (team === null || !projects.includes(team) || form.typed[JIRA_SOURCE] !== undefined || !hasTicketWrite(plan)) return form
+  const chosen = chooseProject(form, team)
+  return { ...chosen, typed: { ...chosen.typed, [JIRA_SOURCE]: 'default' } }
 }
 
 /**

@@ -7,6 +7,7 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { refusedWords, useCheckPart, useDeleteDraft, usePlanFor, useReadAgentCards, useSaveDraft } from '../../api/plannerQueries'
 import { isOperator } from '../../api/me'
+import { useTeamDefaults } from '../../api/settingsQueries'
 import { useAgentCards, useJiraProjects, useMe, usePlaceChoices, useSaveCard, useSoftwareFind, useTools, useWatchlist } from '../../api/queries'
 import { useMadeBySetUp, useSetUpOff } from '../../api/workflowQueries'
 import type { DraftView, InputKind, SimilarWorkflow, ToolId, ToolView } from '../../api/types'
@@ -36,6 +37,9 @@ import {
   reusedAgents,
   cardBlockers,
   chooseProject,
+  fillProjectDefault,
+  FROM_TEAM_DEFAULT,
+  isDefaultProject,
   chooseRepo,
   clearRepo,
   clearProject,
@@ -433,6 +437,8 @@ export type Phase = CardPhase
  * workflow as a draft, and the card goes on to build, test and turn it on.
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
+const NO_PROJECTS: readonly string[] = []
+
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
   if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={{ ...start, form: { ...start.form, name: secondName(start.form.name || start.similar.name) } }} anyBlock={anyBlock} />} />
   return <SettingUp start={start} anyBlock={anyBlock} />
@@ -494,7 +500,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const projects = useJiraProjects().data ?? []
+  const projects = useJiraProjects().data ?? NO_PROJECTS
+  const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
   const words = useErrorWords()
   const queryClient = useQueryClient()
@@ -553,6 +560,12 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       setForm((before) => (before.typed[REPO_CHOICE] === undefined ? chooseRepo(before, onlyMatch, true) : before))
     }
   }, [onlyMatch, form])
+  // The team's Jira project is filled in as a guess once the plan says a ticket is written. Change asks again and it stays asked.
+  useEffect(() => {
+    if (phase.kind !== 'open') return
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setForm((before) => fillProjectDefault(before, plan, projects, teamProject))
+  }, [phase.kind, plan, projects, teamProject])
   const latest = useRef({ form, plan: null as Planned | null, phase, live, keeping })
   useEffect(() => {
     latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live, keeping }
@@ -948,6 +961,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
             <button type="button" className={styles['link']} onClick={reopenProject}>
               Change<span className="visually-hidden"> the Jira project</span>
             </button>
+            {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
           </>
         ),
       }
@@ -1130,6 +1144,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
                 <button type="button" className={styles['link']} onClick={reopenProject}>
                   Change<span className="visually-hidden"> the Jira project</span>
                 </button>
+                {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
               </>
             ),
           },
@@ -1153,7 +1168,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const parts: Part[] = [
     ...keyed('Watch', [...rowPieces('Watch'), ...repoPiece, ...dayPieces, ...inputPieces('Watch'), ...(youRun ? [{ mark: 'ok' as const, body: <span className={styles['pnote']}>You run {youRun}</span> }] : [])]),
     ...keyed('When', [whenPiece]),
-    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || removed ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
     ...stepRows,
     ...crosses,
   ]

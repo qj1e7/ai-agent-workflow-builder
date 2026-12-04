@@ -108,6 +108,18 @@ export function statusOf(stage: BuildStage, shown: readonly BuildLineView[], lai
   }
 }
 
+/** The build panel's title. It says Setting it up only while the builder lays out, so it never sits beside Ready to deploy to live. */
+export function titleOf(stage: BuildStage, laid: Laid): string {
+  switch (stage.kind) {
+    case 'laying_out':
+      return 'Setting it up…'
+    case 'on':
+      return `Set up. Version ${String(laid.version)}.`
+    default:
+      return `Set up as a draft. Version ${String(laid.version)}.`
+  }
+}
+
 export interface Check {
   readonly ok: boolean
   readonly text: string

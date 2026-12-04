@@ -91,6 +91,17 @@ async def test_an_operator_changes_a_default_and_it_is_kept_with_who(places_lab:
     assert asked.json()["changes"][0]["summary"] == "Carol set the Jira project to Ask each time."
 
 
+async def test_picking_the_value_a_default_already_has_logs_no_change(places_lab: PlacesLab):
+    first = await change(places_lab, "alice", "jira_project", "SUP")
+    again = await change(places_lab, "alice", "jira_project", "SUP")
+
+    assert again.status_code == 200, again.text
+    assert again.json()["changes"] == first.json()["changes"]
+    asked = await change(places_lab, "alice", "jira_project", None)
+    still = await change(places_lab, "alice", "jira_project", None)
+    assert still.json()["changes"] == asked.json()["changes"]
+
+
 async def test_an_approver_only_reads_and_a_value_must_be_a_choice(places_lab: PlacesLab):
     assert (await change(places_lab, "bob", "approvers", ANY_APPROVER)).status_code == 403
     refused = await change(places_lab, "alice", "jira_project", "NOPE")

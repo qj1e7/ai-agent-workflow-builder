@@ -1,6 +1,6 @@
 import { Canvas } from '../../ui/Canvas'
 import { IconCheck } from '../../ui/icons'
-import { canvasOf, checksOf, draftPill, shownOf, statusOf } from './build'
+import { canvasOf, checksOf, draftPill, shownOf, statusOf, titleOf } from './build'
 import { DraftPill, useBuilt } from './Building'
 import runStyles from '../run/RunPage.module.css'
 import styles from './SetupCard.module.css'
@@ -26,7 +26,7 @@ export function BuildPanel({ id }: { id: string }) {
   return (
     <div className={runStyles['panelView']}>
       <div className={runStyles['head']}>
-        <p className={runStyles['kind']}>{on ? `Set up. Version ${String(useCase?.version ?? created.version)}.` : 'Setting it up…'}</p>
+        <p className={runStyles['kind']}>{titleOf(stage, { version: useCase?.version ?? created.version })}</p>
         <DraftPill label={pill.label} tone={pill.tone} />
       </div>
       <p className="muted" role="status">

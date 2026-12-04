@@ -30,7 +30,7 @@ import type { FindOut, DraftedWorkflowView, PlaceChoicesOut, Me, PlanOut, Planne
 import type { Made, SetUp } from '../../api/workflowQueries'
 import { Building } from './Building'
 import { BuildPanel } from './BuildPanel'
-import { cardFrom, planView, STEP_REMOVED, taskWithoutSchedule } from './card'
+import { cardFrom, planView, removeStep, STEP_REMOVED, taskWithoutSchedule } from './card'
 import { PartsList } from './PartsList'
 import { CardMemoryContext, newCardMemory, type CardKept } from './cardMemory'
 import { sayOf } from './answers'
@@ -283,6 +283,12 @@ describe('the Jira step of the set-up card', () => {
       expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run Without “Ask an Approver”, nobody sees a ticket before it is made.')
       expect(buttons(html)).toContain('Put it back')
       expect(buttons(html)).not.toContain('Remove the step')
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
+    })
+
+    it('says nothing waits on an Approver in the first card too, before the plan has loaded', () => {
+      const form = removeStep(cardFrom(reply.name, ROWS, TICKET, []), true)
+      const html = render(<SetupCard start={{ form, plan: null, draftId: null, similar: null }} />, { projects: ['MOCK'] })
       expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
     })
 
@@ -810,7 +816,8 @@ describe('the set-up card tried on practice systems (ADR 0054)', () => {
 describe('The build panel', () => {
   it('draws the blocks, says what the builder did and lists the checks, with the footnote that holds today', () => {
     const html = render(<BuildPanel id={CREATED.use_case_id} />, { planner: READY })
-    expect(text(html)).toContain('Setting it up…')
+    expect(text(html), 'not still setting up beside Ready to deploy to live').not.toContain('Setting it up…')
+    expect(text(html)).toContain('Set up as a draft. Version 1.')
     expect(text(html), 'no title names n8n').not.toContain('Building in n8n')
     expect(text(html)).toContain('Ready to deploy to live.')
     expect(html).toContain('<svg')

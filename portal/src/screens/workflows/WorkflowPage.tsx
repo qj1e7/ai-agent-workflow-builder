@@ -195,7 +195,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const n8nAccess = me.n8n_access === true
   const [view, showView] = useView()
   const shownView = n8nAccess ? view : 'main'
-  const inN8n = useUseCaseInN8n(id, { enabled: n8nAccess, poll: REFRESH_MS })
+  const inN8n = useUseCaseInN8n(id, { enabled: n8nAccess && shownView === 'n8n' && (useCase.blocks?.length ?? 0) > 0, poll: REFRESH_MS })
   const sandbox = sandboxOf(useWorkflowChange(id))
   const offer = sandbox.kind === 'offered' ? sandbox.offer : null
   useArrivalScroll()

@@ -177,6 +177,8 @@ class TeamDefaults:
             offered, _ = await self.choices(key)
             if value not in {named.value for named in offered}:
                 return NotAChoice()
+        if (await self.values())[key] == value:
+            return await self.now()
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "INSERT INTO builder.team_defaults (key, value, changed_by, changed_at)"

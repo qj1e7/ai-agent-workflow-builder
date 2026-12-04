@@ -25,6 +25,9 @@ interface PaneProps {
 export function WorkflowInN8n({ useCase, inN8n, now, sandbox, leadsWith }: PaneProps) {
   useSweepOnOpen(useCase.use_case_id)
   const view = inN8n.data
+  const blocks = useCase.blocks ?? []
+  // Blocks are empty for a workflow that runs on the shared n8n workflow, which n8n holds nothing of its own for, so nothing is asked.
+  if (!view && blocks.length === 0) return <p>{NOT_OWN}</p>
   if (!view) {
     return inN8n.isError ? (
       <p>
@@ -36,7 +39,6 @@ export function WorkflowInN8n({ useCase, inN8n, now, sandbox, leadsWith }: PaneP
       </p>
     )
   }
-  const blocks = useCase.blocks ?? []
   return (
     <div className={styles['inN8n']}>
       <div className={styles['cvMeta']}>
