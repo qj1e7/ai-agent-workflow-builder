@@ -2,7 +2,7 @@ import type { CantRowView, CapabilitiesView, CapabilityView, Day, OfflineReply, 
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
-import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, type Row } from '../workflows/workflow'
+import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
 import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, type PlanView, type RepoChoice } from './card'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
@@ -385,13 +385,14 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
  * in the panel’s own Next run words, so a held schedule or a refused move says Not running there too. Paused says it once. One with
  * no schedule says it runs only on Run now, a whole sentence. Its name is quoted, so it reads as a name and never as the Planner’s words.
  */
-export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf): string {
+export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, asker: Asker = 'operator'): string {
   const life = useCase.state === 'draft' ? 'a draft' : lifeWords(useCase.state).toLowerCase()
+  const why = useCase.state === 'changed_outside' ? ` ${turnedOffWhy(useCase, asker === 'operator')}` : ''
   const last = lastRunLine(useCase, now, nameOf)
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
   const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
-  return `${quote(useCase.name)} is ${life}. ${ran}${next}`
+  return `${quote(useCase.name)} is ${life}.${why} ${ran}${next}`
 }
 
 export interface CapabilityGroups {

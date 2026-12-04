@@ -313,7 +313,7 @@ describe('Check my workflows about the one workflow they have', () => {
     expect(oneWorkflowSay(moved, NOW, nameOf)).toBe(`“${PLANTED}” is turned off. Jira’s address or account changed. Deploy to live again to turn it back on. It hasn’t run yet.`)
     const changed = one({ state: 'changed_outside', turned_off: 'changed_in_n8n', changed_outside: ['Deleted “Ask an Approver”.'] })
     expect(oneWorkflowSay(changed, NOW, nameOf)).toBe(
-      `“${PLANTED}” was changed outside the platform, so it was turned off. In n8n: Deleted “Ask an Approver”. Put back the approved version to undo the change. It hasn’t run yet.`,
+      `“${PLANTED}” is turned off. It was changed outside the platform. In n8n: Deleted “Ask an Approver”. Put back the approved version to undo the change. It hasn’t run yet.`,
     )
     expect(oneWorkflowSay(changed, NOW, nameOf, 'approver')).toContain('An Operator can put back the approved version.')
     expect(oneWorkflowSay({ ...changed, deployed_with_approval_off: true }, NOW, nameOf)).toContain('Put back the deployed version')
