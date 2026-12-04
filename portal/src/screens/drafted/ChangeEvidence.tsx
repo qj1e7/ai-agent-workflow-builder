@@ -11,9 +11,10 @@ const noTryAgain = { pending: false, press: () => undefined }
 
 /**
  * What an Approver reads first on a change to a live workflow (ADR 0058, decision 5): what differs from the live version in plain
- * words, then what the platform checked and the scenarios it ran on practice systems. All of it is the platform's own words.
+ * words, then what the platform checked and the scenarios it ran on practice systems. All of it is the platform's own words. The live
+ * version keeps running only while the yes is awaited: after it, the page says where the change stands.
  */
-export function ChangeEvidence({ change }: { change: ChangeEvidenceView }) {
+export function ChangeEvidence({ change, waiting }: { change: ChangeEvidenceView; waiting: boolean }) {
   return (
     <>
       <section className={styles['more']} aria-label={WHAT_CHANGED} data-change-evidence>
@@ -25,7 +26,7 @@ export function ChangeEvidence({ change }: { change: ChangeEvidenceView }) {
             ))}
           </ul>
         ) : null}
-        <p className={styles['note']}>{keepsRunning(change.base_version)}</p>
+        {waiting ? <p className={styles['note']}>{keepsRunning(change.base_version)}</p> : null}
       </section>
       <section className={styles['more']} aria-label={WHAT_THE_PLATFORM_CHECKED}>
         <h2 className={styles['kind']}>{WHAT_THE_PLATFORM_CHECKED}</h2>
