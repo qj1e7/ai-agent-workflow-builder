@@ -61,10 +61,11 @@ compare the same check again, so the run stops at once and a new test run checks
 WOULD_RUN_FOR_REAL = "would run for real in a test run, so the test run did not start."
 GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn't start."
 FINISHED_WITHOUT_THE_CHANGE = (
-    "n8n finished the run after the approval, but no step made the approved change."
+    "n8n finished the run, but no step made the change it was waiting for."
 )
-"""Why a run that waited for its approved change ended: n8n's execution finished, so the change
-can't come, and a retry can't run an execution n8n finished (walk 4, minor 4)."""
+"""Why a run that waited for its change ended: n8n's execution finished, so the change can't
+come, and a retry can't run an execution n8n finished (walk 4, minor 4). A run waits so with an
+approval or without one, so the words name none (the Fable review of walk 4's fixes, minor 6)."""
 
 
 def would_run_for_real(blocks: list[str]) -> str:
