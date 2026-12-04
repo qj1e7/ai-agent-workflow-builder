@@ -8850,6 +8850,11 @@
             "title": "Failed Part",
             "type": "array"
           },
+          "failure_text": {
+            "description": "n8n's words for the stop: the stopped run's own message, which the run's Details show as the failure text.",
+            "title": "Failure Text",
+            "type": "string"
+          },
           "fix_id": {
             "title": "Fix Id",
             "type": "string"
@@ -8899,6 +8904,7 @@
           "made_by",
           "answered_by",
           "cause",
+          "failure_text",
           "failed_part",
           "changes",
           "approvers",

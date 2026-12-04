@@ -1437,6 +1437,21 @@ async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_r
     assert cause == explain_failure(stopped).likely_cause
 
 
+async def test_the_approval_page_carries_n8n_s_words_for_the_stop_as_the_run_s_details_do(
+    fix_lab: FixLab,
+):
+    """Walk 9, M2: a cause of no known kind read "The Edit Fields block stopped on an error.",
+    without n8n's "Referenced node doesn't exist", which the run's Details show as the failure
+    text. The page carries the stop's own message, the one the run's Details read."""
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData)
+    pressed = await fix_lab.pressed()
+    evidence = (await fix_lab.page(pressed["approval_id"]))["fix"]
+    assert evidence["failure_text"] == stopped.message
+    assert "failed in n8n" in evidence["failure_text"]
+
+
 async def test_the_offer_says_why_when_the_version_isn_t_one_the_platform_holds(fix_lab: FixLab):
     use_case_id = await fix_lab.set_up_and_stop()
     async with fix_lab.db.transaction("builder") as uow:

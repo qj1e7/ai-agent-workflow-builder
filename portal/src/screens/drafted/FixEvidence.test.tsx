@@ -19,6 +19,7 @@ const EVIDENCE: Evidence = {
   answered_by: null,
   made_by: 'fix_drafter',
   cause: 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.',
+  failure_text: 'Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.',
   failed_part: ['Read release'],
   changes: [{ block: 'Read release', parameter: 'field', before: 'tag', after: 'tag_name' }],
   approvers: [],
@@ -63,6 +64,12 @@ describe('the approval page for a fix', () => {
     const words = text(draw(view()))
     expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”.')
     expect(words).toMatch(/Read release\s+Field it reads\s+tag\s+→\s+tag_name/)
+  })
+
+  it('shows n8n’s words for the stop under the cause, as the run’s Details show them', () => {
+    const words = text(draw(view()))
+    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”. The failure text: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
+    expect(text(draw(view({ fix: { ...EVIDENCE, failure_text: '' } })))).not.toContain('The failure text')
   })
 
   it('shows each scenario with the platform’s verdict, and why one failed', () => {

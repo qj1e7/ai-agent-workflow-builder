@@ -1639,6 +1639,7 @@ class Fixes:
             made_by="fix_drafter" if drafter else "person",
             answered_by=None if row.answered_by is None else names.get(row.answered_by),
             cause=self._cause_words(row),
+            failure_text=row.stop.message,
             failed_part=part,
             changes=changes_between(ran.plan, row.plan),
             approvers=approvers_between(ran.plan, row.plan, ran.sources, sources),

@@ -1,4 +1,5 @@
 import type { FixEvidenceView } from '../../api/types'
+import { failureLine } from '../run/support'
 import styles from './Drafted.module.css'
 
 type Fix = FixEvidenceView
@@ -37,11 +38,13 @@ function ListHead({ children }: { children: string }) {
  * each scenario and its verdict, and each check. Nothing here is the AI's summary, and the page says so.
  */
 export function FixEvidence({ fix }: { fix: Fix }) {
+  const failed = failureLine(fix.failure_text)
   return (
     <>
       <section className={styles['more']} aria-label="The cause">
         <ListHead>The cause</ListHead>
         <p>{fix.cause ?? 'The platform could not confirm the cause.'}</p>
+        {failed ? <p>{failed}</p> : null}
       </section>
       <section className={styles['more']} aria-label="What it changes">
         <ListHead>What it changes</ListHead>

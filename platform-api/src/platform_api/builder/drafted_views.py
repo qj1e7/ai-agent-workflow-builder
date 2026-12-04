@@ -497,6 +497,10 @@ class FixEvidenceView(WireModel):
     )
     answered_by: str | None = Field(description="The person who answered, by name.")
     cause: str | None = Field(description="The cause, in code's own words.")
+    failure_text: str = Field(
+        description="n8n's words for the stop: the stopped run's own message, which the run's "
+        "Details show as the failure text."
+    )
     failed_part: list[str]
     changes: list[FixChangeView] = Field(
         description="Each value the fix changed. A step's Approver count is in approvers instead."
