@@ -463,7 +463,7 @@ def connections_for(
 
 
 async def build(settings: Settings) -> Services:
-    db = Database(settings.database)
+    db = Database(settings.database, pool_size=settings.db_pool_size)
     await db.open()
     cosmos = None if settings.cosmos is None else CosmosEvents.connect(settings.cosmos)
     copier = None if cosmos is None else Copier(db, cosmos)

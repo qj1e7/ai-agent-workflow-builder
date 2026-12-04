@@ -4,6 +4,7 @@
 # Exit codes: 0 pass; 1 an alert, or ZAP stopped with an error before its summary; 2 the stack did not start;
 # 3 ZAP did not start for a scan and nothing else failed, so running the job again is the fix.
 set -euo pipefail
+export MSYS_NO_PATHCONV=1
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
@@ -26,15 +27,31 @@ trap cleanup EXIT
 stack_prepare
 rm -f "$stack_out"/*.html "$stack_out"/*.json "$stack_out"/*.md "$stack_out"/*.log "$stack_out"/*.conf
 
-# Every request ZAP sends carries Alice's dev header, so it reaches the routes that need a signed-in Operator and Approver.
-# The Accept header is pinned to JSON so the events route answers one page and not a stream that never ends.
-zap_options="-silent"
-zap_options+=" -config replacer.full_list(0).description=dev-user -config replacer.full_list(0).enabled=true"
-zap_options+=" -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=X-Dev-User"
-zap_options+=" -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=alice"
-zap_options+=" -config replacer.full_list(1).description=json-only -config replacer.full_list(1).enabled=true"
-zap_options+=" -config replacer.full_list(1).matchtype=REQ_HEADER -config replacer.full_list(1).matchstr=Accept"
-zap_options+=" -config replacer.full_list(1).regex=false -config replacer.full_list(1).replacement=application/json"
+# Base options shared by all scans: load custom passive checks from /zap/wrk/scripts/.
+mkdir -p "$stack_out/scripts"
+cp dast/api-security-checks.js "$stack_out/scripts/api-security-checks.js"
+
+zap_base_options="-silent"
+zap_base_options+=" -config script.scripts(0).name=api-security-checks.js"
+zap_base_options+=" -config script.scripts(0).engine=Graal.js"
+zap_base_options+=" -config script.scripts(0).type=passive"
+zap_base_options+=" -config script.scripts(0).enabled=true"
+zap_base_options+=" -config script.scripts(0).file=/zap/wrk/scripts/api-security-checks.js"
+
+# API scans carry Alice's dev header (Operator + Approver) and pin Accept to JSON so streaming endpoints return one page.
+zap_api_options="$zap_base_options"
+zap_api_options+=" -config replacer.full_list(0).description=dev-user -config replacer.full_list(0).enabled=true"
+zap_api_options+=" -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=X-Dev-User"
+zap_api_options+=" -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=alice"
+zap_api_options+=" -config replacer.full_list(1).description=json-only -config replacer.full_list(1).enabled=true"
+zap_api_options+=" -config replacer.full_list(1).matchtype=REQ_HEADER -config replacer.full_list(1).matchstr=Accept"
+zap_api_options+=" -config replacer.full_list(1).regex=false -config replacer.full_list(1).replacement=application/json"
+
+# Portal baseline scan carries Alice's dev header without overriding Accept, so nginx serves real HTML/JS assets.
+zap_portal_options="$zap_base_options"
+zap_portal_options+=" -config replacer.full_list(0).description=dev-user -config replacer.full_list(0).enabled=true"
+zap_portal_options+=" -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=X-Dev-User"
+zap_portal_options+=" -config replacer.full_list(0).regex=false -config replacer.full_list(0).replacement=alice"
 
 echo "Starting the stack as compose project $project (no host ports)."
 if ! stack_start; then
@@ -55,14 +72,16 @@ proxy_failed="unable to start the main proxy"
 # The second try writes the same log file, so it overwrites the first try's log. The first try's error lines
 # are printed to the job's output before the retry, so they are kept there.
 run_zap() {
-  local label="$1" rules="$2" try code=0
-  shift 2
+  local label="$1" rules="$2" opts="$3" try code=0
+  shift 3
   for try in 1 2; do
     # ZAP unpacks its add-ons into its home and temp folders. In memory, they leave nothing behind and need no free disk.
+    # Cap JVM heap at 4g so Java + tmpfs stays safely within an 8 GB Docker VM.
     docker run --rm --name "$zap_name" --network "$network" \
+      -e _JAVA_OPTIONS="-Xmx4g" \
       --tmpfs /home/zap/.ZAP:rw,exec,uid=1000,gid=1000,size=1g --tmpfs /tmp:rw,exec,size=512m \
-      --volume "$root/$stack_out:/zap/wrk:rw" \
-      "$ZAP_IMAGE" "$@" -P "$zap_port" -c "$rules" -z "$zap_options" \
+      --volume "${root}/${stack_out}:/zap/wrk:rw" \
+      "$ZAP_IMAGE" "$@" -P "$zap_port" -c "$rules" -z "$opts" \
       -r "$label.html" -J "$label.json" -w "$label.md" >"$stack_out/$label.log" 2>&1
     code=$?
     if ! grep -q "$proxy_failed" "$stack_out/$label.log"; then
@@ -73,6 +92,7 @@ run_zap() {
   done
   return "$code"
 }
+
 
 summary_line() {
   if grep -q "$proxy_failed" "$1"; then
@@ -97,11 +117,11 @@ cat dast/zap-rules.conf dast/zap-rules-via-portal.conf >"$stack_out/rules-via-po
 zap_wait=3
 
 set +e
-run_zap api rules.conf zap-api-scan.py -t openapi.json -f openapi -O http://platform-api:8000 -T "$zap_wait"
+run_zap api rules.conf "$zap_api_options" zap-api-scan.py -t openapi.json -f openapi -O http://platform-api:8000 -T "$zap_wait"
 api_status=$?
-run_zap api-via-portal rules-via-portal.conf zap-api-scan.py -t openapi-public.json -f openapi -O http://portal:8080 -T "$zap_wait"
+run_zap api-via-portal rules-via-portal.conf "$zap_api_options" zap-api-scan.py -t openapi-public.json -f openapi -O http://portal:8080 -T "$zap_wait"
 nginx_status=$?
-run_zap portal rules.conf zap-baseline.py -t http://portal:8080 -m 2 -T "$zap_wait"
+run_zap portal rules.conf "$zap_portal_options" zap-baseline.py -t http://portal:8080 -m 2 -T "$zap_wait"
 portal_status=$?
 set -e
 
@@ -114,6 +134,11 @@ errored=0
 # summary, or a real alert (the summary line is there).
 report() {
   local name="$1" code="$2" label="$3"
+  if grep -q "Number of Imported URLs: 0" "$stack_out/$label.log"; then
+    echo "FAIL $name: OpenAPI import yielded 0 URLs (check openapi.json)"
+    errored=$((errored + 1))
+    return
+  fi
   if [ "$code" -eq 0 ]; then
     echo "PASS $name: $(summary_line "$stack_out/$label.log")"
     return
@@ -127,6 +152,7 @@ report() {
     errored=$((errored + 1))
   fi
 }
+
 report "platform-api scan   " "$api_status" api
 report "API through nginx   " "$nginx_status" api-via-portal
 report "Portal baseline     " "$portal_status" portal
