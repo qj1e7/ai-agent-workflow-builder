@@ -17,7 +17,7 @@ Pure. Ids come from the use case's id, so the same use case always gets the same
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Final, cast
+from typing import Any, Final, Literal, cast
 
 from platform_api.orchestration import (
     ASK_EXITS,
@@ -492,15 +492,23 @@ class DraftedLayout:
     plan: WorkflowPlan
     error_workflow: str
     time_zone: str
-    by_hand: bool = False
-    """Built by a person in the sandbox editor, not drafted by the Workflow drafter."""
+    made: Maker = "drafter"
+    """Who first made the workflow, which its note names."""
 
     @property
     def name(self) -> str:
         return self.plan.name
 
 
+type Maker = Literal["drafter", "person", "planner"]
+"""Who first made a workflow laid out from a plan: the Workflow drafter, a person in the sandbox
+editor, or the Planner, whose layout a fix lays out again from its plan (ADR 0055)."""
 BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
+MADE_BY: Final[Mapping[Maker, str]] = {
+    "drafter": "Drafted by the Workflow drafter.",
+    "person": BUILT_BY_HAND,
+    "planner": "Laid out by the Planner.",
+}
 
 
 def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Document:
@@ -518,7 +526,7 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
         canvas,
         plan.name,
         drafted.portal_link,
-        BUILT_BY_HAND if drafted.by_hand else "Drafted by the Workflow drafter.",
+        MADE_BY[drafted.made],
         _changes(plan),
         None,
     )

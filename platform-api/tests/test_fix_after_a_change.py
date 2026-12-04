@@ -1,0 +1,228 @@
+"""Fix it for me on the version a run ran, whichever way it reached live (walk 8, major 2). A fix
+starts from that version's own plan: the drafted revision it was set up from, a change made
+through a sandbox copy, read back against the version it was made from, a fix, or a Planner
+layout read back from its own document. A version the platform never held is still refused."""
+
+from copy import deepcopy
+from typing import Any
+
+import pytest
+
+from platform_api.builder.fixes import NOT_HELD
+from platform_api.builder.layout import lay_out
+from platform_api.builder.versions import (
+    Held,
+    Made,
+    Publication,
+    ScheduleChange,
+    add_version,
+    publish,
+    run_digest,
+)
+from platform_api.db import json
+from platform_api.orchestration import TYPE_OF, workflow_digest
+from platform_api.shared import RunId, UserId
+from tests.test_block_errors import expression_stop
+from tests.test_fix_approval import MOVED_FIELD, PROPOSE, RUN, FixLab, fix_lab
+from tests.test_layout import AGENT_CARDS
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["fix_lab"]
+
+CAROLS_TITLE = "={{ 'Release ' + $json.release.tag }}"
+
+
+async def document_of(fix_lab: FixLab, use_case_id: str, version: int) -> dict[str, Any]:
+    async with fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.use_case_versions"
+                " WHERE use_case_id = %s AND version = %s",
+                (use_case_id, version),
+            )
+        ).fetchone()
+    assert row is not None
+    return row["document"]
+
+
+async def went_live(
+    fix_lab: FixLab, use_case_id: str, document: dict[str, Any], made: Made, version: int
+) -> None:
+    """The version after `version - 1` goes live holding `document`, as the builder writes it."""
+    async with fix_lab.db.transaction("builder") as uow:
+        await add_version(
+            uow,
+            use_case_id,
+            version - 1,
+            version - 1,
+            Held(f"v{version}", document, "can_run"),
+            made,
+            Publication(made.by, "portal"),
+            (),
+            f"v{version}",
+        )
+
+
+async def changed_through_a_copy(fix_lab: FixLab, use_case_id: str) -> dict[str, Any]:
+    """Carol changed the live workflow through a sandbox copy, and version 2 went live with
+    her title on Propose a ticket (walk 8, NW2 version 2)."""
+    base = await document_of(fix_lab, use_case_id, 1)
+    document = deepcopy(base)
+    [propose] = [n for n in document["nodes"] if n["name"] == PROPOSE]
+    propose["parameters"]["title"] = CAROLS_TITLE
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
+            " base_digest, opened_by, opened_at, copy_id, document, digest, grade, findings,"
+            " read_back_at) VALUES ('chg_1', %s, 'Release check', 1, %s, 'carol', %s, 'copy',"
+            " %s, %s, 'can_run', '[]', %s)",
+            (
+                use_case_id,
+                workflow_digest(base),
+                uow.now,
+                json(document),
+                workflow_digest(document),
+                uow.now,
+            ),
+        )
+    await went_live(fix_lab, use_case_id, document, Made("changed", UserId("carol"), "page"), 2)
+    return document
+
+
+def title_of(plan: Any) -> object:
+    return next(b for b in plan.blocks if b.name == PROPOSE).parameters["title"]
+
+
+async def test_a_version_changed_through_a_sandbox_copy_is_offered_a_fix_from_its_own_plan(
+    fix_lab: FixLab,
+):
+    """Walk 8, major 2: NW2 version 2 stopped at a fixable setting, and the offer said "Fix it
+    for me works only for a workflow drafted here", since it compared with the set-up revision."""
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id)
+    await fix_lab.stop(use_case_id, version=2)
+
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (True, None)
+    asked = await fix_lab.ask()
+
+    assert title_of(fix_lab.stopped()) == CAROLS_TITLE, "the version the run ran"
+    await fix_lab.proven()
+    stored = await fix_lab.store()
+    assert stored.status_code == 200, stored.text
+    assert stored.json()["version"] == 3
+    view = await fix_lab.view(asked["fix_id"])
+    assert view["state"] == "drafting"
+
+
+async def test_a_version_a_fix_made_is_offered_a_fix_from_the_fix_s_plan(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    first = await fix_lab.handed_in()
+    async with fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT use_case_id, document FROM builder.fixes WHERE fix_id = %s",
+                (first["fix_id"],),
+            )
+        ).fetchone()
+    assert row is not None
+    use_case_id = row["use_case_id"]
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.fixes SET turned_on_at = %s WHERE fix_id = %s",
+            (uow.now, first["fix_id"]),
+        )
+    await went_live(
+        fix_lab, use_case_id, row["document"], Made("fixed", UserId("alice"), "page"), 2
+    )
+    again = RunId("run_01STOPPEDAGAIN")
+    await fix_lab.stop(use_case_id, version=2, run=again)
+
+    offer = await fix_lab.fixes.offer(again)
+    assert (offer.can, offer.why_not) == (True, None)
+    ran = await fix_lab.lab.drafted.version_plan(use_case_id, 2)
+    assert ran is not None and title_of(ran.plan) == MOVED_FIELD, "the fixed version"
+
+
+async def test_a_version_save_schedule_made_is_read_back_against_the_one_it_came_from(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    document = await document_of(fix_lab, use_case_id, 1)
+    [monday] = [n for n in document["nodes"] if n["name"] == "Every Monday"]
+    monday["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
+    async with fix_lab.db.transaction("builder") as uow:
+        await publish(uow, use_case_id, 1, ScheduleChange(UserId("alice"), "page", None, None))
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET n8n_version_id = 'v2', document = %s,"
+            " digest = %s, grade = 'can_run' WHERE use_case_id = %s AND version = 2",
+            (json(document), run_digest(document), use_case_id),
+        )
+    await fix_lab.stop(use_case_id, version=2)
+
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (True, None)
+    await fix_lab.ask()
+    [run_time] = [s for s in fix_lab.stopped().settings if s.kind == "run_time"]
+    assert run_time.value == "monday 17:00"
+
+
+async def test_a_version_the_platform_never_held_is_still_refused_in_plain_words(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    document = await document_of(fix_lab, use_case_id, 1)
+    [propose] = [n for n in document["nodes"] if n["name"] == PROPOSE]
+    propose["parameters"]["title"] = CAROLS_TITLE
+    await went_live(fix_lab, use_case_id, document, Made("published_in_n8n", None, None), 2)
+    await fix_lab.stop(use_case_id, version=2)
+
+    offer = await fix_lab.fixes.offer(RUN)
+
+    assert (offer.can, offer.why_not, offer.instead) == (False, NOT_HELD, None)
+
+
+async def planner_layout(fix_lab: FixLab) -> str:
+    """A workflow the Planner laid out from agent cards and deployed to live: no drafted
+    workflow set it up."""
+    use_case_id = "uc_01JB9CARDS"
+    document = lay_out(AGENT_CARDS)
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine, n8n_workflow_id) VALUES (%s, 'alice', %s, 1, '{}', false,"
+            " 'own', 'wf_cards')",
+            (use_case_id, uow.now),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+            " instruction, params, created_at, n8n_version_id, grade, document, digest)"
+            " VALUES (%s, 1, 'agent_cards', %s, 'i', '{}', %s, 'v1', 'can_run', %s, 'dg1')",
+            (use_case_id, AGENT_CARDS.name, uow.now, json(document)),
+        )
+    return use_case_id
+
+
+async def test_a_planner_layout_is_offered_a_fix_from_its_own_document(fix_lab: FixLab):
+    use_case_id = await planner_layout(fix_lab)
+    fix_lab.records.stopped_at = "Sprint digest"
+    stopped = await expression_stop({"name": "Sprint digest", "type": TYPE_OF["agent"]})
+    await fix_lab.stop(use_case_id, stopped)
+
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (True, None)
+    await fix_lab.ask()
+
+    plan = fix_lab.stopped()
+    assert [b.name for b in plan.blocks][:3] == ["Mon 9:00", "Sprint digest", "Version checker"]
+    async with fix_lab.db.connection("builder") as conn:
+        row = await (await conn.execute("SELECT drafted_id, name FROM builder.fixes")).fetchone()
+    assert row is not None and row["drafted_id"] is None
+    ran = await fix_lab.lab.drafted.version_plan(use_case_id, 1)
+    assert ran is not None and ran.made == "planner"
+    laid = await fix_lab.lab.drafted.fix_laid(ran, plan, ran.sources)
+    assert laid is not None
+    [note] = [n for n in laid.document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
+    assert "Laid out by the Planner." in note["parameters"]["content"]
+    assert "Workflow drafter" not in note["parameters"]["content"]
