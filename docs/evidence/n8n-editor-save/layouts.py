@@ -12,14 +12,27 @@ from platform_api.builder.layout import (
     watchlist,
 )
 from platform_api.orchestration import Day, Schedule
-from platform_api.orchestration.workflow_check import add_yes
 
 ZONE = "Asia/Singapore"
 
 
-def plan(day: Day | None, at: str = "08:00", agents: tuple[PlannedAgent, ...] = ()) -> LayoutPlan:
+def plan(
+    day: Day | None,
+    at: str = "08:00",
+    agents: tuple[PlannedAgent, ...] = (),
+    ask_before_writes: bool = True,
+) -> LayoutPlan:
     schedule = None if day is None else Schedule(day, at, ZONE)
-    return LayoutPlan("uc1", "Example", "https://portal.example", schedule, agents, "errors", ZONE)
+    return LayoutPlan(
+        "uc1",
+        "Example",
+        "https://portal.example",
+        schedule,
+        agents,
+        "errors",
+        ZONE,
+        ask_before_writes,
+    )
 
 
 writer = PlannedAgent("card-1", "Ticket maker", [("Project", "MOCK")], True)
@@ -31,9 +44,13 @@ layouts = {
     "release check, weekdays at 9:15": release_check(plan("weekdays", "09:15"), "a/b", "MOCK"),
     "release check, Run now only": release_check(plan(None), "a/b", "MOCK"),
     "release notice to Slack": release_notice(plan("every_day"), "a/b", "MOCK", notice),
+    "release check, no Ask an Approver step": release_check(
+        plan("every_day", ask_before_writes=False), "a/b", "MOCK"
+    ),
     "agent cards": agent_cards(plan("every_day", agents=(writer,))),
+    "agent cards, no Ask an Approver step": agent_cards(
+        plan("every_day", agents=(writer,), ask_before_writes=False)
+    ),
     "watchlist": watchlist(plan("every_day")),
 }
-with_yes = add_yes(layouts["agent cards"], "uc1").document
-layouts["agent cards, with the yes the checker adds"] = with_yes
 print(json.dumps(layouts))

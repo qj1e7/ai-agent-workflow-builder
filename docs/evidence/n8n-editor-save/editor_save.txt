@@ -66,7 +66,25 @@ release notice to Slack
     saved    {"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"loose","version":2},"conditions":[{"id":"826f1cf6-4139-5ef6-a66c-873571869658","leftValue":"={{ $json.newer }}","rightValue":"","operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"},"options":{}}
   settings gain binaryMode: separate
 
+release check, no Ask an Approver step
+  "Daily 8:00", n8n-nodes-base.scheduleTrigger 1.2
+    laid out {"rule":{"interval":[{"field":"days","triggerAtHour":8,"triggerAtMinute":0}]}}
+    saved    {"rule":{"interval":[{"triggerAtHour":8}]}}
+  "Read release", CUSTOM.wabRead 1
+    laid out {"source":"github_releases","place":"a/b"}
+    saved    {"place":"a/b"}
+  "Newer?", n8n-nodes-base.if 2
+    laid out {"conditions":{"options":{"caseSensitive":true,"typeValidation":"loose","version":2},"conditions":[{"id":"826f1cf6-4139-5ef6-a66c-873571869658","leftValue":"={{ $json.newer }}","rightValue":"","operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"},"options":{}}
+    saved    {"conditions":{"options":{"caseSensitive":true,"leftValue":"","typeValidation":"loose","version":2},"conditions":[{"id":"826f1cf6-4139-5ef6-a66c-873571869658","leftValue":"={{ $json.newer }}","rightValue":"","operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"},"options":{}}
+  settings gain binaryMode: separate
+
 agent cards
+  "Daily 8:00", n8n-nodes-base.scheduleTrigger 1.2
+    laid out {"rule":{"interval":[{"field":"days","triggerAtHour":8,"triggerAtMinute":0}]}}
+    saved    {"rule":{"interval":[{"triggerAtHour":8}]}}
+  settings gain binaryMode: separate
+
+agent cards, no Ask an Approver step
   "Daily 8:00", n8n-nodes-base.scheduleTrigger 1.2
     laid out {"rule":{"interval":[{"field":"days","triggerAtHour":8,"triggerAtMinute":0}]}}
     saved    {"rule":{"interval":[{"triggerAtHour":8}]}}
@@ -79,10 +97,4 @@ watchlist
   "Read the watchlist", CUSTOM.wabRead 1
     laid out {"source":"github_releases","place":"watchlist"}
     saved    {"place":"watchlist"}
-  settings gain binaryMode: separate
-
-agent cards, with the yes the checker adds
-  "Daily 8:00", n8n-nodes-base.scheduleTrigger 1.2
-    laid out {"rule":{"interval":[{"field":"days","triggerAtHour":8,"triggerAtMinute":0}]}}
-    saved    {"rule":{"interval":[{"triggerAtHour":8}]}}
   settings gain binaryMode: separate
