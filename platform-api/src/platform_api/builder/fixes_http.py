@@ -122,7 +122,8 @@ async def discard_a_fix(fix_id: str, principal: FixAsker, fixes: CurrentFixes) -
     "/fixes/{fix_id}/answers",
     description="The answer to the question a handed-back fix asks: the one setting a fix never "
     "changes itself. Code puts it in the stopped version, with no model, and the version it makes "
-    "waits for approval, as any fix does. The person who answers is a party to it.",
+    "goes live only through Deploy to live, as any fix does. The person who answers is a party "
+    "to it.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),
