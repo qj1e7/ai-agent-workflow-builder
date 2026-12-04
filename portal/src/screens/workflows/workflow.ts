@@ -340,7 +340,10 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
 }
 
-const firstAsked = (words: string): string => `First asked: “${words}”`
+/** What the platform keeps as the "words" of a workflow built by hand in the sandbox editor, where nobody asked for anything. */
+const BUILT_IN_SANDBOX = 'Built in the sandbox.'
+
+const firstAsked = (words: string): string => (words === BUILT_IN_SANDBOX ? 'Built in the sandbox editor by a person.' : `First asked: “${words}”`)
 
 /** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
 function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, asks: boolean): string {

@@ -181,10 +181,16 @@ def without_yes(workflow: dict[str, Any]) -> None:
 
 
 def adding(node_type: str) -> Callable[[dict[str, Any]], None]:
+    """Adds a block and joins it after Read release, so a run reaches it (a block nothing connects
+    to is a stop of its own)."""
+
     def change(workflow: dict[str, Any]) -> None:
+        after = "Read release"
         workflow["nodes"].append(
             {"name": "Added in n8n", "type": node_type, "parameters": {}, "position": [0, 0]}
         )
+        joined = workflow["connections"].setdefault(after, {}).setdefault("main", [[]])
+        joined[0].append({"node": "Added in n8n", "type": "main", "index": 0})
 
     return change
 

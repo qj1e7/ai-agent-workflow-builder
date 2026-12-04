@@ -1043,6 +1043,21 @@ async def test_build_it_in_the_sandbox_opens_a_new_workflow_in_your_own_space_th
     assert (one["made_by"], one["sandbox"]) == ("n8n", "built")
 
 
+async def test_a_workflow_built_in_the_sandbox_says_so_on_its_note_and_takes_a_free_name(lab: Lab):
+    """Walk 7, S2-02 and the name clashes: the note said "Drafted by the Workflow drafter." and
+    four workflows were named "New workflow"."""
+    first = (await build(lab)).json()
+    second = (await build(lab, "alice", "again")).json()
+
+    assert (first["name"], second["name"]) == ("New workflow", "New workflow 2")
+    for view in (first, second):
+        held = lab.sandbox.held[view["sandbox"]["workflow_id"]]
+        [note] = [n for n in held["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
+        content = note["parameters"]["content"]
+        assert "Built in the sandbox editor by a person." in content
+        assert "Workflow drafter" not in content
+
+
 async def test_done_reads_a_workflow_built_from_nothing_back_as_any_draft_s(lab: Lab):
     view = (await build(lab)).json()
     held = lab.sandbox.held[view["sandbox"]["workflow_id"]]

@@ -1584,6 +1584,51 @@ def test_an_approval_step_whose_yes_leads_nowhere_stops_the_version() -> None:
     ]
 
 
+def block_not_connected() -> Doc:
+    """The release check with a block that nothing connects to (walk 7, S2-05)."""
+    document = release_check()
+    document["nodes"].append(
+        {
+            "id": "u",
+            "name": "Tidy up",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "parameters": {},
+        }
+    )
+    return document
+
+
+def test_a_block_nothing_connects_to_stops_the_version_and_says_how_to_fix_it() -> None:
+    """Walk 7, S2-05: a Code block with no connections passed every check and the pages said it
+    runs. No path from a start reaches it, so it never runs."""
+    result = grade(block_not_connected(), ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert result.grade == "cant_run"
+    assert [(f.rule, f.block, f.text) for f in result.stops] == [
+        (
+            "block_not_connected",
+            "Tidy up",
+            "“Tidy up” is not connected to anything a run starts from, so it never "
+            "runs. Connect it, or remove it.",
+        )
+    ]
+
+
+def test_a_sticky_note_and_a_turned_off_block_need_no_connection() -> None:
+    document = block_not_connected()
+    node(document, "Tidy up")["disabled"] = True
+    document["nodes"].append(
+        {
+            "id": "n",
+            "name": "Note",
+            "type": "n8n-nodes-base.stickyNote",
+            "typeVersion": 1,
+            "parameters": {"content": "hello"},
+        }
+    )
+    assert grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
+
+
 def proposed_after_the_step(before: str = "Ask an Approver", exit_index: int = 1) -> Doc:
     """The release check with Propose a change between a block and Create ticket."""
     document = release_check()
@@ -1721,6 +1766,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     "no_yes_before_write": gate_removed,
     "second_yes": second_yes,
     "yes_leads_nowhere": yes_leads_nowhere,
+    "block_not_connected": block_not_connected,
     "proposed_after_the_step": proposed_after_the_step,
     "reads_before_the_step": changed(
         release_check,
@@ -1813,6 +1859,7 @@ FATES: dict[str, str] = {
     "no_yes_before_write": "note",
     "second_yes": "note",
     "yes_leads_nowhere": "stop",
+    "block_not_connected": "stop",
     "proposed_after_the_step": "note",
     "reads_before_the_step": "stop",
 }

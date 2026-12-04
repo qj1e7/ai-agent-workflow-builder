@@ -226,6 +226,23 @@ def test_the_run_line_says_a_write_waits_for_approval_only_behind_the_step():
     assert tags["Make the ticket"] == WRITE_TAG_UNASKED
 
 
+def test_the_run_line_says_a_block_nothing_connects_to_never_runs():
+    document = laid(release_check())
+    document["nodes"].append(
+        {
+            "id": "u",
+            "name": "Tidy up",
+            "type": "n8n-nodes-base.noOp",
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {},
+        }
+    )
+    tags = {step.name: step.description for step in block_steps(document)}
+    assert tags["Tidy up"] == "Not connected, so it never runs"
+    assert tags["Make the ticket"] == WRITE_TAG_ASKED
+
+
 def test_a_setting_still_needed_keeps_its_placeholder_and_the_check_says_so():
     document = checked(release_check(run_time=None))
 

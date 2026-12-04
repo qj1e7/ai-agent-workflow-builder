@@ -57,6 +57,7 @@ from platform_api.orchestration import (
     guarded_by_asks,
     read_flow,
     some_paths_skip,
+    unconnected,
     write_tools_used,
     written_host,
 )
@@ -309,6 +310,7 @@ NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
 NOT_YET = "Can’t run on this platform"
+NOT_CONNECTED = "Not connected, so it never runs"
 WAITS = {
     1: "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
     "run or made the workflow can approve it.",
@@ -421,6 +423,7 @@ def _report(
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
         frozenset(n for n in order if _quote(n) in held),
         team.tell_flow,
+        frozenset(unconnected(flow)),
         _asked_by(document),
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
@@ -468,6 +471,8 @@ class _Version:
     held: frozenset[str]
     """The blocks with a stop on them, which can't run on this platform as they are."""
     tell_flow: bool
+    unconnected: frozenset[str] = frozenset()
+    """The blocks no path from a start reaches, which never run."""
     asked_by: Mapping[str, int] = field(default_factory=dict[str, int])
     """Each write, ours or n8n's own, that every path reaches after an Ask an Approver step,
     with the fewest Approvers a step that guards it asks (DG-ASK)."""
@@ -563,7 +568,12 @@ def _kind(flow: Flow, name: str) -> BlockKind | None:
 def _step(version: _Version, name: str) -> Step:
     block = version.flow.blocks[name]
     ours = face(block.type, block.version, block.parameters).ours
-    return Step(_quote(name), ours, tag_of(block, name in version.held, name in version.unasked))
+    tag = (
+        NOT_CONNECTED
+        if name in version.unconnected
+        else tag_of(block, name in version.held, name in version.unasked)
+    )
+    return Step(_quote(name), ours, tag)
 
 
 def tag_of(block: Block, held: bool = False, unasked: bool = False) -> str:
@@ -603,11 +613,14 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
     asked = {write.block for write in asked_before_writes(document) if write.asked}
     approvers = {g.ask: g.approvers for g in guarded_by_asks(document)}
     on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
+    loose = unconnected(flow)
     return [
         BlockView(
             key=f"step_{number}",
             name=block.name,
-            description=tag_of(flow.blocks[block.name], unasked=block.name not in asked),
+            description=NOT_CONNECTED
+            if block.name in loose
+            else tag_of(flow.blocks[block.name], unasked=block.name not in asked),
             kind=LINE_KINDS.get(block.kind, "step"),
             approvers=approvers.get(block.name),
         )
@@ -649,6 +662,8 @@ def _given_place(place: object) -> Quoted | None:
 
 
 def _touches(version: _Version, name: str) -> list[Touch]:
+    if name in version.unconnected:
+        return []
     flow = version.flow
     block = flow.blocks[name]
     seen = face(block.type, block.version, block.parameters)

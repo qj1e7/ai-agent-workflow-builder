@@ -53,6 +53,7 @@ from platform_api.orchestration.node_classes import (
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
 from platform_api.orchestration.system_catalogue import CATALOGUE, Form
+from platform_api.orchestration.version_digest import STICKY_NOTE
 
 type Document = dict[str, Any]
 
@@ -148,6 +149,7 @@ type RuleId = Literal[
     "no_yes_before_write",
     "second_yes",
     "yes_leads_nowhere",
+    "block_not_connected",
     "proposed_after_the_step",
     "reads_before_the_step",
 ]
@@ -428,6 +430,7 @@ def grade(
         *(() if known is None else _options(flow, known)),
         *_yes_before_writes(flow),
         *_yes_leads_nowhere(flow),
+        *_not_connected(flow),
         *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
     ]
@@ -1571,6 +1574,40 @@ def after_yes(flow: Flow, ask: str) -> frozenset[str]:
     return frozenset(reached)
 
 
+def unconnected(flow: Flow) -> tuple[str, ...]:
+    """The blocks no path from a block n8n starts runs at reaches, in the document's order. A
+    block turned off and a Sticky Note do nothing either way, so they are left out. Empty when
+    nothing starts the workflow, which `nothing_starts` already says."""
+    reached: set[str] = set()
+    stack = [name for name, b in flow.blocks.items() if n8n_blocks.starts_runs(b.type)]
+    if not stack:
+        return ()
+    while stack:
+        name = stack.pop()
+        if name in reached:
+            continue
+        reached.add(name)
+        stack.extend(edge.target for edge in flow.after(name))
+        stack.extend(inside for by, inside in flow.run_by if by == name)
+    return tuple(
+        name
+        for name, block in flow.blocks.items()
+        if name not in reached and not block.disabled and block.type != STICKY_NOTE
+    )
+
+
+def _not_connected(flow: Flow) -> Iterable[Finding]:
+    """A block nothing connects to never runs, though the pages that describe the workflow would
+    list it as a step (walk 7, S2-05)."""
+    for name in unconnected(flow):
+        yield _found(
+            "block_not_connected",
+            name,
+            f"“{name}” is not connected to anything a run starts from, so it never runs. "
+            "Connect it, or remove it.",
+        )
+
+
 def _proposed_after_the_step(flow: Flow) -> Iterable[Finding]:
     """A Propose a change after a step's Yes exit that reaches one of our writes before another
     step adds its change after the Approvers decided. They never see it, and the gateway refuses
@@ -2019,6 +2056,13 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "After an Approver says yes, the run has no step to go on to, so it ends with nothing "
         "done.",
         "Each approval step’s Yes leads to the steps it guards.",
+        NeedsAnAnswer(),
+    ),
+    "block_not_connected": FlagRow(
+        "A block nothing connects to",
+        "A block no path from a start reaches never runs, so the workflow does less than its "
+        "steps say. Connect it, or remove it.",
+        "Every block is connected to a start.",
         NeedsAnAnswer(),
     ),
     "proposed_after_the_step": FlagRow(
