@@ -195,7 +195,7 @@ describe('progress under the stop', () => {
       ['testing', 'Trying the fix with a test run, which writes nothing.'],
       ['on', 'The fix passed its test run, so the workflow is back on with it.'],
       ['test_failed', 'The test run didn’t pass, so the fix wasn’t turned on. The workflow stays as it was.'],
-      ['declined', 'An Approver said no, so the fix stays off. The workflow stays as it was.'],
+      ['declined', 'An Approver said no, so the fix never went live. The workflow stays as it was.'],
     ]
     for (const [state, said] of states) {
       const html = draw({ fix: fix({ ended: 'proposed' }), view: view({ state, said }) })

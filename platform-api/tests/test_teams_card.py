@@ -539,14 +539,15 @@ def test_a_deploy_approved_but_never_live_says_so_under_who_approved_it() -> Non
     """Walk 4, minor 16: after the test run failed, the card still said only "Approved by Bob"."""
     approved = ApprovalOutcome("approved", ("Bob",), SET_UP.name, OPEN_URL)
     failed = replace(
-        approved, after="The test run didn't pass, so it stays off. Nothing went live."
+        approved,
+        after="The test run didn’t pass, so it never went live. The workflow stays as it was.",
     )
 
     said = " ".join(texts(wire(with_outcome(deploy_card(SET_UP), failed)), "TextRun", "text"))
     alone = " ".join(texts(wire(outcome_card(failed)), "TextRun", "text"))
 
-    assert said.startswith("Approved by Bob The test run didn't pass, so it stays off.")
-    assert "Nothing went live." in said and "Nothing went live." in alone
-    assert "Nothing went live" not in " ".join(
+    assert said.startswith("Approved by Bob The test run didn’t pass, so it never went live.")
+    assert "never went live." in said and "never went live." in alone
+    assert "went live" not in " ".join(
         texts(wire(with_outcome(deploy_card(SET_UP), approved)), "TextRun", "text")
     )

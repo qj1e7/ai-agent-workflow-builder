@@ -130,8 +130,8 @@ class AfterYesView(WireModel):
     state: AfterYes = Field(
         description="approved until its test run starts: a change's starts on its own, a fix's "
         "once an Operator turns the workflow back on. testing while the test run, which writes "
-        "nothing, tries it. live once it passed. test_failed when it didn't pass, so it stays off "
-        "and the workflow stays as it was. ended when it was dropped."
+        "nothing, tries it. live once it passed. test_failed when it didn't pass, so it never went "
+        "live and the workflow stays as it was. ended when it was dropped."
     )
     words: str
 

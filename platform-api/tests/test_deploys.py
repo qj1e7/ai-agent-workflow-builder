@@ -412,7 +412,7 @@ async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_wen
 
     last = lab.channel.updated[-1]
     assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == f"{TEST_FAILED} Nothing went live."
+    assert last.after == TEST_FAILED
 
 
 async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live(
@@ -437,7 +437,7 @@ async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live
 
     last = lab.channel.updated[-1]
     assert (last.verdict, last.by) == ("approved", ("Bob",))
-    assert last.after == f"{TEST_FAILED} Nothing went live."
+    assert last.after == TEST_FAILED
 
 
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):

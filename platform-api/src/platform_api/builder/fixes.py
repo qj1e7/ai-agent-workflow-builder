@@ -229,8 +229,10 @@ TEST_FAILED: Final = (
 )
 HANDED_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words (ADR 0055, section 5)."""
-DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays as it was."
-EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
+DECLINED: Final = "An Approver said no, so the fix never went live. The workflow stays as it was."
+EXPIRED: Final = (
+    "Nobody approved it in time, so the fix never went live. The workflow stays as it was."
+)
 STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a fix again."
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
 DISCARDED: Final = "This fix was discarded and never went live. The workflow stays as it was."

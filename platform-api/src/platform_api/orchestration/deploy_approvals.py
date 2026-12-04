@@ -68,6 +68,17 @@ REASONS_NOW: Final[Mapping[str, str]] = {
 }
 """A reason recorded before 3 Dec 2026, in the words it reads in now."""
 NOTHING_WENT_LIVE: Final = "Nothing went live."
+NEVER_WENT_LIVE: Final = "never went live"
+
+
+def ended_words(words: str | None) -> str:
+    """What an ended deploy says: its own words, then that nothing went live unless they already
+    say it."""
+    if words is None:
+        return NOTHING_WENT_LIVE
+    return words if NEVER_WENT_LIVE in words else f"{words} {NOTHING_WENT_LIVE}"
+
+
 LEASE: Final = timedelta(minutes=5)
 """Long enough for the builder to take a decided request in."""
 WORK_EVERY: Final = timedelta(seconds=5)

@@ -156,6 +156,7 @@ from platform_api.orchestration.deploy_approvals import (
     SetUpState,
     TryAgain,
     deploy_link,
+    ended_words,
     set_up_ended,
 )
 from platform_api.orchestration.deploy_approvals import Decided as SetUpDecided
@@ -433,6 +434,7 @@ __all__ = [
     "ApprovalOff",
     "ApprovalSwitch",
     "NOTHING_WENT_LIVE",
+    "ended_words",
     "SwitchState",
     "asked_before_writes",
     "called_hosts",

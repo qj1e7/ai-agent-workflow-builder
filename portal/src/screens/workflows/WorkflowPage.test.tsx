@@ -784,7 +784,7 @@ describe('the page as the sketch lays it out', () => {
     const card = draftedTestFailed as DraftedWorkflowView
     const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
     expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
-    expect(text(html)).toMatch(/The test run didn.t pass, so it stays off\./)
+    expect(text(html)).toMatch(/The test run didn.t pass, so it never went live\./)
     expect(text(html)).not.toContain('A draft. It runs only as a test')
   })
 
@@ -1044,9 +1044,9 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
     expect(links(html)).toContainEqual(['/deploy-approvals/apr_01JPLANNERRELEASE', 'Open the approval'])
   })
 
-  it('offers the button again after a test run that failed, and says why it stays off', () => {
+  it('offers the button again after a test run that failed, and says why it never went live', () => {
     const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
-    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
     expect(named(html)).toContain('Deploy to live again')
   })
 

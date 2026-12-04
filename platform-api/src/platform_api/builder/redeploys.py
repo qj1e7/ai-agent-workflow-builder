@@ -69,7 +69,8 @@ NOTHING_MOVED: Final = (
 )
 NOT_OFF: Final = "It isn’t off for a changed system any more, so nothing went live."
 CHANGED: Final = (
-    "Its version in use changed since Deploy to live again was pressed, so it stays off."
+    "Its version in use changed since Deploy to live again was pressed, so this deploy never went "
+    "live. The workflow stays as it was."
 )
 CHANGED_IN_N8N: Final = CHANGED_IN_N8N_TOO
 NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."

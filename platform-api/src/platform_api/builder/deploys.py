@@ -128,23 +128,29 @@ ASKED_WORDS: Final = "Waits for an Approver"
 TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
 NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
-TEST_FAILED: Final = "The test run didn’t pass, so it stays off."
-TEST_DIDNT_START: Final = "The test run didn’t start, so it stays off."
-NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
+TEST_FAILED: Final = (
+    "The test run didn’t pass, so it never went live. The workflow stays as it was."
+)
+TEST_DIDNT_START: Final = (
+    "The test run didn’t start, so it never went live. The workflow stays as it was."
+)
+NOT_SAFE_NOW: Final = (
+    "It no longer passes the safety check, so it never went live. The workflow stays as it was."
+)
 GONE: Final = "The workflow was deleted since."
 NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
 """A press from a page that drew another version than the one it would put live."""
 NOT_THE_MOVED_VERSION: Final = (
-    "Another version was saved after it moved into n8n, so it stays off. Press Deploy to live "
-    "again."
+    "Another version was saved after it moved into n8n, so it never went live. The workflow "
+    "stays as it was. Press Deploy to live again."
 )
 NO_LONGER_AN_OPERATOR: Final = (
-    "The person who pressed Deploy to live is no longer an Operator, so it stays off. An Operator "
-    "can press Deploy to live again."
+    "The person who pressed Deploy to live is no longer an Operator, so it never went live. The "
+    "workflow stays as it was. An Operator can press Deploy to live again."
 )
 PRESSED_BEFORE_THE_UPGRADE: Final = (
-    "It was pressed before an upgrade changed how Jira is recorded, so it stays off. Press Deploy "
-    "to live again."
+    "It was pressed before an upgrade changed how Jira is recorded, so it never went live. The "
+    "workflow stays as it was. Press Deploy to live again."
 )
 
 
