@@ -602,14 +602,16 @@ STOPPED_BEFORE_THE_WRITE = {
     "Start from the Portal": (TYPE_OF["start"], 1, {}),
     "Record the run": (TYPE_OF["record"], 1, {}),
     "Slack post": RUN_FOR_REAL["Slack post"],
+    "Ask an Approver": (TYPE_OF["ask"], 1, {}),
     "Make the changes": (TYPE_OF["write"], 1, {}),
 }
 
 
-def stopped_at_the_write(n8n: FakeN8n, execution: str, status: str) -> None:
-    """n8n's record of an execution that ran up to the Slack post and stopped as our write ran,
-    with the progress n8n saved: the write at the head of the blocks still to run."""
-    n8n.execution(execution, status, last_node="Make the changes")
+def stopped_at(n8n: FakeN8n, execution: str, status: str, head: str, waited: bool = False) -> None:
+    """n8n's record of an execution that ran each block before `head` and stopped there, with the
+    progress n8n saved: `head` first among the blocks still to run, as n8n 2.42.6 keeps it for a
+    run it cancelled or that crashed (spike, 4 Dec 2026). `waited`: `head` was waiting."""
+    n8n.execution(execution, status, last_node=head)
     record = n8n.executions[execution]
     chain = list(STOPPED_BEFORE_THE_WRITE)
     record["workflowData"] = {
@@ -622,11 +624,12 @@ def stopped_at_the_write(n8n: FakeN8n, execution: str, status: str) -> None:
             for source, target in zip(chain, chain[1:], strict=False)
         },
     }
-    record["data"]["resultData"]["runData"] = {
-        name: [{"executionStatus": "success"}] for name in chain[:3]
-    }
+    ran = {name: [{"executionStatus": "success"}] for name in chain[: chain.index(head)]}
+    if waited:
+        ran[head] = [{"executionStatus": "waiting"}]
+    record["data"]["resultData"]["runData"] = ran
     record["data"]["executionData"] = {
-        "nodeExecutionStack": [{"node": {"name": "Make the changes", "type": TYPE_OF["write"]}}]
+        "nodeExecutionStack": [{"node": {"name": head, "type": STOPPED_BEFORE_THE_WRITE[head][0]}}]
     }
 
 
@@ -636,7 +639,7 @@ async def test_a_cancelled_or_crashed_execution_is_a_failure_with_what_it_ran(st
     block at the head of the progress it saved, and the blocks it ran are read the same way as a
     failure's."""
     n8n = FakeN8n()
-    stopped_at_the_write(n8n, "45", status)
+    stopped_at(n8n, "45", status, "Make the changes")
 
     failed = await failures_for(n8n).failure(N8nExecutionId("45"))
 
@@ -644,6 +647,19 @@ async def test_a_cancelled_or_crashed_execution_is_a_failure_with_what_it_ran(st
     assert failed.changed == ("Slack post",)
     assert failed.block is not None and failed.block["name"] == "Make the changes"
     assert failed.block["type"] == TYPE_OF["write"]
+    assert not failed.waited
+
+
+async def test_a_run_cancelled_while_it_waited_says_n8n_s_retry_would_pass_the_wait() -> None:
+    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's retry of an execution stopped while a block waited
+    runs that block as if its wait had ended, with no answer, and goes on past it."""
+    n8n = FakeN8n()
+    stopped_at(n8n, "45", "canceled", "Ask an Approver", waited=True)
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution) and failed.waited
+    assert failed.block is not None and failed.block["name"] == "Ask an Approver"
 
 
 async def test_a_failure_n8n_holds_no_workflow_for_can_t_say_what_it_ran() -> None:

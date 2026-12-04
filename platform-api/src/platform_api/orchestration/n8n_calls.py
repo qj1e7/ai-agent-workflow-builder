@@ -1116,6 +1116,7 @@ class FailedExecution:
     """The failed block as the execution ran it, when n8n's record holds it."""
     changed: tuple[str, ...] = ()
     """n8n's own blocks that could change or send something, which the execution ran."""
+    waited: bool = False
 
 
 @dataclass(frozen=True)

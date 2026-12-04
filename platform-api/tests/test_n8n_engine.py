@@ -672,6 +672,23 @@ async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next
     assert e.records.retries == []
 
 
+async def test_safety_a_run_stopped_while_it_waited_for_a_yes_starts_again_and_asks_again(
+    e: Engine,
+):
+    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's own retry of an execution stopped while a block waited
+    runs on past it as if woken, so n8n's blocks after the yes would run with nobody's yes. Such a
+    run starts again from its trigger, where its Ask asks again, and n8n's retry is never asked."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    ask = {"name": "Ask an Approver", "type": TYPE_OF["ask"]}
+    e.failures.failed[execution] = replace(e.failures.failed[execution], block=ask, waited=True)
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now", "retry"]
+
+
 async def test_a_start_again_from_the_first_step_never_posts_a_tell_that_already_sent(e: Engine):
     """Walk 5 review, not verified there: a start again is a new execution of the same run, so a
     Tell keyed by its call alone would post again. The run's Tell gives its first answer to every
@@ -954,6 +971,18 @@ async def test_a_retry_at_the_write_n8n_can_t_say_where_it_carries_on_names_each
     assert said["safe_to_retry"].startswith("Check first.")
     assert "“Slack post”" in said["safe_to_retry"]
     assert KEYED not in said["safe_to_retry"]
+
+
+async def test_safety_a_stop_at_the_write_while_a_block_waited_is_never_n8n_s_retry(e: Engine):
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    e.stopped_at(execution, {"name": "Ask an Approver", "type": TYPE_OF["ask"]})
+    e.failures.failed[execution] = replace(e.failures.failed[execution], waited=True)
+
+    refused = await e.orchestrator.retry(run_id, ALICE)
+
+    assert isinstance(refused, NotRetryable)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
 async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: Engine):
