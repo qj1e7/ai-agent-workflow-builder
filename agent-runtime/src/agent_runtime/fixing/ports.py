@@ -110,9 +110,11 @@ type NotDrafted = Literal["not_in_catalogue", "no_answer"]
 
 @dataclass(frozen=True)
 class Inside:
-    """The change stays inside the blocks named. `changed` names the blocks it changed."""
+    """The change stays inside the blocks named. `changed` names the blocks it changed, and `plan`
+    is the draft as the check read it, which is the one that goes on to be simulated and stored."""
 
     changed: tuple[str, ...]
+    plan: WorkflowPlan
 
 
 @dataclass(frozen=True)

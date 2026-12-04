@@ -35493,7 +35493,7 @@
     },
     "/internal/v1/runs/{run_id}/fixes/{fix_id}/refusals": {
       "post": {
-        "description": "Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked to fix and how the draft widened the change, so the refusal can be checked later. It is never a version: only a fix that stored none keeps one.",
+        "description": "Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked to fix and how the draft widened the change, so the refusal can be checked later. It is never a version. Only the first is kept, and only while the fix is drafting.",
         "operationId": "keep_refused_internal_v1_runs__run_id__fixes__fix_id__refusals_post",
         "parameters": [
           {
@@ -35564,7 +35564,7 @@
                 }
               }
             },
-            "description": "The fix stored a version, or isn't this run's"
+            "description": "The fix stored a version, was handed back or dropped, or isn't this run's"
           },
           "422": {
             "content": {

@@ -52,9 +52,6 @@ class RunInN8n:
     nodes: Mapping[str, NodeState]
     read_n8n: bool
     """n8n's own record of the ended execution was read."""
-    beside: bool = False
-    """The test run of a version beside the one in use (RunSpec.beside). It ran that version, not
-    the one the run names."""
 
 
 def call_state(outcome: str, kind: str, run_state: str) -> NodeState:
@@ -76,7 +73,7 @@ class RunsInN8n:
         async with self._db.connection("orchestration") as conn:
             run = await (
                 await conn.execute(
-                    "SELECT use_case_id, state, spec FROM orchestration.runs WHERE run_id = %s",
+                    "SELECT use_case_id, state FROM orchestration.runs WHERE run_id = %s",
                     (run_id,),
                 )
             ).fetchone()
@@ -115,5 +112,4 @@ class RunsInN8n:
             None if last is None or last["version_id"] is None else str(last["version_id"]),
             nodes,
             read_n8n,
-            beside=bool(run["spec"].get("beside")),
         )

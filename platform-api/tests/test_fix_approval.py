@@ -61,6 +61,7 @@ from platform_api.builder.fixes import (
     Fixes,
     FixSettings,
 )
+from platform_api.builder.kept_keys import KEPT
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
 from platform_api.builder.place_links import Named
 from platform_api.db import Database
@@ -113,6 +114,10 @@ pytestmark = pytest.mark.anyio
 
 KEY = LOCAL_ENV["CALLBACK_SIGNING_KEY"]
 RUN = RunId("run_01STOPPED")
+LATER_RUN = RunId("run_01LATER")
+"""A plain test run someone started after the fix's own test run."""
+TRIED_DRAFT = "v2"
+"""The n8n draft a fix's test run tries, which stays n8n's draft when that test run fails."""
 READ = "Read new releases"
 PROPOSE = "Propose a ticket"
 MOVED_FIELD = "={{ 'New release ' + $json.release.tag }}"
@@ -176,17 +181,15 @@ class Records:
     """n8n's record of the stopped run: where it stopped."""
 
     stopped_at: str = PROPOSE
-    beside: bool = False
-    """The run was the test run of a version beside the one in use."""
+    version_id: str | None = None
+    """The n8n version its execution ran."""
 
     async def read(self, run_id: RunId) -> RunInN8n | None:
         nodes: dict[str, NodeState] = {
             name: ("failed" if name == self.stopped_at else "done")
             for name in dict.fromkeys(("Every Monday", READ, PROPOSE, self.stopped_at))
         }
-        return RunInN8n(
-            run_id, "", "Failed", "exec-1", "wf1", "v1", nodes, True, beside=self.beside
-        )
+        return RunInN8n(run_id, "", "Failed", "exec-1", "wf1", self.version_id, nodes, True)
 
 
 @dataclass
@@ -245,7 +248,7 @@ class Tries:
         self.done.append("test run")
         self.tried.append(document)
         self.keys.append(key)
-        return Trying(run_id="run_01TEST", draft="v2")
+        return Trying(run_id="run_01TEST", draft=TRIED_DRAFT)
 
     async def put_live(
         self,
@@ -336,11 +339,22 @@ class FixLab:
         failed: RunFailedData | None = None,
         version: int = 1,
         run: RunId = RUN,
+        ran: str | None = None,
     ) -> None:
         """The run of `version` stops as `failed` says, by default as the platform fails it when
-        n8n says Propose a ticket stopped on an expression in its own settings."""
+        n8n says Propose a ticket stopped on an expression in its own settings. n8n ran `ran`, by
+        default the n8n version that holds `version`."""
         if failed is None:
             failed = await expression_stop({"name": PROPOSE, "type": TYPE_OF["propose"]})
+        async with self.db.connection("builder") as conn:
+            held = await (
+                await conn.execute(
+                    "SELECT n8n_version_id FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (use_case_id, version),
+                )
+            ).fetchone()
+        self.records.version_id = ran or (None if held is None else held["n8n_version_id"])
         async with self.db.transaction("monitoring") as uow:
             created = RunCreatedData(
                 use_case_id=use_case_id, use_case_version=version, started_by=UserId("alice")
@@ -1430,21 +1444,56 @@ async def test_a_refused_fix_keeps_the_draft_its_cause_and_why_and_says_one_reas
     async with fix_lab.db.connection("builder") as conn:
         row = await (
             await conn.execute(
-                "SELECT refused_plan, refused_by, cause, handed_back_why, plan, stored_at"
-                " FROM builder.fixes WHERE fix_id = %s",
+                "SELECT refused_plan, refused_by, refused_cause, cause, handed_back_why, plan,"
+                " stored_at FROM builder.fixes WHERE fix_id = %s",
                 (fix_id,),
             )
         ).fetchone()
     assert row is not None
     assert WorkflowPlan.model_validate(row["refused_plan"]) == refused
     assert (row["refused_by"], row["handed_back_why"]) == ("adds_a_write", "widened")
-    assert {k: row["cause"][k] for k in CAUSE} == CAUSE
-    assert (row["plan"], row["stored_at"]) == (None, None)
+    assert {k: row["refused_cause"][k] for k in CAUSE} == CAUSE
+    assert (row["cause"], row["plan"], row["stored_at"]) == (None, None, None)
     shown = await fix_lab.view(fix_id)
     [back] = [e for e in await fix_lab.fix_events() if e.kind == "fix_handed_back"]
     assert shown["state"] == "handed_back"
     assert shown["why_handed_back"] == handed_back_words("widened", "adds_a_write")
     assert back.summary == f"I couldn’t fix this. {shown['why_handed_back']} Nothing was changed."
+
+
+async def test_an_answered_hand_back_shows_the_platform_s_own_cause_not_the_refused_one(
+    fix_lab: FixLab,
+):
+    """W13a review, major 2: the refused draft's cause went into the column the approval page
+    reads, unchecked against where the run stopped. A person then answered the hand-back, and the
+    Approver read the runtime's cause words and failed part, not the platform's own."""
+    fix_lab.records.stopped_at = READ
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData)
+    fix_id = (await fix_lab.ask())["fix_id"]
+    refused = {
+        "version": fixed(fix_lab.stopped()).model_dump(mode="json"),
+        "cause": CAUSE,
+        "widened_by": "adds_a_write",
+    }
+    assert (await fix_lab.internal("/refusals", refused)).status_code == 204
+    data = {"fix_id": fix_id, "why": "widened", "widened_by": "adds_a_write"}
+    noted = await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+    assert noted.json() == {"refused": None}, noted.text
+    answered = await fix_lab.call(
+        "carol",
+        "POST",
+        f"/api/v1/fixes/{fix_id}/answers",
+        {"setting": "repository", "typed": REPO},
+    )
+    assert answered.status_code == 200, answered.text
+    fix_lab.places.places[("repository", REPO)] = Named(REPO, REPO)
+    pressed = await fix_lab.deploy(fix_id)
+    assert pressed.status_code == 202, pressed.text
+    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
+    assert evidence["cause"] == explain_failure(stopped).likely_cause
+    assert evidence["failed_part"] == [READ]
 
 
 async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab: FixLab):
@@ -1458,6 +1507,79 @@ async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab:
         "widened_by": "adds_a_write",
     }
     assert (await fix_lab.internal("/refusals", body)).status_code == 409
+
+
+async def kept_refusal(fix_lab: FixLab, fix_id: str) -> tuple[Any, ...]:
+    async with fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT refused_plan, refused_by, refused_cause FROM builder.fixes"
+                " WHERE fix_id = %s",
+                (fix_id,),
+            )
+        ).fetchone()
+    assert row is not None
+    return row["refused_plan"], row["refused_by"], row["refused_cause"]
+
+
+@pytest.mark.parametrize("ended", ["handed_back", "dropped"])
+async def test_a_refused_draft_is_kept_once_and_only_while_the_fix_is_drafting(
+    fix_lab: FixLab, ended: str
+):
+    """W13a review, minor 4: a second post, or one after the hand-back or a drop, overwrote the
+    refused draft and how it widened, so the fix's reason could differ from the log's. The first
+    is kept, and a post once the fix ended is refused."""
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    first = {
+        "version": fixed(fix_lab.stopped()).model_dump(mode="json"),
+        "cause": CAUSE,
+        "widened_by": "adds_a_write",
+    }
+    other = {
+        "version": fix_lab.stopped().model_dump(mode="json"),
+        "cause": None,
+        "widened_by": "adds_a_key",
+    }
+    assert (await fix_lab.internal("/refusals", first)).status_code == 204
+    kept = await kept_refusal(fix_lab, fix_id)
+    assert (await fix_lab.internal("/refusals", other)).status_code == 204
+    assert await kept_refusal(fix_lab, fix_id) == kept, "the first is kept"
+    if ended == "handed_back":
+        data = {"fix_id": fix_id, "why": "widened", "widened_by": "adds_a_write"}
+        noted = await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+        assert noted.json() == {"refused": None}, noted.text
+    else:
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET dropped_at = %s, dropped_why = 'stale' WHERE fix_id = %s",
+                (uow.now, fix_id),
+            )
+    assert (await fix_lab.internal("/refusals", other)).status_code == 409
+    assert await kept_refusal(fix_lab, fix_id) == kept
+
+
+async def test_a_refused_draft_is_kept_with_each_key_kept_out(fix_lab: FixLab):
+    """W13a review, minor 5: a draft refused as adding a key is the one that may hold a key, and
+    it was kept as the runtime sent it. It is kept with each key kept out, as a fix's plan is."""
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    key = "sk-ant-api03-" + "x" * 24
+    stopped = fix_lab.stopped()
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, "authorization": f"Bearer {key}"}})
+        if b.name == PROPOSE
+        else b
+        for b in stopped.blocks
+    ]
+    refused = stopped.model_copy(update={"blocks": blocks})
+    body = {"version": refused.model_dump(mode="json"), "cause": CAUSE, "widened_by": "adds_a_key"}
+    assert (await fix_lab.internal("/refusals", body)).status_code == 204
+    plan, by, _ = await kept_refusal(fix_lab, fix_id)
+    assert by == "adds_a_key"
+    assert key not in json.dumps(plan)
+    [kept] = [b for b in WorkflowPlan.model_validate(plan).blocks if b.name == PROPOSE]
+    assert kept.parameters["authorization"] == KEPT
 
 
 async def test_a_hand_back_with_no_reason_kept_reads_as_the_run_s_history_says(fix_lab: FixLab):
@@ -1477,13 +1599,51 @@ async def test_a_test_run_of_a_version_not_live_yet_offers_the_sandbox_step_not_
     """Walk 11, major 1: a change's test run stopped, and Fix it for me started from version 1,
     the version in use, which never ran it. The test run tried the change, a version beside the
     one in use, so a fix of the version in use can't help."""
-    fix_lab.records.beside = True
-    await fix_lab.set_up_and_stop()
+    await fix_lab.set_up_and_stop(ran=TRIED_DRAFT)
     offer = await fix_lab.fixes.offer(RUN)
     assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
     assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
     assert fix_lab.runtime.started == []
     assert await fix_lab.fix_events() == []
+
+
+async def test_a_plain_test_run_of_the_draft_a_failed_fix_left_offers_the_sandbox_step(
+    fix_lab: FixLab,
+):
+    """W13a review, major 1: a fix's test run failed, so its version stayed n8n's draft. A plain
+    Do a test run then ran that draft, though it named the version in use and nothing marked it
+    as beside, and Fix it for me drafted from the version in use, with a failure from another
+    document. A fix starts only from a run whose execution ran the version it names."""
+    use_case_id = await fix_lab.set_up_and_stop()
+    first = await approved(fix_lab)
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await fix_lab.work()
+    assert (await fix_lab.view(first["fix_id"]))["state"] == "test_failed"
+
+    await fix_lab.stop(use_case_id, run=LATER_RUN, ran=TRIED_DRAFT)
+    offer = await fix_lab.fixes.offer(LATER_RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
+    asked = await fix_lab.call("alice", "POST", f"/api/v1/runs/{LATER_RUN}/fixes", {})
+    assert (asked.status_code, asked.json()["detail"]) == (409, NOT_LIVE_YET)
+    assert len(fix_lab.runtime.started) == 1, "only the first fix started"
+
+
+@pytest.mark.parametrize("unread", ["execution", "version"])
+async def test_a_run_whose_n8n_version_can_t_be_read_offers_no_fix(fix_lab: FixLab, unread: str):
+    """Code can't tell the run ran the version it names, so a fix of that version may not help."""
+    use_case_id = await fix_lab.set_up_and_stop()
+    if unread == "execution":
+        fix_lab.records.version_id = None
+    else:
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET n8n_version_id = NULL WHERE use_case_id = %s",
+                (use_case_id,),
+            )
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (False, NOT_LIVE_YET)
+    assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
+    assert fix_lab.runtime.started == []
 
 
 async def test_a_stop_on_a_block_s_own_error_is_offered_a_fix_though_it_can_be_retried(

@@ -78,6 +78,7 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
+from platform_api.builder.kept_keys import keys_kept_out
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
 from platform_api.builder.versions import authors_from, changed_words
 from platform_api.builder.workflow_report import WorkflowReport
@@ -861,14 +862,16 @@ class Fixes:
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
         record = await self._records.read(run_id)
-        # A fix starts from the version the run names. A test run beside it ran another one.
-        if record is not None and record.beside:
+        # A fix starts from the version the run names, so only when n8n ran that version. A test
+        # run runs n8n's draft, which a change or a failed fix test may have left there.
+        if record is None or record.version_id is None:
+            return Refused(NOT_LIVE_YET)
+        if record.version_id != await self._n8n_version_of(created):
             return Refused(NOT_LIVE_YET)
         ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
         if ran is None:
             return Refused(NOT_HELD)
-        nodes: Mapping[str, str] = {} if record is None else record.nodes
-        stopped_at = [name for name, state in nodes.items() if state == "failed"]
+        stopped_at = [name for name, state in record.nodes.items() if state == "failed"]
         kinds = {b.name: b.type for b in ran.plan.blocks}
         if not stopped_at or not set(stopped_at) <= kinds.keys():
             return Refused(CANT_TELL)
@@ -885,6 +888,18 @@ class Fixes:
             if model is None:
                 return Refused(NO_MODEL)
         return _Ready(events, created, failure, model, ran, stopped_at)
+
+    async def _n8n_version_of(self, created: RunCreatedData) -> str | None:
+        """The n8n version that holds the version the run names, or None when none does."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT n8n_version_id FROM builder.use_case_versions"
+                    " WHERE use_case_id = %s AND version = %s",
+                    (created.use_case_id, created.use_case_version),
+                )
+            ).fetchone()
+        return None if row is None else row["n8n_version_id"]
 
     async def _workflow_refusal(
         self, conn: Any, created: RunCreatedData, ran: VersionPlan, now: datetime
@@ -1036,20 +1051,27 @@ class Fixes:
     ) -> None:
         """Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked
         to fix, and how the draft widened the change, so the refusal can be checked later (P3).
-        It is never a version: only a fix that stored none keeps one, or NotStored says why."""
+        It is never a version, and its cause is never the fix's `cause`, which only `store`
+        fills once it checked it. Only the first is kept, and only while the fix drafts: once it
+        stored a version, was handed back or was dropped, NotStored says so. The draft is kept
+        with each key kept out, and a reader treats it as untrusted data."""
         async with self._db.transaction("builder") as uow:
             kept = await (
                 await uow.conn.execute(
-                    "UPDATE builder.fixes SET refused_plan = %s, refused_by = %s,"
-                    " cause = coalesce(cause, %s) WHERE fix_id = %s AND run_id = %s"
-                    " AND stored_at IS NULL RETURNING fix_id",
-                    (
-                        json(refused.model_dump(mode="json")),
-                        widened_by,
-                        None if cause is None else json(cause.model_dump(mode="json")),
-                        fix_id,
-                        run_id,
-                    ),
+                    "UPDATE builder.fixes SET refused_plan = coalesce(refused_plan, %(plan)s),"
+                    " refused_by = CASE WHEN refused_plan IS NULL THEN %(by)s"
+                    " ELSE refused_by END,"
+                    " refused_cause = CASE WHEN refused_plan IS NULL THEN %(cause)s"
+                    " ELSE refused_cause END"
+                    " WHERE fix_id = %(fix_id)s AND run_id = %(run_id)s AND stored_at IS NULL"
+                    " AND handed_back_at IS NULL AND dropped_at IS NULL RETURNING fix_id",
+                    {
+                        "plan": json(keys_kept_out(refused).plan.model_dump(mode="json")),
+                        "by": widened_by,
+                        "cause": None if cause is None else json(cause.model_dump(mode="json")),
+                        "fix_id": fix_id,
+                        "run_id": run_id,
+                    },
                 )
             ).fetchone()
         if kept is None:

@@ -113,6 +113,9 @@ MOST_SCENARIOS_TRIED: Final = 20
 """The scenarios a fix holds, its replay of the stop included: as many as platform-api's
 simulation route takes in one call."""
 TURN_TIMEOUT_SECONDS: Final = 60.0
+KEEP_REFUSED_SECONDS: Final = 5.0
+"""The most keeping a refused draft may take, so a slow platform-api never costs the hand-back
+its reason."""
 RESULT_LIMIT: Final = 20_000
 UNKNOWN: Final = "unknown:"
 """How platform-api marks a reach it couldn't read, as `unknown:<block>`."""
@@ -752,7 +755,7 @@ class _Fix:
         if isinstance(scope, Inside):
             changed = tuple(name for name in scope.changed if name in change_only)
             return DraftTried(
-                round_, failed_part, "inside", change_only, plan=drafted, changed=changed
+                round_, failed_part, "inside", change_only, plan=scope.plan, changed=changed
             )
         widened_by: FixWidening = scope.by
         return DraftTried(
@@ -1018,13 +1021,15 @@ class _Fix:
         self.ledger.handoffs += 1
         return Handed(result, self.ledger.handoffs)
 
-    def _in_time[T](self, who: str, ask: Callable[[float], T]) -> T | None | _Late:
-        """What `ask` gave back by the deadline, None when it failed, or `_LATE` when it was
-        still working then. It runs in a thread of its own, in a copy of this context, so the
-        model calls it makes count toward the fix's cost. A thread still working at the deadline
-        is left behind: it holds no lock and writes nothing, and what it gives back is never
-        read. Only the error's type is logged: its words can quote the run."""
-        seconds = self._seconds_left()
+    def _in_time[T](
+        self, who: str, ask: Callable[[float], T], most: float | None = None
+    ) -> T | None | _Late:
+        """What `ask` gave back by the deadline, or within `most` seconds, None when it failed,
+        or `_LATE` when it was still working then. It runs in a thread of its own, in a copy of
+        this context, so the model calls it makes count toward the fix's cost. A thread still
+        working then is left behind: it holds no lock and writes nothing, and what it gives back
+        is never read. Only the error's type is logged: its words can quote the run."""
+        seconds = self._seconds_left() if most is None else min(self._seconds_left(), most)
         done = threading.Event()
         answers: list[T] = []
         errors: list[Exception] = []
@@ -1128,7 +1133,9 @@ class _Fix:
             return
         revisions = self._parts.revisions
         self._in_time(
-            "refused draft", lambda seconds: revisions.keep_refused(refused, cause, by, seconds)
+            "refused draft",
+            lambda seconds: revisions.keep_refused(refused, cause, by, seconds),
+            most=KEEP_REFUSED_SECONDS,
         )
 
     def _hand_back(

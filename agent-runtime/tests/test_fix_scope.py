@@ -96,17 +96,17 @@ def key_like() -> str:
 
 
 def test_a_draft_that_changes_nothing_stays_inside_and_changes_nothing():
-    assert PlanScope(CATALOGUE).check(STOPPED, STOPPED, [READ]) == Inside(())
+    assert PlanScope(CATALOGUE).check(STOPPED, STOPPED, [READ]) == Inside((), STOPPED)
 
 
 def test_a_new_path_on_the_same_host_is_a_small_fix():
     renamed = fixed(url=RELEASES.replace("langgraph", "langgraph-py"))
-    assert scope_of(STOPPED, renamed, (READ,), CATALOGUE) == Inside((READ,))
+    assert scope_of(STOPPED, renamed, (READ,), CATALOGUE) == Inside((READ,), renamed)
 
 
 def test_an_expression_that_reads_a_moved_field_is_a_small_fix():
     moved = fixed(PROPOSE, title="={{ 'New release ' + $json.release.tag }}")
-    assert scope_of(STOPPED, moved, (PROPOSE,), CATALOGUE) == Inside((PROPOSE,))
+    assert scope_of(STOPPED, moved, (PROPOSE,), CATALOGUE) == Inside((PROPOSE,), moved)
 
 
 @pytest.mark.parametrize(
@@ -176,7 +176,7 @@ def test_a_draft_that_moves_or_drops_a_key_the_platform_kept_out_touches_a_key()
             ]
         }
     )
-    assert scope_of(kept, kept, (READ,), CATALOGUE) == Inside(())
+    assert scope_of(kept, kept, (READ,), CATALOGUE) == Inside((), kept)
     found = scope_of(kept, moved, (READ,), CATALOGUE)
     assert isinstance(found, Widened) and found.by == "adds_a_key"
 
@@ -243,7 +243,7 @@ MISSING_ITEMS = "={{ $items('No such block')[0].json.x }}"
 @pytest.mark.parametrize("fixed_value", ["={{ $json.x }}", "x", ""])
 def test_a_fix_may_remove_a_read_of_a_block_that_isn_t_there(stopped: str, fixed_value: str):
     found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,), CATALOGUE)
-    assert found == Inside((EDIT,))
+    assert found == Inside((EDIT,), _set_plan(fixed_value))
 
 
 @pytest.mark.parametrize(
@@ -296,8 +296,8 @@ def test_an_expression_already_in_the_stopped_version_may_stay_as_it_is():
         else b
         for b in stopped.blocks
     ]
-    found = scope_of(stopped, stopped.model_copy(update={"blocks": renamed}), (READ,), CATALOGUE)
-    assert found == Inside((READ,))
+    fixed_plan = stopped.model_copy(update={"blocks": renamed})
+    assert scope_of(stopped, fixed_plan, (READ,), CATALOGUE) == Inside((READ,), fixed_plan)
 
 
 @pytest.mark.parametrize(
@@ -518,14 +518,17 @@ def _walk_11_widened(fixed: WorkflowPlan, stopped: WorkflowPlan | None = None) -
     ids=["mode", "every default", "none"],
 )
 def test_walk_11_a_fix_that_writes_out_n8n_s_defaults_stays_inside(written: dict[str, Any]):
+    """It goes on written as the stopped version writes it, with each default left out again."""
     fixed = _walk_11("={{ $json.x }}", **written)
-    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == Inside((EDIT,))
-    assert PlanScope(CATALOGUE).check(_walk_11(), fixed, [EDIT]) == Inside((EDIT,))
+    inside = Inside((EDIT,), _walk_11("={{ $json.x }}"))
+    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == inside
+    assert PlanScope(CATALOGUE).check(_walk_11(), fixed, [EDIT]) == inside
 
 
 def test_a_default_written_out_where_the_stopped_version_wrote_it_reads_the_same():
     stopped = _walk_11(mode="manual")
-    assert scope_of(stopped, _walk_11("x"), (EDIT,), CATALOGUE) == Inside((EDIT,))
+    found = scope_of(stopped, _walk_11("x"), (EDIT,), CATALOGUE)
+    assert found == Inside((EDIT,), _walk_11("x", mode="manual"))
 
 
 def test_a_default_written_out_in_a_block_not_named_is_no_change():
@@ -536,7 +539,7 @@ def test_a_default_written_out_in_a_block_not_named_is_no_change():
         for block in _walk_11("x").blocks
     ]
     fixed = _walk_11().model_copy(update={"blocks": blocks})
-    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == Inside((EDIT,))
+    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == Inside((EDIT,), _walk_11("x"))
 
 
 @pytest.mark.parametrize(

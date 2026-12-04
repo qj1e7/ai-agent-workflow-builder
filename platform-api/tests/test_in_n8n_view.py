@@ -122,23 +122,6 @@ async def test_a_run_through_the_real_calls_waits_at_the_yes_then_reads_n8n_s_re
     assert ended.nodes["Create tickets"] == "done"
 
 
-@pytest.mark.anyio
-async def test_a_test_run_beside_the_version_in_use_reads_as_one(wl: Writes):
-    """Its spec says it ran a version beside the one it names, so no fix starts from that one."""
-    await check(wl, "101")
-    run = await wl.run()
-    views = RunsInN8n(wl.h.db, Ran({}))
-    read = await views.read(run.run_id)
-    assert read is not None and not read.beside
-    async with wl.h.db.transaction("orchestration") as uow:
-        await uow.conn.execute(
-            "UPDATE orchestration.runs SET spec = spec || '{\"beside\": true}' WHERE run_id = %s",
-            (run.run_id,),
-        )
-    read = await views.read(run.run_id)
-    assert read is not None and read.beside
-
-
 def test_only_a_block_that_can_t_run_here_is_off_and_http_request_works():
     """DG10: n8n runs every block it loads once a version is deployed, HTTP Request included, so
     only one n8n never loads, or one the platform holds, is off."""
