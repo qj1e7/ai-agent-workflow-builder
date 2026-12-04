@@ -781,9 +781,12 @@ class Builder:
             return await names_in_use(conn, "")
 
     async def get_use_case(
-        self, use_case_id: str, viewer: Principal | None = None
+        self, use_case_id: str, viewer: Principal | None = None, *, runs: bool = True
     ) -> UseCaseView | None:
-        """None for a deleted use case too: it has left the list until it is restored."""
+        """None for a deleted use case too: it has left the list until it is restored. With
+        `runs` False the view holds no last run and nothing that needs you, and reads no run: a
+        read made to work something else out, such as a run spec, which a retry check makes for
+        a stopped run, must not read the runs again, or each read checks the runs that asked."""
         async with self._db.connection("builder") as conn:
             cursor = await conn.execute(
                 _CURRENT_VERSION + " WHERE u.use_case_id = %s AND u.deleted_at IS NULL",
@@ -794,7 +797,7 @@ class Builder:
             return None
         saved = await self._schedules.get(UseCaseId(use_case_id))
         schedules = {} if saved is None else {saved.use_case_id: saved}
-        view = (await self._views([row], schedules, viewer))[0]
+        view = (await self._views([row], schedules, viewer, runs=runs))[0]
         if view.state != "changed_outside":
             return view
         off = await self._deployed_with_approval_off(use_case_id, view.version)
@@ -820,6 +823,8 @@ class Builder:
         rows: Sequence[Mapping[str, Any]],
         schedules: Mapping[UseCaseId, SavedSchedule],
         viewer: Principal | None,
+        *,
+        runs: bool = True,
     ) -> list[UseCaseView]:
         agent_cases = [
             (row["use_case_id"], row["version"])
@@ -829,7 +834,7 @@ class Builder:
         agents = await self._cards.agents_of(agent_cases)
         newest = (
             {}
-            if self._history is None
+            if self._history is None or not runs
             else await self._history.newest_runs(
                 [UseCaseId(row["use_case_id"]) for row in rows], viewer
             )
@@ -861,7 +866,7 @@ class Builder:
         ]
         needing: Mapping[UseCaseId, str] = (
             {}
-            if self._history is None or viewer is None
+            if self._history is None or viewer is None or not runs
             else await self._history.needing_you(viewer, off_workflows(views))
         )
         operator = viewer is not None and Role.OPERATOR in viewer.roles
@@ -2017,7 +2022,7 @@ class Builder:
         )
 
     async def run_spec_for(self, use_case_id: UseCaseId) -> RunSpec | None | NothingToCheck:
-        view = await self.get_use_case(use_case_id)
+        view = await self.get_use_case(use_case_id, runs=False)
         return None if view is None else await self._spec_of(view)
 
     async def _target(self, use_case_id: str) -> N8nTarget | None:

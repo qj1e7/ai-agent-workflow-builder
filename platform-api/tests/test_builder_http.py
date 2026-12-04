@@ -1837,6 +1837,21 @@ async def test_builder_asks_only_for_the_workflows_it_shows(front: Front):
     assert front.book.asked == [[first]]
 
 
+async def test_walk8_a_run_spec_never_reads_the_runs_the_workflow_view_reads(front: Front):
+    """The retry check of a stopped run reads its workflow's run spec, and the view the spec was
+    made from read the workflow's newest runs, which checked them again, until a time limit cut
+    it off: every Home, list and run read paid two seconds of that. A spec needs no run."""
+    first = await make_workflow(front, "One")
+    front.book.asked.clear()
+    front.book.viewers.clear()
+
+    spec = await front.builder.run_spec_for(UseCaseId(first))
+
+    assert spec is not None
+    assert front.book.asked == [], "no run was read to make the spec"
+    assert front.book.viewers == []
+
+
 async def start_over_http(
     front: Front, use_case_id: str, key: str, body: dict[str, bool] | None = None
 ) -> None:

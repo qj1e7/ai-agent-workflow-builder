@@ -14,10 +14,13 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
-import { AGAIN_TITLE, APPROVE_AND_DEPLOY, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, ON_PRACTICE_SYSTEMS, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
+import { SimulationResult } from './SimulationResult'
 import styles from './Drafted.module.css'
+
+const NO_TRY_AGAIN = { pending: false, press: () => undefined }
 
 const notFound = (error: unknown): boolean => error instanceof ApiError && error.status === 404
 
@@ -278,6 +281,18 @@ export function DeployApproval({ view, now = new Date() }: { view: DeployApprova
         <Words segments={report.in_short} />
       </p>
       {view.fix ? <FixEvidence fix={view.fix} /> : null}
+      {view.approvers ? (
+        <section className={styles['more']} aria-label={WHO_APPROVES_EACH_RUN}>
+          <h2 className={styles['kind']}>{WHO_APPROVES_EACH_RUN}</h2>
+          <p>{askWho(view.approvers, view.approval.sent_by)}</p>
+        </section>
+      ) : null}
+      {view.simulation ? (
+        <section className={styles['more']} aria-label={ON_PRACTICE_SYSTEMS}>
+          <h2 className={styles['kind']}>{ON_PRACTICE_SYSTEMS}</h2>
+          <SimulationResult simulation={{ ...view.simulation, can_try_again: false }} tryAgain={NO_TRY_AGAIN} closing="deploy" />
+        </section>
+      ) : null}
       <section className={styles['more']} aria-label="What it reads and changes">
         <h2 className={styles['kind']}>What it reads and changes</h2>
         <Touches touches={report.touches} />

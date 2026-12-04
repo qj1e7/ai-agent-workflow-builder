@@ -26,7 +26,7 @@ interface SlimListProps {
 
 /**
  * The glance beside the chat (the sketch's slim list): the Needs you count, which opens Needs you beside the chat, then each workflow as
- * its state mark and its name, as the sketch draws it. The mark says the pill's words, so it reads no run. The full tiles stay on Home's board.
+ * its state mark and its name, as the sketch draws it, under a heading that says they are workflows in every state, so the count above never reads as their number (principle 7). The mark says the pill's words, so it reads no run. The full tiles stay on Home's board.
  */
 export function SlimList({ board, needs, operator, problem }: SlimListProps) {
   const label = operator ? 'Your workflows' : 'Workflows'
@@ -42,14 +42,17 @@ export function SlimList({ board, needs, operator, problem }: SlimListProps) {
       )}
       {problem}
       {board.tiles.length + board.drafted.length > 0 ? (
-        <ul className={styles['rows']} aria-label={label}>
-          {board.tiles.map(({ useCase }) => (
-            <WorkflowRow key={useCase.use_case_id} useCase={useCase} />
-          ))}
-          {board.drafted.map((item) => (
-            <DraftedRow key={item.drafted_id} item={item} />
-          ))}
-        </ul>
+        <>
+          <h2 className={styles['heading']}>{label}</h2>
+          <ul className={styles['rows']} aria-label={label}>
+            {board.tiles.map(({ useCase }) => (
+              <WorkflowRow key={useCase.use_case_id} useCase={useCase} />
+            ))}
+            {board.drafted.map((item) => (
+              <DraftedRow key={item.drafted_id} item={item} />
+            ))}
+          </ul>
+        </>
       ) : null}
       <Link to="/workflows" className={styles['see']}>
         See all

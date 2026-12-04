@@ -415,5 +415,7 @@
       "can_try_again": false
     }
   },
-  "again": null
+  "again": null,
+  "simulation": null,
+  "approvers": null
 }

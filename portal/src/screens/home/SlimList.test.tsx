@@ -62,6 +62,15 @@ describe('the slim list beside the chat', () => {
     expect(html).not.toMatch(/<a[^>]*>Needs you/)
   })
 
+  it('walk 8: says the rows are the person’s workflows, in every state, so the count above never reads as their number', () => {
+    const html = draw([made('a', { needs_you: 'stopped' }), made('b')], { needs: 5 })
+    expect(html).toMatch(/<h2[^>]*>Your workflows<\/h2>/)
+    expect(html.indexOf('Needs you')).toBeLessThan(html.indexOf('Your workflows</h2>'))
+    expect(html.indexOf('Your workflows</h2>')).toBeLessThan(html.indexOf('Workflow a'))
+    expect(draw([made('a')], { operator: false })).toMatch(/<h2[^>]*>Workflows<\/h2>/)
+    expect(draw([], { needs: 2 })).not.toContain('<h2')
+  })
+
   it('ends with See all, to Workflows', () => {
     expect(draw([made('a')])).toMatch(/<a[^>]*href="\/workflows"[^>]*>See all<\/a>/)
   })

@@ -1257,3 +1257,49 @@ def test_with_no_tell_flow_a_tell_never_claims_it_tells_the_team_and_says_what_i
         "nothing goes out until whoever set up the platform sets it up. It changes nothing."
     )
     assert "tells the team" not in text(report.in_short)
+
+
+def ask_without_a_write(approvers: int | None) -> Doc:
+    """Start, then an Ask an Approver step, then Edit Fields on its Yes exit: nothing is written."""
+    parameters: dict[str, Any] = {} if approvers is None else {"approvers": approvers}
+    return {
+        "name": "Ask only",
+        "nodes": [
+            {"name": "Start", "type": "CUSTOM.wabStartFromPortal", "typeVersion": 1},
+            {
+                "name": "Ask an Approver",
+                "type": "CUSTOM.wabAskForYes",
+                "typeVersion": 1,
+                "parameters": parameters,
+            },
+            {"name": "Edit Fields", "type": "n8n-nodes-base.set", "typeVersion": 3.4},
+        ],
+        "connections": {
+            "Start": {"main": [[{"node": "Ask an Approver", "type": "main", "index": 0}]]},
+            "Ask an Approver": {
+                "main": [[], [{"node": "Edit Fields", "type": "main", "index": 0}]]
+            },
+        },
+        "settings": {},
+    }
+
+
+@pytest.mark.parametrize(
+    ("approvers", "who"),
+    [
+        (None, "an Approver says yes"),
+        (1, "an Approver says yes"),
+        (2, "2 Approvers say yes, one after the other"),
+    ],
+)
+def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
+    approvers: int | None, who: str
+) -> None:
+    said = text(report_of(ask_without_a_write(approvers)).in_short)
+    assert "It changes nothing." in said
+    assert f"An Ask an Approver step holds each run until {who}." in said
+
+
+def test_a_workflow_with_no_ask_step_keeps_its_short_words() -> None:
+    said = text(report_of(react()).in_short)
+    assert "Ask an Approver" not in said

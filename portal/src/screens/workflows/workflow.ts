@@ -52,16 +52,17 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
 
 /** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide. Null when no step stands before its writes. */
-export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number } | null => {
+export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number; readonly writes: boolean } | null => {
   const step = useCase.plan.find((block) => block.kind === 'approval')
-  return step ? { approvers: step.approvers ?? 1 } : null
+  return step ? { approvers: step.approvers ?? 1, writes: useCase.plan.some((block) => block.kind === 'write_action') } : null
 }
 
 /**
  * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
  * Approvers decide in the Portal, and Teams carries the notice.
  */
-export function approvalRule(approvers: number): string {
+export function approvalRule(approvers: number, writes = true): string {
+  if (!writes) return `Each run waits at the Ask an Approver step for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers, one after the other`}. Approvers get a notice in Teams.`
   return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
 }
 

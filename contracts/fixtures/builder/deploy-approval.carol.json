@@ -381,5 +381,7 @@
   "after_yes": null,
   "fix": null,
   "change": null,
-  "again": null
+  "again": null,
+  "simulation": null,
+  "approvers": null
 }

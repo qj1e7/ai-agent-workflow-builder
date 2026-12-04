@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { ApiProvider } from '../../api/context'
 import { fixKey, startedKey } from '../../api/fixQueries'
+import { keys } from '../../api/queries'
 import { createDevSession } from '../../api/session'
 import type { FixView } from '../../api/types'
 import { FixSection } from './FixPanel'
@@ -48,6 +49,7 @@ interface Given {
 function draw(given: Given = {}): string {
   const queryClient = new QueryClient()
   queryClient.setQueryData(['me', scope], OPERATOR)
+  queryClient.setQueryData(keys.useCaseChange(scope, 'uc_01JB9'), { use_case_id: 'uc_01JB9', sandbox: 'available', can_change: true, why_not: null, change: null })
   if (given.view) queryClient.setQueryData(fixKey(scope, given.view.fix_id), given.view)
   if (given.started) queryClient.setQueryData(startedKey(scope, 'run_01JB9'), given.started)
   return renderToStaticMarkup(
@@ -105,8 +107,8 @@ describe('the button on a stopped run', () => {
     const offer = { can: false, why_not: 'A fix can’t change a block’s code. Change it through a sandbox copy instead.', instead: 'change' as const }
     for (const next of ['retry', 'report'] as const) {
       const html = draw({ next, offer })
-      expect(buttons(html)).toEqual([])
-      expect(links(html)).toEqual([['/workflows/uc_01JB9', 'Change it']])
+      expect(buttons(html)).toEqual(['Change it (opens in a new tab)'])
+      expect(links(html), 'Change it opens the sandbox copy, never the workflow page it started from').toEqual([])
       expect(text(html)).toContain(offer.why_not)
     }
     expect(draw({ next: 'retry', offer, operator: false })).toBe('')

@@ -11,6 +11,7 @@ vi.mock('../home/HomeItem', () => ({
   RetryButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
   TestAgainButton: ({ label, useCaseId }: { label: string; useCaseId: string }) => <button type="button" data-test-again={useCaseId}>{label}</button>,
 }))
+vi.mock('./ChangeIt', () => ({ CHANGE_IT: 'Change it', ChangeIt: ({ useCaseId }: { useCaseId: string }) => <button type="button" data-change-it={useCaseId}>Change it</button> }))
 vi.mock('./Report', () => ({ ReportToSupport: ({ found }: { found: string }) => <div data-report="form" data-found={found}>Report to support form</div> }))
 
 const ADVICE = troubleshooting as TroubleshootingOut
@@ -142,7 +143,8 @@ describe('the next step', () => {
 
   it('offers Change it on the workflow’s page when the platform names a change', () => {
     const html = drawFor('change')
-    expect(html).toContain('href="/workflows/uc_1"')
+    expect(html).toContain('data-change-it="uc_1"')
+    expect(html).not.toContain('href="/workflows/uc_1"')
     expect(text(html)).toContain(CHANGE_IT)
     expect(html).not.toContain('data-report')
     expect(text(drawFor('change', APPROVER))).toContain(OPERATORS_CHANGE)

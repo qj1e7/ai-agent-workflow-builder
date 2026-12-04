@@ -587,3 +587,28 @@ async def test_a_revision_never_tried_is_tried_as_the_workflow_it_is_set_up_as(
     assert await bench.digests() == [page["digest"]]
     await bench.drafted.settle()
     assert len(bench.driver.versions) == 2
+
+
+async def test_walk8_the_approver_s_page_shows_the_cases_and_the_ask_step_the_card_showed(
+    bench: Bench,
+):
+    """Carol's card shows the practice cases, so the deploy approval page shows Bob the same
+    ones, with their results and how many Approvers the Ask an Approver step asks."""
+    view = await bench.start()
+    await bench.drafted.settle()
+    card = await bench.read(view["drafted_id"], "carol")
+    sent = await bench.call(
+        "carol",
+        "POST",
+        f"/api/v1/drafted-workflows/{view['drafted_id']}/deploy",
+        {"revision": view["revision"]},
+    )
+    assert sent.status_code == 200, sent.text
+    approval_id = sent.json()["approval"]["approval_id"]
+
+    page = (await bench.call("bob", "GET", f"/api/v1/deploy-approvals/{approval_id}")).json()
+
+    assert page["simulation"] == {**card["simulation"], "can_try_again": False}
+    assert (page["simulation"]["state"], page["simulation"]["tried"]) == ("done", 6)
+    assert [c["verdict"] for c in page["simulation"]["cases"]].count("failed") == 1
+    assert page["approvers"] == 1

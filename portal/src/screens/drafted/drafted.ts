@@ -223,6 +223,13 @@ export const GONE_WORDS = {
 
 export const DEPLOY_TO_LIVE = 'Deploy to live'
 export const APPROVE_AND_DEPLOY = 'Approve and deploy'
+export const WHO_APPROVES_EACH_RUN = 'Who approves each run'
+export const ON_PRACTICE_SYSTEMS = 'On practice systems'
+
+/** Who says yes on each run at the workflow's Ask an Approver step, as the workflow page says it, for the person who sent the draft. */
+export const askWho = (approvers: number, sentBy: string): string =>
+  approvers === 1 ? `Any Approver but ${sentBy}, in the Portal.` : `${approvers} Approvers but ${sentBy}, one after the other, in the Portal.`
+
 export const WAITING_FOR_APPROVER = 'Waiting for an Approver. You can’t approve your own draft.'
 export const APPROVAL_OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
 export const DEPLOYING = 'It’s being deployed to live now.'

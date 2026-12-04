@@ -309,6 +309,12 @@ SOMEONE_STARTS = "When someone starts it"
 NOTHING_STARTS = "Nothing starts it. When it runs"
 CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
+ASK_HOLDS = {
+    1: " An Ask an Approver step holds each run until an Approver says yes.",
+    2: " An Ask an Approver step holds each run until 2 Approvers say yes, one after the other.",
+}
+"""Said of a version with an Ask an Approver step and no write: its steps after the yes change
+nothing, yet the run still waits for the Approvers."""
 NOT_YET = "Can’t run on this platform"
 NOT_CONNECTED = "Not connected, so it never runs"
 WAITS = {
@@ -440,7 +446,11 @@ def _report(
     return WorkflowReport(
         name,
         graded.grade,
-        _in_short(_when(flow, document, team.time_zone, awaiting), touches),
+        _in_short(
+            _when(flow, document, team.time_zone, awaiting),
+            touches,
+            asked_approvers(document) or 0,
+        ),
         tuple(_step(version, n) for n in order),
         touches,
         flags,
@@ -938,6 +948,15 @@ def _asked_by(document: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def asked_approvers(document: Mapping[str, Any]) -> int | None:
+    """How many Approvers the version's Ask an Approver steps ask, the most any one asks, whether
+    or not a write follows. None when it has no step, or the checker can't read it."""
+    try:
+        return max((g.approvers for g in guarded_by_asks(document)), default=None)
+    except Unreadable:
+        return None
+
+
 def each_run_approvers(document: Mapping[str, Any]) -> int | None:
     """How many Approvers decide on each run before the version's own writes, one after the other:
     the fewest any Ask an Approver step that guards one of them asks. None when some path reaches
@@ -1002,7 +1021,7 @@ def _when(
     return (NOTHING_STARTS,)
 
 
-def _in_short(when: Words, touches: Sequence[Touch]) -> Words:
+def _in_short(when: Words, touches: Sequence[Touch], asks: int = 0) -> Words:
     reads = list(
         dict.fromkeys((t.system, t.place, t.count) for t in touches if t.action == "reads")
     )
@@ -1016,6 +1035,8 @@ def _in_short(when: Words, touches: Sequence[Touch]) -> Words:
         said += [" It ", *phrase, "."]
     writes = any(t.action == "writes" for t in touches)
     said.append(CHANGES_NOTHING_ELSE if writes else CHANGES_NOTHING)
+    if asks and not writes:
+        said.append(ASK_HOLDS[asks])
     return tuple(said)
 
 

@@ -361,5 +361,7 @@
         "account": "ops@acme.test"
       }
     ]
-  }
+  },
+  "simulation": null,
+  "approvers": null
 }

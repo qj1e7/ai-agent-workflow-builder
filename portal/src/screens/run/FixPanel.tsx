@@ -3,7 +3,7 @@ import { useErrorWords } from '../../api/context'
 import { useAnswerFix, useDiscardFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
-import { CHANGE_IT } from './Outcome'
+import { ChangeIt } from './ChangeIt'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
@@ -50,9 +50,7 @@ function ChangeInstead({ useCaseId, words }: { useCaseId: string | undefined; wo
       <p className={styles['hint']}>{words}</p>
       {useCaseId ? (
         <div className={styles['buttons']}>
-          <ButtonLink variant="primary" to={`/workflows/${encodeURIComponent(useCaseId)}`}>
-            {CHANGE_IT}
-          </ButtonLink>
+          <ChangeIt useCaseId={useCaseId} primary />
         </div>
       ) : null}
     </>

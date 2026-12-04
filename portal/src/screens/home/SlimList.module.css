@@ -66,6 +66,14 @@ a.needs:active {
   color: var(--alert-text);
 }
 
+.heading {
+  margin: var(--space-2) 0 calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-semi);
+}
+
 .rows {
   display: flex;
   flex-direction: column;
