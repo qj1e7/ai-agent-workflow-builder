@@ -33,13 +33,14 @@ import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
 import liveApprovalOff from '../../../../contracts/fixtures/builder/use-case.live-approval-off.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
+import draftedTestFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { DeployAgainView, WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
-import { deployAgainKey } from '../../api/draftedQueries'
+import { deployAgainKey, draftedKey } from '../../api/draftedQueries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
 import { CHANGED_OUTSIDE, formatterFactory } from './workflow'
@@ -85,9 +86,11 @@ interface Setup {
   readonly drafted?: DraftedItemView[]
   /** What GET /api/v1/use-cases/{id}/deploy-again answered. Left out, no system moved. */
   readonly again?: DeployAgainView
+  /** What GET /api/v1/drafted-workflows/{drafted_id} answered for the drafted workflow the draft was set up from. */
+  readonly card?: DraftedWorkflowView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved, card }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -102,6 +105,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)
   if (drafted) queryClient.setQueryData(['drafted', scope, 'list', useCaseId], drafted)
   queryClient.setQueryData(deployAgainKey(scope, useCaseId), again)
+  if (card) queryClient.setQueryData(draftedKey(scope, card.drafted_id), card)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -766,6 +770,14 @@ describe('the page as the sketch lays it out', () => {
     expect(html).toMatch(/_primary_[^>]*>Test run<\/button>/)
     for (const needle of ['>Test run<', 'href="/?change=', 'More actions']) expect(at(html, needle), needle).toBeLessThan(at(html, 'sentence'))
     expect(html).not.toMatch(/class="[^"]*_actions_/)
+  })
+
+  it('offers the drafted workflow’s Deploy to live on a draft whose deploy’s test run failed, with why it stayed off', () => {
+    const card = draftedTestFailed as DraftedWorkflowView
+    const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
+    expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
+    expect(text(html)).toMatch(/The test run didn.t pass, so it stays off\./)
+    expect(text(html)).not.toContain('A draft. It runs only as a test')
   })
 
   it('shows a draft whose test run stopped as Draft alone, with no Test run mark and no Stopped banner', () => {
