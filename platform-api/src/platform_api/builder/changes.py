@@ -135,7 +135,9 @@ CHANGE_PREFIX: Final = "chg_"
 # The words people see. Each is listed under "Words to confirm" in the pull request.
 OPEN: Final = "Open in your sandbox copy."
 READ_BACK: Final = "Read back from the sandbox. Trying it on practice systems."
-CHECKED: Final = "Checked on practice systems. Deploy it to live when it's ready."
+CHECKED_ONLY: Final = "Checked on practice systems."
+CHECKED: Final = f"{CHECKED_ONLY} Deploy it to live when it’s ready."
+"""Said only to someone who can press Deploy to live now. Else the reason beside it says why not."""
 SENT: Final = "Waiting for an Approver."
 APPROVED: Final = "Approved. Trying it with a test run, which writes nothing."
 APPROVAL_OFF: Final = (
@@ -156,6 +158,7 @@ KEEPS_RUNNING: Final = "Version {base} keeps running."
 KEEPS_RUNNING_UNTIL_YES: Final = "Version {base} keeps running until an Approver says yes."
 KEEPS_RUNNING_UNTIL_DEPLOYED: Final = "The live version keeps running until you deploy the copy."
 STAYS_PAUSED: Final = "The workflow stays paused."
+STAYS_TURNED_OFF: Final = "The workflow stays turned off."
 COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
@@ -327,8 +330,10 @@ def and_meanwhile(
             then = KEEPS_RUNNING_UNTIL_DEPLOYED
         case On():
             then = (KEEPS_RUNNING_UNTIL_YES if until_yes else KEEPS_RUNNING).format(base=base)
-        case Paused() | ChangedOutside():
+        case Paused():
             then = STAYS_PAUSED
+        case ChangedOutside():
+            then = STAYS_TURNED_OFF
         case Draft() | Deleted() | None:
             return words
     return f"{words} {then}"
@@ -1261,13 +1266,16 @@ class Changes:
         operator = Role.OPERATOR in viewer.roles
         checks = await self._checks(row, state)
         why_not_deploy = await self._why_not_deploy(row, state, checks)
+        can_deploy = operator and why_not_deploy is None
         deploy = row.deploy
         return ChangeView(
             change_id=row.change_id,
             use_case_id=row.use_case_id,
             name=row.name,
             state=state,
-            said=await self._said(row, state),
+            said=CHECKED_ONLY
+            if state == "checked" and not can_deploy
+            else await self._said(row, state),
             base_version=row.base_version,
             opened_by=row.opened_by,
             opened_by_name=names[row.opened_by],
@@ -1287,7 +1295,7 @@ class Changes:
             live_version=row.live_version,
             reason=row.reason if row.ended_why == "declined" else None,
             can_done=yours and state == "open",
-            can_deploy=operator and why_not_deploy is None,
+            can_deploy=can_deploy,
             why_not_deploy=None if state in OVER else why_not_deploy,
             approval_off=await self._deploys.approval_off() is not None,
             can_discard=operator and state in DISCARDS,
