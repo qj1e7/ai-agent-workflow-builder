@@ -5,13 +5,13 @@ so this reads every string in the package and fails on a straight apostrophe ins
 can't or n8n's, or closing one, as in the blocks' names.
 
 Code is left out: docstrings and comments, log calls, the API's descriptions (description= and
-summary=, and a constant passed as one) and the pattern of a regex call. STAYS_STRAIGHT lists the
-other strings that are not words for a person, each with why: a prompt or what a tool tells a
-model, kept as it is so cached answers and evals keep their keys, words matched against what a
-person typed or a model wrote, which come straight, and text that stands for what a person typed.
-An entry names a constant, function or method (`module::name`) for every string in it, or one
-exact string (`module::words`). An entry that no longer matches a straight string fails, so the
-list only shrinks."""
+summary=, a "description" entry, error_response and a constant passed as one) and the pattern of a
+regex call. STAYS_STRAIGHT lists the other strings that are not words for a person, each with why: a
+prompt or what a tool tells a model, kept as it is so cached answers and evals keep their keys,
+words matched against what a person typed or a model wrote, which come straight, and text that
+stands for what a person typed. An entry names a constant, function or method (`module::name`) for
+every string in it, or one exact string (`module::words`). An entry that no longer matches a
+straight string fails, so the list only shrinks."""
 
 import ast
 import re
@@ -32,6 +32,8 @@ REGEX_CALLS = frozenset(
     {"compile", "match", "fullmatch", "search", "sub", "subn", "findall", "finditer", "split"}
 )
 DESCRIBES = frozenset({"description", "summary"})
+DESCRIBED_BY = frozenset({"error_response"})
+"""platform_api.wire.error_response, which makes an API response's description."""
 
 PROMPT = "A prompt sent to a model, kept as it is so cached answers and evals keep their keys."
 TOOL = "What a tool or a check tells a model, never shown to a person."
@@ -153,6 +155,13 @@ def _left_out(tree: ast.Module) -> set[int]:
             all_in(node.value)
             if isinstance(node.value, ast.Name):
                 described.add(node.value.id)
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value in DESCRIBES:
+                    all_in(value)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in DESCRIBED_BY:
+                all_in(node)
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             receiver = node.func.value
             if isinstance(receiver, ast.Name) and receiver.id in LOGGERS:
@@ -292,6 +301,7 @@ def f(x: str) -> str:
     """A function's docstring."""
     model = Field(description="the API's words", alias="it's")
     other = Field(description=NAMES)
+    responses = {404: {"description": "It isn't there"}, 409: error_response("It's taken")}
     return f"{x}'s list"
 '''
     found = {(owner, words) for _, owner, words in straight_strings(source)}

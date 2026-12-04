@@ -6,10 +6,10 @@ inside a word, as in can't or n8n's, or closing one, as in other runs' files. Mi
 out, which are history.
 
 Code is left out: docstrings and comments, log calls, the API's descriptions (description= and
-summary=, and a constant passed as one) and the pattern of a regex call. STAYS_STRAIGHT lists the
-other strings that are not the platform's words, each with why. An entry names a constant,
-function or method (`module::name`) for every string in it, or one exact string
-(`module::words`). An entry that no longer matches a straight string fails, so the list only
+summary=, a "description" entry, error_response and a constant passed as one) and the pattern of a
+regex call. STAYS_STRAIGHT lists the other strings that are not the platform's words, each with why.
+An entry names a constant, function or method (`module::name`) for every string in it, or one exact
+string (`module::words`). An entry that no longer matches a straight string fails, so the list only
 shrinks."""
 
 import ast
@@ -31,6 +31,8 @@ REGEX_CALLS = frozenset(
     {"compile", "match", "fullmatch", "search", "sub", "subn", "findall", "finditer", "split"}
 )
 DESCRIBES = frozenset({"description", "summary"})
+DESCRIBED_BY = frozenset({"error_response"})
+"""platform_api.wire.error_response, which makes an API response's description."""
 
 MATCHED = "Matched against words that come with either apostrophe; the curly one sits beside it."
 STANDS_FOR_TYPED = "Stands for what a person typed, which the reply quotes as it was typed."
@@ -68,6 +70,13 @@ def _left_out(tree: ast.Module) -> set[int]:
             all_in(node.value)
             if isinstance(node.value, ast.Name):
                 described.add(node.value.id)
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value in DESCRIBES:
+                    all_in(value)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in DESCRIBED_BY:
+                all_in(node)
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             receiver = node.func.value
             if isinstance(receiver, ast.Name) and receiver.id in LOGGERS:
@@ -207,6 +216,7 @@ def f(x: str) -> str:
     """A function's docstring."""
     model = Field(description="the API's words", alias="it's")
     other = Field(description=NAMES)
+    responses = {404: {"description": "It isn't there"}, 409: error_response("It's taken")}
     return f"{x}'s list"
 '''
     found = {(owner, words) for _, owner, words in straight_strings(source)}
