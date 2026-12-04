@@ -39,6 +39,7 @@ from platform_api.orchestration.simulations import Simulation, SimulationRefused
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
 from tests.test_mock_setup import FakeSimulationN8n
+from tests.test_scenario_grades import ASK_TWO, EDIT, STOPPED_SET, set_then_ask
 from tests.test_scenarios import (
     GITHUB_URL,
     START,
@@ -58,6 +59,9 @@ EXIT_OF = {"no_answer": 0, "yes": 1, "no": 2}
 PLANNERS_RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
 """The release check the Planner lays out, with the yes the safety checker added (test_layout)."""
 IS_TRUE = re.compile(r"^=\{\{ \$json\.(\w+) \}\}$")
+READS_A_BLOCK = re.compile(r"\$(?:items)?\(\s*'([^']+)'")
+REFERENCED = "Referenced node doesn't exist"
+"""n8n 2.42.6's ExpressionError for $('X') or $items('X') when no block is named X (walk 8)."""
 
 
 class FakeMockGitHub:
@@ -147,6 +151,8 @@ class LineN8n(FakeSimulationN8n):
                 count, stop = self._github(node)
             elif node["type"] == "n8n-nodes-base.if":
                 count, exit_index = 1, if_exit(node, self.served.get(before or "", []))
+            elif node["type"] == "n8n-nodes-base.set":
+                count, stop = 1, set_stop(node, nodes)
             else:
                 count = 1
             ran[name] = "error" if stop else "success"
@@ -220,6 +226,13 @@ def if_exit(node: Mapping[str, Any], items: list[Any]) -> int:
     assert field is not None, condition["leftValue"]
     item = items[0] if items else {}
     return 0 if item.get(field.group(1)) is True else 1
+
+
+def set_stop(node: Mapping[str, Any], nodes: Mapping[str, Any]) -> str | None:
+    """n8n's Set block stops on a field that reads a block the workflow doesn't have."""
+    fields = ((node["parameters"].get("assignments") or {}).get("assignments")) or []
+    named = {m.group(1) for f in fields for m in READS_A_BLOCK.finditer(str(f.get("value", "")))}
+    return REFERENCED if named - set(nodes) else None
 
 
 def following(document: Mapping[str, Any], name: str, exit_index: int) -> str | None:
@@ -637,6 +650,37 @@ async def test_a_scenario_names_how_it_ended_where_it_stopped_and_its_plays(stac
         "Read releases",
     )
     assert [(p.block, p.serve) for p in graded.plays] == [("Read releases", "not_found")]
+
+
+FIX_CASES = [
+    {"kind": "happy_path"},
+    {"kind": "approver_says_no"},
+    {"kind": "happy_path", "name": "replay_the_stop"},
+]
+"""The cases a fix of walk 8's workflow holds: code's templates and its replay of the stop."""
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("read", STOPPED_SET, ids=["$()", "$items()"])
+async def test_a_fix_that_takes_out_a_read_of_a_block_that_isn_t_there_passes_its_cases(
+    stack: Stack, read: str
+) -> None:
+    """Walk 8's blocker, end to end on the simulation: a workflow with an Ask step for two
+    Approvers and no write stops at its Set block, and the fix's change gets every case past it,
+    to the end the workflow says, with nothing to approve."""
+    stopped = await stack.simulate(set_then_ask(read), FIX_CASES)
+    assert verdicts(stopped) == dict.fromkeys(
+        ("happy_path", "approver_says_no", "replay_the_stop"), "failed"
+    )
+    assert isinstance(stopped, Simulation)
+    assert {(g.stopped_at, g.ending) for g in stopped.results} == {(EDIT, "failed")}
+    fixed = await stack.simulate(set_then_ask("={{ $json.x }}"), FIX_CASES)
+    assert verdicts(fixed) == dict.fromkeys(
+        ("happy_path", "approver_says_no", "replay_the_stop"), "passed"
+    )
+    assert isinstance(fixed, Simulation)
+    assert {g.ending for g in fixed.results} == {"nothing_new"}
+    assert all(g.ran[-2:] == (ASK_TWO, "Nothing to change") for g in fixed.results)
 
 
 def test_the_gateway_falls_back_to_the_templates_and_says_why(gw: GatewayWithRuns) -> None:
