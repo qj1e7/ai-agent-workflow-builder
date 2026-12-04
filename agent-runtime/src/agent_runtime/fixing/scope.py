@@ -197,7 +197,7 @@ def scope_of(
     for name in changed:
         if (widening := _widening(before[name], after[name])) is not None:
             return Widened(widening)
-    return Inside(tuple(changed))
+    return Inside(tuple(changed), fixed)
 
 
 def written_as_stopped(

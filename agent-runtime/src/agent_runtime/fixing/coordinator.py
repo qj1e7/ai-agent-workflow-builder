@@ -752,7 +752,7 @@ class _Fix:
         if isinstance(scope, Inside):
             changed = tuple(name for name in scope.changed if name in change_only)
             return DraftTried(
-                round_, failed_part, "inside", change_only, plan=drafted, changed=changed
+                round_, failed_part, "inside", change_only, plan=scope.plan, changed=changed
             )
         widened_by: FixWidening = scope.by
         return DraftTried(
