@@ -61,6 +61,7 @@ NAMES: Mapping[str, str] = {
     "db.bench.example": "198.18.0.5",
     "db.public.example": "93.184.216.34",
     "ghe.example.test": "203.0.113.16",
+    "api.github.com": "140.82.112.5",
 }
 """What each name resolves to. sneaky.example.test answers with the database's address."""
 GIVEN: dict[KeySystem, N8nKey] = {
@@ -607,7 +608,7 @@ SETTINGS_JIRA = N8nKey(
 JIRA_PLACE = ("https://jira.example.test", "bot@a")
 
 
-def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
+def wired(sk: Lab, keys: PlatformKeys, addresses: PlatformAddresses = ADDRESSES) -> SystemKeys:
     """Settings, Systems as wiring builds it, over these keys."""
 
     async def pin() -> str:
@@ -617,7 +618,7 @@ def wired(sk: Lab, keys: PlatformKeys) -> SystemKeys:
         sk.db,
         keys,
         api_for(sk.n8n),
-        ADDRESSES,
+        addresses,
         People(sk.db),
         pin,
     )
@@ -745,6 +746,49 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     assert (in_use.address, in_use.account) == ("https://jira-b.example.test", "carol@b")
     row = await sk.row("jira")
     assert row is not None and row["from_settings"] is False
+
+
+LOCAL_STACK = PlatformAddresses(
+    frozenset({"platform-api", "n8n", "postgres", "sandbox.localhost", "blocks-api"}),
+    resolve=resolve,
+)
+"""The local stack's own hosts as walk 4 found them: sandbox.localhost, the sandbox editor's name
+for people's browsers, and blocks-api resolve to nothing inside platform-api."""
+
+
+async def test_a_platform_host_that_resolves_to_nothing_stops_only_an_address_that_names_it(
+    sk: Lab,
+):
+    """Walk 4, major 2: one platform host that resolved to nothing refused every save. Now GitHub
+    is added and Jira moves, and an address naming that host, or resolving to a platform address
+    that does resolve, is still refused before n8n is asked."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt()
+    await keys.sweep()
+    systems = wired(sk, keys, LOCAL_STACK)
+
+    github = await sk.put(
+        "github", {"server": "https://api.github.com", "user": "carol", "accessToken": "ghp-1234"}
+    )
+    moved = await sk.put(
+        "jira", {"domain": "jira-b.example.test", "email": "c@b", "apiToken": "jt-1234"}
+    )
+    tried = len(sk.creates())
+    named = await sk.put("gitlab", {"server": "http://sandbox.localhost:5690", "accessToken": "g"})
+    rebound = await sk.put(
+        "gitlab", {"server": "http://sneaky.example.test", "accessToken": "glpat-1234"}
+    )
+
+    assert (github.status_code, moved.status_code) == (200, 200), (github.text, moved.text)
+    places = await systems.places()
+    assert places["GitHub"] == ("https://api.github.com", "carol")
+    assert places["Jira"] == ("https://jira-b.example.test", "c@b")
+    assert (named.status_code, named.json()["detail"]) == (422, OWN_ADDRESS)
+    assert (rebound.status_code, rebound.json()["detail"]) == (
+        422,
+        NOT_FOUND.format(host="sneaky.example.test"),
+    )
+    assert len(sk.creates()) == tried, "n8n was never asked to test either"
 
 
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):

@@ -393,13 +393,39 @@ async def test_platform_api_never_connects_to_a_platform_address_or_a_name_that_
     assert network.connected == []
 
 
+EDITOR = platform_addresses(
+    settings_from_env(
+        {
+            **STACK,
+            "SANDBOX_EDITOR_URL": "http://sandbox.localhost:5690",
+            "SETTINGS_ENCRYPTION_KEY": "e" * 44,
+        }
+    )
+)
+"""The local stack's settings: the sandbox editor's sandbox.localhost is a name for people's
+browsers, which resolves to nothing inside platform-api (walk 4, major 2)."""
+
+
 @pytest.mark.anyio
-async def test_a_platform_host_that_resolves_to_nothing_leaves_nothing_judged_reachable():
+async def test_a_platform_host_that_resolves_to_nothing_stops_only_an_address_that_names_it():
+    own = PlatformAddresses(EDITOR.hosts, EDITOR.services, resolve=answer)
+    assert "sandbox.localhost" in own.hosts and not await answer("sandbox.localhost")
+
+    assert not await own.reached("https://jira.devnet.example")
+    assert await own.reached("http://sandbox.localhost:5690/home")
+    assert await own.reached("portal-rebound.example"), "held to the addresses that resolve"
+    assert await own.reached("unknown.example"), "a name that resolves to nothing"
+
+
+@pytest.mark.anyio
+async def test_a_platform_service_that_resolves_to_nothing_for_now_is_still_refused_by_name():
     async def postgres_gone(host: str) -> frozenset[IpAddress]:
         return frozenset() if host == "postgres" else ANSWERS.get(host, frozenset())
 
     own = PlatformAddresses(OWN.hosts, OWN.services, resolve=postgres_gone)
-    assert await own.reached("https://jira.devnet.example")
+    assert not await own.reached("https://jira.devnet.example")
+    assert await own.reached("postgres://u@postgres:5432/app")
+    assert await own.reached("portal-rebound.example")
 
 
 class Refusing(Network):
