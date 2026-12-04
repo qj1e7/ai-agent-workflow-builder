@@ -428,8 +428,8 @@ class ReplyOfferView(WireModel):
     capability: str = Field(description="The Ready capability it stands for.")
     request: str = Field(
         description="The registry's example request. The Portal's button sends it as the "
-        "person's next message, so the Planner reads it again and any write still waits for "
-        "approval."
+        "person's next message, so the Planner reads it again and nothing is set up or written "
+        "from the button alone."
     )
 
 

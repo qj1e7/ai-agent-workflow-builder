@@ -166,7 +166,9 @@ class FixRoundData(WireModel):
 
 class FixProposedData(WireModel):
     fix_id: FixId
-    version: int = Field(ge=1, description="The fixed version, which waits for approval.")
+    version: int = Field(
+        ge=1, description="The fixed version, which goes live only through Deploy to live."
+    )
     digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
 
 

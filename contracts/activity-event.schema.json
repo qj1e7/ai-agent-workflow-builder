@@ -1503,7 +1503,7 @@
           "$ref": "#/$defs/FixId"
         },
         "version": {
-          "description": "The fixed version, which waits for approval.",
+          "description": "The fixed version, which goes live only through Deploy to live.",
           "minimum": 1,
           "title": "Version",
           "type": "integer"

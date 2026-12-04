@@ -9134,7 +9134,7 @@
             "$ref": "#/components/schemas/FixId"
           },
           "version": {
-            "description": "The fixed version, which waits for approval.",
+            "description": "The fixed version, which goes live only through Deploy to live.",
             "minimum": 1.0,
             "title": "Version",
             "type": "integer"
@@ -15123,7 +15123,7 @@
             "type": "string"
           },
           "request": {
-            "description": "The registry's example request. The Portal's button sends it as the person's next message, so the Planner reads it again and any write still waits for approval.",
+            "description": "The registry's example request. The Portal's button sends it as the person's next message, so the Planner reads it again and nothing is set up or written from the button alone.",
             "title": "Request",
             "type": "string"
           }
@@ -33525,7 +33525,7 @@
     },
     "/internal/v1/n8n/calls/propose": {
       "post": {
-        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written until an Approver approves it.",
+        "description": "Adds one change at an allowed place to the run's proposal. Nothing is written here: Make the approved changes makes it, after an Approver's yes where an Ask an Approver step stands before it, and with none on each run where the deploy record asks for none.",
         "operationId": "propose_internal_v1_n8n_calls_propose_post",
         "parameters": [
           {
