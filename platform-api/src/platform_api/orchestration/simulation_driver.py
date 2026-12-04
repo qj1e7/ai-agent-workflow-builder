@@ -40,6 +40,7 @@ from platform_api.orchestration.simulation_gateway import (
     DraftRefusedOut,
     HeldCopyOut,
     PlanOut,
+    PracticeHostsOut,
     ResultOut,
     SimulationOut,
     control_signature,
@@ -61,6 +62,7 @@ DRAFT_SECONDS: Final = 60.0
 DRAFTS: Final = "/simulation/v1/drafts"
 ACCOUNTS: Final = "/simulation/v1/accounts"
 EDITOR_LISTS: Final = "/simulation/v1/editor-lists"
+PRACTICE_HOSTS: Final = "/simulation/v1/practice-hosts"
 NOT_TAKEN: Final = "The sandbox can't take this draft as it is."
 
 
@@ -145,9 +147,28 @@ class SimulationClient:
         self._sandbox_secret = sandbox_secret
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._clock = clock
+        self._practice: frozenset[str] | None = None
 
     async def close(self) -> None:
         await self._client.aclose()
+
+    async def practice_hosts(self) -> frozenset[str] | None:
+        """The hosts only the sandbox reaches, or None when the gateway didn't answer. Kept once
+        read, since they come from the gateway's own settings."""
+        if self._practice is None:
+            answer = await self._post(PRACTICE_HOSTS, {})
+            if isinstance(answer, NotSimulated):
+                return None
+            try:
+                self._practice = frozenset(
+                    PracticeHostsOut.model_validate_json(answer.content).hosts
+                )
+            except ValidationError:
+                log.warning(
+                    "the simulation gateway answered practice hosts platform-api can't read"
+                )
+                return None
+        return self._practice
 
     async def plan(self, version: Mapping[str, Any]) -> PlanOut | NotSimulated:
         answer = await self._post("/simulation/v1/plans", {"version": version_of(version)})

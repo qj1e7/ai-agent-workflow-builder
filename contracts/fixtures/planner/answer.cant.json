@@ -31,7 +31,7 @@
       "note": "I can't send email yet.",
       "needs": "new_system",
       "system": "email",
-      "instead": "Run results show here, in the chat.",
+      "instead": null,
       "unsupported": false
     }
   ],

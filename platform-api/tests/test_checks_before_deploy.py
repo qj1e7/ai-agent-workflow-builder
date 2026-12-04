@@ -14,9 +14,11 @@ from platform_api.builder.checks_before_deploy import (
     PlaceToCheck,
     SystemNow,
     checks_for,
+    checks_wait,
     place_check,
     places_named,
     system_check,
+    version_checks,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows, stop_words
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
@@ -40,6 +42,7 @@ from tests.test_drafted_workflows import (
     Sandbox,
     deploys_for,
 )
+from tests.test_workflow_report import fastapi, report_of
 
 pytestmark = pytest.mark.anyio
 
@@ -80,6 +83,11 @@ class FakePlaces:
     )
     """What each other system's key can see, by kind."""
     asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
+    practice: frozenset[str] | None = frozenset()
+    """The hosts only the sandbox reaches, or None as a sandbox that didn't answer."""
+
+    async def practice_hosts(self) -> frozenset[str] | None:
+        return self.practice
 
     async def host(self, kind: LinkKind) -> str | None:
         return self.hosts.get(kind)
@@ -161,6 +169,56 @@ async def places_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[Plac
 
 
 CHANNEL = PlaceToCheck("channel_1", "channel", "#eng-housekeeping")
+
+
+def calling(url: str) -> dict[str, Any]:
+    """A release check with an HTTP Request after its write, written to call `url`."""
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "HTTP Request",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "position": [0, 0],
+            "parameters": {"url": url},
+        }
+    )
+    document["connections"]["Create ticket"] = {
+        "main": [[{"node": "HTTP Request", "type": "main", "index": 0}]]
+    }
+    return document
+
+
+def reaching(practice: frozenset[str] | None) -> FakePlaces:
+    fastapi_repo = ("repository", "fastapi/fastapi")
+    return FakePlaces({fastapi_repo: Named(*fastapi_repo[1:] * 2)}, practice=practice)
+
+
+async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_stops_the_deploy():
+    """Walk 5: "Weekly closed tickets to Teams" went live with an HTTP Request to mock-github, a
+    practice mock only the sandbox reaches, so the live n8n can't resolve it and its runs fail."""
+    practice = calling("http://mock-github:8200/repos/langchain-ai/langgraph/releases")
+    places = reaching(frozenset({"mock-github"}))
+    checks = await version_checks(places, practice, report_of(practice))
+    [line] = [c for c in checks if not c.passed]
+    assert (line.state, line.setting) == ("not_found", None)
+    assert line.words == (
+        "“HTTP Request” calls mock-github, a practice address only the sandbox reaches, so its "
+        "runs would fail on the live n8n. Change it to the real address in the sandbox."
+    )
+    assert checks_wait(checks) == "Fix 1 check first"
+
+    real = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
+    assert all(c.passed for c in await version_checks(places, real, report_of(real)))
+    [unsure] = [
+        c
+        for c in await version_checks(reaching(None), practice, report_of(practice))
+        if not c.passed
+    ]
+    assert unsure.state == "no_answer"
+    assert unsure.words == (
+        "The sandbox didn't answer, so I can't check that “HTTP Request” calls a real address."
+    )
 
 
 def test_a_place_found_passes_and_one_missing_says_so():

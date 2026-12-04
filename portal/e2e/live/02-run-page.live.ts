@@ -194,7 +194,7 @@ for (const phone of [false, true]) {
     await expect(page.locator('summary', { hasText: /^Run history \(\d+ steps?\)$/ }), 'the history is folded while a request waits').toBeVisible()
     await showHistory(page)
     await expect(sentLine(page)).toHaveText(SENT_TO_BOB)
-    await expect(stepLog(page)).toContainText('Asked an Approver in Teams')
+    await expect(stepLog(page)).toContainText('Asked an Approver, with a notice in Teams')
     await expect(stepLog(page), 'the agents’ own words are not among the steps').not.toContainText('Version checker')
     await page.getByRole('button', { name: 'Show agent messages' }).click()
     await expect(agentMessages(page), 'the agents’ own words, for support').toContainText('Version checker')

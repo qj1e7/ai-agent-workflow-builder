@@ -21,6 +21,7 @@ from platform_api.orchestration.mock_setup import (
     SetupRefused,
     mock_keys,
     plan_copy,
+    practice_hosts,
 )
 from platform_api.orchestration.n8n import ExecutionRecord, N8nCredential, N8nWorkflow
 from platform_api.orchestration.node_classes import NODE_CLASSES, Mocked, OnType, Pinned
@@ -559,6 +560,13 @@ def test_two_blocks_with_one_name_are_refused_and_named_at_once() -> None:
 
 
 # Only mock keys, never a real one
+
+
+def test_the_practice_hosts_are_the_mocks_only_the_sandbox_reaches() -> None:
+    """Walk 5: a workflow went live with an HTTP Request to mock-github, which the live n8n can't
+    resolve. Mock Slack answers at slack.com in the sandbox, Slack's own name, so it isn't one."""
+    assert practice_hosts(keys(JIRA)) == ("mock-github", "mock-jira")
+    assert practice_hosts(mock_keys(None, None, SLACK_TOKEN)) == ()
 
 
 def test_the_copy_names_only_mock_keys_and_none_of_the_versions() -> None:

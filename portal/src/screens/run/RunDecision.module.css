@@ -157,3 +157,24 @@
   color: var(--muted);
   font-size: var(--fs-small);
 }
+
+.long > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.long > summary::-webkit-details-marker {
+  display: none;
+}
+
+.toggle {
+  color: var(--ink);
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.long[open] .preview,
+.long[open] .showAll,
+.long:not([open]) .showLess {
+  display: none;
+}

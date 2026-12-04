@@ -1241,6 +1241,32 @@ def test_a_bad_owner_digest_or_email_is_refused_without_echo(gw: Gateway) -> Non
 
 
 @pytest.mark.anyio
+async def test_platform_api_reads_the_sandboxs_practice_hosts_once_from_its_mock_keys() -> None:
+    """Walk 5: the checks before deploy stop a block that calls one of these, so a workflow never
+    goes live calling mock-github, which only the sandbox reaches."""
+    gateway = Gateway()
+    transport = httpx.ASGITransport(app=gateway.app)
+    client = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=transport),
+    )
+    assert await client.practice_hosts() == frozenset({"mock-github"})
+    path = "/simulation/v1/practice-hosts"
+    assert signed_call(gateway, "POST", path, {}, START_SECRET).json() == {"hosts": ["mock-github"]}
+    assert signed_call(gateway, "POST", path, {}).status_code == 401, "the sandbox routes' secret"
+    down = httpx.MockTransport(lambda _: httpx.Response(503))
+    gone = SimulationClient(
+        "http://gateway:8600",
+        START_SECRET,
+        SANDBOX_SECRET,
+        client=httpx.AsyncClient(transport=down),
+    )
+    assert await gone.practice_hosts() is None
+
+
+@pytest.mark.anyio
 async def test_platform_apis_client_signs_each_sandbox_call_as_the_gateway_checks() -> None:
     gateway = Gateway()
     transport = httpx.ASGITransport(app=gateway.app)
@@ -1467,7 +1493,7 @@ def test_every_route_but_health_refuses_a_call_any_block_in_the_sandbox_could_ma
         target = re.sub(r"\{(\w+)\}", lambda m: filled[m.group(1)], path)
         answer = gw.client.request(method, f"{target}?kind=places", content=body, headers=JSON)
         assert answer.status_code == 401, (method, path, answer.status_code)
-    assert len(routes) == 24, routes
+    assert len(routes) == 25, routes
     for page in ("/openapi.json", "/docs", "/redoc"):
         assert gw.client.get(page).status_code == 404, page
     assert (gw.sandbox.calls, gw.simulation_n8n.done) == (sandbox_before, simulation_before)
@@ -1489,6 +1515,7 @@ def test_the_gateway_has_only_its_own_routes(gw: Gateway) -> None:
         "/simulation/v1/copies",
         "/simulation/v1/simulations",
         "/simulation/v1/plans",
+        "/simulation/v1/practice-hosts",
         "/simulation/v1/drafts/{owner}/{digest}",
         "/simulation/v1/drafts/{owner}/{digest}/copies/{workflow_id}",
         "/simulation/v1/drafts/{owner}/{digest}/copies/{workflow_id}/return",

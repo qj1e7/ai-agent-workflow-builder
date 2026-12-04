@@ -579,7 +579,7 @@ export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: rea
           text = `Couldn’t send to Teams, in ${item.channel}. An Approver can still decide on this page.`
           tone = 'bad'
         } else {
-          text = item.channel ? 'Asked an Approver in Teams' : 'Asked an Approver'
+          text = item.channel ? 'Asked an Approver, with a notice in Teams' : 'Asked an Approver'
           tone = 'wait'
         }
         break

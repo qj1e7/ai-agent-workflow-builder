@@ -375,7 +375,7 @@ describe('a clause the Planner didn’t follow, sent as a can’t with the rest 
   it('still names a real can’t on its own card, with the clause crossed on the card it sets up instead', () => {
     const mixed: CantReply = { ...(cant as CantReply), parts: [...(cant as CantReply).parts, NOT_FOLLOWED] }
     const html = draw(mixed)
-    expect(text(html)).toContain('I can\'t send email yet Run results show here, in the chat.')
+    expect(text(html)).toContain('I can\'t send email yet. Ask the team')
     expect(text(html)).toContain('What I can do instead')
     expect(text(cardOf(html))).toContain('“Colour them by team” I didn’t follow this part.')
     expect(text(cardOf(html))).not.toMatch(/email/i)

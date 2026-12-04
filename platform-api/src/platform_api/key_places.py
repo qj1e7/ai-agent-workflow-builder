@@ -44,6 +44,13 @@ class KeyPlaces:
     _kept: dict[tuple[str, str], tuple[float, Found]] = field(
         default_factory=dict[tuple[str, str], tuple[float, Found]]
     )
+    practice: Callable[[], Awaitable[frozenset[str] | None]] | None = field(
+        default=None, kw_only=True
+    )
+    """The sandbox's practice hosts, from its gateway. None with no sandbox, so there are none."""
+
+    async def practice_hosts(self) -> frozenset[str] | None:
+        return frozenset() if self.practice is None else await self.practice()
 
     async def host(self, kind: LinkKind) -> str | None:
         name = {"jira_project": "Jira", "confluence_page": "Confluence", "repository": "GitHub"}
