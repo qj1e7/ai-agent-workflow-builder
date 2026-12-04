@@ -4,10 +4,13 @@ again, and the drafter can still change it.
 
 What the platform adds to every layout is left out, since the layout adds it again: the Sticky
 Note, Start from the Portal, the keys, the pinned test output, the retries on our blocks and the
-workflow's own settings. Each setting's place is read: a placeholder left there is still needed,
-a value as the platform laid it out keeps its mark, and a value typed in n8n counts as filled by
-the person only once it passes the same check as in the chat. A place where one of n8n's notices
-posts, or a schedule, that no setting holds becomes a setting the same way.
+workflow's own settings. A wire the person drew from Start from the Portal to a block no trigger
+starts is kept, as a wire from `START`, since the layout joins Start from the Portal to what a
+trigger starts and to nothing else the plan doesn't hold. Each setting's place is read: a
+placeholder left there is still needed, a value as the platform laid it out keeps its mark, and a
+value typed in n8n counts as filled by the person only once it passes the same check as in the
+chat. A place where one of n8n's notices posts, or a schedule, that no setting holds becomes a
+setting the same way.
 
 A setting follows its block when the block is renamed in n8n, by the id n8n keeps, and follows
 its placeholder wherever the person moved it. A placeholder that no setting holds is refused with
@@ -40,6 +43,7 @@ from platform_api.builder.drafted_settings import (
     put_at,
 )
 from platform_api.builder.kept_keys import KeptPlace, keys_kept_out
+from platform_api.builder.layout import START
 from platform_api.builder.n8n_draft import BRANCH_EXITS
 from platform_api.builder.versions import schedule_of
 from platform_api.orchestration import (
@@ -55,6 +59,7 @@ from platform_api.orchestration import (
     SettingPlace,
     WorkflowPlan,
     parameters_as_n8n_runs,
+    starts_runs,
 )
 from platform_api.shared import UserId
 
@@ -68,6 +73,10 @@ RETRIES: Final = frozenset({"retryOnFail", "maxTries", "waitBetweenTries"})
 AGAIN: Final = "Undo it in the sandbox, then press Done in the sandbox again."
 NOT_A_WORKFLOW: Final = "n8n gave back something that isn’t a workflow, so nothing changed."
 NO_BLOCKS: Final = f"It has no blocks left. {AGAIN}"
+START_TAKEN: Final = (
+    f"A block is named “{START}”, as the platform’s own block is, so a wire from it can’t be "
+    "told apart. Rename that block in the sandbox, then press Done in the sandbox again."
+)
 
 
 @dataclass(frozen=True)
@@ -131,13 +140,11 @@ def read_back_any(
     run_time = None if schedule is None else f"{schedule.day} {schedule.at}"
     name = str(document.get("name") or "Workflow")
     notes = [NAME_CUT] if len(name) > NAME_LIMIT else []
+    wires = _all_wires(cast(dict[str, Any], connections), cast(list[object], nodes), blocks)
+    if isinstance(wires, NotReadBack):
+        return wires
     plan = WorkflowPlan(
-        name=name[:NAME_LIMIT],
-        blocks=list(blocks.values()),
-        wires=_wires(
-            _past_records(cast(dict[str, Any], connections), cast(list[object], nodes)), blocks
-        ),
-        settings=[],
+        name=name[:NAME_LIMIT], blocks=list(blocks.values()), wires=wires, settings=[]
     )
     read = _with_places_typed(plan, {}, facts, None, run_time, notes)
     out = keys_kept_out(read.plan)
@@ -176,9 +183,9 @@ def read_back(
         )
         for n in kept
     }
-    wires = _wires(
-        _past_records(cast(dict[str, Any], connections), cast(list[object], nodes)), blocks
-    )
+    wires = _all_wires(cast(dict[str, Any], connections), cast(list[object], nodes), blocks)
+    if isinstance(wires, NotReadBack):
+        return wires
     laid_nodes = cast(list[dict[str, Any]], laid.get("nodes") or [])
     was = {str(n.get("name")): cast(dict[str, Any], n.get("parameters") or {}) for n in laid_nodes}
     if (twins := _shared_id(kept)) is not None:
@@ -444,6 +451,34 @@ def _past_records(connections: Mapping[str, Any], nodes: Sequence[object]) -> di
             exits.append(list(unique.values()))
         stepped[source] = {"main": exits}
     return stepped
+
+
+def _all_wires(
+    connections: Mapping[str, Any], nodes: Sequence[object], blocks: Mapping[str, PlanBlock]
+) -> list[PlanWire] | NotReadBack:
+    """The plan's wires past each Record the run, and each wire a person drew from Start from
+    the Portal to a block no trigger starts, which the layout joins only because the plan holds
+    it (walk 8, major 3)."""
+    stepped = _past_records(connections, nodes)
+    wires = _wires(stepped, blocks)
+    started = {(w.to_block, w.input_index) for w in wires if starts_runs(blocks[w.from_block].type)}
+    starts = [
+        str(cast(dict[str, Any], n).get("name"))
+        for n in nodes
+        if isinstance(n, dict) and cast(dict[str, Any], n).get("type") == TYPE_OF["start"]
+    ]
+    drawn: dict[tuple[str, int], PlanWire] = {}
+    for start in starts:
+        main = cast(list[Any], cast(dict[str, Any], stepped.get(start) or {}).get("main") or [])
+        for target in cast(list[dict[str, Any]], (main or [[]])[0] or []):
+            to, index = str(target.get("node")), int(target.get("index") or 0)
+            if to in blocks and (to, index) not in started:
+                drawn[(to, index)] = PlanWire(
+                    from_block=START, exit="main", to_block=to, exit_index=0, input_index=index
+                )
+    if drawn and START in blocks:
+        return NotReadBack(START_TAKEN)
+    return [*wires, *drawn.values()]
 
 
 def _wires(connections: Mapping[str, Any], blocks: Mapping[str, PlanBlock]) -> list[PlanWire]:

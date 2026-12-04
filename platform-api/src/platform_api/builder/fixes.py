@@ -73,8 +73,9 @@ from platform_api.builder.drafted_workflows import (
     FixLaid,
     NotFound,
     Refused,
-    SetUpPlan,
     SideApproval,
+    VersionPlan,
+    answered_sources,
 )
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
@@ -192,7 +193,10 @@ two together. A fix never changes code, a query or a command."""
 CANT_TELL_OFFER: Final = "The platform couldn’t tell whether a fix can start. Try again soon."
 MODEL_CHECK_FOR: Final = timedelta(seconds=30)
 """A read of the run asks whether a model is set at most this often, and never opens its key."""
-NOT_DRAFTED: Final = "Fix it for me works only for a workflow drafted here, as it was approved."
+NOT_HELD: Final = (
+    "Fix it for me works only on a version the platform made or approved, and this run’s "
+    "version wasn’t."
+)
 CANT_TELL: Final = "The platform can’t tell where the run stopped, so it can’t be fixed."
 NEWER: Final = (
     "The workflow has a newer version since this run, so there’s nothing to fix in this run."
@@ -413,7 +417,7 @@ class _Ready:
     created: RunCreatedData
     failure: Any
     model: ModelAccess | None
-    set_up: SetUpPlan
+    ran: VersionPlan
     stopped_at: list[str]
 
 
@@ -422,7 +426,8 @@ class FixRow:
     fix_id: str
     run_id: RunId
     use_case_id: str
-    drafted_id: str
+    drafted_id: str | None
+    """The drafted workflow its stopped version came from. None for a Planner layout."""
     name: str
     stopped_version: int
     stopped_at: tuple[str, ...]
@@ -725,11 +730,11 @@ class Fixes:
             return ready
         model = ready.model
         assert model is not None
-        events, created, failure, set_up, stopped_at = (
+        events, created, failure, ran, stopped_at = (
             ready.events,
             ready.created,
             ready.failure,
-            ready.set_up,
+            ready.ran,
             ready.stopped_at,
         )
         facts = await self._drafted.drafter_facts()
@@ -742,7 +747,7 @@ class Fixes:
             block=failure.data.block,
             own_error=failure.data.own_error,
         )
-        begun = await self._begin(run_id, created, set_up, stopped_at, stop, asker)
+        begun = await self._begin(run_id, created, ran, stopped_at, stop, asker)
         if not isinstance(begun, FixRow):
             return begun
         # The log took the start, so the token may be minted, for the same deadline.
@@ -755,7 +760,7 @@ class Fixes:
                 asked_by_name=begun.asked_by_name,
                 ends_by=begun.ends_by,
                 stop=stop,
-                version=set_up.plan,
+                version=ran.plan,
                 stopped_at=stopped_at,
             ),
             events=[e.summary[:EVENT_SUMMARY_LIMIT] for e in events][-MOST_EVENTS:],
@@ -788,9 +793,7 @@ class Fixes:
             instead = "change" if ready.words in CHANGE_INSTEAD else None
             return FixOffer(can=False, why_not=ready.words, instead=instead)
         async with self._db.connection("builder") as conn:
-            refused = await self._workflow_refusal(
-                conn, ready.created, ready.set_up, self._db.clock()
-            )
+            refused = await self._workflow_refusal(conn, ready.created, ready.ran, self._db.clock())
         if refused is None:
             return FixOffer(can=True, why_not=None)
         return FixOffer(
@@ -826,13 +829,13 @@ class Fixes:
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
-        set_up = await self._drafted.set_up_plan(created.use_case_id)
-        if set_up is None:
-            return Refused(NOT_DRAFTED)
+        ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
+        if ran is None:
+            return Refused(NOT_HELD)
         record = await self._records.read(run_id)
         nodes: Mapping[str, str] = {} if record is None else record.nodes
         stopped_at = [name for name, state in nodes.items() if state == "failed"]
-        kinds = {b.name: b.type for b in set_up.plan.blocks}
+        kinds = {b.name: b.type for b in ran.plan.blocks}
         if not stopped_at or not set(stopped_at) <= kinds.keys():
             return Refused(CANT_TELL)
         failed = stopped_at if failure.data.block is None else [failure.data.block]
@@ -847,13 +850,13 @@ class Fixes:
             model = await self._models.access()
             if model is None:
                 return Refused(NO_MODEL)
-        return _Ready(events, created, failure, model, set_up, stopped_at)
+        return _Ready(events, created, failure, model, ran, stopped_at)
 
     async def _workflow_refusal(
-        self, conn: Any, created: RunCreatedData, set_up: SetUpPlan, now: datetime
+        self, conn: Any, created: RunCreatedData, ran: VersionPlan, now: datetime
     ) -> Refused | NotFound | None:
-        """Why the workflow itself can't take a fix now: gone, changed since the run, not as it
-        was approved, or already has one under way."""
+        """Why the workflow itself can't take a fix now: gone, changed since the run, not the
+        version whose plan the fix starts from, or already has one under way."""
         use_case_id = created.use_case_id
         workflow = await (
             await conn.execute(
@@ -865,17 +868,17 @@ class Fixes:
             return NotFound()
         if workflow["current_version"] != created.use_case_version:
             return Refused(NEWER)
-        ran = await (
+        held = await (
             await conn.execute(
                 "SELECT document FROM builder.use_case_versions"
                 " WHERE use_case_id = %s AND version = %s",
                 (use_case_id, created.use_case_version),
             )
         ).fetchone()
-        if ran is None or ran["document"] is None:
-            return Refused(NOT_DRAFTED)
-        if workflow_digest(ran["document"]) != set_up.digest:
-            return Refused(NOT_DRAFTED)
+        if held is None or held["document"] is None:
+            return Refused(NOT_HELD)
+        if workflow_digest(held["document"]) != ran.digest:
+            return Refused(NOT_HELD)
         for row in await _rows_of(conn, use_case_id):
             if fix_state(row, now) in BUSY_STATES:
                 return Refused(BUSY)
@@ -885,7 +888,7 @@ class Fixes:
         self,
         run_id: RunId,
         created: RunCreatedData,
-        set_up: SetUpPlan,
+        ran: VersionPlan,
         stopped_at: Sequence[str],
         stop: StoppedRun,
         asker: Principal,
@@ -895,7 +898,7 @@ class Fixes:
         couldn't keep is ended in the log at once, so it never holds the run for 20 minutes."""
         started: list[str] = []
         try:
-            return await self._begin_once(run_id, created, set_up, stopped_at, stop, asker, started)
+            return await self._begin_once(run_id, created, ran, stopped_at, stop, asker, started)
         except Exception:
             for fix_id in started:
                 log.warning("fix %s: kept no row for its start, so it ends now", fix_id)
@@ -906,7 +909,7 @@ class Fixes:
         self,
         run_id: RunId,
         created: RunCreatedData,
-        set_up: SetUpPlan,
+        ran: VersionPlan,
         stopped_at: Sequence[str],
         stop: StoppedRun,
         asker: Principal,
@@ -915,7 +918,7 @@ class Fixes:
         use_case_id = created.use_case_id
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"fix:{use_case_id}", alone=True)
-            refused_now = await self._workflow_refusal(uow.conn, created, set_up, uow.now)
+            refused_now = await self._workflow_refusal(uow.conn, created, ran, uow.now)
             if refused_now is not None:
                 return refused_now
             fix_id = new_id("fix")
@@ -938,8 +941,8 @@ class Fixes:
                     fix_id,
                     run_id,
                     use_case_id,
-                    set_up.drafted_id,
-                    set_up.plan.name,
+                    ran.drafted_id,
+                    ran.plan.name,
                     created.use_case_version,
                     list(stopped_at),
                     json(stop.model_dump(mode="json")),
@@ -988,21 +991,19 @@ class Fixes:
         row = await self._row(fix_id)
         if row is None or row.run_id != run_id:
             raise NotStored(ENDED, 409)
-        set_up = await self._drafted.set_up_plan(row.use_case_id)
-        if set_up is None:
+        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        if ran is None:
             raise NotStored(ENDED, 409)
-        if not settings_kept(set_up.plan, plan) or not approvers_kept(
-            set_up.plan, plan, set_up.sources
-        ):
+        if not settings_kept(ran.plan, plan) or not approvers_kept(ran.plan, plan, ran.sources):
             raise NotStored(SETTING)
         part = set(cause.failed_part)
         if (
             not part <= set(row.stopped_at)
-            or not same_shape(set_up.plan, plan)
-            or not changed_blocks(set_up.plan, plan) <= part
+            or not same_shape(ran.plan, plan)
+            or not changed_blocks(ran.plan, plan) <= part
         ):
             raise NotStored(OUTSIDE)
-        laid = await self._drafted.fix_laid(row.drafted_id, plan, set_up.sources)
+        laid = await self._drafted.fix_laid(ran, plan, ran.sources)
         if laid is None:
             raise NotStored(NOT_READY, 503)
         if laid.grade != "can_run":
@@ -1153,10 +1154,10 @@ class Fixes:
         fixed version's settings name and each system n8n's own blocks call."""
         if fix_state(row, self._db.clock()) not in ("ready", "approved"):
             return ()
-        set_up = await self._drafted.set_up_plan(row.use_case_id)
-        if set_up is None or row.plan is None or row.document is None:
+        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        if ran is None or row.plan is None or row.document is None:
             return ()
-        sources = await self._sources(row, set_up)
+        sources = self._sources(row, ran)
         return await self._drafted.checks_of(row.document, row.plan, sources)
 
     async def _why_not_deploy(self, row: FixRow, checks: Sequence[Check]) -> str | None:
@@ -1200,9 +1201,9 @@ class Fixes:
             return NotFound()
         if (answer.choice is None) == (answer.typed is None):
             return Refused(NO_QUESTION)
-        set_up = await self._drafted.set_up_plan(row.use_case_id)
-        asked = None if set_up is None else await self._question(row, set_up)
-        if set_up is None or asked is None or asked.id != answer.setting:
+        ran = await self._drafted.version_plan(row.use_case_id, row.stopped_version)
+        asked = None if ran is None else await self._question(row, ran)
+        if ran is None or asked is None or asked.id != answer.setting:
             return Refused(NO_QUESTION)
         if await self._stale(row):
             await self._drop(fix_id, "stale")
@@ -1211,16 +1212,16 @@ class Fixes:
         read = read_answer(asked, facts, choice=answer.choice, typed=answer.typed)
         if isinstance(read, Unread):
             return Refused(read.words)
-        plan = with_answer(set_up.plan, asked.id, read.value, "filled")
+        plan = with_answer(ran.plan, asked.id, read.value, "filled")
         sources = {
-            **set_up.sources,
+            **ran.sources,
             asked.id: Source(
                 read.value, "chose" if answer.choice is not None else "typed", person.user_id
             ),
         }
-        if not approvers_kept(set_up.plan, plan, set_up.sources, sources):
+        if not approvers_kept(ran.plan, plan, ran.sources, sources):
             return Refused(SETTING)
-        laid = await self._drafted.fix_laid(row.drafted_id, plan, sources)
+        laid = await self._drafted.fix_laid(ran, plan, sources)
         if laid is None:
             return Refused(NOT_READY)
         if laid.grade != "can_run":
@@ -1257,10 +1258,10 @@ class Fixes:
         self, state: SetUpState, viewer: Principal, reworded: bool
     ) -> SideApproval | None:
         row = await self._settled(state.request.drafted_id)
-        set_up = None if row is None else await self._drafted.set_up_plan(row.use_case_id)
-        if row is None or set_up is None or row.plan is None or row.document is None:
+        ran = None if row is None else await self._ran(row)
+        if row is None or ran is None or row.plan is None or row.document is None:
             return None
-        laid = await self._laid(row, set_up)
+        laid = await self._laid(row, ran)
         if laid is None:
             return None
         smoothed = await self._reworded(laid.report) if reworded else None
@@ -1270,17 +1271,17 @@ class Fixes:
             report=view_of(laid.report, row.use_case_id, row.name, smoothed),
             held=await self._held(row, laid),
             after_yes=after_yes(row, self._db.clock()),
-            fix=await self._evidence(row, set_up, laid),
+            fix=await self._evidence(row, ran, laid),
         )
 
     async def held_now(self, state: SetUpState) -> str | None:
         """Why a yes can't be taken on the fix today: it ended or went stale, or today's rules
         find a flag in it or a change to someone's access."""
         row = await self._settled(state.request.drafted_id)
-        set_up = None if row is None else await self._drafted.set_up_plan(row.use_case_id)
-        if row is None or set_up is None:
+        ran = None if row is None else await self._ran(row)
+        if row is None or ran is None:
             return STALE
-        laid = await self._laid(row, set_up)
+        laid = await self._laid(row, ran)
         return NOT_READY if laid is None else await self._held(row, laid)
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished:
@@ -1577,22 +1578,19 @@ class Fixes:
                 authors.add(UserId(version["published_by"]))
         return frozenset(authors)
 
-    async def _laid(self, row: FixRow, set_up: SetUpPlan) -> FixLaid | None:
-        assert row.plan is not None and row.document is not None
-        return await self._drafted.fix_laid(
-            row.drafted_id, row.plan, await self._sources(row, set_up), row.document
-        )
+    async def _ran(self, row: FixRow) -> VersionPlan | None:
+        """The plan of the version the fix's run ran, which the fix starts from."""
+        return await self._drafted.version_plan(row.use_case_id, row.stopped_version)
 
-    async def _sources(self, row: FixRow, set_up: SetUpPlan) -> dict[str, Source]:
+    async def _laid(self, row: FixRow, ran: VersionPlan) -> FixLaid | None:
+        assert row.plan is not None and row.document is not None
+        return await self._drafted.fix_laid(ran, row.plan, self._sources(row, ran), row.document)
+
+    @staticmethod
+    def _sources(row: FixRow, ran: VersionPlan) -> dict[str, Source]:
         if row.made_by != "answer" or row.plan is None or row.answered_by is None:
-            return dict(set_up.sources)
-        given = {s.id: s for s in row.plan.settings}
-        changed = {
-            k: Source(given[k].value or "", "typed", row.answered_by)
-            for k in given
-            if k in set_up.sources and set_up.sources[k].value != given[k].value
-        }
-        return {**set_up.sources, **changed}
+            return dict(ran.sources)
+        return answered_sources(ran.sources, row.plan, row.answered_by)
 
     async def _held(self, row: FixRow, laid: FixLaid) -> str | None:
         state = fix_state(row, self._db.clock())
@@ -1602,23 +1600,21 @@ class Fixes:
             return FLAGGED
         return None
 
-    async def _evidence(self, row: FixRow, set_up: SetUpPlan, laid: FixLaid) -> FixEvidenceView:
+    async def _evidence(self, row: FixRow, ran: VersionPlan, laid: FixLaid) -> FixEvidenceView:
         assert row.plan is not None
         drafter = row.made_by == "fix_drafter"
         cause = row.cause
         part = list(cause.failed_part) if cause is not None else list(row.stopped_at)
-        changed = changed_blocks(set_up.plan, row.plan)
+        changed = changed_blocks(ran.plan, row.plan)
         results = row.simulated.get(plan_key(row.plan), {}) if drafter else {}
         checks = [("inside_the_failed_part", changed <= set(part))]
         if drafter:
             checks.append(("every_scenario_passed", proven(results)))
         checks.append(("safety_check", laid.grade == "can_run"))
         if drafter:
-            checks.append(("settings_unchanged", settings_kept(set_up.plan, row.plan)))
-        sources = await self._sources(row, set_up)
-        checks.append(
-            ("approvers_kept", approvers_kept(set_up.plan, row.plan, set_up.sources, sources))
-        )
+            checks.append(("settings_unchanged", settings_kept(ran.plan, row.plan)))
+        sources = self._sources(row, ran)
+        checks.append(("approvers_kept", approvers_kept(ran.plan, row.plan, ran.sources, sources)))
         names = await self._approvals.names(
             [row.asked_by, *([row.answered_by] if row.answered_by else [])]
         )
@@ -1631,9 +1627,9 @@ class Fixes:
             answered_by=None if row.answered_by is None else names.get(row.answered_by),
             cause=self._cause_words(row),
             failed_part=part,
-            changes=changes_between(set_up.plan, row.plan),
-            approvers=approvers_between(set_up.plan, row.plan, set_up.sources, sources),
-            read_list=_read_list(set_up.plan, row.plan),
+            changes=changes_between(ran.plan, row.plan),
+            approvers=approvers_between(ran.plan, row.plan, ran.sources, sources),
+            read_list=_read_list(ran.plan, row.plan),
             scenarios=[
                 FixScenarioView(
                     name=name,
@@ -1670,14 +1666,14 @@ class Fixes:
         answer = await self._wordings.reword(asked)
         return answer.text if isinstance(answer, ExplainReworded) else None
 
-    async def _question(self, row: FixRow, set_up: SetUpPlan) -> SettingNow | None:
+    async def _question(self, row: FixRow, ran: VersionPlan) -> SettingNow | None:
         """The one place a handed-back fix asks for: one only a person fills, in the blocks the
         cause named, else where the run stopped."""
         if fix_state(row, self._db.clock()) != "handed_back" or row.stored_at is not None:
             return None
         part = await self._failed_part(row)
-        settings = settings_of(set_up.plan, set_up.sources)
-        for planned in set_up.plan.settings:
+        settings = settings_of(ran.plan, ran.sources)
+        for planned in ran.plan.settings:
             if planned.kind in ASKED_KINDS and any(p.block in part for p in planned.fills):
                 return next(s for s in settings if s.id == planned.id)
         return None
@@ -1704,8 +1700,8 @@ class Fixes:
         why_not = await self._why_not_deploy(row, checks)
         question = None
         if state == "handed_back":
-            set_up = await self._drafted.set_up_plan(row.use_case_id)
-            asked = None if set_up is None else await self._question(row, set_up)
+            ran = await self._ran(row)
+            asked = None if ran is None else await self._question(row, ran)
             if asked is not None:
                 shown = asking(asked, await self._drafted.drafter_facts())
                 question = FixQuestionView(
@@ -1790,7 +1786,7 @@ def _from(r: Mapping[str, Any]) -> FixRow:
         fix_id=str(r["fix_id"]),
         run_id=RunId(r["run_id"]),
         use_case_id=str(r["use_case_id"]),
-        drafted_id=str(r["drafted_id"]),
+        drafted_id=None if r["drafted_id"] is None else str(r["drafted_id"]),
         name=str(r["name"]),
         stopped_version=int(r["stopped_version"]),
         stopped_at=tuple(str(b) for b in r["stopped_at"]),

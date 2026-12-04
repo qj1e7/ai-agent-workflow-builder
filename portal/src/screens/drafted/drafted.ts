@@ -168,14 +168,33 @@ export const waitingOf = (view: DraftedWorkflowView): DraftSettingView[] => view
 
 export const typedPlaceholder = (kind: DraftSettingView['kind']): string => (kind === 'run_time' ? 'Like 7:45 or 6pm' : 'Type it here')
 
+/** The small step line of a draft, and the steps nothing leads into, which it draws no link into. */
+export interface StepLine {
+  readonly stations: Station[]
+  readonly unjoined: ReadonlySet<string>
+}
+
+/** The blocks a block leads to, through Record the run, which the platform puts after every trigger. */
+function ledTo(name: string, byName: ReadonlyMap<string, N8nBlockView>, seen: Set<string> = new Set()): string[] {
+  const block = byName.get(name)
+  if (block === undefined || seen.has(name)) return []
+  seen.add(name)
+  return block.next.flatMap(({ to }) => (byName.get(to)?.kind === 'record' ? ledTo(to, byName, seen) : [to]))
+}
+
 /**
- * The small step line: the blocks in the order a run meets them, with Start from the Portal left out, since it is a second way to
- * start the same steps, and Record the run, which the platform puts after every trigger.
+ * The small step line: the blocks in the order a run meets them, with Record the run left out, and Start from the Portal left
+ * out where it is a second way to start the steps a trigger starts. It shows where a person wired it to a step no trigger starts.
+ * A link is drawn only into a step something leads into, so a block left unconnected in n8n never reads as joined (walk 8, major 3).
  */
-export function stationsOf(blocks: readonly N8nBlockView[]): Station[] {
-  return blocks
-    .filter((block) => block.kind !== 'start' && block.kind !== 'record')
-    .map((block, index) => ({
+export function stepLineOf(blocks: readonly N8nBlockView[]): StepLine {
+  const byName = new Map(blocks.map((block) => [block.name, block]))
+  const others = blocks.filter((block) => block.kind !== 'start' && block.kind !== 'record')
+  const started = new Set(others.flatMap((block) => ledTo(block.name, byName)))
+  const shown = blocks.filter((block) => block.kind !== 'record' && (block.kind !== 'start' || ledTo(block.name, byName).some((to) => !started.has(to))))
+  const joined = new Set(shown.flatMap((block) => ledTo(block.name, byName)))
+  const stations = shown.map(
+    (block, index): Station => ({
       key: `${String(index)}:${block.name}`,
       spot: block.kind === 'ask' ? { at: 'gate' } : block.kind === 'write' ? { at: 'write' } : { at: 'agent', index },
       label: block.name,
@@ -184,7 +203,9 @@ export function stationsOf(blocks: readonly N8nBlockView[]): Station[] {
       state: 'todo',
       face: 'idle',
       under: null,
-    }))
+    }),
+  )
+  return { stations, unjoined: new Set(stations.filter((_, index) => !joined.has(shown[index]!.name)).map((station) => station.key)) }
 }
 
 /** What the check added, or null when it added nothing. */

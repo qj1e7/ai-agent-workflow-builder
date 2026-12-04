@@ -23,6 +23,7 @@ from agent_runtime.contract import (
     ModelAccess,
     ModelProblem,
     PlanBlock,
+    PlanWire,
     WorkflowDrafted,
     WorkflowDraftRequest,
     WorkflowNotDrafted,
@@ -408,6 +409,63 @@ def test_an_edit_sends_the_current_plan_as_data(catalogue: Catalogue):
     assert isinstance(result, WorkflowDrafted)
     run_time = next(s for s in result.plan.settings if s.id == "run_time")
     assert (run_time.value, run_time.mark) == ("monday 17:00", "filled")
+
+
+def test_an_edit_keeps_a_wire_a_person_drew_from_the_platform_s_own_start(catalogue: Catalogue):
+    """Walk 8, major 3: a person wired Start from the Portal to a block in the sandbox. The
+    platform adds that block to every layout, so the plan holds only the wire, from a block the
+    plan doesn't hold. The drafter never sees it, and code carries it through any edit, whether
+    the model leaves it out or copies it."""
+    first = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(first, WorkflowDrafted)
+    drawn = PlanWire(
+        from_block="Start from the Portal",
+        exit="main",
+        to_block="Tell the team",
+        exit_index=0,
+        input_index=0,
+    )
+    current = first.plan.model_copy(update={"wires": [*first.plan.wires, drawn]})
+    copied = GOOD | {
+        "wires": [
+            *GOOD["wires"],
+            {"from_block": "Start from the Portal", "exit": "main", "to_block": "Tell the team"},
+        ]
+    }
+    for proposed in (GOOD, copied):
+        chat = scripted(submit(proposed, 1))
+        edit = WorkflowDraftRequest(
+            words="post at 17:00 instead", facts=FACTS, model=ACCESS, current=current
+        )
+
+        result = draft_workflow(edit, lambda _, chat=chat: chat, catalogue)
+
+        assert "Start from the Portal" not in str(chat.calls[0][1].content)
+        assert isinstance(result, WorkflowDrafted), result
+        assert result.sent_back == []
+        assert result.plan.wires.count(drawn) == 1
+
+
+def test_a_wire_drawn_from_start_goes_with_the_block_it_led_to(catalogue: Catalogue):
+    first = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(first, WorkflowDrafted)
+    drawn = PlanWire(
+        from_block="Start from the Portal",
+        exit="main",
+        to_block="Tell the team",
+        exit_index=0,
+        input_index=0,
+    )
+    current = first.plan.model_copy(update={"wires": [*first.plan.wires, drawn]})
+    without = GOOD | {"blocks": GOOD["blocks"][:2], "wires": GOOD["wires"][:1]}
+    edit = WorkflowDraftRequest(
+        words="stop telling the team", facts=FACTS, model=ACCESS, current=current
+    )
+
+    result = draft_workflow(edit, lambda _: scripted(submit(without, 1)), catalogue)
+
+    assert isinstance(result, WorkflowDrafted), result
+    assert drawn not in result.plan.wires
 
 
 def test_anthropic_gets_strict_tools_and_the_prompt_cache():

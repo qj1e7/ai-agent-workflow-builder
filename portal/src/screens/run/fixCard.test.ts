@@ -114,9 +114,14 @@ describe('who is offered the button', () => {
     expect(askFix({ ...base, next: 'retry', operator: false })).toEqual({ is: 'note', words: ONLY_OPERATORS })
   })
 
-  it('keeps the platform’s reason out beside Retry, which is the step for an outage', () => {
-    const offer = { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' }
-    expect(askFix({ ...base, next: 'retry', offer })).toBeNull()
+  it('shows an Operator the platform’s reason beside Retry too, so no fix goes missing without a word (walk 8, S1a-15)', () => {
+    const NOT_HELD = 'Fix it for me works only on a version the platform made or approved, and this run’s version wasn’t.'
+    for (const why_not of ['The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.', NOT_HELD]) {
+      const offer = { can: false, why_not }
+      for (const next of ['retry', 'report', undefined] as const) expect(askFix({ ...base, next, offer })).toEqual({ is: 'note', words: why_not })
+      expect(askFix({ ...base, next: 'retry', offer, operator: false })).toBeNull()
+    }
+    expect(askFix({ ...base, next: 'retry', offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBeNull()
   })
 
   it('offers an Operator the sandbox step in its place when a fix can’t change the cause, beside Retry too (W9d)', () => {

@@ -6,12 +6,16 @@ the plan can't hold comes back as words, never dropped."""
 from copy import deepcopy
 from typing import Any
 
-from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back
+from platform_api.builder.drafted_in_n8n import NotReadBack, ReadBack, read_back, read_back_any
 from platform_api.builder.drafted_settings import Source
-from platform_api.orchestration import DrafterFacts, PlanBlock, WorkflowPlan
+from platform_api.builder.drafted_workflows import FROM_NOTHING
+from platform_api.builder.layout import START
+from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanBlock, WorkflowPlan, grade
 from platform_api.orchestration.pack_defaults import parameters_as_n8n_runs
 from platform_api.shared import UserId
 from tests.test_drafted_layout import (
+    ERROR_WORKFLOW,
+    KNOWN,
     ZONE,
     block,
     checked,
@@ -458,3 +462,97 @@ def test_record_the_run_is_left_out_and_what_led_into_it_leads_on_where_it_led()
 
     assert read.plan.blocks == plan.blocks
     assert read.plan.wires == plan.wires
+
+
+def first_after_start(document: dict[str, Any]) -> list[str]:
+    """The blocks a run that Start from the Portal starts meets first, past Record the run."""
+    by_name = nodes(document)
+    [start] = [n["name"] for n in document["nodes"] if n["type"] == TYPE_OF["start"]]
+
+    def onward(name: str) -> list[str]:
+        targets = (document["connections"].get(name, {}).get("main") or [[]])[0]
+        found: list[str] = []
+        for target in targets:
+            if by_name[target["node"]]["type"] == TYPE_OF["record"]:
+                found += onward(target["node"])
+            else:
+                found.append(target["node"])
+        return found
+
+    return onward(start)
+
+
+def built_in_the_sandbox() -> dict[str, Any]:
+    """Walk 8, S1a-02: a workflow built in the sandbox from nothing, its one Manual Trigger left
+    on its own, and a Set block wired from Start from the Portal."""
+    document = edited_from(FROM_NOTHING)
+    document["nodes"].append(
+        {
+            "id": "n-edit-fields",
+            "name": "Edit Fields",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [0, 0],
+            "parameters": {"assignments": {"assignments": []}, "options": {}},
+        }
+    )
+    document["connections"][START] = {
+        "main": [[{"node": "Edit Fields", "type": "main", "index": 0}]]
+    }
+    return document
+
+
+def test_done_keeps_a_wire_drawn_from_start_from_the_portal_to_a_block_no_trigger_starts():
+    """Walk 8, major 3: the version Done stored had no links at all, so the card drew a line to
+    a block that never ran. Done keeps the wire, so Run now and a test run reach the block."""
+    read = back(built_in_the_sandbox(), FROM_NOTHING)
+
+    again = checked(read.plan)
+
+    assert first_after_start(again) == ["Edit Fields"]
+    graded = grade(again, ERROR_WORKFLOW, ZONE, KNOWN)
+    assert "block_not_connected" not in {f.rule for f in graded.findings}
+
+
+def test_a_wire_from_start_from_the_portal_reads_back_the_same_from_any_workflow():
+    """The Fix drafter's read-back of a version in use keeps the same wire, so a fix lays the
+    version out again with it."""
+    document = built_in_the_sandbox()
+
+    found = read_back_any(document, FACTS, ZONE)
+
+    assert isinstance(found, ReadBack), found
+    assert first_after_start(checked(found.plan)) == ["Edit Fields"]
+
+
+def test_start_from_the_portal_s_wires_to_what_a_trigger_starts_stay_the_layout_s_own():
+    """A wire from Start from the Portal that the layout makes anyway, beside a trigger, is not
+    one the plan holds, so a plan nobody changed reads back as it was."""
+    read = back(edited())
+
+    assert all(w.from_block != START for w in read.plan.wires)
+    assert first_after_start(checked(read.plan)) == ["Read new releases"]
+
+
+def test_a_block_named_as_the_platform_s_own_start_is_refused_with_words():
+    document = built_in_the_sandbox()
+    for node in document["nodes"]:
+        if node["name"] == "When clicking ‘Execute workflow’":
+            node["name"] = START
+            node["type"] = "n8n-nodes-base.noOp"
+    document["nodes"].append(
+        {
+            "id": "n-start-again",
+            "name": "Start from the Portal 2",
+            "type": TYPE_OF["start"],
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {},
+        }
+    )
+    document["connections"]["Start from the Portal 2"] = document["connections"].pop(START)
+
+    read = read_back(document, FROM_NOTHING, checked(FROM_NOTHING), FACTS, DAN, ZONE)
+
+    assert isinstance(read, NotReadBack), read
+    assert read.words.startswith("A block is named “Start from the Portal”")

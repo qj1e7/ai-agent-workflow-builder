@@ -303,6 +303,13 @@ class FixLab:
     async def set_up_and_stop(self, **stop: Any) -> str:
         """A drafted workflow Alice described and Carol deployed to live, that Bob approved,
         moved, tested and turned on, whose run stopped."""
+        use_case_id = await self.set_up()
+        await self.stop(use_case_id, **stop)
+        return use_case_id
+
+    async def set_up(self) -> str:
+        """A drafted workflow Alice described and Carol deployed to live, that Bob approved,
+        moved, tested and turned on."""
         lab = self.lab
         view = await lab.start(user="alice")
         assert (await lab.deployed(view, user="carol"))["state"] == "deployed"
@@ -313,21 +320,26 @@ class FixLab:
                 "UPDATE builder.use_cases SET draft = false WHERE use_case_id = %s",
                 (use_case["use_case_id"],),
             )
-        await self.stop(use_case["use_case_id"], **stop)
         return str(use_case["use_case_id"])
 
-    async def stop(self, use_case_id: str, failed: RunFailedData | None = None) -> None:
-        """The run stops as `failed` says, by default as the platform fails it when n8n says
-        Propose a ticket stopped on an expression in its own settings."""
+    async def stop(
+        self,
+        use_case_id: str,
+        failed: RunFailedData | None = None,
+        version: int = 1,
+        run: RunId = RUN,
+    ) -> None:
+        """The run of `version` stops as `failed` says, by default as the platform fails it when
+        n8n says Propose a ticket stopped on an expression in its own settings."""
         if failed is None:
             failed = await expression_stop({"name": PROPOSE, "type": TYPE_OF["propose"]})
         async with self.db.transaction("monitoring") as uow:
             created = RunCreatedData(
-                use_case_id=use_case_id, use_case_version=1, started_by=UserId("alice")
+                use_case_id=use_case_id, use_case_version=version, started_by=UserId("alice")
             )
             await self.log.append(
                 uow,
-                RUN,
+                run,
                 [
                     PendingEvent(PLATFORM, "run_created", "Alice started a run.", created),
                     PendingEvent(PLATFORM, "run_failed", "The run stopped.", failed),
@@ -1425,7 +1437,7 @@ async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_r
     assert cause == explain_failure(stopped).likely_cause
 
 
-async def test_the_offer_says_why_when_the_workflow_wasn_t_drafted_here(fix_lab: FixLab):
+async def test_the_offer_says_why_when_the_version_isn_t_one_the_platform_holds(fix_lab: FixLab):
     use_case_id = await fix_lab.set_up_and_stop()
     async with fix_lab.db.transaction("builder") as uow:
         await uow.conn.execute(
@@ -1436,7 +1448,8 @@ async def test_the_offer_says_why_when_the_workflow_wasn_t_drafted_here(fix_lab:
     edited = await fix_lab.fixes.offer(RUN)
     assert (edited.can, edited.why_not) == (
         False,
-        "Fix it for me works only for a workflow drafted here, as it was approved.",
+        "Fix it for me works only on a version the platform made or approved, and this run’s "
+        "version wasn’t.",
     )
 
 

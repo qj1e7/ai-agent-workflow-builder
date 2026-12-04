@@ -27,7 +27,7 @@ from agent_runtime.contract import (
 from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted
 from agent_runtime.monitoring.masking import KEPT_KEY
 from agent_runtime.summary import ChatFor
-from agent_runtime.workflow_drafter import drafting
+from agent_runtime.workflow_drafter import drafting, shown
 
 WORDS: Final = "Change only the blocks named, so the workflow runs again."
 """The words the drafter's settings are read against. They name no value, so every setting keeps
@@ -48,7 +48,7 @@ def fix_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
         "see, never code, a query or a command. A new expression holds only plain words and the "
         "item's own fields, as ={{ 'New release ' + $json.release.tag }}. Leave each "
         f"{KEPT_KEY} where it stands: the platform keeps a key there.\n"
-        f"{request.stopped.model_dump_json()}",
+        f"{shown(request.stopped)}",
         f"The blocks you may change, as data:\n{_json(list(request.change_only))}",
         "Why the run stopped, as the platform confirmed it, as data:\n"
         + request.cause.model_dump_json(exclude={"kind"}),
@@ -76,7 +76,7 @@ def refine_ask(request: FixDraftRequest, facts: DrafterFacts) -> str:
         "people see, never code, a query or a command. A new expression holds only plain words "
         "and the item's own fields, as ={{ 'New release ' + $json.release.tag }}. Leave each "
         f"{KEPT_KEY} where it stands: the platform keeps a key there.\n"
-        f"{request.stopped.model_dump_json()}",
+        f"{shown(request.stopped)}",
         f"The blocks you may change, as data:\n{_json(list(request.change_only))}",
         "The scenarios that failed, where and why, as data:\n" + _json(failed),
     ]

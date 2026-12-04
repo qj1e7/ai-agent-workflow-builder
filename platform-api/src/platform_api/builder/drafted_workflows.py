@@ -49,7 +49,7 @@ from platform_api.builder.deploys import (
     Stop,
     write_words,
 )
-from platform_api.builder.drafted_in_n8n import NotReadBack, read_back
+from platform_api.builder.drafted_in_n8n import NotReadBack, read_back, read_back_any
 from platform_api.builder.drafted_sandbox import (
     ASK_AGAIN_AFTER,
     CopyBuilt,
@@ -104,7 +104,7 @@ from platform_api.builder.drafted_views import (
     setting_views,
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
-from platform_api.builder.layout import DraftedLayout, lay_out_drafted
+from platform_api.builder.layout import DraftedLayout, Maker, lay_out_drafted
 from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
@@ -127,9 +127,16 @@ from platform_api.builder.simulations import (
 )
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
-from platform_api.builder.templates import AGENT_CARDS
+from platform_api.builder.templates import AGENT_CARDS, SOFTWARE_WATCHLIST
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import Publication, authors_json, run_digest
+from platform_api.builder.versions import (
+    Publication,
+    SameAs,
+    authors_json,
+    run_digest,
+    standing,
+    versions_of,
+)
 from platform_api.builder.workflow_report import (
     Drafted,
     Flag,
@@ -438,6 +445,13 @@ class Kept:
         return next(r for r in self.revisions if r.number == number)
 
     @property
+    def made(self) -> Maker:
+        """Who began it: a person in the sandbox editor, or the Workflow drafter. Every layout of
+        it says so on its note, after Done and any change too (walk 8, R-H1-01)."""
+        first = self.revisions[0]
+        return "person" if first.made_by == "n8n" and first.words == BUILT_IN_SANDBOX else "drafter"
+
+    @property
     def parties(self) -> frozenset[UserId]:
         """Who described it and everyone who asked for a change. The sender joins at send."""
         return frozenset({self.owner, *(r.asked_by for r in self.revisions)})
@@ -554,15 +568,35 @@ class Checked:
 
 
 @dataclass(frozen=True)
-class SetUpPlan:
-    """The drafted revision a workflow was set up from, as a fix starts from it (ADR 0055)."""
+class VersionPlan:
+    """The plan of the version a run ran, as a fix starts from it (ADR 0055, as amended 5 Dec
+    2026), whichever way the version reached live: the drafted revision, the fix or the change
+    whose document it holds, a version Save schedule, Undo, Roll back or Add the yes back made,
+    read back against the version it came from, or a Planner layout read back from its own
+    document."""
 
-    drafted_id: str
     use_case_id: str
-    revision: int
+    version: int
+    drafted_id: str | None
+    """The drafted workflow it was set up from. None for a Planner layout."""
     plan: WorkflowPlan
     digest: str
+    """The version's own workflow digest."""
     sources: Sources
+    made: Maker
+    """Who first made the workflow, which a fix's layout names on its note."""
+
+
+def answered_sources(base: Sources, plan: WorkflowPlan, answered_by: UserId) -> dict[str, Source]:
+    """The sources of a fix a person answered: each setting whose value the answer changed is
+    theirs, as typed."""
+    given = {s.id: s for s in plan.settings}
+    changed = {
+        k: Source(given[k].value or "", "typed", answered_by)
+        for k in given
+        if k in base and base[k].value != given[k].value
+    }
+    return {**base, **changed}
 
 
 @dataclass(frozen=True)
@@ -726,7 +760,7 @@ class DraftedWorkflows:
                 return Refused(N8N_NOT_READY)
             newest = kept.newest
             sources = carried(newest.sources, plan, {}, by)
-            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
+            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
             if laid.grade != "can_run":
                 return Refused(NO_LONGER_PASSES)
             made = Made(by, REFINED, "refined", plan, sources, newest.catalogue)
@@ -734,30 +768,146 @@ class DraftedWorkflows:
         await self._started(drafted_id, new)
         return new.number, workflow_digest(laid.document)
 
-    async def set_up_plan(self, use_case_id: str) -> SetUpPlan | None:
-        """The drafted revision the workflow was set up from, or None for a workflow no drafted
-        workflow set up."""
+    async def version_plan(self, use_case_id: str, version: int) -> VersionPlan | None:
+        """The plan of version `version` of a workflow, whichever way it reached live, or None
+        for a version the platform never held: one kept from n8n's editor, a workflow made in
+        n8n, the Software watchlist, or one with a key written into a block."""
         async with self._db.connection("builder") as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT drafted_id, set_up_revision FROM builder.drafted_workflows"
-                    " WHERE use_case_id = %s AND set_up_at IS NOT NULL",
-                    (use_case_id,),
+            return await self._version_plan(conn, use_case_id, version)
+
+    async def _version_plan(
+        self, conn: Connection, use_case_id: str, number: int
+    ) -> VersionPlan | None:
+        row = await (
+            await conn.execute(
+                "SELECT u.made_in_n8n_by, u.engine, v.template, v.document"
+                " FROM builder.use_cases u JOIN builder.use_case_versions v"
+                " ON v.use_case_id = u.use_case_id WHERE u.use_case_id = %s AND v.version = %s",
+                (use_case_id, number),
+            )
+        ).fetchone()
+        if row is None or row["document"] is None:
+            return None
+        document = cast(dict[str, Any], row["document"])
+        digest = workflow_digest(document)
+        drafted = await (
+            await conn.execute(
+                "SELECT drafted_id FROM builder.drafted_workflows"
+                " WHERE use_case_id = %s AND set_up_at IS NOT NULL",
+                (use_case_id,),
+            )
+        ).fetchone()
+        kept = None if drafted is None else await _kept(conn, str(drafted["drafted_id"]))
+        if kept is not None:
+            for revision in reversed(kept.revisions):
+                if revision.digest == digest and revision.plan is not None:
+                    return VersionPlan(
+                        use_case_id,
+                        number,
+                        kept.drafted_id,
+                        revision.plan,
+                        digest,
+                        revision.sources,
+                        kept.made,
+                    )
+        fixed = await (
+            await conn.execute(
+                "SELECT plan, stopped_version, made_by, answered_by FROM builder.fixes"
+                " WHERE use_case_id = %s AND digest = %s AND plan IS NOT NULL"
+                " AND stopped_version < %s ORDER BY stored_at DESC LIMIT 1",
+                (use_case_id, digest, number),
+            )
+        ).fetchone()
+        if fixed is not None:
+            base = await self._version_plan(conn, use_case_id, int(fixed["stopped_version"]))
+            if base is None:
+                return None
+            plan = WorkflowPlan.model_validate(fixed["plan"])
+            answered = fixed["answered_by"] if fixed["made_by"] == "answer" else None
+            sources = (
+                dict(base.sources)
+                if answered is None
+                else answered_sources(base.sources, plan, UserId(answered))
+            )
+            return VersionPlan(
+                use_case_id, number, base.drafted_id, plan, digest, sources, base.made
+            )
+        changed = await (
+            await conn.execute(
+                "SELECT base_version, opened_by FROM builder.changes WHERE use_case_id = %s"
+                " AND digest = %s AND base_version < %s ORDER BY opened_at DESC LIMIT 1",
+                (use_case_id, digest, number),
+            )
+        ).fetchone()
+        if changed is not None:
+            base = await self._version_plan(conn, use_case_id, int(changed["base_version"]))
+            if base is None:
+                return None
+            by = UserId(changed["opened_by"])
+            return await self._read_against(conn, base, number, document, by)
+        version = next(v for v in await versions_of(conn, use_case_id) if v.number == number)
+        match standing(version):
+            case SameAs(number=earlier) if earlier < number:
+                # Save schedule, Undo, Roll back or Add the yes back made it from an earlier one.
+                base = await self._version_plan(conn, use_case_id, earlier)
+                if base is None:
+                    return None
+                made, change = version.made, version.change
+                by = change.by if change is not None else made.by if made is not None else None
+                return await self._read_against(conn, base, number, document, by)
+            case "as_set_up" | "approved" if (
+                kept is None
+                and row["made_in_n8n_by"] is None
+                and row["engine"] == "own"
+                and row["template"] != SOFTWARE_WATCHLIST.key
+                and (version.made is None or version.made.kind == "moved_to_n8n")
+            ):
+                # A Planner layout: the platform laid it out from our own blocks.
+                read = read_back_any(document, await self._options(), self._zone)
+                if isinstance(read, NotReadBack) or read.kept:
+                    return None
+                plan = never_guessed(read.plan)
+                return VersionPlan(
+                    use_case_id, number, None, plan, digest, dict(read.sources), "planner"
                 )
-            ).fetchone()
-            kept = None if row is None else await _kept(conn, str(row["drafted_id"]))
-        if row is None or kept is None or row["set_up_revision"] is None:
+            case _:
+                return None
+
+    async def _read_against(
+        self,
+        conn: Connection,
+        base: VersionPlan,
+        number: int,
+        document: dict[str, Any],
+        by: UserId | None,
+    ) -> VersionPlan | None:
+        """Version `number`, made from `base`, read back against its plan as Done reads a copy
+        back. None when it holds a key, holds what a plan can't, or nobody is named as its
+        maker."""
+        laid = await (
+            await conn.execute(
+                "SELECT document FROM builder.use_case_versions"
+                " WHERE use_case_id = %s AND version = %s",
+                (base.use_case_id, base.version),
+            )
+        ).fetchone()
+        if by is None or laid is None or laid["document"] is None or holds_a_key(document):
             return None
-        revision = kept.revision(int(row["set_up_revision"]))
-        if revision.plan is None or revision.digest is None:
+        read = read_back(
+            document, base.plan, laid["document"], await self._options(), by, self._zone
+        )
+        if isinstance(read, NotReadBack):
             return None
-        return SetUpPlan(
-            kept.drafted_id,
-            kept.use_case_id,
-            revision.number,
-            revision.plan,
-            revision.digest,
-            revision.sources,
+        plan = never_guessed(read.plan)
+        sources = as_read_back(plan, carried(base.sources, plan, read.sources, by))
+        return VersionPlan(
+            base.use_case_id,
+            number,
+            base.drafted_id,
+            plan,
+            workflow_digest(document),
+            sources,
+            base.made,
         )
 
     async def drafter_facts(self) -> DrafterFacts:
@@ -766,21 +916,19 @@ class DraftedWorkflows:
 
     async def fix_laid(
         self,
-        drafted_id: str,
+        ran: VersionPlan,
         plan: WorkflowPlan,
         sources: Sources,
         document: Mapping[str, Any] | None = None,
     ) -> FixLaid | None:
-        """A fixed plan laid out as the drafted workflow's next version, with the yes before
-        each write and the platform's keys, or the `document` stored for it, graded and reported
-        under today's rules. None while n8n's error workflow isn't loaded."""
-        async with self._db.connection("builder") as conn:
-            kept = await _kept(conn, drafted_id)
+        """A fixed plan laid out as the next version of the version `ran`, with the platform's
+        keys, or the `document` stored for it, graded and reported under today's rules. None
+        while n8n's error workflow isn't loaded."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
-        if kept is None or error_workflow is None:
+        if error_workflow is None:
             return None
         if document is None:
-            document = await self._check(kept.use_case_id, plan, error_workflow, sources)
+            document = await self._check(ran.use_case_id, plan, error_workflow, sources, ran.made)
         graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
         report, _, _ = await self._report(document, plan, sources, None)
         return FixLaid(dict(document), graded.grade, report)
@@ -1083,7 +1231,7 @@ class DraftedWorkflows:
                     sources,
                     newest.catalogue,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow, sources),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made),
                 uow.now,
             )
         await self._started(drafted_id, new)
@@ -1223,7 +1371,7 @@ class DraftedWorkflows:
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow, sources),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made),
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
@@ -1377,7 +1525,7 @@ class DraftedWorkflows:
                 taken = await names_in_use(uow.conn, use_case_id)
                 plan = FROM_NOTHING.model_copy(update={"name": free_name(FROM_NOTHING.name, taken)})
                 made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", plan, {}, None)
-                laid = await self._laid(use_case_id, plan, error_workflow, {}, by_hand=True)
+                laid = await self._laid(use_case_id, plan, error_workflow, {}, "person")
                 await _insert_revision(uow.conn, drafted_id, 1, made, laid, None, uow.now)
                 number = 1
             else:
@@ -1788,7 +1936,7 @@ class DraftedWorkflows:
             defaults = await self._defaults.values()
             plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
         sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
-        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
+        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.made)
         claimed = await _finish(
             self._db,
             kept.drafted_id,
@@ -1834,9 +1982,9 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         error_workflow: str,
         sources: Sources,
-        by_hand: bool = False,
+        made: Maker,
     ) -> Laid:
-        document = await self._check(use_case_id, plan, error_workflow, sources, by_hand)
+        document = await self._check(use_case_id, plan, error_workflow, sources, made)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
@@ -1847,7 +1995,7 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         error_workflow: str,
         sources: Sources,
-        by_hand: bool = False,
+        made: Maker,
     ) -> dict[str, Any]:
         """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
         asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's
@@ -1859,7 +2007,7 @@ class DraftedWorkflows:
                 counted(plan, sources),
                 error_workflow,
                 self._zone,
-                by_hand,
+                made,
             ),
             {s.id: s.value for s in plan.settings if s.value is not None},
         )
