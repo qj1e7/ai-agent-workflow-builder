@@ -37,11 +37,13 @@ from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.orchestration.system_keys import (
     NOT_FOUND,
     OWN_ADDRESS,
+    WRITER_TOKEN,
     ApprovedChanges,
     SystemKeys,
 )
-from platform_api.settings import KeySystem, N8nKey
-from platform_api.wiring import SystemsHeld
+from platform_api.practice_jira import practice_token
+from platform_api.settings import KeySystem, N8nKey, settings_from_env
+from platform_api.wiring import SystemsHeld, jira_writer_token
 from tests.fake_n8n import FakeN8n
 from tests.support import LOCAL_ENV
 from tests.test_n8n_access import PLATFORM_PROJECT
@@ -627,6 +629,7 @@ def wired(
     keys: PlatformKeys,
     addresses: PlatformAddresses = ADDRESSES,
     approved_changes: ApprovedChanges | None = None,
+    jira_writer_token: str | None = None,
 ) -> SystemKeys:
     """Settings, Systems as wiring builds it, over these keys."""
 
@@ -641,6 +644,7 @@ def wired(
         People(sk.db),
         pin,
         approved_changes=approved_changes,
+        jira_writer_token=jira_writer_token,
     )
     sk.app.state.system_keys = systems
     return systems
@@ -766,6 +770,49 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
     assert (in_use.address, in_use.account) == ("https://jira-b.example.test", "carol@b")
     row = await sk.row("jira")
     assert row is not None and row["from_settings"] is False
+
+
+WRITER = "-".join(("writer", "token", "for", "tests"))
+"""The token of the Jira account that makes approved changes, built at run time."""
+
+
+async def test_a_jira_key_with_the_writer_s_token_is_refused_and_the_token_never_said(sk: Lab):
+    """The Fable review of walk 4's fixes, minor 2: the settings refuse N8N_KEY_JIRA_TOKEN equal
+    to JIRA_API_TOKEN, as every Jira block in n8n can use n8n's key, so an Operator's Jira key
+    with the writer's token is refused too, before n8n is asked."""
+    await sk.keys.adopt()
+    await sk.keys.sweep()
+    wired(sk, sk.keys, jira_writer_token=WRITER)
+    fields = {"domain": "jira.example.test", "email": "bot@example.test"}
+
+    refused = await sk.put("jira", {**fields, "apiToken": WRITER})
+    reader = await sk.put("jira", {**fields, "apiToken": "reader-token-1234"})
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, WRITER_TOKEN)
+    assert WRITER not in refused.text
+    assert WRITER not in str(sk.n8n.credentials), "n8n was never asked to try it"
+    assert reader.status_code == 200, reader.text
+
+
+@pytest.mark.parametrize(
+    ("env", "writer"),
+    [
+        pytest.param(LOCAL_ENV, practice_token(LOCAL_ENV["CALLBACK_SIGNING_KEY"]), id="practice"),
+        pytest.param(
+            {
+                **LOCAL_ENV,
+                "JIRA_BASE_URL": "https://jira.example.test",
+                "JIRA_API_TOKEN": WRITER,
+            },
+            WRITER,
+            id="real Jira",
+        ),
+    ],
+)
+def test_the_writer_s_token_is_the_one_the_write_connector_signs_in_with(
+    env: Mapping[str, str], writer: str
+):
+    assert jira_writer_token(settings_from_env(env)) == writer
 
 
 LOCAL_STACK = PlatformAddresses(
