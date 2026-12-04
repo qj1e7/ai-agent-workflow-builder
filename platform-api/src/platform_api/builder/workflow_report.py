@@ -503,15 +503,16 @@ def _cleared(
     findings: Sequence[Finding], flow: Flow, laid_by_code: bool
 ) -> tuple[tuple[Cleared, ...], tuple[Cleared, ...]]:
     """Each rule no block breaks: under Added by the platform when code laid the workflow out
-    and made sure of it here, else under Passed."""
+    and made sure of it here, else under Passed. A rule about something the workflow doesn't
+    have, such as an Ask an Approver step or a ticket, is left out, so no line claims it."""
     broken = {f.rule for f in findings}
     fixed: list[Cleared] = []
     passed: list[Cleared] = []
     for rule, row in FLAG_RULES.items():
-        if rule in broken:
+        if rule in broken or not _applies(rule, flow):
             continue
         match row.clears:
-            case FixedForYou(added) if laid_by_code and _applies(rule, flow):
+            case FixedForYou(added) if laid_by_code:
                 fixed.append(Cleared(rule, added))
             case _:
                 passed.append(Cleared(rule, row.passed))
@@ -519,12 +520,24 @@ def _cleared(
 
 
 def _applies(rule: RuleId, flow: Flow) -> bool:
-    """Whether the workflow has anything for code to have made sure of."""
+    """Whether the workflow has anything the rule is about."""
     match rule:
         case "not_platform_key" | "key_not_made" | "key_for_other_block":
             return bool(flow.of_kind("system"))
         case "runs_before_ours":
             return bool(flow.of_kind("record"))
+        case "no_yes_before_write" | "write_place_not_allowed":
+            return bool(flow.of_kind("write"))
+        case "second_yes" | "proposed_after_the_step" | "reads_before_the_step":
+            return bool(flow.of_kind("ask"))
+        case "change_not_allowed":
+            return bool(flow.of_kind("propose", "agent"))
+        case "unknown_agent" | "unknown_agent_input":
+            return bool(flow.of_kind("agent"))
+        case "tell_place":
+            return bool(flow.of_kind("tell"))
+        case "no_run_time" | "run_time_unshowable":
+            return bool(flow.of_kind("schedule"))
         case _:
             return True
 

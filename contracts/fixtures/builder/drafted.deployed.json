@@ -270,10 +270,6 @@
         "words": "A schedule or Start from the Portal starts it."
       },
       {
-        "rule": "tell_place",
-        "words": "Every Tell goes to one of the fixed places."
-      },
-      {
         "rule": "notice_place_expression",
         "words": "Every post goes to a place written in the block."
       },
@@ -294,24 +290,8 @@
         "words": "The platform has a key for every system a block uses."
       },
       {
-        "rule": "not_platform_key",
-        "words": "Every block uses the platform's key for its system."
-      },
-      {
-        "rule": "key_not_made",
-        "words": "No block uses a key the platform didn't make."
-      },
-      {
-        "rule": "key_for_other_block",
-        "words": "Each key is on the kind of block it was made for."
-      },
-      {
         "rule": "key_shaped",
         "words": "No block holds anything shaped like a key."
-      },
-      {
-        "rule": "runs_before_ours",
-        "words": "One of our steps comes first, so every run is recorded."
       },
       {
         "rule": "ours_set_to_go_on",
@@ -324,14 +304,6 @@
       {
         "rule": "run_time_unshowable",
         "words": "The Portal can show each next run."
-      },
-      {
-        "rule": "unknown_agent",
-        "words": "Every agent is a saved card."
-      },
-      {
-        "rule": "unknown_agent_input",
-        "words": "Every agent gets only its own inputs."
       },
       {
         "rule": "write_place_not_allowed",

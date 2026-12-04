@@ -65,6 +65,26 @@ KNOWN = KnownOptions(
     {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},
 )
 TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=True)
+ABOUT_A_PART = frozenset(
+    {
+        "not_platform_key",
+        "key_not_made",
+        "key_for_other_block",
+        "runs_before_ours",
+        "no_yes_before_write",
+        "write_place_not_allowed",
+        "second_yes",
+        "proposed_after_the_step",
+        "reads_before_the_step",
+        "change_not_allowed",
+        "unknown_agent",
+        "unknown_agent_input",
+        "tell_place",
+        "no_run_time",
+        "run_time_unshowable",
+    }
+)
+"""The rules about a part a workflow may not have, which show only when it has one."""
 NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 FAKE_KEY = "_".join(("ghp", "Fak3" * 9))
@@ -489,11 +509,15 @@ def test_fixed_for_you_lists_what_code_made_sure_of_only_when_code_laid_it_out()
 def test_every_rule_shows_once_as_flagged_fixed_or_passed_and_every_write_has_its_approver(
     report: Any,
 ) -> None:
+    """A rule about a part the workflow may not have, such as an Ask an Approver step, shows
+    only when it has one (walk 4, minor 7). Every other rule always shows."""
     made: WorkflowReport = report()
     flagged = {f.rule for f in made.flags}
     fixed = [c.rule for c in made.fixed]
     passed = [c.rule for c in made.passed]
-    assert sorted([*flagged, *fixed, *passed]) == sorted(FLAG_RULES)
+    shown = [*flagged, *fixed, *passed]
+    assert len(shown) == len(set(shown)) and set(shown) <= set(FLAG_RULES)
+    assert set(FLAG_RULES) - ABOUT_A_PART <= set(shown)
     for cleared in made.passed:
         assert cleared.words == FLAG_RULES[cleared.rule].passed
     approved = {a.block for a in made.approves}
