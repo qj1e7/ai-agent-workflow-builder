@@ -100,7 +100,7 @@ from platform_api.nul_guard import RefuseNul
 from platform_api.orchestration import n8n_calls_http
 from platform_api.orchestration.dispatch import N8nWaker
 from platform_api.orchestration.mock_setup import MockSetups, Mode, SetupRefused, mock_keys
-from platform_api.orchestration.n8n import SIMULATION_API_SCOPES, N8nApi, N8nError
+from platform_api.orchestration.n8n import N8nApi, N8nError
 from platform_api.orchestration.n8n_calls import EditorList, ListedBy, NodeOption, OptionKind
 from platform_api.orchestration.people import MAX_EMAIL_CHARS
 from platform_api.orchestration.recorded_samples import (
@@ -1224,7 +1224,7 @@ def gateway_app(
 def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
     _log()
     settings = gateway_settings_from_env(os.environ if env is None else env)
-    n8n = N8nApi(settings.n8n_base_url, settings.n8n_owner, scopes=SIMULATION_API_SCOPES)
+    n8n = N8nApi(settings.n8n_base_url, settings.n8n_owner)
     waker = N8nWaker(
         settings.n8n_base_url,
         settings.node_key,

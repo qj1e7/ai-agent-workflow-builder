@@ -47,6 +47,16 @@ class UnusedStart:
     issued_at: datetime
 
 
+@dataclass(frozen=True)
+class OwedStop:
+    """An execution of one of our starts that the sweep refused as it linked it, which n8n is to
+    stop: no block of ours ends it."""
+
+    execution_id: N8nExecutionId
+    workflow_id: str
+    why: str
+
+
 actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
 _write_adapter: TypeAdapter[WriteAnswer] = TypeAdapter(WriteAnswer)
 
@@ -515,6 +525,33 @@ class CallBook:
             )
             for row in rows
         ]
+
+    async def owe_stop(
+        self, uow: UnitOfWork, execution: N8nExecutionId, workflow_id: str, why: str
+    ) -> None:
+        await uow.conn.execute(
+            "INSERT INTO orchestration.stops (execution_id, n8n_workflow_id, why, refused_at)"
+            " VALUES (%s, %s, %s, %s) ON CONFLICT (execution_id) DO NOTHING",
+            (execution, workflow_id, why, uow.now),
+        )
+
+    async def stops_owed(self, uow: UnitOfWork) -> list[OwedStop]:
+        rows = await (
+            await uow.conn.execute(
+                "SELECT execution_id, n8n_workflow_id, why FROM orchestration.stops"
+                " WHERE stopped_at IS NULL ORDER BY refused_at, execution_id"
+            )
+        ).fetchall()
+        return [
+            OwedStop(N8nExecutionId(row["execution_id"]), row["n8n_workflow_id"], row["why"])
+            for row in rows
+        ]
+
+    async def stopped(self, uow: UnitOfWork, execution: N8nExecutionId) -> None:
+        await uow.conn.execute(
+            "UPDATE orchestration.stops SET stopped_at = %s WHERE execution_id = %s",
+            (uow.now, execution),
+        )
 
     async def proposed(self, uow: UnitOfWork, run_id: RunId) -> tuple[WriteAction, ...]:
         """The run's proposal, which is what its blocks proposed, in the order they answered. A

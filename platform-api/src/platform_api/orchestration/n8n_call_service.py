@@ -612,10 +612,12 @@ class NodeCalls:
         brought: a failure fails it with the block's words, and an execution that ran to its end
         without asking for a yes closes it, since nothing waits for a change (ENGINE-PLAN 2.3.3
         and 2.8). A run that has ended is not open, so it is never settled twice. An execution
-        no block of ours called is linked first, so it is open too."""
+        no block of ours called is linked first, so it is open too, and one the link refused is
+        stopped in n8n."""
         if self._failures is None:
             return []
         settled = await self._link_started()
+        await self._stop_refused()
         async with self._db.transaction("orchestration") as uow:
             open_ = await self._book.open_executions(uow)
         for execution in open_:
@@ -634,8 +636,9 @@ class NodeCalls:
     async def _link_started(self) -> list[RunId]:
         """Links each execution n8n started from one of our starts that no block of ours called,
         from n8n's own record, as its first call would have, the version check included: in a
-        workflow whose start leads to none, no block ever calls (walk 7, major 2). The runs the
-        check stopped as it linked them."""
+        workflow whose start leads to none, no block ever calls (walk 7, major 2). One the link
+        refuses is to be stopped in n8n, since no refused call of a block of ours ends it. The
+        runs the check stopped as it linked them."""
         assert self._failures is not None
         async with self._db.transaction("orchestration") as uow:
             unused = await self._book.unused_starts(uow)
@@ -651,10 +654,45 @@ class NodeCalls:
                 if await self._book.linked_run(uow, execution) is not None:
                     continue
                 linked = await self._link(uow, execution, found.facts, None)
-                ours = await self._book.linked_run(uow, execution) == start.run_id
-                if isinstance(linked, Refused) and ours:
+                if not isinstance(linked, Refused):
+                    continue
+                await self._book.owe_stop(uow, execution, start.workflow_id, linked.detail)
+                if await self._book.linked_run(uow, execution) == start.run_id:
                     stopped.append(start.run_id)
         return stopped
+
+    async def _stop_refused(self) -> None:
+        """Asks n8n to stop each execution the link refused, until n8n says it stopped it or it
+        had ended. One n8n could not be asked about is asked again at the next sweep."""
+        assert self._failures is not None
+        async with self._db.transaction("orchestration") as uow:
+            owed = await self._book.stops_owed(uow)
+        for each in owed:
+            match await self._failures.stop(each.execution_id):
+                case TryLater(detail=detail):
+                    log.warning(
+                        "could not stop n8n execution %s of %s yet, so the sweep asks again: %s",
+                        each.execution_id,
+                        each.workflow_id,
+                        detail,
+                    )
+                    continue
+                case True:
+                    log.warning(
+                        "stopped n8n execution %s of %s, which the platform refused: %s",
+                        each.execution_id,
+                        each.workflow_id,
+                        each.why,
+                    )
+                case False:
+                    log.warning(
+                        "n8n execution %s of %s, which the platform refused, had ended already: %s",
+                        each.execution_id,
+                        each.workflow_id,
+                        each.why,
+                    )
+            async with self._db.transaction("orchestration") as uow:
+                await self._book.stopped(uow, each.execution_id)
 
     async def _close(self, execution: N8nExecutionId) -> RunId | None:
         """A run whose execution n8n ran to its end while the run was still working never asked

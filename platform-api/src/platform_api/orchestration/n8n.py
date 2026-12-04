@@ -457,6 +457,7 @@ PLATFORM_API_SCOPES = (
     "execution:read",
     "execution:list",
     "execution:retry",
+    "execution:stop",
     "user:create",
     "user:read",
     "user:delete",
@@ -467,13 +468,12 @@ PLATFORM_API_SCOPES = (
 )
 """Only what the platform's calls need, as n8n 2.42.6's public controllers check them: read covers
 history and versions, activate covers publish, move covers transfer, list covers a project's
-workflows (E15), and the retry of an execution has a scope of its own. The user scopes make and
+workflows (E15), and the retry of an execution has a scope of its own, as its stop has. The
+platform stops only an execution it refused, which no block of ours would end, and the simulation
+gateway a run still going before its copy is deleted. The user scopes make and
 end people's accounts in the sandbox n8n (ADR 0058, point 7). The credential scopes make the
 platform's own keys, test them, and remove every key the platform did not make (ADR 0045). A key
 is never changed or moved: one that must change is deleted and made anew."""
-SIMULATION_API_SCOPES = (*PLATFORM_API_SCOPES, "execution:stop")
-"""The simulation gateway's key in the simulation n8n also stops a run that is still going before
-its copy is deleted. The platform's key never stops a run."""
 KEY_LIFETIME = timedelta(days=3)
 """A key that leaks stops working within days. When n8n refuses it, the platform makes another."""
 STALE_KEY_AGE = timedelta(days=1)
@@ -1435,10 +1435,11 @@ class N8nApi:
             return None
         return _record_of(_parse(_ExecutionOut, _expect(response)))
 
-    async def stop(self, execution_id: str) -> None:
+    async def stop(self, execution_id: str) -> bool:
         """Stops a run that is still going or waiting. n8n answers 409 for one that ended and 404
-        for one it no longer holds, and both are left as they are. Needs execution:stop."""
-        _expect(await self._public("POST", f"/executions/{execution_id}/stop"), 200, 404, 409)
+        for one it no longer holds, and both are left as they are: False. Needs execution:stop."""
+        response = await self._public("POST", f"/executions/{execution_id}/stop")
+        return _expect(response, 200, 404, 409).status_code == 200
 
     async def executions(
         self, workflow_id: str, status: str | None = None
@@ -1983,6 +1984,12 @@ class N8nWorkflows:
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
         return None
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        try:
+            return await self._api.stop(execution_id)
+        except (N8nError, httpx.HTTPError) as error:
+            return TryLater(f"n8n did not stop it: {error}")
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         """Its status alone, and its data only once it failed, for the block and the words."""

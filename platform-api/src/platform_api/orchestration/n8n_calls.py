@@ -1249,6 +1249,11 @@ class N8nFailures(Protocol):
         cannot be read."""
         ...
 
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        """Stops an execution n8n still runs or holds waiting: True. False for one that ended or
+        n8n no longer holds, which is left as it is. TryLater when n8n could not be asked."""
+        ...
+
     async def failure(
         self, execution_id: N8nExecutionId
     ) -> FailedExecution | StillRunning | TryLater | None:

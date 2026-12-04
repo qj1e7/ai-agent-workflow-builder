@@ -637,6 +637,9 @@ class NoN8nReads:
     ) -> StartedExecution | None:
         return None
 
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        return TryLater("The platform cannot reach n8n.")
+
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | None:
         return None
 

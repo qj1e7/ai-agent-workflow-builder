@@ -95,6 +95,19 @@ class FakeFailures:
     where_read: list[str] = field(default_factory=list[str])
     starts: dict[str, StartedExecution] = field(default_factory=dict[str, StartedExecution])
     """The execution n8n started for each start, by its nonce."""
+    stops: list[str] = field(default_factory=list[str])
+    """Each execution n8n was asked to stop."""
+    cannot_stop: set[str] = field(default_factory=set[str])
+    """The executions n8n cannot be asked to stop just now."""
+
+    async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
+        self.stops.append(execution_id)
+        if execution_id in self.cannot_stop:
+            return TryLater("n8n cannot be asked.")
+        going = execution_id in self.running | self.waits_for_good
+        self.running.discard(execution_id)
+        self.waits_for_good.discard(execution_id)
+        return going
 
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
@@ -577,6 +590,7 @@ async def test_the_sweep_links_a_run_now_no_block_called_and_ends_it_as_n8n_ende
     assert (await r.h.kinds(run_id))[-2:] == ["execution_linked", "run_succeeded"]
     assert await used_by(r, nonce) == execution, "its start is used, so nothing else takes it"
     assert await r.calls.sweep() == []
+    assert r.failures.stops == [], "a run linked as it should be is never stopped"
 
 
 async def test_the_sweep_fails_a_run_now_whose_execution_failed_before_any_block_of_ours(
@@ -614,6 +628,35 @@ async def test_safety_a_run_now_of_a_version_with_no_record_no_block_called_neve
     )
     assert await r.calls.sweep() == []
     assert await r.state() == state
+
+
+async def test_safety_the_sweep_stops_in_n8n_an_execution_it_refused_until_n8n_stops_it(
+    r: Reports, caplog: pytest.LogCaptureFixture
+):
+    """P1, the Fable review of W9b, finding 1. Someone published a version no record names after
+    the check before the start, and n8n took the start with it, so it runs there and waits before
+    it sends anything. The link refuses it, and with no block of ours nothing else would end it,
+    so n8n is asked to stop it, at each sweep until n8n says it did, and never after."""
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce, version="v-published-meanwhile")
+    r.failures.running.add(execution)
+    r.failures.cannot_stop.add(execution)
+
+    assert await r.calls.sweep() == [run_id]
+    failed = await r.state()
+    assert isinstance(failed, Failed) and failed.failure.reason is FailureReason.SAFETY_DENIED
+    assert r.failures.stops == [execution]
+    assert execution in r.failures.running, "n8n could not be asked, so it still runs"
+
+    r.failures.cannot_stop.clear()
+    assert await r.calls.sweep() == []
+    assert r.failures.stops == [execution, execution]
+    assert execution not in r.failures.running
+    assert f"stopped n8n execution {execution} of {WORKFLOW}" in caplog.text
+
+    assert await r.calls.sweep() == []
+    assert r.failures.stops == [execution, execution], "never asked again once n8n stopped it"
+    assert await r.state() == failed
 
 
 async def test_a_first_call_after_the_sweep_linked_its_execution_joins_the_same_run(r: Reports):

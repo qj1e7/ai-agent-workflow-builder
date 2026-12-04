@@ -12,8 +12,10 @@ recorded one goes on. The drift check also turns off a workflow whose live versi
 the recorded one."""
 
 import importlib
+import json as as_json
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from typing import Any, Literal, LiteralString, cast
 
 import httpx
@@ -35,6 +37,7 @@ from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.dispatch import DispatchRefused
 from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.n8n import N8nWorkflows
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
@@ -50,6 +53,7 @@ from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.shared import VERSION_FAILED_CHECK, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
+from tests.fake_n8n import FakeN8n
 from tests.test_drafted_workflows import HELD
 from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import WRITES, as_linked
@@ -236,7 +240,37 @@ class Trigger:
         return httpx.Response(200, json={"message": "Workflow was started"})
 
 
-async def run_now_sent(v: Versions, use_case_id: str) -> tuple[Trigger, DispatchRefused | None]:
+@dataclass(kw_only=True)
+class PublishedMeanwhile(Trigger):
+    """Someone publishes, in the platform's n8n, a version no record names after the platform
+    checked the version live, and n8n takes the start with it. Its start leads straight to n8n's
+    own blocks, and it waits before it sends anything."""
+
+    n8n: FakeN8n
+    workflow_id: str
+    started_at: str
+    executions: list[str] = field(default_factory=list[str])
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        answer = super().handle(request)
+        live = self.n8n.publish_as(self.workflow_id, DAVE_IN_N8N, straight_to_n8n_s_own_block)
+        execution = str(500 + len(self.executions))
+        self.executions.append(execution)
+        nonce = as_json.loads(request.content)["nonce"]
+        self.n8n.execution(
+            execution,
+            "waiting",
+            workflow_id=self.workflow_id,
+            nonce=nonce,
+            version_id=live,
+            started_at=self.started_at,
+        )
+        return answer
+
+
+async def run_now_sent(
+    v: Versions, use_case_id: str, trigger: Trigger | None = None
+) -> tuple[Trigger, DispatchRefused | None]:
     """Run now pressed in the Portal, and its start sent as the orchestrator's outbox sends it."""
     started = await v.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs")
     assert started.status_code == 201, started.text
@@ -244,7 +278,7 @@ async def run_now_sent(v: Versions, use_case_id: str) -> tuple[Trigger, Dispatch
     assert run is not None
     target = run.record.spec.n8n
     assert isinstance(target, N8nTarget)
-    trigger = Trigger()
+    trigger = trigger or Trigger()
     client = httpx.AsyncClient(transport=httpx.MockTransport(trigger.handle))
     starts = N8nStarts(v.own.lab.h.db, api_for(v.n8n), "http://n8n", "start-secret", client)
     starts.check_versions_with(v.builder.facts)
@@ -282,6 +316,59 @@ async def test_run_now_of_the_deployed_version_is_sent(v: Versions, postgres: Po
 
     assert refused is None
     assert len(trigger.posts) == 1
+
+
+def swept_by(v: Versions) -> NodeCalls:
+    """The sweep, reading n8n's own record of each execution through n8n's API."""
+    h = v.own.lab.h
+    sources = FakeSources()
+    facts = v.builder.facts
+    return NodeCalls(
+        h.db,
+        h.log,
+        h.agent,
+        mint,
+        NodeCatalog(facts, sources, WRITES),
+        facts,
+        Executions({}),
+        sources,
+        {"jira": PRACTICE_SITE},
+        failures=N8nWorkflows(api_for(v.n8n), h.db),
+    )
+
+
+async def test_a_version_published_after_the_check_before_the_start_is_stopped_in_n8n(
+    v: Versions, postgres: PostgresUrls
+):
+    """The Fable review of W9b, finding 1: the last way a version no record names could run to
+    its end after the platform knew. Nothing of ours calls, so the sweep finds the execution by
+    its start, refuses it, and has n8n stop it, again at the next sweep when n8n refuses."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    started_at = (v.own.lab.h.clock["now"] + timedelta(seconds=1)).isoformat()
+    trigger = PublishedMeanwhile(n8n=v.n8n, workflow_id=workflow_id, started_at=started_at)
+
+    _, refused = await run_now_sent(v, use_case_id, trigger)
+
+    assert refused is None and len(trigger.posts) == 1, "the version live at the check is recorded"
+    [execution] = trigger.executions
+    live = v.n8n.workflows[workflow_id]["activeVersionId"]
+    assert not recorded(postgres, workflow_id, live), "no record names the version n8n runs"
+    calls = swept_by(v)
+    v.n8n.stop_answers.append(502)
+
+    await calls.sweep()
+
+    [run] = await v.own.lab.runs()
+    assert run["state"] == "failed"
+    assert v.n8n.executions[execution]["status"] == "waiting", "n8n refused the first stop"
+
+    await calls.sweep()
+
+    assert v.n8n.executions[execution]["status"] == "canceled"
+    assert v.n8n.stops == [execution, execution]
+    await calls.sweep()
+    assert v.n8n.stops == [execution, execution], "once stopped, n8n is not asked again"
+    assert await nothing_written(v)
 
 
 @pytest.mark.parametrize("edit", EDITS_IN_N8N)
