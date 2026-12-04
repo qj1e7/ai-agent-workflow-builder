@@ -37,6 +37,7 @@ DESCRIBED_BY = frozenset({"error_response"})
 MATCHED = "Matched against words that come with either apostrophe; the curly one sits beside it."
 STANDS_FOR_TYPED = "Stands for what a person typed, which the reply quotes as it was typed."
 N8N_SAID = "Stands for n8n's own words, which the platform quotes as n8n sent them."
+LOGGED = "Goes only into a log line, and log lines stay as they are."
 N8N_NAME = (
     "A name n8n holds: each of the platform's keys is named so in n8n's credential list and in"
     " every workflow that uses it, as a block's name is."
@@ -44,6 +45,7 @@ N8N_NAME = (
 
 STAYS_STRAIGHT: dict[str, str] = {
     "builder/explain.py::_negated": MATCHED,
+    "builder/sweep.py::the platform's own record of it": LOGGED,
     "contracts/planner_stories.py::I'll approve it myself": STANDS_FOR_TYPED,
     "orchestration/platform_keys.py::KEYS": N8N_NAME,
     (
