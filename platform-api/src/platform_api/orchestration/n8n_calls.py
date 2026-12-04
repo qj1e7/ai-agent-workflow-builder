@@ -506,6 +506,11 @@ class WorkflowFacts(Protocol):
         """The workflow carries a use case that was deleted."""
         ...
 
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        """The n8n workflow of the version in use, which a run started again runs. None when the
+        platform keeps none for it."""
+        ...
+
     async def watchlist(self, n8n_workflow_id: str) -> bool:
         """The workflow is the Software watchlist's own."""
         ...
@@ -1020,13 +1025,16 @@ class FromTheTrigger:
 
     changed: tuple[str, ...] | None = ()
     """n8n's own blocks that could change or send something, which any execution of the run ran
-    before it stopped. Starting again from the trigger runs them again. None when nobody can
-    tell."""
+    before it stopped. None when nobody can tell."""
     stopped_at: str | None = None
     """The block n8n's own retry would pick up at, from n8n's record. None when it doesn't say."""
     earlier: tuple[str, ...] | None = ()
     """Those an earlier execution of the run ran and the newest didn't, so n8n's retry of the
     newest may run them again. None when nobody can tell what an earlier one ran."""
+    again: tuple[str, ...] | None = ()
+    """Those a start again runs again that could change or send something. It runs the version in
+    use, so only those of `changed` that version still has, and a Tell of it that would post
+    again. None when nobody can tell."""
 
     def runs_again_in_n8n(self) -> tuple[str, ...] | None:
         """Those of `changed` that n8n's own retry runs again: the block it picks up at. None

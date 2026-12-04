@@ -526,6 +526,17 @@ async def test_a_deleted_use_case_s_workflow_is_no_longer_ours(n8n_lab: N8nLab):
     use_case_id = await n8n_lab.moved()
     await n8n_lab.lab.move("alice", "delete", use_case_id)
     assert await n8n_lab.facts().workflow("wf1") is None
+    assert await n8n_lab.facts().in_use("wf1") is None
+
+
+async def test_a_start_again_runs_the_workflow_of_the_version_in_use(n8n_lab: N8nLab):
+    use_case_id = await n8n_lab.moved()
+    row = await n8n_lab.row(
+        "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
+        use_case_id,
+    )
+    assert await n8n_lab.facts().in_use("wf1") == row["document"]
+    assert await n8n_lab.facts().in_use("wf-none") is None
 
 
 async def test_the_version_checker_runs_with_its_repository_as_what_its_change_is_about(

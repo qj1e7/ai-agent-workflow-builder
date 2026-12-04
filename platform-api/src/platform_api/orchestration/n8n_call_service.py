@@ -13,7 +13,7 @@ import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
@@ -220,6 +220,7 @@ from platform_api.orchestration.watch_store import WatchStore
 from platform_api.orchestration.workflow_check import (
     ERROR_WORKFLOW,
     SELF_TEST,
+    TYPE_OF,
     calls_platform,
     makes_approved_changes,
 )
@@ -340,6 +341,33 @@ def _ran_in(executions: Sequence[FailedExecution | None]) -> tuple[str, ...] | N
             return None
         ran.update(dict.fromkeys(each.changed))
     return tuple(ran)
+
+
+MAY_HAVE_SENT: frozenset[str] = frozenset({"sent", "sending", "not_confirmed"})
+
+
+def _again_from_the_start(
+    changed: tuple[str, ...] | None, in_use: Mapping[str, Any] | None, told: Mapping[str, str]
+) -> tuple[str, ...] | None:
+    """What a start again runs again that could change or send something. It runs the version in
+    use, so n8n's own blocks the run ran run again only where that version still has them. A Tell
+    the run answered gives its answer again by its name and sends nothing, so once a Tell of the
+    run sent, a Tell of the version in use posts again only where the run holds no answer for it.
+    With no version in use to read, every block the run ran counts."""
+    if changed is None or in_use is None:
+        return changed
+    listed = in_use.get("nodes")
+    every = [
+        cast(Mapping[str, Any], node)
+        for node in cast(list[object], listed if isinstance(listed, list) else [])
+        if isinstance(node, Mapping)
+    ]
+    nodes = [node for node in every if node.get("disabled") is not True]
+    names = {str(node.get("name")) for node in nodes}
+    sent = any(status in MAY_HAVE_SENT for status in told.values())
+    tells = [str(node.get("name")) for node in nodes if node.get("type") == TYPE_OF["tell"]]
+    posts = [name for name in tells if sent and name not in told]
+    return (*(name for name in changed if name in names), *posts)
 
 
 def _not_in(
@@ -538,9 +566,10 @@ class NodeCalls:
             return FromTheTrigger()
         *before, newest = ended
         ran = _ran_in(ended)
+        again = await self._again(workflow_id, ran, (*earlier, execution)) if starts_again else ()
         match newest:
             case FailedExecution(waited=True) if starts_again:
-                return FromTheTrigger(ran)
+                return FromTheTrigger(ran, again=again)
             case FailedExecution(waited=True):
                 return CannotRetry(RETRY_PAST_A_WAIT)
             case FailedExecution(block=block) as failed if block is not None and calls_platform(
@@ -552,11 +581,19 @@ class NodeCalls:
                 return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case FailedExecution(block=block) as failed:
                 stopped_at = None if block is None else str(block.get("name"))
-                return FromTheTrigger(ran, stopped_at, _not_in(_ran_in(before), failed.changed))
+                earlier_ran = _not_in(_ran_in(before), failed.changed)
+                return FromTheTrigger(ran, stopped_at, earlier_ran, again)
             case None if not starts_again:
                 return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case None:
-                return FromTheTrigger(None)
+                return FromTheTrigger(None, again=again)
+
+    async def _again(
+        self, workflow_id: str, ran: tuple[str, ...] | None, executions: Sequence[N8nExecutionId]
+    ) -> tuple[str, ...] | None:
+        async with self._db.transaction("orchestration") as uow:
+            told = await self._book.tells_answered(uow, executions)
+        return _again_from_the_start(ran, await self._workflows.in_use(workflow_id), told)
 
     async def sweep(self) -> list[RunId]:
         """Settles each open run whose execution n8n says ended, for an end no call or report

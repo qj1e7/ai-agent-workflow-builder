@@ -7,7 +7,7 @@ ports, and wiring hands it this.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import card_spec
@@ -301,6 +301,19 @@ class BuilderWorkflowFacts:
                 )
             ).fetchone()
         return row is not None
+
+    async def in_use(self, n8n_workflow_id: str) -> Mapping[str, Any] | None:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT v.document FROM builder.use_cases u JOIN builder.use_case_versions v"
+                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+                    " WHERE u.n8n_workflow_id = %s AND u.engine = 'own'"
+                    " AND u.deleted_at IS NULL",
+                    (n8n_workflow_id,),
+                )
+            ).fetchone()
+        return None if row is None else row["document"]
 
     async def agent_inputs(self, agent_id: str) -> Sequence[CardInput]:
         card = await self._cards.get(agent_id)
