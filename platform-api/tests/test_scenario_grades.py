@@ -369,6 +369,21 @@ def test_odd_data_fails_on_a_failure_with_no_reason() -> None:
     assert silent.happened == 'It failed at "Tidy" with no words for why.'
 
 
+def test_a_failure_n8n_names_no_block_for_says_what_n8n_said() -> None:
+    """Walk 5, minor 8 (C-01): "It failed, and n8n names no block." said nothing a person could act
+    on. n8n's own words, and whether any block ran, are the facts there are."""
+    plan = planned(release_check())
+    happy = staged(plan)["happy_path"]
+    words = "The workflow has issues and cannot be executed for that reason. Please fix them first."
+    before = grade(plan, happy, simulated(), execution("error", (), None, words))
+    assert (before.verdict, before.happened) == (
+        "failed",
+        f"n8n stopped it before any block ran, and said: {words}",
+    )
+    silent = grade(plan, happy, simulated(), execution("error", (START, "Read releases")))
+    assert silent.happened == 'It failed after "Read releases", and n8n gave no block or reason.'
+
+
 def test_odd_data_fails_when_a_read_block_throws_on_it() -> None:
     """A read block that throws on the odd data it got is a failure the troubleshooter can't
     name, not a stop with a reason."""

@@ -575,7 +575,12 @@ def test_a_write_with_its_yes_taken_away_runs_with_no_approval_and_says_so() -> 
 
 
 POST_RULES = frozenset(
-    {"notice_place_expression", "notice_words_expression", "notice_words_unreadable", "calls_everyone"}
+    {
+        "notice_place_expression",
+        "notice_words_expression",
+        "notice_words_unreadable",
+        "calls_everyone",
+    }
 )
 
 
@@ -598,7 +603,7 @@ def test_passed_claims_no_approval_step_or_post_the_workflow_does_not_have() -> 
     unasked = {c.rule for c in report_of(without_the_ask(fastapi())).passed}
     assert "yes_leads_nowhere" not in unasked
     posting = report_of(react())
-    assert POST_RULES <= {c.rule for c in posting.passed} | {f.rule for f in posting.flags}
+    assert {c.rule for c in posting.passed} | {f.rule for f in posting.flags} >= POST_RULES
 
 
 def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
@@ -623,6 +628,13 @@ def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
         "runs the code written in “Code in JavaScript”, which could change data or send it to a "
         "web address, with no approval on each run"
     )
+
+
+def test_a_post_with_no_words_yet_says_so_with_no_empty_quotes() -> None:
+    """Walk 5, minor 8 (C-01): "It would post “” in Slack"."""
+    [post] = [t for t in report_of(react("")).touches if t.action == "posts"]
+    assert "“”" not in text(post.phrase)
+    assert text(post.phrase).startswith("posts a message with no words written yet in Slack")
 
 
 def test_a_write_some_paths_reach_with_no_yes_says_so() -> None:
