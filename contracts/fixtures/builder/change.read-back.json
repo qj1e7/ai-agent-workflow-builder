@@ -32,5 +32,6 @@
   "can_deploy": false,
   "why_not_deploy": "Trying it on practice systems.",
   "approval_off": false,
-  "can_discard": true
+  "can_discard": true,
+  "checks": []
 }

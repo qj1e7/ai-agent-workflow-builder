@@ -43,6 +43,12 @@ from pydantic import Field
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.checks_before_deploy import (
+    Check,
+    Places,
+    checks_wait,
+    version_checks,
+)
 from platform_api.builder.deploys import Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_in_n8n import unheld_on_ours
 from platform_api.builder.drafted_sandbox import BackInSpace, Copying, back_in_space, findings_of
@@ -51,6 +57,8 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     ChangeCheckView,
     ChangeEvidenceView,
+    CheckView,
+    check_views,
 )
 from platform_api.builder.drafted_workflows import (
     BEFORE_THE_MOVE,
@@ -505,6 +513,12 @@ class ChangeView(WireModel):
         description="The approval switch is off, so Deploy to live puts it live with no Approver."
     )
     can_discard: bool = Field(description="Whether you can discard it now.")
+    checks: list[CheckView] = Field(
+        default_factory=list[CheckView],
+        description="Checks before deploy, as the draft card shows them (DG15): one line per "
+        "place it reads or posts to and per system n8n's own blocks call. Only once it is "
+        "checked and passes the safety check.",
+    )
 
 
 class WorkflowChangeOut(WireModel):
@@ -577,8 +591,10 @@ class Changes:
         rules: Rules,
         deploys: Deploys,
         time_zone: str,
+        places: Places | None = None,
     ) -> None:
         self._db = db
+        self._places = places
         self._approvals = approvals
         self._editors = editors
         self._copies = None if sandbox is None else ChangeCopies(sandbox)
@@ -784,7 +800,8 @@ class Changes:
             assert found is not None
             locked = await self._with_deploy(found)
             state = change_state(locked, await self._simulating(locked))
-            if (why := await self._why_not_deploy(locked, state)) is not None:
+            checks = await self._checks(locked, state)
+            if (why := await self._why_not_deploy(locked, state, checks)) is not None:
                 return Refused(why)
             assert locked.document is not None and locked.digest is not None
             if workflow_digest(locked.document) != locked.digest:
@@ -1039,7 +1056,17 @@ class Changes:
             return refused
         return await self._into_space(conn, row, held, editing.email) or refused
 
-    async def _why_not_deploy(self, row: ChangeRow, state: ChangeState) -> str | None:
+    async def _checks(self, row: ChangeRow, state: ChangeState) -> tuple[Check, ...]:
+        """Checks before deploy (DG15), once it is checked and passes the safety check: each
+        place it reads or posts to and each system n8n's own blocks call, through the team's
+        keys."""
+        if state != "checked" or row.grade != "can_run" or row.document is None:
+            return ()
+        return await version_checks(self._places, row.document, await self._report(row))
+
+    async def _why_not_deploy(
+        self, row: ChangeRow, state: ChangeState, checks: Sequence[Check]
+    ) -> str | None:
         """Why Deploy to live can't be pressed now. While its deploy waits for an Approver, a
         press goes at once only once approval is off, and one whose step gave up tries again."""
         deploy = row.deploy
@@ -1054,7 +1081,7 @@ class Changes:
             case "checked" if row.grade != "can_run":
                 return FLAGGED
             case "checked":
-                return None
+                return checks_wait(checks)
             case "sent" if await self._deploys.approval_off() is not None:
                 return None
             case "approved" | "tried" if deploy is not None and deploy.gave_up:
@@ -1232,7 +1259,8 @@ class Changes:
                 base = await _version_document(conn, row.use_case_id, row.base_version)
             changes = changes_between(base, row.document)
         operator = Role.OPERATOR in viewer.roles
-        why_not_deploy = await self._why_not_deploy(row, state)
+        checks = await self._checks(row, state)
+        why_not_deploy = await self._why_not_deploy(row, state, checks)
         deploy = row.deploy
         return ChangeView(
             change_id=row.change_id,
@@ -1263,6 +1291,7 @@ class Changes:
             why_not_deploy=None if state in OVER else why_not_deploy,
             approval_off=await self._deploys.approval_off() is not None,
             can_discard=operator and state in DISCARDS,
+            checks=check_views(checks),
         )
 
 

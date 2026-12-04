@@ -28,6 +28,7 @@ from platform_api.builder.lifecycle import (
     turn_on,
 )
 from platform_api.builder.n8n_draft import READY
+from platform_api.builder.place_links import Named
 from platform_api.builder.service import NOT_DEPLOYED_YET
 from platform_api.builder.versions import run_digest
 from platform_api.monitoring.events import RunSucceeded, StepFinished, WriteActionProposed
@@ -45,6 +46,7 @@ from tests.test_builder_lifecycle import (
     versions,
 )
 from tests.test_card_runs import output, ticket
+from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_n8n_builder import Drafts, LabLike, Planner, planner_for, with_n8n
 
 pytestmark = pytest.mark.anyio
@@ -562,3 +564,32 @@ async def test_a_test_run_of_a_layout_not_yet_deployed_says_deploy_to_live_runs_
         refused.text
     )
     assert planner.n8n.workflows == {}
+
+
+async def test_deploy_to_live_on_a_layout_waits_until_every_check_passes(lab: Lab):
+    """Checks before deploy, with the draft card's rules and words (DG15): the place its agent
+    reads is looked up through GitHub's key, and the press reads them again."""
+    n8n, places = FakeN8n(), FakePlaces()
+    places.places[("repository", REPO)] = None
+    with_n8n(lab, Drafts(n8n, lab.h.db))
+    planner = planner_for(lab, n8n, places=places)
+    use_case_id = await set_up_in(planner)
+
+    view = await planner.read(use_case_id)
+
+    assert [(c["state"], c["words"], c["setting"]) for c in view["checks"]] == [
+        ("not_found", f"GitHub repository {REPO} not found.", None),
+        ("passed", "Jira project MOCK found", None),
+    ], "its agent reads both, the project to look for a ticket already there"
+    assert (view["can_deploy"], view["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await planner.press(use_case_id)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    places.places[("repository", REPO)] = Named(REPO, REPO)
+    view = await planner.read(use_case_id)
+    assert view["can_deploy"] is True
+    assert [c["state"] for c in view["checks"]] == ["passed", "passed"]
+    pressed = await planner.press(use_case_id)
+    assert pressed.status_code == 200, pressed.text
+    assert pressed.json()["checks"] == [], "nothing to check once its deploy is on its way"
+    await planner.drafted.settle()

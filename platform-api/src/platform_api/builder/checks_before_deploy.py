@@ -1,6 +1,9 @@
-"""Checks before deploy (DG14): one line for each place a draft names and each system n8n's own
+"""Checks before deploy (DG14): one line for each place a version names and each system n8n's own
 blocks use, read against the real systems through the team's keys, read only. Deploy to live
-waits until every line passes.
+waits until every line passes, for a drafted workflow, a Planner layout, a change and a fix
+alike (DG15). A drafted version's places are the ones its settings name. A version with no
+settings, as a Planner layout or a change, names its places where code's report says it reads
+or posts.
 
 A place's line says whether the system holds it. A system's line says whether it is added on
 Settings, Systems and its key works. A system that isn't added names the System form that adds
@@ -9,11 +12,12 @@ it, so the card opens that form where the person is.
 Pure, but for the ports the platform fills in."""
 
 import asyncio
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Final, Literal, Protocol, cast
+from typing import Any, Final, Literal, Protocol, cast
 
-from platform_api.builder.drafted_settings import SettingNow
+from platform_api.builder.drafted_settings import PAGE_ID, SettingNow
 from platform_api.builder.place_links import (
     NOUN,
     SYSTEM_OF,
@@ -24,12 +28,24 @@ from platform_api.builder.place_links import (
     Reach,
     Unreached,
 )
+from platform_api.builder.workflow_report import Touch, WorkflowReport
+from platform_api.shared import JIRA_PROJECT_PATTERN
+from platform_api.wire import REPO_PATTERN
 
 type CheckState = Literal["passed", "not_found", "not_added", "not_working", "no_answer"]
 type SystemState = Literal["working", "not_working", "not_added"]
 
 WAITS: Final = 3.0
 """The longest one check waits on its system, in seconds."""
+KIND_OF: Final[Mapping[str, PlaceKind]] = {name: kind for kind, name in SYSTEM_OF.items()}
+SHAPES: Final[Mapping[PlaceKind, re.Pattern[str]]] = {
+    "jira_project": JIRA_PROJECT_PATTERN,
+    "repository": re.compile(REPO_PATTERN),
+    "confluence_page": PAGE_ID,
+    "channel": re.compile(r"#[a-z0-9][a-z0-9_-]{0,79}"),
+}
+"""How each system names a place its key can look up. A place written any other way, as the
+watchlist's own list or the id n8n's block picked a channel by, is left to the checker."""
 
 
 @dataclass(frozen=True)
@@ -52,7 +68,8 @@ class Places(Reach, SystemsNow, Protocol):
 
 @dataclass(frozen=True)
 class PlaceToCheck:
-    setting: str
+    setting: str | None
+    """The setting that names it, for a drafted version. None for a place code's report names."""
     kind: PlaceKind
     value: str
 
@@ -83,8 +100,38 @@ def places_of(settings: Sequence[SettingNow]) -> list[PlaceToCheck]:
     ]
 
 
+def places_named(touches: Iterable[Touch]) -> list[PlaceToCheck]:
+    """Each place a version with no settings reads or posts to, once, as code's report names it.
+    Where a change is written is left to the checker, as for a draft."""
+    found: dict[tuple[PlaceKind, str], PlaceToCheck] = {}
+    for touch in touches:
+        kind = KIND_OF.get(touch.system or "")
+        if touch.action == "writes" or kind is None or touch.place is None:
+            continue
+        if SHAPES[kind].fullmatch(value := touch.place.text):
+            found.setdefault((kind, value), PlaceToCheck(None, kind, value))
+    return list(found.values())
+
+
+def n8n_systems(document: Mapping[str, Any], touches: Iterable[Touch]) -> list[str]:
+    """Each system n8n's own blocks call, as code's report names it."""
+    nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
+    theirs = {
+        str(node.get("name"))
+        for node in nodes
+        if not str(node.get("type", "")).startswith("CUSTOM.")
+    }
+    return [t.system for t in touches if t.system and t.block.text in theirs]
+
+
 def fix_first(failing: int) -> str:
     return f"Fix {failing} {'check' if failing == 1 else 'checks'} first"
+
+
+def checks_wait(checks: Sequence[Check]) -> str | None:
+    """Why Deploy to live waits for the checks, or None once every one passed."""
+    failing = sum(not c.passed for c in checks)
+    return fix_first(failing) if failing else None
 
 
 def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> Check:
@@ -136,6 +183,21 @@ async def checks_for(
     placed = {SYSTEM_OF[p.kind] for p in places}
     named = dict.fromkeys(n for n in used if n in now and n not in placed)
     return (*lines, *(system_check(n, now[n]) for n in named))
+
+
+async def version_checks(
+    places: Places | None,
+    document: Mapping[str, Any],
+    report: WorkflowReport,
+    settings: Sequence[SettingNow] | None = None,
+) -> tuple[Check, ...]:
+    """Every check of a version: the places its settings name, or the places code's report names
+    for one with no settings, and each system n8n's own blocks call. None while the platform
+    reads no system."""
+    if places is None:
+        return ()
+    named = places_of(settings) if settings is not None else places_named(report.touches)
+    return await checks_for(places, places, named, n8n_systems(document, report.touches))
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:

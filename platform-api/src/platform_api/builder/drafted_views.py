@@ -8,6 +8,7 @@ from typing import Final, Literal
 
 from pydantic import Field
 
+from platform_api.builder.checks_before_deploy import Check
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
 from platform_api.builder.models import ApprovalStepView, N8nBlockView
@@ -217,6 +218,19 @@ class CheckView(WireModel):
         description="The setting whose place it checks. A place not found is fixed by picking "
         "one of that setting's choices, or pasting a link."
     )
+
+
+def check_views(checks: Sequence[Check]) -> list[CheckView]:
+    return [
+        CheckView(
+            state=c.state,
+            words=c.words,
+            system=c.system,
+            system_id=c.system_id,
+            setting=c.setting,
+        )
+        for c in checks
+    ]
 
 
 class DraftedInN8nView(WireModel):

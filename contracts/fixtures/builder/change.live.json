@@ -75,5 +75,6 @@
   "can_deploy": false,
   "why_not_deploy": null,
   "approval_off": false,
-  "can_discard": false
+  "can_discard": false,
+  "checks": []
 }

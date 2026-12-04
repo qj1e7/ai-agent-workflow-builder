@@ -14,6 +14,7 @@ from fastapi import FastAPI
 
 from platform_api.builder import Builder
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import (
     Deploy,
     Deploys,
@@ -191,7 +192,9 @@ class Planner:
 AS_HELD: Systems = HeldNow(HELD)
 
 
-def planner_for(lab: LabLike, n8n: FakeN8n, systems: Systems = AS_HELD) -> Planner:
+def planner_for(
+    lab: LabLike, n8n: FakeN8n, systems: Systems = AS_HELD, places: Places | None = None
+) -> Planner:
     """The deploys beside the lab's builder, which must already lay workflows out in n8n, with
     each system where `systems` holds it."""
     db, people, builder = lab.h.db, lab.app.state.people, lab.app.state.builder
@@ -204,7 +207,9 @@ def planner_for(lab: LabLike, n8n: FakeN8n, systems: Systems = AS_HELD) -> Plann
     runs = FakedTestRuns(BuilderTrials(builder, lab.h.orchestrator))
     deploys = Deploys(db, approvals, switch, people, runs, builder, systems)
     drafted.serve_deploys(deploys)
-    planner_deploys = PlannerDeploys(db, approvals, deploys, builder, Drafts(n8n, db))
+    planner_deploys = PlannerDeploys(
+        db, approvals, deploys, builder, Drafts(n8n, db), places=places
+    )
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     lab.app.state.drafted = drafted

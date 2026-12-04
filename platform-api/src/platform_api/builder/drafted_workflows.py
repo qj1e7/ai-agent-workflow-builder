@@ -21,7 +21,7 @@ before anything is kept or sent."""
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -35,9 +35,8 @@ from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
     Check,
     Places,
-    checks_for,
     fix_first,
-    places_of,
+    version_checks,
 )
 from platform_api.builder.deploys import (
     Deploy,
@@ -80,7 +79,6 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import (
     AfterYesView,
     ChangeEvidenceView,
-    CheckView,
     DeployApprovalView,
     DeployDecisionIn,
     DeploySystemView,
@@ -97,6 +95,7 @@ from platform_api.builder.drafted_views import (
     ListedState,
     RefinementView,
     SandboxState,
+    check_views,
     report_settings,
     setting_views,
 )
@@ -1964,7 +1963,11 @@ class DraftedWorkflows:
         stops = report.stops
         lived = _lived(mine)
         editing = lived == "draft" and kept.in_n8n is None
-        checks = await self._checks(checked.settings, newest.document, report) if editing else ()
+        checks = (
+            await version_checks(self._places, newest.document, report, checked.settings)
+            if editing
+            else ()
+        )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
         failing = sum(not c.passed for c in checks)
         why = (
@@ -2015,7 +2018,7 @@ class DraftedWorkflows:
                     )
                     for s in approval_steps(newest.document)
                 ],
-                "checks": [_check_view(c) for c in checks],
+                "checks": check_views(checks),
                 "settings": setting_views(
                     checked.settings, options, viewer and viewer.user_id, checked.names, listed_at
                 ),
@@ -2048,21 +2051,13 @@ class DraftedWorkflows:
             }
         )
 
-    async def _checks(
-        self, settings: Sequence[SettingNow], document: Mapping[str, Any], report: WorkflowReport
+    async def checks_of(
+        self, document: Mapping[str, Any], plan: WorkflowPlan, sources: Sources
     ) -> tuple[Check, ...]:
-        """Checks before deploy (DG14): each place the settings name, and each system n8n's own
-        blocks call, read through the team's keys."""
-        if self._places is None:
-            return ()
-        nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
-        theirs = {
-            str(node.get("name"))
-            for node in nodes
-            if not str(node.get("type", "")).startswith("CUSTOM.")
-        }
-        used = [t.system for t in report.touches if t.system and t.block.text in theirs]
-        return await checks_for(self._places, self._places, places_of(settings), used)
+        """Checks before deploy of a version laid out from a drafted plan, as a fix's (DG15):
+        each place its settings name, and each system n8n's own blocks call."""
+        report, settings, _ = await self._report(document, plan, sources, None)
+        return await version_checks(self._places, document, report, settings)
 
     async def _in_n8n_view(self, kept: Kept, viewer: Principal | None) -> DraftedInN8nView | None:
         held = kept.in_n8n
@@ -2612,16 +2607,6 @@ NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects.
 
 def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:
     return setting.kind == "jira_project" and setting.writes and project not in facts.jira_writes
-
-
-def _check_view(check: Check) -> CheckView:
-    return CheckView(
-        state=check.state,
-        words=check.words,
-        system=check.system,
-        system_id=check.system_id,
-        setting=check.setting,
-    )
 
 
 def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:

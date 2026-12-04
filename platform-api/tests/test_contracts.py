@@ -412,6 +412,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "on-approval-off",
             "test-failed",
             "declined",
+            "checks",
         )
     },
     **{
@@ -458,6 +459,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "open",
             "read-back",
             "checked",
+            "checks",
             "waiting",
             "approval-off",
             "deploying-approval-off",

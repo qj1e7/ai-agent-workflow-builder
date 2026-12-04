@@ -41,6 +41,7 @@ from platform_api.builder.drafted_sandbox import owner_of
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.layout import READ_RELEASE, RECORD, schedule_rule, when_label
 from platform_api.builder.lifecycle import On
+from platform_api.builder.place_links import Named
 from platform_api.builder.simulations import SIMULATING, Simulations
 from platform_api.builder.sweep import Drifted
 from platform_api.builder.versions import changes_between, run_digest
@@ -66,6 +67,7 @@ from platform_api.orchestration.teams import SUMMARY_LIMIT
 from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, RunId
 from platform_api.wiring import BuilderTrials, BuilderTries
 from tests.support import BOB, TEAM_ZONE
+from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import ERROR_WORKFLOW, ZONE, checked, hacker_news
 from tests.test_drafted_workflows import HELD, Channels, Drafter, Editors, Facts, N8n, Sandbox
@@ -192,7 +194,12 @@ class ChangeLab:
         return r.json()
 
 
-def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) -> ChangeLab:
+def lab_of(
+    v: Versions,
+    sandbox: Sandbox | None,
+    driver: Gated | None = None,
+    places: FakePlaces | None = None,
+) -> ChangeLab:
     lab = v.own.lab
     db = lab.h.db
     people: People = lab.app.state.people
@@ -225,6 +232,7 @@ def lab_of(v: Versions, sandbox: Sandbox | None, driver: Gated | None = None) ->
         lab.builder,
         deploys,
         TEAM_TIME_ZONE.key,
+        places=places,
     )
     drafted.serve_side(changes)
     BesideDeploys(db, changes, BuilderTries(lab.builder), deploys)
@@ -1242,3 +1250,30 @@ async def test_a_press_while_another_version_of_it_is_being_deployed_is_refused(
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, ANOTHER_GOING)
     assert (refused.status_code, refused.json()["detail"]) == (409, ANOTHER_GOING)
     assert await c.deploys.of_subject(change["change_id"]) is None
+
+
+async def test_deploy_to_live_on_a_change_waits_until_every_check_passes(v: Versions):
+    """Checks before deploy, with the draft card's rules and words (DG15), once it was read back
+    and passes the safety check. The press reads them again."""
+    places = FakePlaces()
+    c = lab_of(v, Sandbox(), places=places)
+    use_case_id, _ = await c.live()
+    change = await c.open(use_case_id)
+    assert change["checks"] == [], "nothing to check while it is open"
+    c.edit(change, at_seven_thirty)
+    places.places[("repository", REPO)] = None
+
+    done = await c.done(change)
+
+    assert [(x["state"], x["words"]) for x in done["checks"]] == [
+        ("not_found", f"GitHub repository {REPO} not found."),
+        ("passed", "Jira project MOCK found"),
+    ]
+    assert (done["can_deploy"], done["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await c.press(change)
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+    assert await c.deploys.of_subject(change["change_id"]) is None
+
+    places.places[("repository", REPO)] = Named(REPO, REPO)
+    assert (await c.change(change["change_id"]))["can_deploy"] is True
+    assert (await c.press(change)).status_code == 200

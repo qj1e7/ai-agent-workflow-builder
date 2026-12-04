@@ -976,7 +976,9 @@ async def build(settings: Settings) -> Services:
         systems,
     )
     drafted.serve_deploys(deploys)
-    planner_deploys = PlannerDeploys(db, deploy_approvals, deploys, builder, n8n.drafts)
+    planner_deploys = PlannerDeploys(
+        db, deploy_approvals, deploys, builder, n8n.drafts, places=places
+    )
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     fixes = Fixes(
@@ -1008,6 +1010,7 @@ async def build(settings: Settings) -> Services:
         builder,
         deploys,
         settings.team_time_zone.key,
+        places=places,
     )
     drafted.serve_side(changes)
     BesideDeploys(db, changes, BuilderTries(builder), deploys)

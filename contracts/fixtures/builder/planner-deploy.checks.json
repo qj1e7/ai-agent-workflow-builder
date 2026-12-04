@@ -1,0 +1,32 @@
+{
+  "use_case_id": "uc_01JD0",
+  "can_deploy": false,
+  "why_not_deploy": "Fix 1 check first",
+  "approval_off": false,
+  "deploy": null,
+  "approval_link": null,
+  "approval_steps": [
+    {
+      "write": "Create ticket",
+      "kept": true,
+      "words": "It waits for an Approver on each run, before each ticket is made.",
+      "from_words": false
+    }
+  ],
+  "checks": [
+    {
+      "state": "not_found",
+      "words": "GitHub repository langchain-ai/langgraph not found.",
+      "system": "GitHub",
+      "system_id": null,
+      "setting": null
+    },
+    {
+      "state": "passed",
+      "words": "Jira project MOCK found",
+      "system": "Jira",
+      "system_id": null,
+      "setting": null
+    }
+  ]
+}

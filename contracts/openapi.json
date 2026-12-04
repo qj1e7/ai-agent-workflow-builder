@@ -3835,6 +3835,14 @@
             "title": "Changes",
             "type": "array"
           },
+          "checks": {
+            "description": "Checks before deploy, as the draft card shows them (DG15): one line per place it reads or posts to and per system n8n's own blocks call. Only once it is checked and passes the safety check.",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
           "editor_url": {
             "anyOf": [
               {
@@ -9725,6 +9733,14 @@
             "title": "Can Discard",
             "type": "boolean"
           },
+          "checks": {
+            "description": "Checks before deploy, as the draft card shows them (DG15): one line per place its settings name and per system n8n's own blocks call. Only while it is ready or approved and waits for a press.",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
           "ends_by": {
             "description": "When the coordinator stops, at most 20 minutes in.",
             "format": "date-time",
@@ -13281,6 +13297,14 @@
             "description": "Deploy to live may be pressed now.",
             "title": "Can Deploy",
             "type": "boolean"
+          },
+          "checks": {
+            "description": "Checks before deploy, as the draft card shows them (DG15): one line per place it reads or posts to and per system n8n's own blocks call. Only while nothing is on its way to live.",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            },
+            "title": "Checks",
+            "type": "array"
           },
           "deploy": {
             "anyOf": [

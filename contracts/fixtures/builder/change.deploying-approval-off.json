@@ -75,5 +75,6 @@
   "can_deploy": false,
   "why_not_deploy": "Deploying to live with approval off. Trying it with a test run, which writes nothing.",
   "approval_off": true,
-  "can_discard": true
+  "can_discard": true,
+  "checks": []
 }
