@@ -16,6 +16,7 @@ import pytest
 
 import platform_api
 from platform_api.builder.drafted_workflows import KEY_IN_N8N, KEY_PASTED
+from platform_api.orchestration.key_shapes import HIDDEN
 from platform_api.orchestration.mock_setup import KEY_IN, MockSetup, MockSetups, plan_copy
 from platform_api.orchestration.sandbox import CopyMade, DraftRefused, sandbox_form
 from platform_api.orchestration.sandbox_editor import Refused, read_request
@@ -23,6 +24,7 @@ from tests.test_drafted_questions import TOKEN, copy_of, in_a_header, opened
 from tests.test_drafted_sandbox import Gatewayed, gatewayed
 from tests.test_drafted_workflows import Lab, lab
 from tests.test_mock_setup import REAL, FakeSimulationN8n, code, http_request, keys, version
+from tests.test_mock_setup import node as block
 from tests.test_sandbox import DIGEST, MINE, Sandbox, typed_in
 from tests.test_sandbox import TYPED as SANDBOX_TYPED
 
@@ -183,6 +185,49 @@ async def test_a_key_typed_into_a_block_never_reaches_the_copy_for_editing_in_n8
     shaped["nodes"][-1]["parameters"]["jsCode"] = f'const k = "{TOKEN}";'
     refused = await Sandbox().drafts.make(MINE, DIGEST, shaped)
     assert refused == DraftRefused((KEY_IN.format(block="Run code"),))
+
+
+ORDINARY = {"issueKey": "WAB-12", "projectKey": "WAB", "sortKey": "created"}
+NAMED_FOR_A_KEY = ("token", "apiKey", "password", "secret", "authorization")
+
+
+def a_simulations_copy(given: dict[str, Any]) -> dict[str, Any]:
+    planned = plan_copy(given, keys(), {})
+    assert isinstance(planned, MockSetup), planned
+    return planned.document
+
+
+@pytest.mark.parametrize("copy", [a_simulations_copy, sandbox_form])
+def test_an_ordinary_name_ending_in_key_is_kept_and_every_name_for_a_key_still_hides(copy: Any):
+    """Jira's Issue key, a project key and a sort key are no keys, so both copies keep them as
+    written, as a field and as a pair's name. Every name for a key is still hidden."""
+    jira = block(
+        "Read the ticket",
+        "n8n-nodes-base.jira",
+        1,
+        {"resource": "issue", "operation": "get", **ORDINARY}
+        | {name: TYPED for name in NAMED_FOR_A_KEY},
+    )
+    called = http_request()
+    called["parameters"] |= {
+        "sendQuery": True,
+        "queryParameters": {
+            "parameters": [{"name": name, "value": TYPED} for name in (*ORDINARY, "apiKey")]
+        },
+    }
+
+    blocks = {n["name"]: n for n in copy(version(jira, called))["nodes"]}
+
+    assert blocks["Read the ticket"]["parameters"] == {
+        "resource": "issue",
+        "operation": "get",
+        **ORDINARY,
+        **dict.fromkeys(NAMED_FOR_A_KEY, HIDDEN),
+    }
+    pairs = blocks["Call anything"]["parameters"]["queryParameters"]["parameters"]
+    assert {p["name"]: p["value"] for p in pairs} == dict.fromkeys(ORDINARY, TYPED) | {
+        "apiKey": HIDDEN
+    }
 
 
 async def test_a_key_hidden_from_the_sandbox_editor_stays_in_the_revision_after_done(lab: Lab):

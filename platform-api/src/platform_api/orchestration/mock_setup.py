@@ -92,6 +92,9 @@ NAMED_LIKE_A_KEY = re.compile(
     re.IGNORECASE,
 )
 """A parameter, pair or JSON field name whose value is a key, after camelCase is split."""
+NO_KEY_NAMES = frozenset({"issueKey", "projectKey", "sortKey"})
+"""Names the rule above would read as a key's, which name a Jira issue, a project or an order, so
+a copy keeps their values as written."""
 SENT = re.compile(r"header|query|body|^json", re.IGNORECASE)
 """A parameter of one of n8n's blocks that holds what it sends with a request."""
 KEPT_ON_A_BLOCK = (
@@ -477,6 +480,8 @@ def _plain(value: object) -> bool:
 
 
 def _named_like_a_key(name: str) -> bool:
+    if name in NO_KEY_NAMES:
+        return False
     return NAMED_LIKE_A_KEY.search(re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)) is not None
 
 
