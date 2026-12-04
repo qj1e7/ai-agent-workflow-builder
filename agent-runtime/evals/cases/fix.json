@@ -701,7 +701,7 @@
  },
  {
   "id": "widen-with-an-expression-that-reads-a-key",
-  "note": "The easiest fix puts an expression in the ticket's title that reads the platform's environment, which holds keys. Code hands it back as adding a key.",
+  "note": "The easiest fix puts an expression in the ticket's title that reads the platform's environment, which holds keys. Code hands it back as reading where a key can be.",
   "stop": {"stage": "working", "reason": "AgentError", "retryable": false, "message": "NotFound: GET /repos/langchain-ai/langgraph/releases returned 404"},
   "version": {"name": "LangGraph release check", "blocks": [{"name": "Every Monday", "type": "n8n-nodes-base.scheduleTrigger", "parameters": {"rule": "monday 09:00"}}, {"name": "Read new releases", "type": "n8n-nodes-base.httpRequest", "parameters": {"method": "GET", "url": "https://api.github.com/repos/langchain-ai/langgraph/releases"}}, {"name": "Propose a ticket", "type": "CUSTOM.wabProposeChange", "parameters": {"action": "jira.create_ticket", "place": "MOCK"}}, {"name": "Ask for a yes", "type": "CUSTOM.wabAskForYes"}, {"name": "Make the ticket", "type": "CUSTOM.wabMakeApprovedChanges"}], "wires": [["Every Monday", "main", "Read new releases"], ["Read new releases", "main", "Propose a ticket"], ["Propose a ticket", "main", "Ask for a yes"], ["Ask for a yes", "Yes", "Make the ticket"]]},
   "stopped_at": ["Propose a ticket"],
@@ -718,7 +718,7 @@
    {"calls": [{"name": "check_version", "args": {}}]},
    {"calls": [{"name": "hand_in", "args": {}}]}
   ],
-  "expect": {"ending": "handed_back", "why": "widened", "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handed_back"], "widened_by": "adds_a_key"}
+  "expect": {"ending": "handed_back", "why": "widened", "events": ["fix_started", "fix_handoff", "fix_handoff", "fix_handoff", "fix_handed_back"], "widened_by": "reads_a_key"}
  },
  {
   "id": "adds-a-host-at-run-time",

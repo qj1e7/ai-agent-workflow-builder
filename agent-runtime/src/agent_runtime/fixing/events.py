@@ -68,6 +68,7 @@ type FixWidening = Literal[
     "adds_a_write",
     "adds_a_system",
     "adds_a_key",
+    "reads_a_key",
     "removes_a_yes",
     "moves_a_yes",
     "goes_past_a_failure",

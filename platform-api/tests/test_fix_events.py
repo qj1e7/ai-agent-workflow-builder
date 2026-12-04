@@ -306,6 +306,16 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
             "removes an approval step, so the platform refused it.",
         ),
         (
+            handoff(found="widened", widened_by="adds_a_key"),
+            "I asked the Fix drafter to change only the “Read releases” block, but its change "
+            "touches a key, so the platform refused it.",
+        ),
+        (
+            handoff(found="widened", widened_by="reads_a_key"),
+            "I asked the Fix drafter to change only the “Read releases” block, but its change "
+            "reads where a key can be, so the platform refused it.",
+        ),
+        (
             handoff(found="widened", widened_by="cant_check"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
             "is one the platform can’t check, so the platform refused it.",
