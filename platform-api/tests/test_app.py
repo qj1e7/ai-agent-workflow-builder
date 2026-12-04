@@ -121,6 +121,7 @@ ROUTES = {
     ("POST", "/internal/v1/drafted/{drafted_id}/refinements/{fix_id}/simulations"),
     ("POST", "/internal/v1/drafted/{drafted_id}/refinements/{fix_id}/checks"),
     ("POST", "/internal/v1/runs/{run_id}/fixes/{fix_id}/revisions"),
+    ("POST", "/internal/v1/runs/{run_id}/fixes/{fix_id}/refusals"),
     ("POST", "/api/v1/runs/{run_id}/fixes"),
     ("GET", "/api/v1/fixes/{fix_id}"),
     ("POST", "/api/v1/fixes/{fix_id}/deploy"),
