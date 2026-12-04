@@ -1046,17 +1046,19 @@ RETRY_NOTHING_TO_CARRY_ON = (
 """Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
 an execution that stopped, and this one finished or is gone."""
 RETRY_STILL_RUNNING = (
-    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends, or "
-    "ask someone with n8n access to stop it."
+    "This run is still running in n8n, so it can’t be retried yet. Try again once it ends."
 )
-"""A retry would run beside an execution whose blocks may still change or send something."""
+"""A retry would run beside an execution whose blocks may still change or send something. The
+words send nobody to n8n: n8n's own Retry passes an Ask an Approver with nobody deciding."""
 RETRY_PAST_A_WAIT = (
     "The run stopped while it waited for an answer, and n8n’s retry would go on without one, so "
     f"the run can’t be retried. {WRITE_STOP_ADVICE}"
 )
-"""n8n's own retry of an execution stopped while a block waited runs on past that block as if it
-had been woken (n8n 2.42.6, spike 4 Dec 2026), so n8n's blocks after an Ask an Approver would run
-with nobody's yes. Only a run that can't start again from its trigger meets it."""
+"""n8n's own retry of an execution stopped while a block waited leaves that block by its first
+exit, without running the block's code (n8n 2.42.6, spikes 4 Dec 2026). For our Ask an Approver
+that is No answer, and the platform is never asked, so the run would report that nobody answered
+and its No answer branch would run with nobody deciding. Only a run that can't start again from
+its trigger meets it."""
 
 
 def retry_refusal(
@@ -1143,8 +1145,8 @@ class FailedExecution:
     """n8n's own blocks that could change or send something, which the execution ran. None when
     n8n's record holds no workflow for it, so nobody can tell."""
     waited: bool = False
-    """`block` was waiting when the execution stopped. n8n's own retry then runs it as if its wait
-    had ended, with no answer, and goes on past it."""
+    """`block` was waiting when the execution stopped. n8n's own retry then passes it by its first
+    exit without running it, for our Ask an Approver No answer, with nobody deciding."""
 
 
 @dataclass(frozen=True)

@@ -678,9 +678,9 @@ async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next
 async def test_safety_a_run_stopped_while_it_waited_for_a_yes_starts_again_and_asks_again(
     e: Engine,
 ):
-    """Spike, 4 Dec 2026, n8n 2.42.6: n8n's own retry of an execution stopped while a block waited
-    runs on past it as if woken, so n8n's blocks after the yes would run with nobody's yes. Such a
-    run starts again from its trigger, where its Ask asks again, and n8n's retry is never asked."""
+    """Spikes, 4 Dec 2026, n8n 2.42.6: n8n's own retry of an execution stopped while our Ask
+    waited passes it by No answer, so that branch would run with nobody deciding. Such a run starts
+    again from its trigger, where its Ask asks again, and n8n's retry is never asked."""
     run_id, execution = await e.stopped_at_n8n_s_own_block()
     ask = {"name": "Ask an Approver", "type": TYPE_OF["ask"]}
     e.failures.failed[execution] = replace(e.failures.failed[execution], block=ask, waited=True)
