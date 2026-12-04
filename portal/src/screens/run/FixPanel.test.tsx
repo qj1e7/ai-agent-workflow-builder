@@ -237,3 +237,30 @@ describe('the hand-back card', () => {
     expect(buttons(draw({ fix: back, view: view({ state: 'handed_back', approval_id: null }) }))).toEqual([])
   })
 })
+
+describe('Discard on a fix', () => {
+  const proposed = fix({ ended: 'proposed' })
+
+  it('sits last among a ready fix’s buttons when the platform says it can be discarded', () => {
+    const ready = view({ state: 'ready', can_deploy: true, can_discard: true })
+    expect(buttons(draw({ fix: proposed, view: ready }))).toEqual(['Deploy to live', 'Discard'])
+  })
+
+  it('stays on a fix that waits for approval, since discarding withdraws the approval', () => {
+    const html = draw({ fix: proposed, view: view({ can_discard: true }) })
+    expect(buttons(html)).toEqual(['Discard'])
+    expect(links(html)).toEqual([['/deploy-approvals/apr_01A', 'Open the approval']])
+  })
+
+  it('is not there when the platform says no, and never as a dead button', () => {
+    expect(buttons(draw({ fix: proposed, view: view({ state: 'ready', can_deploy: true, can_discard: false }) }))).toEqual(['Deploy to live'])
+    expect(buttons(draw({ fix: proposed, view: view({ can_discard: false }) }))).toEqual([])
+  })
+
+  it('shows what the platform says once the fix was discarded, with no Discard left', () => {
+    const said = 'Discarded by Alice. The workflow stays as it was.'
+    const html = draw({ fix: proposed, view: view({ state: 'dropped', said, can_discard: false, approval_id: null }) })
+    expect(text(html)).toContain(said)
+    expect(buttons(html)).not.toContain('Discard')
+  })
+})

@@ -244,7 +244,7 @@ function WatchCard({ name, choice, parts, operator }: { name: string; choice: Wa
 function coveredParts(covers: readonly WatchPart[], view: WatchlistView | null | undefined): Part[] {
   if (!view) return []
   return covers.flatMap((covered): Part[] => {
-    if (covered === 'ticket') return [{ key: 'Then', mark: 'ok', label: 'Then', body: upperFirst(upgradeTicketWords(view.ticket_project)) }]
+    if (covered === 'ticket') return [{ key: 'Then', mark: 'ok', label: 'Then', body: upperFirst(upgradeTicketWords(view.ticket_project, true)) }]
     if (!view.schedule) return []
     const stopped = notCheckingWords(view)
     return [{ key: 'When', mark: stopped === null ? 'ok' : 'no', label: 'When', body: stopped ?? upperFirst(watchlistRunsWords(view.schedule)) }]

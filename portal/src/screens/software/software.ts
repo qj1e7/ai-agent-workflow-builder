@@ -376,11 +376,15 @@ export function addedVulnerabilityWords(body: AddSoftware): string {
   return body.our_version ? `Each check also looks up known vulnerabilities in ${body.our_version}.` : 'Without your version, known vulnerabilities aren’t looked up.'
 }
 
-/** The upgrade ticket a release check or the watchlist writes, and where: "an upgrade ticket in Jira project MOCK, after approval". */
-export const upgradeTicketWords = (project: unknown): string => `an upgrade ticket in Jira${typeof project === 'string' && project.trim() !== '' ? ` project ${project}` : ''}, after approval`
+/**
+ * The upgrade ticket a release check or the watchlist writes, and where: "an upgrade ticket in Jira project MOCK, after approval".
+ * It says "after approval" only for a caller that knows an Ask an Approver step stands before the ticket, since a ticket with no such step is made with no one asked.
+ */
+export const upgradeTicketWords = (project: unknown, afterApproval: boolean): string =>
+  `an upgrade ticket in Jira${typeof project === 'string' && project.trim() !== '' ? ` project ${project}` : ''}${afterApproval ? ', after approval' : ''}`
 
 /** What Home's card says once software is added: where the watchlist's upgrade tickets go, so the project it writes in is never unseen. */
-export const addedTicketWords = (view: Pick<WatchlistView, 'ticket_project'>): string => `If it falls behind, the watchlist creates ${upgradeTicketWords(view.ticket_project)}.`
+export const addedTicketWords = (view: Pick<WatchlistView, 'ticket_project'>): string => `If it falls behind, the watchlist creates ${upgradeTicketWords(view.ticket_project, true)}.`
 
 /** The ref an add body names, for messages. */
 export const refOf = (body: AddSoftware): string => body.package?.ref ?? body.repo ?? ''

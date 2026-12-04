@@ -9,6 +9,12 @@ export const ONLY_OPERATORS = 'An Operator can ask for a fix.'
 export const OPERATOR_ANSWERS = 'An Operator answers this.'
 /** The platform's words when fixes are off here (builder/fixes.py, OFF). Nobody needs a note about a feature that isn't there. */
 export const FIX_OFF = 'Fix it for me is off here.'
+export const DISCARD_FIX = 'Discard'
+export const KEEP_THE_FIX = 'Keep the fix'
+export const YES_DISCARD_FIX = 'Yes, discard it'
+/** Discard asks first: a fix waiting for an Approver has its approval withdrawn, and a discarded fix can't be got back. */
+export const sureDiscardFix = (view: Pick<FixView, 'state'>): string =>
+  view.state === 'waiting' ? 'Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this fix? You can’t get it back.'
 export const HANDED_BACK_HEAD = "I couldn't fix this. Here's the cause and what I tried."
 export const NEXT_STEP = 'Open the workflow and change it yourself, or report this to support.'
 

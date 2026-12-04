@@ -35,6 +35,7 @@ import {
   ticketFact,
   watchRank,
   versionSourceWords,
+  upgradeTicketWords,
 } from './software'
 import { dateAndClock, setTeamZone } from '../workflows/times'
 import { formatterFactory, nextRunWords } from '../workflows/workflow'
@@ -555,5 +556,11 @@ describe('adding a package from Home (ADR 0025)', () => {
 describe('the words after software is added from Home', () => {
   it('names the Jira project the watchlist’s upgrade tickets go to, so the person sees where it writes', () => {
     expect(addedTicketWords({ ticket_project: 'MOCK' })).toBe('If it falls behind, the watchlist creates an upgrade ticket in Jira project MOCK, after approval.')
+  })
+
+  it('says after approval only when an Ask an Approver step stands before the ticket, and leaves it out otherwise', () => {
+    expect(upgradeTicketWords('MOCK', true)).toBe('an upgrade ticket in Jira project MOCK, after approval')
+    expect(upgradeTicketWords('MOCK', false)).toBe('an upgrade ticket in Jira project MOCK')
+    expect(upgradeTicketWords(null, false)).toBe('an upgrade ticket in Jira')
   })
 })

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useAnswerFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
+import { useAnswerFix, useDiscardFix, useFix, useStartedFix, useStartFix, useDeployFix } from '../../api/fixQueries'
 import { pressOnce, useLatch } from '../../api/latch'
 import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
+import { ConfirmLine } from '../../ui/ConfirmLine'
 import { FixCrew } from './FixCrew'
-import { askFix, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, NEXT_STEP, OPERATOR_ANSWERS, type Ask, type FixStage } from './fixCard'
+import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage } from './fixCard'
 import type { FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
@@ -63,6 +64,47 @@ function DeployToLive({ view }: { view: FixView }) {
         </Button>
       </div>
       {view.approval_off ? <p className={styles['hint']}>{APPROVAL_OFF_WORDS}</p> : null}
+      {problem ? (
+        <p className={styles['problem']} role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+/** Discard, last among the fix's buttons, asks first. The platform's own answer shows afterwards, and its words when it refuses. */
+function DiscardFix({ view }: { view: FixView }) {
+  const [confirming, setConfirming] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const discard = useDiscardFix(view.fix_id)
+  const latch = useLatch()
+  const words = useErrorWords()
+  return (
+    <>
+      <div className={styles['buttons']}>
+        {confirming ? (
+          <ConfirmLine
+            groupName={DISCARD_FIX}
+            question={sureDiscardFix(view)}
+            keep={KEEP_THE_FIX}
+            yes={YES_DISCARD_FIX}
+            busy={discard.isPending}
+            onKeep={() => setConfirming(false)}
+            onYes={() =>
+              pressOnce(latch, (outcome) => discard.mutate(undefined, outcome), {
+                onSuccess: () => setProblem(null),
+                onError: (error) => {
+                  setConfirming(false)
+                  setProblem(words(error))
+                },
+              })
+            }
+          />
+        ) : (
+          <Button onClick={() => setConfirming(true)}>{DISCARD_FIX}</Button>
+        )}
+      </div>
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
@@ -274,6 +316,7 @@ export function FixSection(props: FixingProps & { loadedUpTo?: number }) {
       <FixCrew fix={fix} now={now} line={ended ? null : fixLine(fix, view, now)} {...(loadedUpTo === undefined ? {} : { loadedUpTo })} />
       {ended ? <p className={styles['head']}>{HANDED_BACK_HEAD}</p> : null}
       <Next stage={stage} fix={fix} view={view} operator={operator} approverId={approverId} now={now} />
+      {view?.can_discard ? <DiscardFix view={view} /> : null}
       {ask === null ? null : <Ask runId={runId} ask={ask} />}
     </div>
   )

@@ -322,8 +322,9 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
   const project = checker.values['Jira project']
-  const writes = useCase.plan.some((block) => block.kind === 'write_action')
-  const then = !writes ? 'tell me here' : `create ${upgradeTicketWords(project)}`
+  const writeAt = useCase.plan.findIndex((block) => block.kind === 'write_action')
+  const asksFirst = useCase.plan.slice(0, Math.max(writeAt, 0)).some((block) => block.kind === 'approval')
+  const then = writeAt < 0 ? 'tell me here' : `create ${upgradeTicketWords(project, asksFirst)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
 }
 
@@ -333,7 +334,7 @@ const firstAsked = (words: string): string => `First asked: “${words}”`
 function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>): string {
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
-  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'])}.`
+  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'], true)}.`
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */

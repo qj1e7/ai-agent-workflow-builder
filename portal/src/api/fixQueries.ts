@@ -68,6 +68,17 @@ export interface FixAnswer {
   readonly typed?: string
 }
 
+/** Discards a fix nobody has decided on: a waiting approval is withdrawn. The answer is the fix as it now stands, with who discarded it. */
+export function useDiscardFix(fixId: string) {
+  const client = useApiClient()
+  const { keep, reread } = useKeepFix()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/fixes/{fix_id}/discard', { params: { path: { fix_id: fixId } } })),
+    onSuccess: keep,
+    onSettled: reread,
+  })
+}
+
 /** The answer to the one setting a handed-back fix asks for. It needs the same yes and the same test run. */
 export function useAnswerFix(fixId: string) {
   const client = useApiClient()

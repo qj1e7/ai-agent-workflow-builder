@@ -17,6 +17,15 @@ describe('the workflow’s own line, the run line before any run', () => {
     ])
   })
 
+  it('says Writes after approval only where an Ask an Approver step stands before the write', () => {
+    const noGate = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    expect(templateLine(noGate).map((step) => step.under)).toEqual([
+      { kind: 'note', text: 'No system access' },
+      { kind: 'note', text: 'Reads only' },
+      { kind: 'note', text: 'Writes' },
+    ])
+  })
+
   it('names the start Run now while the workflow has no schedule, and never guesses a time', () => {
     expect(templateLine(AGENTS)[0]?.label).toBe('Run now')
   })

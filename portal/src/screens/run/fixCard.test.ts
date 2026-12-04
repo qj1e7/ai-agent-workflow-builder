@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FixView } from '../../api/types'
-import { askFix, fixLeads, fixLine, fixStageOf, handedBackWords, ONLY_OPERATORS, TIME_LIMIT } from './fixCard'
+import { askFix, fixLeads, sureDiscardFix, fixLine, fixStageOf, handedBackWords, ONLY_OPERATORS, TIME_LIMIT } from './fixCard'
 import type { FixState } from './runModel'
 
 const ASKED = Date.parse('2026-11-04T02:20:00Z')
@@ -134,5 +134,12 @@ describe('the one primary button on a stop', () => {
   it('is Review the fix for an Approver who didn’t ask for it, while it waits for approval', () => {
     expect(fixLeads({ ask: null, stage: 'waiting', view: view(), approverId: 'bob' })).toBe(true)
     expect(fixLeads({ ask: null, stage: 'waiting', view: view(), approverId: 'alice' })).toBe(false)
+  })
+})
+
+describe('the question before a fix is discarded', () => {
+  it('says it can’t be got back, and that a waiting approval is withdrawn', () => {
+    expect(sureDiscardFix({ state: 'ready' })).toBe('Discard this fix? You can’t get it back.')
+    expect(sureDiscardFix({ state: 'waiting' })).toBe('Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.')
   })
 })
