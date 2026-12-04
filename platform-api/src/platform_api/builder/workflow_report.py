@@ -321,6 +321,8 @@ SOME_PATHS = "Some paths skip the Ask an Approver step."
 WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
 NO_YES_EACH_RUN = ", with no approval on each run"
+NO_WORDS_YET = "a message with no words written yet"
+"""A post's words when its block writes none, so the summary never shows empty quotes."""
 RUNS_CODE = "runs the code written in "
 CODE_CAN = ", which could change data or send it to a web address"
 """What n8n's Code block can do: its code may change the run's data, and n8n's request helper lets
@@ -888,7 +890,9 @@ def _texts(value: JsonValue) -> Iterable[str]:
 
 def _said(flow: Flow, name: str, values: Sequence[JsonValue]) -> Words:
     """A post's words in full when they are written out, or which blocks' output they read."""
-    texts = [t for value in values for t in _texts(value) if t]
+    texts = [t for value in values for t in _texts(value) if t.strip()]
+    if not texts:
+        return (NO_WORDS_YET,)
     expressions = [t for t in texts if t.startswith("=")]
     if not expressions:
         return (_quote(" ".join(texts)),)
