@@ -9,6 +9,7 @@ import asyncio
 import logging
 import secrets
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -481,6 +482,8 @@ START_NAME = "Start from the Portal"
 VOUCHED = frozenset({"running", "waiting"})
 """The only execution statuses whose node calls our API takes: n8n says the execution is live."""
 ENDED = frozenset({"success", "error", "crashed", "canceled"})
+ENDED_KEPT = 1024
+"""How many ended executions a process keeps the failure of: the ones it read last."""
 """The statuses of an execution n8n will run no further."""
 LANDED = frozenset({"running", "success", "error"})
 """A wake that met a 409 after an earlier try still landed when n8n shows the execution running
@@ -1743,6 +1746,9 @@ class N8nWorkflows:
     def __init__(self, api: N8nApi, db: Database) -> None:
         self._api = api
         self._db = db
+        self._ended: OrderedDict[N8nExecutionId, FailedExecution | None] = OrderedDict()
+        """How each execution that ended ended, as `failure` answered it. n8n's record of an
+        ended execution no longer changes, and every read of a stopped run asks it."""
 
     async def error_workflow_id(self) -> str | None:
         """The error workflow, as the last bootstrap that was ready loaded it."""
@@ -1943,12 +1949,19 @@ class N8nWorkflows:
 
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
         """The block that failed and n8n's words for it, from n8n's own record. None unless n8n
-        has the execution and it ended in an error."""
+        has the execution and it ended in an error. n8n is asked once for one that ended."""
+        if execution_id in self._ended:
+            return self._ended[execution_id]
         try:
             record = await self._api.execution(execution_id)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
             return N8N_UNREADABLE
-        if record is None or record.status != "error":
-            return None
-        return _failed(execution_id, record)
+        found = (
+            None if record is None or record.status != "error" else _failed(execution_id, record)
+        )
+        if record is not None and record.status in ENDED:
+            self._ended[execution_id] = found
+            if len(self._ended) > ENDED_KEPT:
+                self._ended.popitem(last=False)
+        return found
