@@ -1293,7 +1293,9 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
 ):
     """ADR 0055, section 1: only a stop whose cause is inside the workflow gets a fix. It is an
     allow-list: a key, n8n, the platform's own code, an outage and a write that failed get none."""
-    stop = RunFailedData(stage="working", reason=reason, retryable=retryable, message=message)
+    stop = RunFailedData.model_validate(
+        {"stage": "working", "reason": reason, "retryable": retryable, "message": message}
+    )
     await fix_lab.set_up_and_stop(failed=stop)
     offer = await fix_lab.fixes.offer(RUN)
     assert (offer.can, offer.why_not) == (False, NOT_IN_THE_WORKFLOW)

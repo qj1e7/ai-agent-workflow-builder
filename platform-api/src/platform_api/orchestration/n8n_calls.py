@@ -84,7 +84,7 @@ from platform_api.shared import (
     RunId,
     UserId,
 )
-from platform_api.wire import Trigger
+from platform_api.wire import OwnError, Trigger
 
 type NodeKind = Literal["record", "read", "agent", "propose", "ask", "write", "tell"]
 type StartKind = Literal["run_now", "test", "retry"]
@@ -1170,6 +1170,9 @@ class FailedExecution:
     exit without running it, for our Ask an Approver No answer, with nobody deciding."""
     end: Literal["error", "canceled", "crashed"] = "error"
     """How n8n says the execution ended. One cancelled or crashed holds no error of its own."""
+    own_error: OwnError | None = None
+    """Where n8n says `block` stopped on its own error, in its code or in one of its settings,
+    when it did (`own_error`)."""
 
 
 @dataclass(frozen=True)
@@ -1253,11 +1256,14 @@ def failure_words(failed: FailedExecution, read_anything: bool) -> str:
 
 def block_failure(failed: FailedExecution, read_anything: bool) -> Failure:
     """How a failed block fails its run. A place its source doesn't have stops a retry the same
-    way, so that run can't be retried, and every screen reads it from this one fact."""
+    way, so that run can't be retried, and every screen reads it from this one fact. Whether the
+    cause is inside the workflow is n8n's account of the block's own error, apart from that: a
+    block whose code or setting broke may still be retried."""
     stop = source_stop(failed.node, failed.block, failed.message)
     retryable = stop is None or stop.delay != "not_found"
     words = failure_words(failed, read_anything)
-    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node)
+    own = failed.own_error if stop is None else None
+    return Failure(FailureReason.WORKFLOW_NODE_ERROR, words, retryable, failed.node, own)
 
 
 def fail_by_report(

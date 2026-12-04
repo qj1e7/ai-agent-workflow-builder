@@ -5,7 +5,8 @@
     "reason": "WorkflowNodeError",
     "retryable": false,
     "message": "Stopped before it read anything. GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped. The workflow may name the wrong one, or it may have been renamed, deleted or made private.",
-    "block": "Read release"
+    "block": "Read release",
+    "own_error": null
   },
   "advice": {
     "explanation": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped.",

@@ -128,6 +128,9 @@ type FailureReason = Literal[
     "OutOfOrderStep",
     "StoppedByUpdate",
 ]
+type OwnError = Literal["code", "setting"]
+"""Where n8n says a failed block's own error is: in its code, or in one of its settings, an
+expression in one included."""
 type Trigger = Literal["person", "schedule"]
 type ApprovalStepStatus = Literal[
     "waiting", "open", "approved", "declined", "expired", "cancelled", "closed"

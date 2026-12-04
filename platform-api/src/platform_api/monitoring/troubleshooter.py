@@ -23,7 +23,7 @@ from platform_api.shared import (
     RunId,
     as_said_now,
 )
-from platform_api.wire import FailureReason, WireModel
+from platform_api.wire import FailureReason, OwnError, WireModel
 
 type SuggestedAction = Literal[
     "retry",
@@ -314,12 +314,13 @@ def for_reader(advice: Advice, n8n_access: bool) -> Advice:
 
 def inside_the_workflow(failure: RunFailedData) -> bool:
     """Whether the stop's cause can be in the workflow itself (ADR 0055, section 1): a block that
-    failed in n8n, and not an outage of a source it read. It is an allow-list, so any other stop
-    gets no fix: a key, n8n, the platform's own code, a write that failed, a timeout, an outage."""
+    n8n says stopped on its own error, in its code or one of its settings, and not on a source it
+    read. Whether a retry may go doesn't matter. It is an allow-list, so any other stop gets no
+    fix: a key, n8n, the platform's own code, a write that failed, a timeout, an outage."""
     return (
         failure.reason == "WorkflowNodeError"
+        and failure.own_error is not None
         and _source_stop(failure) is None
-        and not failure.retryable
     )
 
 
@@ -460,7 +461,27 @@ def _advice_for(failure: RunFailedData) -> Advice:
         for words, advice in TEST_RUN_STOPS.items():
             if words in said:
                 return advice
+    if failure.reason == "WorkflowNodeError" and failure.block is not None:
+        return _block_stopped(failure.block, failure.own_error)
     return ADVICE[failure.reason]
+
+
+OWN_ERRORS: Final[Mapping[OwnError, str]] = {
+    "code": "the block’s own code",
+    "setting": "one of the block’s settings",
+}
+
+
+def _block_stopped(block: str, own: OwnError | None) -> Advice:
+    """A block's stop, with the block n8n stopped at and, when n8n says it stopped on its own
+    error, where that error is. Any other stop's words are n8n's, in the failure text."""
+    where = f"n8n stopped the run at {_named([block])}"
+    cause = (
+        f"{where}. The failure text says what n8n reported."
+        if own is None
+        else f"{where}, on an error in {OWN_ERRORS[own]}."
+    )
+    return ADVICE["WorkflowNodeError"].model_copy(update={"likely_cause": cause})
 
 
 type CauseSystem = Literal[
@@ -620,7 +641,11 @@ def asks_the_model(failure: RunFailedData) -> bool:
     stop of a kind the table doesn't know, or a block that failed in n8n. Every other stop keeps
     the cause the table knows."""
     advice = explain_failure(failure)
-    return advice is AGENTS_STOPPED or advice is ADVICE["WorkflowNodeError"]
+    block_stop = (
+        failure.reason == "WorkflowNodeError"
+        and advice.explanation == ADVICE["WorkflowNodeError"].explanation
+    )
+    return advice is AGENTS_STOPPED or block_stop
 
 
 class RetryAnswer(WireModel):
