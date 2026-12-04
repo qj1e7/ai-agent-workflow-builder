@@ -364,3 +364,143 @@ def test_record_the_run_is_placed_clear_of_every_block_and_its_label():
     for name, other in placed.items():
         if name != RECORD:
             assert not overlaps(mine, footprint(other)), name
+
+
+def by_hand() -> WorkflowPlan:
+    """Walk 10, major 2: the drafter's plan for a task a person only runs by hand has no trigger.
+    This is the stored draft dw_01M91DB45WVQ2FZQY8G4JDS9W6."""
+    return WorkflowPlan.model_validate(
+        {
+            "name": "Summarise Latest LangGraph Release",
+            "blocks": [
+                block(
+                    "Read latest releases",
+                    "CUSTOM.wabRead",
+                    1,
+                    source="github_releases",
+                    place="<<repository>>",
+                ),
+                block(
+                    "Summarise newest release",
+                    "@n8n/n8n-nodes-langchain.openAi",
+                    2.3,
+                    modelId={"mode": "id", "value": "gpt-4o-mini"},
+                    options={"maxTokens": 600},
+                    resource="text",
+                    operation="response",
+                    responses={"values": [{"role": "user", "type": "text", "content": "Sum up."}]},
+                ),
+            ],
+            "wires": [wire("Read latest releases", "Summarise newest release")],
+            "settings": [
+                setting(
+                    "repository",
+                    "repository",
+                    "langchain-ai/langgraph",
+                    "Read latest releases",
+                    "place",
+                )
+            ],
+        }
+    )
+
+
+def by_hand_from_n8n(*reads: str) -> WorkflowPlan:
+    """A plan with no trigger whose first blocks are n8n's own reads, joined by a Merge when there
+    is more than one."""
+    stories = [
+        block(name, "n8n-nodes-base.hackerNews", 1, resource="all", operation="getAll")
+        for name in reads
+    ]
+    tell = block("Tell the team", "CUSTOM.wabTell", 1, where="channel", what="result")
+    if len(reads) == 1:
+        blocks, wires = [*stories, tell], [wire(reads[0], "Tell the team")]
+    else:
+        merge = block("Merge", "n8n-nodes-base.merge", 3.2)
+        blocks = [*stories, merge, tell]
+        wires = [
+            *({**wire(name, "Merge"), "input_index": at} for at, name in enumerate(reads)),
+            wire("Merge", "Tell the team"),
+        ]
+    return WorkflowPlan.model_validate(
+        {"name": "Stories by hand", "blocks": blocks, "wires": wires, "settings": []}
+    )
+
+
+NEVER_RUNS = {"block_not_connected", "nothing_starts", "runs_before_ours"}
+
+
+def test_a_plan_with_no_trigger_runs_from_start_from_the_portal_into_its_first_block():
+    """Walk 10, major 2: Start from the Portal was wired to nothing, and Record the run stood
+    between Read and Summarise, so the draft could never run. Read is one of ours that links the
+    run, as in the scheduled release check, so it needs no Record the run before it."""
+    document = checked(by_hand())
+    flow = read_flow(document)
+
+    assert [e.target for e in flow.after(START)] == ["Read latest releases"]
+    assert [e.target for e in flow.after("Read latest releases")] == ["Summarise newest release"]
+    assert RECORD not in nodes(document)
+    rules = {f.rule for f in grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings}
+    assert not rules & NEVER_RUNS
+
+
+def test_a_plan_with_no_trigger_records_the_run_right_after_start_from_the_portal():
+    document = checked(by_hand_from_n8n("Top stories"))
+    flow = read_flow(document)
+
+    assert [e.target for e in flow.after(START)] == [RECORD]
+    assert [e.target for e in flow.after(RECORD)] == ["Top stories"]
+    assert [e.target for e in flow.after("Top stories")] == ["Tell the team"]
+    assert grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings == ()
+
+
+def test_a_plan_with_no_trigger_and_two_first_blocks_runs_both_after_record_the_run():
+    document = checked(by_hand_from_n8n("Top stories", "More stories"))
+    flow = read_flow(document)
+
+    assert [e.target for e in flow.after(START)] == [RECORD]
+    assert sorted(e.target for e in flow.after(RECORD)) == ["More stories", "Top stories"]
+    [[into_merge]] = document["connections"]["More stories"]["main"]
+    assert (into_merge["node"], into_merge["index"]) == ("Merge", 1)
+    rules = {f.rule for f in grade(document, ERROR_WORKFLOW, ZONE, KNOWN).findings}
+    assert not rules & NEVER_RUNS
+
+
+def test_a_plan_with_no_trigger_stands_start_before_its_first_block_and_records_clear_of_all():
+    assert {n["name"]: n["position"] for n in laid(by_hand())["nodes"]} == {
+        ABOUT: [0, -400],
+        "Read latest releases": [220, 0],
+        "Summarise newest release": [440, 0],
+        START: [0, 0],
+    }
+    by_name = nodes(laid(by_hand_from_n8n("Top stories", "More stories")))
+    mine = footprint(by_name[RECORD])
+    for name, other in by_name.items():
+        if name != RECORD:
+            assert not overlaps(mine, footprint(other)), name
+
+
+def test_a_plan_with_a_schedule_lays_out_as_before():
+    """The layout of a scheduled plan as it stood before walk 10's fix, so the fix for a plan
+    with no trigger changes none of it."""
+    document = laid(release_check())
+
+    assert {n["name"]: n["position"] for n in document["nodes"]} == {
+        ABOUT: [0, -400],
+        "Every Monday": [0, 0],
+        "Read new releases": [220, 0],
+        "Propose a ticket": [440, 0],
+        "Ask for a yes": [660, 0],
+        "Make the ticket": [880, 0],
+        START: [0, 200],
+    }
+    assert {
+        source: [[(t["node"], t["index"]) for t in out] for out in links["main"]]
+        for source, links in document["connections"].items()
+    } == {
+        "Every Monday": [[("Read new releases", 0)]],
+        "Read new releases": [[("Propose a ticket", 0)]],
+        "Propose a ticket": [[("Ask for a yes", 0)]],
+        "Ask for a yes": [[], [("Make the ticket", 0)]],
+        START: [[("Read new releases", 0)]],
+    }
