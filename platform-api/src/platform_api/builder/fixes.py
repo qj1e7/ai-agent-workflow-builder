@@ -582,7 +582,7 @@ def changes_between(stopped: WorkflowPlan, fixed: WorkflowPlan) -> list[FixChang
     """Each value the fix changed, block by block, as the run reads it. A step's Approver count
     has a row of its own (`approvers_between`)."""
     before, after = _resolved(stopped), _resolved(fixed)
-    steps = set(asks_of(stopped, {})) | set(asks_of(fixed, {}))
+    steps = {b.name for b in (*stopped.blocks, *fixed.blocks) if b.type == TYPE_OF["ask"]}
     changes: list[FixChangeView] = []
     for block in [b.name for b in fixed.blocks]:
         was, now = before.get(block, {}), after.get(block, {})
