@@ -1286,7 +1286,11 @@ def ask_without_a_write(approvers: int | None) -> Doc:
 
 @pytest.mark.parametrize(
     ("approvers", "who"),
-    [(None, "an Approver says yes"), (1, "an Approver says yes"), (2, "2 Approvers say yes, one after the other")],
+    [
+        (None, "an Approver says yes"),
+        (1, "an Approver says yes"),
+        (2, "2 Approvers say yes, one after the other"),
+    ],
 )
 def test_walk8_an_ask_step_with_no_write_after_it_is_in_the_short_words(
     approvers: int | None, who: str
