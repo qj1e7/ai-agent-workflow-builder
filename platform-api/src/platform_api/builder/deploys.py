@@ -479,8 +479,9 @@ class Deploys:
             await self._follow(going)
 
     async def withdraw(self, deploy: Deploy, by: UserId) -> None:
-        """Ends a deploy that n8n stopped taking before the move, as its drafted workflow is
-        discarded."""
+        """Ends a deploy before the move in a person's name, as a discard of its drafted
+        workflow or fix does, or a new press of Deploy to live again whose request went out of
+        date."""
         await self._reach(deploy, Reached("withdrawn", {}, by))
 
     async def get(self, deploy_id: str) -> Deploy | None:

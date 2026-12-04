@@ -179,7 +179,7 @@ class Redeploys:
             going = await self._deploys.going(use_case_id)
             if going is not None and await self._out_of_date(going):
                 await self._approvals.withdraw_waiting(again_of(use_case_id))
-                await self._deploys.follow(use_case_id)
+                await self._deploys.withdraw(going, person.user_id)
             await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
