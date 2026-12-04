@@ -57,7 +57,7 @@ from platform_api.orchestration import (
     deploy_link,
     grade,
 )
-from platform_api.shared import Digest, Principal, UserId
+from platform_api.shared import ApprovalId, Digest, Principal, UserId
 from platform_api.wire import WireModel
 
 WAITING: Final = "Waiting for an Approver. You can't approve your own deploy."
@@ -74,6 +74,10 @@ CHANGED_IN_N8N: Final = (
     "n8n holds another version of it now, so it stays off. Put back the approved version first."
 )
 NO_N8N: Final = "This platform isn't connected to n8n, so nothing can go live."
+MOVED_AGAIN: Final = (
+    "A system it uses changed again since this was asked, so it can't be approved. An Operator "
+    "can press Deploy to live again to ask again."
+)
 SAME_VERSION: Final = "The workflow itself didn't change."
 
 
@@ -169,6 +173,10 @@ class Redeploys:
             view = await self._viewed(uow.conn, in_use)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
+            going = await self._deploys.going(use_case_id)
+            if going is not None and await self._out_of_date(going):
+                await self._approvals.withdraw_waiting(again_of(use_case_id))
+                await self._deploys.follow(use_case_id)
             await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,
@@ -190,6 +198,15 @@ class Redeploys:
         held = await self._systems.held()
         return [_moved(was, now) for was, now in moved_places(record and record.described, held)]
 
+    async def _out_of_date(self, deploy: Deploy) -> bool:
+        """A Deploy to live again that waits for an Approver while a system it described moved
+        again: the places its Approver would approve are not today's."""
+        return (
+            self.owns(deploy)
+            and deploy.state == "waiting"
+            and bool(moved_places(deploy.described, await self._systems.held()))
+        )
+
     async def _viewed(self, conn: Connection, in_use: InUse) -> DeployAgainView:
         subject = again_of(in_use.use_case_id)
         latest = await self._deploys.of_subject(subject)
@@ -203,7 +220,12 @@ class Redeploys:
             why_not = held.words
         elif going is not None and going.subject_id != subject:
             why_not = ANOTHER_DEPLOY
-        elif going is not None and going.state == "waiting" and not off:
+        elif (
+            going is not None
+            and going.state == "waiting"
+            and not off
+            and not await self._out_of_date(going)
+        ):
             why_not = WAITING
         elif going is not None and going.state != "waiting" and not going.gave_up:
             why_not = DEPLOYING
@@ -327,9 +349,10 @@ class Redeploys:
         )
         return view_of(report, in_use.use_case_id, in_use.name)
 
-    async def held_now(self, use_case_id: str, digest: str) -> str | None:
+    async def held_now(self, use_case_id: str, digest: str, approval_id: str) -> str | None:
         """Why a yes can't be taken today: it was deleted, its version in use changed since the
-        press, it is no longer off for a changed system, or it fails today's safety check."""
+        press, it is no longer off for a changed system, a system it uses moved again since the
+        press, or it fails today's safety check."""
         async with self._db.connection("builder") as conn:
             in_use = await _in_use(conn, use_case_id)
         if in_use is None:
@@ -338,6 +361,9 @@ class Redeploys:
             return CHANGED
         if not isinstance(in_use.state, ChangedOutside):
             return NOT_OFF
+        deploy = await self._deploys.of_approval(ApprovalId(approval_id))
+        if deploy is not None and await self._out_of_date(deploy):
+            return MOVED_AGAIN
         rules = await self._rules.todays_rules()
         if rules.error_workflow is not None:
             graded = grade(in_use.document, rules.error_workflow, rules.time_zone, rules.known)
@@ -378,7 +404,7 @@ class AgainApprovals:
 
     async def held_now(self, state: SetUpState) -> str | None:
         return await self._redeploys.held_now(
-            state.request.drafted_id.removeprefix(AGAIN), state.request.digest
+            state.request.drafted_id.removeprefix(AGAIN), state.request.digest, state.request.id
         )
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
