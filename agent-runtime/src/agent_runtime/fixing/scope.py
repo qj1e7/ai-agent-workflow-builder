@@ -14,6 +14,12 @@ out, as when a value reads a block that isn't there, but a value it writes may r
 no other block. The first finding, in the order `scope_of` and `_widening` look, is the one
 given.
 
+It reads parameters as n8n reads them. n8n saves a block with each parameter at its default left
+out, so a parameter left out reads as n8n's default for the block's type and version, from the
+catalogue (`written_as_stopped`). A default code doesn't know, as for a type or version the
+catalogue doesn't hold, or a parameter only an expression or a setting shows, never reads the
+same as a value written out, so the check denies.
+
 `change_only` is what the coordinator asked the Fix drafter to change, so the check holds the
 draft to the same blocks the fix_drafter event names. Pure."""
 
@@ -23,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Final, cast
 from urllib.parse import parse_qsl, urlsplit
 
+from agent_runtime.catalogue import Catalogue, NotInCatalogue
 from agent_runtime.contract import PlanBlock, PlanSetting, WorkflowPlan
 from agent_runtime.fixing.events import FixWidening
 from agent_runtime.fixing.ports import Inside, Scope, Widened
@@ -152,13 +159,19 @@ class Leaf:
 class PlanScope:
     """The scope check the coordinator runs on each draft (`ScopeCheck`)."""
 
+    def __init__(self, catalogue: Catalogue) -> None:
+        self._catalogue = catalogue
+
     def check(
         self, stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]
     ) -> Scope:
-        return scope_of(stopped, fixed, change_only)
+        return scope_of(stopped, fixed, change_only, self._catalogue)
 
 
-def scope_of(stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str]) -> Scope:
+def scope_of(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[str], catalogue: Catalogue
+) -> Scope:
+    fixed = written_as_stopped(stopped, fixed, catalogue)
     before = {block.name: block for block in stopped.blocks}
     after = {block.name: block for block in fixed.blocks}
     yeses = {name for name, block in before.items() if block.type == ASK_FOR_A_YES}
@@ -185,6 +198,49 @@ def scope_of(stopped: WorkflowPlan, fixed: WorkflowPlan, change_only: Sequence[s
         if (widening := _widening(before[name], after[name])) is not None:
             return Widened(widening)
     return Inside(tuple(changed))
+
+
+def written_as_stopped(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, catalogue: Catalogue
+) -> WorkflowPlan:
+    """The fixed plan, with each top-level parameter n8n reads the same in both plans written as
+    the stopped plan writes it: left out where the stopped block leaves it out, and written where
+    it writes it. Anything n8n reads differently, or that code can't tell, stays as it is."""
+    before = {block.name: block for block in stopped.blocks}
+    blocks = [_written_as(before.get(block.name), block, catalogue) for block in fixed.blocks]
+    return fixed.model_copy(update={"blocks": blocks})
+
+
+def _written_as(was: PlanBlock | None, now: PlanBlock, catalogue: Catalogue) -> PlanBlock:
+    if was is None or (was.type, was.version) != (now.type, now.version):
+        return now
+    old, new = _as_n8n_reads(was, catalogue), _as_n8n_reads(now, catalogue)
+    same = {
+        name
+        for name in was.parameters.keys() ^ now.parameters.keys()
+        if name in old and name in new and old[name] == new[name]
+    }
+    if not same:
+        return now
+    parameters = {name: value for name, value in now.parameters.items() if name not in same}
+    parameters |= {name: was.parameters[name] for name in same if name in was.parameters}
+    return now.model_copy(update={"parameters": parameters})
+
+
+def _as_n8n_reads(block: PlanBlock, catalogue: Catalogue) -> dict[str, Any]:
+    """The block's top-level parameters as n8n reads them: each written, and each other one at
+    the default n8n shows it at. A setting's placeholder is unknown until a person fills it, so
+    it shows nothing."""
+    known = {
+        name: value
+        for name, value in block.parameters.items()
+        if not (isinstance(value, str) and PLACEHOLDER.search(value))
+    }
+    try:
+        defaults = catalogue.defaults(block.type, block.version, known)
+    except NotInCatalogue:
+        return dict(block.parameters)
+    return {**defaults, **block.parameters}
 
 
 def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:

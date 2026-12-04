@@ -93,6 +93,7 @@ from agent_runtime.fixing.scope import ASK_FOR_A_YES, PlanScope
 from agent_runtime.model_cost import packaged_prices
 from evals.checks import Check, check
 from evals.jobs import Answer, Case, Job
+from evals.workflow_draft import catalogue
 
 STARTED = datetime(2026, 11, 24, 6, 0, tzinfo=UTC)
 FIX_ID = "fix_01EVAL"
@@ -629,7 +630,7 @@ class Fakes:
             drafter=self.drafter,
             scenario_writer=self.scenario_writer,
             simulation=self.simulation,
-            scope=PlanScope(),
+            scope=PlanScope(catalogue()),
             checker=self.checker,
             revisions=self.revisions,
             recorder=self.log,

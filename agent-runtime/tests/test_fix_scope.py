@@ -15,6 +15,7 @@ from agent_runtime.fixing.ports import Inside, Widened
 from agent_runtime.fixing.scope import CODE, PlanScope, scope_of, written_as_stopped
 from agent_runtime.monitoring.masking import CODE_PARAMETERS, KEPT_KEY, names_a_secret
 
+CATALOGUE = load(Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json")
 READ = "Read new releases"
 PROPOSE = "Propose a ticket"
 YES = "Ask for a yes"
@@ -85,7 +86,7 @@ def fixed(
 
 
 def widened(plan: WorkflowPlan, change_only: tuple[str, ...] = (READ,)) -> FixWidening | None:
-    found = scope_of(STOPPED, plan, change_only)
+    found = scope_of(STOPPED, plan, change_only, CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -95,17 +96,17 @@ def key_like() -> str:
 
 
 def test_a_draft_that_changes_nothing_stays_inside_and_changes_nothing():
-    assert PlanScope().check(STOPPED, STOPPED, [READ]) == Inside(())
+    assert PlanScope(CATALOGUE).check(STOPPED, STOPPED, [READ]) == Inside(())
 
 
 def test_a_new_path_on_the_same_host_is_a_small_fix():
     renamed = fixed(url=RELEASES.replace("langgraph", "langgraph-py"))
-    assert scope_of(STOPPED, renamed, (READ,)) == Inside((READ,))
+    assert scope_of(STOPPED, renamed, (READ,), CATALOGUE) == Inside((READ,))
 
 
 def test_an_expression_that_reads_a_moved_field_is_a_small_fix():
     moved = fixed(PROPOSE, title="={{ 'New release ' + $json.release.tag }}")
-    assert scope_of(STOPPED, moved, (PROPOSE,)) == Inside((PROPOSE,))
+    assert scope_of(STOPPED, moved, (PROPOSE,), CATALOGUE) == Inside((PROPOSE,))
 
 
 @pytest.mark.parametrize(
@@ -175,8 +176,8 @@ def test_a_draft_that_moves_or_drops_a_key_the_platform_kept_out_touches_a_key()
             ]
         }
     )
-    assert scope_of(kept, kept, (READ,)) == Inside(())
-    found = scope_of(kept, moved, (READ,))
+    assert scope_of(kept, kept, (READ,), CATALOGUE) == Inside(())
+    found = scope_of(kept, moved, (READ,), CATALOGUE)
     assert isinstance(found, Widened) and found.by == "adds_a_key"
 
 
@@ -230,7 +231,7 @@ def _set_plan(value: str) -> WorkflowPlan:
 
 
 def _edit_widened(before: str, after: str) -> FixWidening | None:
-    found = scope_of(_set_plan(before), _set_plan(after), (EDIT,))
+    found = scope_of(_set_plan(before), _set_plan(after), (EDIT,), CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -241,7 +242,7 @@ MISSING_ITEMS = "={{ $items('No such block')[0].json.x }}"
 @pytest.mark.parametrize("stopped", [MISSING_BLOCK, MISSING_ITEMS], ids=["$()", "$items()"])
 @pytest.mark.parametrize("fixed_value", ["={{ $json.x }}", "x", ""])
 def test_a_fix_may_remove_a_read_of_a_block_that_isn_t_there(stopped: str, fixed_value: str):
-    found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,))
+    found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,), CATALOGUE)
     assert found == Inside((EDIT,))
 
 
@@ -295,7 +296,7 @@ def test_an_expression_already_in_the_stopped_version_may_stay_as_it_is():
         else b
         for b in stopped.blocks
     ]
-    found = scope_of(stopped, stopped.model_copy(update={"blocks": renamed}), (READ,))
+    found = scope_of(stopped, stopped.model_copy(update={"blocks": renamed}), (READ,), CATALOGUE)
     assert found == Inside((READ,))
 
 
@@ -334,7 +335,7 @@ def one_block(node_type: str, before: dict[str, Any], after: dict[str, Any]) -> 
         name="One block", blocks=[_block("Shape it", node_type, **before)], wires=[], settings=[]
     )
     changed = plan.model_copy(update={"blocks": [_block("Shape it", node_type, **after)]})
-    found = scope_of(plan, changed, ("Shape it",))
+    found = scope_of(plan, changed, ("Shape it",), CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -408,9 +409,9 @@ def test_a_yes_is_known_by_its_type_under_today_s_name_and_the_one_before_25_nov
     rewired = before.model_copy(
         update={"wires": [*before.wires[:2], _wire(PROPOSE, "Make the ticket")]}
     )
-    assert isinstance(scope_of(before, before, (READ,)), Inside)
-    assert scope_of(before, removed, (READ,)) == Widened("removes_a_yes")
-    assert scope_of(before, rewired, (READ,)) == Widened("moves_a_yes")
+    assert isinstance(scope_of(before, before, (READ,), CATALOGUE), Inside)
+    assert scope_of(before, removed, (READ,), CATALOGUE) == Widened("removes_a_yes")
+    assert scope_of(before, rewired, (READ,), CATALOGUE) == Widened("moves_a_yes")
 
 
 def test_a_new_block_widens():
@@ -471,7 +472,6 @@ def test_code_is_one_list_the_scope_check_and_the_key_keeper_share():
 
 
 SET = "n8n-nodes-base.set"
-CATALOGUE = load(Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json")
 NOTE = {"id": "e2222222-2222-4222-8222-222222222222", "name": "note", "type": "string"}
 LEFT_ALONE = "Set the date"
 

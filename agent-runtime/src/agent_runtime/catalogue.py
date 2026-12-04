@@ -236,6 +236,18 @@ class Catalogue:
                 known[name] = parameter["default"]
         return known
 
+    def defaults(
+        self, node_type: str, version: float, values: Mapping[str, object]
+    ) -> dict[str, object]:
+        """The top-level parameters that aren't written, each that n8n surely shows at the
+        default n8n reads for it, as `settled` finds them for these values."""
+        settled = self.settled(node_type, version, values)
+        return {
+            name: value
+            for name, value in settled.items()
+            if name not in values and not name.startswith("@")
+        }
+
     def exits(
         self, node_type: str, version: float, values: Mapping[str, object]
     ) -> tuple[Link, ...]:

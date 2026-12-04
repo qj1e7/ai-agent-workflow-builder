@@ -7,6 +7,10 @@ is code's, not a person's: it names the blocks, the cause as code confirmed it a
 that failed, each as data. It never holds a key: platform-api sends the stopped version with each
 key kept out (`KEPT_KEY`), and the drafter refuses to read anything shaped like one.
 
+It hands its plan in written as the stopped version writes it (`written_as_stopped`): a parameter
+it wrote out at n8n's default is left out again where the stopped version left it out, so what
+platform-api compares and the Approver reads is only what the run reads differently.
+
 It stops by the seconds the coordinator gives it, and before a turn once the fix's cost cap is
 spent."""
 
@@ -25,6 +29,7 @@ from agent_runtime.contract import (
     WorkflowPlan,
 )
 from agent_runtime.fixing.ports import FixDraftRequest, NotDrafted
+from agent_runtime.fixing.scope import written_as_stopped
 from agent_runtime.monitoring.masking import KEPT_KEY
 from agent_runtime.summary import ChatFor
 from agent_runtime.workflow_drafter import drafting, shown
@@ -125,7 +130,7 @@ class ModelFixDrafter:
         )
         match result:
             case WorkflowDrafted(plan=plan):
-                return plan
+                return written_as_stopped(request.stopped, plan, self._catalogue)
             case WorkflowNotDrafted(why="gave_up"):
                 return "not_in_catalogue"
             case _:
