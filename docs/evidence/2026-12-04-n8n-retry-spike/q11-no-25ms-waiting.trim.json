@@ -1,0 +1,48 @@
+{
+ "id": "24",
+ "status": "waiting",
+ "mode": "webhook",
+ "finished": false,
+ "retryOf": null,
+ "retrySuccessId": null,
+ "waitTill": "3000-01-01T00:00:00.000Z",
+ "resultData.lastNodeExecuted": "Ask an Approver",
+ "resultData.error": null,
+ "executionData.nodeExecutionStack[*].node.name": [
+  "Ask an Approver"
+ ],
+ "runData": {
+  "Webhook": [
+   {
+    "startTime": 1796372916509,
+    "executionStatus": "success",
+    "error": null,
+    "items out by exit": [
+     1
+    ]
+   }
+  ],
+  "Ask an Approver": [
+   {
+    "startTime": 1796372916513,
+    "executionStatus": "waiting",
+    "error": null,
+    "items out by exit": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  ]
+ },
+ "workflowData.nodes": [
+  "Webhook",
+  "Ask an Approver",
+  "Slow after Yes",
+  "Post after Yes",
+  "Post after No answer",
+  "Post after No"
+ ],
+ "workflowData.settings.saveExecutionProgress": true
+}
