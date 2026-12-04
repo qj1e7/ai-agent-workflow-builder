@@ -630,6 +630,30 @@ def test_a_code_block_says_plainly_that_it_runs_its_own_code() -> None:
     )
 
 
+def test_a_block_nothing_connects_to_is_not_said_to_run_and_the_report_asks_to_connect_it() -> None:
+    """Walk 7, S2-05 and S2-07: an unwired Code block was listed as a step and described as
+    running its code."""
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "Code in JavaScript",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [0, 0],
+            "parameters": {"jsCode": "return $input.all();"},
+        }
+    )
+    report = report_of(document)
+    assert report.grade == "cant_run"
+    assert [t for t in report.touches if t.block.text == "Code in JavaScript"] == []
+    assert {s.name.text: s.tag for s in report.steps}["Code in JavaScript"] == (
+        "Not connected, so it never runs"
+    )
+    [flag] = [f for f in report.flags if f.rule == "block_not_connected"]
+    assert flag.block == Quoted("Code in JavaScript")
+    assert flag.why.endswith("Connect it, or remove it.")
+
+
 def test_a_post_with_no_words_yet_says_so_with_no_empty_quotes() -> None:
     """Walk 5, minor 8 (C-01): "It would post “” in Slack"."""
     [post] = [t for t in report_of(react("")).touches if t.action == "posts"]
