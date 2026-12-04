@@ -489,7 +489,9 @@ async def test_a_change_with_a_stop_says_why_and_the_next_step_for_whoever_reads
     assert done["why_not_deploy"] == " ".join([FLAGGED, *stops, EDIT_TO_FIX])
     assert note not in done["why_not_deploy"], "a risk note never stops it"
     carol = (await c.call("carol", "GET", f"/api/v1/use-cases/{use_case_id}/change")).json()
-    assert carol["change"]["why_not_deploy"] == " ".join([FLAGGED, *stops]), "not her copy"
+    assert carol["change"]["why_not_deploy"] == " ".join(
+        [FLAGGED, *stops, "Only Alice can edit it in the sandbox."]
+    ), "not her copy, so she reads who can fix it"
 
 
 async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeLab):

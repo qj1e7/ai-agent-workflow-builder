@@ -264,7 +264,7 @@ def change_fixtures() -> dict[str, WireModel]:
                 "grade": held.grade,
                 "findings": [f.text for f in held.findings],
                 "can_deploy": False,
-                "why_not_deploy": flagged([f.text for f in held.stops], yours=True),
+                "why_not_deploy": flagged([f.text for f in held.stops], None),
             }
         ),
         "builder/change.checks.json": checked.model_copy(

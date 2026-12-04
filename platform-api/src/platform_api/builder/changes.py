@@ -217,10 +217,12 @@ def checked_said(simulation: SimulationView | None, can_deploy: bool) -> str:
     return CHECKED if can_deploy else CHECKED_ONLY
 
 
-def flagged(stops: Sequence[str], yours: bool) -> str:
+def flagged(stops: Sequence[str], maker: str | None) -> str:
     """Why a change can't be deployed, with the checker's words for each stop. Only the person
-    who made the copy can edit it, so only they read the next step."""
-    return " ".join([FLAGGED, *stops, *([EDIT_TO_FIX] if yours else [])])
+    who made the copy can edit it, so they read the next step and anyone else reads who can.
+    `maker` is None when the reader made it."""
+    step = EDIT_TO_FIX if maker is None else f"Only {maker} can edit it in the sandbox."
+    return " ".join([FLAGGED, *stops, step])
 
 
 def changing(name: str, since: datetime, zone: str) -> str:
@@ -1136,7 +1138,10 @@ class Changes:
         assert row.document is not None
         team = await self._rules.todays_rules()
         graded = grade(row.document, team.error_workflow, team.time_zone, team.known)
-        return flagged([f.text for f in graded.stops], person.user_id == row.opened_by)
+        if person.user_id == row.opened_by:
+            return flagged([f.text for f in graded.stops], None)
+        names = await self._approvals.names([row.opened_by])
+        return flagged([f.text for f in graded.stops], names[row.opened_by])
 
     async def _held(self, row: ChangeRow, report: WorkflowReport) -> str | None:
         state = change_state(row, False)
