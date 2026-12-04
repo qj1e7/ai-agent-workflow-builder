@@ -595,7 +595,7 @@ async def test_an_execution_n8n_still_runs_or_waits_in_is_still_running() -> Non
         n8n.execution(status, status, failed=("Read release", "words"))
     failures = failures_for(n8n)
     for status in ("running", "waiting", "new"):
-        assert await failures.failure(N8nExecutionId(status)) == StillRunning(), status
+        assert isinstance(await failures.failure(N8nExecutionId(status)), StillRunning), status
 
 
 @pytest.mark.parametrize(

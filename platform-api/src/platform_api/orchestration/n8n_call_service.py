@@ -63,6 +63,7 @@ from platform_api.orchestration.n8n_calls import (
     RETRY_PAST_A_WAIT,
     RETRY_STILL_RUNNING,
     RETRY_UNREAD,
+    RETRY_WAITS_WITHOUT_LIMIT,
     SELF_TEST_FAILS,
     START_TOO_LATE,
     START_USED,
@@ -527,6 +528,8 @@ class NodeCalls:
         ended = [each for each in found if each is None or isinstance(each, FailedExecution)]
         if any(isinstance(each, TryLater) for each in found):
             return CannotRetry(RETRY_UNREAD)
+        if any(isinstance(each, StillRunning) and each.waits_without_limit for each in found):
+            return CannotRetry(RETRY_WAITS_WITHOUT_LIMIT, "report")
         if len(ended) < len(found):
             return CannotRetry(RETRY_STILL_RUNNING, "wait")
         *before, newest = ended

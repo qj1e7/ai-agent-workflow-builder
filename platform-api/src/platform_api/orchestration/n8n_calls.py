@@ -1058,6 +1058,11 @@ RETRY_STILL_RUNNING = (
 )
 """A retry would run beside an execution whose blocks may still change or send something. The
 words send nobody to n8n: n8n's own Retry passes an Ask an Approver with nobody deciding."""
+RETRY_WAITS_WITHOUT_LIMIT = (
+    "This run is still waiting in n8n for an answer, with no time limit, so it can’t be retried."
+)
+"""n8n waits in the run's execution for an answer nobody sends a stopped run, so it never ends
+and waiting for it is no next step. The words offer Report and send nobody to n8n."""
 RETRY_PAST_A_WAIT = (
     "The run stopped while it waited for an answer, and n8n’s retry would go on without one, so "
     f"the run can’t be retried. {WRITE_STOP_ADVICE}"
@@ -1169,6 +1174,10 @@ class Finished:
 @dataclass(frozen=True)
 class StillRunning:
     """n8n still runs the execution, or waits in it."""
+
+    waits_without_limit: bool = False
+    """n8n waits in it with no time limit, as our Ask an Approver waits, so it never ends by
+    itself."""
 
 
 type Ended = Finished | FailedExecution

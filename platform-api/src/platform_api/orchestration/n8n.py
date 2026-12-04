@@ -489,6 +489,9 @@ ENDED_KEPT = 1024
 LANDED = frozenset({"running", "success", "error"})
 """A wake that met a 409 after an earlier try still landed when n8n shows the execution running
 or finished: the earlier try resumed it, and only its answer was lost."""
+WAIT_WITHOUT_LIMIT = datetime(3000, 1, 1, tzinfo=UTC)
+"""When n8n wakes an execution that waits with no time limit, as our Ask an Approver does
+(n8n-node-pack/src/nodes/AskForYes.node.ts)."""
 DOCUMENT_KEYS = ("name", "nodes", "connections", "settings")
 """What the public API's PUT takes, and so what the platform keeps of each version."""
 PUBLISH_WAIT_SECONDS = 20.0
@@ -650,6 +653,8 @@ class ExecutionRecord:
     workflow: Mapping[str, JsonValue] | None = None
     """The workflow the execution ran, from its workflowData. Read only with the execution's
     data."""
+    wait_till: datetime | None = None
+    """When n8n wakes the execution by itself, while it waits."""
 
 
 @dataclass(frozen=True)
@@ -852,6 +857,7 @@ class _ExecutionOut(_Data):
     workflow_version_id: str | None = Field(default=None, alias="workflowVersionId")
     data: dict[str, JsonValue] | None = None
     workflow_data: dict[str, JsonValue] | None = Field(default=None, alias="workflowData")
+    wait_till: datetime | None = Field(default=None, alias="waitTill")
 
 
 class _KeyOwner(_Data):
@@ -1020,6 +1026,7 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _settings_ran(execution),
         _running(execution),
         execution.workflow_data,
+        execution.wait_till,
     )
 
 
@@ -1973,7 +1980,9 @@ class N8nWorkflows:
         if record is None:
             return None
         if record.status not in ENDED:
-            return StillRunning()
+            till = record.wait_till
+            for_good = till is None or till >= WAIT_WITHOUT_LIMIT
+            return StillRunning(waits_without_limit=record.status == "waiting" and for_good)
         found = None if record.status == "success" else _failed(execution_id, record)
         self._ended[execution_id] = found
         if len(self._ended) > ENDED_KEPT:
