@@ -184,7 +184,7 @@ def _platform_jira_url(env: Mapping[str, str], origins: frozenset[Origin]) -> st
     if origin_of(url) not in origins:
         raise SettingsError(
             "PLATFORM_JIRA_URL must be at one of CALLBACK_ALLOWED_ORIGINS, because the Jira "
-            "tools send each task's callback token there"
+            "tools send each task’s callback token there"
         )
     return url
 

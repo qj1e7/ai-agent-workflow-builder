@@ -218,7 +218,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "I could not read FastAPI's releases: GitHub answered 404 Not Found."
+        "text": "I could not read FastAPI\u2019s releases: GitHub answered 404 Not Found."
       }
     },
     {
@@ -260,7 +260,7 @@
           "id": "version_checker",
           "display": "Version checker"
         },
-        "text": "Agreed. I'll draft one ticket for an Approver to check."
+        "text": "Agreed. I\u2019ll draft one ticket for an Approver to check."
       }
     }
   ]

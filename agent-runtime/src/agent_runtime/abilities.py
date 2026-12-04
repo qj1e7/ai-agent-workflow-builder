@@ -206,8 +206,8 @@ CAPABILITIES: Final = (
         "read",
         "Jira",
         "jira",
-        "see a ticket's component or priority",
-        "Those details don't reach the agents yet.",
+        "see a ticket’s component or priority",
+        "Those details don’t reach the agents yet.",
     ),
     _not_yet(
         "jira.find_older",
@@ -328,7 +328,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "try a workflow on practice systems before its test run",
-        "Practice systems aren't set up here.",
+        "Practice systems aren’t set up here.",
     ),
     _ready(
         "watchlist.remove",
@@ -346,7 +346,7 @@ CAPABILITIES: Final = (
         "Teams",
         None,
         "post in Teams or send email",
-        "The team's Tell flow isn't connected yet. Until it is, Teams carries approval requests, "
+        "The team’s Tell flow isn’t connected yet. Until it is, Teams carries approval requests, "
         "run outcomes and requests for the team, and nothing is emailed.",
         # Two names in the chat's Not yet note, as the sketch lists them. It stays planned, with
         # these words, until E14 lets the Planner lay out a Tell block, set flow or not.
@@ -360,7 +360,7 @@ CAPABILITIES: Final = (
         "Confluence",
         None,
         "update Confluence",
-        "Confluence isn't connected to the platform.",
+        "Confluence isn’t connected to the platform.",
         short="Confluence",
         instead="I can create a Jira ticket.",
     ),
@@ -383,7 +383,7 @@ CAPABILITIES: Final = (
         "GitHub",
         "github",
         "read GitHub issues",
-        "There's no tool for that yet.",
+        "There’s no tool for that yet.",
     ),
     _not_yet(
         "access.check",
@@ -392,7 +392,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "check who has access",
-        "Those systems aren't connected to the platform.",
+        "Those systems aren’t connected to the platform.",
     ),
     _not_yet(
         "registries.check",
@@ -416,63 +416,63 @@ CAPABILITIES: Final = (
     ),
     _not_yet(
         "jira.block_read",
-        "Read Jira with n8n's own Jira block",
+        "Read Jira with n8n’s own Jira block",
         "read",
         "Jira",
         "jira",
-        "add n8n's Jira block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there, and it reads with the platform's key, which can only read.",
+        "add n8n’s Jira block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there, and it reads with the platform’s key, which can only read.",
     ),
     _not_yet(
         "github.block_read",
-        "Read GitHub with n8n's own GitHub block",
+        "Read GitHub with n8n’s own GitHub block",
         "read",
         "GitHub",
         "github",
-        "add n8n's GitHub block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there, and it reads with the platform's key, which can only read.",
+        "add n8n’s GitHub block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there, and it reads with the platform’s key, which can only read.",
     ),
     _not_yet(
         "slack.post",
-        "Post in a Slack channel with n8n's Slack block",
+        "Post in a Slack channel with n8n’s Slack block",
         "notify",
         "Slack",
         None,
-        "add n8n's Slack block for you",
-        "n8n's own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
-        "there. It posts only to the channel written in the block, with the platform's key, "
+        "add n8n’s Slack block for you",
+        "n8n’s own blocks are set up in n8n, not from the chat. Someone with n8n access adds one "
+        "there. It posts only to the channel written in the block, with the platform’s key, "
         "which can only post.",
     ),
     _not_yet(
         "teams.block_post",
-        "Post in Teams with n8n's Teams block",
+        "Post in Teams with n8n’s Teams block",
         "notify",
         "Teams",
         None,
-        "add n8n's Teams block for you",
-        "n8n's Teams block can post only with a person's own sign-in, so the platform has no key "
-        "for it. Run results reach Teams through the platform's own Tell.",
+        "add n8n’s Teams block for you",
+        "n8n’s Teams block can post only with a person’s own sign-in, so the platform has no key "
+        "for it. Run results reach Teams through the platform’s own Tell.",
     ),
     _not_yet(
         "outlook.send",
-        "Send email with n8n's Outlook block",
+        "Send email with n8n’s Outlook block",
         "notify",
         "Outlook",
         None,
-        "add n8n's Outlook block for you",
-        "n8n rewrites an Outlook app key each time it gets a token, so the platform can't check "
+        "add n8n’s Outlook block for you",
+        "n8n rewrites an Outlook app key each time it gets a token, so the platform can’t check "
         "the key stays the one it made. It has no Outlook key.",
     ),
     _not_yet(
         "gmail.send",
-        "Send email with n8n's Gmail block",
+        "Send email with n8n’s Gmail block",
         "notify",
         "Gmail",
         None,
-        "add n8n's Gmail block for you",
-        "n8n's Gmail block asks Google for the right to change mail, so no key that can only "
+        "add n8n’s Gmail block for you",
+        "n8n’s Gmail block asks Google for the right to change mail, so no key that can only "
         "send works with it. The platform has no Gmail key.",
     ),
     _not_yet(
@@ -482,7 +482,7 @@ CAPABILITIES: Final = (
         None,
         None,
         "send Slack or text messages",
-        "Slack and text messages aren't on the team's plan.",
+        "Slack and text messages aren’t on the team’s plan.",
         state="unsupported",
     ),
     _not_yet(
@@ -511,6 +511,13 @@ CAPABILITIES: Final = (
 
 def _lower_first(text: str) -> str:
     return text[:1].lower() + text[1:]
+
+
+def as_prompted(words: str) -> str:
+    """The registry's words as the prompts quote them, with straight apostrophes as before the
+    words people see turned curly, so a prompt keeps its bytes and the gateway's stored answers
+    and the evals' baselines still match it."""
+    return words.replace("’", "'")
 
 
 EXAMPLES: Final = (
@@ -1597,8 +1604,8 @@ def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:
 def one_line_cant(entry: CapabilitySpec) -> str:
     """The entry's can't as one sentence: what the platform won't do, or can't do yet."""
     if entry.state == "unsupported":
-        return f"I don't {entry.cant}."
-    return f"I can't {entry.cant} yet."
+        return f"I don’t {entry.cant}."
+    return f"I can’t {entry.cant} yet."
 
 
 PERSONS: Final = words(
@@ -1636,7 +1643,7 @@ def _cant_sentence(what: str, reader: _Reader) -> str:
     words that don't read as an order are said as "this"."""
     yet = "" if _is_unsupported(what) else " yet"
     said = what if _an_order(what, reader) else "do this"
-    return f"I can't {said}{yet}. {reader.can()}"
+    return f"I can’t {said}{yet}. {reader.can()}"
 
 
 def orders_only_what_it_can(clauses: list[str]) -> bool:
@@ -1692,7 +1699,7 @@ def why_not_the_field(kind: RowKind, text: str, field: TicketField) -> str:
     row = _tokens(text)
     verb = "set" if kind == "do" and _sets_on_a_new_ticket(row, reader) else "tell"
     beyond = f" beyond {' or '.join(sorted(field.values))}" if field.values else ""
-    return f"I can't {verb} {field.plain}{beyond} yet. {reader.can()}"
+    return f"I can’t {verb} {field.plain}{beyond} yet. {reader.can()}"
 
 
 def _sets_on_a_new_ticket(row: Clause, reader: _Reader) -> bool:
@@ -1773,10 +1780,10 @@ TICKET_FIELDS: Final = (
     TicketField(
         "assignee", "who owns a ticket", words("assignee assignees owner owners"), "assignee"
     ),
-    TicketField("issue_type", "a ticket's type", words("type types"), "issue_type"),
+    TicketField("issue_type", "a ticket’s type", words("type types"), "issue_type"),
     TicketField(
         "status",
-        "a ticket's status",
+        "a ticket’s status",
         words("status statuses"),
         "status",
         frozenset({"open", "done"}),
@@ -1784,20 +1791,20 @@ TICKET_FIELDS: Final = (
     TicketField("created", "when a ticket was created", words("created"), "created_at"),
     TicketField("updated", "when a ticket was last updated", words("updated update"), "updated_at"),
     TicketField("done", "when a ticket was done", words("done closed"), "done_at"),
-    TicketField("component", "a ticket's component", words("component components")),
+    TicketField("component", "a ticket’s component", words("component components")),
     TicketField(
         "priority",
-        "a ticket's priority",
+        "a ticket’s priority",
         words("priority priorities p1 p2 p3 p4 p5 critical blocker blockers urgent"),
     ),
-    TicketField("label", "a ticket's labels", words("label labels labelled labeled tagged")),
-    TicketField("epic", "a ticket's epic", words("epic epics")),
-    TicketField("sprint", "a ticket's sprint", words("sprint sprints")),
-    TicketField("due_date", "a ticket's due date", words("due overdue deadline deadlines")),
-    TicketField("reporter", "a ticket's reporter", words("reporter reporters reported")),
-    TicketField("fix_version", "a ticket's fix version", frozenset()),
-    TicketField("story_points", "a ticket's story points", words("points")),
-    TicketField("severity", "a ticket's severity", words("severity severities")),
+    TicketField("label", "a ticket’s labels", words("label labels labelled labeled tagged")),
+    TicketField("epic", "a ticket’s epic", words("epic epics")),
+    TicketField("sprint", "a ticket’s sprint", words("sprint sprints")),
+    TicketField("due_date", "a ticket’s due date", words("due overdue deadline deadlines")),
+    TicketField("reporter", "a ticket’s reporter", words("reporter reporters reported")),
+    TicketField("fix_version", "a ticket’s fix version", frozenset()),
+    TicketField("story_points", "a ticket’s story points", words("points")),
+    TicketField("severity", "a ticket’s severity", words("severity severities")),
     TicketField("other", "that detail of a ticket", frozenset()),
 )
 FIELD_BY_NAME: Final[dict[TicketFieldName, TicketField]] = {f.name: f for f in TICKET_FIELDS}
@@ -2338,7 +2345,7 @@ def a_read_source(name: str) -> bool:
 
 def release_source_note(source: str) -> str:
     name = RELEASE_SOURCES.get(source.casefold(), source)
-    return f"I read releases on GitHub, Maven Central and npm. {name} isn't a source I read yet."
+    return f"I read releases on GitHub, Maven Central and npm. {name} isn’t a source I read yet."
 
 
 def other_systems(text: str) -> list[str]:

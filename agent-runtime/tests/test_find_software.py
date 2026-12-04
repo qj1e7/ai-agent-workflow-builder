@@ -96,8 +96,8 @@ def test_an_unknown_name_is_never_guessed_only_searched_on_github():
     result = find(source, "Zorblax")
     assert isinstance(result, SoftwareNotKnown)
     assert result.message == (
-        "I couldn't find Zorblax on our list or by searching GitHub. "
-        "Choose where it's published and type its name there."
+        "I couldn’t find Zorblax on our list or by searching GitHub. "
+        "Choose where it’s published and type its name there."
     )
     assert (source.searched, source.asked) == (["zorblax"], [])
 
@@ -249,9 +249,9 @@ def test_when_github_finds_none_of_them_the_answer_says_only_that():
     source = FakeProjectSource({}, errors={"redis/redis": SourceRejected(404)})
     result = find(source, "Redis")
     assert isinstance(result, SoftwareNotKnown)
-    assert "I couldn't find redis/redis on GitHub" in result.message
+    assert "I couldn’t find redis/redis on GitHub" in result.message
     assert "no longer" not in result.message
-    assert "Choose where it's published" in result.message
+    assert "Choose where it’s published" in result.message
 
 
 @pytest.mark.parametrize(
@@ -268,7 +268,7 @@ def test_when_github_finds_none_of_them_the_answer_says_only_that():
             "Try again later.",
         ),
         (SourceUnavailable(429), "GitHub is limiting how often we can ask it", "Try again later."),
-        (SourceUnavailable(None), "I couldn't reach GitHub", "Try again later."),
+        (SourceUnavailable(None), "I couldn’t reach GitHub", "Try again later."),
         (SourceUnavailable(503), "GitHub answered 503 Service Unavailable", "Try again later."),
         (SourceRejected(403), "GitHub answered 403 Forbidden", ""),
     ],
@@ -277,7 +277,7 @@ def test_when_github_cannot_check_nothing_is_offered_and_the_answer_says_why(
     error: SourceRejected | SourceUnavailable, says: str, then: str
 ):
     result = not_checked(find(FakeProjectSource({}, errors={"redis/redis": error}), "Redis"))
-    assert result.message.startswith(f"{says}, so I can't check Redis yet.")
+    assert result.message.startswith(f"{says}, so I can’t check Redis yet.")
     assert result.message.endswith(then)
     assert "minute" not in result.message
 
@@ -387,7 +387,7 @@ def test_guava_is_offered_with_its_newest_server_build():
 def test_a_package_whose_registry_is_not_set_up_is_never_offered_unchecked():
     result = SoftwareFinder(FakeProjectSource({})).find("Log4j", RELEASE_TAG_PATTERN)
     assert isinstance(result, SoftwareNotKnown)
-    assert result.message.startswith("I don't know software called Log4j.")
+    assert result.message.startswith("I don’t know software called Log4j.")
 
 
 def test_a_registry_that_does_not_have_the_package_is_named():
@@ -396,7 +396,7 @@ def test_a_registry_that_does_not_have_the_package_is_named():
         "log4j", RELEASE_TAG_PATTERN
     )
     assert isinstance(result, SoftwareNotKnown)
-    assert f"I couldn't find {LOG4J} on Maven Central" in result.message
+    assert f"I couldn’t find {LOG4J} on Maven Central" in result.message
 
 
 def test_a_registry_outage_says_which_registry():
@@ -404,7 +404,7 @@ def test_a_registry_outage_says_which_registry():
     result = SoftwareFinder(FakeProjectSource({}), {"npm": npm}).find("Lodash", RELEASE_TAG_PATTERN)
     assert isinstance(result, SoftwareNotChecked)
     assert result.message.startswith(
-        "npm answered 503 Service Unavailable, so I can't check Lodash"
+        "npm answered 503 Service Unavailable, so I can’t check Lodash"
     )
 
 
@@ -474,7 +474,7 @@ def test_a_name_the_list_lacks_is_searched_on_github_and_offered_as_choices():
     assert first.found_by == second.found_by == "github_search"
     assert first.what == "A next generation HTTP client for Python"
     assert first.why == (
-        "Found by searching GitHub, so make sure it's the one you mean. It has 15,854 stars."
+        "Found by searching GitHub, so make sure it’s the one you mean. It has 15,854 stars."
     )
     assert source.searched == ["httpx"]
 
@@ -567,7 +567,7 @@ def test_a_name_outside_the_allow_list_is_never_searched(typed: str):
     source = FakeProjectSource({})
     result = find(source, typed)
     assert isinstance(result, SoftwareNotKnown)
-    assert result.message.endswith("Choose where it's published and type its name there.")
+    assert result.message.endswith("Choose where it’s published and type its name there.")
     assert (source.searched, source.asked) == ([], [])
 
 
@@ -577,7 +577,7 @@ def test_a_long_hostile_name_is_turned_down_at_once():
 
 
 BUSY = (
-    "GitHub search is busy just now, so I couldn't look up Widget. "
+    "GitHub search is busy just now, so I couldn’t look up Widget. "
     "Type its repository as owner/name instead, or try again later."
 )
 
@@ -605,8 +605,8 @@ def test_a_limit_while_checking_a_search_hit_is_also_busy():
 @pytest.mark.parametrize(
     ("error", "says"),
     [
-        (SourceUnavailable(None), "I couldn't reach GitHub, so I can't check Widget yet."),
-        (SourceUnavailable(503), "GitHub answered 503 Service Unavailable, so I can't check"),
+        (SourceUnavailable(None), "I couldn’t reach GitHub, so I can’t check Widget yet."),
+        (SourceUnavailable(503), "GitHub answered 503 Service Unavailable, so I can’t check"),
         (SourceRejected(401), "GitHub did not accept the key in the GitHub connection"),
     ],
 )
@@ -620,7 +620,7 @@ def test_when_search_fails_nothing_is_offered_and_the_answer_says_why(
 def test_a_query_github_refuses_gets_its_own_plain_words():
     result = not_checked(find(FakeProjectSource({}, search_error=SourceRejected(422)), "Widget"))
     assert result.message == (
-        "GitHub couldn't search for Widget. Choose where it's published and type its name there."
+        "GitHub couldn’t search for Widget. Choose where it’s published and type its name there."
     )
 
 
@@ -644,7 +644,7 @@ def test_a_name_longer_than_any_request_is_turned_down_before_it_is_read():
     result = find(source, "a" * 100_000)
     assert isinstance(result, SoftwareNotKnown)
     assert result.message == (
-        "That name is too long to look up. Choose where it's published and type its name there."
+        "That name is too long to look up. Choose where it’s published and type its name there."
     )
     assert (source.searched, source.asked) == ([], [])
 

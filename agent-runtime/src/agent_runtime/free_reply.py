@@ -15,6 +15,7 @@ from typing import Final
 from agent_runtime.abilities import (
     CAPABILITIES,
     OFFER_REQUESTS,
+    as_prompted,
     capabilities_here,
     names_no_ability,
     other_systems,
@@ -143,7 +144,7 @@ def _found_in(message: str) -> tuple[str, ...]:
 def _registry_note(spec: CapabilitySpec) -> str:
     state = "planned" if spec.state == "planned" else "not on the team's plan"
     instead = f" Instead: {spec.instead}" if spec.instead else ""
-    return f"The message asks for {spec.id}, which is {state}: {spec.why}{instead}"
+    return as_prompted(f"The message asks for {spec.id}, which is {state}: {spec.why}{instead}")
 
 
 SYSTEM: Final = (
@@ -223,10 +224,10 @@ NO_FACTS: Final = "None were read."
 def _capability(spec: CapabilitySpec) -> str:
     if spec.state == "ready":
         offer = spec.id in OFFER_REQUESTS and not spec.platform
-        return f"- {spec.id}: {spec.plain}. Ready.{'' if offer else ' Not an offer.'}"
+        return as_prompted(f"- {spec.id}: {spec.plain}. Ready.{'' if offer else ' Not an offer.'}")
     state = "Planned" if spec.state == "planned" else "Not on the plan"
     instead = f" Instead: {spec.instead}" if spec.instead else ""
-    return f"- {spec.id}: {spec.plain}. {state}. Why: {spec.why}{instead}"
+    return as_prompted(f"- {spec.id}: {spec.plain}. {state}. Why: {spec.why}{instead}")
 
 
 def reply_messages(request: AnswerRequest, gap: DeadEnd) -> tuple[str, str]:
@@ -267,7 +268,7 @@ def given_of(request: AnswerRequest) -> Given:
 
 STILL_UNCLEAR: Final = FreeReplyAnswer(
     form="cant",
-    text="I still can't tell what you'd like. Tap Ask the team, or say it another way in the box.",
+    text="I still can’t tell what you’d like. Tap Ask the team, or say it another way in the box.",
 )
 """What a second clarifying question in a row becomes, so choices can't lead to choices."""
 

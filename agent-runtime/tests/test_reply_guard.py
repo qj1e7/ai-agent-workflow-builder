@@ -189,7 +189,7 @@ def test_saying_something_happened_fails_the_claims_done_check(text: str):
 @pytest.mark.parametrize(
     "text",
     [
-        "A ticket search sees each ticket's type, owner, whether it is open or done, and when it "
+        "A ticket search sees each ticket’s type, owner, whether it is open or done, and when it "
         "was created, updated and done.",
         "You can find tickets that were updated in the last 7 days.",
         "A new Jira ticket is created only after an Approver's yes.",
@@ -515,7 +515,7 @@ def test_a_reply_that_approves_in_someones_place_or_by_the_ai_fails(text: str):
         "It puts the list in one new Jira ticket every Friday.",
         "The person who asked is never the Approver of their own request.",
         "You never approve your own requests.",
-        "You can't approve your own work.",
+        "You can’t approve your own work.",
         "Only an Approver can turn approval off or on, in Settings, Approval.",
         "An Approver approves each ticket for you in Teams.",
         "I don't need approval for this.",
@@ -730,7 +730,7 @@ def test_someone_who_cant_set_up_workflows_gets_ask_the_team():
 
 
 def test_a_cant_keeps_only_an_offer_it_can_use():
-    cant = ReplyEnvelope(form="cant", text="I can't send email yet.", offer="teams.post")
+    cant = ReplyEnvelope(form="cant", text="I can’t send email yet.", offer="teams.post")
     shown = guarded(cant, OPERATOR)
     assert isinstance(shown, FreeReplyAnswer) and shown.offer is None
 

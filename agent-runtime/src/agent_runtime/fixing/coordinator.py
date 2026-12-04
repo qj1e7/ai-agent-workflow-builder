@@ -115,7 +115,7 @@ TURN_TIMEOUT_SECONDS: Final = 60.0
 RESULT_LIMIT: Final = 20_000
 UNKNOWN: Final = "unknown:"
 """How platform-api marks a reach it couldn't read, as `unknown:<block>`."""
-HAND_BACK: Final = "I couldn't fix this. Here's the cause and what I tried."
+HAND_BACK: Final = "I couldn’t fix this. Here’s the cause and what I tried."
 """The team lead's own words for a hand-back (ADR 0055, section 5)."""
 
 

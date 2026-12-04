@@ -42,7 +42,7 @@ def cant(what: str) -> str:
         {"slack", "slacks", "sms", "text", "texts"} & set(re.findall(r"\w+", what.lower()))
     )
     yet = "" if wont else " yet"
-    return f"I can't {what}{yet}. {CAN}"
+    return f"I can’t {what}{yet}. {CAN}"
 
 
 @pytest.mark.parametrize(
@@ -643,7 +643,7 @@ def test_a_new_tool_is_one_more_line_in_the_table():
     assert why_not("do", "Post a summary in Teams", more) is None
     assert why_not("where", "Teams", more) is None
     assert why_not("do", "Delete them", more) == (
-        "I can't delete them. I can only read Jira tickets, sum up what I find, check "
+        "I can’t delete them. I can only read Jira tickets, sum up what I find, check "
         "software for new releases, read a Confluence page, create a Jira ticket, and post a "
         "message in Teams."
     )
@@ -926,16 +926,16 @@ def test_the_ticket_field_table_matches_what_the_agents_read():
     read = {field.read_as for field in TICKET_FIELDS if field.read_as is not None}
     assert read <= set(JiraTicket.model_fields)
     assert {field.plain for field in UNREAD_FIELDS} == {
-        "a ticket's component",
-        "a ticket's priority",
-        "a ticket's labels",
-        "a ticket's epic",
-        "a ticket's sprint",
-        "a ticket's due date",
-        "a ticket's reporter",
-        "a ticket's fix version",
-        "a ticket's story points",
-        "a ticket's severity",
+        "a ticket’s component",
+        "a ticket’s priority",
+        "a ticket’s labels",
+        "a ticket’s epic",
+        "a ticket’s sprint",
+        "a ticket’s due date",
+        "a ticket’s reporter",
+        "a ticket’s fix version",
+        "a ticket’s story points",
+        "a ticket’s severity",
         "that detail of a ticket",
     }
     assert not any(word in JiraTicket.model_fields for f in UNREAD_FIELDS for word in f.words)
@@ -945,15 +945,15 @@ def test_the_ticket_field_table_matches_what_the_agents_read():
 @pytest.mark.parametrize(
     ("kind", "text", "field"),
     [
-        ("look_for", "Bug tickets in MOCK in the Backend component", "a ticket's component"),
-        ("look_for", "High priority bug tickets in MOCK", "a ticket's priority"),
-        ("look_for", "Tickets labelled security in MOCK", "a ticket's labels"),
-        ("look_for", "Tickets in the epic MOCK-100", "a ticket's epic"),
-        ("look_for", "Tickets in sprint 12", "a ticket's sprint"),
-        ("do", "Create one ticket that lists them and their component(s)", "a ticket's component"),
-        ("do", "Group them by priority", "a ticket's priority"),
-        ("look_for", "Tickets in the Payments epic", "a ticket's epic"),
-        ("look_for", "Tickets in MOCK tagged urgent", "a ticket's labels"),
+        ("look_for", "Bug tickets in MOCK in the Backend component", "a ticket’s component"),
+        ("look_for", "High priority bug tickets in MOCK", "a ticket’s priority"),
+        ("look_for", "Tickets labelled security in MOCK", "a ticket’s labels"),
+        ("look_for", "Tickets in the epic MOCK-100", "a ticket’s epic"),
+        ("look_for", "Tickets in sprint 12", "a ticket’s sprint"),
+        ("do", "Create one ticket that lists them and their component(s)", "a ticket’s component"),
+        ("do", "Group them by priority", "a ticket’s priority"),
+        ("look_for", "Tickets in the Payments epic", "a ticket’s epic"),
+        ("look_for", "Tickets in MOCK tagged urgent", "a ticket’s labels"),
     ],
 )
 def test_a_read_of_a_field_the_agents_cant_see_is_held_by_the_word_net(
@@ -1008,10 +1008,10 @@ def test_whether_words_start_with_a_verb():
 
 def test_a_field_put_on_the_new_ticket_is_set_and_one_read_from_the_found_tickets_is_told():
     assert why_not("do", "Create one ticket with component Backend that lists them") == cant(
-        "set a ticket's component"
+        "set a ticket’s component"
     )
     assert why_not("do", "Create one ticket that lists them and their components") == cant(
-        "tell a ticket's component"
+        "tell a ticket’s component"
     )
 
 
@@ -1125,8 +1125,8 @@ def test_the_reactive_can_lists_what_the_platform_can_do_and_never_a_teams_post(
     any write, so the list names the drafter and every read, and still no post in Teams."""
     assert "read Jira tickets" in CAN and "draft an n8n workflow" in CAN
     assert "post in Teams" not in CAN and "email" not in CAN
-    assert why_not("do", "Delete them") == f"I can't delete them. {CAN}"
-    skip_part = "I can't post the release notes to Teams yet."
+    assert why_not("do", "Delete them") == f"I can’t delete them. {CAN}"
+    skip_part = "I can’t post the release notes to Teams yet."
     assert len(f"{skip_part} {CAN}") <= 300, "a can't's note holds it whole"
 
 

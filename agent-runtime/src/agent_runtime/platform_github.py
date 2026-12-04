@@ -22,7 +22,7 @@ from agent_runtime.release_source import (
 )
 
 NOT_FOR_THIS_RUN: Final = "is read only for a repository the card or the watchlist names"
-NO_KEY: Final = "has a key on Settings, Systems that the platform can't use now"
+NO_KEY: Final = "has a key on Settings, Systems that the platform can’t use now"
 NOT_SET_UP: Final = "is read through the platform, and this runtime has no platform address"
 
 

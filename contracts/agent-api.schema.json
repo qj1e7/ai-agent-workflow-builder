@@ -2769,7 +2769,7 @@
       "description": "Something the drafter would read holds the shape of a key: the words, the team's facts or\nthe current plan. So no model read any of it (ADR 0051, section 5).",
       "properties": {
         "message": {
-          "default": "Don't paste keys here. An Operator adds keys in Settings.",
+          "default": "Don\u2019t paste keys here. An Operator adds keys in Settings.",
           "title": "Message",
           "type": "string"
         },
@@ -5941,7 +5941,7 @@
           "title": "Instead"
         },
         "message": {
-          "default": "I couldn't draft that.",
+          "default": "I couldn\u2019t draft that.",
           "title": "Message",
           "type": "string"
         },

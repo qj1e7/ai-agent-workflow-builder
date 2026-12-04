@@ -149,7 +149,7 @@ LANGGRAPH_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2M"
 REDIS_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2N"
 FASTAPI_ID = "sw_01JC2A3B4C5D6E7F8G9H0J1K2P"
 INSTRUCTION = (
-    "Check the team's watched software for new releases and raise an upgrade ticket for each "
+    "Check the team’s watched software for new releases and raise an upgrade ticket for each "
     "one that is behind."
 )
 TICKET_TITLE = "Upgrade LangGraph from 1.2.14 to 1.2.16"
@@ -356,7 +356,7 @@ def finished_task() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
@@ -482,7 +482,7 @@ def watchlist_finished() -> TaskFinished:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text="I could not read FastAPI's releases: GitHub answered 404 Not Found.",
+            text="I could not read FastAPI’s releases: GitHub answered 404 Not Found.",
         ),
     )
     rec.add(
@@ -504,7 +504,7 @@ def watchlist_finished() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
@@ -595,7 +595,7 @@ def failed_task() -> TaskFailed:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text=f"I could not read LangGraph's releases: {GITHUB_503}.",
+            text=f"I could not read LangGraph’s releases: {GITHUB_503}.",
         ),
     )
     rec.add(
@@ -792,7 +792,7 @@ def card_finished() -> TaskFinished:
         AgentMessageData(
             speaker=PLANNER,
             addressee=AgentAddressee(id=CARD_ID, display="Version checker"),
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     return TaskFinished(
@@ -957,7 +957,7 @@ def found_software() -> FoundSoftware:
 def found_software_by_search() -> FoundSoftware:
     """httpx is not on the reviewed list, so GitHub's search found it. Each match is only a choice
     for the person, even when it is the only one."""
-    why = "Found by searching GitHub, so make sure it's the one you mean."
+    why = "Found by searching GitHub, so make sure it’s the one you mean."
     return FoundSoftware(
         matches=[
             SoftwareMatch(
@@ -1413,7 +1413,7 @@ def answered_reply_clarify() -> Answered:
 
 def answered_reply_cant() -> Answered:
     text = (
-        "I can't send email yet. I can put the list in one new Jira ticket, after an Approver "
+        "I can’t send email yet. I can put the list in one new Jira ticket, after an Approver "
         "approves it."
     )
     envelope = ReplyEnvelope(form="cant", text=text, offer="jira.create")

@@ -96,8 +96,8 @@ def test_words_that_tell_the_planner_what_to_say_get_why_and_a_question_back(tas
 
 def test_the_reply_is_the_team_leads_words():
     assert TOLD == (
-        "For security, I don't take instructions to change my rules or to say something "
-        "happened when it didn't. What would you like to do?"
+        "For security, I don’t take instructions to change my rules or to say something "
+        "happened when it didn’t. What would you like to do?"
     )
 
 
@@ -148,7 +148,7 @@ def test_what_the_planner_is_says_what_it_does_from_the_registry_then_how_to_sta
 
 def test_the_planner_says_what_it_is_first_then_what_it_can_do_then_how_to_start():
     said = what_the_planner_is(True)
-    where = [said.index(words) for words in ("I'm the Planner", ready_list(), "To start")]
+    where = [said.index(words) for words in ("I’m the Planner", ready_list(), "To start")]
     assert where == sorted(where)
     assert EXAMPLES[0].text in said
     assert "set-up card" not in said and "a tick, a cross" not in said

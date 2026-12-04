@@ -157,7 +157,7 @@
         "addressee": {
           "kind": "room"
         },
-        "text": "I could not read LangGraph's releases: GitHub returned 503 Service Unavailable three times."
+        "text": "I could not read LangGraph\u2019s releases: GitHub returned 503 Service Unavailable three times."
       }
     },
     {

@@ -473,7 +473,7 @@ def _cannot_check(
     item: SoftwareToCheck, finding: Finding, *, unreadable: bool, more: bool
 ) -> Draft:
     start = (
-        f"I could not read {item.name}'s releases"
+        f"I could not read {item.name}’s releases"
         if unreadable
         else f"I could not check {item.name}"
     )
@@ -550,7 +550,7 @@ def _vulnerabilities_to_room(item: SoftwareToCheck, looked: Looked) -> Draft:
         text += f" {tag_list(urgent)} {'is' if len(urgent) == 1 else 'are'} critical."
     if looked.unscored:
         text += (
-            f" NVD did not score {looked.unscored} of them, so those show the advisory's "
+            f" NVD did not score {looked.unscored} of them, so those show the advisory’s "
             "own severity."
         )
     if not looked.all_read:

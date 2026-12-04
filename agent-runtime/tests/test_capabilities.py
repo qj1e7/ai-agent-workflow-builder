@@ -135,7 +135,7 @@ def test_the_jira_filters_n5_built_are_ready_and_older_tickets_are_not():
 def test_component_and_priority_are_named_as_something_the_agents_cannot_see():
     entry = BY_ID["jira.find_by_detail"]
     assert entry.state == "planned"
-    assert entry.cant == "see a ticket's component or priority"
+    assert entry.cant == "see a ticket’s component or priority"
 
 
 def test_every_example_needs_only_ready_capabilities():
@@ -193,7 +193,7 @@ def test_a_request_for_email_is_still_refused_in_words_though_it_is_not_a_focus_
     assert not BY_ID["teams.post"].focus
     refusal = why_not("do", "Send email to the team")
     assert refusal is not None
-    assert refusal.startswith("I can't send email to the team yet.")
+    assert refusal.startswith("I can’t send email to the team yet.")
 
 
 def test_a_request_for_slack_is_refused_without_a_yet():
@@ -229,7 +229,7 @@ def test_a_search_older_than_some_days_is_a_filter_and_past_the_newest_is_not():
     assert why_not("look_for", "Bug tickets older than 10 days") is None
     refused = why_not("look_for", "Tickets beyond the newest 50")
     assert refused is not None and refused.startswith(
-        f"I can't {BY_ID['jira.find_older'].cant} yet."
+        f"I can’t {BY_ID['jira.find_older'].cant} yet."
     )
 
 
@@ -245,11 +245,11 @@ def test_a_refusal_ends_with_the_ready_focus_lines_one_sentence_holds():
 
 def test_a_refusal_says_yet_for_what_is_planned_and_not_for_what_the_registry_will_not_do():
     assert (why_not("do", "Post a message in Teams") or "").startswith(
-        "I can't post a message in Teams yet."
+        "I can’t post a message in Teams yet."
     )
     for wont in ("Email the list to the team", "Delete every closed ticket"):
         said = why_not("do", wont) or ""
-        assert said.startswith("I can't") and " yet." not in said.split(". I can ")[0]
+        assert said.startswith("I can’t") and " yet." not in said.split(". I can ")[0]
     assert {c.id for c in CAPABILITIES if c.state == "unsupported"} == set(UNSUPPORTED_WORDS)
 
 
@@ -286,7 +286,7 @@ def test_simulation_mode_is_planned_until_the_platform_says_it_is_set_up_here():
     )
     assert entry.plain == "Try each new workflow on practice systems before its test run"
     assert entry.cant == "try a workflow on practice systems before its test run"
-    assert entry.why == "Practice systems aren't set up here."
+    assert entry.why == "Practice systems aren’t set up here."
     assert capabilities_here(()) == CAPABILITIES
     here = {c.id: c for c in capabilities_here(["workflows.simulate"])}
     assert (here["workflows.simulate"].state, here["workflows.simulate"].platform) == (

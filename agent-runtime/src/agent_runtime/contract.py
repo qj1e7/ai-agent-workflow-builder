@@ -297,7 +297,7 @@ class CardSpec(WireModel):
 
 def _values_name_the_inputs(agent: CardToRun) -> CardToRun:
     if set(agent.values) != {item.name for item in agent.card.inputs}:
-        raise ValueError("values must name exactly the card's inputs")
+        raise ValueError("values must name exactly the card’s inputs")
     return agent
 
 
@@ -1474,7 +1474,7 @@ class FreeReplyAnswer(WireModel):
         ):
             raise ValueError("Only a clarifying question has choices, 2 to 4 of them")
         if self.offer is not None and self.form != "cant":
-            raise ValueError("Only a can't offers something instead")
+            raise ValueError("Only a can’t offers something instead")
         return self
 
 
@@ -1594,9 +1594,9 @@ class EditAnswer(WireModel):
     @model_validator(mode="after")
     def _a_cant_proposes_nothing(self) -> EditAnswer:
         if self.cant is not None and (self.schedule is not None or self.holds_save):
-            raise ValueError("An edit the chat can't make proposes no schedule")
+            raise ValueError("An edit the chat can’t make proposes no schedule")
         if self.leaves_out_days and self.cant != "how_often":
-            raise ValueError("Only a schedule it can't hold leaves out days")
+            raise ValueError("Only a schedule it can’t hold leaves out days")
         return self
 
 
@@ -2353,8 +2353,8 @@ class SentBack(WireModel):
     problems: list[PlanProblem] = Field(min_length=1)
 
 
-COULDNT_DRAFT: Final = "I couldn't draft that."
-KEY_PASTED: Final = "Don't paste keys here. An Operator adds keys in Settings."
+COULDNT_DRAFT: Final = "I couldn’t draft that."
+KEY_PASTED: Final = "Don’t paste keys here. An Operator adds keys in Settings."
 
 
 class WorkflowDrafted(WireModel):

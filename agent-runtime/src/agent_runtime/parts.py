@@ -72,14 +72,14 @@ from agent_runtime.reading import (
 from agent_runtime.removals import another, points_back, removal_of
 from agent_runtime.watch_words import surely_watches_them
 
-NOT_FOLLOWED: Final = "I didn't follow this part."
-OWN_WORK_NOTE: Final = "You can't approve your own work."
+NOT_FOLLOWED: Final = "I didn’t follow this part."
+OWN_WORK_NOTE: Final = "You can’t approve your own work."
 APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
 OWN_TIME: Final = (
-    "The Software watchlist checks all your software together, on one schedule. I can't give "
+    "The Software watchlist checks all your software together, on one schedule. I can’t give "
     "one software its own time yet."
 )
-HOW_OFTEN: Final = "I can't run things that often yet."
+HOW_OFTEN: Final = "I can’t run things that often yet."
 REASON_OF_NOTE: Final[dict[str, PartReason]] = {
     NOT_FOLLOWED: "not_followed",
     OWN_TIME: "own_time",

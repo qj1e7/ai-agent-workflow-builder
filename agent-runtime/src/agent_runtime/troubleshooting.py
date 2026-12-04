@@ -76,8 +76,8 @@ MOST_WORDS_IN_A_NAME: Final = 3
 read as an order, as delete-this/workflow-now, don't."""
 SHOWN_BY: Final[Mapping[FailureKind, re.Pattern[str]]] = {
     "not_found": re.compile(
-        r"\b404\b|not found|no \w+(?: \w+)? could be found|(?:could|can)(?:not|n't) be found"
-        r"|(?:can't|cannot|could not|couldn't) find|no such|does(?:n't| not) exist",
+        r"\b404\b|not found|no \w+(?: \w+)? could be found|(?:could|can)(?:not|n['’]t) be found"
+        r"|(?:can['’]t|cannot|could not|couldn['’]t) find|no such|does(?:n['’]t| not) exist",
         re.IGNORECASE,
     ),
     "permission": re.compile(
@@ -87,7 +87,7 @@ SHOWN_BY: Final[Mapping[FailureKind, re.Pattern[str]]] = {
     "limit": re.compile(r"\b429\b|rate.?limit|too many requests", re.IGNORECASE),
     "refused": re.compile(r"\b(?:refus|reject)|ECONNREFUSED", re.IGNORECASE),
     "no_answer": re.compile(
-        r"time[ds]?\s?out|timeout|did(?:n't| not) answer|no answer|no response|\b50[234]\b"
+        r"time[ds]?\s?out|timeout|did(?:n['’]t| not) answer|no answer|no response|\b50[234]\b"
         r"|unavailable|unreachable|could not be reached|closed the connection",
         re.IGNORECASE,
     ),

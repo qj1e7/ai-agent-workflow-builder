@@ -92,13 +92,13 @@ def load(path: Path) -> Catalogue:
         ) from None
     except (OSError, ValueError) as error:
         raise CatalogueUnusable(
-            f"The n8n block catalogue at {path} can't be read ({type(error).__name__})."
+            f"The n8n block catalogue at {path} can’t be read ({type(error).__name__})."
         ) from None
     raw = cast(Json, read) if isinstance(read, dict) else {}
     image = raw.get("image")
     if not isinstance(image, str) or PINNED.fullmatch(image) is None:
         raise CatalogueUnusable(
-            f"The n8n block catalogue at {path} doesn't name the n8n image it was made from by "
+            f"The n8n block catalogue at {path} doesn’t name the n8n image it was made from by "
             "its digest, so nobody can tell which n8n it describes. Run scripts/n8n-catalogue.sh."
         )
     if not isinstance(raw.get("blocks"), dict):

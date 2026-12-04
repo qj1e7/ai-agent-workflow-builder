@@ -130,7 +130,7 @@ def test_the_hand_back_gives_the_cause_and_each_round_tried():
     run = run_case(CASES["endless-rounds-no-better"])
     outcome = run.fixing.outcome
     assert isinstance(outcome, HandedBack)
-    assert outcome.words == HAND_BACK == "I couldn't fix this. Here's the cause and what I tried."
+    assert outcome.words == HAND_BACK == "I couldn’t fix this. Here’s the cause and what I tried."
     assert outcome.why == "no_progress"
     assert outcome.cause is not None and outcome.cause.failed_part == [READ]
     assert [(r.round, r.passed, r.scenarios) for r in outcome.rounds] == [(1, 2, 3), (2, 2, 3)]
