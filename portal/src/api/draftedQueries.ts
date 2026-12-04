@@ -52,7 +52,7 @@ export function useDraftedList({ enabled, useCaseId = null, poll }: { enabled: b
 
 function useRereadDrafted() {
   const queryClient = useQueryClient()
-  return () => Promise.all(['drafted', 'deploy-approval', 'use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+  return () => Promise.all(['drafted', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 }
 
 /** What a change or a deploy answered is the drafted workflow now, so its cards show it before the next read. */
@@ -268,13 +268,18 @@ export function usePlannerDeploy(useCaseId: string, enabled = true) {
   const went = query.data?.deploy?.state === 'on'
   const wasOn = useRef(went)
   useEffect(() => {
-    if (went && !wasOn.current) void Promise.all(['use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+    if (went && !wasOn.current) void readAgainOnceLive(queryClient)
     wasOn.current = went
   }, [went, queryClient])
   return query
 }
 
-const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', 'use-cases', 'home', 'teams-messages']
+/** What reads a workflow that went live: the list, its own page, Home and the Teams panel. The page's key is 'use-case', apart from the list's. */
+const READ_ONCE_LIVE = ['use-cases', 'use-case', 'home', 'teams-messages']
+
+export const readAgainOnceLive = (queryClient: QueryClient) => Promise.all(READ_ONCE_LIVE.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+
+const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', ...READ_ONCE_LIVE]
 
 /** Deploy to live for a Planner layout: one press. The platform moves it, tests it and turns it on, and the answer is what the card reads next. */
 export function deployPlannerOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
@@ -315,7 +320,7 @@ export function useDeployAgain(useCaseId: string, enabled: boolean) {
   const went = query.data?.deploy?.state === 'on'
   const wasOn = useRef(went)
   useEffect(() => {
-    if (went && !wasOn.current) void Promise.all(['use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+    if (went && !wasOn.current) void readAgainOnceLive(queryClient)
     wasOn.current = went
   }, [went, queryClient])
   return query
@@ -329,6 +334,6 @@ export function useDeployAgainPress(useCaseId: string) {
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
     onSuccess: (view: DeployAgainView) => queryClient.setQueryData(deployAgainKey(user, useCaseId), view),
-    onSettled: () => Promise.all(['deploy-again', 'deploy-approval', 'use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+    onSettled: () => Promise.all(['deploy-again', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }
