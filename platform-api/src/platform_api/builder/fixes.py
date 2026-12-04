@@ -1050,12 +1050,13 @@ class Fixes:
     ) -> None:
         """Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked
         to fix, and how the draft widened the change, so the refusal can be checked later (P3).
-        It is never a version: only a fix that stored none keeps one, or NotStored says why."""
+        It is never a version, and its cause is never the fix's `cause`, which only `store`
+        fills once it checked it: only a fix that stored none keeps one, or NotStored says why."""
         async with self._db.transaction("builder") as uow:
             kept = await (
                 await uow.conn.execute(
                     "UPDATE builder.fixes SET refused_plan = %s, refused_by = %s,"
-                    " cause = coalesce(cause, %s) WHERE fix_id = %s AND run_id = %s"
+                    " refused_cause = %s WHERE fix_id = %s AND run_id = %s"
                     " AND stored_at IS NULL RETURNING fix_id",
                     (
                         json(refused.model_dump(mode="json")),
