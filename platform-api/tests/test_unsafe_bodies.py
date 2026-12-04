@@ -69,6 +69,7 @@ async def client() -> AsyncIterator[httpx.AsyncClient]:
     app.state.approval_switch = None
     app.state.system_keys = object()  # connected, so the body is read before the route runs
     app.state.team_defaults = None
+    app.state.planner_deploys = object()
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
