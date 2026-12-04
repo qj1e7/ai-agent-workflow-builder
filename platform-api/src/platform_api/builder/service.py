@@ -419,6 +419,7 @@ def _view(
         not_deployed=NOT_DEPLOYED if not_deployed else None,
         turned_off=turned_off if state == "changed_outside" else None,
         drafted_id=drafted_id if state == "draft" else None,
+        digest=None if row["document"] is None else workflow_digest(row["document"]),
     )
 
 

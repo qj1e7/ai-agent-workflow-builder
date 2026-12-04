@@ -211,14 +211,16 @@ async def change_drafted(
     "described it, everyone who changed it or answered its questions, and the person who pressed. "
     "The request goes to the Teams channel with a link to the approval page. With the switch "
     "off, it goes at once, and a request still waiting is withdrawn. Pressing again while a "
-    "deploy is on its way answers that deploy, and tries again a step n8n didn't take. 409, with "
-    "the words the card shows, while any setting is still needed or the check found a flag.",
+    "deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the "
+    "workflow's page, it names the digest of the version the page drew, and goes only with that "
+    "version. 409, with the words the card shows, while any setting is still needed or the check "
+    "found a flag.",
     responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
 )
 async def deploy_drafted(
     drafted_id: str, body: DraftDeployIn, principal: Drafter, drafted: CurrentDrafted
 ) -> DraftedWorkflowView:
-    answer = await drafted.deploy(drafted_id, principal, body.revision)
+    answer = await drafted.deploy(drafted_id, principal, body.revision, body.digest)
     _refused(answer)
     assert isinstance(answer, DraftedWorkflowView)
     return answer

@@ -39,6 +39,7 @@ from platform_api.builder.checks_before_deploy import (
     version_checks,
 )
 from platform_api.builder.deploys import (
+    NOT_AS_DRAWN,
     Deploy,
     Deploys,
     Described,
@@ -981,12 +982,13 @@ class DraftedWorkflows:
             )
 
     async def deploy(
-        self, drafted_id: str, person: Principal, revision: int
+        self, drafted_id: str, person: Principal, revision: int, drawn: str | None = None
     ) -> DraftedWorkflowView | Refused | NotFound:
         """Deploy to live (ADR 0061), only when nothing is still needed and the check found
         nothing. Its parties are everyone who described it, changed it or answered its questions,
         and the person who pressed. With approval off, a press while an Approver's yes is still
-        awaited withdraws that request and goes."""
+        awaited withdraws that request and goes. `drawn` is the digest of the version the
+        workflow's page drew, which must be the revision pressed."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1000,6 +1002,8 @@ class DraftedWorkflows:
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or _not_now(view.state) or COULDNT_DRAFT)
             newest = kept.newest
+            if drawn is not None and drawn != newest.digest:
+                return Refused(NOT_AS_DRAWN)
             assert newest.document is not None and newest.digest is not None
             assert newest.plan is not None and view.report is not None
             if workflow_digest(newest.document) != newest.digest:

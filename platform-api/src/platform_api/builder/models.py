@@ -428,6 +428,12 @@ class UseCaseView(WireModel):
         "for a Planner layout, whose Deploy to live is "
         "POST /api/v1/use-cases/{use_case_id}/deploy.",
     )
+    digest: str | None = Field(
+        default=None,
+        description="The digest of the version it draws (ADR 0051, section 3). Deploy to live on "
+        "its page sends it back, and the press is refused unless that is the version it would put "
+        "live. Null for a workflow with no version in n8n's form.",
+    )
     turned_off: OffBecause | None = Field(
         default=None,
         description="While state is changed_outside, why the platform turned it off: "

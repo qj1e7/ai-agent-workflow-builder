@@ -27,6 +27,7 @@ from platform_api.builder.checks_before_deploy import (
 )
 from platform_api.builder.deploys import (
     GONE,
+    NOT_AS_DRAWN,
     NOT_SAFE_NOW,
     Deploy,
     Deploys,
@@ -66,9 +67,10 @@ from platform_api.orchestration import (
     TryAgain,
     deploy_link,
     grade,
+    workflow_digest,
 )
 from platform_api.shared import Digest, Principal, UserId
-from platform_api.wire import WireModel
+from platform_api.wire import WireIn, WireModel
 
 log = logging.getLogger(__name__)
 
@@ -108,6 +110,15 @@ class PlannerDeployView(WireModel):
         description="Checks before deploy, as the draft card shows them (DG15): one line per "
         "place it reads or posts to and per system n8n's own blocks call. Only while nothing is "
         "on its way to live.",
+    )
+
+
+class PlannerDeployIn(WireIn):
+    digest: str | None = Field(
+        default=None,
+        max_length=128,
+        description="The digest of the version the page drew, as the workflow's view gives it. "
+        "The press is refused unless that is the version it would put live.",
     )
 
 
@@ -186,10 +197,11 @@ class PlannerDeploys:
         return await self._viewed(layout, None if held is None else held.words)
 
     async def press(
-        self, use_case_id: str, person: Principal
+        self, use_case_id: str, person: Principal, drawn: str | None = None
     ) -> PlannerDeployView | Refused | NotFound:
         """Deploy to live, while the layout may go. Its parties are the person who set it up and
-        the person who pressed."""
+        the person who pressed. `drawn` is the digest of the version the page drew, which must be
+        the version it puts live: a draft in n8n changes its version in place."""
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, use_case_id, alone=True)
             layout = await _layout(uow.conn, use_case_id)
@@ -199,6 +211,8 @@ class PlannerDeploys:
             view = await self._viewed(layout, None if held is None else held.words)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or DEPLOYING)
+            if drawn is not None and drawn != workflow_digest(layout.document):
+                return Refused(NOT_AS_DRAWN)
             await self._deploys.press(
                 Pressing(
                     use_case_id=use_case_id,

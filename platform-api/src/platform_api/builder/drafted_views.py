@@ -615,6 +615,13 @@ class DraftChangeIn(WireIn):
 
 class DraftDeployIn(WireIn):
     revision: int = Field(ge=1)
+    digest: str | None = Field(
+        default=None,
+        max_length=128,
+        description="From the workflow's own page: the digest of the version it drew, as the "
+        "workflow's view gives it. The press is refused unless the revision it names is that "
+        "version.",
+    )
 
 
 class DraftAnswerIn(WireIn):
