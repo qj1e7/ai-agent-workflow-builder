@@ -10,7 +10,8 @@ import pytest
 
 from platform_api.orchestration import pins_digest
 from platform_api.orchestration.n8n_starts import N8nStarts
-from platform_api.shared import RunId
+from platform_api.orchestration.runs import Failed
+from platform_api.shared import DRAFT_CHANGED, RunId
 from tests.test_n8n_api import api_for
 from tests.test_n8n_engine import OWN, WORKFLOW, Engine, e
 from tests.test_n8n_lifecycle import made
@@ -33,9 +34,12 @@ async def test_safety_a_test_run_starts_only_with_the_pins_the_platform_checked(
         ),
     )
     draft["pinData"] = {"Read release": [{"json": {"made": "up"}}]}
-    await e.start(checked)
+    refused = await e.start(checked)
     await e.tick()
     assert e.records.draft_runs == [], "a pin edited in n8n since the check keeps the version id"
+    stopped = await e.state(refused)
+    assert isinstance(stopped, Failed) and stopped.failure.message.endswith(DRAFT_CHANGED)
+    assert not stopped.failure.retryable, "a retry runs the same check, so it never passes"
 
     await e.start(
         replace(

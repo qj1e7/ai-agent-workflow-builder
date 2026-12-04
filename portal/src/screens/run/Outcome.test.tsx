@@ -1,12 +1,16 @@
 import troubleshooting from '@contracts/fixtures/troubleshooting/failure.json'
 import missingRepo from '@contracts/fixtures/troubleshooting/missing-repo.json'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { TroubleshootingOut } from '../../api/types'
-import { NOT_YET_NO_MODEL, OPERATORS_REPORT, OPERATORS_RETRY, StopAnswers, Troubleshooting } from './Outcome'
+import { CHANGE_IT, NOT_YET_NO_MODEL, OPERATORS_CHANGE, OPERATORS_REPORT, OPERATORS_RETRY, OPERATORS_TEST_AGAIN, StopAnswers, Troubleshooting } from './Outcome'
 import type { Phase } from './runModel'
 
-vi.mock('../home/HomeItem', () => ({ RetryButton: ({ label }: { label: string }) => <button type="button">{label}</button> }))
+vi.mock('../home/HomeItem', () => ({
+  RetryButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
+  TestAgainButton: ({ label, useCaseId }: { label: string; useCaseId: string }) => <button type="button" data-test-again={useCaseId}>{label}</button>,
+}))
 vi.mock('./Report', () => ({ ReportToSupport: ({ found }: { found: string }) => <div data-report="form" data-found={found}>Report to support form</div> }))
 
 const ADVICE = troubleshooting as TroubleshootingOut
@@ -107,6 +111,33 @@ describe('the next step', () => {
     const html = draw(failed({ retryable: false }), withAnswers({}, { possible: false, asks_again: false }))
     expect(html).toContain('data-report')
     expect(html).not.toContain('<button')
+  })
+
+  /** Walk 4, major 3: a test run whose start the platform refused would be refused again, so Retry looped on the same failure. */
+  const refusedStart = failed({ stage: 'pending', reason: 'DispatchFailed', retryable: false, message: 'n8n did not take the start: it changed.' })
+  const nextIs = (next: TroubleshootingOut['answers']['next']): TroubleshootingOut => ({ ...ADVICE, answers: { ...ADVICE.answers, retry: { possible: false, asks_again: false }, next } })
+  const drawFor = (next: TroubleshootingOut['answers']['next'], me = OPERATOR) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <Troubleshooting runId="run_1" useCaseId="uc_1" failure={refusedStart} advice={nextIs(next)} loading={false} me={me} reports={[]} nameOf={nameOf} />
+      </MemoryRouter>,
+    )
+
+  it('offers Do a test run again, and neither Retry nor Report to support, when the platform names a new test run', () => {
+    const html = drawFor('test_again')
+    expect(html).toContain('data-test-again="uc_1"')
+    expect(text(html)).toContain('Do a test run again')
+    expect(html).not.toContain('>Retry<')
+    expect(html).not.toContain('data-report')
+    expect(text(drawFor('test_again', APPROVER))).toContain(OPERATORS_TEST_AGAIN)
+  })
+
+  it('offers Change it on the workflow’s page when the platform names a change', () => {
+    const html = drawFor('change')
+    expect(html).toContain('href="/workflows/uc_1"')
+    expect(text(html)).toContain(CHANGE_IT)
+    expect(html).not.toContain('data-report')
+    expect(text(drawFor('change', APPROVER))).toContain(OPERATORS_CHANGE)
   })
 
   it('never guesses What happened from the reason code while the troubleshooter has not answered', () => {
