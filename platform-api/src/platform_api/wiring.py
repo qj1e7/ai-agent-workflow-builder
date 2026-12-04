@@ -77,18 +77,20 @@ from platform_api.orchestration.connections import (
     ConfluenceChecker,
     Connections,
     Entry,
-    GitHubChecker,
     JiraChecker,
     ModelView,
     Observed,
     ReadFresh,
+    SystemGitHubChecker,
+    SystemJiraChecker,
     Unset,
     WatchedChannel,
     confluence_probe,
-    github_probe,
-    jira_probe,
     model_probe,
     practice_teams,
+    system_github_probe,
+    system_identity,
+    system_jira_probe,
 )
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.dispatch import (
@@ -696,14 +698,18 @@ def confluence_entry(settings: Settings, confluence: ConfluenceChecker | None) -
 def connections_for(
     settings: Settings,
     db: Database,
+    reads: SystemJiraChecker,
     jira: JiraChecker,
     channel: ApprovalChannel,
-    agents: GitHubChecker,
+    github: SystemGitHubChecker,
     models: ModelView,
     confluence: ConfluenceChecker | None = None,
 ) -> tuple[Connections, ApprovalChannel]:
+    """Home's checks. Jira and GitHub are checked with the System keys our blocks and the agents
+    read with (DG13), and Jira also with `jira`, the write connector's account for approved
+    changes."""
     jira_settings = settings.jira
-    jira_identity = (
+    writer_identity = (
         PRACTICE
         if jira_settings.base_url is None
         else identity_of(
@@ -714,6 +720,7 @@ def connections_for(
             jira_settings.token or "",
         )
     )
+    practice_jira = jira_address(settings) if jira_settings.practice else None
     teams = (
         Entry("teams", "Teams", PRACTICE, Checked(practice_teams))
         if settings.teams_webhook_url is None
@@ -725,18 +732,21 @@ def connections_for(
             Entry(
                 "jira",
                 "Jira",
-                jira_identity,
-                Checked(jira_probe(jira, "Jira", key_hint(jira_settings.token))),
+                system_identity("jira", reads, writer_identity, practice_jira),
+                Checked(system_jira_probe(reads, jira, key_hint(jira_settings.token), key_hint)),
             ),
-            # GitHub's address and key are the agent runtime's settings, which platform-api cannot
-            # see, so a change there is found by the next check, not here.
-            Entry("github", "GitHub", Identity("github"), Checked(github_probe(agents))),
+            Entry(
+                "github",
+                "GitHub",
+                system_identity("github", github, Identity("github"), None),
+                Checked(system_github_probe(github, key_hint)),
+            ),
             teams,
             confluence_entry(settings, confluence),
             Entry("model", "AI model", Identity("model"), ReadFresh(model_probe(models))),
         ],
     )
-    if teams.practice:
+    if teams.identity == PRACTICE:
         return connections, channel
     return connections, WatchedChannel(channel, connections)
 
@@ -794,8 +804,9 @@ async def build(settings: Settings) -> Services:
     if settings.node_key is not None and box is not None:
         waker = N8nWaker(settings.n8n_base_url, settings.node_key, box, _n8n_http())
     confluence = confluence_pages(settings.confluence)
+    github = system_github(settings, keys, platform_addresses(settings))
     connections, channel = connections_for(
-        settings, db, jira, channel, agents, model_settings, confluence
+        settings, db, jira_reads, jira, channel, github, model_settings, confluence
     )
     gateway = WriteGateway(db, [JiraWriteConnector(jira, db, site)])
     n8n = n8n_parts(settings, db, n8n_api)
@@ -852,7 +863,6 @@ async def build(settings: Settings) -> Services:
         if system_keys is None
         else SystemsHeld(system_keys, deploy_systems(settings, n8n_keys(settings)))
     )
-    github = system_github(settings, keys, platform_addresses(settings))
     builder = Builder(
         db,
         orchestrator,

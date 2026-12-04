@@ -10,7 +10,6 @@ import pytest
 
 from platform_api.auth import ConfigError
 from platform_api.db import Database
-from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.confluence_rest import (
     NAME_IT_BY_ID,
     NOT_CONNECTED,
@@ -40,7 +39,7 @@ from platform_api.settings import ConfluencePage, ConfluenceSettings, settings_f
 from platform_api.wiring import approval_channel, connections_for
 from tests.practice import no_wait
 from tests.support import LOCAL_ENV
-from tests.test_connections import FakeJira, FakeModels, FakeRuntime
+from tests.test_connections import FakeJira, FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_settings_http import ACTIVE
 
 pytestmark = pytest.mark.anyio
@@ -343,9 +342,10 @@ async def connections(db: Database, env: dict[str, str], confluence: ConfluenceP
     made, _ = connections_for(
         settings,
         db,
+        FakeSystemJira(),
         FakeJira("working"),
         channel,
-        FakeRuntime(GitHubWorking(using_token=False)),
+        FakeSystemGitHub(),
         FakeModels(SettingsState(True, ACTIVE, None, [])),
         confluence,
     )

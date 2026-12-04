@@ -8,7 +8,6 @@ import httpx
 import pytest
 
 from platform_api.monitoring import ActivityEvent
-from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.model_settings import SettingsState
 from platform_api.orchestration.service import Orchestrator
@@ -20,7 +19,7 @@ from platform_api.shared import ApprovalId, Digest, RunId
 from platform_api.wiring import approval_channel, connections_for, jira_for
 from tests.conftest import PostgresUrls
 from tests.support import BOB, LOCAL_ENV, SPEC
-from tests.test_connections import FakeModels, FakeRuntime
+from tests.test_connections import FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_orchestrator import (
     PUBLIC_BASE_URL,
     Harness,
@@ -74,9 +73,10 @@ class Switches:
         _, channel = connections_for(
             settings,
             self.h.db,
+            FakeSystemJira(),
             jira,
             channel,
-            FakeRuntime(GitHubWorking(using_token=False)),
+            FakeSystemGitHub(),
             FakeModels(SettingsState(True, ACTIVE, None, [])),
         )
         return Orchestrator(

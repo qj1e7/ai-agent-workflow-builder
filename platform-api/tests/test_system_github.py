@@ -3,6 +3,7 @@ call, at the address its row names, or GitHub's public API with no key when ther
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from ipaddress import ip_address
 
 import httpcore
@@ -17,6 +18,7 @@ from platform_api.orchestration.platform_addresses import (
 )
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
+    GitHubReached,
     GitHubRelease,
     GitHubReleases,
     GitHubRepository,
@@ -339,6 +341,46 @@ async def test_what_github_answers_is_one_failure_the_reads_tell_apart(
     answer: Handler, expected: GitHubNotRead
 ):
     assert await reader(Row(None), GitHub(answer), GitHub()).releases(REPO) == expected
+
+
+async def test_the_check_asks_the_rate_limit_with_the_key_and_the_client_a_read_uses_now():
+    """Home's GitHub check (DG15b). GitHub's rate limit counts against no limit, and GitHub says
+    there when the key runs out."""
+    runs_out = {"github-authentication-token-expiration": "2026-12-20 09:00:00 UTC"}
+    row, settings, operators = Row(SETTINGS_KEY), GitHub(responding(200, **runs_out)), GitHub()
+    github = reader(row, settings, operators)
+
+    first = await github.check()
+    row.key = OPERATOR_KEY
+    second = await github.check()
+
+    assert first == GitHubReached(expires_at=datetime(2026, 12, 20, 9, tzinfo=UTC))
+    assert second == GitHubReached(expires_at=None)
+    assert settings.seen == [(f"{SETTINGS_KEY.address}/rate_limit", "Bearer settings-token")]
+    assert operators.seen == [(f"{OPERATOR_KEY.address}/rate_limit", "Bearer carol-token")]
+
+
+async def test_with_no_system_key_the_check_asks_github_s_public_api_with_no_key():
+    settings = GitHub(responding(200))
+
+    assert await reader(Row(None), settings, GitHub()).check() == GitHubReached(expires_at=None)
+    assert settings.seen == [(f"{GITHUB_API}/rate_limit", None)]
+
+
+@pytest.mark.parametrize(
+    ("row", "answer", "expected"),
+    [
+        (Row(SETTINGS_KEY), responding(401), GitHubNotRead(failure="refused", code=401)),
+        (Row(SETTINGS_KEY), responding(503), GitHubNotRead(failure="unavailable", code=503)),
+        (Row(SETTINGS_KEY), broken, GitHubNotRead(failure="unavailable", code=None)),
+        (Row(KeyUnusable("github")), responding(200), GitHubNotRead(failure="no_key", code=None)),
+    ],
+    ids=["refused", "down", "unreachable", "unusable key"],
+)
+async def test_the_check_tells_a_refused_key_from_github_not_answering(
+    row: Row, answer: Handler, expected: GitHubNotRead
+):
+    assert await reader(row, GitHub(answer), GitHub(answer)).check() == expected
 
 
 @pytest.mark.parametrize("repo", ["not a repo", "owner/..", "owner", "a/b/c"])

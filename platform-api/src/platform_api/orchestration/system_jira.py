@@ -74,7 +74,7 @@ class SystemJira:
     async def now(self) -> JiraRestAdapter:
         """The adapter for Jira's key now. A key the platform can't use reads nothing, since its
         row still names Jira's place on the record: never the writer somewhere else."""
-        key = await self._keys.key_now("jira")
+        key = await self.key_now()
         if key is None:
             return self._writer
         if isinstance(key, KeyUnusable) or key.kind not in FLAVOR_OF:
@@ -84,6 +84,9 @@ class SystemJira:
             client = self._client if key.from_settings else self._vetted
             self._last = (digest, reading(key, self._settings, client))
         return self._last[1]
+
+    async def key_now(self) -> KeyInUse | KeyUnusable | None:
+        return await self._keys.key_now("jira")
 
     def browse_url(self, key: str) -> str:
         return self._last[1].browse_url(key)
@@ -120,13 +123,19 @@ def reading(key: KeyInUse, settings: SettingsJira, client: httpx.AsyncClient) ->
     browse address, and any other Jira's at its own address."""
     flavor = FLAVOR_OF[key.kind]
     if flavor == "cloud":
-        auth = JiraAuth.basic(str(key.data.get("email") or ""), str(key.data.get("apiToken") or ""))
+        auth = JiraAuth.basic(str(key.data.get("email") or ""), secret_of(key))
     else:
-        auth = JiraAuth.bearer(str(key.data.get("personalAccessToken") or ""))
+        auth = JiraAuth.bearer(secret_of(key))
     browse = settings.browse_url if key.address == settings.address else None
     return JiraRestAdapter(
         key.address, flavor, auth, client, issue_type=settings.issue_type, browse_url=browse
     )
+
+
+def secret_of(key: KeyInUse) -> str:
+    """The key's secret: a Cloud Jira's API token, or a Data Center Jira's personal token."""
+    field = "apiToken" if FLAVOR_OF.get(key.kind) == "cloud" else "personalAccessToken"
+    return str(key.data.get(field) or "")
 
 
 def _digest(key: KeyInUse) -> str:

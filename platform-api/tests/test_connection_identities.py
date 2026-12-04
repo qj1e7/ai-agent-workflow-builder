@@ -15,7 +15,6 @@ import pytest
 
 from platform_api.db import Database
 from platform_api.monitoring import ActivityLog
-from platform_api.orchestration.agents import GitHubWorking
 from platform_api.orchestration.approvals import (
     AnyApprover,
     ApprovalPolicy,
@@ -36,7 +35,7 @@ from platform_api.wiring import approval_channel, connections_for, jira_for, key
 from tests.conftest import PostgresUrls, truncate_all
 from tests.practice import PracticeKit
 from tests.support import ALICE, LOCAL_ENV, SPEC, MovingClock
-from tests.test_connections import FakeModels, FakeRuntime
+from tests.test_connections import FakeModels, FakeSystemGitHub, FakeSystemJira
 from tests.test_orchestrator import PUBLIC_BASE_URL, FakeAgent, RecordingEngine, mint
 from tests.test_settings_http import ACTIVE
 
@@ -57,7 +56,6 @@ JIRA_COPIES = (
     ("https://jira-x.example", "second-token-for-x-k2"),
     ("https://jira-y.example", "first-token-for-x-k1"),
 )
-GITHUB_WORKING = GitHubWorking(using_token=False)
 TEAMS_ANSWERS = (202, 500)
 JIRA_ANSWERS = (200, 401, 503)
 WAITS = (timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=61), timedelta(hours=3))
@@ -143,9 +141,10 @@ class Walk:
         connections, channel = connections_for(
             settings,
             self.db,
+            FakeSystemJira(),
             jira,
             channel,
-            FakeRuntime(GITHUB_WORKING),
+            FakeSystemGitHub(),
             FakeModels(SettingsState(True, ACTIVE, None, [])),
         )
         orchestrator = Orchestrator(
