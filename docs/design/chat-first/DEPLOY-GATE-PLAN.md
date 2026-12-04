@@ -1583,6 +1583,14 @@ Each live lane runs in its own worktree at the PR head. Drive through the skill 
 - [ ] Baseline. Record the base's time first.
 - [ ] Rule. Head fails above the base's time plus 10 percent.
 
+**Open points.** The final review of the program (4 Dec 2026) accepts these as they are.
+
+- [ ] Minor 1. An Approver can press Deploy to live on a fix they approved before builder 0039, so one person fills both slots. Run the review's query before the upgrade. Nothing to do when it finds no fix.
+- [ ] Minor 5. The sweep's hold-off also covers a Deploy to live again that only waits for an Approver, so the mark comes late. Runs are still refused at their first call.
+- [ ] Minor 8. Per-card reads are kept per card id, not per block, so two Agent blocks with the same card and different projects can read each other's project.
+- [ ] Minor 9. An exempted field's JSON isn't read by name, so a secret typed into a Jira block's Issue key reaches the sandbox. The field goes into a path, never a header, so it can't act as a key.
+- [ ] Minor 10. Upgrade effects stop work and fail closed: a run waiting at an approval stops at its next call, and a live version from before with no pins needs a change through the sandbox.
+
 **Review gate.** The operator reviews before merge.
 
 - [ ] Copy lane 1, 9 and 10 screenshots into `docs/evidence/2026-12-deploy-gate/DG15-review-<slug>.png`.
