@@ -95,10 +95,17 @@ describe('the button on a stopped run', () => {
     expect(text(html)).toBe('A fix for this workflow is already under way.')
   })
 
-  it('shows nothing when fixes are off, before the platform has said, or on an outage a retry clears', () => {
+  it('shows nothing when fixes are off, or before the platform has said', () => {
     expect(draw({ offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBe('')
     expect(draw({ offer: null })).toBe('')
-    expect(draw({ next: 'retry', offer: { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' } })).toBe('')
+  })
+
+  it('says why a fix can’t help beside Retry, with no button (walk 8, S1a-15)', () => {
+    const offer = { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' }
+    const html = draw({ next: 'retry', offer })
+    expect(buttons(html)).toEqual([])
+    expect(text(html)).toContain(offer.why_not)
+    expect(draw({ next: 'retry', offer, operator: false })).toBe('')
   })
 
   it('offers the sandbox step in its place when a fix can’t change the cause, and says why (W9d)', () => {
