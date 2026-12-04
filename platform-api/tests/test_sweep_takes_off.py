@@ -10,7 +10,9 @@ import pytest
 
 from platform_api.bootstrap import LoadedWorkflow, record_status
 from platform_api.builder.deploys import APPROVED_JIRA, HeldNow, SystemPlace
-from platform_api.builder.sweep import Drifted, VersionsSweep, strangers, systems_moved
+from platform_api.builder.redeploys import TURN_BACK_ON
+from platform_api.builder.sweep import Drifted, VersionsSweep, strangers, what_moved
+from platform_api.db import json
 from platform_api.orchestration.workflow_check import ERROR_WORKFLOW as ERROR_WORKFLOW_NAME
 from platform_api.orchestration.workflow_check import platform_document
 from platform_api.shared import TEAM_TIME_ZONE
@@ -166,7 +168,7 @@ async def moving(lab: Lab) -> AsyncIterator[tuple[Versions, dict[str, SystemPlac
     yield Versions(N8nLab(lab, n8n, HeldNow(held)), accounts, requests), held
 
 
-JIRA_MOVED = systems_moved(["Jira"])
+JIRA_MOVED = what_moved(["Jira"])
 
 
 async def test_safety_a_changed_address_turns_off_each_live_workflow_that_uses_it(
@@ -183,8 +185,8 @@ async def test_safety_a_changed_address_turns_off_each_live_workflow_that_uses_i
     seen = await sweep_of(v.builder.sweep).sweep()
 
     assert seen == [Drifted(use_case_id, (JIRA_MOVED,))]
-    assert JIRA_MOVED == (
-        "Jira’s address or account changed. Deploy to live again to turn it back on."
+    assert JIRA_MOVED == "Jira’s address or account changed.", (
+        "W9a's M2 follow-up: the sweep keeps what moved, not a step that may stop working"
     )
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
     view = await v.view(use_case_id)
@@ -192,8 +194,31 @@ async def test_safety_a_changed_address_turns_off_each_live_workflow_that_uses_i
     resumed = await v.own.lab.move("alice", "resume", use_case_id)
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, resumed.text
     put = await put_back(v, use_case_id)
-    assert (put.status_code, put.json()["detail"]) == (409, JIRA_MOVED)
+    assert (put.status_code, put.json()["detail"]) == (409, f"{JIRA_MOVED} {TURN_BACK_ON}")
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
+
+
+async def test_words_the_sweep_stored_with_a_step_before_read_back_without_it(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """W9a's M2 follow-up: until 4 Dec 2026 the sweep stored "Deploy to live again to turn it
+    back on." after what moved, and rows stored then stay until each workflow goes back on, as
+    three do on the local stack, with a straight apostrophe. The platform reads them without
+    that step, so no page shows a step Deploy to live again's answer may refuse."""
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    held["Jira"] = SystemPlace("Jira", "https://elsewhere.example.test", held["Jira"].account)
+    await sweep_of(v.builder.sweep).sweep()
+    stored = "Jira's address or account changed. Deploy to live again to turn it back on."
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_cases SET changed_outside = %s WHERE use_case_id = %s",
+            (json([stored]), use_case_id),
+        )
+
+    view = await v.view(use_case_id)
+
+    assert view["changed_outside"] == ["Jira's address or account changed."]
 
 
 async def test_a_renewed_key_for_the_same_address_and_account_keeps_it_on(
@@ -238,13 +263,8 @@ async def test_a_system_no_deployed_version_uses_changes_nothing(
 def test_the_words_for_a_moved_system_read_well_for_a_name_of_several_words():
     """DG13: where approved Jira changes go is a system of its own in the record, and its name is
     a phrase, which takes no 's."""
-    assert systems_moved(["Jira"]) == (
-        "Jira’s address or account changed. Deploy to live again to turn it back on."
+    assert what_moved(["Jira"]) == "Jira’s address or account changed."
+    assert what_moved([APPROVED_JIRA]) == (
+        "The address or account of Jira, for approved changes, changed."
     )
-    assert systems_moved([APPROVED_JIRA]) == (
-        "The address or account of Jira, for approved changes, changed. Deploy to live again to "
-        "turn it back on."
-    )
-    assert systems_moved(["Teams and email"]).startswith(
-        "The address or account of Teams and email changed."
-    )
+    assert what_moved(["Teams and email"]) == "The address or account of Teams and email changed."

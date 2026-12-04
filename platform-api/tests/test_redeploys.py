@@ -10,7 +10,7 @@ from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING, refused_again
 from platform_api.builder.service import DeployedVersion, TurnedOff
-from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, systems_moved
+from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_moved
 from platform_api.orchestration import ApprovalOff
 from platform_api.shared import ApprovalId, Principal, Role, UseCaseId, UserId
 from tests.support import BOB
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab", "moving"]
 
 ELSEWHERE = "https://elsewhere.example.test"
-JIRA_MOVED = systems_moved(["Jira"])
+JIRA_MOVED = what_moved(["Jira"])
 
 
 async def off_for_jira(v: Versions, held: dict[str, SystemPlace]) -> tuple[str, str]:
