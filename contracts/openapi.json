@@ -15711,12 +15711,35 @@
       },
       "RunBlocksView": {
         "additionalProperties": false,
-        "description": "Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.\nIt names no more than those steps already show.",
+        "description": "The steps of the version a run ran, and which of its blocks ran, by name, as RunN8nView\nsays it, for the steps everyone reads. It names no more than those steps already show.",
         "properties": {
+          "blocks": {
+            "description": "That version's blocks in the order a run meets them, as a workflow's blocks list them for its version in use.",
+            "items": {
+              "$ref": "#/components/schemas/N8nBlockView"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
           "from_n8n": {
             "description": "n8n's own record of the ended run was read, so a block that is not in states never ran.",
             "title": "From N8N",
             "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BlockView"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The steps of the version the run ran, as a workflow's plan draws them for its version in use, so a run of an older version draws its own steps. Null when the platform can't read the version.",
+            "title": "Plan"
           },
           "run_id": {
             "title": "Run Id",
@@ -15733,6 +15756,8 @@
         },
         "required": [
           "run_id",
+          "plan",
+          "blocks",
           "states",
           "from_n8n"
         ],
@@ -27530,7 +27555,7 @@
     },
     "/api/v1/runs/{run_id}/blocks": {
       "get": {
-        "description": "Which of a run's blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
+        "description": "The steps of the version a run ran, and which of its blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
         "operationId": "run_blocks_api_v1_runs__run_id__blocks_get",
         "parameters": [
           {
