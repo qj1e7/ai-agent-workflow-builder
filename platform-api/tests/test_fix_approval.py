@@ -1197,6 +1197,41 @@ async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver_and
     assert data.test_run_id == "run_01TEST"
 
 
+async def fix_record(fix_lab: FixLab, fix_id: str) -> tuple[str | None, datetime | None]:
+    async with fix_lab.db.transaction("builder") as uow:
+        found = await (
+            await uow.conn.execute(
+                "SELECT approval_id, approved_at FROM builder.fixes WHERE fix_id = %s", (fix_id,)
+            )
+        ).fetchone()
+    assert found is not None
+    return found["approval_id"], found["approved_at"]
+
+
+async def test_the_fix_s_record_keeps_the_approval_and_when_its_yes_came(fix_lab: FixLab):
+    """Walk 9, m6: Bob approved and the fix went live, but builder.fixes kept approval_id and
+    approved_at empty. The record now matches the page and the deploy (P3)."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed()
+    assert await fix_record(fix_lab, view["fix_id"]) == (None, None), "no yes yet"
+    said_at = fix_lab.clock()
+    assert (await fix_lab.decide(view["approval_id"], "bob")).status_code == 201
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
+    assert await fix_record(fix_lab, view["fix_id"]) == (view["approval_id"], said_at)
+    deploys = await fix_lab.call("alice", "GET", f"/api/v1/fixes/{view['fix_id']}")
+    assert deploys.json()["approval_id"] == view["approval_id"]
+
+
+async def test_a_no_leaves_the_fix_s_record_without_a_yes(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed()
+    no = await fix_lab.decide(view["approval_id"], "bob", "decline", reason="Not needed")
+    assert no.status_code == 201, no.text
+    await fix_lab.work()
+    assert await fix_record(fix_lab, view["fix_id"]) == (None, None)
+
+
 async def test_a_no_and_a_test_run_that_failed_go_in_the_run_s_log(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
     first = await fix_lab.pressed()

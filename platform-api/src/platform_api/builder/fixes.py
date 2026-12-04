@@ -1294,13 +1294,26 @@ class Fixes:
         return NOT_READY if laid is None else await self._held(row, laid)
 
     async def approved(self, approved: ApprovedSetUp) -> SetUpFinished:
-        """The yes came: its deploy takes it on from the approval, and the run's log gets the yes
-        with the Approver."""
+        """The yes came: its deploy takes it on from the approval, the fix's record keeps the
+        approval and when its yes came, and the run's log gets the yes with the Approver."""
         await self._deploys.decided(approved.approval_id)
+        await self._keep_the_yes(approved)
         row = await self._row(approved.drafted_id)
         if row is not None:
             await self._note_decision(row, approved.approval_id)
         return SetUpFinished()
+
+    async def _keep_the_yes(self, approved: ApprovedSetUp) -> None:
+        """The approval and its last yes on the fix's own record, once."""
+        state = await self._approvals.get(approved.approval_id)
+        if state is None or not isinstance(state.status, Approved) or not state.decisions:
+            return
+        async with self._db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET approval_id = %s, approved_at = %s"
+                " WHERE fix_id = %s AND approved_at IS NULL",
+                (approved.approval_id, state.decisions[-1].at, approved.drafted_id),
+            )
 
     async def gave_up(self, approved: ApprovedSetUp, detail: str) -> None:
         """A deploy keeps its own tries, so nothing gives up here."""
