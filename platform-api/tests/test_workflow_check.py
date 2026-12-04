@@ -174,7 +174,9 @@ def test_a_second_yes_on_one_path_is_a_risk_note() -> None:
             "parameters": {},
         }
     )
-    link(without(document, "Create ticket"), "Ask an Approver", "Ask again", 1)
+    document["connections"]["Ask an Approver"]["main"][1] = []
+    link(document, "Ask an Approver", "Ask again", 1)
+    link(document, "Ask again", "Create ticket", 1)
     result = grade(document, ERROR_WORKFLOW, TEAM_ZONE)
     assert (result.grade, [f.rule for f in result.notes]) == ("can_run", ["second_yes"])
 
@@ -1553,8 +1555,35 @@ def changed(make: Callable[[], Doc], name: str, *path: str, value: object) -> Ca
 
 
 def second_yes() -> Doc:
+    """Ask again on the Yes exit, with its own Yes on to Create ticket."""
     document = with_block(release_check(), "CUSTOM.wabAskForYes", "Ask again", "Ask an Approver")
-    return link(without(document, "Create ticket"), "Ask an Approver", "Ask again", 1)
+    document["connections"]["Ask an Approver"]["main"][1] = []
+    link(document, "Ask an Approver", "Ask again", 1)
+    return link(document, "Ask again", "Create ticket", 1)
+
+
+def yes_leads_nowhere() -> Doc:
+    """The release check with nothing on the Yes exit."""
+    document = without(release_check(), "Create ticket")
+    document["connections"]["Ask an Approver"]["main"][1] = []
+    return document
+
+
+def test_an_approval_step_whose_yes_leads_nowhere_stops_the_version() -> None:
+    """Walk 4, minor 4: Bob and Erin said yes, n8n left by Yes into nothing, and the run stayed
+    in Acting with nothing done."""
+    walked = link(yes_leads_nowhere(), "Ask an Approver", "Create ticket", 0)
+    walked["nodes"].append(node(release_check(), "Create ticket"))
+    result = grade(walked, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert result.grade == "cant_run"
+    assert [(f.rule, f.block, f.text) for f in result.stops] == [
+        (
+            "yes_leads_nowhere",
+            "Ask an Approver",
+            "“Ask an Approver”: its Yes exit leads nowhere, so an Approver's yes would end the "
+            "run with nothing done. Join the Yes exit to the step it guards.",
+        )
+    ]
 
 
 def proposed_after_the_step(before: str = "Ask an Approver", exit_index: int = 1) -> Doc:
@@ -1693,6 +1722,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     ),
     "no_yes_before_write": gate_removed,
     "second_yes": second_yes,
+    "yes_leads_nowhere": yes_leads_nowhere,
     "proposed_after_the_step": proposed_after_the_step,
     "reads_before_the_step": changed(
         release_check,
@@ -1784,6 +1814,7 @@ FATES: dict[str, str] = {
     "run_time_unshowable": "note",
     "no_yes_before_write": "note",
     "second_yes": "note",
+    "yes_leads_nowhere": "stop",
     "proposed_after_the_step": "note",
     "reads_before_the_step": "stop",
 }
