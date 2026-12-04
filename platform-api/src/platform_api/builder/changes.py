@@ -195,6 +195,15 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "Every scenario passed on practice systems.",
     "safety_check": "It passes the safety check.",
 }
+FAILED_CHECK_WORDS: Final[Mapping[str, str]] = {
+    "every_scenario_passed": "Not every scenario passed on practice systems.",
+    "safety_check": "It does not pass the safety check.",
+}
+
+
+def check_words(check: str, passed: bool) -> str:
+    """The words for a check say what happened, so they never disagree with its badge."""
+    return (CHECK_WORDS if passed else FAILED_CHECK_WORDS)[check]
 
 
 def changing(name: str, since: datetime, zone: str) -> str:
@@ -1147,7 +1156,7 @@ class Changes:
             changes=changes_between(base, row.document),
             checks=[
                 ChangeCheckView.model_validate(
-                    {"check": check, "passed": passed, "words": CHECK_WORDS[check]}
+                    {"check": check, "passed": passed, "words": check_words(check, passed)}
                 )
                 for check, passed in checks
             ],
