@@ -62,7 +62,7 @@ export function DiscardDialog({ name, busy, problem, onClose, onConfirm }: Disca
           Keep the draft
         </Button>
         <Button variant="danger-outline" icon={IconTrash} loading={busy} onClick={onConfirm}>
-          Discard draft
+          Yes, discard it
         </Button>
       </div>
     </dialog>
