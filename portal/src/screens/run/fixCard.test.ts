@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FixView } from '../../api/types'
-import { askFix, fixLeads, sureDiscardFix, fixLine, fixStageOf, handedBackWords, ONLY_OPERATORS, TIME_LIMIT } from './fixCard'
+import { askFix, fixLeads, sureDiscardFix, fixLine, fixStageOf, HAND_BACK_WORDS, handedBackWords, ONLY_OPERATORS, TIME_LIMIT } from './fixCard'
 import type { FixState } from './runModel'
 
 const ASKED = Date.parse('2026-11-04T02:20:00Z')
@@ -66,18 +66,27 @@ describe('the sentence under the stop', () => {
 
 describe('why a fix was handed back', () => {
   it('is the platform’s words for the reason code the hand-back carried', () => {
-    expect(handedBackWords(fix({ ended: 'handed_back', why: 'no_progress' }), BEFORE)).toBe('A round made no progress.')
-    expect(handedBackWords(fix({ ended: 'handed_back', why: 'cost_limit' }), BEFORE)).toBe('I reached the cost limit for one fix.')
-    expect(handedBackWords(fix({ ended: 'handed_back', why: 'not_replayed' }), BEFORE)).toBe('The practice systems couldn’t replay the stop, so no fix could be proven.')
+    expect(handedBackWords(fix({ ended: 'handed_back', why: 'no_progress' }), undefined, BEFORE)).toBe('A round made no progress.')
+    expect(handedBackWords(fix({ ended: 'handed_back', why: 'cost_limit' }), undefined, BEFORE)).toBe('I reached the cost limit for one fix.')
+    expect(handedBackWords(fix({ ended: 'handed_back', why: 'not_replayed' }), undefined, BEFORE)).toBe('The practice systems couldn’t replay the stop, so no fix could be proven.')
+    expect(handedBackWords(fix({ ended: 'handed_back', why: 'widened' }), undefined, BEFORE)).toBe('The Fix drafter’s change did more than a fix may do, so the platform refused it.')
+  })
+
+  it('is the reason the fix kept once the platform answers, the same as its hand-back in the run’s history (walk 11)', () => {
+    const refused = 'The Fix drafter’s change changes what a block does, so the platform refused it.'
+    const back = fix({ ended: 'handed_back', why: 'widened' })
+    expect(handedBackWords(back, view({ state: 'handed_back', why_handed_back: refused }), BEFORE)).toBe(refused)
+    expect(handedBackWords(back, view({ state: 'handed_back', why_handed_back: null }), BEFORE)).toBe(HAND_BACK_WORDS.widened)
+    expect(handedBackWords(back, view({ fix_id: 'fix_01OTHER', state: 'handed_back', why_handed_back: refused }), BEFORE)).toBe(HAND_BACK_WORDS.widened)
   })
 
   it('is the time limit when the deadline passed and nothing said why', () => {
-    expect(handedBackWords(fix(), ENDS)).toBe(TIME_LIMIT)
+    expect(handedBackWords(fix(), undefined, ENDS)).toBe(TIME_LIMIT)
     expect(TIME_LIMIT).toBe('I reached the time limit for one fix.')
   })
 
   it('has nothing to say while the fix is still going', () => {
-    expect(handedBackWords(fix(), BEFORE)).toBeNull()
+    expect(handedBackWords(fix(), undefined, BEFORE)).toBeNull()
   })
 })
 
