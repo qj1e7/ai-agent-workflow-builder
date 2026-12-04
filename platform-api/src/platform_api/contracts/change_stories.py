@@ -24,11 +24,13 @@ from platform_api.builder.changes import (
     WorkflowChangeOut,
     and_meanwhile,
 )
+from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import again_of
 from platform_api.builder.drafted_views import (
     AgainEvidenceView,
     ChangeCheckView,
     ChangeEvidenceView,
+    CheckView,
     DeployApprovalView,
     DeploySystemView,
     DraftedApprovalView,
@@ -225,6 +227,21 @@ def change_fixtures() -> dict[str, WireModel]:
         "builder/change.open.json": opened,
         "builder/change.read-back.json": read_back,
         "builder/change.checked.json": checked,
+        "builder/change.checks.json": checked.model_copy(
+            update={
+                "can_deploy": False,
+                "why_not_deploy": fix_first(1),
+                "checks": [
+                    CheckView(
+                        state="not_added",
+                        words="Slack isn't added yet, so the workflow can't reach it.",
+                        system="Slack",
+                        system_id="slack",
+                        setting=None,
+                    )
+                ],
+            }
+        ),
         "builder/change.waiting.json": waiting,
         "builder/change.approval-off.json": approval_off,
         "builder/change.deploying-approval-off.json": deploying_off,

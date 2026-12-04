@@ -75,5 +75,6 @@
   "can_deploy": false,
   "why_not_deploy": "Waiting for an Approver. Version 1 keeps running until an Approver says yes.",
   "approval_off": false,
-  "can_discard": true
+  "can_discard": true,
+  "checks": []
 }

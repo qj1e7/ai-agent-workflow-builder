@@ -12,5 +12,6 @@
       "words": "It waits for an Approver on each run, before each ticket is made.",
       "from_words": false
     }
-  ]
+  ],
+  "checks": []
 }

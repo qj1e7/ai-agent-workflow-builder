@@ -6,12 +6,19 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, Source
+from platform_api.builder.drafted_settings import (
+    ANY_APPROVER,
+    APPROVERS,
+    TWO_APPROVERS,
+    Source,
+    as_read_back,
+    counted,
+)
 from platform_api.builder.team_defaults import DefaultKey, copied_into
-from platform_api.orchestration import DrafterFacts, WorkflowPlan
+from platform_api.orchestration import TYPE_OF, DrafterFacts, WorkflowPlan, guarded_by_asks
 from tests.test_checks_before_deploy import PlacesLab, places_lab
-from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import drafted
+from tests.test_drafted_layout import hacker_news, release_check
+from tests.test_drafted_workflows import Lab, drafted
 
 pytestmark = pytest.mark.anyio
 
@@ -133,3 +140,121 @@ async def test_a_default_changed_later_changes_no_draft_already_made(places_lab:
     assert (project["value"], project["how"]) == ("MOCK", "default")
     approvers = next(s for s in read["settings"] if s["id"] == APPROVERS)
     assert approvers["how"] == "chose"
+
+
+TWO: dict[DefaultKey, str | None] = {"jira_project": None, "approvers": TWO_APPROVERS}
+
+
+def steps(plan: WorkflowPlan) -> list[object]:
+    return [b.parameters.get("approvers") for b in plan.blocks if b.type == TYPE_OF["ask"]]
+
+
+def asking_two(plan: WorkflowPlan) -> WorkflowPlan:
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, "approvers": 2}})
+        if b.type == TYPE_OF["ask"]
+        else b
+        for b in plan.blocks
+    ]
+    return plan.model_copy(update={"blocks": blocks})
+
+
+def test_two_approvers_is_copied_as_the_count_of_each_ask_an_approver_step():
+    """DG15: a guess the card shows, laid out as the step's Approvers setting (DG-ASK)."""
+    plan, sources = copied_into(release_check(), {}, TWO, FACTS)
+
+    assert sources == {APPROVERS: Source(TWO_APPROVERS, "default", None)}
+    assert steps(plan) == [None], "the plan keeps the step as the drafter wrote it"
+    assert steps(counted(plan, sources)) == [2], "and it is laid out asking two"
+
+
+def test_two_approvers_is_never_copied_into_a_draft_with_no_step_to_count():
+    _, sources = copied_into(hacker_news(), {}, TWO, FACTS)
+
+    assert sources == {}
+
+
+def test_a_step_is_never_laid_out_with_fewer_approvers_than_the_plan_gives_it():
+    any_approver = {APPROVERS: Source(ANY_APPROVER, "chose", None)}
+
+    assert steps(counted(asking_two(release_check()), any_approver)) == [2]
+    assert steps(counted(release_check(), any_approver)) == [None]
+    assert steps(counted(release_check(), {})) == [None]
+
+
+def test_a_step_a_person_lowered_in_n8n_stays_lowered_and_the_card_asks_again():
+    two = {
+        APPROVERS: Source(TWO_APPROVERS, "default", None),
+        "repository": Source("x/y", "n8n", None),
+    }
+
+    assert as_read_back(release_check(), two) == {"repository": two["repository"]}
+    assert as_read_back(asking_two(release_check()), two) == two
+
+
+async def test_two_approvers_is_a_default_an_operator_sets_and_it_is_kept_with_who(
+    places_lab: PlacesLab,
+):
+    read = await places_lab.lab.call("alice", "GET", "/api/v1/settings/team-defaults")
+    rows = {row["key"]: row for row in read.json()["rows"]}
+    assert rows["approvers"]["choices"] == [
+        {"value": ANY_APPROVER, "label": ANY_APPROVER},
+        {"value": TWO_APPROVERS, "label": TWO_APPROVERS},
+    ]
+
+    changed = await change(places_lab, "alice", "approvers", TWO_APPROVERS)
+
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["changes"][0]["summary"] == (
+        "Alice set who approves to 2 Approvers, one after the other."
+    )
+    assert await places_lab.defaults.values() == {
+        "jira_project": "MOCK",
+        "approvers": TWO_APPROVERS,
+    }
+
+
+async def test_a_new_draft_asks_two_approvers_at_its_step_as_a_guess_it_can_change(
+    places_lab: PlacesLab,
+):
+    lab = places_lab.lab
+    await change(places_lab, "alice", "approvers", TWO_APPROVERS)
+
+    view = await lab.start()
+
+    approvers = next(s for s in view["settings"] if s["id"] == APPROVERS)
+    assert (approvers["value"], approvers["mark"], approvers["how"]) == (
+        TWO_APPROVERS,
+        "guessed",
+        "default",
+    )
+    assert approvers["said"] == "From your team's defaults"
+    assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER, TWO_APPROVERS]
+    assert "Waits for two Approvers in Teams on each run, one after the other." in str(
+        view["report"]
+    )
+    assert [g.approvers for g in guarded_by_asks(await stored(lab, view))] == [2]
+
+    back = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
+
+    approvers = next(s for s in back["settings"] if s["id"] == APPROVERS)
+    assert (approvers["value"], approvers["mark"], approvers["how"]) == (
+        ANY_APPROVER,
+        "filled",
+        "chose",
+    )
+    assert [g.approvers for g in guarded_by_asks(await stored(lab, back))] == [1]
+
+
+async def stored(lab: Lab, view: dict[str, Any]) -> dict[str, Any]:
+    """The laid-out document of the revision the view shows."""
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.drafted_revisions"
+                " WHERE drafted_id = %s AND revision = %s",
+                (view["drafted_id"], view["revision"]),
+            )
+        ).fetchone()
+    assert row is not None
+    return row["document"]

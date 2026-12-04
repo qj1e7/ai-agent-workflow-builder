@@ -10,9 +10,12 @@ from platform_api.builder.checks_before_deploy import SystemNow
 from platform_api.builder.deploys import SystemPlace
 from platform_api.builder.place_links import Named, NotAdded, Unreached
 from platform_api.key_places import KEPT_FOR, KeyPlaces
+from platform_api.orchestration.confluence_rest import ConfluenceUnavailable
 from platform_api.orchestration.jira import JiraProject, JiraUnavailable
 from platform_api.orchestration.keys_in_use import KeyUnusable
+from platform_api.orchestration.n8n_calls import NodeOption
 from platform_api.orchestration.slack_channels import SlackChannels
+from platform_api.orchestration.system_github import GitHubNotRead, GitHubRepositories
 from tests.test_slack_channels import Keys, Slack
 
 pytestmark = pytest.mark.anyio
@@ -36,6 +39,30 @@ class Jira:
 
 
 @dataclass
+class GitHub:
+    answer: GitHubRepositories | GitHubNotRead = field(
+        default_factory=lambda: GitHubRepositories(repositories=["codesparks/ops", "x/y"])
+    )
+    asked: int = 0
+
+    async def repositories(self) -> GitHubRepositories | GitHubNotRead:
+        self.asked += 1
+        return self.answer
+
+
+@dataclass
+class Confluence:
+    down: bool = False
+    asked: int = 0
+
+    async def reached(self) -> list[NodeOption]:
+        self.asked += 1
+        if self.down:
+            raise ConfluenceUnavailable("Confluence could not list the pages (503).", 503)
+        return [NodeOption("4821", "Release notes")]
+
+
+@dataclass
 class Clock:
     now: float = 0.0
 
@@ -46,32 +73,44 @@ class Clock:
 @dataclass
 class Lab:
     jira: Jira = field(default_factory=Jira)
+    github: GitHub = field(default_factory=GitHub)
+    confluence: Confluence = field(default_factory=Confluence)
     keys: Keys = field(default_factory=Keys)
     clock: Clock = field(default_factory=Clock)
+    held: dict[str, SystemPlace] = field(default_factory=lambda: dict(HELD))
 
     def places(self) -> KeyPlaces:
         slack = SlackChannels(self.keys, Slack().client(), Slack().client())
+
+        async def held() -> Mapping[str, SystemPlace]:
+            return self.held
+
         return KeyPlaces(
-            cast(Any, self.jira), cast(Any, None), cast(Any, None), slack, None, held, self.clock
+            cast(Any, self.jira),
+            cast(Any, self.confluence),
+            cast(Any, self.github),
+            slack,
+            None,
+            held,
+            self.clock,
         )
-
-
-async def held() -> Mapping[str, SystemPlace]:
-    return HELD
 
 
 async def test_jira_s_projects_are_asked_once_in_half_a_minute_and_named_as_jira_names_them():
     lab = Lab()
     places = lab.places()
 
-    assert await places.jira_projects() == (Named("OPS", "Operations"), Named("SUP", "Support"))
+    assert await places.listed("jira_project") == (
+        Named("OPS", "Operations"),
+        Named("SUP", "Support"),
+    )
     assert await places.find("jira_project", "SUP") == Named("SUP", "Support")
     assert await places.find("jira_project", "NOPE") is None
     assert lab.jira.asked == 1
 
     lab.clock.now += KEPT_FOR + 1
     lab.jira.down = True
-    assert await places.jira_projects() == Unreached("Jira didn't answer.")
+    assert await places.listed("jira_project") == Unreached("Jira didn't answer.")
 
 
 async def test_a_link_must_name_the_host_the_key_reaches():
@@ -98,3 +137,42 @@ async def test_each_system_is_added_and_working_or_names_the_form_that_adds_it()
     assert now["GitHub"] == SystemNow("working", None)
     assert now["Slack"] == SystemNow("not_added", "slack")
     assert now["Confluence"] == SystemNow("not_added", None), "set up by the platform team"
+
+
+async def test_github_s_repositories_are_asked_once_in_half_a_minute_and_none_with_no_key():
+    lab = Lab()
+    places = lab.places()
+
+    named = (Named("codesparks/ops", "codesparks/ops"), Named("x/y", "x/y"))
+    assert await places.listed("repository") == named
+    assert await places.listed("repository") == named
+    assert lab.github.asked == 1
+
+    lab.clock.now += KEPT_FOR + 1
+    lab.github.answer = GitHubNotRead(failure="no_key", code=None)
+    assert await places.listed("repository") == NotAdded()
+    lab.clock.now += KEPT_FOR + 1
+    lab.github.answer = GitHubNotRead(failure="unavailable", code=503)
+    assert await places.listed("repository") == Unreached(
+        "GitHub returned 503 Service Unavailable."
+    )
+
+
+async def test_confluence_s_pages_are_listed_only_where_the_platform_has_its_key():
+    lab = Lab()
+    assert await lab.places().listed("confluence_page") == NotAdded()
+    assert lab.confluence.asked == 0
+
+    lab.held["Confluence"] = SystemPlace("Confluence", "https://wiki.example.test", "bot")
+    places = lab.places()
+    assert await places.listed("confluence_page") == (Named("4821", "Release notes"),)
+
+    lab.clock.now += KEPT_FOR + 1
+    lab.confluence.down = True
+    assert await places.listed("confluence_page") == Unreached(
+        "Confluence could not list the pages (503)."
+    )
+    assert await places.listed("confluence_page") == Unreached(
+        "Confluence could not list the pages (503)."
+    )
+    assert lab.confluence.asked == 3, "a system that didn't answer is asked again at once"

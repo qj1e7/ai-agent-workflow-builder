@@ -4,8 +4,9 @@ turned on, the watchlist paused, and a set-up card draft, as the API answers the
 from datetime import UTC, datetime, timedelta
 
 from platform_api.builder.cards import VERSION_CHECKER_ID
+from platform_api.builder.checks_before_deploy import fix_first
 from platform_api.builder.deploys import TEST_FAILED
-from platform_api.builder.drafted_views import DeployView, MovedSystemView
+from platform_api.builder.drafted_views import CheckView, DeployView, MovedSystemView
 from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out
 from platform_api.builder.lifecycle import RESTORE_WINDOW
 from platform_api.builder.models import (
@@ -328,6 +329,28 @@ PLANNER_DEPLOYS: dict[str, PlannerDeployView] = {
     ),
     "declined": READY_TO_DEPLOY.model_copy(
         update={"deploy": _deploy("declined", words="Too risky as it is")}
+    ),
+    "checks": READY_TO_DEPLOY.model_copy(
+        update={
+            "can_deploy": False,
+            "why_not_deploy": fix_first(1),
+            "checks": [
+                CheckView(
+                    state="not_found",
+                    words="GitHub repository langchain-ai/langgraph not found.",
+                    system="GitHub",
+                    system_id=None,
+                    setting=None,
+                ),
+                CheckView(
+                    state="passed",
+                    words="Jira project MOCK found",
+                    system="Jira",
+                    system_id=None,
+                    setting=None,
+                ),
+            ],
+        }
     ),
 }
 # Alice's workflow, off since Jira's address changed, on its way back: ready, waiting for an

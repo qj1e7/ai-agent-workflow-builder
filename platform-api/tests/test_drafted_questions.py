@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
+from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, TWO_APPROVERS
 from platform_api.builder.drafted_workflows import (
     IN_N8N_NOW,
     KEY_IN_N8N,
@@ -66,7 +66,7 @@ async def test_the_approval_is_held_until_nothing_is_needed(lab: Lab):
     assert (await lab.deploy(view["drafted_id"], view["revision"])).status_code == 409
     approvers = setting_of(view, APPROVERS)
     assert approvers["question"] == "Who approves “Make the ticket” on each run?"
-    assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER]
+    assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER, TWO_APPROVERS]
 
     view = await lab.mine((await lab.answer(view, APPROVERS, choice=ANY_APPROVER))["drafted_id"])
 

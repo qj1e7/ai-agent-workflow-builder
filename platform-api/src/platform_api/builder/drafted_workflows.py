@@ -21,7 +21,7 @@ before anything is kept or sent."""
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -35,9 +35,8 @@ from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
     Check,
     Places,
-    checks_for,
     fix_first,
-    places_of,
+    version_checks,
 )
 from platform_api.builder.deploys import (
     Deploy,
@@ -69,7 +68,9 @@ from platform_api.builder.drafted_settings import (
     Source,
     Sources,
     Unread,
+    as_read_back,
     asking,
+    counted,
     never_guessed,
     next_question,
     read_answer,
@@ -81,7 +82,6 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     AgainEvidenceView,
     ChangeEvidenceView,
-    CheckView,
     DeployApprovalView,
     DeployDecisionIn,
     DeploySystemView,
@@ -98,6 +98,7 @@ from platform_api.builder.drafted_views import (
     ListedState,
     RefinementView,
     SandboxState,
+    check_views,
     report_settings,
     setting_views,
 )
@@ -113,6 +114,7 @@ from platform_api.builder.place_links import (
     NotAdded,
     Unreached,
     named_by,
+    ours_first,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
@@ -129,7 +131,6 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Publication, authors_json, run_digest
 from platform_api.builder.workflow_report import (
     Drafted,
-    EachRun,
     Team,
     WorkflowReport,
     workflow_report,
@@ -524,7 +525,6 @@ class Checked:
 
     document: dict[str, Any]
     report: WorkflowReport
-    changes_access: bool
     settings: tuple[SettingNow, ...] = ()
     names: Mapping[UserId, str] = field(default_factory=dict[UserId, str])
 
@@ -548,7 +548,6 @@ class FixLaid:
     document: dict[str, Any]
     grade: str
     report: WorkflowReport
-    changes_access: bool
 
 
 @dataclass(frozen=True)
@@ -701,18 +700,12 @@ class DraftedWorkflows:
                 return Refused(NEWER_BELOW)
             if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
                 return Refused(N8N_NOT_READY)
-            laid = await self._laid(kept.use_case_id, plan, error_workflow)
+            newest = kept.newest
+            sources = carried(newest.sources, plan, {}, by)
+            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
             if laid.grade != "can_run":
                 return Refused(NO_LONGER_PASSES)
-            newest = kept.newest
-            made = Made(
-                by,
-                REFINED,
-                "refined",
-                plan,
-                carried(newest.sources, plan, {}, by),
-                newest.catalogue,
-            )
+            made = Made(by, REFINED, "refined", plan, sources, newest.catalogue)
             new = await self._keep(uow.conn, kept, made, laid, uow.now)
         await self._started(drafted_id, new)
         return new.number, workflow_digest(laid.document)
@@ -763,10 +756,10 @@ class DraftedWorkflows:
         if kept is None or error_workflow is None:
             return None
         if document is None:
-            document = await self._check(kept.use_case_id, plan, error_workflow)
+            document = await self._check(kept.use_case_id, plan, error_workflow, sources)
         graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
-        report, access, _, _ = await self._report(document, plan, sources, None)
-        return FixLaid(dict(document), graded.grade, report, access)
+        report, _, _ = await self._report(document, plan, sources, None)
+        return FixLaid(dict(document), graded.grade, report)
 
     async def start(
         self,
@@ -1051,6 +1044,7 @@ class DraftedWorkflows:
             source = Source(read.value, how, person.user_id, None if named is None else named.name)
             given = {setting.id: source} if read.filled else {}
             before = {k: v for k, v in newest.sources.items() if k != setting.id}
+            sources = carried(before, plan, given, person.user_id)
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1059,10 +1053,10 @@ class DraftedWorkflows:
                     _answered_words(setting, read),
                     "answer",
                     plan,
-                    carried(before, plan, given, person.user_id),
+                    sources,
                     newest.catalogue,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources),
                 uow.now,
             )
         await self._started(drafted_id, new)
@@ -1187,6 +1181,9 @@ class DraftedWorkflows:
             if isinstance(read, NotReadBack):
                 return await self._put_back(uow, kept, copy, person, Refused(read.words))
             plan = never_guessed(read.plan)
+            sources = as_read_back(
+                plan, carried(opened.sources, plan, read.sources, person.user_id)
+            )
             new = await self._keep(
                 uow.conn,
                 kept,
@@ -1195,11 +1192,11 @@ class DraftedWorkflows:
                     READ_BACK,
                     "n8n",
                     plan,
-                    carried(opened.sources, plan, read.sources, person.user_id),
+                    sources,
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources),
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
@@ -1351,7 +1348,7 @@ class DraftedWorkflows:
                     (drafted_id, person.user_id, uow.now, use_case_id, idempotency_key),
                 )
                 made = Made(person.user_id, BUILT_IN_SANDBOX, "n8n", FROM_NOTHING, {}, None)
-                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow)
+                laid = await self._laid(use_case_id, FROM_NOTHING, error_workflow, {})
                 await _insert_revision(uow.conn, drafted_id, 1, made, laid, None, uow.now)
                 number = 1
             else:
@@ -1749,8 +1746,8 @@ class DraftedWorkflows:
             # Copied now, as guesses: nothing reads a team default once the draft is made (DG14).
             defaults = await self._defaults.values()
             plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
-        laid = await self._laid(kept.use_case_id, plan, error_workflow)
         sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
+        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
         claimed = await _finish(
             self._db,
             kept.drafted_id,
@@ -1790,22 +1787,25 @@ class DraftedWorkflows:
             return Refused(SIMULATING)
         return await self._viewed(drafted_id, person)
 
-    async def _laid(self, use_case_id: str, plan: WorkflowPlan, error_workflow: str) -> Laid:
-        document = await self._check(use_case_id, plan, error_workflow)
+    async def _laid(
+        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
+    ) -> Laid:
+        document = await self._check(use_case_id, plan, error_workflow, sources)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
 
     async def _check(
-        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str
+        self, use_case_id: str, plan: WorkflowPlan, error_workflow: str, sources: Sources
     ) -> dict[str, Any]:
-        """Laid out with what every layout adds and the Ask an Approver steps the plan has, then
-        the platform's keys, as Made in n8n's set-up does."""
+        """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
+        asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's
+        set-up does."""
         laid = lay_out_drafted(
             DraftedLayout(
                 use_case_id,
                 f"{self._public_base_url}/workflows/{use_case_id}",
-                plan,
+                counted(plan, sources),
                 error_workflow,
                 self._zone,
             ),
@@ -1824,10 +1824,8 @@ class DraftedWorkflows:
         the builder sees it and where each value came from, in words for this viewer."""
         plan, document = revision.plan, revision.document
         assert plan is not None and document is not None
-        report, access, settings, names = await self._report(
-            document, plan, revision.sources, viewer
-        )
-        return Checked(dict(document), report, access, settings, names)
+        report, settings, names = await self._report(document, plan, revision.sources, viewer)
+        return Checked(dict(document), report, settings, names)
 
     async def _report(
         self,
@@ -1835,9 +1833,8 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         sources: Sources,
         viewer: UserId | None,
-    ) -> tuple[WorkflowReport, bool, tuple[SettingNow, ...], Mapping[UserId, str]]:
-        """Code's report of a laid-out plan under today's rules, and whether it changes someone's
-        access: a write whose yes needs two Approvers on each run."""
+    ) -> tuple[WorkflowReport, tuple[SettingNow, ...], Mapping[UserId, str]]:
+        """Code's report of a laid-out plan under today's rules."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
@@ -1852,11 +1849,7 @@ class DraftedWorkflows:
             ),
             Team(error_workflow, self._zone, known, tell_flow=self._tell_flow),
         )
-        access = any(
-            isinstance(write.decides, EachRun) and write.decides.approvers >= 2
-            for write in report.approves
-        )
-        return report, access, settings, names
+        return report, settings, names
 
     async def _facts_for(self) -> DrafterFacts:
         options = await self._options()
@@ -1976,7 +1969,11 @@ class DraftedWorkflows:
         stops = report.stops
         lived = _lived(mine)
         editing = lived == "draft" and kept.in_n8n is None
-        checks = await self._checks(checked.settings, newest.document, report) if editing else ()
+        checks = (
+            await version_checks(self._places, newest.document, report, checked.settings)
+            if editing
+            else ()
+        )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
         failing = sum(not c.passed for c in checks)
         why = (
@@ -2027,7 +2024,7 @@ class DraftedWorkflows:
                     )
                     for s in approval_steps(newest.document)
                 ],
-                "checks": [_check_view(c) for c in checks],
+                "checks": check_views(checks),
                 "settings": setting_views(
                     checked.settings, options, viewer and viewer.user_id, checked.names, listed_at
                 ),
@@ -2060,21 +2057,13 @@ class DraftedWorkflows:
             }
         )
 
-    async def _checks(
-        self, settings: Sequence[SettingNow], document: Mapping[str, Any], report: WorkflowReport
+    async def checks_of(
+        self, document: Mapping[str, Any], plan: WorkflowPlan, sources: Sources
     ) -> tuple[Check, ...]:
-        """Checks before deploy (DG14): each place the settings name, and each system n8n's own
-        blocks call, read through the team's keys."""
-        if self._places is None:
-            return ()
-        nodes = cast(list[Mapping[str, Any]], document.get("nodes") or [])
-        theirs = {
-            str(node.get("name"))
-            for node in nodes
-            if not str(node.get("type", "")).startswith("CUSTOM.")
-        }
-        used = [t.system for t in report.touches if t.system and t.block.text in theirs]
-        return await checks_for(self._places, self._places, places_of(settings), used)
+        """Checks before deploy of a version laid out from a drafted plan, as a fix's (DG15):
+        each place its settings name, and each system n8n's own blocks call."""
+        report, settings, _ = await self._report(document, plan, sources, None)
+        return await version_checks(self._places, document, report, settings)
 
     async def _in_n8n_view(self, kept: Kept, viewer: Principal | None) -> DraftedInN8nView | None:
         held = kept.in_n8n
@@ -2106,6 +2095,16 @@ class DraftedWorkflows:
         options, _ = await self._options_listed()
         return options
 
+    async def choices(
+        self, kind: Literal["repository", "confluence_page"]
+    ) -> tuple[tuple[Named, ...], str | None]:
+        """A pick list for a place (DG15): the team's own repositories or pages first, then each
+        other one the system's key can see, and why some may be missing."""
+        source = GITHUB_RELEASES if kind == "repository" else CONFLUENCE_PAGE
+        own = sorted(await self._facts.sources.places(source), key=lambda place: place.id)
+        listed = NotAdded() if self._places is None else await self._places.listed(kind)
+        return ours_first((Named(place.id, place.name) for place in own), listed)
+
     async def _options_listed(self) -> tuple[DrafterFacts, str | None]:
         """The team's own data, and when Slack last listed its channels once it stopped
         answering, in the team's time, as 10:05."""
@@ -2116,7 +2115,7 @@ class DraftedWorkflows:
         )
         known = await self._facts.known()
         pages = await self._facts.sources.places(CONFLUENCE_PAGE)
-        repositories = await self._facts.sources.places(GITHUB_RELEASES)
+        repositories, _ = await self.choices("repository")
         when = (
             f"{listed.as_of.astimezone(ZoneInfo(self._zone)):%H:%M}"
             if listed.stale and listed.as_of is not None
@@ -2125,13 +2124,13 @@ class DraftedWorkflows:
         # A Read's and n8n's Jira block's project is any Jira's key can see. One a change lands
         # in is one of the team's own, which its question offers alone (DG14).
         ours = sorted({project for places in known.writes.values() for project in places})
-        reached = () if self._places is None else await self._places.jira_projects()
+        reached = () if self._places is None else await self._places.listed("jira_project")
         seen = [] if isinstance(reached, Unreached | NotAdded) else list(reached)
         projects = [*ours, *sorted(n.value for n in seen if n.value not in ours)]
         return DrafterFacts(
             jira_projects=projects[:JIRA_LISTED],
             confluence_pages=sorted(page.id for page in pages),
-            repositories=sorted(repo.id for repo in repositories),
+            repositories=[repo.value for repo in repositories],
             channels=listed.channels,
             jira_writes=ours,
             names={n.value: n.name for n in seen} | {page.id: page.name for page in pages},
@@ -2614,16 +2613,6 @@ NOT_OURS: Final = "Propose a change writes only to the team's own Jira projects.
 
 def _writes_elsewhere(setting: SettingNow, facts: DrafterFacts, project: str) -> bool:
     return setting.kind == "jira_project" and setting.writes and project not in facts.jira_writes
-
-
-def _check_view(check: Check) -> CheckView:
-    return CheckView(
-        state=check.state,
-        words=check.words,
-        system=check.system,
-        system_id=check.system_id,
-        setting=check.setting,
-    )
 
 
 def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:

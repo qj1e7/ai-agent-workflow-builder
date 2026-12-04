@@ -55,6 +55,7 @@ from platform_api.builder.fixes import (
     FixSettings,
 )
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts, Specs
+from platform_api.builder.place_links import Named
 from platform_api.db import Database
 from platform_api.monitoring import (
     PLATFORM,
@@ -67,6 +68,7 @@ from platform_api.monitoring import (
 )
 from platform_api.orchestration import (
     GITHUB_RELEASES,
+    TYPE_OF,
     AgentRejected,
     AgentUnavailable,
     FixAccepted,
@@ -82,9 +84,19 @@ from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Channels, Drafter, Facts, Lab, N8n, Trials, deploys_for
+from tests.test_drafted_workflows import (
+    Channels,
+    Drafter,
+    Facts,
+    Lab,
+    N8n,
+    Trials,
+    deploys_for,
+    drafted,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -261,6 +273,7 @@ class FixLab:
     tries: Tries
     settings: FixSettings
     deploys: Deploys
+    places: FakePlaces
 
     @property
     def trials(self) -> Trials:
@@ -407,6 +420,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
         approvals = DeployApprovals(
             timed, channel, people, "https://portal.example", TEAM_TIME_ZONE
         )
+        places = FakePlaces()
         drafted = DraftedWorkflows(
             timed,
             drafter,
@@ -416,6 +430,7 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
             "https://portal.example",
             TEAM_TIME_ZONE.key,
             Channels(),
+            places=places,
         )
         approvals.serve(drafted)
         deploys, trials, switch = deploys_for(timed, approvals, drafted, people)
@@ -458,7 +473,18 @@ async def fix_lab(postgres: PostgresUrls, db: Database) -> AsyncIterator[FixLab]
                 switch=switch,
             )
             yield FixLab(
-                lab, timed, clock, log, fixes, runtime, records, models, tries, settings, deploys
+                lab,
+                timed,
+                clock,
+                log,
+                fixes,
+                runtime,
+                records,
+                models,
+                tries,
+                settings,
+                deploys,
+                places,
             )
     finally:
         await timed.close()
@@ -683,6 +709,56 @@ async def test_a_proposal_that_isn_t_the_stored_revision_is_refused(fix_lab: Fix
     assert (after["state"], after["can_deploy"]) == ("drafting", False)
 
 
+def asks_two(plan: WorkflowPlan) -> WorkflowPlan:
+    """The plan with its Ask an Approver step set to two Approvers, one after the other."""
+    blocks = [
+        b.model_copy(update={"parameters": {**b.parameters, "approvers": 2}})
+        if b.type == TYPE_OF["ask"]
+        else b
+        for b in plan.blocks
+    ]
+    return plan.model_copy(update={"blocks": blocks})
+
+
+async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live_with_one(
+    fix_lab: FixLab,
+):
+    """ADR 0061 amends ADR 0055: a fix goes live through Deploy to live with one Approver, and
+    two Approvers apply inside the Ask an Approver step, which the fix keeps."""
+    fix_lab.lab.drafter.answers = [drafted(asks_two(release_check()))]
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    assert (ready["state"], ready["can_deploy"], ready["why_not_deploy"]) == ("ready", True, None)
+
+    pressed = await fix_lab.deploy(ready["fix_id"])
+    assert pressed.status_code == 202, pressed.text
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    assert page["you_can_decide"] is True
+    assert "Waits for two Approvers in Teams on each run, one after the other." in str(page)
+    assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
+
+
+async def test_deploy_to_live_on_a_fix_waits_until_every_check_passes(fix_lab: FixLab):
+    """Checks before deploy, with the draft card's rules and words (DG15): the places the fixed
+    version's settings name. The press reads them again."""
+    await fix_lab.set_up_and_stop()
+    fix_lab.places.places[("repository", REPO)] = None
+
+    ready = await fix_lab.handed_in()
+
+    assert [(c["state"], c["words"], c["setting"]) for c in ready["checks"]] == [
+        ("not_found", f"GitHub repository {REPO} not found.", "repository")
+    ]
+    assert (ready["can_deploy"], ready["why_not_deploy"]) == (False, "Fix 1 check first")
+    refused = await fix_lab.deploy(ready["fix_id"])
+    assert (refused.status_code, refused.json()["detail"]) == (409, "Fix 1 check first")
+
+    fix_lab.places.places[("repository", REPO)] = Named(REPO, REPO)
+    again = await fix_lab.view(ready["fix_id"])
+    assert ([c["state"] for c in again["checks"]], again["can_deploy"]) == (["passed"], True)
+    assert (await fix_lab.deploy(ready["fix_id"])).status_code == 202
+
+
 async def test_the_person_who_asked_for_the_fix_can_never_approve_it(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
     view = await fix_lab.pressed()
@@ -859,6 +935,9 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     )
     assert answered.status_code == 200, answered.text
     assert answered.json()["state"] == "ready"
+    assert answered.json()["why_not_deploy"] == "Fix 1 check first", "GitHub has no such repo"
+    widened = "langchain-ai/langgraph-py"
+    fix_lab.places.places[("repository", widened)] = Named(widened, widened)
     pressed = await fix_lab.deploy(view["fix_id"])
     assert pressed.status_code == 202, pressed.text
     state = await fix_lab.lab.approvals.latest(view["fix_id"])

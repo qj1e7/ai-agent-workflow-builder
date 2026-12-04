@@ -226,7 +226,7 @@ async def jira_default_set_by_alice(lab: Lab) -> str:
 
 
 async def approvers_default_set_by_carol(lab: Lab) -> str:
-    body = {"value": "Any Approver on the team"}
+    body = {"value": "2 Approvers, one after the other"}
     changed = await lab.call("carol", "PUT", "/api/v1/settings/team-defaults/approvers", body)
     assert changed.status_code == 200, changed.text
     return "carol"

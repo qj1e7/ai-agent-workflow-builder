@@ -42,6 +42,7 @@ from typing import Any, Final, Literal, LiteralString, Protocol, cast
 from pydantic import Field, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
+from platform_api.builder.checks_before_deploy import Check, checks_wait
 from platform_api.builder.deploys import NEXT, Deploy, Deploys, Pressing, Stop
 from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
@@ -56,10 +57,12 @@ from platform_api.builder.drafted_settings import (
 from platform_api.builder.drafted_views import (
     AfterYes,
     AfterYesView,
+    CheckView,
     FixChangeView,
     FixCheckView,
     FixEvidenceView,
     FixScenarioView,
+    check_views,
 )
 from platform_api.builder.drafted_workflows import (
     BEFORE_THE_MOVE,
@@ -194,9 +197,6 @@ FLAGGED: Final = (
     "It can't run on this platform under today's rules, so it can't be approved now. Ask for a "
     "fix again."
 )
-ACCESS: Final = (
-    "It changes who can use a system, so a fix needs two Approvers. That comes in a later step."
-)
 ENDED: Final = "The fix ended, so nothing was stored."
 UNPROVEN: Final = "No simulation here passed every scenario on this version, so it wasn't stored."
 SETTING: Final = "A fix can't change a setting."
@@ -300,6 +300,12 @@ class FixView(WireModel):
     can_discard: bool = Field(
         description="Whether an Operator can discard it now: nobody has decided on it, and it "
         "isn't being drafted or deployed."
+    )
+    checks: list[CheckView] = Field(
+        default_factory=list[CheckView],
+        description="Checks before deploy, as the draft card shows them (DG15): one line per "
+        "place its settings name and per system n8n's own blocks call. Only while it is ready or "
+        "approved and waits for a press.",
     )
 
 
@@ -908,7 +914,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, set_up.sources)
         if laid is None:
             raise NotStored(NOT_READY, 503)
-        if laid.grade != "can_run" or laid.changes_access:
+        if laid.grade != "can_run":
             raise NotStored(UNSAFE)
         digest = workflow_digest(laid.document)
         async with self._db.transaction("builder") as uow:
@@ -979,7 +985,7 @@ class Fixes:
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()
-        if (why := await self._why_not_deploy(row)) is not None:
+        if (why := await self._why_not_deploy(row, await self._checks(row))) is not None:
             return Refused(why)
         assert row.document is not None and row.digest is not None and row.version is not None
         async with self._db.transaction("builder") as uow:
@@ -1042,7 +1048,18 @@ class Fixes:
                 return DISCARD_DECIDED
         return None
 
-    async def _why_not_deploy(self, row: FixRow) -> str | None:
+    async def _checks(self, row: FixRow) -> tuple[Check, ...]:
+        """Checks before deploy (DG15), while a press would start its deploy: each place the
+        fixed version's settings name and each system n8n's own blocks call."""
+        if fix_state(row, self._db.clock()) not in ("ready", "approved"):
+            return ()
+        set_up = await self._drafted.set_up_plan(row.use_case_id)
+        if set_up is None or row.plan is None or row.document is None:
+            return ()
+        sources = await self._sources(row, set_up)
+        return await self._drafted.checks_of(row.document, row.plan, sources)
+
+    async def _why_not_deploy(self, row: FixRow, checks: Sequence[Check]) -> str | None:
         state = fix_state(row, self._db.clock())
         deploy = row.deploy
         going = await self._deploys.going(row.use_case_id)
@@ -1050,7 +1067,7 @@ class Fixes:
             return ANOTHER_GOING
         match state:
             case "ready" | "approved":
-                return None
+                return checks_wait(checks)
             case "waiting" if await self._deploys.approval_off() is not None:
                 return None
             case "testing" if deploy is not None and deploy.gave_up:
@@ -1104,7 +1121,7 @@ class Fixes:
         laid = await self._drafted.fix_laid(row.drafted_id, plan, sources)
         if laid is None:
             return Refused(NOT_READY)
-        if laid.grade != "can_run" or laid.changes_access:
+        if laid.grade != "can_run":
             return Refused(UNSAFE)
         async with self._db.transaction("builder") as uow:
             locked = await _row(uow.conn, fix_id, lock=True)
@@ -1479,8 +1496,6 @@ class Fixes:
             return said(row, state)
         if laid.report.stops:
             return FLAGGED
-        if laid.changes_access:
-            return ACCESS
         return None
 
     async def _evidence(self, row: FixRow, set_up: SetUpPlan, laid: FixLaid) -> FixEvidenceView:
@@ -1576,7 +1591,8 @@ class Fixes:
 
     async def _view_of(self, row: FixRow) -> FixView:
         state = fix_state(row, self._db.clock())
-        why_not = await self._why_not_deploy(row)
+        checks = await self._checks(row)
+        why_not = await self._why_not_deploy(row, checks)
         question = None
         if state == "handed_back":
             set_up = await self._drafted.set_up_plan(row.use_case_id)
@@ -1609,6 +1625,7 @@ class Fixes:
             why_not_deploy=why_not if state in DEPLOYS else None,
             approval_off=await self._deploys.approval_off() is not None,
             can_discard=await self._why_not_discard(row) is None,
+            checks=check_views(checks),
         )
 
 

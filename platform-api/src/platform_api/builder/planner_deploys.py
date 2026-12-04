@@ -19,6 +19,12 @@ import httpx
 from pydantic import Field
 
 from platform_api.builder.card_store import CardLibrary
+from platform_api.builder.checks_before_deploy import (
+    Check,
+    Places,
+    checks_wait,
+    version_checks,
+)
 from platform_api.builder.deploys import (
     GONE,
     NOT_SAFE_NOW,
@@ -29,7 +35,7 @@ from platform_api.builder.deploys import (
     Rules,
     Stop,
 )
-from platform_api.builder.drafted_views import DeployView
+from platform_api.builder.drafted_views import CheckView, DeployView, check_views
 from platform_api.builder.drafted_workflows import (
     BEFORE_THE_MOVE,
     NotFound,
@@ -45,7 +51,7 @@ from platform_api.builder.n8n_draft import approval_steps
 from platform_api.builder.sweep import grading_mark
 from platform_api.builder.templates import AGENT_CARDS
 from platform_api.builder.versions import run_digest
-from platform_api.builder.workflow_report import SetUp, workflow_report
+from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.orchestration import (
     ApprovedSetUp,
@@ -97,6 +103,12 @@ class PlannerDeployView(WireModel):
         description="The deploy approval's page while its deploy waits for an Approver."
     )
     approval_steps: list[ApprovalStepView]
+    checks: list[CheckView] = Field(
+        default_factory=list[CheckView],
+        description="Checks before deploy, as the draft card shows them (DG15): one line per "
+        "place it reads or posts to and per system n8n's own blocks call. Only while nothing is "
+        "on its way to live.",
+    )
 
 
 class Moving(Protocol):
@@ -139,12 +151,14 @@ class PlannerDeploys:
         deploys: Deploys,
         rules: Rules,
         n8n: Moving | None,
+        places: Places | None = None,
     ) -> None:
         self._db = db
         self._approvals = approvals
         self._deploys = deploys
         self._rules = rules
         self._n8n = n8n
+        self._places = places
         self._cards = CardLibrary(db)
         self.side = PlannerApprovals(db, rules, deploys)
         deploys.serve(self)
@@ -213,6 +227,10 @@ class PlannerDeploys:
             why_not = WAITING
         elif going is not None and going.state != "waiting" and not going.gave_up:
             why_not = DEPLOYING
+        checks: tuple[Check, ...] = ()
+        if layout.draft and why_not is None and going is None:
+            checks = await self._checks(layout)
+            why_not = checks_wait(checks)
         waiting = going if going is not None and going.state == "waiting" else None
         return PlannerDeployView(
             use_case_id=layout.use_case_id,
@@ -227,10 +245,17 @@ class PlannerDeploys:
                 ApprovalStepView(write=s.write, kept=s.kept, words=s.words)
                 for s in approval_steps(layout.document)
             ],
+            checks=check_views(checks),
         )
 
-    async def _ask(self, layout: Layout, by: UserId) -> DeployAsk:
+    async def _checks(self, layout: Layout) -> tuple[Check, ...]:
+        """Checks before deploy (DG15), each place its agents read and each system n8n's own
+        blocks call, through the team's keys."""
         report = await _report(self._cards, self._rules, layout)
+        return await version_checks(self._places, layout.document, report)
+
+    async def _ask(self, layout: Layout, by: UserId) -> DeployAsk:
+        report = await _explained(self._cards, self._rules, layout)
         return DeployAsk(
             drafted_id=layout.use_case_id,
             revision=layout.version,
@@ -389,7 +414,7 @@ class PlannerApprovals:
         return SideApproval(
             name=layout.name,
             use_case_id=layout.use_case_id,
-            report=await _report(self._cards, self._rules, layout),
+            report=await _explained(self._cards, self._rules, layout),
             held=await self.held_now(state),
             after_yes=None,
         )
@@ -419,10 +444,13 @@ class PlannerApprovals:
         """A deploy keeps its own tries, so nothing gives up here."""
 
 
-async def _report(cards: CardLibrary, rules: Rules, layout: Layout) -> WorkflowExplained:
+async def _report(cards: CardLibrary, rules: Rules, layout: Layout) -> WorkflowReport:
     library = {c.card_id: c for c in await cards.list()}
-    report = workflow_report(SetUp("planner", layout.document, library), await rules.todays_rules())
-    return view_of(report, layout.use_case_id, layout.name)
+    return workflow_report(SetUp("planner", layout.document, library), await rules.todays_rules())
+
+
+async def _explained(cards: CardLibrary, rules: Rules, layout: Layout) -> WorkflowExplained:
+    return view_of(await _report(cards, rules, layout), layout.use_case_id, layout.name)
 
 
 async def _layout(conn: Connection, use_case_id: str, deleted_too: bool = False) -> Layout | None:

@@ -15,11 +15,13 @@ from platform_api.builder.checks_before_deploy import (
     SystemNow,
     checks_for,
     place_check,
+    places_named,
     system_check,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
 from platform_api.builder.team_defaults import TeamDefaults
+from platform_api.builder.workflow_report import Quoted, Touch
 from platform_api.db import Database
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
@@ -72,6 +74,10 @@ class FakePlaces:
             "repository": "github.com",
         }
     )
+    lists: dict[str, Sequence[Named] | Unreached | NotAdded] = field(
+        default_factory=lambda: {"repository": NotAdded(), "confluence_page": NotAdded()}
+    )
+    """What each other system's key can see, by kind."""
     asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     async def host(self, kind: LinkKind) -> str | None:
@@ -85,8 +91,8 @@ class FakePlaces:
             return next((p for p in self.projects if p.value == value), None)
         return None
 
-    async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
-        return self.projects
+    async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
+        return self.projects if kind == "jira_project" else self.lists[kind]
 
     async def now(self) -> Mapping[str, SystemNow]:
         return self.systems
@@ -244,3 +250,28 @@ async def test_where_a_change_lands_is_left_to_the_checker(places_lab: PlacesLab
 
     assert ("jira_project", "MOCK") not in places_lab.places.asked
     assert [c["system"] for c in view["checks"]] == ["GitHub"]
+
+
+def test_a_version_with_no_settings_is_checked_where_code_s_report_says_it_reads_or_posts():
+    """A Planner layout's, a change's or a fix's places (DG15). Where a change is written is left
+    to the checker, and a place written any other way than its system names one is too."""
+
+    def touch(action: Any, system: str, place: str, block: str) -> Touch:
+        return Touch(action, system, Quoted(place), Quoted(block), ())
+
+    touches = [
+        touch("reads", "GitHub", REPO, "Check versions"),
+        touch("reads", "GitHub", REPO, "Read it again"),
+        touch("writes", "Jira", "MOCK", "Create ticket"),
+        touch("reads", "GitHub", "watchlist", "Read the watchlist"),
+        touch("posts", "Slack", "#eng-housekeeping", "Post"),
+        touch("posts", "Slack", "C0123ABC", "Post by id"),
+        touch("reads", "Confluence", "4821", "Read the page"),
+        touch("reads", "Maven Central and npm", "langgraph", "Read versions"),
+    ]
+
+    assert places_named(touches) == [
+        PlaceToCheck(None, "repository", REPO),
+        PlaceToCheck(None, "channel", "#eng-housekeeping"),
+        PlaceToCheck(None, "confluence_page", "4821"),
+    ]

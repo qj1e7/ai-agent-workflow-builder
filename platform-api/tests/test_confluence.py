@@ -77,6 +77,7 @@ class FakeWiki:
     hidden: set[str] = field(default_factory=lambda: {"555"})
     """Pages that exist, which the key may not read: Confluence answers 403."""
     seen: list[str] = field(default_factory=list[str])
+    searched: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.seen.append(request.url.path)
@@ -85,6 +86,10 @@ class FakeWiki:
         if self.mode == "refusing":
             return httpx.Response(401, json={"message": "Unauthorized"})
         path = request.url.path.removeprefix("/wiki/rest/api")
+        if path == "/content/search":
+            self.searched.append(dict(request.url.params))
+            results = [{"id": i, "type": "page", "title": t} for i, (t, _, _) in self.pages.items()]
+            return httpx.Response(200, json={"results": [*results, {"id": "x", "title": 3}]})
         if path == "/user/current":
             kind = "anonymous" if self.mode == "anonymous" else "known"
             return httpx.Response(200, json={"type": kind, "accountId": "5b10"})
@@ -264,6 +269,29 @@ async def test_not_connected_it_lists_no_page_and_reads_none():
     assert (pages.connected, pages.find("Software inventory")) == (False, None)
     assert await pages.places(CONFLUENCE_PAGE) == []
     assert await pages.read(CONFLUENCE_PAGE, "123456", None) == ReadFailed(NOT_CONNECTED)
+
+
+async def test_the_pages_the_key_can_see_are_listed_changed_last_first(wiki: FakeWiki):
+    """For a pick list (DG15): the key's own reach, by id and title, never the pages' text."""
+    reached = await wiki.pages_allowed().reached()
+
+    assert reached == [
+        NodeOption("123456", "Software inventory"),
+        NodeOption("777", "Patch housekeeping"),
+        NodeOption("999", "Board salaries"),
+    ]
+    assert wiki.searched == [{"cql": "type = page order by lastmodified desc", "limit": "50"}]
+
+
+async def test_a_list_confluence_didn_t_give_fails_as_a_read_does(wiki: FakeWiki):
+    wiki.mode = "refusing"
+    with pytest.raises(ConfluenceRefused, match="CONFLUENCE_API_TOKEN"):
+        await wiki.pages_allowed().reached()
+    wiki.mode = "down"
+    with pytest.raises(ConfluenceUnavailable, match="Confluence could not list the pages"):
+        await wiki.pages_allowed().reached()
+    with pytest.raises(ConfluenceRefused, match="not connected"):
+        await ConfluencePages((INVENTORY,), None).reached()
 
 
 def test_a_page_reads_as_plain_lines_with_a_table_row_on_each():

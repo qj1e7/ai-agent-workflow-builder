@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 from platform_api.auth import DevUsers, Me
 from platform_api.builder import TEMPLATES
 from platform_api.builder.changes import ChangeView, WorkflowChangeOut
-from platform_api.builder.drafted_views import DraftAnswerIn, DraftedListView
+from platform_api.builder.drafted_views import DraftAnswerIn, DraftedListView, PlaceChoicesOut
 from platform_api.builder.drafted_workflows import DeployApprovalView, DraftedWorkflowView
 from platform_api.builder.home import HomeOut
 from platform_api.builder.http import SuggestOut, TemplateList, UseCaseView
@@ -413,6 +413,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "on-approval-off",
             "test-failed",
             "declined",
+            "checks",
         )
     },
     **{
@@ -452,12 +453,15 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "declined",
             "discarded",
             "defaults",
+            "defaults-two",
             "link",
             "checks",
             "check-not-found",
         )
     },
     "builder/drafted.answer.link.json": TypeAdapter(DraftAnswerIn),
+    "builder/place-choices.github_repo.json": TypeAdapter(PlaceChoicesOut),
+    "builder/place-choices.confluence_page.json": TypeAdapter(PlaceChoicesOut),
     "builder/drafted.list.json": TypeAdapter(DraftedListView),
     "builder/deploy-approval.bob.json": TypeAdapter(DeployApprovalView),
     "builder/deploy-approval.change.bob.json": TypeAdapter(DeployApprovalView),
@@ -470,6 +474,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "open",
             "read-back",
             "checked",
+            "checks",
             "waiting",
             "approval-off",
             "deploying-approval-off",

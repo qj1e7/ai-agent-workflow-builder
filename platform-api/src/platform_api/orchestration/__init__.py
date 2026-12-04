@@ -117,6 +117,7 @@ from platform_api.orchestration.approvals import (
     Refusal,
     Verdict,
 )
+from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
 from platform_api.orchestration.ask_steps import fewest_approvers, guarded_by_asks
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
@@ -592,6 +593,7 @@ __all__ = [
     "EVENT_SUMMARY_LIMIT",
     "MOST_EVENTS",
     "STOP_MESSAGE_LIMIT",
+    "STEP_APPROVERS",
     "CauseFound",
     "FixAccepted",
     "FixAsked",

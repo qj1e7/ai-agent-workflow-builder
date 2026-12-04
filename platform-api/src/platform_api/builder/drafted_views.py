@@ -8,6 +8,7 @@ from typing import Final, Literal
 
 from pydantic import Field
 
+from platform_api.builder.checks_before_deploy import Check
 from platform_api.builder.drafted_settings import Asking, How, SettingNow, asking, shown
 from platform_api.builder.explain import Segment, WorkflowExplained, segments
 from platform_api.builder.models import ApprovalStepView, N8nBlockView
@@ -140,6 +141,21 @@ class DraftChoiceView(WireModel):
     label: str
 
 
+class PlaceChoicesOut(WireModel):
+    """A set-up card input's pick list (DG15): the team's own places first, then each other one
+    the system's key can see, by the system's own names."""
+
+    kind: Literal["github_repo", "confluence_page"]
+    choices: list[DraftChoiceView] = Field(
+        description="A repository's value and label are owner/name. A Confluence page's value is "
+        "its id and its label its title. Empty when there are none."
+    )
+    why_short: str | None = Field(
+        description="Why some may be missing: the system's own words when it didn't answer. Null "
+        "when it answered, or nobody added it, when only the team's own are offered."
+    )
+
+
 class DraftSettingView(WireModel):
     """One setting of the newest revision, with the question that fills it. Code writes every
     word, and a string from the plan, such as its label, is a quoted segment."""
@@ -202,6 +218,19 @@ class CheckView(WireModel):
         description="The setting whose place it checks. A place not found is fixed by picking "
         "one of that setting's choices, or pasting a link."
     )
+
+
+def check_views(checks: Sequence[Check]) -> list[CheckView]:
+    return [
+        CheckView(
+            state=c.state,
+            words=c.words,
+            system=c.system,
+            system_id=c.system_id,
+            setting=c.setting,
+        )
+        for c in checks
+    ]
 
 
 class DraftedInN8nView(WireModel):

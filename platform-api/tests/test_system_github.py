@@ -21,6 +21,7 @@ from platform_api.orchestration.system_github import (
     GitHubReached,
     GitHubRelease,
     GitHubReleases,
+    GitHubRepositories,
     GitHubRepository,
     SystemGitHub,
 )
@@ -411,3 +412,84 @@ async def test_a_github_key_the_settings_stop_giving_reads_nothing_until_the_swe
 
     await restarted.sweep()
     assert await restarted.key_now("github") is None
+
+
+REPOS = [
+    {"full_name": REPO, "private": False},
+    {"full_name": "codesparks/ops-runbooks", "private": True},
+    {"full_name": "not a repo"},
+]
+
+
+async def test_the_repositories_a_key_can_see_are_listed_at_its_address_changed_last_first():
+    """For a pick list (DG15): the key's own reach, as owner/name."""
+    settings, operators = GitHub(lambda request: httpx.Response(200, json=REPOS)), GitHub()
+
+    listed = await reader(Row(SETTINGS_KEY), settings, operators).repositories()
+
+    assert settings.seen == [
+        (
+            "https://ghe.example.test/api/v3/user/repos?per_page=50&sort=updated",
+            "Bearer settings-token",
+        )
+    ]
+    assert operators.seen == []
+    assert listed == GitHubRepositories(repositories=[REPO, "codesparks/ops-runbooks"])
+
+
+async def test_an_operator_s_key_lists_through_the_vetted_client_only():
+    settings, operators = GitHub(), GitHub(lambda request: httpx.Response(200, json=REPOS))
+
+    listed = await reader(Row(OPERATOR_KEY), settings, operators).repositories()
+
+    assert settings.seen == []
+    assert [url for url, _ in operators.seen] == [
+        "https://ghe-b.example.test/api/v3/user/repos?per_page=50&sort=updated"
+    ]
+    assert isinstance(listed, GitHubRepositories)
+
+
+async def test_an_operator_s_github_at_a_platform_address_is_never_asked_for_its_list():
+    network = Network()
+    vetted = httpx.AsyncClient(transport=VettedTransport(ADDRESSES, network))
+    sneaky = KeyInUse(
+        "github",
+        "githubApi",
+        {"server": "http://sneaky.example.test", "user": "c", "accessToken": "t"},
+        "http://sneaky.example.test",
+        "c",
+        from_settings=False,
+    )
+
+    listed = await reader(Row(sneaky), GitHub(), vetted).repositories()
+
+    assert listed == GitHubNotRead(failure="unavailable", code=None)
+    assert network.connected == []
+
+
+@pytest.mark.parametrize("key", [None, KeyUnusable("github")], ids=["no key", "unusable key"])
+async def test_with_no_key_it_can_use_nothing_is_listed_and_github_is_not_asked(
+    key: KeyUnusable | None,
+):
+    settings, operators = GitHub(), GitHub()
+
+    listed = await reader(Row(key), settings, operators).repositories()
+
+    assert listed == GitHubNotRead(failure="no_key", code=None)
+    assert settings.seen == [] and operators.seen == []
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (responding(401), GitHubNotRead(failure="refused", code=401)),
+        (responding(503), GitHubNotRead(failure="unavailable", code=503)),
+        (responding(200, {"not": "a list"}), GitHubNotRead(failure="unavailable", code=None)),
+        (broken, GitHubNotRead(failure="unavailable", code=None)),
+    ],
+    ids=["refused", "down", "odd answer", "unreachable"],
+)
+async def test_a_list_github_didn_t_give_is_one_of_the_reads_failures(
+    answer: Handler, expected: GitHubNotRead
+):
+    assert await reader(Row(SETTINGS_KEY), GitHub(answer), GitHub()).repositories() == expected
