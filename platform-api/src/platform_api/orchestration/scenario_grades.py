@@ -25,6 +25,9 @@ asks our gateway to write (the Fable review of W10a, major 1). Its happy path an
 "Approver says no" pass when the run ends as the version says: at the yes, declined, run to the
 end or with nothing to approve, with each change it proposed the one its block names. A failure
 still fails, so a fix of a version with no write passes once the run gets past where it stopped.
+Its "Approver says no" must still end as Declined when one of its steps asks with nothing
+proposed, as one with nothing before it that proposes does, since every run is asked there (walk
+9, major M1).
 
 Whatever the kind, a run that asks to write with no yes fails. A pinned block never counts as run,
 since n8n shows it as run although it never ran. It is listed as not tried, with why.
@@ -266,7 +269,7 @@ def _problem(
 ) -> str | None:
     """None when the run is what the kind expects, else the words of what happened instead."""
     match staged.kind:
-        case "happy_path" | "approver_says_no" if not _writes(plan):
+        case "happy_path" | "approver_says_no" if _as_the_version_says(plan, staged.kind):
             if seen.ending not in NO_WRITE_ENDINGS[staged.kind]:
                 return seen.happened
             return _wrong_change(plan, run) if seen.ending == "reached_yes" and run else None
@@ -300,6 +303,15 @@ def _writes(plan: SimulationPlan) -> bool:
     return bool(plan.having("ask")) and bool(plan.could_change)
 
 
+def _as_the_version_says(plan: SimulationPlan, kind: ScenarioKind) -> bool:
+    """Whether a case about the yes may end as the version says, not only at the yes: the version
+    has no write, and for "Approver says no", no step that asks with nothing proposed, whose No
+    exit the case must take."""
+    if kind == "approver_says_no" and plan.asks_with_nothing_proposed:
+        return False
+    return not _writes(plan)
+
+
 def grade(
     plan: SimulationPlan,
     staged: Staged,
@@ -313,7 +325,7 @@ def grade(
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
     expected = EXPECTED[staged.kind]
-    if not _writes(plan):
+    if _as_the_version_says(plan, staged.kind):
         expected = NO_WRITE_EXPECTED.get(staged.kind, expected)
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem

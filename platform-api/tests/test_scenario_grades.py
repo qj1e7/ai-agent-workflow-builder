@@ -388,11 +388,35 @@ def test_a_version_with_no_write_passes_each_case_once_it_gets_past_the_stop() -
     plan = planned(set_then_ask("={{ $json.x }}"))
     made = staged(plan)
     assert set(made) == {"happy_path", "approver_says_no"}
-    ended = execution("success", (START, EDIT, ASK_TWO, "Nothing to change"))
-    for kind, staged_one in made.items():
-        graded = grade(plan, staged_one, simulated(), ended)
-        assert graded.verdict == "passed", (kind, graded.happened)
-        assert graded.expected == NO_WRITE_EXPECTED[kind]
+    yes = simulated(approver="yes", woke="delivered")
+    after_yes = execution("success", (START, EDIT, ASK_TWO, "Done"))
+    done = grade(plan, made["happy_path"], yes, after_yes)
+    assert (done.verdict, done.expected) == ("passed", NO_WRITE_EXPECTED["happy_path"])
+    no = simulated(approver="no", woke="delivered")
+    declined = execution("success", (START, EDIT, ASK_TWO, "Declined"))
+    graded = grade(plan, made["approver_says_no"], no, declined)
+    assert (graded.verdict, graded.expected) == ("passed", EXPECTED["approver_says_no"])
+
+
+def test_approver_says_no_must_take_the_no_exit_of_a_step_that_asks_with_nothing_proposed():
+    """Walk 9, major M1: nothing before the step proposes, so every run asks there. The case
+    passed on a run that left the step by Nothing to change, which a live run never does, while
+    the No exit it is about was never taken."""
+    plan = planned(set_then_ask("={{ $json.x }}"))
+    assert plan.asks_with_nothing_proposed == {ASK_TWO}
+    made = staged(plan)["approver_says_no"]
+    assert made.gateway.asks_with_nothing_proposed == [ASK_TWO]
+    nothing = execution("success", (START, EDIT, ASK_TWO, "Nothing to change"))
+    graded = grade(plan, made, simulated(), nothing)
+    assert (graded.verdict, graded.expected) == ("failed", EXPECTED["approver_says_no"])
+    assert graded.happened == "It ended with nothing new and proposed nothing."
+
+
+def test_a_step_after_a_proposal_asks_with_nothing_proposed_only_before_n8ns_own_change():
+    assert planned(release_check()).asks_with_nothing_proposed == frozenset()
+    assert planned(release_check(write=False)).asks_with_nothing_proposed == frozenset()
+    asked = planned(ask_then_n8ns_write(ASKED)).asks_with_nothing_proposed
+    assert asked == {"Ask an Approver"}
 
 
 def test_a_version_with_no_write_still_fails_a_case_that_ends_in_a_failure() -> None:

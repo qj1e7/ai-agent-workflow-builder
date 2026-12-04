@@ -304,7 +304,7 @@ async def test_safety_everyone_whose_work_it_was_stays_a_party_after_the_move(m:
             None,
             ("GitHub", "Jira", APPROVED_JIRA),
             record.pressed_at,
-            {"Ask an Approver": AskStep(1, (CREATE_TICKET_STEP,))},
+            {"Ask an Approver": AskStep(1, (CREATE_TICKET_STEP,), after_a_proposal=True)},
         ),
     ), "a move has no press, so its record's own time is when it took each system's place"
     async with m.lab.h.db.connection("orchestration") as conn:

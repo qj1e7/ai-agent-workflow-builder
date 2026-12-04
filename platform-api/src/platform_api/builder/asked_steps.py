@@ -46,6 +46,7 @@ def ask_steps(document: Mapping[str, Any]) -> dict[str, AskStep]:
                 or name in g.reshapes
                 or face_kind(flow.blocks[name]) not in ONLY_SHAPES
             ),
+            g.after_a_proposal,
         )
         for g in guarded_by_asks(document)
     }

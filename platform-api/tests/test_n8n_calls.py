@@ -114,9 +114,11 @@ JIRA = WriteEntry(
     "project",
     (NodeOption("MOCK", "MOCK"),),
 )
-DEPLOYED = Deployed("dep_v1", ALICE, {}, asks={"Ask for a yes": AskStep(1, ())})
+DEPLOYED = Deployed(
+    "dep_v1", ALICE, {}, asks={"Ask for a yes": AskStep(1, (), after_a_proposal=True)}
+)
 """The record that makes a version deployed: Alice pressed Deploy to live, and an Approver is asked
-before every write, as for every version until DG10."""
+before every write, as for every version until DG10. Propose a change comes before its step."""
 SAFE_BY_ALICE = RanVersion("can_run", Publisher(ALICE), deployed=DEPLOYED)
 
 

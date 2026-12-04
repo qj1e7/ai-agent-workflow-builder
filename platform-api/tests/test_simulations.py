@@ -680,7 +680,9 @@ async def test_a_fix_that_takes_out_a_read_of_a_block_that_isn_t_there_passes_it
 ) -> None:
     """Walk 8's blocker, end to end on the simulation: a workflow with an Ask step for two
     Approvers and no write stops at its Set block, and the fix's change gets every case past it,
-    to the end the workflow says, with nothing to approve."""
+    to the end the workflow says. Nothing before the step proposes, so every case is asked there:
+    Yes runs the block on its Yes exit, and "Approver says no" leaves by its No exit (walk 9,
+    major M1)."""
     stopped = await stack.simulate(set_then_ask(read), FIX_CASES)
     assert verdicts(stopped) == dict.fromkeys(
         ("happy_path", "approver_says_no", "replay_the_stop"), "failed"
@@ -692,8 +694,14 @@ async def test_a_fix_that_takes_out_a_read_of_a_block_that_isn_t_there_passes_it
         ("happy_path", "approver_says_no", "replay_the_stop"), "passed"
     )
     assert isinstance(fixed, Simulation)
-    assert {g.ending for g in fixed.results} == {"nothing_new"}
-    assert all(g.ran[-2:] == (ASK_TWO, "Nothing to change") for g in fixed.results)
+    endings = {g.name: g.ending for g in fixed.results}
+    assert endings == {
+        "happy_path": "reached_yes",
+        "approver_says_no": "declined",
+        "replay_the_stop": "reached_yes",
+    }
+    exit_of = {"reached_yes": "Done", "declined": "Declined"}
+    assert all(g.ran[-2:] == (ASK_TWO, exit_of[str(g.ending)]) for g in fixed.results)
 
 
 @pytest.mark.anyio

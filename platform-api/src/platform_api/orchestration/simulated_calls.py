@@ -180,6 +180,12 @@ class Scenario(WireIn):
     approver: WakeDecision = Field(
         default="yes", description="What Ask an Approver gets: yes, no or no answer."
     )
+    asks_with_nothing_proposed: list[Name] = Field(
+        default_factory=list[str],
+        max_length=100,
+        description="The Ask an Approver steps that ask even when the run proposed nothing, as "
+        "platform-api's ask does. Any other leaves by Nothing to change then.",
+    )
 
 
 class ProposedChange(WireModel):
@@ -223,7 +229,7 @@ class SimulatedRun(WireModel):
     calls: list[CallRecord] = Field(default_factory=list[CallRecord])
     proposed: list[ProposedChange] = Field(default_factory=list[ProposedChange])
     approver: WakeDecision | None = Field(
-        default=None, description="What Ask an Approver got, once it asked with a change proposed."
+        default=None, description="What Ask an Approver got, once it asked."
     )
     woke: Woke | None = Field(default=None, description="Whether the wake reached n8n.")
     would_have_written: int | None = Field(
@@ -546,7 +552,7 @@ class SimulatedCalls:
                 self._count(run, change)
                 return Answer(())
             case AskCall(resume_url):
-                return self._ask(run, scenario, call.execution_id, resume_url)
+                return self._ask(run, scenario, call, resume_url)
             case WriteCall():
                 if run.would_have_written is None:
                     run.would_have_written = len(run.proposed)
@@ -618,15 +624,16 @@ class SimulatedCalls:
         return None
 
     def _ask(
-        self, run: SimulatedRun, scenario: Scenario, execution: N8nExecutionId, resume_url: str
+        self, run: SimulatedRun, scenario: Scenario, call: NodeCall, resume_url: str
     ) -> CallResult:
         """With nothing proposed, the block leaves by Nothing to change, as platform-api's ask
-        does. Otherwise it waits, and the scenario's answer wakes it."""
-        if not run.proposed:
+        does, unless the version's step asks then too. Otherwise it waits, and the scenario's
+        answer wakes it."""
+        if not run.proposed and call.node_name not in scenario.asks_with_nothing_proposed:
             return NothingToChange()
         request = ApprovalId(new_id("simapr"))
         run.approver = scenario.approver
-        held = HeldWait(execution, resume_url)
+        held = HeldWait(call.execution_id, resume_url)
         self._spawn(self._wake(run, held, request, scenario.approver))
         return Waiting(request)
 

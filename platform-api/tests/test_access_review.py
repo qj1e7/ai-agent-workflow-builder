@@ -126,12 +126,14 @@ def test_safety_a_count_the_checker_can_t_read_asks_two_approvers(count: object)
     assert ask_steps(document)[ASK].approvers == expected
 
 
-def test_a_step_that_guards_only_our_blocks_asks_nobody_with_nothing_proposed():
+def test_a_step_that_guards_only_our_blocks_still_asks_about_the_members_it_read():
+    """Walk 9, major M1: nothing before the step proposes, so it asks about its items on each run
+    whatever comes after it."""
     document = deepcopy(access_review())
     document["connections"][ASK]["main"][YES] = [
         {"node": "Tell the team", "type": "main", "index": 0}
     ]
-    assert not ask_steps(document)[ASK].asks_with_nothing_proposed
+    assert ask_steps(document)[ASK].asks_with_nothing_proposed
 
 
 def between(document: Doc, source: str, target: str, name: str, node_type: str) -> Doc:

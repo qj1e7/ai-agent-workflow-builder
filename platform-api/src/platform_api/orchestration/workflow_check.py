@@ -1743,6 +1743,30 @@ PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
 """Our blocks whose answers add changes to a run's proposal."""
 
 
+def after_a_proposal(flow: Flow) -> frozenset[str]:
+    """The enabled Ask an Approver steps that every path to them passes one of our blocks that
+    adds to a run's proposal, turned on. A run that proposed nothing gives such a step nothing to
+    ask about, as the release check's Version checker finding no new release. Deny by default: a
+    step that some path reaches with no such block before it, or that no path reaches, is not one
+    (walk 9, major M1)."""
+    seen: set[tuple[str, bool]] = set()
+    stack = [(name, False) for name in _starts(flow)]
+    while stack:
+        state = stack.pop()
+        if state in seen:
+            continue
+        seen.add(state)
+        name, proposed = state
+        onward = proposed or (_kind(flow, name) in PROPOSES and not flow.blocks[name].disabled)
+        stack.extend((inside, onward) for by, inside in flow.run_by if by == name)
+        stack.extend((edge.target, onward) for edge in flow.after(name))
+    return frozenset(
+        name
+        for name in flow.blocks
+        if asks(flow, name) and (name, True) in seen and (name, False) not in seen
+    )
+
+
 def fed_by(document: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
     """Each of our writes by name, with each of our blocks that adds to a run's proposal on some
     path to it, in the document's order, as a deploy record keeps it (DG7). A write the record

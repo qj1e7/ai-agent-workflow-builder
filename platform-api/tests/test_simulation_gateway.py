@@ -543,6 +543,16 @@ def test_ask_with_nothing_proposed_leaves_by_nothing_to_change(gw: Gateway) -> N
     assert gw.waker.wakes == []
 
 
+def test_a_step_that_asks_with_nothing_proposed_waits_for_the_scenario_s_answer(
+    gw: Gateway,
+) -> None:
+    """Walk 9, major M1: platform-api's ask asks at a step with nothing before it that proposes,
+    so "Approver says no" takes its No exit there too."""
+    nonce = gw.run({**scenario(approver="no"), "asks_with_nothing_proposed": [ASK["node_name"]]})
+    assert gw.call("calls/ask", ASK).json()["status"] == "waiting"
+    assert gw.record(nonce)["approver"] == "no"
+
+
 @pytest.mark.parametrize("approver", ["yes", "no", "no_answer"])
 @pytest.mark.anyio
 async def test_the_scenarios_answer_wakes_the_execution(approver: WakeDecision) -> None:
