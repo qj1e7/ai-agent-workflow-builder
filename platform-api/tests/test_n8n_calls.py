@@ -648,6 +648,32 @@ async def test_a_repeated_call_gets_its_first_answer_and_reads_once(t: Calls):
     assert (row["outcome"], row["attempts"]) == ("answered", 2)
 
 
+@pytest.mark.parametrize(
+    ("work", "items", "line"),
+    [
+        (ReadCall("github_releases", REPO, None), [RELEASE], "Found 1 release in GitHub."),
+        (ReadCall("jira_tickets", "OPS", "statusCategory = Done"), [], "Found no tickets in Jira."),
+    ],
+    ids=["one-release", "no-tickets"],
+)
+async def test_what_a_read_found_is_a_line_of_the_run_s_history_once(
+    t: Calls, work: ReadCall, items: list[dict[str, Any]], line: str
+):
+    """Walk 6, S2-01: a run whose Read answered said Run history (0 steps) beside its done Read,
+    as a Read left no line in the run's log. A repeat gets the first answer and no second line."""
+    t.sources.items = items
+    t.started("101")
+    await t.call("101", work)
+    await t.call("101", work)
+    run = await t.only_run()
+    said = [
+        (e.data.block, e.summary)
+        for e in await t.h.log.read_after(run.run_id, 0)
+        if e.kind == "read"
+    ]
+    assert said == [("Read release", line)]
+
+
 async def test_each_call_moves_the_working_deadline_on(t: Calls):
     t.started("101")
     await t.call("101")
