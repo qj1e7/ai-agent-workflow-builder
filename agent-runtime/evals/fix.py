@@ -525,6 +525,7 @@ class FakeRevisions:
         self.played, self.clock = played, clock
         self.stored: list[WorkflowPlan] = []
         self.causes: list[CauseFound | None] = []
+        self.refused: list[tuple[WorkflowPlan, CauseFound | None, FixWidening]] = []
 
     def store(
         self, fixed: WorkflowPlan, cause: CauseFound | None, seconds: float
@@ -534,6 +535,11 @@ class FakeRevisions:
         self.causes.append(cause)
         digest = hashlib.sha256(fixed.model_dump_json().encode()).hexdigest()
         return StoredRevision(version=len(self.stored) + 1, digest=f"sha256:{digest}")
+
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        self.refused.append((refused, cause, by))
 
 
 class FakeLog:

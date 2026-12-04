@@ -219,7 +219,7 @@ function Question({ fixId, question, operator }: { fixId: string; question: FixQ
 }
 
 function HandedBack({ fix, view, now, operator }: { fix: FixState; view: FixView | undefined; now: number; operator: boolean }) {
-  const why = handedBackWords(fix, now)
+  const why = handedBackWords(fix, view, now)
   return (
     <>
       <dl className={styles['said']}>

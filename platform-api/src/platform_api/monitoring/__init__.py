@@ -54,6 +54,7 @@ from platform_api.monitoring.events import (
 from platform_api.monitoring.fix_events import (
     FixData,
     FixDecidedData,
+    FixHandBack,
     FixHandedBackData,
     FixHandoffData,
     FixOutcomeData,
@@ -61,7 +62,9 @@ from platform_api.monitoring.fix_events import (
     FixRoundData,
     FixStartedData,
     FixTriedData,
+    FixWidening,
     fix_summary,
+    handed_back_words,
 )
 from platform_api.monitoring.log import ActivityLog, FixRefused
 from platform_api.monitoring.source_stops import (
@@ -134,6 +137,7 @@ __all__ = [
     "ExecutionResumedData",
     "FailureKind",
     "FixData",
+    "FixHandBack",
     "FixHandedBackData",
     "FixHandoffData",
     "FixProposedData",
@@ -143,6 +147,7 @@ __all__ = [
     "FixDecidedData",
     "FixOutcomeData",
     "FixTriedData",
+    "FixWidening",
     "FoundCause",
     "NextStep",
     "RetryCheck",
@@ -187,6 +192,7 @@ __all__ = [
     "explain_failure",
     "inside_the_workflow",
     "fix_summary",
+    "handed_back_words",
     "next_step",
     "pseudonym",
     "stop_kind",

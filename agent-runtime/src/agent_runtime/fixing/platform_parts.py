@@ -30,6 +30,7 @@ from agent_runtime.fixing.events import (
     FixHandedBackData,
     FixProposedData,
     FixRefusal,
+    FixWidening,
     fix_kind,
 )
 from agent_runtime.fixing.ports import Scenario, ScenarioResult, Simulated, StoredRevision
@@ -182,6 +183,17 @@ class PlatformParts:
         answer.raise_for_status()
         stored = _Stored.model_validate_json(answer.content)
         return StoredRevision(stored.version, stored.digest)
+
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        """Raises when platform-api didn't keep it, so the coordinator logs that and goes on."""
+        body = {
+            "version": refused.model_dump(mode="json"),
+            "cause": None if cause is None else cause.model_dump(mode="json", exclude={"kind"}),
+            "widened_by": by,
+        }
+        self._post("refusals", body, _within(seconds)).raise_for_status()
 
     def note(self, data: FixData) -> FixRefusal | None:
         """The log's refusal, or None when it took the event. Raises when the log couldn't be

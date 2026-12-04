@@ -194,6 +194,14 @@ class Revisions(Protocol):
         self, fixed: WorkflowPlan, cause: CauseFound | None, seconds: float
     ) -> StoredRevision: ...
 
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        """Keeps the draft code's scope check refused, with the cause the Fix drafter was asked
+        to fix and how the draft widened the change, so the refusal can be checked later (P3).
+        It is never a version and never runs."""
+        ...
+
 
 @dataclass(frozen=True)
 class FixParts:

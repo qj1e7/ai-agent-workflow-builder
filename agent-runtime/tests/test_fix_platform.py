@@ -351,6 +351,28 @@ def test_a_store_platform_api_refused_or_never_answered_raises(answer: Any):
         parts(platform).store(VERSION, CAUSE, 20.0)
 
 
+def test_a_draft_code_refused_is_kept_under_its_fix_id_with_its_cause_and_how_it_widened():
+    """Walk 11, major 1: a refused fix kept nothing to check the refusal by (P3)."""
+    platform = Platform()
+    platform.answer("refusals", httpx.Response(204))
+    parts(platform).keep_refused(VERSION, CAUSE, "adds_a_write", 20.0)
+    [(_, body, request)] = platform.asked
+    assert str(request.url) == f"{BASE}/internal/v1/runs/{RUN}/fixes/{FIX}/refusals"
+    assert request.headers[FIX_TOKEN_HEADER] == TOKEN
+    assert body == {
+        "version": VERSION.model_dump(mode="json"),
+        "cause": CAUSE.model_dump(mode="json", exclude={"kind"}),
+        "widened_by": "adds_a_write",
+    }
+
+
+def test_a_refused_draft_platform_api_didn_t_keep_raises():
+    platform = Platform()
+    platform.answer("refusals", httpx.Response(409))
+    with pytest.raises(httpx.HTTPError):
+        parts(platform).keep_refused(VERSION, CAUSE, "adds_a_write", 20.0)
+
+
 # platform-api's contract
 
 OPENAPI = Path(__file__).resolve().parents[2] / "contracts" / "openapi.json"
@@ -360,6 +382,7 @@ ROUTES = {
     "simulations": ("FixSimulationIn", "FixSimulationOut"),
     "checks": ("FixCheckIn", "FixCheckOut"),
     "revisions": ("FixRevisionIn", "FixRevisionOut"),
+    "refusals": ("FixRefusalIn", None),
 }
 
 
@@ -375,12 +398,14 @@ def test_each_call_sends_what_platform_api_publishes_and_reads_what_it_answers()
     )
     platform.answer("checks", ok({"passes": True, "findings": []}))
     platform.answer("revisions", ok({"version": 3, "digest": DIGEST}))
+    platform.answer("refusals", httpx.Response(204))
     recorder = parts(platform)
     recorder.note(HANDOFF)
     recorder.write(VERSION, [], 30.0, plenty)
     recorder.run(VERSION, [HAPPY], 60.0, plenty)
     recorder.passes(VERSION, 10.0, plenty)
     recorder.store(VERSION, CAUSE, 10.0)
+    recorder.keep_refused(VERSION, CAUSE, "adds_a_write", 10.0)
     assert [route for route, _, _ in platform.asked] == list(ROUTES)
     for route, body, request in platform.asked:
         sent, answered = ROUTES[route]
@@ -388,7 +413,8 @@ def test_each_call_sends_what_platform_api_publishes_and_reads_what_it_answers()
         assert "post" in published["paths"][path], path
         schema = schemas[sent]
         assert set(schema["required"]) <= set(body) <= set(schema["properties"]), route
-        assert set(schemas[answered]["required"]) == set(schemas[answered]["properties"])
+        if answered is not None:
+            assert set(schemas[answered]["required"]) == set(schemas[answered]["properties"])
     assert set(schemas["FixResultOut"]["properties"]) == set(ScenarioResult.model_fields)
     assert set(schemas["FixNoteOut"]["properties"]) == {"block", "kind", "source"}
     assert set(schemas["ScenarioSpec"]["properties"]) == set(Scenario.model_fields)
