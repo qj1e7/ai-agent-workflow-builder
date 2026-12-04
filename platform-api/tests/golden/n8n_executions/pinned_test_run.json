@@ -1,0 +1,598 @@
+{
+ "id": "57",
+ "finished": true,
+ "mode": "manual",
+ "retryOf": null,
+ "retrySuccessId": null,
+ "status": "success",
+ "createdAt": "2026-12-04T05:26:51.684Z",
+ "startedAt": "2026-12-04T05:26:51.687Z",
+ "stoppedAt": "2026-12-04T05:26:52.140Z",
+ "deletedAt": null,
+ "workflowId": "U9DsE5inKsvgsrmm",
+ "waitTill": null,
+ "storedAt": "db",
+ "workflowVersionId": "56a4ea5a-80e2-4f7a-96c7-b99429c9be9d",
+ "data": {
+  "version": 1,
+  "startData": {},
+  "resultData": {
+   "runData": {
+    "Start from the Portal": [
+     {
+      "startTime": 1796362011718,
+      "executionIndex": 0,
+      "source": [],
+      "hints": [],
+      "executionTime": 1,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "nonce": "start_kept_out",
+           "kind": "test",
+           "workflow_id": "U9DsE5inKsvgsrmm"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Read latest releases": [
+     {
+      "startTime": 1796362011722,
+      "executionIndex": 1,
+      "source": [
+       {
+        "previousNode": "Start from the Portal",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 403,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.25",
+           "name": "langgraph==1.2.25",
+           "published_at": "2026-12-01T15:43:20Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.24",
+           "name": "langgraph==1.2.24",
+           "published_at": "2026-11-20T01:10:26Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.23",
+           "name": "langgraph==1.2.23",
+           "published_at": "2026-11-19T05:33:06Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.22",
+           "name": "langgraph==1.2.22",
+           "published_at": "2026-11-14T01:43:55Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.21",
+           "name": "langgraph==1.2.21",
+           "published_at": "2026-11-12T18:06:43Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.20",
+           "name": "langgraph==1.2.20",
+           "published_at": "2026-11-05T02:20:53Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.19",
+           "name": "langgraph==1.2.19",
+           "published_at": "2026-10-30T22:23:43Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.18",
+           "name": "langgraph==1.2.18",
+           "published_at": "2026-10-26T20:04:45Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.17",
+           "name": "langgraph==1.2.17",
+           "published_at": "2026-10-24T01:08:05Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Post in Teams": [
+     {
+      "startTime": 1796362012127,
+      "executionIndex": 2,
+      "source": [
+       {
+        "previousNode": "Read latest releases",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 7,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.25",
+           "name": "langgraph==1.2.25",
+           "published_at": "2026-12-01T15:43:20Z"
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.24",
+           "name": "langgraph==1.2.24",
+           "published_at": "2026-11-20T01:10:26Z"
+          },
+          "pairedItem": {
+           "item": 1
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.23",
+           "name": "langgraph==1.2.23",
+           "published_at": "2026-11-19T05:33:06Z"
+          },
+          "pairedItem": {
+           "item": 2
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.22",
+           "name": "langgraph==1.2.22",
+           "published_at": "2026-11-14T01:43:55Z"
+          },
+          "pairedItem": {
+           "item": 3
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.21",
+           "name": "langgraph==1.2.21",
+           "published_at": "2026-11-12T18:06:43Z"
+          },
+          "pairedItem": {
+           "item": 4
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.20",
+           "name": "langgraph==1.2.20",
+           "published_at": "2026-11-05T02:20:53Z"
+          },
+          "pairedItem": {
+           "item": 5
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.19",
+           "name": "langgraph==1.2.19",
+           "published_at": "2026-10-30T22:23:43Z"
+          },
+          "pairedItem": {
+           "item": 6
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.18",
+           "name": "langgraph==1.2.18",
+           "published_at": "2026-10-26T20:04:45Z"
+          },
+          "pairedItem": {
+           "item": 7
+          }
+         },
+         {
+          "json": {
+           "kind": "release",
+           "id": "1.2.17",
+           "name": "langgraph==1.2.17",
+           "published_at": "2026-10-24T01:08:05Z"
+          },
+          "pairedItem": {
+           "item": 8
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "HTTP Request": [
+     {
+      "startTime": 1796362012137,
+      "executionIndex": 3,
+      "source": [
+       {
+        "previousNode": "Post in Teams",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 0,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "skipped": "HTTP Request skipped in the test run."
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ],
+    "Code in JavaScript": [
+     {
+      "startTime": 1796362012138,
+      "executionIndex": 4,
+      "source": [
+       {
+        "previousNode": "HTTP Request",
+        "previousNodeOutput": 0,
+        "previousNodeRun": 0
+       }
+      ],
+      "hints": [],
+      "executionTime": 1,
+      "executionStatus": "success",
+      "data": {
+       "main": [
+        [
+         {
+          "json": {
+           "skipped": "Code in JavaScript skipped in the test run."
+          },
+          "pairedItem": {
+           "item": 0
+          }
+         }
+        ]
+       ]
+      }
+     }
+    ]
+   },
+   "pinData": {
+    "HTTP Request": [
+     {
+      "json": {
+       "skipped": "HTTP Request skipped in the test run."
+      },
+      "pairedItem": {
+       "item": 0
+      }
+     }
+    ],
+    "Code in JavaScript": [
+     {
+      "json": {
+       "skipped": "Code in JavaScript skipped in the test run."
+      },
+      "pairedItem": {
+       "item": 0
+      }
+     }
+    ]
+   },
+   "lastNodeExecuted": "Code in JavaScript"
+  },
+  "executionData": {
+   "contextData": {},
+   "nodeExecutionStack": [],
+   "metadata": {},
+   "waitingExecution": {},
+   "waitingExecutionSource": {},
+   "runtimeData": {
+    "version": 1,
+    "establishedAt": 1796362011717,
+    "source": "manual",
+    "triggerNode": {
+     "name": "Start from the Portal",
+     "type": "CUSTOM.wabStartFromPortal"
+    },
+    "redaction": {
+     "version": 2,
+     "production": false,
+     "manual": false
+    },
+    "credentials": "U2FsdGVkX1/GNxkIlno8bo9LlGFQmkLsSLe2tf2t/fsmyp0YCZzztfUwEeMB2okbwJKuaKMJhvjX8C1Wc6/b/J/OXvUOXDDDf372XFv+1/xRQklzZermKszH4PoAYQC+ezeOkHWyl4h6SFsMKuP5qb3Ri/1NrTSP+Ifkfn+fOHktiA4XoaC9aBVUcgE9B5Vrn9yeq7qIQQnFHEVckzyDYJU9W9XTgpSv7EXpV6RmiQtSqHBfz1/0YoZpSYZMdjbSFvvIADfKMSPut6DeprEaiZ8qh7qQhRt08LAIlmaONVxTqpN0Ku2LH4TDDH1t9S2r+gDSYcF3/WWUAVlP0/qTWyyF9VjHBcp55e1TMKe2psgf+OwlR0Dl3BKdY2kT+zyyFcI69NPvW1x8p+T4kLbhpvmcgCuoR4TB354TYxdC7AY="
+   }
+  },
+  "resumeToken": "kept_out"
+ },
+ "workflowData": {
+  "id": "U9DsE5inKsvgsrmm",
+  "name": "Weekly LangGraph releases to Teams",
+  "nodes": [
+   {
+    "id": "eb8ce360-7d5d-5864-bf7d-bbce981e0546",
+    "name": "About this workflow",
+    "type": "n8n-nodes-base.stickyNote",
+    "typeVersion": 1,
+    "position": [
+     0,
+     -400
+    ],
+    "parameters": {
+     "content": "## Weekly LangGraph releases to Teams\nDrafted by the Workflow drafter.\n\nSet up in the Portal: http://localhost:8080/workflows/uc_01M8ZQZ43CRTWCB621Z087N80Y\n\nSafe to change here: when it runs, and the words in a block.",
+     "height": 260,
+     "width": 460,
+     "color": 1
+    }
+   },
+   {
+    "id": "ba42cf03-7a07-5b42-accb-e61b7a570f43",
+    "name": "Every Monday",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.4,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "notice": "",
+     "rule": {
+      "interval": [
+       {
+        "field": "weeks",
+        "weeksInterval": 1,
+        "triggerAtDay": [
+         1
+        ],
+        "triggerAtHour": 9,
+        "triggerAtMinute": 0
+       }
+      ]
+     },
+     "misfirePolicy": "skip",
+     "misfireGraceSeconds": 0,
+     "skipDurableScheduler": false
+    }
+   },
+   {
+    "id": "986270ed-6938-5f01-a16b-8e924e6b3453",
+    "name": "Read latest releases",
+    "type": "CUSTOM.wabRead",
+    "typeVersion": 1,
+    "retryOnFail": true,
+    "maxTries": 3,
+    "waitBetweenTries": 2000,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "source": "github_releases",
+     "place": "langchain-ai/langgraph"
+    }
+   },
+   {
+    "id": "08d2d239-fb6b-5225-bb49-582ff9f11ce0",
+    "name": "Post in Teams",
+    "type": "CUSTOM.wabTell",
+    "typeVersion": 1,
+    "retryOnFail": true,
+    "maxTries": 3,
+    "waitBetweenTries": 2000,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "where": "channel",
+     "what": "result"
+    }
+   },
+   {
+    "id": "597d9f3f-89ac-5661-bf97-ef202c7be97d",
+    "name": "HTTP Request",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.5,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://mock-github:8200/repos/langchain-ai/langgraph/releases",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   {
+    "id": "49b47007-1f24-515d-87ae-00dc8cbfc461",
+    "name": "Code in JavaScript",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "mode": "runOnceForAllItems",
+     "language": "javaScript",
+     "jsCode": "// Loop over input items and add a new field called 'myNewField' to the JSON of each one\nfor (const item of $input.all()) {\n  item.json.myNewField = 1;\n}\n\nreturn $input.all();",
+     "notice": ""
+    }
+   },
+   {
+    "id": "2e9a403b-d6b8-52a2-9117-ad878d69823c",
+    "name": "Start from the Portal",
+    "webhookId": "5116a525-3da8-55b5-98f0-6adfe9dd8e96",
+    "type": "CUSTOM.wabStartFromPortal",
+    "typeVersion": 1,
+    "position": [
+     0,
+     200
+    ],
+    "parameters": {}
+   }
+  ],
+  "connections": {
+   "Every Monday": {
+    "main": [
+     [
+      {
+       "node": "Read latest releases",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "HTTP Request": {
+    "main": [
+     [
+      {
+       "node": "Code in JavaScript",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Post in Teams": {
+    "main": [
+     [
+      {
+       "node": "HTTP Request",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Read latest releases": {
+    "main": [
+     [
+      {
+       "node": "Post in Teams",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Start from the Portal": {
+    "main": [
+     [
+      {
+       "node": "Read latest releases",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "saveExecutionProgress": true,
+   "saveManualExecutions": true,
+   "errorWorkflow": "5OMtSY2svmMZwAO7",
+   "timezone": "Asia/Singapore",
+   "executionOrder": "v1"
+  },
+  "nodeGroups": []
+ }
+}
