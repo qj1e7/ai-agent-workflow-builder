@@ -693,6 +693,31 @@ async def test_a_test_run_whose_draft_moved_since_its_check_says_no_before_the_p
     assert isinstance(await e.state(run_id), Failed)
 
 
+async def test_every_read_that_offers_a_retry_says_what_the_press_does(
+    e: Engine, postgres: PostgresUrls
+):
+    """The run view's failure, Home's stopped row and the workflow's last run read the same check
+    the press acts on, so none offers a Retry the press would refuse."""
+    run_id, _ = await failed_test_run(e, checked="v1")
+    e.records.workflows[WORKFLOW]["versionId"] = "v2"
+
+    application = app_for(e.h.log, postgres)
+    application.state.orchestrator = e.orchestrator
+    transport = httpx.ASGITransport(app=application)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        view = (await client.get(f"/api/v1/runs/{run_id}", headers=DEV_ALICE)).json()
+    assert (view["state"], view["retryable"]) == ("failed", False)
+    [stopped] = (await e.orchestrator.runs_for(ALICE)).stopped
+    assert (stopped.run.run_id, stopped.retryable) == (run_id, False)
+    last = (await e.orchestrator.newest_runs([OWN.use_case_id], ALICE))[OWN.use_case_id]
+    assert (last.run_id, last.retryable) == (run_id, False)
+
+    e.records.workflows[WORKFLOW]["versionId"] = "v1"
+    [stopped] = (await e.orchestrator.runs_for(ALICE)).stopped
+    last = (await e.orchestrator.newest_runs([OWN.use_case_id], ALICE))[OWN.use_case_id]
+    assert stopped.retryable and last.retryable, "the draft is as checked again"
+
+
 async def test_a_test_run_whose_draft_is_as_checked_still_offers_a_retry(
     e: Engine, postgres: PostgresUrls
 ):
