@@ -169,6 +169,14 @@ describe.each([
   });
 });
 
+describe('Propose a change', () => {
+  it('says in n8n that it writes nothing, and never that an Approver must approve, since a deployed version may ask none (ADR 0061)', () => {
+    const said = new ProposeChange().description.description;
+    expect(said).toContain('writes nothing');
+    expect(said).not.toContain('until an Approver approves');
+  });
+});
+
 describe('Make the approved changes', () => {
   it('passes on what was made', async () => {
     const results = [{ action: 'jira.create_ticket', key: 'MOCK-12' }];
