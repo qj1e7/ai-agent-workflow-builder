@@ -8,7 +8,7 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { FixCrew } from './FixCrew'
-import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage } from './fixCard'
+import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage, type NextStep } from './fixCard'
 import type { FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
@@ -273,7 +273,7 @@ interface FixingProps {
   readonly runId: string
   readonly fix: FixState | null
   readonly operator: boolean
-  readonly next: 'retry' | 'report' | undefined
+  readonly next: NextStep | undefined
   /** The platform's answer to whether a fix can start on this stop. Nothing until it has said. */
   readonly offer: FixOffer | null | undefined
   readonly now: number

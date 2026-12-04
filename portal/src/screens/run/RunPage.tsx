@@ -249,7 +249,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named />
         <RunPlaceContext.Provider value={place}>
           <div className={styles['stopActions']}>
-            <StopNext runId={run.run_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
+            <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
           </div>
         </RunPlaceContext.Provider>
         <FixSection {...fixAsk} fix={shown.fix} loadedUpTo={loadedUpTo} />
