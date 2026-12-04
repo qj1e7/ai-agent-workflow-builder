@@ -79,7 +79,7 @@ export const LAST_RUN_STOPPED = 'On · last run stopped'
  * The workflow's one state, in the four words ADR 0053 allows: Needs you, Paused, Draft or On. The platform decides Needs you for the person
  * (`needs_you`), from the same lists Home draws its rows from, so the pill, the filter and Home cannot disagree, whatever the workflow's state.
  * Otherwise a workflow waiting on someone else's yes reads On, with that said, and a stopped run that is not this person's reads On with a note.
- * A lost run and a run's own result (Done, Nothing new, Declined, Skipped) stay in Recent runs.
+ * A lost run and a run's own result (Done, Declined, Skipped) stay in Recent runs.
  */
 export function statusOf(useCase: Pick<UseCaseView, 'state' | 'last_run'> & Partial<Pick<UseCaseView, 'needs_you'>>): Status {
   if (useCase.needs_you) return { four: 'needs', label: 'Needs you', tone: useCase.needs_you === 'approval' ? 'wait' : 'bad' }
@@ -111,7 +111,7 @@ export function stageOfLast(last: LastRun): StageFacts {
   }
 }
 
-/** A test run that ran to the yes, or to the end with nothing new: the one a draft must pass before Turn it on. It wrote nothing either way. */
+/** A test run that ran to the yes, or to the end with nothing to write: the one a draft must pass before Turn it on. It wrote nothing either way. */
 export const testPassed = (last: LastRun | null): boolean => last !== null && last.test && last.state === 'succeeded' && (last.outcome === 'test_passed' || last.outcome === 'nothing_to_write')
 
 /** A full run, in the same facts, so Recent runs and the list say the same words. */
