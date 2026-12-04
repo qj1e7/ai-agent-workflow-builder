@@ -548,7 +548,8 @@ class Deploys:
 
     async def work_once(self, now: datetime | None = None) -> None:
         """Sends each press still to be sent, follows each deploy waiting for an Approver, works
-        out what each record is missing, then takes every step that is due."""
+        out what each record is missing, takes every step that is due, then has the Teams card of
+        each approved deploy that ended off say so."""
         now = now or self._db.clock()
         await self._each("state = 'pressed'", self._resend)
         await self._each("state = 'waiting'", self._follow)
@@ -587,6 +588,17 @@ class Deploys:
                 await self._after(deploy, step, now)
             except Exception:
                 log.exception("deploy %s: the %s step was not kept", deploy.deploy_id, deploy.state)
+        await self._each(
+            "state IN ('test_failed', 'failed') AND next_at IS NOT NULL", self._tell_the_card
+        )
+
+    async def _tell_the_card(self, deploy: Deploy) -> None:
+        """An approved deploy that ended in NOT_LIVE_AFTER_A_YES is due until its Teams card is
+        asked to say nothing went live, so an ask a restart cut off is made after it (the Fable
+        review of walk 4's fixes, minor 4)."""
+        assert deploy.approval_id is not None
+        await self._approvals.show_outcome_again(deploy.approval_id)
+        await self._set(deploy, {"next_at": None})
 
     async def _each(self, where: LiteralString, take: Callable[[Deploy], Awaitable[None]]) -> None:
         """Takes each deploy alone. One the worker can't take is logged and left where it is, so
@@ -684,7 +696,9 @@ class Deploys:
     async def _reach(self, deploy: Deploy, reached: Reached) -> None:
         """One step, once: from the state the deploy is in now, to one NEXT allows."""
         assert reached.state in NEXT.get(deploy.state, frozenset()), (deploy.state, reached)
-        due = reached.state in WORKED
+        due = reached.state in WORKED or (
+            reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None
+        )
         by = reached.by
         if by is None and reached.state in BY_THE_PRESSER:
             by = deploy.pressed_by
@@ -707,9 +721,6 @@ class Deploys:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
             if due:
                 self.nudge()
-            if reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None:
-                assert deploy.approval_id is not None
-                await self._approvals.show_outcome_again(deploy.approval_id)
 
     async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
         request = await self._approvals.send(ask)

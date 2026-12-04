@@ -385,7 +385,8 @@ class DeployApprovals:
 
     async def show_outcome_again(self, approval_id: ApprovalId) -> None:
         """The approved deploy ended without going live, so its Teams card says so beside who
-        approved it. The card is edited again, as the first outcome was."""
+        approved it. The card is edited again, as the first outcome was. Asking twice edits it
+        twice, with the same words."""
         async with self._db.transaction("orchestration") as uow:
             await uow.conn.execute(
                 "UPDATE orchestration.setup_jobs SET done_at = NULL, gave_up_at = NULL,"
@@ -499,12 +500,15 @@ class DeployApprovals:
     async def _after(
         self, approval_id: ApprovalId, kind: JobKind, tried: int, failed: str | None, now: datetime
     ) -> None:
+        """Keeps what came of a try only while the job still holds the lease the try took. An
+        ask to show the outcome again, made during the try, takes the lease back, so the job runs
+        again with what is true then (the Fable review of walk 4's fixes, minor 4)."""
         async with self._db.transaction("orchestration") as uow:
             if failed is None:
                 await uow.conn.execute(
                     "UPDATE orchestration.setup_jobs SET done_at = %s, error = NULL"
-                    " WHERE approval_id = %s AND kind = %s",
-                    (uow.now, approval_id, kind),
+                    " WHERE approval_id = %s AND kind = %s AND attempt = %s",
+                    (uow.now, approval_id, kind, tried),
                 )
                 return
             said = without_addresses(failed)
@@ -512,15 +516,17 @@ class DeployApprovals:
             if tried <= len(self._retry.delays):
                 await uow.conn.execute(
                     "UPDATE orchestration.setup_jobs SET next_at = %s, error = %s"
-                    " WHERE approval_id = %s AND kind = %s",
-                    (now + self._retry.delays[tried - 1], said, approval_id, kind),
+                    " WHERE approval_id = %s AND kind = %s AND attempt = %s",
+                    (now + self._retry.delays[tried - 1], said, approval_id, kind, tried),
                 )
                 return
-            await uow.conn.execute(
+            gave_up = await uow.conn.execute(
                 "UPDATE orchestration.setup_jobs SET gave_up_at = %s, error = %s"
-                " WHERE approval_id = %s AND kind = %s",
-                (uow.now, said, approval_id, kind),
+                " WHERE approval_id = %s AND kind = %s AND attempt = %s",
+                (uow.now, said, approval_id, kind, tried),
             )
+            if gave_up.rowcount == 0:
+                return
             request = await _request(uow, approval_id)
             assert request is not None
             state = await self._state(uow, request)
