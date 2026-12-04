@@ -682,6 +682,11 @@ describe('the set-up card after Set up', () => {
     expect(text(html)).not.toContain('Remove the step')
   })
 
+  it('says a step the person’s words left out in their terms, never that they removed it (walk 5, M1-03)', () => {
+    const asked = { ...READY, approval_steps: [{ write: 'Make the ticket', kept: false, words: 'Nothing waits for an Approver on each run before each ticket is made.', from_words: true }] }
+    expect(stepRows(building({ planner: asked }))).toEqual(['! Risk note: Approval step None. You asked for no approval, so nothing waits for an Approver on each run.'])
+  })
+
   it('shows the Approval step rows from what Set up answered before Deploy to live is read, and none while the log replays', () => {
     const html = render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[]} newAgents={[]} draftKept={false} />)
     expect(stepRows(html)).toHaveLength(1)

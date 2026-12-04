@@ -877,7 +877,7 @@ describe('the workflow page with a sandbox n8n', () => {
 
   it('shows a checked copy with Deploy to live as the one main button', () => {
     const html = render({ me: withN8n, change: asOffer(changechecked) })
-    expect(text(mainOf(html))).toContain("Checked on practice systems. Deploy it to live when it's ready.")
+    expect(text(mainOf(html))).toContain('Checked on practice systems. Deploy it to live when it’s ready.')
     expect(buttons(html)).toEqual(expect.arrayContaining(['Deploy to live', 'Discard']))
     expect(mainOf(html).match(/_primary_/g) ?? []).toHaveLength(1)
   })

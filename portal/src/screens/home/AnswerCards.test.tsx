@@ -44,6 +44,7 @@ import { emptyModel, foldWire, type RunModel } from '../run/runModel'
 import { storyOf } from '../run/useRunStory'
 import type { N8nReply, ApprovalView, TroubleshootingOut, CantReply, CantRowView, CapabilitiesView, DecisionsView, HomeOut, Me, OfflineReply, PartReply, PartView, PauseReply, PlannerReply, QuestionReply, ResumeReply, SetupCardReply, UseCaseView, WatchlistReply, WatchlistView } from '../../api/types'
 import { removeStep, stepRemoved } from './card'
+import { stepWords } from './approvalStep'
 import { Answer, RefusedCard, startOf, type Page } from './AnswerCards'
 import { CardLive } from './primary'
 import { ChatProvider } from './ChatProvider'
@@ -589,6 +590,13 @@ describe('the card’s starting Approval step', () => {
     expect(stepRemoved(removeStep(start.form, false))).toBe(false)
   })
 
+  it('says the person asked for no approval, never that they removed it, until they remove it themselves (walk 5, M1-03)', () => {
+    const start = startOf(setupNoStep as SetupCardReply, 'create a ticket without approval')
+    expect(stepWords(start.form)).toBe('None. You asked for no approval, so nothing waits for an Approver on each run.')
+    const pressed = removeStep(removeStep(start.form, false), true)
+    expect(stepWords(pressed)).toBe('None. You removed it, so nothing waits for an Approver on each run.')
+  })
+
   it('starts with the step when the reply says to ask before writes', () => {
     expect(stepRemoved(startOf(setupCard as SetupCardReply, 'create a ticket').form)).toBe(false)
   })
@@ -608,10 +616,11 @@ describe('a refusal', () => {
     expect(html).toContain('<p>You can’t approve your own work. You wrote <q>approve it myself</q>.</p>')
   })
 
-  it('sends the person to Settings for the approval switch, with no button', () => {
-    const html = draw(refusedSwitch as PlannerReply)
-    expect(text(html)).toContain('Only an Approver can change this in Settings, Approval.')
-    expect(buttons(html)).toEqual([])
+  it('sends the person to Settings for the approval switch once, with no button (walk 5, B4-02)', () => {
+    const reply = refusedSwitch as PlannerReply
+    const said = `${text(draw(reply, { leftovers: true }))} ${text(draw(reply))}`
+    expect(said.split('Only an Approver can change this in Settings, Approval.'), 'the crossed part says it, so the card does not again').toHaveLength(2)
+    expect(buttons(draw(reply))).toEqual([])
   })
 
   it('has only the way to say it another way when nothing was left after the refused part', () => {

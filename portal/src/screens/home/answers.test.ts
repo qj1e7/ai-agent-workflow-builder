@@ -124,6 +124,7 @@ describe('the sentence for each answer', () => {
   it('never promises more than the answer’s own kind', () => {
     expect(sayOf({ ...(answers['card'] as SetupCardReply), similar: null })).toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['card']!), 'a workflow of the same name leads with the one they have').toBe('You already have this one.')
+    expect(sayOf(answers['card']!, 'operator', { plan: null, matches: [], open: 1 }), 'once Set up another draws the card, its lead follows the card (walk 5, M1-03)').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['part']!), 'the sketch leads every set-up card the same way, a cross or not, and counts the open parts').toBe('Here’s what I understood. Pick the missing part.')
     expect(sayOf(answers['cant']!)).toBe('I can’t do all of that, but I can set up something close.')
     expect(sayOf({ ...CANT, alternative: null }), 'its one-line card says it').toBeNull()

@@ -155,7 +155,7 @@ describe('the deploy line, a function of the deploy, the switch and the card', (
   })
 
   it('says a deploy on its way is being deployed, in the platform’s words', () => {
-    expect(words(deploying), 'the platform’s own words, as it says them').toEqual(["It's being deployed to live now."])
+    expect(words(deploying), 'the platform’s own words, with a curly apostrophe (walk 5)').toEqual(['It’s being deployed to live now.'])
     expect(words({ ...(deploying as object), why_not_deploy: null })).toEqual(['It’s being deployed to live now.'])
   })
 

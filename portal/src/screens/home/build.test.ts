@@ -83,7 +83,7 @@ describe('the build panel’s status line and checks', () => {
     expect(statusOf({ kind: 'ready' }, LOG, laid, said('ready')), 'the build log ends with its own ready line').toBe('Ready to deploy to live.')
     expect(statusOf({ kind: 'ready' }, LOG, laid, said('approval-off'))).toBe('Approval is off, so it goes live as soon as you deploy it.')
     expect(statusOf({ kind: 'waiting' }, LOG, laid, said('waiting'))).toBe('Waiting for an Approver. You can’t approve your own draft.')
-    expect(statusOf({ kind: 'deploying' }, LOG, laid, said('deploying'))).toBe("It's being deployed to live now.")
+    expect(statusOf({ kind: 'deploying' }, LOG, laid, said('deploying'))).toBe('It’s being deployed to live now.')
     expect(statusOf({ kind: 'on' }, LOG, laid, said('on'))).toBe('On. Version 1, published in n8n.')
   })
 
