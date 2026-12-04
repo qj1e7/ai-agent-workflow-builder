@@ -79,23 +79,25 @@ class JiraReader(Protocol):
     def read(self, key: str) -> JiraTicket | None: ...
 
 
-# One reader for one task, or None when no Jira is set up.
-type JiraReaderFor = Callable[[TaskRequest], JiraReader | None]
+type JiraReaderFor = Callable[[TaskRequest, str], JiraReader | None]
+"""One card's reader in a task, by the card's id, which code gives, never the model. None when
+no Jira is set up."""
 
 
-def no_jira(request: TaskRequest) -> JiraReader | None:
+def no_jira(request: TaskRequest, card: str) -> JiraReader | None:
     return None
 
 
 class PlatformJira:
-    """Reads Jira through the platform. The task's callback token goes only to the platform
-    address it was set up with, no redirect is followed, and every call times out."""
+    """Reads Jira through the platform, for one card. The platform reads only the projects that
+    card names. The task's callback token goes only to the platform address it was set up with,
+    no redirect is followed, and every call times out."""
 
     def __init__(
-        self, base_url: str, run_id: str, task_id: str, token: str, client: httpx.Client
+        self, base_url: str, run_id: str, task_id: str, card: str, token: str, client: httpx.Client
     ) -> None:
         self._base = f"{base_url.rstrip('/')}/internal/v1/runs/{quote(run_id, safe='')}/jira"
-        self._task_id = task_id
+        self._asks = {"task": task_id, "card": card}
         self._headers = {TOKEN_HEADER: token}
         self._client = client
 
@@ -110,7 +112,7 @@ class PlatformJira:
         created_since: str | None = None,
     ) -> JiraFound:
         params = {
-            "task": self._task_id,
+            **self._asks,
             "project": project,
             "text": text or "",
             "status": status or "",
@@ -129,7 +131,7 @@ class PlatformJira:
             raise JiraUnavailable("Jira gave an answer that could not be read.") from error
 
     def read(self, key: str) -> JiraTicket | None:
-        answer = self._get(f"/tickets/{quote(key, safe='')}", {"task": self._task_id})
+        answer = self._get(f"/tickets/{quote(key, safe='')}", self._asks)
         if answer is None:
             return None
         try:
@@ -162,11 +164,12 @@ class PlatformJiraFor:
         self._base_url = base_url
         self._client = client or httpx.Client(timeout=TIMEOUT_SECONDS, follow_redirects=False)
 
-    def __call__(self, request: TaskRequest) -> JiraReader | None:
+    def __call__(self, request: TaskRequest, card: str) -> JiraReader | None:
         return PlatformJira(
             self._base_url,
             request.run_id,
             request.task_id,
+            card,
             request.callback.token,
             self._client,
         )

@@ -118,7 +118,9 @@ def app_with(recorded: Recorded, chat: BaseChatModel) -> TestClient:
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(Posts())),
         cards=CardRunner(
-            github_from(FakeSource(langgraph_tags()[:8])), lambda _: FakeJira(), sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags()[:8])),
+            lambda _, card: FakeJira(),
+            sleep=clock.sleep,
         ),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )

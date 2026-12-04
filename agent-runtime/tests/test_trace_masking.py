@@ -148,7 +148,7 @@ def app_with(tracing: LangfuseTracing, chat: BaseChatModel) -> TestClient:
         clock=clock,
         callbacks=HttpCallbacks(transport=httpx.MockTransport(Posts())),
         cards=CardRunner(
-            github_from(FakeSource(langgraph_tags()[:8])), lambda _: jira, sleep=clock.sleep
+            github_from(FakeSource(langgraph_tags()[:8])), lambda _, card: jira, sleep=clock.sleep
         ),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )

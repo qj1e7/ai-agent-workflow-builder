@@ -73,7 +73,7 @@ def run(
     clock = FakeClock()
     runner = CardRunner(
         github_from(FakeSource(langgraph_tags()[:8])),
-        lambda _: None,
+        lambda _, card: None,
         sleep=clock.sleep,
         confluence_for=lambda _, card: asked.append(card) or confluence,
     )

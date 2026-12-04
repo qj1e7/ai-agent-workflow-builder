@@ -329,11 +329,14 @@ def read_pages(task: CardsTask, card: str) -> frozenset[str]:
     )
 
 
-def read_projects(task: CardsTask) -> frozenset[str]:
-    """The Jira projects the run's agents may read: the jira_project values of its cards."""
+def read_projects(task: CardsTask, card: str) -> frozenset[str]:
+    """The Jira projects one card of the run may read: the project keys its jira_project inputs
+    hold. The agent runtime's code names the card, never the model, so a card's model can't
+    read the project of another card of the same run."""
     return frozenset(
         run.values[item.name]
         for run in task.agents
+        if run.card.id == card
         for item in run.card.inputs
         if item.kind == "jira_project" and item.name in run.values
     )

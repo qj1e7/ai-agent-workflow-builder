@@ -248,8 +248,8 @@ class CardRunner:
     def retry(self) -> RetryPolicy:
         return self._retry
 
-    def jira_for(self, request: TaskRequest) -> JiraReader | None:
-        return self._jira_for(request)
+    def jira_for(self, request: TaskRequest, card: str) -> JiraReader | None:
+        return self._jira_for(request, card)
 
     def confluence_for(self, request: TaskRequest, card: str) -> ConfluenceReader | None:
         return self._confluence_for(request, card)
@@ -271,7 +271,6 @@ class CardTask:
         self._chat_for = chat_for
         self._today = today
         self._budget = budget
-        self._jira = runner.jira_for(request)
         self.proposed: list[ProposedIntent] = []
 
     def run_agent(
@@ -313,9 +312,9 @@ class CardTask:
         """The card's GitHub, by its id: the code names the card, never the model."""
         return self._runner.releases_for(self._request, card)
 
-    @property
-    def jira(self) -> JiraReader | None:
-        return self._jira
+    def jira_of(self, card: str) -> JiraReader | None:
+        """The card's Jira, by its id: the code names the card, never the model."""
+        return self._runner.jira_for(self._request, card)
 
     def confluence_of(self, card: str) -> ConfluenceReader | None:
         """The card's Confluence, by its id: the code names the card, never the model."""
@@ -523,7 +522,7 @@ class _AgentRun:
         )
 
     def _jira_search(self, tool: Tool, args: JiraSearchArguments, write: Emit) -> str | TaskError:
-        jira = self._task.jira
+        jira = self._task.jira_of(self._agent.card.id)
         if not self._projects:
             return _error(NO_PROJECT)
         if len(self._projects) == 1:
@@ -585,7 +584,7 @@ class _AgentRun:
         )
 
     def _jira_read(self, tool: Tool, args: JiraReadArguments, write: Emit) -> str | TaskError:
-        jira = self._task.jira
+        jira = self._task.jira_of(self._agent.card.id)
         if not self._projects:
             return _error(NO_PROJECT)
         if args.key.rsplit("-", 1)[0] not in self._projects:

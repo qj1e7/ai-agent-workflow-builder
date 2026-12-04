@@ -34916,6 +34916,17 @@
             }
           },
           {
+            "description": "The id of the card that reads.",
+            "in": "query",
+            "name": "card",
+            "required": true,
+            "schema": {
+              "description": "The id of the card that reads.",
+              "title": "Card",
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "project",
             "required": false,
@@ -35024,7 +35035,7 @@
                 }
               }
             },
-            "description": "The run does not read Jira, or the project is not one of its cards'"
+            "description": "The run does not read Jira, or the reading card names no such project"
           },
           "404": {
             "content": {
@@ -35105,6 +35116,17 @@
             }
           },
           {
+            "description": "The id of the card that reads.",
+            "in": "query",
+            "name": "card",
+            "required": true,
+            "schema": {
+              "description": "The id of the card that reads.",
+              "title": "Card",
+              "type": "string"
+            }
+          },
+          {
             "in": "header",
             "name": "X-Callback-Token",
             "required": true,
@@ -35143,7 +35165,7 @@
                 }
               }
             },
-            "description": "The run does not read Jira, or the project is not one of its cards'"
+            "description": "The run does not read Jira, or the reading card names no such project"
           },
           "404": {
             "content": {
