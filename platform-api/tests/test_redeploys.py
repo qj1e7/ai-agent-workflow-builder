@@ -15,7 +15,7 @@ from platform_api.shared import ApprovalId, Principal, Role, UseCaseId, UserId
 from tests.support import BOB
 from tests.test_n8n_lifecycle import made
 from tests.test_n8n_versions import Versions, lab, without_yes
-from tests.test_put_back import drifted
+from tests.test_put_back import drifted, put_back
 from tests.test_sweep_takes_off import moving, sweep_of
 
 pytestmark = pytest.mark.anyio
@@ -160,16 +160,41 @@ async def test_a_copy_n8n_holds_otherwise_never_goes_live(
     version than the one that goes live: it stays off."""
     v, held = moving
     use_case_id, workflow_id = await off_for_jira(v, held)
+    await v.own.planner.switch.turn_on(BOB)
+    pressed = await again(v, use_case_id, user="carol", method="POST")
+    assert pressed.status_code == 200, pressed.text
     v.n8n.save_draft(workflow_id, without_yes)
 
-    await v.own.planner.approval_off()
-    assert (await again(v, use_case_id, method="POST")).status_code == 200
+    approval_id = pressed.json()["approval_link"].rsplit("/", 1)[-1]
+    assert (await v.own.planner.approve(approval_id)).status_code == 201
     await v.own.planner.work()
 
     record = await v.own.planner.deploys.of_subject(again_of(use_case_id))
     assert record is not None and (record.state, record.words) == ("failed", CHANGED_IN_N8N)
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
     assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandbox(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """The final review of the deploy gate, minor 3: off for a changed system, then changed in
+    n8n too. Put back said Deploy to live again, and Deploy to live again said Put back, so it
+    stayed off. Both now say the one way back: a change through the sandbox."""
+    v, held = moving
+    use_case_id, workflow_id = await off_for_jira(v, held)
+    v.n8n.save_draft(workflow_id, without_yes)
+
+    shown = (await again(v, use_case_id)).json()
+    pressed = await again(v, use_case_id, method="POST")
+    put = await put_back(v, use_case_id)
+
+    assert (pressed.status_code, put.status_code) == (409, 409)
+    for words in (shown["why_not_deploy"], pressed.json()["detail"], put.json()["detail"]):
+        assert "through the sandbox" in words, words
+        assert "Put back" not in words and "Deploy to live again" not in words, words
+    assert put.json()["detail"].startswith("Jira's address or account changed.")
+    assert (shown["can_deploy"], shown["changed_in_n8n"]) == (False, True)
 
 
 async def test_a_workflow_changed_in_n8n_is_put_back_instead(
