@@ -137,7 +137,7 @@ class Model:
 
     async def explain(self, results: Sequence[ResultOut]) -> dict[str, str]:
         self.explained.append(results)
-        return {"source_not_found": '"Read releases" stopped the run with no reason.'}
+        return {"source_not_found": "“Read releases” stopped the run with no reason."}
 
 
 def test_only_the_version_s_name_blocks_links_and_settings_go_never_its_pins():
@@ -179,7 +179,7 @@ async def test_with_the_model_on_written_scenarios_go_with_fall_back_and_failure
     body = gateway.seen[1][1]
     assert body["fall_back"] is True
     assert [s["kind"] for s in body["scenarios"]] == ["happy_path"]
-    assert done.notes == {"source_not_found": '"Read releases" stopped the run with no reason.'}
+    assert done.notes == {"source_not_found": "“Read releases” stopped the run with no reason."}
     [explained] = model.explained
     assert [r.kind for r in explained] == ["happy_path", "source_not_found", "timeout"]
 
@@ -205,7 +205,7 @@ async def test_a_version_the_mock_setup_refuses_is_not_tried_and_names_each_bloc
 
     done = await SimulationDriver(client_of(gateway)).run(VERSION)
 
-    assert done == NotSimulated(CANT_RUN.format(blocks='"Run code"'), again=False)
+    assert done == NotSimulated(CANT_RUN.format(blocks="“Run code”"), again=False)
 
 
 async def test_a_version_that_holds_a_key_is_not_tried_and_the_person_is_told_why():

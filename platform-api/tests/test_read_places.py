@@ -116,7 +116,7 @@ async def test_a_propose_to_a_project_the_key_reaches_is_still_refused_outside_t
     propose = ProposeCall("jira.create_ticket", "OPS", "Upgrade", "", None)
 
     assert await catalog.unknown_in(propose) == Refused(
-        422, 'Our platform does not know the place "OPS".'
+        422, "Our platform does not know the place “OPS”."
     )
     assert (
         await catalog.unknown_in(ProposeCall("jira.create_ticket", "MOCK", "Up", "", None)) is None
