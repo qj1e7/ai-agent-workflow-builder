@@ -24,10 +24,19 @@ from platform_api.builder.versions import (
 from platform_api.db import json
 from platform_api.orchestration import TYPE_OF, KnownOptions, sandbox_form, workflow_digest
 from platform_api.orchestration.approvals import Refusal
-from platform_api.shared import RunId, UserId
+from platform_api.shared import TEAM_TIME_ZONE, RunId, UserId
 from tests.test_block_errors import expression_stop
 from tests.test_drafted_workflows import Facts
-from tests.test_fix_approval import ALL_PASSED, MOVED_FIELD, PROPOSE, RUN, FixLab, fix_lab
+from tests.test_fix_approval import (
+    ALL_PASSED,
+    MOVED_FIELD,
+    PROPOSE,
+    RUN,
+    FixLab,
+    fix_lab,
+    fixed,
+    workflow_digest_of,
+)
 from tests.test_layout import AGENT_CARDS
 
 pytestmark = pytest.mark.anyio
@@ -416,9 +425,13 @@ CAUSE_IN_THE_DIGEST = {
 
 # A plan read back must lay out to the version's own document (the Fable review of W10b, minor 3)
 
-ANOTHER_ZONE = {"timezone": "America/New_York"}
-"""A time zone set in n8n's editor, not the team's. No plan holds it, so a read-back loses it,
-and a fix laid out from the plan would move the workflow to the team's time zone."""
+OLDER_ORDER = {"executionOrder": "v0"}
+"""n8n's older order for running blocks, set in n8n's editor. No plan holds it, so a read-back
+loses it, and a fix laid out from the plan would run the blocks in the newer order."""
+NEW_YORK = "America/New_York"
+ANOTHER_ZONE = {"timezone": NEW_YORK}
+"""A time zone that isn't the team's, as a version holds it once the team's time zone setting
+moved since it went live. A fix keeps it (W10f, finding 3)."""
 
 
 async def test_a_change_that_draws_a_wire_from_start_lays_out_to_its_document_again(
@@ -441,7 +454,7 @@ async def test_a_change_whose_plan_doesn_t_lay_out_to_its_document_gives_no_plan
     fix_lab: FixLab,
 ):
     use_case_id = await fix_lab.set_up()
-    await changed_through_a_copy(fix_lab, use_case_id, settings=ANOTHER_ZONE)
+    await changed_through_a_copy(fix_lab, use_case_id, settings=OLDER_ORDER)
 
     assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
 
@@ -450,12 +463,100 @@ async def test_a_version_save_schedule_made_whose_plan_doesn_t_lay_out_to_it_giv
     fix_lab: FixLab,
 ):
     use_case_id = await fix_lab.set_up()
-    await saved_at_five(fix_lab, use_case_id, **ANOTHER_ZONE)
+    await saved_at_five(fix_lab, use_case_id, **OLDER_ORDER)
 
     assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
 
 
 async def test_a_planner_layout_whose_plan_doesn_t_lay_out_to_it_gives_no_plan(fix_lab: FixLab):
-    use_case_id = await planner_layout(fix_lab, **ANOTHER_ZONE)
+    use_case_id = await planner_layout(fix_lab, **OLDER_ORDER)
 
     assert await fix_lab.lab.drafted.version_plan(use_case_id, 1) is None
+
+
+# A fix keeps the time zone of the version it fixes (W10f, finding 3)
+
+
+async def fix_keeps_new_york(fix_lab: FixLab, use_case_id: str, version: int) -> None:
+    """The version's plan, laid out as a fix of it, keeps New York, and passes the check."""
+    ran = await fix_lab.lab.drafted.version_plan(use_case_id, version)
+    assert ran is not None, "a version in another time zone gives its plan"
+    laid = await fix_lab.lab.drafted.fix_laid(ran, ran.plan, ran.sources)
+    assert laid is not None
+    assert (laid.document["settings"]["timezone"], laid.grade) == (NEW_YORK, "can_run")
+
+
+async def test_a_change_in_another_time_zone_gives_a_plan_whose_fix_keeps_it(fix_lab: FixLab):
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id, settings=ANOTHER_ZONE)
+
+    await fix_keeps_new_york(fix_lab, use_case_id, 2)
+
+
+async def test_a_version_save_schedule_made_in_another_time_zone_gives_a_plan_whose_fix_keeps_it(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    await saved_at_five(fix_lab, use_case_id, **ANOTHER_ZONE)
+
+    await fix_keeps_new_york(fix_lab, use_case_id, 2)
+
+
+async def test_a_planner_layout_in_another_time_zone_gives_a_plan_whose_fix_keeps_it(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(Facts, "known", cards_known)
+    use_case_id = await planner_layout(fix_lab, **ANOTHER_ZONE)
+
+    await fix_keeps_new_york(fix_lab, use_case_id, 1)
+
+
+async def test_a_fix_after_the_team_s_time_zone_moved_keeps_the_zone_the_workflow_runs_on(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The team's time zone setting moved to New York since the workflow went live on the old
+    one. Its fix kept the drafted revision's plan and moved the workflow's runs to New York."""
+    use_case_id = await fix_lab.set_up_and_stop()
+    monkeypatch.setattr(fix_lab.lab.drafted, "_zone", NEW_YORK)
+
+    ran = await fix_lab.lab.drafted.version_plan(use_case_id, 1)
+    assert ran is not None
+    laid = await fix_lab.lab.drafted.fix_laid(ran, fixed(ran.plan), ran.sources)
+
+    assert laid is not None
+    assert (laid.document["settings"]["timezone"], laid.grade) == (TEAM_TIME_ZONE.key, "can_run")
+
+
+async def test_a_fix_of_a_version_in_another_time_zone_keeps_it_up_to_the_test_run(
+    fix_lab: FixLab,
+):
+    """W10f, finding 3: the offer said "works only on a version the platform made or approved".
+    Now the fix keeps New York, the Approver reads it as a risk note, approves that document by
+    its digest, and the test run runs it."""
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id, settings=ANOTHER_ZONE)
+    await fix_lab.stop(use_case_id, version=2)
+
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (True, None)
+    asked = await fix_lab.ask()
+    await fix_lab.proven()
+    stored = await fix_lab.store()
+    assert stored.status_code == 200, stored.text
+    assert (await fix_lab.propose(**stored.json())).json() == {"refused": None}
+    pressed = await fix_lab.deploy(asked["fix_id"])
+    assert pressed.status_code == 202, pressed.text
+    approval_id = pressed.json()["approval_id"]
+
+    page = await fix_lab.page(approval_id)
+    assert page["report"]["grade"] == "can_run"
+    assert [(f["rule"], f["clears"]) for f in page["report"]["flags"]] == [
+        ("other_time_zone", "note")
+    ]
+    assert {c["check"]: c["passed"] for c in page["fix"]["checks"]}["safety_check"] is True
+    yes = await fix_lab.decide(approval_id, "bob")
+    assert yes.status_code == 201, yes.text
+    await fix_lab.work()
+    [tried] = fix_lab.tries.tried
+    assert workflow_digest_of(tried) == page["digest"]
+    assert tried["settings"]["timezone"] == NEW_YORK

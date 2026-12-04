@@ -409,9 +409,13 @@ def grade(
     error_workflow: str | None,
     time_zone: str,
     known: KnownOptions | None = None,
+    *,
+    kept_zone: str | None = None,
 ) -> Graded:
     """Every stop and risk note in the version. `time_zone` is the team time zone, which every
-    workflow runs on. With no `known`, no key counts as the platform's and no list is checked."""
+    workflow runs on. A fix keeps `kept_zone`, the one the version it fixes runs on, so that zone
+    is a risk note, not a stop (ADR 0055, amended 5 Dec 2026). With no `known`, no key counts as
+    the platform's and no list is checked."""
     try:
         flow = read_flow(document)
     except Unreadable as unreadable:
@@ -420,7 +424,7 @@ def grade(
     findings: list[Finding] = [
         *_guarding(flow, keys, NO_ADDRESSES if known is None else known.addresses),
         *_triggers(flow),
-        *_settings(flow, error_workflow, time_zone),
+        *_settings(flow, error_workflow, time_zone, kept_zone),
         *_parameters(flow),
         *_places(flow),
         *_words(flow),
@@ -1324,16 +1328,20 @@ def _triggers(flow: Flow) -> Iterable[Finding]:
 NOT_REPORTED = "Its failures do not go to the platform’s error workflow."
 
 
-def _settings(flow: Flow, error_workflow: str | None, time_zone: str) -> Iterable[Finding]:
+def _settings(
+    flow: Flow, error_workflow: str | None, time_zone: str, kept_zone: str | None
+) -> Iterable[Finding]:
     settings = flow.settings
     if error_workflow is None or settings.get("errorWorkflow") != error_workflow:
         yield _found("no_error_workflow", None, NOT_REPORTED)
-    if settings.get("timezone") != time_zone:
-        yield _found(
+    zone = settings.get("timezone")
+    if zone != time_zone:
+        yield Finding(
             "other_time_zone",
             None,
             f"It does not run on {zone_words(time_zone)}. "
             "Save its schedule again, or change its time zone in n8n.",
+            clears=Note() if kept_zone is not None and zone == kept_zone else None,
         )
     if settings.get("saveManualExecutions") is not True:
         yield _found("test_runs_not_kept", None, "n8n does not keep its test runs.")

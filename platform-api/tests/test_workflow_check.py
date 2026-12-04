@@ -1896,6 +1896,18 @@ def test_a_version_that_breaks_a_rule_runs_only_when_the_rule_is_a_note(rule: st
     assert [f.rule for f in graded.notes] == ([rule] if FATES[rule] == "note" else [])
 
 
+def test_a_fix_on_the_time_zone_its_version_runs_on_is_a_risk_note_and_any_other_stops() -> None:
+    """A fix keeps the time zone of the version it fixes (ADR 0055, amended 5 Dec 2026), so the
+    Approver reads that zone under What looks risky. A fix on any other zone still stops."""
+    document = setting("timezone", "America/New_York")()
+
+    kept = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED, kept_zone="America/New_York")
+    moved = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED, kept_zone="Europe/London")
+
+    assert (kept.grade, [f.rule for f in kept.notes]) == ("can_run", ["other_time_zone"])
+    assert (moved.grade, [f.rule for f in moved.stops]) == ("cant_run", ["other_time_zone"])
+
+
 def test_only_a_stop_is_one_n8n_would_run_whatever_the_platform_says() -> None:
     """A note about one of n8n's own blocks is no longer kept off: n8n runs it, once deployed."""
     for rule, make in BREAKS.items():

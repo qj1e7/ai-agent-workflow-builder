@@ -206,6 +206,7 @@ from platform_api.orchestration import (
     holds_a_key,
     set_up_ended,
     workflow_digest,
+    zone_name,
 )
 from platform_api.shared import ApprovalId, Digest, Principal, Role, UserId, new_id
 
@@ -586,6 +587,17 @@ class VersionPlan:
     sources: Sources
     made: Maker
     """Who first made the workflow, which a fix's layout names on its note."""
+    time_zone: str
+    """The time zone the version runs on, as its document holds it. A fix keeps it, so the fix
+    changes only the failed part even once the team's time zone setting moved (W10f, finding 3)."""
+
+
+def runs_on(document: Mapping[str, Any], team_zone: str) -> str:
+    """The time zone a version runs on: its document's own, else the team's."""
+    settings = document.get("settings")
+    return zone_name(
+        cast(Mapping[str, Any], settings) if isinstance(settings, Mapping) else {}, team_zone
+    )
 
 
 def answered_sources(base: Sources, plan: WorkflowPlan, answered_by: UserId) -> dict[str, Source]:
@@ -816,6 +828,7 @@ class DraftedWorkflows:
                         digest,
                         revision.sources,
                         kept.made,
+                        runs_on(document, self._zone),
                     )
         fixed = await (
             await conn.execute(
@@ -838,7 +851,14 @@ class DraftedWorkflows:
                 else answered_sources(base.sources, plan, UserId(answered))
             )
             return VersionPlan(
-                use_case_id, number, base.drafted_id, plan, digest, sources, base.made
+                use_case_id,
+                number,
+                base.drafted_id,
+                plan,
+                digest,
+                sources,
+                base.made,
+                runs_on(document, self._zone),
             )
         changed = await (
             await conn.execute(
@@ -878,7 +898,14 @@ class DraftedWorkflows:
                 plan = never_guessed(read.plan)
                 return await self._laid_as_held(
                     VersionPlan(
-                        use_case_id, number, None, plan, digest, dict(read.sources), "planner"
+                        use_case_id,
+                        number,
+                        None,
+                        plan,
+                        digest,
+                        dict(read.sources),
+                        "planner",
+                        runs_on(document, self._zone),
                     ),
                     document,
                 )
@@ -921,6 +948,7 @@ class DraftedWorkflows:
                 workflow_digest(document),
                 sources,
                 base.made,
+                runs_on(document, self._zone),
             ),
             document,
         )
@@ -931,8 +959,8 @@ class DraftedWorkflows:
         """The plan read back from the version's document, only if it lays out, as a fix of it
         is laid out, to that document as n8n runs it (`run_digest`) under the same name. A
         read-back that lost something would show on the fix's page as no change, while the fix
-        changes it (the Fable review of W10b, minor 3). The error workflow is the version's own,
-        as every layout sets it again."""
+        changes it (the Fable review of W10b, minor 3). The error workflow and the time zone are
+        the version's own, as every layout sets them again."""
         settings = document.get("settings")
         error_workflow = (
             cast(Mapping[str, Any], settings).get("errorWorkflow")
@@ -942,7 +970,7 @@ class DraftedWorkflows:
         if not isinstance(error_workflow, str):
             return None
         laid = await self._check(
-            read.use_case_id, read.plan, error_workflow, read.sources, read.made
+            read.use_case_id, read.plan, error_workflow, read.sources, read.made, read.time_zone
         )
         if run_digest(laid) != run_digest(document) or laid.get("name") != document.get("name"):
             return None
@@ -959,16 +987,19 @@ class DraftedWorkflows:
         sources: Sources,
         document: Mapping[str, Any] | None = None,
     ) -> FixLaid | None:
-        """A fixed plan laid out as the next version of the version `ran`, with the platform's
-        keys, or the `document` stored for it, graded and reported under today's rules. None
-        while n8n's error workflow isn't loaded."""
+        """A fixed plan laid out as the next version of the version `ran`, on the time zone that
+        version runs on, with the platform's keys, or the `document` stored for it, graded and
+        reported under today's rules. None while n8n's error workflow isn't loaded."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         if error_workflow is None:
             return None
         if document is None:
-            document = await self._check(ran.use_case_id, plan, error_workflow, sources, ran.made)
-        graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
-        report, _, _ = await self._report(document, plan, sources, None)
+            document = await self._check(
+                ran.use_case_id, plan, error_workflow, sources, ran.made, ran.time_zone
+            )
+        known = await self._facts.known()
+        graded = grade(dict(document), error_workflow, self._zone, known, kept_zone=ran.time_zone)
+        report, _, _ = await self._report(document, plan, sources, None, ran.time_zone)
         return FixLaid(dict(document), graded.grade, report)
 
     async def start(
@@ -2022,7 +2053,7 @@ class DraftedWorkflows:
         sources: Sources,
         made: Maker,
     ) -> Laid:
-        document = await self._check(use_case_id, plan, error_workflow, sources, made)
+        document = await self._check(use_case_id, plan, error_workflow, sources, made, self._zone)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
         findings = [{"rule": f.rule, "block": f.block, "text": f.text} for f in graded.findings]
         return Laid(document, graded.grade, findings)
@@ -2034,17 +2065,18 @@ class DraftedWorkflows:
         error_workflow: str,
         sources: Sources,
         made: Maker,
+        time_zone: str,
     ) -> dict[str, Any]:
-        """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
-        asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's
-        set-up does."""
+        """Laid out on `time_zone` with what every layout adds and the Ask an Approver steps the
+        plan has, each asking as many Approvers as who approves says, then the platform's keys,
+        as Made in n8n's set-up does."""
         laid = lay_out_drafted(
             DraftedLayout(
                 use_case_id,
                 f"{self._public_base_url}/workflows/{use_case_id}",
                 counted(plan, sources),
                 error_workflow,
-                self._zone,
+                time_zone,
                 made,
             ),
             {s.id: s.value for s in plan.settings if s.value is not None},
@@ -2071,8 +2103,9 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         sources: Sources,
         viewer: UserId | None,
+        kept_zone: str | None = None,
     ) -> tuple[WorkflowReport, tuple[SettingNow, ...], Mapping[UserId, str]]:
-        """Code's report of a laid-out plan under today's rules."""
+        """Code's report of a laid-out plan under today's rules. A fix keeps `kept_zone`."""
         error_workflow = None if self._n8n is None else await self._n8n.error_workflow_id()
         known = await self._facts.known()
         cards = {c.card_id: c for c in await self._cards.list()}
@@ -2085,7 +2118,7 @@ class DraftedWorkflows:
                 cards,
                 report_settings(settings, viewer, names),
             ),
-            Team(error_workflow, self._zone, known, tell_flow=self._tell_flow),
+            Team(error_workflow, self._zone, known, tell_flow=self._tell_flow, kept_zone=kept_zone),
         )
         return report, settings, names
 
