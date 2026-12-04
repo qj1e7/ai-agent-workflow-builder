@@ -1537,10 +1537,11 @@ class NodeCalls:
         self, uow: UnitOfWork, record: RunRecord, admitted: Admitted, call: NodeCall, url: str
     ) -> CallResult:
         """Asks for a yes on the run's proposal, held in n8n (ENGINE-PLAN 2.3.4), and before the
-        steps the deploy record says this step guards (DG-ASK). With nothing proposed, it asks
-        only when one of n8n's own blocks that could change something comes after its Yes exit,
-        and on a yes the run carries on. Otherwise the block leaves by Nothing to change. A test
-        run stops here and asks nobody."""
+        steps the deploy record says this step guards (DG-ASK). With nothing proposed, a step
+        after a proposal asks only when one of n8n's own blocks that could change something comes
+        after its Yes exit, and leaves by Nothing to change otherwise. Any other step asks about
+        the items it holds (walk 9, major M1). On a yes with nothing proposed the run carries on.
+        A test run stops here and asks nobody."""
         working = record.state
         assert isinstance(working, Working) and isinstance(call.work, AskCall)
         actions, left_out = await self._still_to_make(uow, record)

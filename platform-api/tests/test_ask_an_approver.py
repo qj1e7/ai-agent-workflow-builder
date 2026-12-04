@@ -1,8 +1,9 @@
 """Ask an Approver as a step an Operator chooses (ADR 0061, section 4, DG-ASK). With nothing
-proposed it asks when one of n8n's own blocks that could change something comes after its Yes
-exit, waits for one or two Approvers who are not parties, one after the other, carries the run on
-by Yes with the items the Approvers saw, and stops by No or No answer. The count and what the step
-guards come from the deploy record of the version that runs, never from the block's call."""
+proposed it asks when nothing before it proposes, or when one of n8n's own blocks that could
+change something comes after its Yes exit (walk 9, major M1). It waits for one or two Approvers
+who are not parties, one after the other, carries the run on by Yes with the items the Approvers
+saw, and stops by No or No answer. The count and what the step guards come from the deploy record
+of the version that runs, never from the block's call."""
 
 import json
 from dataclasses import replace
@@ -48,6 +49,7 @@ from platform_api.orchestration.runs import (
 )
 from platform_api.orchestration.service import Decided, DecisionRefused
 from platform_api.orchestration.store import RunRecord, Store
+from platform_api.orchestration.workflow_check import ASK_EXITS
 from platform_api.orchestration.write_actions import digest
 from platform_api.shared import ApprovalId, N8nExecutionId, RunId
 from tests.support import ALICE, BOB, NOW, SPEC
@@ -55,6 +57,8 @@ from tests.test_access_review import access_review
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
 from tests.test_n8n_wait import ERIN, NODE_KEY, PROPOSE, TWO_WORKING_DAYS_LATER, resume_url
 from tests.test_n8n_write import Writes, w
+from tests.test_scenarios import block, ours, to
+from tests.test_workflow_report import fastapi
 
 pytestmark = pytest.mark.anyio
 
@@ -108,11 +112,14 @@ async def test_a_step_that_guards_a_change_of_n8n_s_own_asks_with_nothing_propos
     assert await w.h.kinds(run.run_id) == ["run_created", "execution_linked", "approval_requested"]
 
 
-async def test_a_step_with_nothing_proposed_and_no_change_of_n8n_s_after_it_asks_nobody(
+async def test_the_release_check_with_nothing_proposed_still_leaves_by_nothing_to_change(
     w: Writes,
 ):
-    """The release check with no new release asks nobody, as before DG-ASK."""
-    deployed_with(w, AskStep(1, (TELL,)))
+    """Its Version checker proposes before the step on every path, so a run that proposed nothing
+    has nothing to ask about, as before DG-ASK. Only our write follows the step."""
+    step = ask_steps(fastapi())[ASK]
+    assert step.after_a_proposal and not step.asks_with_nothing_proposed
+    deployed_with(w, step)
     assert await ask(w) == NothingToChange()
     run = await w.run()
     assert run.state == Succeeded(run.run_id, Outcome.NOTHING_TO_WRITE, ())
@@ -553,3 +560,119 @@ async def test_the_page_tells_a_number_from_text_that_reads_the_same(w: Writes):
         ("ids", '["u1"]', "list"),
         ("more", '{"a": 1}', "fields"),
     ]
+
+
+# Walk 9, major M1: a step with nothing before it that proposes
+
+EDIT, EDITED = "Edit Fields", "Edit Fields1"
+BY_HAND = "When clicking ‘Execute workflow’"
+
+
+def new_workflow_8() -> dict[str, Any]:
+    """Walk 9's New workflow 8 as its version 2 is stored: started by hand or from the Portal,
+    Record the run, an Edit Fields, then Ask an Approver set to 2, whose Yes exit leads to a
+    second Edit Fields. Nothing before the step proposes a change, and nothing after it changes
+    anything outside n8n."""
+
+    def edit(name: str, field: str, value: str) -> dict[str, Any]:
+        assignment = {"id": f"id-{field}", "name": field, "type": "string", "value": value}
+        return block(name, "n8n-nodes-base.set", 3.4, assignments={"assignments": [assignment]})
+
+    nodes = [
+        block(BY_HAND, "n8n-nodes-base.manualTrigger"),
+        ours("Start from the Portal", "StartFromPortal"),
+        ours("Record the run", "RecordTheRun"),
+        edit(EDIT, "status", "ok"),
+        ours(ASK, "AskForYes", approvers=2),
+        edit(EDITED, "approved", "yes"),
+    ]
+    connections = {
+        BY_HAND: to("Record the run"),
+        "Start from the Portal": to("Record the run"),
+        "Record the run": to(EDIT),
+        EDIT: to(ASK),
+        ASK: {"main": [[], [{"node": EDITED, "type": "main", "index": 0}]]},
+    }
+    return {"name": "New workflow 8", "nodes": nodes, "connections": connections, "settings": {}}
+
+
+def led_to(document: dict[str, Any], step: str, exit_: str) -> list[str]:
+    """The blocks n8n runs when the step leaves by this exit (AskForYes.node.ts, EXITS)."""
+    outputs = document["connections"][step]["main"]
+    index = ASK_EXITS.index(exit_)
+    return [link["node"] for link in outputs[index]] if index < len(outputs) else []
+
+
+def test_a_step_with_nothing_before_it_that_proposes_asks_with_nothing_proposed():
+    step = ask_steps(new_workflow_8())[ASK]
+    assert step == AskStep(2, (), after_a_proposal=False)
+    assert step.asks_with_nothing_proposed
+
+
+def test_safety_a_step_some_path_reaches_with_no_proposal_before_it_asks():
+    """Deny by default: a run on the path around the Version checker proposed nothing, and the
+    step can't tell which path it came by."""
+    document = fastapi()
+    document["connections"]["Read release"]["main"][0].append(
+        {"node": "Newer?", "type": "main", "index": 0}
+    )
+    assert ask_steps(document)[ASK].asks_with_nothing_proposed
+
+
+def test_safety_a_turned_off_block_proposes_nothing():
+    document = fastapi()
+    next(n for n in document["nodes"] if n["name"] == "Compare")["disabled"] = True
+    assert ask_steps(document)[ASK].asks_with_nothing_proposed
+
+
+async def test_safety_new_workflow_8_asks_two_approvers_and_yes_carries_on_to_its_next_step(
+    w: Writes,
+):
+    """Walk 9, major M1: it left by Nothing to change, so nobody was asked and “Edit Fields1”
+    never ran, while every page said each run waits for 2 Approvers. The two Approvers come one
+    after the other, and neither is a party: Alice deployed it."""
+    deployed_with(w, ask_steps(new_workflow_8())[ASK])
+    answer = await ask(w)
+    approval_id = await w.approval_id()
+    assert answer == Waiting(approval_id)
+    run = await w.run()
+    assert isinstance(run.state, AwaitingApproval) and run.state.on_yes == "carry_on"
+    assert await w.decide(ALICE, step=0) == DecisionRefused(Refusal.OWN_WORK)
+    assert isinstance(await w.decide(BOB, step=0), Decided)
+    await w.tick()
+    assert w.waits.posts == [], "one Approver is not enough"
+    assert await w.decide(BOB, step=1) == DecisionRefused(Refusal.DECIDED_EARLIER_STEP)
+    assert isinstance(await w.decide(ERIN, step=1), Decided)
+    await w.tick()
+    [(_, body)] = w.waits.posts
+    assert (body["decision"], json.loads(body["items"])) == ("yes", list(LEAVERS))
+    assert node_accepts(body, "101")
+    assert led_to(new_workflow_8(), ASK, "Yes") == [EDITED]
+    run = await w.run()
+    assert isinstance(run.state, Working) and run.state.execution == "101"
+
+
+async def test_new_workflow_8_leaves_by_no_when_an_approver_declines(w: Writes):
+    deployed_with(w, ask_steps(new_workflow_8())[ASK])
+    await ask(w)
+    await w.decide(BOB, Verdict.DECLINE)
+    await w.tick()
+    assert isinstance((await w.run()).state, Rejected)
+    [(_, body)] = w.waits.posts
+    assert body["decision"] == "no" and node_accepts(body, "101")
+    assert EDITED not in led_to(new_workflow_8(), ASK, "No")
+
+
+async def test_safety_a_test_run_of_new_workflow_8_stops_at_the_step_and_asks_nobody(w: Writes):
+    deployed_with(w, ask_steps(new_workflow_8())[ASK])
+    run_id = RunId("run_test")
+    record = RunRecord(
+        run_id, SPEC, BOB.user_id, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
+    )
+    async with w.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    w.started("101", "manual", start.nonce)
+    assert await ask(w) == TEST_RUN_STOPS
+    assert (await w.run()).state == Succeeded(run_id, Outcome.TEST_PASSED, ())
+    assert await w.rows("SELECT 1 FROM orchestration.approval_requests") == []

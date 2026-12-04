@@ -215,10 +215,17 @@ class AskStep:
     approvers: int
     """How many Approvers decide, one after the other: 1 or 2."""
     guards: tuple[GuardedStep, ...]
+    after_a_proposal: bool = False
+    """Every path to the step passes one of our blocks that adds to a run's proposal, as the
+    version's document lays it out (`workflow_check.after_a_proposal`). False for a record that
+    doesn't say, so its step asks (walk 9, major M1)."""
 
     @property
     def asks_with_nothing_proposed(self) -> bool:
-        return any(step.changes for step in self.guards)
+        """A run that proposed nothing gives a step after a proposal nothing to ask about, unless
+        one of n8n's own blocks that could change something comes after its Yes exit. Any other
+        step asks about the items it holds."""
+        return not self.after_a_proposal or any(step.changes for step in self.guards)
 
 
 ASKED_ITEMS_LIMIT: Final = 100
@@ -399,8 +406,9 @@ class Deployed:
     never saw, and the run's log says so."""
     asks: Mapping[str, AskStep] | None = None
     """Each Ask an Approver step, by block name, with its Approver count and what it guards. None
-    until the deploys' worker works them out, for a record from before DG-ASK: until then its
-    steps ask nobody. A step the record doesn't name never asks (`step_of`)."""
+    until the deploys' worker works them out, for a record from before DG-ASK or one builder 0050
+    cleared: until then its steps ask nobody. A step the record doesn't name never asks
+    (`step_of`)."""
 
 
 @dataclass(frozen=True)

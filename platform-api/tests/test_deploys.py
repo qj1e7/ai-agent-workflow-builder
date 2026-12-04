@@ -926,6 +926,54 @@ async def test_the_worker_works_out_a_record_s_steps_and_leaves_its_systems_as_p
     assert after.described is not None and after.described.systems == (pressed,)
 
 
+WORK_OUT_AGAIN: LiteralString = importlib.import_module(
+    "platform_api.migrations.builder.versions.0050_asks_after_a_proposal"
+).WORK_OUT_AGAIN
+
+
+async def test_steps_recorded_before_they_said_what_comes_before_them_are_worked_out_again(
+    lab: Lab, postgres: PostgresUrls
+):
+    """Walk 9, major M1. Steps recorded before say nothing of a proposal before them, and such a
+    step asks. Builder 0050 forgets them and the worker works them out again from the version, so
+    the access review's step, after no proposal, asks, and the release check's, after its Version
+    checker, still leaves a run that proposed nothing by Nothing to change."""
+    documents = {"uc_access": access_review(), "uc_release": lay_out(RELEASE_CHECK)}
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        for use_case, document in documents.items():
+            _use_case(conn, use_case, draft=False)
+            conn.execute(
+                "UPDATE builder.use_case_versions SET document = %s WHERE use_case_id = %s",
+                (json(document), use_case),
+            )
+            before = {
+                name: {"approvers": step.approvers, "guards": [vars(g) for g in step.guards]}
+                for name, step in ask_steps(document).items()
+            }
+            conn.execute(
+                "INSERT INTO builder.deploys (deploy_id, use_case_id, state, pressed_by,"
+                " pressed_at, approval, version, n8n_workflow_id, n8n_version_id, settings,"
+                " run_digest, systems, writes, asks) VALUES (%s, %s, 'on', 'carol', %s,"
+                " 'before_adr_0061', 1, %s, 'v1', '{}', 'dg', '[]', '[]', %s)",
+                (f"dep_{use_case}", use_case, NOW, f"wf_{use_case}", json(before)),
+            )
+        conn.execute(WORK_OUT_AGAIN)
+    assert lab.deploys is not None
+    forgotten = await lab.deploys.record_of("wf_uc_access", "v1")
+    assert forgotten is not None and forgotten.asks is None
+
+    await lab.deploys.work_once()
+
+    access = await lab.deploys.record_of("wf_uc_access", "v1")
+    release = await lab.deploys.record_of("wf_uc_release", "v1")
+    assert access is not None and access.asks is not None
+    assert release is not None and release.asks is not None
+    assert access.asks == ask_steps(access_review())
+    assert release.asks == ask_steps(lay_out(RELEASE_CHECK))
+    assert access.asks["Ask 2 Approvers"].asks_with_nothing_proposed
+    assert not release.asks["Ask an Approver"].asks_with_nothing_proposed
+
+
 def test_a_system_recorded_with_no_address_is_never_in_place():
     """DG4 safety review, minor 11. A system the platform held no address for is recorded with
     none, and two nulls must never read as the same address."""

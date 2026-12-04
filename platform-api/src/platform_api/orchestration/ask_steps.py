@@ -3,8 +3,9 @@
 A step guards the blocks a run reaches from its Yes exit before the next Ask an Approver step.
 The deploy record keeps each step with its Approver count and those blocks, as the Approver reads
 them, and the gateway reads the step from the record of the version that runs, never from the
-block's call. With nothing proposed, a step asks only when it guards one of n8n's own blocks that
-could change something, so a step that guards only our blocks asks about nothing.
+block's call. With nothing proposed, a step after a proposal asks only when it guards one of n8n's
+own blocks that could change something, so the release check with no new release asks nobody. Any
+other step asks about the items it holds on each run (walk 9, major M1).
 
 Pure."""
 
@@ -16,6 +17,7 @@ from pydantic import JsonValue
 
 from platform_api.orchestration.workflow_check import (
     Flow,
+    after_a_proposal,
     after_yes,
     asked_before_writes,
     asks,
@@ -44,6 +46,13 @@ class Guarded:
     """Those of them that can change the items on their way to one that changes something, as an
     Edit Fields between the step and a removal, so the Approvers' items may not be what it acts
     on (the Fable review of DG-ASK, major 2)."""
+    after_a_proposal: bool = False
+    """Every path to the step passes one of our blocks that adds to a run's proposal
+    (`workflow_check.after_a_proposal`)."""
+
+    @property
+    def asks_with_nothing_proposed(self) -> bool:
+        return not self.after_a_proposal or bool(self.changes)
 
 
 def approvers_of(parameters: Mapping[str, JsonValue]) -> int:
@@ -67,14 +76,17 @@ def guarded_by_asks(document: Mapping[str, Any]) -> tuple[Guarded, ...]:
     them. Raises Unreadable for a document that is not an n8n workflow's shape."""
     flow = read_flow(document)
     changes = frozenset(w.block for w in asked_before_writes(document) if not w.ours)
+    proposed = after_a_proposal(flow)
     return tuple(
-        _guarded(flow, block.name, approvers_of(block.parameters), changes)
+        _guarded(flow, block.name, approvers_of(block.parameters), changes, proposed)
         for block in flow.blocks.values()
         if asks(flow, block.name)
     )
 
 
-def _guarded(flow: Flow, ask: str, approvers: int, changes: frozenset[str]) -> Guarded:
+def _guarded(
+    flow: Flow, ask: str, approvers: int, changes: frozenset[str], proposed: frozenset[str]
+) -> Guarded:
     after = after_yes(flow, ask)
     changed = after & changes
     return Guarded(
@@ -87,6 +99,7 @@ def _guarded(flow: Flow, ask: str, approvers: int, changes: frozenset[str]) -> G
             for name in after
             if _kind(flow, name) in RESHAPES and _leads_to(flow, name, after, changed)
         ),
+        ask in proposed,
     )
 
 
