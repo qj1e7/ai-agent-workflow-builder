@@ -160,6 +160,15 @@ class Ledger:
             needs.append("the checker's pass")
         return needs
 
+    def every_scenario_passed(self) -> bool:
+        """Every scenario ran on the current draft, one applies, none failed, and no block waits
+        for a scenario to reach it: another scenario can change nothing, so none is asked for."""
+        draft = self.current()
+        if draft is None or not self.scenarios or not draft.applies() or draft.failed():
+            return False
+        ran = all(name in draft.results for name in self.scenarios)
+        return ran and NEEDS_THE_GAPS not in self.done_needs()
+
     def simulated_before(self, draft: DraftTried) -> DraftTried | None:
         """The last draft before this one that the simulation ran."""
         earlier = self.drafts[: self.drafts.index(draft)]

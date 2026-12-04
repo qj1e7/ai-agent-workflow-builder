@@ -18,7 +18,7 @@ CASES = {case.id: case for case in REFINE.cases()}
 REFINED = (
     "refined-in-one-round",
     "gap-covered-unchanged",
-    "refine-cover-no-answer-still-hands-in",
+    "refine-cover-after-every-case-passed-is-refused",
 )
 
 
@@ -135,19 +135,18 @@ def test_the_refine_job_is_not_in_the_paid_runner():
 @pytest.mark.parametrize(
     "case",
     [
-        CASES["refine-cover-no-answer-still-hands-in"],
-        next(c for c in FIX.cases() if c.id == "cover-no-answer-still-hands-in"),
+        CASES["refine-cover-after-every-case-passed-is-refused"],
+        next(c for c in FIX.cases() if c.id == "cover-after-every-case-passed-is-refused"),
     ],
     ids=["refinement", "fix"],
 )
-def test_a_cover_ask_with_no_answer_is_a_refused_call_and_the_draft_still_goes_in(case: FixCase):
-    """A writer that times out, has no calls left or has no model brings no answer. That is a
-    refused call, so a fix or a refinement that can hand in still does. Only an answer that
-    brings nothing new ends the rounds for no progress."""
+def test_a_cover_ask_once_every_case_passed_is_refused_and_the_draft_still_goes_in(case: FixCase):
+    """Walk 9, m4: once every case passed, another scenario can change nothing, so code refuses
+    the ask before the writer is asked, and a fix or a refinement that can hand in still does."""
     run = run_case(case)
     assert isinstance(run.fixing.outcome, HandedIn)
     assert run.fixing.ledger.refused == ["write_scenarios"]
-    assert run.fakes.scenario_writer.covers[-1] == ["Make the ticket"]
+    assert run.fakes.scenario_writer.covers == [[]], "only the first scenarios were asked for"
 
 
 def test_a_cover_ask_that_brings_nothing_new_still_ends_for_no_progress():

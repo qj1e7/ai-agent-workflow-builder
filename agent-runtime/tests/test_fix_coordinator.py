@@ -30,6 +30,7 @@ from evals.fix import (
     request_of,
     run_case,
 )
+from langchain_core.messages import ToolMessage
 
 from agent_runtime.contract import CauseFound, PlanBlock, PlanWire, WorkflowPlan
 from agent_runtime.fixing import coordinator
@@ -137,6 +138,44 @@ def test_the_hand_back_gives_the_cause_and_each_round_tried():
     assert outcome.cause is not None and outcome.cause.failed_part == [READ]
     assert [(r.round, r.passed, r.scenarios) for r in outcome.rounds] == [(1, 2, 3), (2, 2, 3)]
     assert [(f.name, f.step) for f in outcome.rounds[1].failed] == [("Nothing new", READ)]
+
+
+def test_once_every_case_passed_no_more_scenarios_are_asked_for():
+    """Walk 9, m4: round 1 passed 3 of 3, then the coordinator asked the Scenario writer to reach
+    a block no case reached, and the log read "I asked the Scenario writer for scenarios, but it
+    didn’t answer." Once every case passed, code names no block to reach and refuses the ask, so
+    no paid call and no failure line follow a success."""
+    base = case(
+        "fixable-renamed-repository",
+        baseline_not_reached=["Make the ticket"],
+        replies=turns(
+            ("find_cause", {"look_at": None}),
+            ("write_scenarios", {"cover": []}),
+            ("draft_fix", {"change_only": [READ], "failed_scenarios": []}),
+            ("simulate", {"scenarios": []}),
+            ("write_scenarios", {"cover": ["Make the ticket"]}),
+            ("check_version", {}),
+            ("hand_in", {}),
+        ),
+    )
+    run = run_case(base)
+    assert isinstance(run.fixing.outcome, HandedIn)
+    assert played(run).count("scenario_writer") == 1, "no ask after every case passed"
+    assert [h.to for h in handoffs_of(run.fakes)] == [
+        "troubleshooter",
+        "scenario_writer",
+        "fix_drafter",
+        "simulation",
+        "checker",
+    ]
+    assert run.fixing.ledger.refused == ["write_scenarios"]
+    assert isinstance(run.chat, RecordedChat)
+    [answer] = [
+        m.content
+        for m in run.chat.seen[-1]
+        if isinstance(m, ToolMessage) and '"found":"ran"' in str(m.content)
+    ]
+    assert '"not_reached":[]' in str(answer), "a block to reach only while a case still needs one"
 
 
 def test_the_fix_drafter_gets_only_the_blocks_named_and_the_failed_scenarios_with_why():
