@@ -161,8 +161,27 @@ def test_a_card_run_keeps_its_agent_s_whole_report_beside_the_one_line_summary()
     )
     result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
     assert isinstance(result, TaskFinished)
-    assert result.output.report == report
+    assert result.output.report == report.replace("**", "")
     assert len(result.output.summary) <= 300 and "\n" not in result.output.summary
+
+
+def test_a_card_run_hands_on_its_report_as_plain_text():
+    """Walk 5, minor 10: what the run read showed the agent's Markdown, ** and all. The report
+    keeps its words and line breaks, and loses only the marks."""
+    report = (
+        "# Result\n"
+        "I found **one** new release of `langgraph`.\n\n"
+        "- **Release:** [1.2.25](https://github.com/langchain-ai/langgraph/releases/tag/1.2.25)\n"
+        "- __Jira:__ nothing found"
+    )
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    assert result.output.report == (
+        "Result\n"
+        "I found one new release of langgraph.\n\n"
+        "- Release: 1.2.25 (https://github.com/langchain-ai/langgraph/releases/tag/1.2.25)\n"
+        "- Jira: nothing found"
+    )
 
 
 def test_a_report_past_1000_characters_is_cut_with_dots_and_the_contract_holds_none_longer():

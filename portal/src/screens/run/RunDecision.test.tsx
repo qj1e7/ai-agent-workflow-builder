@@ -231,6 +231,18 @@ describe('the run page’s decision, for a request that proposes nothing', () =>
     expect(drawn).toContain('&lt;a href=')
   })
 
+  it('draws a long text value whole behind Show all, with no Markdown marks', () => {
+    // Walk 5, minor 10 (M10-*): an agent's summary showed cut with "..." and with raw ** marks.
+    const report = `**Release:** 1.2.25\n${'Checked in full. '.repeat(40)}`
+    const long: ApprovalView = { ...ERIN, read: [{ fields: [{ name: 'summary', value: report, kind: 'text' }] }] }
+    const drawn = draw(long, { found: null, me: 'erin' })
+    expect(drawn).not.toContain('**')
+    expect(drawn).toContain('<details')
+    expect(text(drawn)).toContain('Show all')
+    expect(drawn).toContain('Release: 1.2.25\nChecked in full.')
+    expect(drawn.split('Checked in full.').length - 1, 'every word is there, behind Show all').toBeGreaterThanOrEqual(40)
+  })
+
   it('tells a number, true or false, a list, fields and nothing from text that reads the same', () => {
     const fields = [
       { name: 'code', value: '5', kind: 'text' },
