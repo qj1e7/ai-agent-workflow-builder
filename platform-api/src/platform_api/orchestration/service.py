@@ -204,6 +204,7 @@ from platform_api.orchestration.write_actions import (
     site_name,
 )
 from platform_api.shared import (
+    FINISHED_WITHOUT_THE_CHANGE,
     JIRA_SITE_CHANGED,
     TEAM_TIME_ZONE,
     ApprovalId,
@@ -1924,6 +1925,7 @@ class Orchestrator:
                     pass
 
     async def _expire(self, run_id: RunId, now: datetime) -> None:
+        ended = await self._ended_without_the_change(run_id)
         async with self._db.transaction("orchestration") as uow:
             record = await self._store.load_run(uow, run_id, lock=True)
             if record is None:
@@ -1932,16 +1934,38 @@ class Orchestrator:
                 case Pending() | Working() | Proposed() | Acting() as state:
                     if state.deadline_at > now:
                         return
-                    failure = Failure(
-                        FailureReason.TIMED_OUT,
-                        "The workflow engine did not come back while the run was "
-                        f"{state_name(state)}",
-                        retryable=True,
-                    )
+                    if isinstance(state, Acting) and ended and state.claimant == ended:
+                        failure = Failure(
+                            FailureReason.WORKFLOW_NODE_ERROR,
+                            FINISHED_WITHOUT_THE_CHANGE,
+                            retryable=False,
+                        )
+                    else:
+                        failure = Failure(
+                            FailureReason.TIMED_OUT,
+                            "The workflow engine did not come back while the run was "
+                            f"{state_name(state)}",
+                            retryable=True,
+                        )
                     await self._commit(uow, record, fail(state, failure))
                     await self._store.cancel_outbox(uow, run_id)
                 case _:
                     return
+
+    async def _ended_without_the_change(self, run_id: RunId) -> N8nExecutionId | None:
+        """The execution of a run waiting for its approved change, when n8n says it finished: the
+        change never comes, as when the Ask step's Yes exit leads nowhere. Read before the run's
+        lock, so n8n is never asked while the lock is held."""
+        if self._landing is None:
+            return None
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+        if record is None or not isinstance(record.state, Acting):
+            return None
+        execution = record.state.claimant
+        if execution is None or not await self._landing.ended_well(execution):
+            return None
+        return execution
 
     async def _expire_request(self, run_id: RunId, now: datetime) -> None:
         """Ends a request nobody answered (ADR 0024). Nothing is written, and the execution that

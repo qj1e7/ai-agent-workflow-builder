@@ -140,6 +140,10 @@ class WakeLanding(Protocol):
         """Whether n8n shows the execution running or finished."""
         ...
 
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        """Whether n8n shows the execution finished with success, so it runs no further."""
+        ...
+
 
 class Sealer(Protocol):
     def seal(self, key: str) -> str: ...

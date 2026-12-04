@@ -12,6 +12,7 @@ from platform_api.shared import (
     CANNOT_SEAL,
     DELETED_BEFORE_WORDS,
     DRAFT_CHANGED,
+    FINISHED_WITHOUT_THE_CHANGE,
     GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
     NO_START_BLOCK,
@@ -278,6 +279,19 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
 the same way again, so none is offered a retry, and none is blamed on the workflow engine."""
 
 
+CHANGE_NOT_MADE = "The approved change wasn't made."
+ENDED_WITHOUT_THE_CHANGE = Advice(
+    explanation=FINISHED_WITHOUT_THE_CHANGE,
+    likely_cause="No step after the Ask an Approver step made the change, as when its Yes exit "
+    "leads nowhere, so the run waited for a change that never came.",
+    suggested_action="change_it",
+    suggestion="Change it through a sandbox copy, so the Yes exit leads to the step that makes "
+    "the change. Then start a new run.",
+)
+"""A run that waited for its approved change after n8n finished its execution. A retry can't run
+an execution n8n finished, and the cause is known, so nothing is guessed."""
+
+
 YOURS_IN_N8N: Final[Mapping[str, str]] = {
     SAFETY_STOPS[VERSION_FAILED_CHECK].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look at this "
     "version in n8n, then start a new run once it passes the check.",
@@ -350,6 +364,8 @@ def explain_failure(failure: RunFailedData, n8n_access: bool = False) -> Advice:
 
 
 def _advice_for(failure: RunFailedData) -> Advice:
+    if failure.message == FINISHED_WITHOUT_THE_CHANGE and not failure.retryable:
+        return ENDED_WITHOUT_THE_CHANGE
     stop = _source_stop(failure)
     if stop is not None:
         return source_advice(stop)
@@ -610,12 +626,17 @@ def answers(
     """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
     `n8n_access` whether the person reading them has n8n access."""
     at_the_write = failure.stage == "acting"
+    advice = explain_failure(failure)
     retry = RetryAnswer(
         possible=failure.retryable, asks_again=failure.retryable and not at_the_write
     )
     return Answers(
         what_happened=what_happened(failure, at),
-        what_affected=MAYBE_WRITTEN if at_the_write else NOTHING_WRITTEN,
+        what_affected=CHANGE_NOT_MADE
+        if advice is ENDED_WITHOUT_THE_CHANGE
+        else MAYBE_WRITTEN
+        if at_the_write
+        else NOTHING_WRITTEN,
         safe_to_retry=_safe_to_retry(failure, retry, n8n_access),
         retry=retry,
         next="retry" if retry.possible else _next_step(failure),

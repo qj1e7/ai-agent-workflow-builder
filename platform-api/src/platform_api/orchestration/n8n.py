@@ -1610,6 +1610,10 @@ class N8nExecutions:
         record = await self._record(execution_id, data=False)
         return record is not None and record.status in LANDED
 
+    async def ended_well(self, execution_id: N8nExecutionId) -> bool:
+        record = await self._record(execution_id, data=False)
+        return record is not None and record.status == "success"
+
     async def ran(self, execution_id: N8nExecutionId) -> Mapping[str, str] | None:
         """Each block n8n ran in the execution, with its last try's status. None when n8n could
         not say."""
