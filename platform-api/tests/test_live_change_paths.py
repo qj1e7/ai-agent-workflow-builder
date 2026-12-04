@@ -62,6 +62,7 @@ NOT_N8N: Final[dict[str, str]] = {
     "writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
     "up_writer": "a socket of the sandbox editor's forwarder, to the sandbox n8n only",
     "stdout": "the console",
+    "defaults": "the team's defaults in PostgreSQL (DG14)",
 }
 """Objects that reach no n8n, by the last name of the receiver, with why."""
 HELPERS: Final = frozenset({"write_in_n8n", "put_back"})
@@ -197,7 +198,6 @@ HTTP_CLIENTS: Final[dict[str, str]] = {
     "orchestration/simulated_calls.py": "mock GitHub, in the sandbox stack",
     "orchestration/teams.py": "Teams",
     "orchestration/agents.py": "the agent runtime",
-    "orchestration/slack_channels.py": "Slack",
     "orchestration/tell.py": "the Tell flow in Power Automate",
     "orchestration/simulation_driver.py": "the simulation gateway",
     "monitoring/traces.py": "LangSmith",
