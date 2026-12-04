@@ -46,7 +46,7 @@ async def test_a_live_version_no_deploy_record_counts_for_reads_needs_you_with_t
         assert view["needs_you"] == "fix", "it never reads On"
         assert view["not_deployed"] == NOT_DEPLOYED
     assert deployed["not_deployed"] is None
-    [row] = fix_items([UseCaseView.model_validate(await v.view(use_case_id))])
+    [row] = fix_items([UseCaseView.model_validate(await v.view(use_case_id))], operator=False)
     assert (row.use_case_id, row.why) == (use_case_id, "not_deployed"), "Home's row says the same"
 
 

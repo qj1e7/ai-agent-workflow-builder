@@ -66,9 +66,12 @@ CHANGED_OUTSIDE = USE_CASE.model_copy(
         "state": "changed_outside",
         "next_run_at": None,
         "changed_outside": ["Now runs every day at 7:30.", "Deleted “Ask an Approver”."],
+        "turned_off": "changed_in_n8n",
+        "needs_you": "fix",
     }
 )
-"""Changed in the platform's n8n outside the platform, so the versions sweep turned it off."""
+"""Changed in the platform's n8n outside the platform, so the versions sweep turned it off. An
+Operator reads it, so it needs them."""
 PUT_BACK = USE_CASE
 """The same workflow once an Operator put back the approved version: on again, version 1 still."""
 LAST_RUN = LastRunView(

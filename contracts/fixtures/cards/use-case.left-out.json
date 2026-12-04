@@ -58,6 +58,7 @@
   "start_refused": null,
   "made_in_n8n_by": null,
   "changed_outside": [],
+  "turned_off": null,
   "deployed_with_approval_off": false,
   "went_live": null,
   "keys_renewed": [],

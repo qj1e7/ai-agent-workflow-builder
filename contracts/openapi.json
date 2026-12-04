@@ -9105,10 +9105,12 @@
             "type": "string"
           },
           "why": {
-            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), or it has a stop the safety checker found (cant_run).",
+            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), it has a stop the safety checker found (cant_run), or, for an Operator, the platform turned it off because a system it uses moved (system_moved, Deploy to live again turns it back on) or it was changed in n8n (changed_in_n8n, Put back does).",
             "enum": [
               "cant_run",
-              "not_deployed"
+              "not_deployed",
+              "system_moved",
+              "changed_in_n8n"
             ],
             "title": "Why",
             "type": "string"
@@ -10626,7 +10628,7 @@
             "type": "array"
           },
           "fixes": {
-            "description": "Workflows that are on and can't run, which this person has a button for: a version that needs a fix, or writes the safety checker refused (for an Operator). They are part of Needs you.",
+            "description": "Workflows that can't run, which this person has a button for: a version that needs a fix, or, for an Operator, one the platform turned off. They are part of Needs you.",
             "items": {
               "$ref": "#/components/schemas/FixItem"
             },
@@ -12308,6 +12310,13 @@
       "Note": {
         "maxLength": 1000,
         "minLength": 1,
+        "type": "string"
+      },
+      "OffBecause": {
+        "enum": [
+          "system_moved",
+          "changed_in_n8n"
+        ],
         "type": "string"
       },
       "OfferedOut": {
@@ -19817,6 +19826,17 @@
           "template": {
             "title": "Template",
             "type": "string"
+          },
+          "turned_off": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OffBecause"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "While state is changed_outside, why the platform turned it off: system_moved, a system its deploy record names has another address or account now, so Deploy to live again turns it back on; or changed_in_n8n, someone changed it in n8n, so Put back does. Either way it needs an Operator (needs_you). Null otherwise."
           },
           "use_case_id": {
             "title": "Use Case Id",

@@ -5895,10 +5895,12 @@
           "$ref": "#/$defs/WorkflowName"
         },
         "state": {
+          "description": "turned_off: the platform turned it off, because a system it uses moved or someone changed it in n8n. Nobody paused it, and an Operator turns it back on.",
           "enum": [
             "draft",
             "on",
-            "paused"
+            "paused",
+            "turned_off"
           ],
           "title": "State",
           "type": "string"
