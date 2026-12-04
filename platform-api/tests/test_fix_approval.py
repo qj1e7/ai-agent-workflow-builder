@@ -65,6 +65,7 @@ from platform_api.monitoring import (
     RunCreatedData,
     RunFailedData,
     RunRetriedData,
+    explain_failure,
 )
 from platform_api.orchestration import (
     GITHUB_RELEASES,
@@ -1317,6 +1318,35 @@ async def test_a_stop_on_a_block_s_own_error_is_offered_a_fix_though_it_can_be_r
     assert (offer.can, offer.why_not) == (True, None)
     await fix_lab.ask()
     assert len(fix_lab.runtime.started) == 1
+
+
+async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_run_does(
+    fix_lab: FixLab,
+):
+    """W9a, open point 2: the stop a fix carries had no block and no account of n8n's error, so
+    with no confirmed cause the approval page said "A workflow node could not reach the
+    platform", untrue for a block that stopped on its own setting. The stop now carries both, and
+    the page says what the run's Details say."""
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData)
+    view = await fix_lab.ask()
+    stop = fix_lab.runtime.started[-1].request.stop
+    assert (stop.block, stop.own_error) == (PROPOSE, "setting")
+    await fix_lab.proven()
+    assert (await fix_lab.store()).status_code == 200
+    async with fix_lab.db.transaction("builder") as uow:
+        # A fix a person made in the sandbox has no cause the Fix drafter confirmed.
+        await uow.conn.execute(
+            "UPDATE builder.fixes SET cause = NULL WHERE fix_id = %s", (view["fix_id"],)
+        )
+    proposed = await fix_lab.propose(**(await fix_lab.store()).json())
+    assert proposed.json() == {"refused": None}, proposed.text
+    pressed = await fix_lab.deploy(view["fix_id"])
+    assert pressed.status_code == 202, pressed.text
+    cause = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]["cause"]
+    assert cause == f"n8n stopped the run at “{PROPOSE}”, on an error in one of the block’s settings."
+    assert cause == explain_failure(stopped).likely_cause
 
 
 async def test_the_offer_says_why_when_the_workflow_wasn_t_drafted_here(fix_lab: FixLab):
