@@ -23,7 +23,7 @@ import asyncio
 import re
 import socket
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 from typing import Final, cast
 from urllib.parse import parse_qsl, urlsplit
@@ -116,13 +116,24 @@ async def resolve(host: str) -> frozenset[IpAddress]:
 @dataclass(frozen=True)
 class PlatformAddresses:
     hosts: frozenset[str]
-    """The hosts platform-api's settings name."""
+    """The hosts platform-api's settings name. Each must resolve, now or at its last good lookup,
+    for a name to be judged, unless it is browser-only."""
     services: frozenset[str] = frozenset()
     """PLATFORM_SERVICES. One whose profile is off resolves to nothing, which is fine."""
     resolve: Resolve = resolve
     private_hosts: frozenset[str] = frozenset()
     """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
     team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
+    browser_only_hosts: frozenset[str] = frozenset()
+    """The hosts the platform only hands to people's browsers and never calls, such as the
+    sandbox editor's sandbox.localhost, which may resolve to nothing inside platform-api (walk 4,
+    major 2). Each is still one of `hosts`, so it is refused by name, and its addresses count
+    whenever it resolves."""
+    _last: dict[str, frozenset[IpAddress]] = field(
+        default_factory=dict[str, frozenset[IpAddress]], init=False, compare=False, repr=False
+    )
+    """Each platform host's last good lookup, used while a lookup comes back empty, so a DNS blip
+    neither refuses every save nor lets an address at that service's IP pass."""
 
     def private_unnamed(self, host: str, found: Iterable[IpAddress]) -> bool:
         """True when `host` resolves into a range n8n's SSRF protection refuses, and no setting
@@ -162,19 +173,32 @@ class PlatformAddresses:
 
     async def vetted(self, host: str) -> frozenset[IpAddress]:
         """The addresses `host` resolves to now, or none when it names one of the platform's own
-        hosts, resolves to nothing, or resolves to any address a platform host resolves to now.
-        A platform host that resolves to nothing, such as the sandbox editor's name for people's
-        browsers, is refused by name and judges no other host (walk 4, major 2)."""
+        hosts, resolves to nothing or to any of the platform's own addresses, or when a host
+        platform-api calls has never resolved, as no judgement can be made then."""
         if self.named(host):
             return frozenset()
         found = await self.resolve(host)
         if not found or any(_machine_or_cloud(ip) for ip in found):
             return frozenset()
-        answers = await asyncio.gather(*(self.resolve(own) for own in self.hosts | self.services))
-        own = {carried(ip) for answer in answers for ip in answer}
-        if any(carried(ip) in own for ip in found):
+        own = await self._own_addresses()
+        if own is None or any(carried(ip) in own for ip in found):
             return frozenset()
         return found
+
+    async def _own_addresses(self) -> set[IpAddress] | None:
+        """Every address a platform host resolves to now, or at its last good lookup while it
+        resolves to nothing. None when a host that isn't browser-only has never resolved."""
+        names = sorted(self.hosts | self.services)
+        answers = await asyncio.gather(*(self.resolve(name) for name in names))
+        own: set[IpAddress] = set()
+        for name, answer in zip(names, answers, strict=True):
+            if answer:
+                self._last[name] = answer
+            known = answer or self._last.get(name, frozenset())
+            if not known and name in self.hosts and name not in self.browser_only_hosts:
+                return None
+            own |= {carried(ip) for ip in known}
+        return own
 
     async def reached(self, address: str) -> bool:
         """True when a call to `address` would reach one of the platform's own services, or it
@@ -248,8 +272,10 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
 
 
 def platform_addresses(settings: Settings) -> PlatformAddresses:
+    browsers = [settings.public_base_url]
+    if settings.simulation is not None and settings.simulation.editor_url:
+        browsers.append(settings.simulation.editor_url)
     urls = [
-        settings.public_base_url,
         settings.agent_runtime_url,
         settings.n8n_base_url,
         settings.platform_internal_url,
@@ -263,15 +289,15 @@ def platform_addresses(settings: Settings) -> PlatformAddresses:
         urls.append(settings.langfuse.base_url)
     if settings.simulation is not None:
         urls.append(settings.simulation.url)
-        if settings.simulation.editor_url:
-            urls.append(settings.simulation.editor_url)
     if settings.blocks_api is not None:
         urls.append(settings.blocks_api.url)
-    hosts = frozenset(host for url in urls for host in _setting_hosts(url))
+    called = frozenset(host for url in urls for host in _setting_hosts(url))
+    browser_only = frozenset(host for url in browsers for host in _setting_hosts(url)) - called
     return PlatformAddresses(
-        hosts,
+        called | browser_only,
         frozenset(settings.platform_services),
         private_hosts=frozenset(settings.private_system_hosts),
+        browser_only_hosts=browser_only,
     )
 
 
