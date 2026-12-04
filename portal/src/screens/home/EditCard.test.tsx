@@ -265,9 +265,19 @@ describe('the edit card once they have pressed', () => {
     expect(since).toBe('Changed again since.')
     expect(sinceUnversioned(phase.after, read(phase.after)), 'still what they saved').toBeNull()
     expect(sinceUnversioned(phase.after, { kind: 'reading' }), 'not read yet').toBeNull()
-    const now = { paused: false, next: 'Mon 23 Nov, 9:00' }
+    const now = { off: null, next: 'Mon 23 Nov, 9:00' }
     expect(doneSay(phase, now, since, undefined)).toBe('Saved. Changed again since.')
     expect(doneLine(phase, now, since)).toEqual({ words: 'Saved. Changed again since.', undo: false })
+  })
+
+  it('a save on a workflow the platform turned off never calls it paused or offers Resume', () => {
+    const target = { use_case_id: 'uc_off', name: 'Weekly closed tickets', watchlist: false, before: { day: 'friday' as const, at: '17:00' }, after: { day: 'friday' as const, at: '16:00' } }
+    const phase = { kind: 'saved' as const, target, after: target.after, version: 2 }
+    const now = { off: 'turned_off' as const, next: null }
+    expect(doneSay(phase, now, null, undefined)).toBe('Saved. Weekly closed tickets is turned off, so it won’t run until you turn it back on.')
+    expect(doneLine(phase, now, null).words).toBe('Saved as version 2. It’s turned off, so it won’t run until you turn it back on.')
+    const paused = { off: 'paused' as const, next: null }
+    expect(doneSay(phase, paused, null, undefined)).toBe('Saved. Weekly closed tickets is paused, so it won’t run until you resume it.')
   })
 
   it('never mind: Not changed, with no button', () => {
