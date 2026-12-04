@@ -171,6 +171,10 @@ class FakeRecords:
     def __init__(self) -> None:
         self.calls: dict[tuple[str, ModelCall], int] = {}
         self.simulated: list[tuple[str, WorkflowPlan, dict[str, Any]]] = []
+        self.zone: str | None = None
+
+    async def time_zone(self, fix_id: str) -> str | None:
+        return self.zone
 
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         taken = self.calls.get((fix_id, kind), 0)
@@ -416,6 +420,24 @@ async def test_the_checker_fails_a_plan_with_a_stop_and_names_its_rules() -> Non
     parts = Parts()
     checked = await parts.parts.check(FIX, with_block("n8n-nodes-base.executeWorkflow", 1.2))
     assert (checked.passes, checked.findings) == (False, ["block_held"])
+
+
+@pytest.mark.anyio
+async def test_a_fix_is_simulated_and_checked_on_the_time_zone_its_version_runs_on() -> None:
+    """A fix keeps the time zone of the version it fixes, so the gateway and the checker see
+    the document an Approver would approve (ADR 0055, amended 5 Dec 2026)."""
+    parts = Parts()
+    parts.records.zone = "America/New_York"
+
+    await parts.parts.scenarios(FIX, asked_scenarios())
+    await parts.parts.simulate(FIX, asked_simulation())
+    checked = await parts.parts.check(FIX, plan())
+
+    [planned] = parts.gateway.planned
+    [(simulated, _, _)] = parts.gateway.simulated
+    zones = [planned["settings"]["timezone"], simulated["settings"]["timezone"]]
+    assert zones == ["America/New_York", "America/New_York"]
+    assert (checked.passes, checked.findings) == (True, [])
 
 
 @pytest.mark.anyio

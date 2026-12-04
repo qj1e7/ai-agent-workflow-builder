@@ -83,6 +83,8 @@ class Team:
     tell_flow: bool = field(kw_only=True)
     """Whether the team's Tell flow is set, as Settings shows it. Without it a Tell sends
     nothing, so the report never says it tells the team."""
+    kept_zone: str | None = field(default=None, kw_only=True)
+    """For a fix, the time zone the version it fixes runs on, which the fix keeps (`grade`)."""
 
 
 @dataclass(frozen=True)
@@ -385,7 +387,9 @@ def _report(
     team: Team,
     said: str | None = None,
 ) -> WorkflowReport:
-    graded = grade(document, team.error_workflow, team.time_zone, team.known)
+    graded = grade(
+        document, team.error_workflow, team.time_zone, team.known, kept_zone=team.kept_zone
+    )
     name = _quote(str(document.get("name") or ""))
     awaiting = set[str]() if drafted is None else _awaiting(document)
     unnamed = set[str]() if drafted is None else _address_needed(document)

@@ -1040,6 +1040,11 @@ class Fixes:
         log.info("fix %s: stored version %d", fix_id, version)
         return FixRevisionOut(version=version, digest=named_digest(digest))
 
+    async def time_zone(self, fix_id: str) -> str | None:
+        row = await self._row(fix_id)
+        ran = None if row is None else await self._ran(row)
+        return None if ran is None else ran.time_zone
+
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         column = CALL_COLUMNS[kind]
         async with self._db.transaction("builder") as uow:

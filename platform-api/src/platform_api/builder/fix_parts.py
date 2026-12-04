@@ -229,6 +229,11 @@ class FixLog(Protocol):
 class FixRecords(Protocol):
     """platform-api's own record of each fix: its model calls and its simulations."""
 
+    async def time_zone(self, fix_id: str) -> str | None:
+        """The time zone the version a fix starts from runs on, which the fix keeps. None for
+        the team's."""
+        ...
+
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         """True, and counted, while the fix has a call of this kind left."""
         ...
@@ -257,12 +262,13 @@ class FixLayouts:
         self._link = f"{public_base_url.rstrip('/')}/workflows"
         self.time_zone = time_zone
 
-    async def laid(self, fix_id: str, plan: WorkflowPlan) -> Laid | None:
-        """None for a plan the layout can't read."""
+    async def laid(self, fix_id: str, plan: WorkflowPlan, time_zone: str | None) -> Laid | None:
+        """Laid out on `time_zone`, else the team's. None for a plan the layout can't read."""
         error_workflow = (None if self._n8n is None else await self._n8n.error_workflow_id()) or ""
         known = await self._facts.known()
         values = {s.id: s.value for s in plan.settings if s.value is not None}
-        layout = DraftedLayout(fix_id, self._link, plan, error_workflow, self.time_zone)
+        zone = time_zone or self.time_zone
+        layout = DraftedLayout(fix_id, self._link, plan, error_workflow, zone)
         try:
             document = attach_keys(lay_out_drafted(layout, values), known.keys)
         except (ValueError, KeyError, TypeError) as error:
@@ -298,7 +304,9 @@ class FixParts:
         if self._gateway is None:
             return NotSimulated(NOT_HERE, again=False)
         gateway = self._gateway
-        laid = await self._layouts.laid(fix_id, asked.version)
+        laid = await self._layouts.laid(
+            fix_id, asked.version, await self._records.time_zone(fix_id)
+        )
         if laid is None:
             return NotSimulated(DONT_FIT, again=False)
         model, asks = self._model, False
@@ -325,7 +333,9 @@ class FixParts:
         if self._gateway is None:
             return NotSimulated(NOT_HERE, again=False)
         gateway = self._gateway
-        laid = await self._layouts.laid(fix_id, asked.version)
+        laid = await self._layouts.laid(
+            fix_id, asked.version, await self._records.time_zone(fix_id)
+        )
         if laid is None:
             return NotSimulated(DONT_FIT, again=False)
         notes: dict[str, FailureNote] = {}
@@ -357,11 +367,15 @@ class FixParts:
         return self._model is not None and paid_for and await self._records.take_call(fix_id, kind)
 
     async def check(self, fix_id: str, version: WorkflowPlan) -> FixCheckOut:
-        """The checker's grade of the laid-out plan, as it grades any version."""
-        laid = await self._layouts.laid(fix_id, version)
+        """The checker's grade of the laid-out plan, as it grades any version, with the time zone
+        the fix keeps."""
+        zone = await self._records.time_zone(fix_id)
+        laid = await self._layouts.laid(fix_id, version, zone)
         if laid is None:
             return FixCheckOut(passes=False, findings=["unreadable"])
-        graded = grade(laid.document, laid.error_workflow, self._layouts.time_zone, laid.known)
+        graded = grade(
+            laid.document, laid.error_workflow, self._layouts.time_zone, laid.known, kept_zone=zone
+        )
         findings = list(dict.fromkeys(str(f.rule) for f in graded.stops))
         return FixCheckOut(passes=graded.grade == "can_run", findings=findings)
 

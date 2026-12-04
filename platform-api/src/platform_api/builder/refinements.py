@@ -470,6 +470,10 @@ class Refinements:
         log.info("refinement %s: kept revision %d of %s", fix_id, number, drafted_id)
         return FixRevisionOut(version=number, digest=named_digest(digest))
 
+    async def time_zone(self, fix_id: str) -> str | None:
+        """A refinement is a drafted revision, laid out on the team's time zone."""
+        return None
+
     async def take_call(self, fix_id: str, kind: ModelCall) -> bool:
         column = CALL_COLUMNS[kind]
         async with self._db.transaction("builder") as uow:
