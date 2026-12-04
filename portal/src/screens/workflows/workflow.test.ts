@@ -1031,13 +1031,14 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
   const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
   const facts = { now: new Date('2026-12-03T09:00:00+08:00'), nameOf: (id: string) => id }
 
-  it('reads Paused, marked as a problem, and counts with the paused ones', () => {
-    expect(statusOf(DRIFTED)).toEqual({ four: 'paused', label: 'Paused', tone: 'bad' })
-    expect(statusPill(DRIFTED)).toEqual({ label: 'Paused', tone: 'bad' })
-    expect(statusPill({ ...DRIFTED, state: 'paused' })).toEqual({ label: 'Paused', tone: 'off' })
-    expect(lifeWords('changed_outside')).toBe('Paused')
+  it('never reads Paused, since nobody paused it: Needs you for the Operator it needs, Turned off for anyone else', () => {
+    expect(statusOf({ ...DRIFTED, needs_you: 'fix' })).toEqual({ four: 'needs', label: 'Needs you', tone: 'bad' })
+    expect(statusOf({ ...DRIFTED, needs_you: null })).toEqual({ four: 'paused', label: 'Turned off', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, needs_you: null })).toEqual({ label: 'Turned off', tone: 'bad' })
+    expect(statusPill({ ...DRIFTED, state: 'paused', needs_you: null })).toEqual({ label: 'Paused', tone: 'off' })
+    expect(lifeWords('changed_outside')).toBe('Turned off')
     expect(nextRunOf(DRIFTED)).toBeNull()
-    expect(nextRunWords(DRIFTED, facts.now)).toBe('Paused')
+    expect(nextRunWords(DRIFTED, facts.now)).toBe('Not running')
   })
 
   it('offers no Run now, Pause or Resume, only Delete', () => {

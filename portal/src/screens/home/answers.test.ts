@@ -246,6 +246,11 @@ describe('Check my workflows counts what its rows show', () => {
     expect(workflowsSay(rows)).toBe('You have 5 workflows. 1 stopped, 1 is waiting for approval, 1 is running.')
     expect(workflowsSay([row('c', null), row('d', 'succeeded')])).toBe('You have 2 workflows. None needs you.')
   })
+
+  it('tells a workflow the platform turned off from one a person paused', () => {
+    const off: Row = { useCase: { ...caseOf('t', 'on', null), state: 'changed_outside' }, action: null }
+    expect(workflowsSay([row('p', null, 'paused'), off])).toBe('You have 2 workflows. 1 is paused, 1 was turned off.')
+  })
 })
 
 describe('Set up another workflow counts its places to start (FIX-starts-count)', () => {

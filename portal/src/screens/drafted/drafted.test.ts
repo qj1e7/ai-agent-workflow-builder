@@ -30,7 +30,7 @@ describe('drafted workflow words', () => {
     expect(draftedPill('deployed')?.label).toBe('On')
     expect(draftedPill('deployed', false, 'on')?.label).toBe('On')
     expect(draftedPill('deployed', false, 'paused')?.label).toBe('Paused')
-    expect(draftedPill('deployed', false, 'changed_outside')?.label).toBe('Paused')
+    expect(draftedPill('deployed', false, 'changed_outside')).toEqual({ label: 'Turned off', tone: 'bad' })
   })
 
   it('leaves Start from the Portal out of the step line', () => {

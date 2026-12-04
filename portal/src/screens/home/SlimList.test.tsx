@@ -27,10 +27,16 @@ describe('the slim list beside the chat', () => {
     expect(html).toContain('Workflow a')
   })
 
-  it('draws Paused with the paused mark, never the red cross, even when the workflow was changed outside', () => {
-    const html = draw([made('a', { state: 'changed_outside' })])
+  it('draws Paused with the paused mark, never the red cross', () => {
+    const html = draw([made('a', { state: 'paused' })])
     expect(html).toMatch(/aria-label="Paused"[^>]*data-look="off"|data-look="off"[^>]*aria-label="Paused"/)
     expect(html).not.toContain('data-look="err"')
+  })
+
+  it('draws a workflow the platform turned off as Turned off with the red cross, never as Paused', () => {
+    const html = draw([made('a', { state: 'changed_outside', needs_you: null })])
+    expect(html).toMatch(/aria-label="Turned off"[^>]*data-look="err"|data-look="err"[^>]*aria-label="Turned off"/)
+    expect(html).not.toContain('aria-label="Paused"')
   })
 
   it('names the list Workflows for someone who only approves', () => {
