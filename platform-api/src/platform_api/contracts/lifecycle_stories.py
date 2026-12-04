@@ -29,6 +29,7 @@ from platform_api.builder.models import (
     VersionList,
     VersionSchedule,
     VersionView,
+    WentLiveView,
 )
 from platform_api.builder.n8n_draft import (
     ADDING,
@@ -56,7 +57,7 @@ from platform_api.contracts.stories import (
 from platform_api.contracts.watchlist_stories import SCHEDULE, STATUSES
 from platform_api.monitoring.troubleshooter import explain
 from platform_api.orchestration import Schedule, held_words
-from platform_api.shared import TEAM_TIME_ZONE
+from platform_api.shared import TEAM_TIME_ZONE, UserId
 from platform_api.wire import WireModel
 
 PAUSED = USE_CASE.model_copy(update={"state": "paused", "next_run_at": None})
@@ -412,8 +413,20 @@ DRAFT_USE_CASE = AGENT_USE_CASE.model_copy(
     }
 )
 TURNED_ON = DRAFT_USE_CASE.model_copy(
-    update={"state": "on", "next_run_at": datetime(2026, 11, 9, 0, 0, tzinfo=UTC)}
+    update={
+        "state": "on",
+        "next_run_at": datetime(2026, 11, 9, 0, 0, tzinfo=UTC),
+        "went_live": WentLiveView(approval="approved", by=UserId("bob"), off_since=None),
+    }
 )
+LIVE_WITH_APPROVAL_OFF = TURNED_ON.model_copy(
+    update={
+        "went_live": WentLiveView(
+            approval="off", by=UserId("bob"), off_since=datetime(2026, 11, 4, 2, 30, tzinfo=UTC)
+        )
+    }
+)
+"""Deployed to live while Bob had turned approval off (walk 4 of 4 Dec 2026, minor 12)."""
 
 
 def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
@@ -444,6 +457,7 @@ def lifecycle_fixtures() -> dict[str, WireModel | list[WireModel]]:
         "builder/agent-use-case.off.created.json": SET_UP_IN_N8N,
         "builder/use-case.draft.json": DRAFT_USE_CASE,
         "builder/use-case.turned-on.json": TURNED_ON,
+        "builder/use-case.live-approval-off.json": LIVE_WITH_APPROVAL_OFF,
         **{f"builder/planner-deploy.{name}.json": view for name, view in PLANNER_DEPLOYS.items()},
         **{f"builder/deploy-again.{name}.json": view for name, view in DEPLOY_AGAIN.items()},
     }

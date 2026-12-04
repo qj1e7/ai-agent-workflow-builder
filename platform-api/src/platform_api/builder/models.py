@@ -302,6 +302,19 @@ class KeyRenewedView(WireModel):
     at: datetime
 
 
+class WentLiveView(WireModel):
+    """How a workflow's version in use went live, from its deploy record (ADR 0061)."""
+
+    approval: Literal["approved", "off"] = Field(
+        description="approved: an Approver approved its deploy. off: approval was off when "
+        "Deploy to live was pressed, so no Approver was asked."
+    )
+    by: UserId = Field(description="approved: the Approver. off: who had turned approval off.")
+    off_since: AwareDatetime | None = Field(
+        description="off: when approval was turned off. Null when approved."
+    )
+
+
 class UseCaseView(WireModel):
     use_case_id: str
     version: int
@@ -411,6 +424,12 @@ class UseCaseView(WireModel):
         description="While state is changed_outside: the version Put back writes went live by "
         "Deploy to live while approval was off, so no Approver approved it (ADR 0061). False "
         "otherwise.",
+    )
+    went_live: WentLiveView | None = Field(
+        default=None,
+        description="How its version in use went live, from its deploy record: approved by an "
+        "Approver, or with approval off and who had turned it off. Null for a draft, and for a "
+        "version no record counts for or with no Approver on record.",
     )
     keys_renewed: list[KeyRenewedView] = Field(
         default_factory=list[KeyRenewedView],

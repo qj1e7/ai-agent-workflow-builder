@@ -19762,6 +19762,17 @@
           "version": {
             "title": "Version",
             "type": "integer"
+          },
+          "went_live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WentLiveView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How its version in use went live, from its deploy record: approved by an Approver, or with approval off and who had turned it off. Null for a draft, and for a version no record counts for or with no Approver on record."
           }
         },
         "required": [
@@ -20592,6 +20603,46 @@
           "bolder"
         ],
         "type": "string"
+      },
+      "WentLiveView": {
+        "additionalProperties": false,
+        "description": "How a workflow's version in use went live, from its deploy record (ADR 0061).",
+        "properties": {
+          "approval": {
+            "description": "approved: an Approver approved its deploy. off: approval was off when Deploy to live was pressed, so no Approver was asked.",
+            "enum": [
+              "approved",
+              "off"
+            ],
+            "title": "Approval",
+            "type": "string"
+          },
+          "by": {
+            "description": "approved: the Approver. off: who had turned approval off.",
+            "title": "By",
+            "type": "string"
+          },
+          "off_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "off: when approval was turned off. Null when approved.",
+            "title": "Off Since"
+          }
+        },
+        "required": [
+          "approval",
+          "by",
+          "off_since"
+        ],
+        "title": "WentLiveView",
+        "type": "object"
       },
       "WhichSoftwareReply": {
         "additionalProperties": false,

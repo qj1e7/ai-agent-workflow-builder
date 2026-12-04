@@ -21,11 +21,13 @@ from platform_api.builder.cards import (
 from platform_api.builder.deploys import (
     Carrying,
     Deploy,
+    HowLive,
     NotCarried,
     Systems,
     carry,
     carry_from,
     counted,
+    how_live,
     keys_renewed,
     never_deployed,
 )
@@ -87,6 +89,7 @@ from platform_api.builder.models import (
     UseCaseView,
     VersionList,
     Via,
+    WentLiveView,
     fix_of,
     off_workflows,
 )
@@ -363,6 +366,7 @@ def _view(
     moving: bool = False,
     keys_renewed: Sequence[KeyRenewedView] = (),
     not_deployed: bool = False,
+    live: HowLive | None = None,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -405,6 +409,9 @@ def _view(
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
+        went_live=None
+        if live is None or state == "draft"
+        else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),
         keys_renewed=list(keys_renewed),
         not_deployed=NOT_DEPLOYED if not_deployed else None,
     )
@@ -798,6 +805,8 @@ class Builder:
         moving = await self._moving(rows)
         renewed = await self._keys_renewed(rows)
         unrecorded = await self._never_deployed(rows)
+        async with self._db.connection("builder") as conn:
+            live = await how_live(conn, [row["use_case_id"] for row in rows])
         views = [
             _view(
                 row,
@@ -809,6 +818,7 @@ class Builder:
                 row["use_case_id"] in moving,
                 renewed.get(row["use_case_id"], []),
                 row["use_case_id"] in unrecorded,
+                live.get(row["use_case_id"]),
             )
             for row in rows
         ]

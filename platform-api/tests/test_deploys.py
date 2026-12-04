@@ -25,18 +25,18 @@ from platform_api.builder.deploys import (
     Deploys,
     Described,
     HeldNow,
+    HowLive,
     NotCarried,
     Passed,
     Renewal,
     Stop,
     SystemPlace,
-    WentLive,
     carry,
     carry_from,
     counted,
+    how_live,
     may_carry,
     still_in_place,
-    went_live,
 )
 from platform_api.builder.layout import CREATE_TICKET, NEWER, lay_out
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
@@ -297,17 +297,17 @@ async def test_with_approval_off_one_press_takes_it_to_on_and_the_log_says_so(la
     ]
 
 
-async def went(lab: Lab, view: dict[str, Any]) -> WentLive | None:
+async def went(lab: Lab, view: dict[str, Any]) -> HowLive | None:
     use_case_id = view["deploy"]["use_case_id"]
     async with lab.db.connection("builder") as conn:
-        return (await went_live(conn, [use_case_id])).get(use_case_id)
+        return (await how_live(conn, [use_case_id])).get(use_case_id)
 
 
 async def test_a_workflow_says_from_its_record_who_approved_its_version(lab: Lab):
     """Walk 4, minor 12: the workflow's page said nothing of how its version went live."""
     deployed = await lab.deployed(await lab.start(user="alice"), user="carol")
 
-    assert await went(lab, deployed) == WentLive("approved", UserId("bob"), None)
+    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None)
 
 
 async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_turned_it_off(
@@ -322,7 +322,7 @@ async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_tur
 
     deployed = await lab.deployed(await lab.start(user="alice"), user="alice")
 
-    assert await went(lab, deployed) == WentLive("off", UserId("bob"), flipped.at)
+    assert await went(lab, deployed) == HowLive("off", UserId("bob"), flipped.at)
 
 
 async def test_a_second_press_with_approval_off_withdraws_the_waiting_request_and_goes(lab: Lab):
