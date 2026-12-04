@@ -245,7 +245,7 @@ describe('the drafted workflow card', () => {
 
   it('after a test run that did not pass, it says why and that nothing went live, and offers Deploy to live again', () => {
     const html = card(testFailed as DraftedWorkflowView)
-    expect(text(html)).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+    expect(text(html)).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
     expect(buttons(html)).toEqual(['Ask for a change', 'Deploy to live', 'Discard'])
   })
 
@@ -464,8 +464,8 @@ describe('refining the drafted card’s Check (ADR 0054, section 7, PR 8)', () =
 
   it('shows a refined draft and a refinement that gave up in the platform’s own words', () => {
     expect(text(with_({ state: 'refined', said: 'Refined on practice systems in 1 round. It’s checked again like any draft.', revision: 3, can_start: false }))).toContain('Refined on practice systems in 1 round.')
-    const gaveUp = text(with_({ state: 'gave_up', said: 'I couldn’t refine it. A change didn’t make more cases pass.', can_start: false }))
-    expect(gaveUp).toContain('I couldn’t refine it. A change didn’t make more cases pass.')
+    const gaveUp = text(with_({ state: 'gave_up', said: 'I couldn’t refine it. A change didn’t make more cases pass or get further.', can_start: false }))
+    expect(gaveUp).toContain('I couldn’t refine it. A change didn’t make more cases pass or get further.')
   })
 
   it('keeps reading the card while it refines', () => {
