@@ -1562,21 +1562,15 @@ def _past_the_newest(text: str) -> str | None:
     return next(c.cant for c in CAPABILITIES if c.id == "jira.find_older")
 
 
-SAID_FOR: Final[dict[str, tuple[str, dict[str, str]]]] = {
+SAID_FOR: Final[dict[str, tuple[str, dict[str, str | None]]]] = {
     "Teams": ("teams.post", {"cant": "post in Teams channels"}),
-    "email": (
-        "teams.post",
-        {
-            "cant": "send email",
-            "instead": "Approvers get a notice in Teams and decide in the Portal.",
-        },
-    ),
+    "email": ("teams.post", {"cant": "send email", "instead": None}),
     "Confluence": ("confluence.change", {}),
 }
 """The registry entry whose one-line can't stands for a part that sends to or changes the system
-it names, by that system's plain name, with the words for that system when the entry covers two:
-email's instead is where the platform does reach people, since run results showing in the chat
-is no answer to "Can you send emails?"."""
+it names, by that system's plain name, with the words for that system when the entry covers two.
+A can't carries an instead only when it answers the ask: email has none, since neither run
+results in the chat nor approval notices in Teams stand in for an email (walk 5, minor 14)."""
 
 
 def cant_entry(text: str, system: str | None) -> CapabilitySpec | None:

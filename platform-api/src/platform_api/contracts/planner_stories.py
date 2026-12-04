@@ -147,7 +147,7 @@ EMAIL = CantRowView(
     note="I can't send email yet.",
     needs="new_system",
     system="email",
-    instead="Run results show here, in the chat.",
+    instead=None,
     unsupported=False,
 )
 
