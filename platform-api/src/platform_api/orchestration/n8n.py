@@ -1451,6 +1451,21 @@ class N8nApi:
         response = _expect(await self._public("GET", "/executions", params=params))
         return [_record_of(item) for item in _parse(_Page[_ExecutionOut], response).data]
 
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> ExecutionRecord | None:
+        """The execution of the workflow n8n started, at `since` or later by its own clock, from
+        the start with this nonce, read whole. Run now and a start again arrive as mode webhook
+        (P7 Q1), and n8n's answer to a start names no execution, so the start item of each one
+        since is read."""
+        for each in await self.executions(workflow_id):
+            if each.mode != "webhook" or each.started_at is None or each.started_at < since:
+                continue
+            record = await self.execution(each.id)
+            if record is not None and record.start_nonce == nonce:
+                return record
+        return None
+
     async def publication_status(self, workflow_id: str) -> PublicationStatus:
         """/rest: whether n8n has moved every trigger over (P7 Q19)."""
         response = _expect(await self._rest("GET", f"/workflows/{workflow_id}/publication-status"))
@@ -1972,20 +1987,14 @@ class N8nWorkflows:
     async def started_by(
         self, workflow_id: str, nonce: str, since: datetime
     ) -> StartedExecution | TryLater | None:
-        """Run now and a start again arrive as mode webhook (P7 Q1), and n8n's answer to the
-        start names no execution, so the start item of each one since is read."""
         try:
-            listed = await self._api.executions(workflow_id)
-            for each in listed:
-                if each.mode != "webhook" or each.started_at is None or each.started_at < since:
-                    continue
-                record = await self._api.execution(each.id)
-                if record is not None and record.start_nonce == nonce:
-                    return StartedExecution(N8nExecutionId(record.id), _facts(record))
+            record = await self._api.started_by(workflow_id, nonce, since)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read the executions of n8n workflow %s: %s", workflow_id, error)
             return TryLater(f"n8n did not list them: {error}")
-        return None
+        if record is None:
+            return None
+        return StartedExecution(N8nExecutionId(record.id), _facts(record))
 
     async def stop(self, execution_id: N8nExecutionId) -> bool | TryLater:
         try:

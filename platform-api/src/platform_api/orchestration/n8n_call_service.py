@@ -52,11 +52,13 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     BUSY,
     CHANGED_CALL,
+    CLOCKS_DIFFER,
     CONFLUENCE_PAGE,
     DELETED_BEFORE,
     DENIED,
     GITHUB_RELEASES,
     JIRA_TICKETS,
+    N8N_BEHIND_AT_MOST,
     NAMED_BY_N8N,
     NO_EXECUTION,
     NO_TELL_FLOW,
@@ -271,14 +273,6 @@ log = logging.getLogger(__name__)
 SWEEP_EVERY = timedelta(seconds=5)
 """How often the sweep reads how each open run's execution ended, so a run that ended with no
 call or report saying so shows its end within seconds (ENGINE-PLAN 2.3.3 and 2.8)."""
-CLOCKS_DIFFER = timedelta(seconds=60)
-"""How far our API's clock and n8n's may differ, as Start from the Portal allows
-(n8n-node-pack/src/nodes/StartFromPortal.node.ts)."""
-N8N_BEHIND_AT_MOST = timedelta(seconds=120)
-"""How far n8n's clock may run behind ours for Start from the Portal to take a start we send: it
-refuses one that lives longer than 300 s and CLOCKS_DIFFER, and ours live 240 s. So the sweep
-looks back that far for a start's execution, by n8n's clock, and looks for it until CLOCKS_DIFFER
-past its expiry by a clock that far behind."""
 
 
 @dataclass(frozen=True)

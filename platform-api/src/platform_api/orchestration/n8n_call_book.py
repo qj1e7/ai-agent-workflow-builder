@@ -506,16 +506,19 @@ class CallBook:
         )
         return start
 
-    async def unused_starts(self, uow: UnitOfWork) -> list[UnusedStart]:
+    async def unused_starts(
+        self, uow: UnitOfWork, run_id: RunId | None = None
+    ) -> list[UnusedStart]:
         """Each start sent to a trigger that no execution used and that has not lapsed, whatever
         its run did since: n8n may have taken it while it could not be read. A test run's start
-        is not one: n8n names its execution at once."""
+        is not one: n8n names its execution at once. Only the run's, when it is named."""
         rows = await (
             await uow.conn.execute(
                 "SELECT nonce, run_id, n8n_workflow_id, issued_at, expires_at"
                 " FROM orchestration.starts"
                 " WHERE used_at IS NULL AND lapsed_at IS NULL AND kind <> 'test'"
-                " ORDER BY issued_at"
+                " AND run_id = coalesce(%s, run_id) ORDER BY issued_at",
+                (run_id,),
             )
         ).fetchall()
         return [
