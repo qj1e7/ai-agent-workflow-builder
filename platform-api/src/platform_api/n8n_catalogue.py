@@ -153,10 +153,11 @@ def dump(made: Json) -> str:
 
 def types_of(made: Json) -> str:
     """The safety checker's file of types (`n8n_blocks.TYPES_FILE`): the image, every type it
-    serves, and those n8n starts runs at with n8n's own name for each, one a line."""
+    serves, n8n's own name for each of them, and those n8n starts runs at, one a line."""
     blocks = cast(Mapping[str, Json], made["blocks"])
     starts = {name: blocks[name]["name"] for name in sorted(blocks) if blocks[name].get("starts")}
-    types = {"image": made["image"], "served": sorted(blocks), "starts": starts}
+    names = {name: blocks[name]["name"] for name in sorted(blocks)}
+    types = {"image": made["image"], "served": sorted(blocks), "names": names, "starts": starts}
     return json.dumps(types, indent=1) + "\n"
 
 

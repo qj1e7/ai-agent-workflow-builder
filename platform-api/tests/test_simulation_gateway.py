@@ -15,9 +15,9 @@ from typing import Any
 
 import httpx
 import pytest
-from pydantic import ValidationError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from platform_api.auth import ConfigError
 from platform_api.orchestration import n8n_calls_http
@@ -53,9 +53,9 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.sandbox import DraftCopies, SandboxAccounts, copy_owner
 from platform_api.orchestration.simulated_calls import (
+    VERSION_BLOCKS_LIMIT,
     MockGitHub,
     Scenario,
-    VERSION_BLOCKS_LIMIT,
     SimulatedCalls,
     Unsealed,
 )

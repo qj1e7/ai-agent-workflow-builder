@@ -1093,7 +1093,7 @@ def test_a_key_on_one_of_our_own_blocks_is_not_the_platform_s_either() -> None:
 def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_runs_anyway() -> None:
     document = with_block(release_notice(), "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     assert notice_findings(document) == [
-        ("“Post it” uses the Http request block, which the checker can’t describe.", False)
+        ("“Post it” uses the HTTP Request block, which the checker can’t describe.", False)
     ]
 
 

@@ -42,7 +42,12 @@ def test_no_sentence_puts_a_raw_block_type_in_front_of_a_person() -> None:
 
 def test_a_type_reads_in_plain_words() -> None:
     assert plain_type("n8n-nodes-base.code") == "Code"
-    assert plain_type("n8n-nodes-base.httpRequest") == "Http request"
-    assert plain_type("n8n-nodes-base.scheduleTrigger") == "Schedule"
-    assert plain_type("@n8n/n8n-nodes-langchain.toolWorkflow") == "Tool workflow"
+    assert plain_type("n8n-nodes-base.httpRequest") == "HTTP Request", "n8n's own name for it"
+    assert plain_type("n8n-nodes-base.scheduleTrigger") == "Schedule Trigger"
+    assert plain_type("@n8n/n8n-nodes-langchain.toolWorkflow") == "Call n8n Workflow Tool"
     assert "." not in plain_type("n8n-nodes-base.executeCommand")
+
+
+def test_a_type_the_catalogue_does_not_know_keeps_the_camel_case_split() -> None:
+    assert plain_type("n8n-nodes-base.someNewBlock") == "Some new block"
+    assert plain_type("n8n-nodes-base.someNewBlockTrigger") == "Some new block"
