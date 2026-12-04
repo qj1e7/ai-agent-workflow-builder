@@ -219,6 +219,12 @@ describe('a workflow page', () => {
     expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
   })
 
+  it('says the watchlist’s tickets wait for approval only while its version has the step', () => {
+    const removed: UseCaseView = { ...WATCHLIST, plan: WATCHLIST.plan.filter((block) => block.kind !== 'approval') }
+    expect(sentenceOfHtml(render({ useCase: WATCHLIST }))).toContain(', after approval.')
+    expect(sentenceOfHtml(render({ useCase: removed }))).not.toContain('after approval')
+  })
+
   it('claims no approval at all for a workflow whose version has no Ask an Approver step (walk 4, major 1)', () => {
     const removed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
     const html = render({ useCase: removed })
@@ -401,7 +407,7 @@ describe('a workflow page', () => {
 
   it('gives an Approver who may approve and the recent runs, but no manage buttons', () => {
     const html = render({ me: BOB, runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }] })
-    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in Teams\. The writes after the Ask an Approver step wait for an Approver on each run\. Who can’t approve /)
+    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in the Portal\. The writes after the Ask an Approver step wait for an Approver on each run\. Approvers get a notice in Teams\. Who can’t approve /)
     expect(text(mainOf(html))).toContain('Recent runs')
     expect(mainOf(html)).toContain('href="/runs/run_01JB8"')
     expect(buttons(html).filter((label) => /Run now|Pause|Resume|Delete|More actions/.test(label))).toEqual([])
@@ -571,7 +577,7 @@ describe('the rest of the workflow page', () => {
   })
 
   it('says the one approval rule where the page names who says yes', () => {
-    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run.')
+    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams.')
   })
 })
 

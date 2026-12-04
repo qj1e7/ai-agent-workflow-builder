@@ -462,7 +462,7 @@ describe('a draft’s test run, in the same words everywhere', () => {
   const passed: LastRun = { ...LAST, state: 'succeeded', test: true, declined_by: null, proposed: 1, outcome: 'test_passed' }
 
   it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Nothing new', () => {
-    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed up to the approval step. Nothing was written.')
+    expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Nothing was written.')
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
     expect(testPassed(passed)).toBe(true)
     expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing new is no test').toBe(false)
@@ -897,8 +897,9 @@ describe('the status banner', () => {
 
 describe('who says yes', () => {
   it('says the sketch’s line to the owner, and names the owner to anyone else', () => {
-    expect(whoSaysYes('alice', ALICE, nameOf)).toBe('Any Approver but you, in Teams.')
-    expect(whoSaysYes('alice', BOB, nameOf)).toBe('Any Approver but Alice, in Teams.')
+    expect(whoSaysYes('alice', ALICE, nameOf, 1)).toBe('Any Approver but you, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 1)).toBe('Any Approver but Alice, in the Portal.')
+    expect(whoSaysYes('alice', BOB, nameOf, 2)).toBe('2 Approvers but Alice, one after the other, in the Portal.')
   })
 
   it('keeps the whole rule one tap away: the owner, a run’s starter and whoever retries it can’t say yes to it', () => {

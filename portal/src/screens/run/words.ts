@@ -676,9 +676,7 @@ export function stageFactsOf(model: RunModel): StageFacts {
   }
 }
 
-const TEST_PASSED = 'Test run passed up to the approval step. Nothing was written.'
-
-/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. */
+/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
 const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (run.outcome === 'test_passed' || (run.test === true && run.count === 0))
 
 /**
@@ -705,7 +703,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'acting':
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return run.outcome === 'test_passed' ? TEST_PASSED : 'Test run passed. Nothing was written.'
+      if (testPassed(run)) return 'Test run passed. Nothing was written.'
       if (run.count === 0) return 'Nothing new to write'
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)

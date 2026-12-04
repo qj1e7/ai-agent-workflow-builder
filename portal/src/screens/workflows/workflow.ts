@@ -50,8 +50,19 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 /** The runs a row calls Running. Anything counting running workflows asks this, so a count never outruns the rows. */
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
 
-/** What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval. */
-export const APPROVAL_RULE = 'The writes after the Ask an Approver step wait for an Approver on each run.'
+/** The workflow's Ask an Approver step, as its version's line draws it, with how many Approvers decide. Null when no step stands before its writes. */
+export const askStepOf = (useCase: Pick<UseCaseView, 'plan'>): { readonly approvers: number } | null => {
+  const step = useCase.plan.find((block) => block.kind === 'approval')
+  return step ? { approvers: step.approvers ?? 1 } : null
+}
+
+/**
+ * What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval.
+ * Approvers decide in the Portal, and Teams carries the notice.
+ */
+export function approvalRule(approvers: number): string {
+  return `The writes after the Ask an Approver step wait for ${approvers === 1 ? 'an Approver' : `${approvers} Approvers`} on each run. Approvers get a notice in Teams.`
+}
 
 export type Four = 'needs' | 'on' | 'paused' | 'draft'
 
@@ -316,7 +327,7 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
  * lacks its repository, keeps the Operator's own words, labelled as what was first asked: they may name a time or a place it has changed since.
  */
 export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'>): string {
-  if (isWatchlist(useCase)) return watchlistSentence(useCase)
+  if (isWatchlist(useCase)) return watchlistSentence(useCase, askStepOf(useCase) !== null)
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
   if (!checker || typeof repo !== 'string' || repo.trim() === '') return firstAsked(useCase.instruction)
@@ -332,10 +343,10 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
 const firstAsked = (words: string): string => `First asked: “${words}”`
 
 /** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
-function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>): string {
+function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, asks: boolean): string {
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
-  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'], true)}.`
+  return `${start} each software on the list for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, create ${upgradeTicketWords(useCase.params['ticket_project'], asks)}.`
 }
 
 /** What a version changed and who changed it, as the prototype's Versions list says it. */
@@ -739,11 +750,12 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
 }
 
 /**
- * Who says yes, as the sketch has it: "Any Approver but you, in Teams." Nobody says yes to their own work, so the owner is named,
- * as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
+ * Who says yes, as the sketch has it, with the count its step asks and where they decide: "Any Approver but you, in the Portal." Nobody
+ * says yes to their own work, so the owner is named, as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
  */
-export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf): string {
-  return `Any Approver but ${owner === viewer.id ? 'you' : nameOf(owner)}, in Teams.`
+export function whoSaysYes(owner: string, viewer: Pick<Viewer, 'id'>, nameOf: NameOf, approvers: number): string {
+  const but = owner === viewer.id ? 'you' : nameOf(owner)
+  return approvers === 1 ? `Any Approver but ${but}, in the Portal.` : `${approvers} Approvers but ${but}, one after the other, in the Portal.`
 }
 
 /** The rule the approval gate keeps, in full: the people on a run can't approve it. A scheduled run starts as the schedule's owner. */
