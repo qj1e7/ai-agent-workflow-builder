@@ -50,8 +50,8 @@ export type LastRun = NonNullable<UseCaseView['last_run']>
 /** The runs a row calls Running. Anything counting running workflows asks this, so a count never outruns the rows. */
 export const isRunning = (run: { readonly state: RunState } | null): boolean => run !== null && IN_PROGRESS.has(run.state)
 
-/** The one approval rule, in the words the team lead approved on 23 Nov (ADR 0053). */
-export const APPROVAL_RULE = 'Nothing is written until an Approver approves it.'
+/** What the Ask an Approver step does on each run, and nothing it doesn't (ADR 0061). A write with no such step before it is made with no approval. */
+export const APPROVAL_RULE = 'The writes after the Ask an Approver step wait for an Approver on each run.'
 
 export type Four = 'needs' | 'on' | 'paused' | 'draft'
 

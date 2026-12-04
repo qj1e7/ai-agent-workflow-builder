@@ -454,7 +454,7 @@ export function startingPoints(view: CapabilitiesView): readonly string[] {
 }
 
 /** What How to start says first, so a question about what the app is for gets that answer before the steps. */
-export const START_LEAD = 'This app runs repetitive work for you. Tell me the task and I’ll draft it. Nothing is written until an Approver approves it.'
+export const START_LEAD = 'This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Deploy to live.'
 
 /** How to start, step by step: the registry’s first example in their words, and Teams named only while the platform can ask for a yes there. */
 export function startSteps(view: CapabilitiesView): readonly string[] {
@@ -464,6 +464,6 @@ export function startSteps(view: CapabilitiesView): readonly string[] {
     example === undefined ? 'Tell me what should run by itself, in your own words.' : `Tell me what should run by itself, in your own words, like “${example}”.`,
     'Check the card I make, and change anything I guessed.',
     'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
-    teams ? 'Nothing is written until an Approver approves it in Teams.' : 'Nothing is written until an Approver approves it.',
+    teams ? 'Where an Ask an Approver step comes before a write, the write waits for an Approver in Teams on each run. Without one, it is made with no approval.' : 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.',
   ]
 }

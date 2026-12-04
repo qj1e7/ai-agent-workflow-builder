@@ -291,10 +291,13 @@ def test_how_to_start_shows_the_portals_steps_and_chips() -> None:
     shown = words_of(Answered(answer=AbilitiesAnswer(how_to_start=True), parts=[]))
     assert shown.startswith(
         "How to start:\nThis app runs repetitive work for you. Tell me the task and I'll draft "
-        "it. Nothing is written until an Approver approves it.\n1. "
+        "it. A draft goes live only through Deploy to live.\n1. "
     )
     assert "1. Tell me what should run by itself, in your own words, like “Keep track of" in shown
-    assert "Nothing is written until an Approver approves it in Teams." in shown
+    assert (
+        "Where an Ask an Approver step comes before a write, the write waits for an Approver in "
+        "Teams on each run. Without one, it is made with no approval."
+    ) in shown
     assert "[Keep track of the LangGraph version]" in shown
     assert "What can you do?" not in shown
 

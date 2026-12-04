@@ -517,8 +517,8 @@ ANY_BLOCK: Final = "Build it with any n8n block"
 DRAFTING: Final = "Drafting it as an n8n workflow"
 """The drafted workflow's card while the drafter works (DRAFTING_TITLE in drafted.ts)."""
 START_LEAD: Final = (
-    "This app runs repetitive work for you. Tell me the task and I'll draft it. Nothing is "
-    "written until an Approver approves it."
+    "This app runs repetitive work for you. Tell me the task and I'll draft it. A draft goes "
+    "live only through Deploy to live."
 )
 """How to start's first sentence (answers.ts)."""
 
@@ -723,7 +723,8 @@ def _how_to_start() -> list[str]:
         "Check the card I make, and change anything I guessed.",
         "Press Set up. I do a test run, which writes nothing.",
         "If the test passes, press Turn it on.",
-        f"Nothing is written until an Approver approves it{' in Teams' if teams else ''}.",
+        "Where an Ask an Approver step comes before a write, the write waits for an Approver"
+        f"{' in Teams' if teams else ''} on each run. Without one, it is made with no approval.",
     ]
     numbered = [f"{n}. {step}" for n, step in enumerate(steps, 1)]
     return ["How to start:", START_LEAD, *numbered, " ".join(f"[{text}]" for text in examples)]
