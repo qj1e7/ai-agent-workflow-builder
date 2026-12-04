@@ -11,12 +11,12 @@ import { checkClock, DAYS, dayOption, nextCheckWords, noScheduleWords, ONE_APPRO
 import styles from './Software.module.css'
 import { teamPlace } from '../workflows/times'
 
-export function ScheduleNote({ schedule, operator, paused }: { schedule: ScheduleView | null; operator: boolean; paused: boolean }) {
-  if (schedule === null) return <p>{`${noScheduleWords({ operator, paused })} ${ONE_APPROVAL}`}</p>
+export function ScheduleNote({ schedule, operator, paused, turnedOff = false }: { schedule: ScheduleView | null; operator: boolean; paused: boolean; turnedOff?: boolean }) {
+  if (schedule === null) return <p>{`${noScheduleWords({ operator, paused, turnedOff })} ${ONE_APPROVAL}`}</p>
   return (
     <>
       <p>
-        <b>{scheduleWords(schedule)}</b> {ONE_APPROVAL} {nextCheckWords(schedule, paused)}
+        <b>{scheduleWords(schedule)}</b> {ONE_APPROVAL} {nextCheckWords(schedule, paused, turnedOff)}
       </p>
       {schedule.held ? null : <p className="muted">{scheduleOwnerWords(schedule)}</p>}
     </>
@@ -168,9 +168,11 @@ interface ScheduleProps {
   readonly version: number
   readonly operator: boolean
   readonly paused: boolean
+  /** The platform turned the workflow off: no schedule action can help until it is turned back on. */
+  readonly turnedOff?: boolean
 }
 
-export function Schedule({ schedule, version, operator, paused }: ScheduleProps) {
+export function Schedule({ schedule, version, operator, paused, turnedOff = false }: ScheduleProps) {
   const { editing, opener, open, close } = useEditorThatRefocusesItsOpener()
   const [refused, setRefused] = useState<string | null>(null)
   const stale = () => {
@@ -201,9 +203,9 @@ export function Schedule({ schedule, version, operator, paused }: ScheduleProps)
         Schedule
       </h2>
       <div className={styles['scheduleText']}>
-        <ScheduleNote schedule={schedule} operator={operator} paused={paused} />
+        <ScheduleNote schedule={schedule} operator={operator} paused={paused} turnedOff={turnedOff} />
       </div>
-      {operator && !editing ? (
+      {operator && !editing && !turnedOff ? (
         <div className={styles['actions']}>
           {confirming ? null : (
             <Button
@@ -239,7 +241,7 @@ export function Schedule({ schedule, version, operator, paused }: ScheduleProps)
           {refused}
         </p>
       ) : null}
-      {operator && editing ? <ScheduleEditor schedule={schedule} version={version} onDone={close} onStale={stale} /> : null}
+      {operator && editing && !turnedOff ? <ScheduleEditor schedule={schedule} version={version} onDone={close} onStale={stale} /> : null}
     </section>
   )
 }
