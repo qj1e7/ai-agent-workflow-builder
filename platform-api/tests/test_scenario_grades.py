@@ -6,6 +6,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
+
 from platform_api.monitoring import NOTHING_READ_YET
 from platform_api.orchestration.n8n import ExecutionRecord
 from platform_api.orchestration.n8n_calls import ExecutionFacts, FailedExecution, failure_words
@@ -37,6 +39,7 @@ from platform_api.orchestration.simulated_calls import (
 )
 from platform_api.shared import N8nExecutionId
 from tests.test_scenarios import (
+    EXITS,
     PROPOSE,
     START,
     block,
@@ -414,6 +417,98 @@ def test_a_version_with_a_write_still_must_reach_the_yes_and_be_declined() -> No
         assert graded.verdict == "failed", kind
         assert graded.expected == EXPECTED[kind]
         assert graded.happened == "It ended with nothing new and proposed nothing."
+
+
+# A version with an Ask and one of n8n's own writes (the Fable review of W10a, major 1)
+
+IS_IT_NEW = "Is it new"
+JIRA_CREATE = "Make a Jira issue"
+NOT_NEW = "Not new"
+SENT_AROUND = "={{ false }}"
+ASKED = "={{ true }}"
+
+
+def ask_then_n8ns_write(left: str, *, other_branch_writes: bool = False) -> dict[str, Any]:
+    """Propose a change, then an IF on `left`, then Ask an Approver, whose Yes exit leads to
+    n8n's own Jira create and to no write of ours. The IF's other branch ends, or leads to the
+    same create with no Ask."""
+    condition = {
+        "id": "c1",
+        "leftValue": left,
+        "rightValue": "",
+        "operator": {"type": "boolean", "operation": "true", "singleValue": True},
+    }
+    conditions = {
+        "options": {"caseSensitive": True, "typeValidation": "loose", "version": 2},
+        "conditions": [condition],
+        "combinator": "and",
+    }
+    exits = (EXITS[0], JIRA_CREATE, *EXITS[2:])
+    nodes = [
+        ours(START, "StartFromPortal"),
+        ours("Propose a change", "ProposeChange", **PROPOSE),
+        block(IS_IT_NEW, "n8n-nodes-base.if", 2, conditions=conditions, options={}),
+        ours("Ask an Approver", "AskForYes"),
+        block(
+            JIRA_CREATE,
+            "n8n-nodes-base.jira",
+            resource="issue",
+            operation="create",
+            project={"__rl": True, "value": "MOCK", "mode": "id"},
+            summary="Upgrade",
+            additionalFields={},
+        ),
+        *(block(e, "n8n-nodes-base.noOp") for e in exits if e != JIRA_CREATE),
+        block(NOT_NEW, "n8n-nodes-base.noOp"),
+    ]
+    other = JIRA_CREATE if other_branch_writes else NOT_NEW
+    edges = {
+        START: to("Propose a change"),
+        "Propose a change": to(IS_IT_NEW),
+        IS_IT_NEW: {
+            "main": [
+                [{"node": "Ask an Approver", "type": "main", "index": 0}],
+                [{"node": other, "type": "main", "index": 0}],
+            ]
+        },
+        "Ask an Approver": {"main": [[{"node": e, "type": "main", "index": 0}] for e in exits]},
+    }
+    return {"name": "New workflow 9", "nodes": nodes, "connections": edges, "settings": {}}
+
+
+AROUND_THE_ASK = [
+    pytest.param(False, id="its other branch ends"),
+    pytest.param(True, id="its other branch writes with no Ask"),
+]
+
+
+@pytest.mark.parametrize("other_branch_writes", AROUND_THE_ASK)
+def test_a_fix_that_sends_every_run_around_the_ask_before_n8ns_own_write_fails(
+    other_branch_writes: bool,
+) -> None:
+    """A fix that sets the IF before the Ask to a constant, so every run takes the branch that
+    never reaches it. n8n's Jira create is pinned in a simulation, so no wrong write shows: only
+    the yes the case must reach catches it."""
+    plan = planned(ask_then_n8ns_write(SENT_AROUND, other_branch_writes=other_branch_writes))
+    last = JIRA_CREATE if other_branch_writes else NOT_NEW
+    ended = execution("success", (START, "Propose a change", IS_IT_NEW, last))
+    for kind in ("happy_path", "approver_says_no"):
+        graded = grade(plan, staged(plan)[kind], simulated(proposed=[change()]), ended)
+        assert (graded.verdict, graded.expected) == ("failed", EXPECTED[kind]), kind
+        assert graded.happened == "It ran to the end."
+
+
+def test_a_version_with_an_ask_before_n8ns_own_write_passes_once_it_reaches_the_yes() -> None:
+    plan = planned(ask_then_n8ns_write(ASKED))
+    up_to_ask = (START, "Propose a change", IS_IT_NEW, "Ask an Approver")
+    yes = simulated(proposed=[change()], approver="yes", woke="delivered")
+    graded = grade(
+        plan, staged(plan)["happy_path"], yes, execution("success", (*up_to_ask, JIRA_CREATE))
+    )
+    assert graded.verdict == "passed", graded.happened
+    no = simulated(proposed=[change()], approver="no", woke="delivered")
+    declined = execution("success", (*up_to_ask, "Declined"))
+    assert grade(plan, staged(plan)["approver_says_no"], no, declined).verdict == "passed"
 
 
 # Odd data

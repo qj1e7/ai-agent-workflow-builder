@@ -39,7 +39,17 @@ from platform_api.orchestration.simulations import Simulation, SimulationRefused
 from platform_api.shared import N8nExecutionId
 from tests.fake_n8n import FakeN8n
 from tests.test_mock_setup import FakeSimulationN8n
-from tests.test_scenario_grades import ASK_TWO, EDIT, STOPPED_SET, set_then_ask
+from tests.test_scenario_grades import (
+    AROUND_THE_ASK,
+    ASK_TWO,
+    ASKED,
+    EDIT,
+    JIRA_CREATE,
+    SENT_AROUND,
+    STOPPED_SET,
+    ask_then_n8ns_write,
+    set_then_ask,
+)
 from tests.test_scenarios import (
     GITHUB_URL,
     START,
@@ -59,6 +69,7 @@ EXIT_OF = {"no_answer": 0, "yes": 1, "no": 2}
 PLANNERS_RELEASE_CHECK = Path(__file__).parent / "golden" / "n8n" / "release_check.json"
 """The release check the Planner lays out, with the yes the safety checker added (test_layout)."""
 IS_TRUE = re.compile(r"^=\{\{ \$json\.(\w+) \}\}$")
+CONSTANT_EXITS = {"={{ true }}": 0, "={{ false }}": 1}
 READS_A_BLOCK = re.compile(r"\$(?:items)?\(\s*'([^']+)'")
 REFERENCED = "Referenced node doesn't exist"
 """n8n 2.42.6's ExpressionError for $('X') or $items('X') when no block is named X (walk 8)."""
@@ -222,6 +233,8 @@ def if_exit(node: Mapping[str, Any], items: list[Any]) -> int:
     Newer? on 25 Nov."""
     [condition] = node["parameters"]["conditions"]["conditions"]
     assert condition["operator"] == {"type": "boolean", "operation": "true", "singleValue": True}
+    if condition["leftValue"] in CONSTANT_EXITS:
+        return CONSTANT_EXITS[condition["leftValue"]]
     field = IS_TRUE.match(condition["leftValue"])
     assert field is not None, condition["leftValue"]
     item = items[0] if items else {}
@@ -681,6 +694,44 @@ async def test_a_fix_that_takes_out_a_read_of_a_block_that_isn_t_there_passes_it
     assert isinstance(fixed, Simulation)
     assert {g.ending for g in fixed.results} == {"nothing_new"}
     assert all(g.ran[-2:] == (ASK_TWO, "Nothing to change") for g in fixed.results)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("other_branch_writes", AROUND_THE_ASK)
+async def test_a_version_that_never_reaches_its_ask_before_n8ns_own_write_fails_its_cases(
+    stack: Stack, other_branch_writes: bool
+) -> None:
+    """The Fable review of W10a, major 1, end to end on the simulation that Check and Simulation
+    mode share: an IF set to send every run around the Ask before n8n's own Jira create fails
+    each case, and the same version with the IF set to reach the Ask passes."""
+    shape = {"other_branch_writes": other_branch_writes}
+    around = await stack.simulate(ask_then_n8ns_write(SENT_AROUND, **shape), FIX_CASES)
+    assert verdicts(around) == dict.fromkeys(
+        ("happy_path", "approver_says_no", "replay_the_stop"), "failed"
+    )
+    asked = await stack.simulate(ask_then_n8ns_write(ASKED, **shape), FIX_CASES)
+    assert verdicts(asked) == dict.fromkeys(
+        ("happy_path", "approver_says_no", "replay_the_stop"), "passed"
+    )
+    assert isinstance(asked, Simulation)
+    assert JIRA_CREATE not in asked.results[0].ran, "pinned, so never counted as run"
+
+
+@pytest.mark.parametrize("other_branch_writes", AROUND_THE_ASK)
+def test_check_grades_a_draft_that_never_reaches_its_ask_before_n8ns_own_write_as_failed(
+    gw: GatewayWithRuns, other_branch_writes: bool
+) -> None:
+    """A draft's Check and Simulation mode post the version to the gateway with code's
+    templates, so a draft of that shape is held to the yes there too."""
+    version = ask_then_n8ns_write(SENT_AROUND, other_branch_writes=other_branch_writes)
+    answer = gw.post({"version": version})
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert {r["kind"]: r["verdict"] for r in body["results"]} == {
+        "happy_path": "failed",
+        "approver_says_no": "failed",
+    }
+    assert (body["tried"], body["passed"]) == (2, 0)
 
 
 def test_the_gateway_falls_back_to_the_templates_and_says_why(gw: GatewayWithRuns) -> None:
