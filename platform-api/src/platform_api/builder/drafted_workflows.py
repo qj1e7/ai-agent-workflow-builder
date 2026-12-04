@@ -135,6 +135,7 @@ from platform_api.builder.versions import (
     authors_json,
     run_digest,
     standing,
+    standing_source,
     versions_of,
 )
 from platform_api.builder.workflow_report import (
@@ -770,8 +771,9 @@ class DraftedWorkflows:
 
     async def version_plan(self, use_case_id: str, version: int) -> VersionPlan | None:
         """The plan of version `version` of a workflow, whichever way it reached live, or None
-        for a version the platform never held: one kept from n8n's editor, a workflow made in
-        n8n, the Software watchlist, or one with a key written into a block."""
+        for a version the platform never held: one kept from n8n's editor, or that counts as
+        one, a workflow made in n8n, the Software watchlist, or one with a key written into a
+        block. A fix or a change gives its plan only once it went live."""
         async with self._db.connection("builder") as conn:
             return await self._version_plan(conn, use_case_id, version)
 
@@ -787,6 +789,11 @@ class DraftedWorkflows:
             )
         ).fetchone()
         if row is None or row["document"] is None:
+            return None
+        versions = await versions_of(conn, use_case_id)
+        # Before any document is matched: a version kept from n8n's editor holds no plan, though
+        # its document may be one a revision, a fix or a change holds (the Fable review of W10b).
+        if standing_source(versions, number) is None:
             return None
         document = cast(dict[str, Any], row["document"])
         digest = workflow_digest(document)
@@ -814,7 +821,8 @@ class DraftedWorkflows:
             await conn.execute(
                 "SELECT plan, stopped_version, made_by, answered_by FROM builder.fixes"
                 " WHERE use_case_id = %s AND digest = %s AND plan IS NOT NULL"
-                " AND stopped_version < %s ORDER BY stored_at DESC LIMIT 1",
+                " AND turned_on_at IS NOT NULL AND stopped_version < %s"
+                " ORDER BY stored_at DESC LIMIT 1",
                 (use_case_id, digest, number),
             )
         ).fetchone()
@@ -835,7 +843,8 @@ class DraftedWorkflows:
         changed = await (
             await conn.execute(
                 "SELECT base_version, opened_by FROM builder.changes WHERE use_case_id = %s"
-                " AND digest = %s AND base_version < %s ORDER BY opened_at DESC LIMIT 1",
+                " AND digest = %s AND live_at IS NOT NULL AND base_version < %s"
+                " ORDER BY opened_at DESC LIMIT 1",
                 (use_case_id, digest, number),
             )
         ).fetchone()
@@ -845,7 +854,7 @@ class DraftedWorkflows:
                 return None
             by = UserId(changed["opened_by"])
             return await self._read_against(conn, base, number, document, by)
-        version = next(v for v in await versions_of(conn, use_case_id) if v.number == number)
+        version = next(v for v in versions if v.number == number)
         match standing(version):
             case SameAs(number=earlier) if earlier < number:
                 # Save schedule, Undo, Roll back or Add the yes back made it from an earlier one.

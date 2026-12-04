@@ -64,9 +64,12 @@ async def went_live(
         )
 
 
-async def changed_through_a_copy(fix_lab: FixLab, use_case_id: str) -> dict[str, Any]:
+async def changed_through_a_copy(
+    fix_lab: FixLab, use_case_id: str, *, live: bool = True
+) -> dict[str, Any]:
     """Carol changed the live workflow through a sandbox copy, and version 2 went live with
-    her title on Propose a ticket (walk 8, NW2 version 2)."""
+    her title on Propose a ticket (walk 8, NW2 version 2). With `live` False the change itself
+    never went live, though version 2 holds its document."""
     base = await document_of(fix_lab, use_case_id, 1)
     document = deepcopy(base)
     [propose] = [n for n in document["nodes"] if n["name"] == PROPOSE]
@@ -75,8 +78,9 @@ async def changed_through_a_copy(fix_lab: FixLab, use_case_id: str) -> dict[str,
         await uow.conn.execute(
             "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
             " base_digest, opened_by, opened_at, copy_id, document, digest, grade, findings,"
-            " read_back_at) VALUES ('chg_1', %s, 'Release check', 1, %s, 'carol', %s, 'copy',"
-            " %s, %s, 'can_run', '[]', %s)",
+            " read_back_at, live_at, live_version, test_run_id) VALUES ('chg_1', %s,"
+            " 'Release check', 1, %s, 'carol', %s, 'copy', %s, %s, 'can_run', '[]', %s, %s, %s,"
+            " %s)",
             (
                 use_case_id,
                 workflow_digest(base),
@@ -84,6 +88,9 @@ async def changed_through_a_copy(fix_lab: FixLab, use_case_id: str) -> dict[str,
                 json(document),
                 workflow_digest(document),
                 uow.now,
+                uow.now if live else None,
+                2 if live else None,
+                "run_01TRIED" if live else None,
             ),
         )
     await went_live(fix_lab, use_case_id, document, Made("changed", UserId("carol"), "page"), 2)
@@ -181,6 +188,48 @@ async def test_a_version_the_platform_never_held_is_still_refused_in_plain_words
     offer = await fix_lab.fixes.offer(RUN)
 
     assert (offer.can, offer.why_not, offer.instead) == (False, NOT_HELD, None)
+
+
+async def test_a_version_kept_from_n8n_s_editor_is_refused_though_it_holds_the_set_up_s_document(
+    fix_lab: FixLab,
+):
+    """The Fable review of W10b, minor 2: a version whose standing is never is refused before
+    any document is matched, even one that holds the drafted revision's own document."""
+    use_case_id = await fix_lab.set_up()
+    document = await document_of(fix_lab, use_case_id, 1)
+    await went_live(fix_lab, use_case_id, document, Made("published_in_n8n", None, None), 2)
+    await fix_lab.stop(use_case_id, version=2)
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (False, NOT_HELD)
+
+
+async def test_a_fix_that_never_went_live_is_no_plan_of_a_version(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    declined = await fix_lab.handed_in()
+    async with fix_lab.db.transaction("builder") as uow:
+        row = await (
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET dropped_at = %s, dropped_why = 'declined'"
+                " WHERE fix_id = %s RETURNING use_case_id, document",
+                (uow.now, declined["fix_id"]),
+            )
+        ).fetchone()
+    assert row is not None
+    use_case_id = row["use_case_id"]
+    await went_live(
+        fix_lab, use_case_id, row["document"], Made("fixed", UserId("alice"), "page"), 2
+    )
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
+
+
+async def test_a_change_that_never_went_live_is_no_plan_of_a_version(fix_lab: FixLab):
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id, live=False)
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
 
 
 async def planner_layout(fix_lab: FixLab) -> str:
