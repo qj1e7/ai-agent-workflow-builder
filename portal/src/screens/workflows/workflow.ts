@@ -1,12 +1,13 @@
 import { ApiError } from '../../api/client'
 import { lowerStart } from '../../api/labels'
 import { pressOnce, type Latch, type Outcome } from '../../api/latch'
-import type { Day, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
+import type { Day, DeployAgainView, Me, RunView, ScheduleSaveIn, UseCaseView, VersionSchedule, VersionView } from '../../api/types'
 import { agentIdentity } from '../../ui/agents'
 import { andList, declinedOfSteps, declinedRecord, runPill, scheduleShort, stageWords, type NameOf, type NextRun, type StageFacts } from '../run/words'
 import { faceId } from '../agents/agents'
 import { renewedWords } from '../settings/systems'
 import { heldWords, repeatWords, upgradeTicketWords } from '../software/software'
+import { againLines, movedLine, type DeployLine } from '../drafted/drafted'
 import { DELETED_IN_N8N, madeWords, needsFix, needsFixBanner, UNKNOWN_PUBLISHER } from './n8nChange'
 import { lineWhen, nextRunAt, runWhen, scheduleZoneName, teamZone, zoneWords } from './times'
 
@@ -569,11 +570,19 @@ export type BannerAction =
   | { readonly kind: 'resave'; readonly day: Day; readonly at: string }
   /** Put back the version in use, for a workflow changed outside the platform (ADR 0058). Where a sandbox is, the sandbox copy comes second. `of` says how that version went live. */
   | { readonly kind: 'putback'; readonly of: PutBackOf }
+  /** Deploy to live again, for a workflow turned off because a system it uses moved. Put back is refused for it. */
+  | { readonly kind: 'deployagain' }
 
 export interface Banner {
   readonly tone: BannerTone
   readonly text: string
   readonly action: BannerAction | null
+  /** For a workflow turned off because a system moved: one line for each system, under the words. */
+  readonly moved?: readonly string[]
+  /** Where Deploy to live again stands, in the button's place. */
+  readonly notes?: readonly DeployLine[]
+  /** The deploy approval's page, while it waits for an Approver. */
+  readonly link?: string | null
 }
 
 interface BannerFacts {
@@ -625,6 +634,29 @@ export function changedOutsideBanner(changes: readonly string[], sandbox: boolea
   const words = PUT_BACK_WORDS[of]
   const next = !operator ? words.operator : sandbox ? words.orSandbox : words.toUndo
   return `${CHANGED_OUTSIDE}${what} ${next}`
+}
+
+const TURN_BACK_ON = 'Deploy to live again to turn it back on.'
+
+/**
+ * The banner of a workflow the sweep turned off because a system it uses moved (DG9), from the platform's own words on what changed,
+ * the lines of each system that moved, and Deploy to live again for an Operator while it may be pressed. Where it can't be, the reason
+ * or the deploy's progress stands in the button's place, so no button is dead. Put back would be refused, so it is not offered.
+ * Where no system moved (a change made in n8n) the banner stays as it was. Until the platform has answered it offers no button.
+ */
+export function movedBanner(banner: Banner, again: DeployAgainView | null, changes: readonly string[], viewer: Viewer): Banner {
+  if (again === null) return { ...banner, action: null }
+  if (again.moved.length === 0) return banner
+  const said = changes.join(' ').replaceAll("'", '’')
+  const text = said !== '' ? said : `A system it uses changed, so it was turned off. ${TURN_BACK_ON}`
+  return {
+    tone: 'bad',
+    text,
+    action: viewer.operator && again.can_deploy ? { kind: 'deployagain' } : null,
+    moved: again.moved.map(movedLine),
+    notes: againLines(again, viewer.operator),
+    link: again.approval_link,
+  }
 }
 
 /** The message after Put back: the version, as it was approved or deployed, and whether it runs. A pause an Operator made stays. `of` is how it went live before the press, since the answer no longer says. */

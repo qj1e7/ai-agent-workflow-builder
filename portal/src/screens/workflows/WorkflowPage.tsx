@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type MouseEvent } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
-import { useDraftedList } from '../../api/draftedQueries'
+import { useDeployAgain, useDeployAgainPress, useDraftedList } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useDisplayName } from '../../api/people'
@@ -52,6 +52,7 @@ import {
   mainActionOf,
   mayChangeSchedule,
   menuActionsOf,
+  movedBanner,
   nextRunWords,
   ownWorkRule,
   placeOf,
@@ -212,7 +213,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const mayPause = controls.includes('pause')
   // The chat's edit card changes when it runs, the one thing the platform changes in a saved workflow. The watchlist and one made in n8n have their own places for it.
   const mayChange = mayChangeSchedule(useCase, viewer)
-  const banner = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
+  const outside = useCase.state === 'changed_outside'
+  const again = useDeployAgain(id, outside)
+  const deployAgain = useDeployAgainPress(id)
+  const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
+  const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const gate = useCase.plan.some((block) => block.kind === 'approval')
   const draft = useDraft(useCase, viewer)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
@@ -248,6 +253,16 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         setProblem(null)
         setSaid((before) => ({ id: (before?.id ?? 0) + 1, text: putBackWords(view, putBackOf(useCase)) }))
       },
+      onError: (error) => {
+        rereadIfOutOfDate('switch')(error)
+        setProblem(words(error))
+      },
+    })
+  }
+
+  function deployLiveAgain() {
+    pressChange(changes, (outcome) => deployAgain.mutate(undefined, outcome), {
+      onSuccess: () => setProblem(null),
       onError: (error) => {
         rereadIfOutOfDate('switch')(error)
         setProblem(words(error))
@@ -376,6 +391,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               republishing={rollback.isPending || saveAgain.isPending}
               onPutBack={putBack}
               puttingBack={move.isPending}
+              onDeployAgain={deployLiveAgain}
+              deployingAgain={deployAgain.isPending}
               sandboxCopy={offer ? <MakeASandboxCopy useCaseId={id} offer={offer} leads={false} running={false} /> : null}
             />
           ) : null}

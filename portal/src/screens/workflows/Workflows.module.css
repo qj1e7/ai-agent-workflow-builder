@@ -895,6 +895,22 @@ details.rule > p {
   display: none;
 }
 
+.bannerMore {
+  grid-column: 2 / -1;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.bannerMore ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.bannerMore p {
+  font-weight: var(--fw-regular);
+}
+
 .banner > :nth-child(n + 4) {
   grid-column: 2 / -1;
   font-weight: var(--fw-regular);

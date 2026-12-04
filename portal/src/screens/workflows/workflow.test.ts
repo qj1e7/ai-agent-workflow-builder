@@ -4,6 +4,12 @@ import watchlistUseCase from '../../../../contracts/fixtures/builder/use-case.js
 import heldWatchlist from '../../../../contracts/fixtures/builder/use-case.held.json'
 import pausedWatchlist from '../../../../contracts/fixtures/builder/use-case.paused.json'
 import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
+import againApprovalOff from '../../../../contracts/fixtures/builder/deploy-again.approval-off.json'
+import againWaiting from '../../../../contracts/fixtures/builder/deploy-again.waiting.json'
+import againDeploying from '../../../../contracts/fixtures/builder/deploy-again.deploying.json'
+import againTestFailed from '../../../../contracts/fixtures/builder/deploy-again.test-failed.json'
+import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-again.nothing-moved.json'
 import workflowChange from '../../../../contracts/fixtures/builder/workflow-change.json'
 import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
 import failed from '../../../../contracts/fixtures/views/failure.final.json'
@@ -17,12 +23,13 @@ import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held
 import { ApiError } from '../../api/client'
 import { errorWords } from '../../api/errors'
 import { createLatch } from '../../api/latch'
-import type { RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
+import type { DeployAgainView, RunView, ScheduleHold, ScheduleView, UseCaseView, VersionSchedule, VersionView, WatchlistView, WorkflowChangeOut } from '../../api/types'
 import { placeAfterRedraw } from '../../ui/focus'
 import { nextCheckWords } from '../software/software'
 import {
   bannerOf,
   CHANGED_OUTSIDE,
+  movedBanner,
   putBackWords,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
@@ -1079,5 +1086,59 @@ describe('whether a sandbox n8n is linked, as the platform says it', () => {
     const none = noSandbox as WorkflowChangeOut
     expect(sandboxOf({ data: { ...none, change: null }, isError: false })).toEqual({ kind: 'none' })
     expect(sandboxOf({ data: undefined, isError: false })).toEqual({ kind: 'loading' })
+  })
+})
+
+describe('a workflow the sweep turned off because a system it uses moved (DG15b)', () => {
+  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] } as UseCaseView
+  const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
+  const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
+  const base = (viewer: Viewer) => bannerOf({ useCase: MOVED, viewer, now: new Date('2026-12-04T09:00:00+08:00'), nameOf: (id) => id })
+  const of = (fixture: unknown, viewer: Viewer) => movedBanner(base(viewer), fixture as DeployAgainView, MOVED.changed_outside ?? [], viewer)
+  const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
+  const SAY = 'Jira’s address or account changed. Deploy to live again to turn it back on.'
+
+  it('says what moved on one line for each system, and leads an Operator with Deploy to live again, never Put back', () => {
+    expect(of(againReady, OPERATOR)).toEqual({ tone: 'bad', text: SAY, action: { kind: 'deployagain' }, moved: [LINE], notes: [], link: null })
+  })
+
+  it('draws no button for an Approver who is not an Operator, and still lists what moved', () => {
+    expect(of(againReady, APPROVER)).toEqual({ tone: 'bad', text: SAY, action: null, moved: [LINE], notes: [], link: null })
+  })
+
+  it('says why, in the button’s place, while it waits for an Approver, and links to the approval', () => {
+    const banner = of(againWaiting, OPERATOR)
+    expect(banner.action).toBeNull()
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'Waiting for an Approver. You can’t approve your own deploy.' }])
+    expect(banner.link).toBe('/deploy-approvals/apr_01JPLANNERRELEASE')
+  })
+
+  it('tells an Approver who is not an Operator that it waits for their approval', () => {
+    expect(of(againWaiting, APPROVER).notes).toEqual([{ tone: 'said', words: 'Alice asked to deploy it to live again. It waits for your approval.' }])
+  })
+
+  it('says it is being deployed, with no button', () => {
+    const banner = of(againDeploying, OPERATOR)
+    expect(banner.action).toBeNull()
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'It’s being deployed to live now.' }])
+  })
+
+  it('says why a test run that failed left it off, and offers the button again', () => {
+    const banner = of(againTestFailed, OPERATOR)
+    expect(banner.action).toEqual({ kind: 'deployagain' })
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run didn’t pass, so it stays off. Nothing went live.' }])
+  })
+
+  it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
+    expect(of(againApprovalOff, OPERATOR).notes).toEqual([{ tone: 'note', words: 'Approval is off, so it goes live as soon as you deploy it.' }])
+    expect(of(againApprovalOff, APPROVER).notes).toEqual([])
+  })
+
+  it('leaves a change made in n8n as it is, with Put back, when no system moved', () => {
+    expect(of(againNothingMoved, OPERATOR)).toEqual(base(OPERATOR))
+  })
+
+  it('is on hold, with no button at all, until the platform has answered', () => {
+    expect(movedBanner(base(OPERATOR), null, MOVED.changed_outside ?? [], OPERATOR).action).toBeNull()
   })
 })
