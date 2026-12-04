@@ -224,6 +224,14 @@ describe('a workflow page', () => {
     expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
   })
 
+  it('walk 8: a workflow whose Ask an Approver step has no write after it never talks of writes after it', () => {
+    const none: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'write_action').map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
+    const said = sectionText(render({ useCase: none }), 'Who approves')
+    expect(said).toMatch(/^2 Approvers but you, one after the other, in the Portal\. Each run waits at the Ask an Approver step for 2 Approvers, one after the other\. Approvers get a notice in Teams\./)
+    expect(said).not.toContain('The writes after')
+    expect(sectionText(render({ useCase: { ...none, plan: none.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 1 } : block)) } }), 'Who approves')).toContain('Each run waits at the Ask an Approver step for an Approver.')
+  })
+
   it('says from its deploy record how its version went live, and who turned approval off (walk 4, minor 12)', () => {
     expect(text(mainOf(render({ useCase: turnedOn as UseCaseView })))).toContain('Approved by Bob, and deployed to live.')
     const off = text(mainOf(render({ useCase: liveApprovalOff as UseCaseView })))

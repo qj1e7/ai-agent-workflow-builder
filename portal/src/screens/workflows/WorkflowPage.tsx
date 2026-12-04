@@ -422,7 +422,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
               <section className={styles['section']} aria-labelledby="who-approves">
                 <h2 id="who-approves">Who approves</h2>
                 <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers)}</p>
-                <p>{approvalRule(ask.approvers)}</p>
+                <p>{approvalRule(ask.approvers, ask.writes)}</p>
                 <details className={styles['rule']}>
                   <summary>Who can’t approve</summary>
                   <p>{ownWorkRule(useCase.schedule)}</p>
