@@ -296,11 +296,11 @@ def jira_for(
             db, token, settings.public_base_url, reader, (settings.watchlist_jira_project,)
         )
         base_url = jira_address(settings)
-        auth = JiraAuth.of(jira.flavor, token, PRACTICE_EMAIL)
+        auth = JiraAuth.of(jira.flavor, token, jira_account(settings))
     else:
         practice = None
         base_url = jira.base_url
-        auth = JiraAuth.of(jira.flavor, jira.token or "", jira.email)
+        auth = JiraAuth.of(jira.flavor, jira.token or "", jira_account(settings))
     adapter = JiraRestAdapter(
         base_url, jira.flavor, auth, client, issue_type=jira.issue_type, browse_url=jira.browse_url
     )
@@ -311,6 +311,12 @@ def jira_address(settings: Settings) -> str:
     """Where the write connector calls Jira: JIRA_BASE_URL, or the practice Jira platform-api
     serves at its own address."""
     return settings.jira.base_url or f"{settings.platform_internal_url}/practice-jira"
+
+
+def jira_account(settings: Settings) -> str | None:
+    """Who the write connector signs in to Jira as: the practice Jira's own account, or
+    JIRA_EMAIL. A Data Center token holds no account name, so it names none."""
+    return PRACTICE_EMAIL if settings.jira.practice else settings.jira.email
 
 
 def key_in_use(system: KeySystem, key: N8nKey) -> KeyInUse:
@@ -525,7 +531,7 @@ def deploy_systems(settings: Settings, keys: Mapping[KeySystem, N8nKey]) -> dict
     Jira has two identities (DG13). Jira is where n8n's Jira block and our reads go, with Jira's
     key. APPROVED_JIRA is where approved changes go, as the JIRA_ writer account, which only the
     write connector holds. With no Jira key, our reads go as that writer too, so Jira names it."""
-    writer = SystemPlace(APPROVED_JIRA, jira_address(settings), settings.jira.email)
+    writer = SystemPlace(APPROVED_JIRA, jira_address(settings), jira_account(settings))
     held = {
         APPROVED_JIRA: writer,
         "Jira": SystemPlace("Jira", writer.address, writer.account),

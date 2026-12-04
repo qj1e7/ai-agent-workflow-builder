@@ -20,7 +20,12 @@ from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n_credentials import PlatformKeys
 from platform_api.orchestration.platform_addresses import VettedTransport
 from platform_api.orchestration.system_jira import SettingsJira, SystemJira
-from platform_api.practice_jira import PracticeJira, practice_reader_token, practice_token
+from platform_api.practice_jira import (
+    PRACTICE_EMAIL,
+    PracticeJira,
+    practice_reader_token,
+    practice_token,
+)
 from platform_api.practice_jira import router as practice_router
 from platform_api.settings import ConfigError, settings_from_env
 from platform_api.wiring import SystemsHeld, deploy_systems, key_in_use, n8n_keys
@@ -57,7 +62,9 @@ class Stack:
 
 
 STACKS = {
-    "practice Jira": Stack({}, (PRACTICE, None), (PRACTICE, None), practice_reader_token(SIGNING)),
+    "practice Jira": Stack(
+        {}, (PRACTICE, None), (PRACTICE, PRACTICE_EMAIL), practice_reader_token(SIGNING)
+    ),
     "Data Center Jira with no read key": Stack(
         REAL, None, ("https://jira.example.test", None), None
     ),
@@ -82,7 +89,7 @@ STACKS = {
     "practice Jira writes and a real Jira reads": Stack(
         READER_ELSEWHERE,
         ("https://reader.example.test", None),
-        (PRACTICE, None),
+        (PRACTICE, PRACTICE_EMAIL),
         "n8n-reader-token",
     ),
 }
