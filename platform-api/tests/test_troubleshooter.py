@@ -723,3 +723,20 @@ def test_a_block_stop_s_details_name_the_block_and_where_n8n_says_the_error_is()
     unnamed = block_stop(None)
     assert explain_failure(unnamed) == explain("WorkflowNodeError")
     assert all(asks_the_model(stop) for stop in (setting, other, unnamed))
+
+
+def test_affected_never_says_the_block_the_run_stopped_at_ran_before_it_stopped():
+    """Walk 7 (S2-14, S3-07): "“Code in JavaScript” ran before the run stopped." named the block
+    the run stopped at. n8n's own block that stopped may have done part of its work first."""
+    code = block_stop("Code in JavaScript", "code")
+    alone = answers(code, check=CanRetry(True, ("Code in JavaScript",), ("Code in JavaScript",)))
+    assert alone.what_affected == (
+        "The run stopped at “Code in JavaScript”, which may have done part of its work first."
+    )
+    http = block_stop("HTTP Request")
+    ran = ("Post releases in Teams", "HTTP Request")
+    both = answers(http, check=CanRetry(True, ran, ran))
+    assert both.what_affected == (
+        "“Post releases in Teams” ran before the run stopped. The run stopped at “HTTP Request”, "
+        "which may have done part of its work first."
+    )
