@@ -185,6 +185,11 @@ describe('a run followed from its own events, in the same stage words', () => {
     expect(stageAnswers(replay(success), 'Found 1.2.16.', named)).toEqual([])
   })
 
+  it('says which step of two each Approver approved, never a step’s inner label (walk 4, minor 16)', () => {
+    const decided = replay(twoYeses(success)).chat.filter((item) => item.kind === 'decided')
+    expect(decided.map((item) => lineOf(item, named, null).text)).toEqual(['Carol approved step 1 of 2.', 'Bob approved step 2 of 2.'])
+  })
+
   it('never says a declined run wrote anything', () => {
     const facts = stageFactsOf(replay(rejected))
     expect(facts.refs).toEqual([])

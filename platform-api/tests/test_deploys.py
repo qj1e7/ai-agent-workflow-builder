@@ -373,6 +373,18 @@ async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
     assert await lab.deploys.record_of("wf1", "v1") is None, "no record counts"
 
 
+async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_went_live(lab: Lab):
+    """Walk 4, minor 16: the card kept saying "Approved by Bob" after the test run failed."""
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+
+    await lab.deployed(view, user="carol")
+
+    last = lab.channel.updated[-1]
+    assert (last.verdict, last.by) == ("approved", ("Bob",))
+    assert last.after == f"{TEST_FAILED} Nothing went live."
+
+
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):
     lab.trials.answer = Stop(TEST_FAILED)
     view = await lab.start(user="alice")

@@ -533,3 +533,20 @@ def test_a_deploy_card_says_what_goes_live_and_that_any_approver_not_a_party_dec
     assert "Nothing goes live until an Approver approves it." in said
     assert "Any Approver who is not part of this workflow" in said
     assert "Two Approvers" not in said
+
+
+def test_a_deploy_approved_but_never_live_says_so_under_who_approved_it() -> None:
+    """Walk 4, minor 16: after the test run failed, the card still said only "Approved by Bob"."""
+    approved = ApprovalOutcome("approved", ("Bob",), SET_UP.name, OPEN_URL)
+    failed = replace(
+        approved, after="The test run didn't pass, so it stays off. Nothing went live."
+    )
+
+    said = " ".join(texts(wire(with_outcome(deploy_card(SET_UP), failed)), "TextRun", "text"))
+    alone = " ".join(texts(wire(outcome_card(failed)), "TextRun", "text"))
+
+    assert said.startswith("Approved by Bob The test run didn't pass, so it stays off.")
+    assert "Nothing went live." in said and "Nothing went live." in alone
+    assert "Nothing went live" not in " ".join(
+        texts(wire(with_outcome(deploy_card(SET_UP), approved)), "TextRun", "text")
+    )
