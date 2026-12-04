@@ -61,7 +61,6 @@ from platform_api.builder.drafted_views import (
     AfterYesView,
     CheckView,
     FixApproversView,
-    FixChangeView,
     FixCheckView,
     FixEvidenceView,
     FixScenarioView,
@@ -80,7 +79,7 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.explain import TooLongToSmooth, Wordings, to_smooth, view_of
 from platform_api.builder.fix_parts import MOST_CALLS, FixRevisionOut, ModelCall, fix_token
 from platform_api.builder.lifecycle import is_paused, lifecycle_of
-from platform_api.builder.versions import authors_from
+from platform_api.builder.versions import authors_from, changed_words
 from platform_api.builder.workflow_report import WorkflowReport
 from platform_api.db import Connection, Database, hold_workflow, json
 from platform_api.monitoring import (
@@ -113,6 +112,7 @@ from platform_api.orchestration import (
     AgentUnavailable,
     Approved,
     ApprovedSetUp,
+    Block,
     CauseFound,
     Declined,
     DeployApprovals,
@@ -148,7 +148,6 @@ FIX_TIME_LIMIT: Final = timedelta(minutes=20)
 WORK_EVERY: Final = timedelta(seconds=5)
 ASKED_KINDS: Final = frozenset({"repository", "jira_project"})
 """The places a hand-back asks a person for: a fix never changes them (ADR 0055, PR 4)."""
-SHOWN_LIMIT: Final = 200
 CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
     "writer": "writer_calls",
     "explainer": "explainer_calls",
@@ -601,49 +600,49 @@ def _leaves(value: object, path: str = "") -> dict[str, object]:
     return {path: value}
 
 
-def _resolved(plan: WorkflowPlan) -> dict[str, dict[str, object]]:
+def _filled(plan: WorkflowPlan) -> dict[str, dict[str, JsonValue]]:
     """Each block's parameters, with each setting's value where its placeholder stands."""
     values = {s.id: s.value for s in plan.settings if s.value is not None}
 
-    def filled(value: object) -> object:
-        if isinstance(value, str):
-            return PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), value)
-        return value
+    def filled(value: JsonValue) -> JsonValue:
+        match value:
+            case str():
+                return PLACEHOLDER.sub(lambda m: values.get(m.group(1), m.group(0)), value)
+            case dict():
+                return {k: filled(v) for k, v in value.items()}
+            case list():
+                return [filled(v) for v in value]
+            case _:
+                return value
 
-    return {
-        block.name: {path: filled(v) for path, v in _leaves(block.parameters).items()}
-        for block in plan.blocks
-    }
-
-
-def _shown(value: object) -> str | None:
-    if value is None:
-        return None
-    text = value if isinstance(value, str) else plain_json.dumps(value, ensure_ascii=False)
-    return text if len(text) <= SHOWN_LIMIT else text[: SHOWN_LIMIT - 1] + "…"
+    return {b.name: {k: filled(v) for k, v in b.parameters.items()} for b in plan.blocks}
 
 
-def changes_between(stopped: WorkflowPlan, fixed: WorkflowPlan) -> list[FixChangeView]:
-    """Each value the fix changed, block by block, as the run reads it. A step's Approver count
+def _resolved(plan: WorkflowPlan) -> dict[str, dict[str, object]]:
+    """Each block's parameters by path, as the run reads them."""
+    return {name: _leaves(parameters) for name, parameters in _filled(plan).items()}
+
+
+def changes_between(stopped: WorkflowPlan, fixed: WorkflowPlan) -> list[str]:
+    """What the fix changed, block by block, as the run reads it, in the words a change approval
+    uses (`changed_words`): a value only where its allow-list shows it. A step's Approver count
     has a row of its own (`approvers_between`)."""
-    before, after = _resolved(stopped), _resolved(fixed)
-    steps = {b.name for b in (*stopped.blocks, *fixed.blocks) if b.type == TYPE_OF["ask"]}
-    changes: list[FixChangeView] = []
-    for block in [b.name for b in fixed.blocks]:
-        was, now = before.get(block, {}), after.get(block, {})
-        for path in sorted(set(was) | set(now)):
-            if block in steps and path == STEP_APPROVERS:
-                continue
-            if was.get(path) != now.get(path):
-                changes.append(
-                    FixChangeView(
-                        block=block,
-                        parameter=path,
-                        before=_shown(was.get(path)),
-                        after=_shown(now.get(path)),
-                    )
-                )
-    return changes
+    before, after = _filled(stopped), _filled(fixed)
+    kinds = {b.name: b.type for b in stopped.blocks}
+    lines: list[str] = []
+    for block in fixed.blocks:
+        was, now = before.get(block.name, {}), after[block.name]
+        if block.type == TYPE_OF["ask"]:
+            was, now = _without(was, STEP_APPROVERS), _without(now, STEP_APPROVERS)
+        if was != now:
+            kind = kinds.get(block.name, block.type)
+            old, new = Block(block.name, kind, was), Block(block.name, block.type, now)
+            lines.append(changed_words(block.name, old, new))
+    return lines
+
+
+def _without(parameters: Mapping[str, JsonValue], key: str) -> dict[str, JsonValue]:
+    return {k: v for k, v in parameters.items() if k != key}
 
 
 def asks_of(plan: WorkflowPlan, sources: Sources) -> dict[str, int]:

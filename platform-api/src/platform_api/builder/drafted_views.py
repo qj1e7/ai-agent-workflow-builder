@@ -439,15 +439,6 @@ class DraftedListView(WireModel):
     drafted: list[DraftedItemView] = Field(description="The newest saved first.")
 
 
-class FixChangeView(WireModel):
-    """One value the fix changed, from the stopped version to the fixed one, as data."""
-
-    block: str
-    parameter: str = Field(description="The parameter's path in the block, as a.b.")
-    before: str | None
-    after: str | None
-
-
 class FixScenarioView(WireModel):
     """One scenario's grade on practice systems, as platform-api's own simulation gave it."""
 
@@ -502,8 +493,9 @@ class FixEvidenceView(WireModel):
         "Details show as the failure text."
     )
     failed_part: list[str]
-    changes: list[FixChangeView] = Field(
-        description="Each value the fix changed. A step's Approver count is in approvers instead."
+    changes: list[str] = Field(
+        description="What the fix changed, block by block, in the words a change approval uses. "
+        "A step's Approver count is in approvers instead."
     )
     approvers: list[FixApproversView] = Field(
         description="Each Ask an Approver step whose Approver count the fix changes, on a row of "

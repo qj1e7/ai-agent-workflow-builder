@@ -8522,51 +8522,6 @@
         "title": "FixApproversView",
         "type": "object"
       },
-      "FixChangeView": {
-        "additionalProperties": false,
-        "description": "One value the fix changed, from the stopped version to the fixed one, as data.",
-        "properties": {
-          "after": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "After"
-          },
-          "before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Before"
-          },
-          "block": {
-            "title": "Block",
-            "type": "string"
-          },
-          "parameter": {
-            "description": "The parameter's path in the block, as a.b.",
-            "title": "Parameter",
-            "type": "string"
-          }
-        },
-        "required": [
-          "block",
-          "parameter",
-          "before",
-          "after"
-        ],
-        "title": "FixChangeView",
-        "type": "object"
-      },
       "FixCheck": {
         "enum": [
           "inside_the_failed_part",
@@ -8829,9 +8784,9 @@
             "title": "Cause"
           },
           "changes": {
-            "description": "Each value the fix changed. A step's Approver count is in approvers instead.",
+            "description": "What the fix changed, block by block, in the words a change approval uses. A step's Approver count is in approvers instead.",
             "items": {
-              "$ref": "#/components/schemas/FixChangeView"
+              "type": "string"
             },
             "title": "Changes",
             "type": "array"

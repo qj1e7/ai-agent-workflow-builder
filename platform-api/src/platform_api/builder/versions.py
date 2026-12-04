@@ -628,7 +628,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
-            lines.append(_changed_words(name, was, block))
+            lines.append(changed_words(name, was, block))
         if was.type != block.type:
             continue
         if was.version != block.version:
@@ -788,7 +788,7 @@ def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[s
     return parts
 
 
-def _changed_words(name: str, was: Block, now: Block) -> str:
+def changed_words(name: str, was: Block, now: Block) -> str:
     """A block's changed settings by name. The old and new value come only for a setting a
     change may show (`SHOWN_SETTINGS`). A Set block's fields are named one by one. A note is
     words for people, so its change is said in one line. A block of another kind has no

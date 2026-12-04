@@ -81,6 +81,7 @@ from platform_api.orchestration import (
     FixStartRequest,
     ModelAccess,
     NodeState,
+    PlanBlock,
     RunInN8n,
     TryAgain,
     WorkflowPlan,
@@ -690,14 +691,7 @@ async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_ap
     assert page["digest"] == state.request.digest
     evidence = page["fix"]
     assert evidence["cause"]
-    assert evidence["changes"] == [
-        {
-            "block": PROPOSE,
-            "parameter": "title",
-            "before": "={{ 'New release ' + $json.tag }}",
-            "after": MOVED_FIELD,
-        }
-    ]
+    assert evidence["changes"] == [f"Changed “{PROPOSE}”: title changed."]
     assert {s["name"]: s["verdict"] for s in evidence["scenarios"]} == {
         "happy_path": "passed",
         "replay_the_stop": "passed",
@@ -817,6 +811,37 @@ async def test_a_fix_that_asks_more_approvers_shows_the_count_on_its_own_row(fix
     assert evidence["approvers"] == [{"step": ASK, "before": 1, "after": 2}]
     assert evidence["changes"] == []
     assert {c["check"]: c["passed"] for c in evidence["checks"]}["approvers_kept"] is True
+
+
+def _with_block(plan: WorkflowPlan, name: str, kind: str, **parameters: Any) -> WorkflowPlan:
+    added = PlanBlock(name=name, type=kind, version=1, parameters=parameters)
+    return plan.model_copy(update={"blocks": [*plan.blocks, added]})
+
+
+def test_a_fix_s_change_line_names_the_field_a_set_block_sets_as_a_change_approval_does():
+    """Walk 9, M2: the fix approval page printed a Set block's fields as raw JSON under "Field it
+    reads". It now says what changed in the words a change approval uses: the block, then the
+    field by its name. The value a person typed stays hidden."""
+
+    def edit(value: str) -> WorkflowPlan:
+        field = {"id": "f1", "name": "status", "type": "string", "value": value}
+        assigned = {"assignments": {"assignments": [field]}}
+        return _with_block(release_check(), "Edit Fields", "n8n-nodes-base.set", **assigned)
+
+    said = fixes_module.changes_between(edit("={{ $('No such block').item.json.x }}"), edit("ok"))
+    assert said == ["Changed “Edit Fields”: the field “status”."]
+
+
+def test_safety_a_fix_s_change_line_shows_an_address_by_its_host_only():
+    def call(url: str) -> WorkflowPlan:
+        return _with_block(release_check(), "Call", "n8n-nodes-base.httpRequest", url=url)
+
+    said = fixes_module.changes_between(
+        call("https://a.example.test/hook/secret?token=1"), call("https://b.example.test/v2")
+    )
+    assert said == [
+        "Changed “Call”: the address changed from https://a.example.test to https://b.example.test."
+    ]
 
 
 async def test_deploy_to_live_on_a_fix_waits_until_every_check_passes(fix_lab: FixLab):
@@ -1026,12 +1051,7 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     assert {"alice", "carol"} <= state.request.parties, "who pressed and who answered"
     page = await fix_lab.page(pressed.json()["approval_id"])
     assert page["fix"]["changes"] == [
-        {
-            "block": READ,
-            "parameter": "place",
-            "before": "langchain-ai/langgraph",
-            "after": "langchain-ai/langgraph-py",
-        }
+        f"Changed “{READ}”: place from “langchain-ai/langgraph” to “langchain-ai/langgraph-py”."
     ]
 
     assert page["fix"]["read_list"] == (
