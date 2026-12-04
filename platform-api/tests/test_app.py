@@ -137,7 +137,6 @@ ROUTES = {
     ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}"),
     ("GET", "/internal/v1/runs/{run_id}/github/repos/{owner}/{name}/releases"),
     ("GET", "/internal/v1/runs/{run_id}/confluence/pages/{page}"),
-    ("POST", "/internal/v1/workflow-failures"),
     ("GET", "/internal/v1/n8n/options"),
     ("POST", "/internal/v1/n8n/calls/record"),
     ("POST", "/internal/v1/n8n/calls/read"),
@@ -184,6 +183,16 @@ def test_openapi_lists_every_route(client: TestClient):
     paths = client.get("/openapi.json").json()["paths"]
     listed = {(method.upper(), path) for path, ops in paths.items() for method in ops}
     assert listed == ROUTES
+
+
+def test_the_shared_run_workflow_s_old_failure_route_is_gone(client: TestClient):
+    """n8n's error workflow reports every failure through /internal/v1/n8n/failures, which reads
+    the block and its words from n8n's own record (W9d). Nothing has posted to the old route
+    since the run workflow's own Report failure block went (#272), and its words named no block
+    a fix or the run's Details could use."""
+    body = {"execution_id": "41", "workflow": "run", "last_node": "x", "message": "m"}
+    answer = client.post("/internal/v1/workflow-failures", json=body)
+    assert answer.status_code == 404
 
 
 def test_with_practice_systems_off_no_practice_jira_route_is_served():
