@@ -170,7 +170,11 @@ CODE_IS_ITS_OWN: Final = (
 NOT_ITS_KIND: Final = (
     "A fix can’t change this kind of block. Change it through a sandbox copy instead."
 )
-CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK})
+NOT_LIVE_YET: Final = (
+    "This test run tried a version that isn’t live yet, so a fix can’t help. Change that version "
+    "through a sandbox copy instead."
+)
+CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET})
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
     {
@@ -844,10 +848,13 @@ class Fixes:
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
+        record = await self._records.read(run_id)
+        # A fix starts from the version the run names. A test run beside it ran another one.
+        if record is not None and record.beside:
+            return Refused(NOT_LIVE_YET)
         ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
         if ran is None:
             return Refused(NOT_HELD)
-        record = await self._records.read(run_id)
         nodes: Mapping[str, str] = {} if record is None else record.nodes
         stopped_at = [name for name, state in nodes.items() if state == "failed"]
         kinds = {b.name: b.type for b in ran.plan.blocks}
