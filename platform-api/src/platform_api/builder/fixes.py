@@ -229,7 +229,7 @@ DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays
 EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
 STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a fix again."
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
-DISCARDED: Final = "This fix was discarded, so it stays off. The workflow stays as it was."
+DISCARDED: Final = "This fix was discarded and never went live. The workflow stays as it was."
 DISCARD_WHILE_DRAFTING: Final = (
     "The fix is still being drafted. You can discard it once it’s ready, or it ends by itself."
 )
