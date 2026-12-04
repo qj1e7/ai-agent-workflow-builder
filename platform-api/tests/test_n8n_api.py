@@ -587,6 +587,24 @@ async def test_an_execution_that_did_not_end_in_an_error_is_no_failure() -> None
         assert await failures.failure(N8nExecutionId(status)) is None, status
 
 
+async def test_what_n8n_says_of_an_ended_execution_is_read_from_n8n_once():
+    """Every read of a stopped run asks the retry check, which asks how its execution ended. An
+    ended execution's record no longer changes, so n8n is asked once. One still going, or one
+    n8n can't be read for, is asked again each time."""
+    n8n = FakeN8n()
+    n8n.execution("45", "error", failed=("Read release", "GitHub answered 503."))
+    n8n.execution("46", "success")
+    n8n.execution("47", "running")
+    failures = failures_for(n8n)
+
+    for _ in range(3):
+        answers = [await failures.failure(N8nExecutionId(e)) for e in ("45", "46", "47")]
+        assert isinstance(answers[0], FailedExecution) and answers[1:] == [None, None]
+
+    asked = {e: n8n.calls.count(f"GET /api/v1/executions/{e}") for e in ("45", "46", "47")}
+    assert asked == {"45": 1, "46": 1, "47": 3}
+
+
 @dataclass
 class UnreadN8n(FakeN8n):
     """n8n while it restarts: it refuses the connection, or answers 503, for an execution."""
