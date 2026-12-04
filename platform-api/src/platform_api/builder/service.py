@@ -412,7 +412,7 @@ def _view(
         made_in_n8n_by=row["made_in_n8n_by"],
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
         went_live=None
-        if live is None or state == "draft"
+        if live is None or state in ("draft", "changed_outside")
         else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),
         keys_renewed=list(keys_renewed),
         not_deployed=NOT_DEPLOYED if not_deployed else None,

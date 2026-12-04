@@ -436,8 +436,9 @@ class UseCaseView(WireModel):
     went_live: WentLiveView | None = Field(
         default=None,
         description="How its version in use went live, from its deploy record: approved by an "
-        "Approver, or with approval off and who had turned it off. Null for a draft, and for a "
-        "version no record counts for or with no Approver on record.",
+        "Approver, or with approval off and who had turned it off. Null for a draft, for one the "
+        "platform turned off (changed_outside), and for a version no record counts for or with "
+        "no Approver on record.",
     )
     keys_renewed: list[KeyRenewedView] = Field(
         default_factory=list[KeyRenewedView],
