@@ -78,6 +78,7 @@ MOVED_AGAIN: Final = (
     "can press Deploy to live again to ask again."
 )
 SAME_VERSION: Final = "The workflow itself didn’t change."
+TURN_BACK_ON: Final = "Deploy to live again to turn it back on."
 AS_IT_IS: Final = "It can’t go live again as it is."
 THEN_DEPLOY: Final = "Then deploy the change to live."
 
@@ -186,6 +187,16 @@ class Redeploys:
             if in_use is None:
                 return None
             return await self._viewed(conn, in_use)
+
+    async def way_back(self, use_case_id: str) -> str | None:
+        """The one next step for a workflow off for a system that moved, from this answer, as Put
+        back's refusal names it: Deploy to live again while it may be pressed, else why it can't
+        be, which names what works instead, such as a change through the sandbox or waiting for
+        the deploy on its way. None for a workflow this answer doesn't cover."""
+        view = await self.view(use_case_id)
+        if view is None:
+            return None
+        return TURN_BACK_ON if view.can_deploy else view.why_not_deploy
 
     async def press(
         self, use_case_id: str, person: Principal
