@@ -71,3 +71,19 @@ async def test_a_workflow_that_is_on_or_paused_by_a_person_is_not_turned_off(v: 
     assert (view["state"], view["turned_off"], view["needs_you"]) == ("paused", None, None)
     [fact] = workflows_facts([UseCaseView.model_validate(view)], "").workflows or []
     assert fact.state == "paused"
+
+
+async def test_one_turned_off_no_longer_says_how_it_went_live(
+    moving: tuple[Versions, dict[str, SystemPlace]],
+):
+    """Walk 5, I-05: "Approved by Bob, and deployed to live." beside "Jira's address or account
+    changed." The version in use is not live while it is off, so the view says nothing of it."""
+    v, held = moving
+    use_case_id, _ = await made(v.own, on=True)
+    assert (await v.view(use_case_id))["went_live"] is not None
+    held["Jira"] = SystemPlace("Jira", "https://elsewhere.example.test", held["Jira"].account)
+    assert v.builder.sweep is not None
+    await v.builder.sweep.sweep()
+
+    for view in await seen_by(v, "alice", use_case_id):
+        assert (view["state"], view["went_live"]) == ("changed_outside", None)
