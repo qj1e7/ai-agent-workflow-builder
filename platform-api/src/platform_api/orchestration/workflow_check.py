@@ -600,6 +600,11 @@ OFF_RULES: Mapping[OffBecause, RuleId] = {
 }
 
 
+def _plain(block: Block) -> str:
+    """The block's type in plain words, for the notes a person reads."""
+    return n8n_blocks.plain_type(block.type)
+
+
 def _off_blocks(flow: Flow) -> Iterable[Finding]:
     """A block n8n holds off here, or never loads, stops the version: only a type the image
     serves loads (the Fable review of DG10, minor 6). One the class file can't describe by its
@@ -610,7 +615,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "block_held",
                 block.name,
-                f"“{block.name}” uses {block.type}, which can’t run on this platform. "
+                f"“{block.name}” uses the {_plain(block)} block, which can’t run on this platform. "
                 f"{hold.because} It waits for {hold.waits_for}.",
                 _runs_anyway(block),
             )
@@ -622,7 +627,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "operation_off",
                 block.name,
-                f"“{block.name}” uses {block.type}, which the checker can’t describe.",
+                f"“{block.name}” uses the {_plain(block)} block, which the checker can’t describe.",
             )
             continue
         yield _found(OFF_RULES[verdict.because], block.name, _off_words(block, verdict))
@@ -1302,11 +1307,11 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
 def _off_words(block: Block, off: Off) -> str:
     match off.because:
         case "type":
-            return f"“{block.name}” uses {block.type}, which our n8n doesn’t load."
+            return f"“{block.name}” uses the {_plain(block)} block, which our n8n doesn’t load."
         case "version":
             return (
-                f"“{block.name}” uses version {off.value} of {block.type}, which nobody here "
-                "has checked."
+                f"“{block.name}” uses version {off.value} of the {_plain(block)} block, "
+                "which nobody here has checked."
             )
         case "expression":
             return f"“{block.name}” picks what it does with an expression."

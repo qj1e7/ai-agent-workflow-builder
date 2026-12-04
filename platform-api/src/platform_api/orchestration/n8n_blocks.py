@@ -12,6 +12,7 @@ Pure.
 """
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,6 +145,14 @@ def registers_in(node_type: str) -> str | None:
 
 def package(node_type: str) -> str:
     return node_type.rpartition(".")[0]
+
+
+def plain_type(node_type: str) -> str:
+    """A block's type in plain words, such as "Code" or "Http request", so a raw type like
+    n8n-nodes-base.code never reaches a person (walk 9, m8)."""
+    short = node_type.rpartition(".")[2].removesuffix("Trigger") or node_type.rpartition(".")[2]
+    words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", short).lower()
+    return words[:1].upper() + words[1:]
 
 
 def loads(node_type: str) -> bool:

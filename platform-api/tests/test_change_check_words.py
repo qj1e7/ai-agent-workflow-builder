@@ -1,4 +1,4 @@
-"""A change's check says what happened: the badge and the words come from the same fact (walk 9, m5)."""
+"""A change's check words follow its result, so they never disagree with its badge (walk 9, m5)."""
 
 import pytest
 
