@@ -156,7 +156,7 @@ const nextOf = (html: string) => sectionText(html, 'Next run')
 const sentenceOfHtml = (html: string) => text(/<p class="[^"]*sentence[^"]*">([\s\S]*?)<\/p>/.exec(mainOf(html))?.[1] ?? '')
 
 const PUT_BACK = 'Put back the approved version'
-const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
+const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through a sandbox copy.'
 const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
 const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
 
@@ -784,7 +784,7 @@ describe('the page as the sketch lays it out', () => {
     const card = draftedTestFailed as DraftedWorkflowView
     const html = mainOf(render({ useCase: { ...DRAFT, drafted_id: card.drafted_id }, card }))
     expect(html).toMatch(/_primary_[^>]*>Deploy to live<\/button>/)
-    expect(text(html)).toMatch(/The test run didn.t pass, so it stays off\./)
+    expect(text(html)).toMatch(/The test run didn.t pass, so it never went live\./)
     expect(text(html)).not.toContain('A draft. It runs only as a test')
   })
 
@@ -986,7 +986,7 @@ describe('a workflow changed outside the platform', () => {
 
   it('says the deployed version for a workflow deployed while approval was off', () => {
     const html = render({ me: withN8n, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })
-    expect(text(mainOf(html))).toContain('Put back the deployed version, or change it through the sandbox.')
+    expect(text(mainOf(html))).toContain('Put back the deployed version, or change it through a sandbox copy.')
     expect(named(html).filter((name) => name === 'Put back the deployed version')).toHaveLength(1)
     expect(named(html)).not.toContain(PUT_BACK)
     expect(text(mainOf(render({ me: BOB, useCase: { ...DRIFTED, deployed_with_approval_off: true }, change: OFFER })))).toContain('An Operator can put back the deployed version.')
@@ -1044,14 +1044,14 @@ describe('a workflow turned off because a system it uses moved (DG15b)', () => {
     expect(links(html)).toContainEqual(['/deploy-approvals/apr_01JPLANNERRELEASE', 'Open the approval'])
   })
 
-  it('offers the button again after a test run that failed, and says why it stays off', () => {
+  it('offers the button again after a test run that failed, and says why it never went live', () => {
     const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
-    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
     expect(named(html)).toContain('Deploy to live again')
   })
 
   it('names the way that works, with no button and no earlier decline, once a check refuses Deploy to live again (walk 7, S1-01)', () => {
-    const REFUSED = 'It can’t go live again as it is. Jira project MOCK not found. Change it through the sandbox, then deploy the change to live.'
+    const REFUSED = 'It can’t go live again as it is. Jira project MOCK not found. Change it through a sandbox copy, then deploy the change to live.'
     const failed = againTestFailed as DeployAgainView
     const refused: DeployAgainView = { ...failed, can_deploy: false, why_not_deploy: REFUSED, deploy: { ...failed.deploy!, state: 'declined', words: 'Too risky as it is' } }
     const words = text(mainOf(render({ me: ALICE, useCase: MOVED, again: refused })))

@@ -569,7 +569,7 @@
         "verdict": "failed",
         "expected": "It stops with a reason when the source is not found, and writes nothing.",
         "happened": "n8n stopped it before any block ran, and gave no reason.",
-        "note": "\"Read new releases\" stopped the run with no reason people can act on when \"Read new releases\" could not find its source."
+        "note": "\u201cRead new releases\u201d stopped the run with no reason people can act on when \u201cRead new releases\u201d could not find its source."
       },
       {
         "kind": "timeout",

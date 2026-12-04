@@ -68,8 +68,8 @@ describe('a deploy approval after the yes', () => {
   })
 
   it('says why a test run that failed left it off, and that nothing went live', () => {
-    const words = text(draw(deployAt('test_failed', { words: 'The test run didn’t pass, so it stays off.', use_case_id: null }), null))
-    expect(words).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+    const words = text(draw(deployAt('test_failed', { words: 'The test run didn’t pass, so it never went live. The workflow stays as it was.', use_case_id: null }), null))
+    expect(words).toContain('The test run didn’t pass, so it never went live. The workflow stays as it was.')
   })
 
   it('says when it went live with approval off', () => {
@@ -228,7 +228,7 @@ describe('the deploy approval page for Deploy to live again (DG15b)', () => {
     expect(text(draw(bobSetUp as DeployApprovalView, null))).not.toContain('What changed')
   })
 
-  it('says the workflow stays off when it was declined', () => {
+  it('says it stays off when a draft was declined', () => {
     const declined: DeployApprovalView = { ...view, approval: { ...view.approval, status: 'declined', decided_by: 'Bob' }, you_can_decide: false }
     expect(text(draw(declined, null))).toContain('Declined by Bob. It stays off.')
   })

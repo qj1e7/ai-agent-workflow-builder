@@ -110,9 +110,9 @@ describe('the order of what needs you', () => {
     })
     expect(actionsOf(first)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_moved' }])
     expect(actionsOf(second)).toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
-    // W9a's M2 follow-up: once the platform says the way back is a change through the sandbox, the button says that step.
-    expect(actionsOf(first, false, 'Change it through the sandbox')).toEqual([{ kind: 'open', label: 'Change it through the sandbox', to: '/workflows/uc_moved' }])
-    expect(actionsOf(second, false, 'Change it through the sandbox'), 'Put back is the way back for a change made in n8n').toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
+    // W9a's M2 follow-up: once the platform says the way back is a change through a sandbox copy, the button says that step.
+    expect(actionsOf(first, false, 'Change it through a sandbox copy')).toEqual([{ kind: 'open', label: 'Change it through a sandbox copy', to: '/workflows/uc_moved' }])
+    expect(actionsOf(second, false, 'Change it through a sandbox copy'), 'Put back is the way back for a change made in n8n').toEqual([{ kind: 'open', label: 'Turn it back on', to: '/workflows/uc_changed' }])
   })
 
   it('puts a reply from the team last of Do now, before the Set up group, and counts it', () => {

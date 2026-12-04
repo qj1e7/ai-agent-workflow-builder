@@ -55,10 +55,6 @@ TYPED_TITLE = (
     "Quotes a ticket title or a typed value, which the platform repeats as it was typed and"
     " compares with the write."
 )
-SCENARIO_WORDS = (
-    "Scenario words, in the files of the scenario unit (W10a), which still spell the quotes"
-    " straight."
-)
 
 STAYS_STRAIGHT: dict[str, str] = {
     "builder/card_store.py::CardLibrary.agents_of": SQL,
@@ -74,9 +70,6 @@ STAYS_STRAIGHT: dict[str, str] = {
     "n8n_catalogue.py::dump": JSON_TEXT,
     "orchestration/jira_tickets.py::scoped": "JQL, Jira's query language.",
     "orchestration/key_shapes.py::RUNTIME_KEY_SHAPES": REGEX,
-    "orchestration/scenario_grades.py::*": SCENARIO_WORDS,
-    "orchestration/scenarios.py::*": SCENARIO_WORDS,
-    "orchestration/simulated_calls.py::*": SCENARIO_WORDS,
     "orchestration/workflow_check.py::_KEY": REGEX,
     "orchestration/workflow_check.py::_NAME": REGEX,
     "orchestration/workflow_check.py::_STRING": REGEX,

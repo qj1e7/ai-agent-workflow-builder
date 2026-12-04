@@ -16,7 +16,7 @@ from platform_api.wire import error_response
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
 NO_SUCH_CHANGE = "No such change"
-NOT_HERE = "Changing a workflow through the sandbox isn’t set up here."
+NOT_HERE = "Changing a workflow through a sandbox copy isn’t set up here."
 REFUSED = {
     409: error_response("Why not now, in words to show"),
     503: error_response("The sandbox n8n didn't do it, so nothing changed"),

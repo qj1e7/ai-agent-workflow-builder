@@ -451,7 +451,7 @@ async def test_a_scenario_that_does_not_fit_the_version_is_refused_and_nothing_i
         release_check(), [{"kind": "happy_path", "reads": {"Nowhere": {"serve": "recorded"}}}]
     )
     assert refused == SimulationRefused(
-        ('happy_path: The version has no block "Nowhere" that reads a source.',)
+        ("happy_path: The version has no block “Nowhere” that reads a source.",)
     )
     assert stack.n8n.done == []
 
@@ -590,7 +590,7 @@ def test_a_simulation_the_scenarios_do_not_fit_is_refused_in_words(gw: GatewayWi
     assert answer.json() == {
         "detail": "The scenarios don’t fit this version, so nothing ran.",
         "problems": [
-            'timeout: "Timeout" plays at least one read as too slow, and serves every other '
+            "timeout: “Timeout” plays at least one read as too slow, and serves every other "
             "as recorded."
         ],
     }
@@ -619,7 +619,7 @@ async def test_written_scenarios_that_do_not_fit_fall_back_to_the_templates_when
     assert isinstance(simulation, Simulation)
     assert simulation.scenarios_from == "templates"
     assert simulation.refused == (
-        'happy_path: The version has no block "Nowhere" that reads a source.',
+        "happy_path: The version has no block “Nowhere” that reads a source.",
     )
 
 
@@ -690,7 +690,7 @@ def test_the_gateway_falls_back_to_the_templates_and_says_why(gw: GatewayWithRun
     assert (body["tried"], body["passed"]) == (6, 6)
     assert body["scenarios_from"] == "templates"
     assert body["refused"] == [
-        'happy_path: The version has no block "Nowhere" that reads a source.'
+        "happy_path: The version has no block “Nowhere” that reads a source."
     ]
     odd = body["results"][5]
     assert odd["plays"] == [

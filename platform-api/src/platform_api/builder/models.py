@@ -333,7 +333,7 @@ class UseCaseView(WireModel):
         "starts no run, on its schedule or by hand. A draft never runs on its schedule, and by "
         "hand only a test run, which stops before the approval step and writes nothing. One "
         "changed outside starts no run, and Resume does not turn it on: only a change through "
-        "the sandbox, once an Approver says yes, does. A deleted workflow is not shown."
+        "a sandbox copy, once an Approver says yes, does. A deleted workflow is not shown."
     )
     next_run_at: datetime | None = Field(
         description="When the workflow next runs on its own. Null while it is a draft, while it "
@@ -442,8 +442,8 @@ class UseCaseView(WireModel):
         description="While state is changed_outside, why the platform turned it off: "
         "system_moved, a system its deploy record names has another address or account now, so "
         "GET /api/v1/use-cases/{use_case_id}/deploy-again names the way back, Deploy to live "
-        "again or a change through the sandbox; or changed_in_n8n, someone changed it in n8n, so "
-        "Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
+        "again or a change through a sandbox copy; or changed_in_n8n, someone changed it in n8n, "
+        "so Put back does. Either way it needs an Operator (needs_you). Null otherwise.",
     )
     deployed_with_approval_off: bool = Field(
         default=False,

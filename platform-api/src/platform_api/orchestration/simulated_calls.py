@@ -283,7 +283,7 @@ class MockGitHub:
 
     async def releases(self, repo: str) -> SourceRead:
         if not REPO.match(repo) or ".." in repo:
-            return ReadFailed(f'"{repo}" is not a GitHub repository name.')
+            return ReadFailed(f"“{repo}” is not a GitHub repository name.")
         try:
             response = await self._client.get(
                 f"{self._base_url}/repos/{repo}/releases", params={"per_page": "100"}
@@ -567,7 +567,7 @@ class SimulatedCalls:
                 return read_answer(await self._github.releases(place))
             case "mock":
                 return Refused(
-                    409, f'Only GitHub releases have a mock. Give "{block}" recorded items.'
+                    409, f"Only GitHub releases have a mock. Give “{block}” recorded items."
                 )
             case "not_found":
                 return _not_found(source, place)
@@ -600,7 +600,7 @@ class SimulatedCalls:
                 return TryLater(AGENT_TIMED_OUT)
             case _:
                 return Refused(
-                    409, f'A simulation calls no model. Give "{block}" a recorded reply.'
+                    409, f"A simulation calls no model. Give “{block}” a recorded reply."
                 )
 
     def _newest_read(self, run: SimulatedRun, repo: str) -> str | None:
@@ -675,7 +675,7 @@ class SimulatedCalls:
 def _given(scenario: Scenario, block: str) -> BlockAnswer | Refused:
     given = scenario.blocks.get(block)
     if given is None:
-        return Refused(409, f'The scenario "{scenario.name}" gives "{block}" no answer.')
+        return Refused(409, f"The scenario “{scenario.name}” gives “{block}” no answer.")
     return given
 
 

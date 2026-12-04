@@ -290,7 +290,7 @@ COMPARED: Final[frozenset[VersionMade]] = frozenset(
 
 def version_view(version: Version, running: int, before: Version | None = None) -> VersionView:
     """`before` is the version before it, whose workflow a version made in n8n, or put live by a
-    fix or a change through the sandbox, is compared with, in the words a change's approval
+    fix or a change through a sandbox copy, is compared with, in the words a change's approval
     leads with."""
     change, made, held, published = version.change, version.made, version.held, version.published
     published_there = made is not None and made.kind == "published_in_n8n"

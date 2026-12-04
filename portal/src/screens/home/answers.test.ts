@@ -311,7 +311,7 @@ describe('Check my workflows about the one workflow they have', () => {
   it('names the step the workflow’s page offers when the platform turned it off (walk 6, S6-01)', () => {
     const moved = one({ state: 'changed_outside', turned_off: 'system_moved', changed_outside: ["Jira's address or account changed."] })
     expect(oneWorkflowSay(moved, NOW, nameOf, 'operator', 'Deploy to live again to turn it back on.')).toBe(`“${PLANTED}” is turned off. Jira’s address or account changed. Deploy to live again to turn it back on. It hasn’t run yet.`)
-    const refused = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live.'
+    const refused = 'It can’t go live again as it is. Change it through a sandbox copy, then deploy the change to live.'
     expect(oneWorkflowSay(moved, NOW, nameOf, 'operator', refused), 'a refused Deploy to live again is never named (walk 7, minor 2)').toBe(
       `“${PLANTED}” is turned off. Jira’s address or account changed. ${refused} It hasn’t run yet.`,
     )

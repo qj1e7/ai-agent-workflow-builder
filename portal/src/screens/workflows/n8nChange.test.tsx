@@ -138,10 +138,10 @@ describe('the Versions words', () => {
     expect(madeWords({ made: null })).toBeNull()
   })
 
-  it('says what a change through the sandbox changed, in its approval’s words, never a guess at what it changed', () => {
+  it('says what a change through a sandbox copy changed, in its approval’s words, never a guess at what it changed', () => {
     const changed = version({ made: 'changed', changes: ['Now runs every Monday at 11:00.'] })
-    expect(versionLine(changed, NOW, nameOf)).toBe('Today, 9:00. Changed through the sandbox. Now runs every Monday at 11:00. Alice Tan.')
-    expect(versionLine(version({ made: 'changed', changes: [] }), NOW, nameOf)).toBe('Today, 9:00. Changed through the sandbox. Alice Tan.')
+    expect(versionLine(changed, NOW, nameOf)).toBe('Today, 9:00. Changed through a sandbox copy. Now runs every Monday at 11:00. Alice Tan.')
+    expect(versionLine(version({ made: 'changed', changes: [] }), NOW, nameOf)).toBe('Today, 9:00. Changed through a sandbox copy. Alice Tan.')
   })
 
   it('says a version a fix put live is a fix, with what it changed', () => {

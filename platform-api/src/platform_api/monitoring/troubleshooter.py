@@ -211,8 +211,9 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         likely_cause="It was published in n8n by an account the platform can’t match to anyone "
         "on the People list. No run of it goes on.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to check who "
-        "published this version, then start a new run.",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Put back the approved version if the workflow "
+        "offers it, or change this version through a sandbox copy, then start a new run. If "
+        "neither can be done, report it to support.",
     ),
     DELETED_BEFORE_WORDS: Advice(
         explanation="The run stopped before it asked for approval, because the workflow was "
@@ -247,8 +248,8 @@ MISSING_START = Advice(
     explanation="The workflow has no Start from the Portal block, so the Portal couldn’t start it.",
     likely_cause="It was made or changed in n8n without that block.",
     suggested_action="ask_maintainer",
-    suggestion="Ask someone with n8n access to add Start from the Portal to it in n8n, then "
-    "start a new run.",
+    suggestion="Change it through a sandbox copy to add Start from the Portal to it, then start a "
+    "new run. If that can’t be done, report it to support.",
 )
 
 
@@ -274,7 +275,8 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
         explanation="The test run didn’t start, because n8n no longer has the workflow.",
         likely_cause="It was deleted in n8n.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access what happened to it.",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} A workflow n8n no longer has can’t run again, and "
+        "its runs and versions are kept. If it was deleted by mistake, report it to support.",
     ),
 }
 """Why a test run's start was refused, by the words it was refused with. Each would be refused
@@ -292,23 +294,6 @@ ENDED_WITHOUT_THE_CHANGE = Advice(
 )
 """A run that waited for its approved change after n8n finished its execution. A retry can't run
 an execution n8n finished, and the cause is known, so nothing is guessed."""
-
-
-YOURS_IN_N8N: Final[Mapping[str, str]] = {
-    SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion: f"{NOTHING_READ_OR_WRITTEN} Check in n8n "
-    "who published this version, then start a new run.",
-    MISSING_START.suggestion: "Add Start from the Portal to it in n8n, then start a new run.",
-    TEST_RUN_STOPS[GONE_FROM_N8N].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look in n8n for what "
-    "happened to it.",
-}
-"""Each suggestion that asks for someone with n8n access, as said to someone who has it."""
-
-
-def for_reader(advice: Advice, n8n_access: bool) -> Advice:
-    """The advice as the person reading it can act on it: someone with n8n access takes a step in
-    n8n themselves."""
-    own = YOURS_IN_N8N.get(advice.suggestion) if n8n_access else None
-    return advice if own is None else advice.model_copy(update={"suggestion": own})
 
 
 def inside_the_workflow(failure: RunFailedData) -> bool:
@@ -415,12 +400,10 @@ NEXT_ACTIONS: Final[Mapping[NextStep, SuggestedAction]] = {
 }
 
 
-def explain_failure(
-    failure: RunFailedData, n8n_access: bool = False, check: RetryCheck | None = None
-) -> Advice:
+def explain_failure(failure: RunFailedData, check: RetryCheck | None = None) -> Advice:
     """The advice for the stop. When the platform's check refuses a retry the stop itself
     allows, what to do is the check's."""
-    advice = for_reader(_advice_for(failure), n8n_access)
+    advice = _advice_for(failure)
     if isinstance(check, CannotRetry) and failure.retryable:
         return advice.model_copy(
             update={"suggested_action": NEXT_ACTIONS[check.next], "suggestion": check.why}
@@ -706,13 +689,13 @@ def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     return said or NOTHING_WRITTEN
 
 
-def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) -> str:
+def _safe_to_retry(failure: RunFailedData, check: RetryCheck) -> str:
     """The answer to "Safe to retry?". It starts with Yes, No or Check first, then says why."""
     match check:
         case CannotRetry(why=why) if failure.retryable:
             return f"No. {why}"
         case CannotRetry():
-            advice = explain_failure(failure, n8n_access)
+            advice = explain_failure(failure)
             return f"No. This kind of stop can’t be retried. {advice.suggestion}"
         case CanRetry(starts_again=True, runs_again=None):
             return (
@@ -737,7 +720,7 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
                 f"{MAY_RUN_AGAIN}"
             )
         case CanRetry(starts_again=False, earlier=earlier) if earlier:
-            alone = _safe_to_retry(failure, replace(check, earlier=()), n8n_access)
+            alone = _safe_to_retry(failure, replace(check, earlier=()))
             first = alone if alone.startswith("Check first.") else "Check first."
             them = "it" if len(earlier) == 1 else "them"
             return (
@@ -813,19 +796,17 @@ def what_happened(failure: RunFailedData, at: datetime | None = None) -> str:
 def answers(
     failure: RunFailedData,
     at: datetime | None = None,
-    n8n_access: bool = False,
     check: RetryCheck | None = None,
 ) -> Answers:
-    """The three answers to a stop. `at` is when it stopped, in the team's time zone,
-    `n8n_access` whether the person reading them has n8n access, and `check` the platform's one
-    answer to whether the run can be retried now, which the press acts on. Without one, the stop
-    answers alone."""
+    """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
+    `check` the platform's one answer to whether the run can be retried now, which the press acts
+    on. Without one, the stop answers alone."""
     check = alone(failure) if check is None or not failure.retryable else check
     possible = isinstance(check, CanRetry)
     return Answers(
         what_happened=what_happened(failure, at),
         what_affected=_what_affected(failure, check),
-        safe_to_retry=_safe_to_retry(failure, check, n8n_access),
+        safe_to_retry=_safe_to_retry(failure, check),
         retry=RetryAnswer(possible=possible, asks_again=possible and failure.stage != "acting"),
         next="retry" if isinstance(check, CanRetry) else check.next,
     )

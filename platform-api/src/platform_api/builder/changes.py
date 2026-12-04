@@ -163,7 +163,7 @@ COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
 )
-TURN_ON_FIRST: Final = "Turn it on first. A draft can’t be changed in the sandbox."
+TURN_ON_FIRST: Final = "Turn it on first. A draft can’t be changed through a sandbox copy."
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
 GONE: Final = "This workflow was deleted in n8n, so it can’t be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
@@ -172,12 +172,12 @@ ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
 NOTHING_CHANGED: Final = "Nothing changed in the copy, so there’s nothing to deploy."
 FLAGGED: Final = (
-    "It can’t run on this platform under today’s rules, so it can’t be deployed. Change it in "
-    "the sandbox first."
+    "It can’t run on this platform under today’s rules, so it can’t be deployed. Change it "
+    "through a sandbox copy first."
 )
 FLAGGED_NOW: Final = (
     "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask "
-    "whoever deployed it to change it in the sandbox again."
+    "whoever deployed it to change it through a sandbox copy again."
 )
 DECIDED: Final = "It’s being deployed to live, so it can’t be discarded now."
 COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can’t be changed there."

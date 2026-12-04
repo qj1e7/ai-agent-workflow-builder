@@ -88,7 +88,7 @@ async def read_a_fix(fix_id: str, principal: CurrentPrincipal, fixes: CurrentFix
     "fix goes in beside the version in use, its test run tries it, which writes nothing, and the "
     "workflow goes back on with it only once that passed. Pressing again while it is on its way "
     "is refused with where it stands, unless approval was turned off since or a step gave up. "
-    "A fix an Approver said no to stays off.",
+    "A fix an Approver said no to never goes live.",
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_FIX),

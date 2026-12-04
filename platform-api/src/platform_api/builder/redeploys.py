@@ -69,7 +69,8 @@ NOTHING_MOVED: Final = (
 )
 NOT_OFF: Final = "It isn’t off for a changed system any more, so nothing went live."
 CHANGED: Final = (
-    "Its version in use changed since Deploy to live again was pressed, so it stays off."
+    "Its version in use changed since Deploy to live again was pressed, so this deploy never went "
+    "live. The workflow stays as it was."
 )
 CHANGED_IN_N8N: Final = CHANGED_IN_N8N_TOO
 NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."
@@ -85,15 +86,16 @@ THEN_DEPLOY: Final = "Then deploy the change to live."
 
 def as_it_is(checks: Sequence[Check]) -> bool:
     """A check refuses the version as it is: a place it names isn't found, or it calls a practice
-    address. Only a change through the sandbox clears that."""
+    address. Only a change through a sandbox copy clears that."""
     return any(c.state == "not_found" for c in checks)
 
 
 def refused_again(checks: Sequence[Check]) -> str | None:
     """Why the checks before deploy refuse Deploy to live again, as one refusal. A version refused
     as it is (`as_it_is`) says so, then each check's line, then the way back that works: a change
-    through the sandbox, deployed to live. A line that already says what to change in the sandbox,
-    as a practice address's does, leaves only the deploy to add, so "sandbox" is said once. A
+    through a sandbox copy, deployed to live. A line that already says what to change through a
+    sandbox copy, as a practice address's does, leaves only the deploy to add, so the step is said
+    once. A
     system that isn't added, isn't working or didn't answer says so alone: once it is fixed,
     Deploy to live again goes."""
     refused = refusal(checks)
@@ -118,11 +120,11 @@ class DeployAgainView(WireModel):
     )
     changed_in_n8n: bool = Field(
         description="n8n holds another version of it than the one in use, so it can't go live "
-        "again as it was, and Put back can't either. The one way back is a change through the "
-        "sandbox, which why_not_deploy says."
+        "again as it was, and Put back can't either. The one way back is a change through a "
+        "sandbox copy, which why_not_deploy says."
     )
     through_sandbox: bool = Field(
-        description="The one way back is a change through the sandbox, deployed to live, which "
+        description="The one way back is a change through a sandbox copy, deployed to live, which "
         "why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check "
         "refuses the version as it is, for a place it names that isn't found or a practice "
         "address it calls. False while Deploy to live again may be pressed, while one is on its "
@@ -198,7 +200,7 @@ class Redeploys:
     async def way_back(self, use_case_id: str) -> str | None:
         """The one next step for a workflow off for a system that moved, from this answer, as Put
         back's refusal names it: Deploy to live again while it may be pressed, else why it can't
-        be, which names what works instead, such as a change through the sandbox or waiting for
+        be, which names what works instead, such as a change through a sandbox copy or waiting for
         the deploy on its way. None for a workflow this answer doesn't cover."""
         view = await self.view(use_case_id)
         if view is None:

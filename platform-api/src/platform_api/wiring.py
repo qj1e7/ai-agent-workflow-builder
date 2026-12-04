@@ -1101,7 +1101,7 @@ async def build(settings: Settings) -> Services:
     )
     drafted.serve_side(fixes)
     BesideDeploys(db, fixes, BuilderTries(builder), deploys)
-    # A live workflow changes only through the sandbox n8n and Deploy to live (ADR 0058, decision
+    # A live workflow changes only through a sandbox copy n8n and Deploy to live (ADR 0058, decision
     # 5, and ADR 0061), so only where the sandbox's editor is linked.
     changes = Changes(
         db,

@@ -226,6 +226,10 @@ export const lowerFirst = (words: string): string => words.charAt(0).toLowerCase
 
 export const NOTHING_WENT_LIVE = 'Nothing went live.'
 
+/** What an ended deploy says: its own words, then that nothing went live unless they already say it. */
+export const endedWords = (words: string | null): string =>
+  words === null ? NOTHING_WENT_LIVE : words.includes('never went live') ? words : `${words} ${NOTHING_WENT_LIVE}`
+
 export const STAYS_OFF = 'It stays off.'
 
 export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string => {
@@ -290,8 +294,8 @@ const BY_DEPLOY_STATE: Readonly<Record<DeployView['state'], (deploy: DeployView,
           ? `Approved by ${deploy.approved_by}, and deployed to live. ${TEST_PASSED}`
           : `Deployed to live. ${TEST_PASSED}`,
   }),
-  test_failed: (deploy) => ({ tone: 'said', words: `${deploy.words ?? DID_NOT_FINISH} ${NOTHING_WENT_LIVE}` }),
-  failed: (deploy) => ({ tone: 'said', words: `${deploy.words ?? DID_NOT_FINISH} ${NOTHING_WENT_LIVE}` }),
+  test_failed: (deploy) => ({ tone: 'said', words: endedWords(deploy.words ?? DID_NOT_FINISH) }),
+  failed: (deploy) => ({ tone: 'said', words: endedWords(deploy.words ?? DID_NOT_FINISH) }),
   declined: (deploy, view) => ({ tone: 'said', words: declinedWords(view.approval ?? null, deploy.words) }),
   withdrawn: () => ({ tone: 'said', words: GONE_WORDS.withdrawn }),
   expired: () => ({ tone: 'said', words: GONE_WORDS.expired }),

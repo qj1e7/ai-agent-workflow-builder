@@ -611,7 +611,7 @@ async def test_safety_a_version_through_the_platform_puts_back_the_pause_a_chang
     v: Versions, paused: bool
 ):
     """A workflow an Operator paused before someone changed it in n8n stays paused when a fix or
-    a change through the sandbox goes live, with the pause they made; one that was on goes on."""
+    a change through a sandbox copy goes live, with the pause they made; one that was on goes on."""
     use_case_id, workflow_id = await made(v.own, on=True)
     if paused:
         assert (await move(v.own, "pause", use_case_id)).status_code == 200

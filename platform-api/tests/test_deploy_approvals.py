@@ -224,7 +224,7 @@ async def test_a_deploy_that_ends_off_while_its_card_is_edited_still_says_nothin
     the worker edited it with what it had read before, and the worker's done undid the ask."""
     request = await lab.approvals.send(ASK)
     await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
-    ended = "The test run didn't pass, so it stays off. Nothing went live."
+    ended = "The test run didn’t pass, so it never went live. The workflow stays as it was."
 
     async def the_test_fails() -> None:
         lab.channel.while_editing = None

@@ -114,7 +114,7 @@ const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ l
 
 /** Deploy to live again as the platform answers it once a check refuses the version as it is, after an Approver declined an earlier press. */
 const REFUSED =
-  'It can’t go live again as it is. “Get practice releases” calls mock-github, a practice address that live runs can’t reach. Change it to the real address in the sandbox. Then deploy the change to live.'
+  'It can’t go live again as it is. “Get practice releases” calls mock-github, a practice address that live runs can’t reach. Change it to the real address through a sandbox copy. Then deploy the change to live.'
 const againRefused: DeployAgainView = {
   ...(againTestFailed as DeployAgainView),
   can_deploy: false,
@@ -123,7 +123,7 @@ const againRefused: DeployAgainView = {
   deploy: { ...(againTestFailed as DeployAgainView).deploy!, state: 'declined', words: 'Too risky as it is' },
 }
 
-const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
+const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through a sandbox copy.'
 const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
 const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
 
@@ -831,7 +831,7 @@ describe('the status banner', () => {
   })
 
   it('says why a workflow no deploy record counts for starts no run, with the way back, and offers no Run now', () => {
-    const words = 'Its version in use was never deployed to live, so every run is refused. An Operator can change it through the sandbox and deploy the change to live.'
+    const words = 'Its version in use was never deployed to live, so every run is refused. An Operator can change it through a sandbox copy and deploy the change to live.'
     const unrecorded = { ...on, not_deployed: words } as UseCaseView
     expect(bannerOf(facts({ useCase: unrecorded }))).toEqual({ tone: 'bad', text: words, action: null })
     expect(bannerOf(facts({ useCase: { ...unrecorded, state: 'paused' } })).text, 'Resume won’t make it run').toBe(words)
@@ -1080,7 +1080,7 @@ describe('a workflow changed outside the platform (ADR 0058, decision 5)', () =>
     const outside = `${CHANGED_OUTSIDE} In n8n: Now runs every day at 7:30. Deleted “Ask an Approver”.`
     expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: true })).toEqual({
       tone: 'bad',
-      text: `${outside} Put back the deployed version, or change it through the sandbox.`,
+      text: `${outside} Put back the deployed version, or change it through a sandbox copy.`,
       action: { kind: 'putback', of: 'deployed' },
     })
     expect(bannerOf({ useCase: off, viewer: OPERATOR, ...facts, sandbox: false }).text.endsWith('Put back the deployed version to undo the change.')).toBe(true)
@@ -1169,7 +1169,7 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   it('says why a test run that failed left it off, and offers the button again', () => {
     const banner = of(againTestFailed, OPERATOR)
     expect(banner.action).toEqual({ kind: 'deployagain' })
-    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run didn’t pass, so it stays off. Nothing went live.' }])
+    expect(banner.notes).toEqual([{ tone: 'said', words: 'The test run didn’t pass, so it never went live. The workflow stays as it was.' }])
   })
 
   it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
@@ -1177,8 +1177,8 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
     expect(of(againApprovalOff, APPROVER).notes).toEqual([])
   })
 
-  it('gives one next step, a change through the sandbox, when n8n holds another version too, and no button', () => {
-    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through the sandbox, then deploy the change to live.'
+  it('gives one next step, a change through a sandbox copy, when n8n holds another version too, and no button', () => {
+    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.'
     expect(of(againChangedInN8n, OPERATOR)).toEqual({ tone: 'bad', text: SANDBOX, action: null, moved: [LINE], notes: [], link: null })
     expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
   })
@@ -1200,9 +1200,9 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
 })
 
 describe('Home’s button for a workflow turned off because a system it uses moved', () => {
-  it('names a change through the sandbox once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
-    expect(movedPress(againRefused)).toBe('Change it through the sandbox')
-    expect(movedPress(againChangedInN8n as DeployAgainView)).toBe('Change it through the sandbox')
+  it('names a change through a sandbox copy once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+    expect(movedPress(againRefused)).toBe('Change it through a sandbox copy')
+    expect(movedPress(againChangedInN8n as DeployAgainView)).toBe('Change it through a sandbox copy')
   })
 
   it('is Turn it back on while Deploy to live again may be pressed or goes, for a reason a change doesn’t clear, and until the platform has answered', () => {
@@ -1221,7 +1221,7 @@ describe('the one next step for a workflow turned off because a system it uses m
 
   it('is the platform’s reason it can’t be pressed, which names what works instead', () => {
     expect(movedStep(againRefused)).toBe(REFUSED)
-    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through the sandbox, then deploy the change to live.')
+    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through a sandbox copy, then deploy the change to live.')
   })
 
   it('is none until the platform has answered', () => {

@@ -6,6 +6,9 @@ import pytest
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
+    MISSING_START,
+    SAFETY_STOPS,
+    TEST_RUN_STOPS,
     CanRetry,
     answers,
     asks_the_model,
@@ -17,6 +20,7 @@ from platform_api.shared import (
     CANNOT_SEAL,
     DRAFT_CHANGED,
     FINISHED_WITHOUT_THE_CHANGE,
+    GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
@@ -553,26 +557,39 @@ def test_only_an_engine_that_did_not_answer_is_blamed_on_the_engine():
     assert said.next == "retry"
 
 
-ASKS_FOR_N8N = "someone with n8n access"
 NO_START = failure(
     "DispatchFailed", False, "pending", f"n8n did not take the start: {NO_START_BLOCK}"
 )
 EVERY_STOP = [stopped(row) for row in STOPS] + [NO_START]
 
 
-def test_someone_with_n8n_access_is_never_told_to_ask_someone_with_it():
-    """Walk 3 of 3 Dec 2026, G-04: Carol has n8n access, so a step in n8n is hers to take."""
-    asked = [stop for stop in EVERY_STOP if ASKS_FOR_N8N in answers(stop).safe_to_retry]
-    assert len(asked) == 2
-    for stop in asked:
-        theirs = answers(stop, n8n_access=True)
-        said = f"{explain_failure(stop, n8n_access=True).suggestion} {theirs.safe_to_retry}"
-        assert ASKS_FOR_N8N not in said
-        assert "in n8n" in theirs.safe_to_retry
+def test_no_stop_sends_anyone_to_someone_with_n8n_access():
+    """Walk 8, S2b-03 and W10e: nobody has an account in the platform's n8n (ADR 0058), so no
+    suggestion asks for someone with n8n access or sends a reader to look in n8n."""
     for stop in EVERY_STOP:
-        if stop not in asked:
-            assert answers(stop, n8n_access=True) == answers(stop)
-            assert explain_failure(stop, n8n_access=True) == explain_failure(stop)
+        said = f"{explain_failure(stop).suggestion} {answers(stop).safe_to_retry}"
+        assert "n8n access" not in said, said
+        assert "Ask someone" not in said, said
+
+
+def test_a_stop_the_workflow_cannot_explain_names_the_step_that_works():
+    where = {
+        UNKNOWN_PUBLISHER_WORDS: (
+            "Nothing was read or written. Put back the approved version if the workflow offers "
+            "it, or change this version through a sandbox copy, then start a new run. If neither "
+            "can be done, report it to support."
+        ),
+        GONE_FROM_N8N: (
+            "Nothing was read or written. A workflow n8n no longer has can’t run again, and its "
+            "runs and versions are kept. If it was deleted by mistake, report it to support."
+        ),
+    }
+    assert SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion == where[UNKNOWN_PUBLISHER_WORDS]
+    assert TEST_RUN_STOPS[GONE_FROM_N8N].suggestion == where[GONE_FROM_N8N]
+    assert MISSING_START.suggestion == (
+        "Change it through a sandbox copy to add Start from the Portal to it, then start a new "
+        "run. If that can’t be done, report it to support."
+    )
 
 
 def test_a_version_that_failed_the_check_is_changed_through_a_sandbox_copy():
@@ -584,7 +601,7 @@ def test_a_version_that_failed_the_check_is_changed_through_a_sandbox_copy():
         "version through a sandbox copy, then start a new run once it passes the check. If that "
         "can’t be done, report it to support."
     )
-    assert answers(stop).safe_to_retry == answers(stop, n8n_access=True).safe_to_retry == want
+    assert answers(stop).safe_to_retry == want
 
 
 NAMED = ("“Slack post”", "“Jira create”")

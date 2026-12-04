@@ -256,7 +256,7 @@ def practice_checks(
 def _practice(block: str, host: str) -> str:
     return (
         f"“{block}” calls {host}, a practice address that live runs can’t reach. Change it to the "
-        "real address in the sandbox."
+        "real address through a sandbox copy."
     )
 
 

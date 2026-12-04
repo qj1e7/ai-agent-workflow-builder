@@ -26,6 +26,8 @@ const RETIRED = [
   'Only our blocks',
   'waits for approval, every time',
   'skip approval',
+  // W10e: the step that changes a live workflow is a sandbox copy, in every sentence and on every button.
+  'through the sandbox',
 ]
 // Matched as written: the block's old name. A sentence may still ask for approval.
 const LABELS = ['Ask for approval']

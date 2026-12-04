@@ -151,7 +151,6 @@ from platform_api.orchestration import (
     DECLINE_REASONS,
     GITHUB_RELEASES,
     KEY_SHAPE,
-    NOTHING_WENT_LIVE,
     SANDBOX_NOT_MADE,
     TYPE_OF,
     Approved,
@@ -200,6 +199,7 @@ from platform_api.orchestration import (
     attach_keys,
     block_id,
     deploy_link,
+    ended_words,
     grade,
     hidden_back,
     holds_a_key,
@@ -1860,7 +1860,7 @@ class DraftedWorkflows:
         deploy = None if self._deploys is None else await self._deploys.of_approval(approval_id)
         if deploy is None or deploy.state not in ("test_failed", "failed"):
             return None
-        return NOTHING_WENT_LIVE if deploy.words is None else f"{deploy.words} {NOTHING_WENT_LIVE}"
+        return ended_words(deploy.words)
 
     async def settle(self) -> None:
         """Waits for every draft and every ask about a sandbox copy this process started, as a

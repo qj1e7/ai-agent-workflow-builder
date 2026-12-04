@@ -4,18 +4,18 @@
     "stage": "working",
     "reason": "WorkflowNodeError",
     "retryable": false,
-    "message": "Stopped before it read anything. GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped. The workflow may name the wrong one, or it may have been renamed, deleted or made private.",
+    "message": "Stopped before it read anything. GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \u201cRead release\u201d stopped. The workflow may name the wrong one, or it may have been renamed, deleted or made private.",
     "block": "Read release",
     "own_error": null
   },
   "advice": {
-    "explanation": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped.",
+    "explanation": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \u201cRead release\u201d stopped.",
     "likely_cause": "The workflow may name the wrong one, or it may have been renamed, deleted or made private.",
     "suggested_action": "ask_maintainer",
     "suggestion": "Check that the workflow names the right one and that it still exists on GitHub, then start a new run."
   },
   "answers": {
-    "what_happened": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \"Read release\" stopped.",
+    "what_happened": "GitHub can\u2019t find zzfake-owner/no-such-repo-xyz, so \u201cRead release\u201d stopped.",
     "what_affected": "Nothing was written.",
     "safe_to_retry": "No. This kind of stop can\u2019t be retried. Check that the workflow names the right one and that it still exists on GitHub, then start a new run.",
     "retry": {

@@ -33,10 +33,10 @@ __all__ = ["lab"]
 GONE = "GitHub repository langchain-ai/langgraph not found."
 PRACTICE = (
     "“Get practice releases” calls mock-github, a practice address that live runs can’t reach. "
-    "Change it to the real address in the sandbox."
+    "Change it to the real address through a sandbox copy."
 )
 AS_IT_IS = "It can’t go live again as it is."
-AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it through the sandbox, then deploy the change to live."
+AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it through a sandbox copy, then deploy the change to live."
 AGAIN_PRACTICE = f"{AS_IT_IS} {PRACTICE} Then deploy the change to live."
 """Deploy to live again's refusal (walk 7, minor 2): only a change clears a place not found or a
 practice address, so it says why, then that way back, naming the sandbox once."""
