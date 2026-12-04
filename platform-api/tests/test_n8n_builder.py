@@ -219,7 +219,14 @@ def planner_for(
     builder.when_deleted(planner_deploys.deleted)
     drafted.serve_side(planner_deploys.side)
     redeploys = Redeploys(
-        db, approvals, deploys, builder, systems, Drafts(n8n, db), BuilderTurnsOnAgain(builder)
+        db,
+        approvals,
+        deploys,
+        builder,
+        systems,
+        Drafts(n8n, db),
+        BuilderTurnsOnAgain(builder),
+        places=places,
     )
     drafted.serve_side(redeploys.side)
     lab.app.state.drafted = drafted
@@ -234,10 +241,11 @@ class N8nLab:
     lab: Lab
     n8n: FakeN8n
     systems: Systems = AS_HELD
+    places: Places | None = None
     planner: Planner = field(init=False)
 
     def __post_init__(self) -> None:
-        self.planner = planner_for(self.lab, self.n8n, self.systems)
+        self.planner = planner_for(self.lab, self.n8n, self.systems, self.places)
 
     async def create(self, body: Mapping[str, Any] = BODY) -> httpx.Response:
         return await self.lab.call("alice", "POST", "/api/v1/agent-use-cases", body)

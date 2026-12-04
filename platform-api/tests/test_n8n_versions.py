@@ -20,6 +20,7 @@ import pytest
 
 from platform_api.builder import Builder
 from platform_api.builder.beside_deploys import Trying, WentLive
+from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import HeldNow, Systems, counted_for
 from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
@@ -140,6 +141,7 @@ def on_n8n(
     zone: str = TEAM_ZONE,
     simulations: UseCaseSimulations | None = None,
     systems: Systems | None = None,
+    places: Places | None = None,
 ) -> None:
     lab.builder = Builder(
         lab.h.db,
@@ -153,6 +155,7 @@ def on_n8n(
         time_zone=ZoneInfo(zone),
         simulations=simulations,
         systems=systems or HeldNow(HELD),
+        places=places,
     )
     lab.app.state.builder = lab.builder
 
