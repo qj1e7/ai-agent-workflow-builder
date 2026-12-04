@@ -979,6 +979,11 @@ describe('the sentence on the workflow page', () => {
     expect(sentenceOf(AGENTS)).toBe('Check langchain-ai/langgraph on GitHub for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK, after approval.')
   })
 
+  it('leaves after approval out when no Ask an Approver step stands before its ticket', () => {
+    const noGate = { ...scheduledAt(every), plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    expect(sentenceOf(noGate)).toBe('Every day at 8:00, check langchain-ai/langgraph on GitHub for a new release. If there is one, create an upgrade ticket in Jira project MOCK.')
+  })
+
   it('says it tells you here when the workflow writes nothing', () => {
     const readOnly = { ...scheduledAt(every), plan: AGENTS.plan.filter((block) => block.kind !== 'write_action') }
     expect(sentenceOf(readOnly)).toBe('Every day at 8:00, check langchain-ai/langgraph on GitHub for a new release. If there is one, tell me here.')

@@ -30,6 +30,11 @@ describe('the canvas in each state a run gives a block', () => {
     )
   })
 
+  it('says a write block Writes, since the canvas does not know whether a step asks first', () => {
+    expect(renderToStaticMarkup(<Canvas blocks={BLOCKS} name="x" />)).not.toContain('Writes after approval')
+    expect(renderToStaticMarkup(<Canvas blocks={BLOCKS} name="x" />)).toContain('>Writes<')
+  })
+
   it('draws the ways out in the states it is given', () => {
     expect(html).toContain('data-state="flow"')
     expect(html.match(/class="[^"]*edge[^"]*" data-state="ok"/g)).toHaveLength(1)
