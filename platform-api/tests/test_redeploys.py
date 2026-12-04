@@ -146,6 +146,10 @@ async def test_an_approval_of_places_that_moved_again_is_refused_and_a_new_press
     assert fresh != stale
     old = await v.own.planner.approvals.get(ApprovalId(stale))
     assert old is not None and old.request.ended is not None, "the old request ended"
+    ended = await v.own.planner.deploys.of_approval(ApprovalId(stale))
+    assert ended is not None and ended.state == "withdrawn"
+    steps = await v.own.planner.deploys.steps(ended.deploy_id)
+    assert ("withdrawn", "carol") in steps, "the log names whose press withdrew it"
     page = await v.call("bob", "GET", f"/api/v1/deploy-approvals/{fresh}")
     assert [(m["system"], m["address"]) for m in page.json()["again"]["moved"]] == [("Jira", third)]
     assert (await v.own.planner.approve(fresh)).status_code == 201
