@@ -113,6 +113,10 @@ pytestmark = pytest.mark.anyio
 
 KEY = LOCAL_ENV["CALLBACK_SIGNING_KEY"]
 RUN = RunId("run_01STOPPED")
+LATER_RUN = RunId("run_01LATER")
+"""A plain test run someone started after the fix's own test run."""
+TRIED_DRAFT = "v2"
+"""The n8n draft a fix's test run tries, which stays n8n's draft when that test run fails."""
 READ = "Read new releases"
 PROPOSE = "Propose a ticket"
 MOVED_FIELD = "={{ 'New release ' + $json.release.tag }}"
@@ -178,6 +182,8 @@ class Records:
     stopped_at: str = PROPOSE
     beside: bool = False
     """The run was the test run of a version beside the one in use."""
+    version_id: str | None = "v1"
+    """The n8n version its execution ran: version 1's, unless a test says otherwise."""
 
     async def read(self, run_id: RunId) -> RunInN8n | None:
         nodes: dict[str, NodeState] = {
@@ -185,7 +191,7 @@ class Records:
             for name in dict.fromkeys(("Every Monday", READ, PROPOSE, self.stopped_at))
         }
         return RunInN8n(
-            run_id, "", "Failed", "exec-1", "wf1", "v1", nodes, True, beside=self.beside
+            run_id, "", "Failed", "exec-1", "wf1", self.version_id, nodes, True, beside=self.beside
         )
 
 
@@ -245,7 +251,7 @@ class Tries:
         self.done.append("test run")
         self.tried.append(document)
         self.keys.append(key)
-        return Trying(run_id="run_01TEST", draft="v2")
+        return Trying(run_id="run_01TEST", draft=TRIED_DRAFT)
 
     async def put_live(
         self,
@@ -1484,6 +1490,46 @@ async def test_a_test_run_of_a_version_not_live_yet_offers_the_sandbox_step_not_
     assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
     assert fix_lab.runtime.started == []
     assert await fix_lab.fix_events() == []
+
+
+async def test_a_plain_test_run_of_the_draft_a_failed_fix_left_offers_the_sandbox_step(
+    fix_lab: FixLab,
+):
+    """W13a review, major 1: a fix's test run failed, so its version stayed n8n's draft. A plain
+    Do a test run then ran that draft, though it named the version in use and nothing marked it
+    as beside, and Fix it for me drafted from the version in use, with a failure from another
+    document. A fix starts only from a run whose execution ran the version it names."""
+    use_case_id = await fix_lab.set_up_and_stop()
+    first = await approved(fix_lab)
+    fix_lab.trials.answer = Stop(DEPLOY_TEST_FAILED)
+    await fix_lab.work()
+    assert (await fix_lab.view(first["fix_id"]))["state"] == "test_failed"
+
+    fix_lab.records.version_id = TRIED_DRAFT
+    await fix_lab.stop(use_case_id, run=LATER_RUN)
+    offer = await fix_lab.fixes.offer(LATER_RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, NOT_LIVE_YET, "change")
+    asked = await fix_lab.call("alice", "POST", f"/api/v1/runs/{LATER_RUN}/fixes", {})
+    assert (asked.status_code, asked.json()["detail"]) == (409, NOT_LIVE_YET)
+    assert len(fix_lab.runtime.started) == 1, "only the first fix started"
+
+
+@pytest.mark.parametrize("unread", ["execution", "version"])
+async def test_a_run_whose_n8n_version_can_t_be_read_offers_no_fix(fix_lab: FixLab, unread: str):
+    """Code can't tell the run ran the version it names, so a fix of that version may not help."""
+    use_case_id = await fix_lab.set_up_and_stop()
+    if unread == "execution":
+        fix_lab.records.version_id = None
+    else:
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET n8n_version_id = NULL WHERE use_case_id = %s",
+                (use_case_id,),
+            )
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (False, NOT_LIVE_YET)
+    assert (await fix_lab.ask(status=409))["detail"] == NOT_LIVE_YET
+    assert fix_lab.runtime.started == []
 
 
 async def test_a_stop_on_a_block_s_own_error_is_offered_a_fix_though_it_can_be_retried(
