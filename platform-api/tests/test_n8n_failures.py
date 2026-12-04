@@ -289,7 +289,7 @@ async def test_a_report_fails_the_linked_run_with_the_blocks_words(r: Reports):
     assert isinstance(run.state, Failed)
     failure = run.state.failure
     assert failure.reason is FailureReason.WORKFLOW_NODE_ERROR
-    assert failure.message == '"Compare" failed in n8n: The agent is down.'
+    assert failure.message == "“Compare” failed in n8n: The agent is down."
     assert failure.retryable
     assert (await r.h.kinds(run.run_id))[-1] == "run_failed"
 
@@ -306,7 +306,7 @@ async def test_a_place_the_source_does_not_have_fails_the_run_with_no_retry(r: R
     [run] = await r.runs()
     assert isinstance(run.state, Failed)
     failure = run.state.failure
-    assert failure.message.startswith(f'GitHub can’t find {REPO}, so "Read release" stopped.')
+    assert failure.message.startswith(f"GitHub can’t find {REPO}, so “Read release” stopped.")
     assert not failure.retryable
 
 
@@ -320,7 +320,7 @@ async def test_a_report_without_a_link_shows_the_run_that_stopped_before_reading
     assert run.spec.trigger == "schedule"
     assert isinstance(run.state, Failed)
     assert run.state.failure.message == (
-        'Stopped before it read anything. "Read release" failed in n8n: ECONNREFUSED.'
+        "Stopped before it read anything. “Read release” failed in n8n: ECONNREFUSED."
     )
     assert await r.h.kinds(run.run_id) == ["run_created", "execution_linked", "run_failed"]
 
@@ -445,7 +445,7 @@ async def test_a_report_takes_the_block_and_its_words_from_n8n_never_from_the_bo
     await r.report(node="Read release", message="GitHub answered 503")
     state = await r.state()
     assert isinstance(state, Failed)
-    assert state.failure.message == '"Read release" failed in n8n: GitHub answered 503.'
+    assert state.failure.message == "“Read release” failed in n8n: GitHub answered 503."
 
 
 @pytest.mark.parametrize(
@@ -536,7 +536,7 @@ async def test_the_sweep_fails_an_open_run_from_its_error_execution(r: Reports):
     assert await r.calls.sweep() == [run.run_id]
     state = await r.state()
     assert isinstance(state, Failed)
-    assert state.failure.message == '"Read release" failed in n8n: GitHub did not answer.'
+    assert state.failure.message == "“Read release” failed in n8n: GitHub did not answer."
     assert r.failures.read == ["101"]
     assert await r.calls.sweep() == []
 
@@ -571,7 +571,7 @@ async def test_the_sweep_fails_a_test_run_whose_execution_failed_before_any_bloc
     state = await r.state()
     assert isinstance(state, Failed) and state.stage is Stage.PENDING
     assert state.failure.message == (
-        'Stopped before it read anything. "Read release" failed in n8n: The node is not set up.'
+        "Stopped before it read anything. “Read release” failed in n8n: The node is not set up."
     )
 
 
@@ -795,7 +795,7 @@ async def test_the_sweep_fails_a_run_now_whose_execution_failed_before_any_block
     state = await r.state()
     assert isinstance(state, Failed)
     assert state.failure.message.endswith(
-        '"Code in JavaScript" failed in n8n: Cannot read properties of undefined.'
+        "“Code in JavaScript” failed in n8n: Cannot read properties of undefined."
     )
 
 
@@ -1143,7 +1143,7 @@ async def test_a_report_fails_a_run_of_the_shared_run_workflow_with_n8n_s_words(
     state = await r.h.state(run_id)
     assert isinstance(state, Failed)
     assert state.failure.reason is FailureReason.WORKFLOW_NODE_ERROR
-    assert state.failure.message == '"Run agents" failed in n8n: ECONNREFUSED.'
+    assert state.failure.message == "“Run agents” failed in n8n: ECONNREFUSED."
     assert isinstance(await r.report("41"), LeftAsIs), "a run that failed stays as it failed"
     assert await r.h.state(run_id) == state
 

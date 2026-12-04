@@ -320,7 +320,7 @@ def review(
             expected = f"{URGENT_PREFIX}{expected}"
         if intent.fields.get("title") != expected:
             return Unusable(
-                f'The agents titled the ticket for {software.name} differently from "{expected}"'
+                f"The agents titled the ticket for {software.name} differently from “{expected}”"
             )
         tickets.append(TicketToPropose(index, software_id, finding.newest))
     return Reviewed(tuple(learned), tuple(tickets))

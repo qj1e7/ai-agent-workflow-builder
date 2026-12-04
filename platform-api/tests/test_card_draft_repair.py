@@ -551,7 +551,7 @@ async def test_every_step_set_aside_is_named_beside_the_models_own_list():
 async def test_a_step_with_no_words_and_no_tool_we_have_is_told_in_plain_words():
     result = await planned(blocks=[SEARCH, DraftBlock(say="", tool="teams.post"), RAISE])
     assert isinstance(result, NewAgent)
-    assert [m.need for m in result.missing_tools] == ['A step with no words, for "teams.post"']
+    assert [m.need for m in result.missing_tools] == ["A step with no words, for “teams.post”"]
 
 
 async def test_a_draft_whose_every_step_needs_a_missing_tool_is_a_cant_naming_them():

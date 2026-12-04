@@ -542,6 +542,35 @@ class NodeCalls:
         starts_again: bool,
         earlier: Sequence[N8nExecutionId],
     ) -> RetryFrom | CannotRetry:
+        """Where a failed run may carry on from, or why not, with what its blocks ran either way:
+        what ran is a fact of the run, not of whether a retry is allowed (walk 8, S3-40)."""
+        found = await self._carry_on_from(workflow_id, execution, test, starts_again, earlier)
+        if not isinstance(found, CannotRetry) or execution is None or self._failures is None:
+            return found
+        try:
+            ran = await self._ran_by((*earlier, execution))
+        except Exception:
+            log.exception("could not read what the executions of %s ran", workflow_id)
+            ran = None
+        return replace(found, ran=ran)
+
+    async def _ran_by(self, executions: Sequence[N8nExecutionId]) -> tuple[str, ...] | None:
+        """n8n's own blocks that could change or send something which these executions ran. None
+        when n8n can't say, or one is still running."""
+        assert self._failures is not None
+        read = [await self._failures.failure(each) for each in executions]
+        if any(isinstance(each, TryLater | StillRunning) for each in read):
+            return None
+        return _ran_in([each for each in read if each is None or isinstance(each, FailedExecution)])
+
+    async def _carry_on_from(
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
+        earlier: Sequence[N8nExecutionId],
+    ) -> RetryFrom | CannotRetry:
         """Where a failed run of this workflow may carry on from, by the checks its first call
         makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
         ours that calls the platform, whose call checks the version again. From any other stop,

@@ -202,8 +202,8 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         likely_cause="The safety checker found a problem in this version, or hasn’t checked it "
         "yet. No run of it goes on until it passes.",
         suggested_action="ask_maintainer",
-        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to look at this "
-        "version, then start a new run once it passes the check.",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change this version through a sandbox copy, then "
+        "start a new run once it passes the check. If that can’t be done, report it to support.",
     ),
     UNKNOWN_PUBLISHER_WORDS: Advice(
         explanation="The run stopped as it started, because the platform can’t tell who "
@@ -295,8 +295,6 @@ an execution n8n finished, and the cause is known, so nothing is guessed."""
 
 
 YOURS_IN_N8N: Final[Mapping[str, str]] = {
-    SAFETY_STOPS[VERSION_FAILED_CHECK].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look at this "
-    "version in n8n, then start a new run once it passes the check.",
     SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion: f"{NOTHING_READ_OR_WRITTEN} Check in n8n "
     "who published this version, then start a new run.",
     MISSING_START.suggestion: "Add Start from the Portal to it in n8n, then start a new run.",
@@ -394,6 +392,9 @@ class CannotRetry:
 
     why: str
     next: NextStep = "report"
+    ran: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped,
+    whether or not a retry is allowed. None when nobody can tell."""
 
 
 type RetryCheck = CanRetry | CannotRetry
@@ -686,7 +687,7 @@ def _wait_first(advice: Advice) -> str:
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
         return CHANGE_NOT_MADE
-    ran = check.ran if isinstance(check, CanRetry) else ()
+    ran = check.ran
     if ran is None:
         said = CANT_TELL_WHAT_RAN
     else:

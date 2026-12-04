@@ -130,7 +130,7 @@ def headline(stop: SourceStop) -> str:
     source = stop.source or SOURCE_UNKNOWN
     happened = _HAPPENED[stop.delay].format(limit=_within(stop.limit_ms), place=stop.place)
     tries = f" after {stop.tries} tries" if stop.tries > 1 else ""
-    return f'{source} {happened}, so "{stop.block}" stopped{tries}.'
+    return f"{source} {happened}, so “{stop.block}” stopped{tries}."
 
 
 def stop_words(stop: SourceStop) -> str:
@@ -145,7 +145,7 @@ _READ: Final = re.compile(
     r"|(?P<cut_off>closed the connection)"
     r"|(?P<unreachable>could not be reached)"
     r"|(?P<not_found>can['’]t find (?P<place>\S+?)))"
-    r', so "(?P<block>.+)" stopped(?: after (?P<tries>[0-9]+) tries)?\. '
+    r', so ["“](?P<block>.+)["”] stopped(?: after (?P<tries>[0-9]+) tries)?\. '
 )
 
 

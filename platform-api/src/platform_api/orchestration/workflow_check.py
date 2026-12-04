@@ -338,7 +338,7 @@ def parse(document: Mapping[str, Any]) -> N8nDocument:
     for source, outputs in parsed.connections.items():
         for targets in outputs.main:
             if any(target.node not in names for target in targets or []):
-                raise Unreadable(f'"{source}" connects to a block that is not there.')
+                raise Unreadable(f"“{source}” connects to a block that is not there.")
     return parsed
 
 
@@ -531,7 +531,7 @@ def check_platform(
             _found(
                 "not_platform_workflow",
                 None,
-                f'"{name}" is not one of the platform’s own workflows.',
+                f"“{name}” is not one of the platform’s own workflows.",
             ),
         )
     try:
@@ -606,7 +606,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "block_held",
                 block.name,
-                f'"{block.name}" uses {block.type}, which can’t run on this platform. '
+                f"“{block.name}” uses {block.type}, which can’t run on this platform. "
                 f"{hold.because} It waits for {hold.waits_for}.",
                 _runs_anyway(block),
             )
@@ -618,7 +618,7 @@ def _off_blocks(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "operation_off",
                 block.name,
-                f'"{block.name}" uses {block.type}, which the checker can’t describe.',
+                f"“{block.name}” uses {block.type}, which the checker can’t describe.",
             )
             continue
         yield _found(OFF_RULES[verdict.because], block.name, _off_words(block, verdict))
@@ -706,7 +706,7 @@ def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
             yield _found(
                 "address_by_expression",
                 block.name,
-                f'"{block.name}" calls an address the run’s data picks.',
+                f"“{block.name}” calls an address the run’s data picks.",
             )
 
 
@@ -728,9 +728,9 @@ def called_hosts(document: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 def _platform_words(name: str, called: set[Called | None]) -> str:
     said = (
-        f'"{name}" calls one of the platform’s own addresses.'
+        f"“{name}” calls one of the platform’s own addresses."
         if "platform" in called
-        else f'"{name}" calls an address the checker can’t read.'
+        else f"“{name}” calls an address the checker can’t read."
     )
     return f"{said} {WRITE_IT_OUT}" if "unknown" in called else said
 
@@ -1072,7 +1072,7 @@ def _ours_first(flow: Flow) -> Iterable[Finding]:
         yield _found(
             "runs_before_ours",
             name,
-            f'"{name}" runs before any of our steps. {OURS_FIRST}',
+            f"“{name}” runs before any of our steps. {OURS_FIRST}",
             runs_anyway=True,
         )
 
@@ -1127,7 +1127,7 @@ def _ours_go_on(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "ours_set_to_go_on",
                 block.name,
-                f'"{block.name}" has {", ".join(set_on)} on, so the steps after it run even when '
+                f"“{block.name}” has {', '.join(set_on)} on, so the steps after it run even when "
                 "the platform says stop. Turn it off in n8n.",
                 runs_anyway=True,
             )
@@ -1144,7 +1144,7 @@ def _places(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "notice_place_expression",
                 block.name,
-                f'"{block.name}" posts to a place an expression picks.',
+                f"“{block.name}” posts to a place an expression picks.",
             )
 
 
@@ -1175,7 +1175,7 @@ def _words(flow: Flow) -> Iterable[Finding]:
             continue
         rule = _said(block.parameters, verdict.use)
         if rule is not None:
-            yield _found(rule, block.name, f'"{block.name}" {SAID[rule]}.')
+            yield _found(rule, block.name, f"“{block.name}” {SAID[rule]}.")
 
 
 def _said(parameters: Mapping[str, JsonValue], use: Use) -> NoticeWordsRule | None:
@@ -1255,7 +1255,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 yield Finding(
                     "no_platform_key",
                     block.name,
-                    f'"{block.name}" has no key: the platform has none for it.',
+                    f"“{block.name}” has no key: the platform has none for it.",
                     clears=None
                     if added is None
                     else NeedsASetting(f"An Operator adds {added} on Settings, Systems."),
@@ -1267,7 +1267,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 yield _found(
                     "not_platform_key",
                     block.name,
-                    f'"{block.name}" does not use the platform’s key.',
+                    f"“{block.name}” does not use the platform’s key.",
                 )
         for kind, named in block.credentials.items():
             key = named.get("id") if isinstance(named, dict) else None
@@ -1275,14 +1275,14 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 yield _found(
                     "key_not_made",
                     block.name,
-                    f'"{block.name}" uses a key the platform did not make.',
+                    f"“{block.name}” uses a key the platform did not make.",
                     runs_anyway=True,
                 )
             elif keys[key].kind != kind:
                 yield _found(
                     "key_for_other_block",
                     block.name,
-                    f'"{block.name}" uses a platform key made for another block.',
+                    f"“{block.name}” uses a platform key made for another block.",
                 )
             elif not keys[key].goes_to(block.type):
                 # n8n would send a key its allowed domains don't hold to its host wherever this
@@ -1290,7 +1290,7 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
                 yield _found(
                     "key_for_other_block",
                     block.name,
-                    f'"{block.name}" uses a platform key made for another block.',
+                    f"“{block.name}” uses a platform key made for another block.",
                     runs_anyway=True,
                 )
 
@@ -1298,18 +1298,18 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
 def _off_words(block: Block, off: Off) -> str:
     match off.because:
         case "type":
-            return f'"{block.name}" uses {block.type}, which our n8n doesn’t load.'
+            return f"“{block.name}” uses {block.type}, which our n8n doesn’t load."
         case "version":
             return (
-                f'"{block.name}" uses version {off.value} of {block.type}, which nobody here '
+                f"“{block.name}” uses version {off.value} of {block.type}, which nobody here "
                 "has checked."
             )
         case "expression":
-            return f'"{block.name}" picks what it does with an expression.'
+            return f"“{block.name}” picks what it does with an expression."
         case "operation":
-            return f'"{block.name}" does something the checker can’t describe: {off.value}.'
+            return f"“{block.name}” does something the checker can’t describe: {off.value}."
         case "address":
-            return f'"{block.name}" calls an address the run’s data picks.'
+            return f"“{block.name}” calls an address the run’s data picks."
 
 
 def _triggers(flow: Flow) -> Iterable[Finding]:
@@ -1349,7 +1349,7 @@ def _parameters(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "tell_place",
                 block.name,
-                f'"{block.name}" tells somewhere other than the fixed places.',
+                f"“{block.name}” tells somewhere other than the fixed places.",
             )
 
 
@@ -1359,11 +1359,11 @@ def _schedules(flow: Flow) -> Iterable[Finding]:
     for block in flow.of_kind("schedule"):
         intervals = schedule_intervals(block.parameters)
         if not intervals:
-            yield _found("no_run_time", block.name, f'"{block.name}" has no time to run.')
+            yield _found("no_run_time", block.name, f"“{block.name}” has no time to run.")
         for interval in intervals:
             problem = interval_problem(interval)
             if problem is not None:
-                yield _found("run_time_unshowable", block.name, f'"{block.name}" {problem}')
+                yield _found("run_time_unshowable", block.name, f"“{block.name}” {problem}")
 
 
 def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
@@ -1373,7 +1373,7 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
             yield _found(
                 "unknown_agent",
                 block.name,
-                f'"{block.name}" names an agent the platform does not know.',
+                f"“{block.name}” names an agent the platform does not know.",
             )
             continue
         allowed = known.inputs.get(agent, {})
@@ -1382,13 +1382,13 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
                 yield _found(
                     "unknown_agent_input",
                     block.name,
-                    f'"{block.name}" gives its agent an input it does not have.',
+                    f"“{block.name}” gives its agent an input it does not have.",
                 )
             elif (places := allowed[name]) is not None and value not in places:
                 yield _found(
                     "write_place_not_allowed",
                     block.name,
-                    f'"{block.name}" writes to a place the platform does not allow.',
+                    f"“{block.name}” writes to a place the platform does not allow.",
                 )
     for block in flow.of_kind("propose"):
         places = known.writes.get(str(block.parameters.get("action")))
@@ -1396,7 +1396,7 @@ def _options(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
             yield Finding(
                 "change_not_allowed",
                 block.name,
-                f'"{block.name}" proposes a change the platform does not allow.',
+                f"“{block.name}” proposes a change the platform does not allow.",
                 clears=CantRun() if places is None else None,
             )
 
@@ -1422,7 +1422,7 @@ def _key_shaped(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "key_shaped",
                 block.name,
-                f'"{block.name}" holds something shaped like a key. Take it out, and add the '
+                f"“{block.name}” holds something shaped like a key. Take it out, and add the "
                 "key on Settings, Systems.",
             )
 
@@ -1530,13 +1530,13 @@ def _yes_before_writes(flow: Flow) -> Iterable[Finding]:
         yield _found(
             "no_yes_before_write",
             name,
-            f'"{name}": some paths skip the Ask an Approver step.'
+            f"“{name}”: some paths skip the Ask an Approver step."
             if name in walked.approved
-            else f'"{name}" makes its changes with no approval on each run.',
+            else f"“{name}” makes its changes with no approval on each run.",
         )
     for name in walked.doubled:
         yield _found(
-            "second_yes", name, f'"{name}" asks for approval a second time on the same path.'
+            "second_yes", name, f"“{name}” asks for approval a second time on the same path."
         )
 
 

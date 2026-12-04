@@ -1235,7 +1235,7 @@ def cause_request() -> CauseRequest:
             stage="working",
             reason="WorkflowNodeError",
             retryable=True,
-            message='"Read releases" failed in n8n: GitHub answered 404 Not Found for '
+            message="“Read releases” failed in n8n: GitHub answered 404 Not Found for "
             "fastapi/fastapy.",
             block="Read releases",
         ),
@@ -1298,7 +1298,7 @@ def fix_start_request() -> FixStart:
                 reason="WorkflowNodeError",
                 retryable=True,
                 message=(
-                    '"Read releases" failed in n8n: URL parameter must be a string, got undefined.'
+                    "“Read releases” failed in n8n: URL parameter must be a string, got undefined."
                 ),
                 block="Read releases",
                 own_error="setting",

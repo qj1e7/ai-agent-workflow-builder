@@ -255,7 +255,7 @@ def plan_copy(
             refused.append(RefusedBlock(HIDDEN, node_type, KEY_IN_THE_WORKFLOW, "key"))
             continue
         if any(block.block == name for block in blocks):
-            refused.append(RefusedBlock(name, node_type, f'Two blocks share the name "{name}".'))
+            refused.append(RefusedBlock(name, node_type, f"Two blocks share the name “{name}”."))
             continue
         mode, key = _mode(name, node_type, node, keys, hosts)
         blocks.append(mode)

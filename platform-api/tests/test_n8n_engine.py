@@ -496,7 +496,7 @@ async def test_safety_a_pin_on_a_tool_is_no_pin_so_its_agent_s_test_run_never_st
 
     assert e.records.draft_runs == []
     failed = await e.state(run_id)
-    assert isinstance(failed, Failed) and '"AI Agent"' in failed.failure.message
+    assert isinstance(failed, Failed) and "“AI Agent”" in failed.failure.message
 
 
 async def test_safety_a_test_run_runs_the_draft_by_hand_asks_nobody_and_writes_nothing(
@@ -1483,6 +1483,24 @@ async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_late
     assert refused == NotRetryable(unread)
     await e.tick(timedelta(seconds=3))
     assert e.records.retries == [] and await e.outbox(RETRY) == []
+
+
+async def test_a_refused_retry_still_says_which_of_n8n_s_blocks_ran(
+    e: Engine, postgres: PostgresUrls
+):
+    """Walk 8, S3-40 and S1e-07: what ran is a fact of the run, not of whether a retry is allowed.
+    A paused workflow's Code block that ran read "Nothing was written." """
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    e.failures.failed[execution] = replace(
+        e.failures.failed[execution], changed=("Code in JavaScript",)
+    )
+    paused(e)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["retry"]["possible"] is False
+    assert "“Code in JavaScript”" in said["what_affected"]
+    assert "Nothing was written" not in said["what_affected"]
 
 
 RETRY_REFUSALS = (

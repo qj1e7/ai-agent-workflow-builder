@@ -176,7 +176,7 @@ async def test_safety_a_test_run_never_starts_while_a_block_it_would_run_for_rea
     failed = await e.state(run_id)
     assert isinstance(failed, Failed) and not failed.failure.retryable
     assert failed.failure.message == (
-        f'n8n did not take the start: "{name}" would run for real in a test run, so the test '
+        f"n8n did not take the start: “{name}” would run for real in a test run, so the test "
         "run did not start. Pin the output of each in n8n."
     )
 

@@ -37,10 +37,10 @@ describe('the workflow page’s banner for a graded version', () => {
 
   it('says the findings and who can clear them, with nothing to press, when the page has no fix of its own to offer', () => {
     const fix = { ...on, grade: 'cant_run', findings: ['“Send email” is not a block we run.'] } as UseCaseView
-    const said = { tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. Anyone with n8n access can fix it in n8n.', action: null }
+    const said = { tone: 'bad', text: 'Needs a fix: “Send email” is not a block we run. An Operator can change it through a sandbox copy.', action: null }
     expect(bannerOf(facts({ ...fix, version: 1 })), 'there is no version before the first').toEqual(said)
     expect(bannerOf(facts(fix, BOB)), 'an Approver reads the findings too').toEqual(said)
-    expect(bannerOf(facts({ ...fix, version: 1, findings: [] })).text, 'with no finding on record').toBe('Needs a fix: it can’t run as the platform expects. Anyone with n8n access can fix it in n8n.')
+    expect(bannerOf(facts({ ...fix, version: 1, findings: [] })).text, 'with no finding on record').toBe('Needs a fix: it can’t run as the platform expects. An Operator can change it through a sandbox copy.')
   })
 
   it('draws the findings alone, with no link or button', () => {

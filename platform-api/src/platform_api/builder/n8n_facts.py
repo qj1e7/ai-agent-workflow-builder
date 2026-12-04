@@ -118,8 +118,8 @@ class GitHubReads(Protocol):
 
 def missing_target(card_name: str, inputs: Sequence[CardInput], values: Mapping[str, str]) -> str:
     gaps = [i.name for i in inputs if i.kind == "jira_project" and i.name not in values]
-    named = f'"{gaps[0]}"' if gaps else "where it writes"
-    return f'"{card_name}" needs {named}, so our platform knows where its change goes.'
+    named = f"“{gaps[0]}”" if gaps else "where it writes"
+    return f"“{card_name}” needs {named}, so our platform knows where its change goes."
 
 
 def _deployed(record: Deploy, pressed: Deploy) -> Deployed:

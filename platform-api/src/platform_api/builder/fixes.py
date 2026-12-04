@@ -129,7 +129,16 @@ from platform_api.orchestration import (
     approvers_of,
     workflow_digest,
 )
-from platform_api.shared import ApprovalId, Digest, Principal, RunId, UserId, as_said_now, new_id
+from platform_api.shared import (
+    VERSION_FAILED_CHECK,
+    ApprovalId,
+    Digest,
+    Principal,
+    RunId,
+    UserId,
+    as_said_now,
+    new_id,
+)
 from platform_api.wire import FixOffer, WireIn, WireModel
 
 log = logging.getLogger(__name__)
@@ -151,13 +160,17 @@ NOT_STOPPED: Final = "This run isn’t stopped, so there’s nothing to fix."
 NOT_IN_THE_WORKFLOW: Final = (
     "The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help."
 )
+FAILED_THE_CHECK: Final = (
+    "This version didn’t pass the safety check, so no run started. "
+    "A fix can’t help. Change the version through a sandbox copy instead."
+)
 CODE_IS_ITS_OWN: Final = (
     "A fix can’t change a block’s code. Change it through a sandbox copy instead."
 )
 NOT_ITS_KIND: Final = (
     "A fix can’t change this kind of block. Change it through a sandbox copy instead."
 )
-CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND})
+CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK})
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
     {
@@ -216,7 +229,7 @@ DECLINED: Final = "An Approver said no, so the fix stays off. The workflow stays
 EXPIRED: Final = "Nobody approved it in time, so the fix stays off. The workflow stays as it was."
 STALE: Final = "The workflow changed since, so this fix was dropped. Ask for a fix again."
 NEVER_PROPOSED: Final = "This fix ended before it was handed in, so it was dropped."
-DISCARDED: Final = "This fix was discarded, so it stays off. The workflow stays as it was."
+DISCARDED: Final = "This fix was discarded and never went live. The workflow stays as it was."
 DISCARD_WHILE_DRAFTING: Final = (
     "The fix is still being drafted. You can discard it once it’s ready, or it ends by itself."
 )
@@ -807,6 +820,8 @@ class Fixes:
         failure = current_failure(events)
         if failure is None:
             return Refused(NOT_STOPPED)
+        if failure.data.reason == "SafetyDenied" and failure.data.message == VERSION_FAILED_CHECK:
+            return Refused(FAILED_THE_CHECK)
         if not inside_the_workflow(failure.data):
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":

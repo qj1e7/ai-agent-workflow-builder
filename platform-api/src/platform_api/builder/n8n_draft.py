@@ -95,7 +95,7 @@ class DraftRefused:
 
 def not_run_in_tests(name: str) -> str:
     return (
-        f'A test run doesn’t run "{name}", so that step changes and posts nothing during the test.'
+        f"A test run doesn’t run “{name}”, so that step changes and posts nothing during the test."
     )
 
 

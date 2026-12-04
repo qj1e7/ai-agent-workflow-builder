@@ -433,7 +433,7 @@ async def test_a_change_that_takes_the_yes_away_runs_with_a_risk_note(c: ChangeL
     c.edit(change, without_yes)
     done = await c.done(change)
     assert done["grade"] == "can_run"
-    assert done["findings"] == ['"Create ticket" makes its changes with no approval on each run.']
+    assert done["findings"] == ["“Create ticket” makes its changes with no approval on each run."]
     assert "Deleted “Ask an Approver”." in done["changes"]
     assert (done["can_deploy"], done["why_not_deploy"]) == (True, None)
     pressed = await c.press(change)
@@ -832,7 +832,7 @@ def test_the_candidate_keeps_the_live_settings_and_pins_and_says_each_change():
     assert candidate["pinData"] == {"Notify": [{"json": {"ok": True}}]}
     assert changes_between(live, candidate) == [
         "Deleted “Gone”.",
-        "Changed “Notify”.",
+        "Changed “Notify”: a changed.",
         "Added “Added”.",
         "Changed its settings: the time zone.",
     ]

@@ -29,6 +29,7 @@ from platform_api.builder.service import NO_START, TURNED_OFF
 from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
+    SHOWN_SETTINGS,
     Held,
     Made,
     Publication,
@@ -352,6 +353,156 @@ def test_the_changes_are_a_plain_comparison_of_blocks_the_schedule_and_settings(
     assert changes_between(before, before) == ["Published again, with no change to its blocks."]
 
 
+def _set_block(
+    parameters: dict[str, object], kind: str = "n8n-nodes-base.noOp"
+) -> dict[str, object]:
+    return {
+        "nodes": [{"id": "n1", "name": "Edit Fields", "type": kind, "parameters": parameters}],
+        "connections": {},
+        "settings": {},
+    }
+
+
+SET = "n8n-nodes-base.set"
+GITHUB = "n8n-nodes-base.github"
+
+
+def _assign(value: str) -> dict[str, object]:
+    return {"assignments": {"assignments": [{"name": "a", "type": "string", "value": value}]}}
+
+
+def test_a_change_to_a_place_that_is_never_secret_shows_its_old_and_new_value():
+    """Walk 8, S1a-13: the change approval read "Changed “Edit Fields”." with no setting named."""
+    said = changes_between(
+        _set_block({"owner": "a", "repository": "x"}, GITHUB),
+        _set_block({"owner": "b", "repository": "x"}, GITHUB),
+    )
+    assert said == ["Changed “Edit Fields”: owner from “a” to “b”."]
+    said = changes_between(
+        _set_block({"place": "one/x"}, "CUSTOM.wabRead"),
+        _set_block({"place": "two/x"}, "CUSTOM.wabRead"),
+    )
+    assert said == ["Changed “Edit Fields”: place from “one/x” to “two/x”."]
+
+
+def test_safety_a_url_shows_only_its_scheme_and_host_never_its_path():
+    """A webhook address carries its secret in the path."""
+
+    def get(url: str) -> dict[str, object]:
+        return _set_block({"url": url}, "n8n-nodes-base.httpRequest")
+
+    hook = "https://hooks.slack.com/services/T000/B000/XXXXsecret"
+    said = changes_between(get(hook), get("https://user:pass@api.example.test/v2/b?token=def#f"))
+    assert said == [
+        "Changed “Edit Fields”: the address changed from https://hooks.slack.com "
+        "to https://api.example.test."
+    ]
+    assert not any(w in said[0] for w in ("services", "XXXX", "pass", "token", "/v2"))
+    same_host = changes_between(get(hook), get("https://hooks.slack.com/services/T1/B1/YYYY"))
+    assert same_host == ["Changed “Edit Fields”: the address changed."]
+    expression = changes_between(get("https://a.test/x"), get("={{ $env.KEY }}"))
+    assert expression == ["Changed “Edit Fields”: the address changed."]
+
+
+def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_shown():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = changes_between(_set_block(_assign("none"), SET), _set_block(_assign("hunter2"), SET))
+    assert "hunter2" not in " ".join(said) and "none" not in " ".join(said)
+    assert "assignments changed" in said[0]
+
+    def condition(operand: str) -> dict[str, object]:
+        return {"conditions": {"conditions": [{"leftValue": operand, "rightValue": "x"}]}}
+
+    for kind in ("n8n-nodes-base.if", "n8n-nodes-base.filter"):
+        line = " ".join(
+            changes_between(_set_block(condition("old"), kind), _set_block(condition(secret), kind))
+        )
+        assert secret not in line and "old" not in line and "conditions changed" in line
+
+
+def test_safety_a_password_like_value_is_never_shown():
+    """Review of W10c: only a value shaped like a key was hidden, so "hunter2" under password
+    was shown."""
+    before = _set_block({"password": "hunter2"})
+    after = _set_block({"password": "swordfish"})
+    said = " ".join(changes_between(before, after))
+    assert said == "Changed “Edit Fields”: password changed."
+    assert "hunter2" not in said and "swordfish" not in said
+
+
+def test_safety_a_header_or_query_value_is_never_shown_whatever_its_name():
+    def request(header: str, query: str) -> dict[str, object]:
+        return _set_block(
+            {
+                "url": "https://example.test",
+                "headerParameters": {"parameters": [{"name": "Authorization", "value": header}]},
+                "queryParameters": {"parameters": [{"name": "api_key", "value": query}]},
+            },
+            "n8n-nodes-base.httpRequest",
+        )
+
+    said = " ".join(changes_between(request("Bearer one", "q1"), request("Bearer two", "q2")))
+    assert "Bearer" not in said and "q1" not in said and "q2" not in said
+    assert said == "Changed “Edit Fields”: headerParameters changed, queryParameters changed."
+
+
+def test_safety_a_path_that_is_shaped_like_a_key_is_not_named_and_a_long_one_is_cut():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = " ".join(changes_between(_set_block({secret: "a"}), _set_block({secret: "b"})))
+    assert secret not in said and said == "Changed “Edit Fields”: a setting changed."
+    long = "x" * 200
+    cut = " ".join(changes_between(_set_block({long: "a"}), _set_block({long: "b"})))
+    assert long not in cut and len(cut) < 120
+
+
+def test_a_shown_value_that_looks_like_a_key_is_hidden_and_a_long_one_cut():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = changes_between(
+        _set_block({"owner": "none"}, GITHUB), _set_block({"owner": secret}, GITHUB)
+    )
+    assert said == ["Changed “Edit Fields”: owner from “none” to (hidden, looks like a key)."]
+    cut = " ".join(
+        changes_between(
+            _set_block({"owner": "a"}, GITHUB), _set_block({"owner": "b" * 200}, GITHUB)
+        )
+    )
+    assert "b" * 200 not in cut and "…" in cut
+
+
+def test_a_setting_added_or_removed_is_named_and_not_shown():
+    before = _set_block({"gone": "x"})
+    after = _set_block({"new": "y"})
+    assert changes_between(before, after) == ["Changed “Edit Fields”: gone changed, new changed."]
+    flow = _set_block({"owner": "x"}, GITHUB)
+    assert changes_between(flow, _set_block({}, GITHUB)) == [
+        "Changed “Edit Fields”: owner was removed."
+    ]
+
+
+def test_more_than_three_changed_settings_say_how_many_more():
+    before = _set_block({str(n): "a" for n in range(5)})
+    after = _set_block({str(n): "b" for n in range(5)})
+    [line] = changes_between(before, after)
+    assert line.endswith("2 changed, and 2 more settings.")
+
+
+def test_the_settings_a_change_may_show_are_within_the_paths_a_fix_may_change():
+    """Every path whose value is shown is one a fix may change, and not one that holds typed
+    text: those say only that they changed."""
+    scope = json.loads(
+        (Path(__file__).parents[2] / "contracts/fixtures/agent/fix-scope.json").read_text()
+    )["may_change"]
+    for kind, paths in SHOWN_SETTINGS.items():
+        assert paths <= set(scope[kind]), kind
+    assert {
+        "CUSTOM.wabRead": {"place"},
+        "CUSTOM.wabProposeChange": {"place"},
+        "CUSTOM.wabTell": {"what"},
+        "n8n-nodes-base.github": {"owner", "repository"},
+        "n8n-nodes-base.httpRequest": {"url"},
+    } == SHOWN_SETTINGS
+
+
 def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
     """n8n's editor keeps a block's id when it renames it, and moves its links to the new name
     (walk 6, H1-04)."""
@@ -375,7 +526,7 @@ def test_a_block_renamed_in_n8n_reads_as_renamed_not_deleted_and_added():
     reworded = {**after, "nodes": [read, {**renamed, "parameters": {"a": 2}}]}
     assert changes_between(before, reworded) == [
         "Renamed “Post in Teams” to “Post releases in Teams”.",
-        "Changed “Post releases in Teams”.",
+        "Changed “Post releases in Teams”: a changed.",
     ]
     unlinked = {**after, "connections": {}}
     assert changes_between(before, unlinked) == [
@@ -554,7 +705,7 @@ async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_ty
     view = await v.view(use_case_id)
     assert view["grade"] == "cant_run"
     [finding] = view["findings"]
-    assert finding.startswith(f'"Added in n8n" uses {node_type}, {said}'), finding
+    assert finding.startswith(f"“Added in n8n” uses {node_type}, {said}"), finding
 
 
 @pytest.mark.parametrize(
@@ -571,7 +722,7 @@ async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, no
     view = await v.view(use_case_id)
     assert view["grade"] == "can_run"
     assert view["findings"] == [
-        f'"Added in n8n" uses {node_type}, which the checker can’t describe.'
+        f"“Added in n8n” uses {node_type}, which the checker can’t describe."
     ]
 
 
@@ -1441,7 +1592,12 @@ def test_safety_a_real_change_to_one_of_our_blocks_is_still_a_change(
             node["parameters"][parameter] = value
         saved_as_n8ns_editor_saves(node)
 
-    assert changes_between(AT_DEFAULTS, changed) == [f"Changed “{block}”."]
+    [line] = changes_between(AT_DEFAULTS, changed)
+    assert line.startswith(f"Changed “{block}”: {parameter} "), line
+    if parameter == "what":
+        assert f"to “{value}”" in line, line
+    else:
+        assert line == f"Changed “{block}”: {parameter} changed.", "a setting off the list"
     assert run_digest(changed) != run_digest(AT_DEFAULTS)
 
 
@@ -1521,7 +1677,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     view = await v.view(use_case_id)
     assert (view["version"], view["grade"]) == (1, "cant_run")
     assert view["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        "“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load."
     ]
     assert await version_row(v.own, use_case_id, 1) == before
     row = await v.own.row(
@@ -1650,7 +1806,7 @@ async def test_safety_while_bootstrap_is_not_ready_the_grade_uses_the_error_work
     monkeypatch.setattr(drafts, "recorded_error_workflow_id", recorded)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "cant_run")]
     assert (await v.view(use_case_id))["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
+        "“Send it out” uses n8n-nodes-base.executeCommand, which our n8n doesn’t load."
     ]
 
 

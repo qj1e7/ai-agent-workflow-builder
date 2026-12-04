@@ -344,14 +344,14 @@ def test_a_run_that_read_nothing_still_says_so_first():
 )
 def test_any_other_failure_keeps_n8n_s_own_words(message: str):
     said = message or "n8n gave no reason"
-    assert stopped(GITHUB, message) == f'"Get releases" failed in n8n: {said}.'
+    assert stopped(GITHUB, message) == f"“Get releases” failed in n8n: {said}."
 
 
 def test_our_own_blocks_keep_their_words():
     """Our blocks call only our platform, which reads each source with a limit of its own and
     answers in its own words."""
     read = block("Read release", "CUSTOM.wabRead", 1, {"source": "github_releases"}, **RETRIED)
-    assert stopped(read, ABORTED) == f'"Read release" failed in n8n: {ABORTED}.'
+    assert stopped(read, ABORTED) == f"“Read release” failed in n8n: {ABORTED}."
 
 
 GONE = "zzfake-owner/no-such-repo-xyz"
@@ -364,7 +364,7 @@ NOT_FOUND_CAUSE = (
 
 def test_a_place_our_read_s_source_does_not_have_is_named_with_the_source_and_the_place():
     """25 Nov walk-through: a release check of a repository GitHub doesn't have stopped with
-    '"Read release" failed in n8n: Our platform could not do this step (HTTP 503)'. The Read
+    '“Read release” failed in n8n: Our platform could not do this step (HTTP 503)'. The Read
     block now shows our platform's words, and the stop names GitHub and the repository."""
     said = f"GitHub can’t find {GONE}."
     assert stopped(OUR_READ, said) == f"{NOT_FOUND_HEADLINE} {NOT_FOUND_CAUSE}"
@@ -377,7 +377,7 @@ def test_a_place_our_read_s_source_does_not_have_is_named_with_the_source_and_th
 
 def test_n8n_s_own_block_never_speaks_for_our_platform():
     said = f"GitHub can’t find {GONE}."
-    assert stopped(GITHUB, said) == f'"Get releases" failed in n8n: {said}'
+    assert stopped(GITHUB, said) == f"“Get releases” failed in n8n: {said}"
 
 
 @pytest.mark.parametrize("source", ["Acme", "The repository", "Our platform"])
@@ -385,7 +385,7 @@ def test_only_a_source_our_platform_reads_is_named_as_not_finding_a_place(source
     """Review of d7b0b1ac: the source is read from an allow-list, so words of another shape that
     happen to say "can't find" are n8n's words for the block, never a source stop."""
     said = f"{source} can’t find {GONE}."
-    assert stopped(OUR_READ, said) == f'"Read release" failed in n8n: {said}'
+    assert stopped(OUR_READ, said) == f"“Read release” failed in n8n: {said}"
     assert (
         read_stop(f'{source} can’t find {GONE}, so "Read release" stopped. {NOT_FOUND_CAUSE}')
         is None
@@ -470,7 +470,7 @@ def test_the_troubleshooter_names_no_system_it_does_not_know():
 
 
 def test_the_troubleshooter_keeps_its_advice_for_any_other_block_failure():
-    failure = run_failed('"Get releases" failed in n8n: Bad credentials.')
+    failure = run_failed("“Get releases” failed in n8n: Bad credentials.")
     assert explain_failure(failure).explanation == "A step in the workflow engine failed."
 
 
@@ -516,7 +516,7 @@ def test_a_limit_under_a_second_is_said_as_it_is():
 
 
 def test_words_that_are_no_source_stop_give_no_facts():
-    assert read_stop('"Get releases" failed in n8n: Bad credentials.') is None
+    assert read_stop("“Get releases” failed in n8n: Bad credentials.") is None
     assert read_stop("GitHub didn't answer.") is None
 
 

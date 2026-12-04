@@ -6,11 +6,13 @@ versions too (ENGINE-PLAN 2.5), each with the workflow n8n holds for it and its 
 change made in n8n is never kept as a version (ADR 0058, decision 5): versions published in
 n8n's editor are only those kept before the drift check."""
 
+import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Final, Literal, cast
+from urllib.parse import urlsplit
 
 from platform_api.builder.layout import (
     CRON_DAYS,
@@ -30,6 +32,7 @@ from platform_api.builder.models import (
 from platform_api.db import Connection, UnitOfWork, json
 from platform_api.orchestration import (
     BLOCK_OPTIONS,
+    HIDDEN,
     TYPE_OF,
     Block,
     Day,
@@ -43,6 +46,7 @@ from platform_api.orchestration import (
     parameters_as_n8n_runs,
     read_flow,
     schedule_intervals,
+    shaped_like_a_key,
     workflow_digest,
     zone_name,
 )
@@ -624,7 +628,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
         changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
-            lines.append(f"Changed “{name}”.")
+            lines.append(_changed_words(name, was, block))
         if was.type != block.type:
             continue
         if was.version != block.version:
@@ -639,6 +643,145 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
     if (settings := settings_changed(old.settings, new.settings)) is not None:
         lines.append(f"Changed its settings: {settings}.")
     return lines or [NO_CHANGE]
+
+
+SETTINGS_SHOWN: Final = 3
+VALUE_SHOWN: Final = 40
+PATH_SHOWN: Final = 50
+"""A value or a path longer than this is cut."""
+SHOWN_SETTINGS: Final[Mapping[str, frozenset[str]]] = {
+    "CUSTOM.wabRead": frozenset({"place"}),
+    "CUSTOM.wabProposeChange": frozenset({"place"}),
+    "CUSTOM.wabTell": frozenset({"what"}),
+    "n8n-nodes-base.github": frozenset({"owner", "repository"}),
+    "n8n-nodes-base.httpRequest": frozenset({"url"}),
+}
+"""The only settings whose old and new value a change line shows, by block type: names and places
+that are never secret by design (a repository, where our block reads or proposes, how our block
+tells) and an address, which shows only its scheme, host and path. A path allows what is under
+it. Every other setting is named and never shown: a Set value, a condition operand, a query
+parameter, a header, a password, a title or a message may hold what a person typed, and a secret
+with it. A test holds this within the paths a fix may change (fixing/scope.py MAY_CHANGE)."""
+
+
+def _leaves(value: object, path: str = "") -> dict[str, object]:
+    """Every setting of a block as a dotted path to its value. A list or a mapping with nothing
+    in it is a value of its own."""
+    match value:
+        case Mapping() if value:
+            found: dict[str, object] = {}
+            for key, inner in cast(Mapping[str, object], value).items():
+                found.update(_leaves(inner, f"{path}.{key}" if path else str(key)))
+            return found
+        case list() if value:
+            found = {}
+            for at, inner in enumerate(cast(list[object], value)):
+                found.update(_leaves(inner, f"{path}[{at}]"))
+            return found
+        case _:
+            return {path: value} if path else {}
+
+
+def _cut(words: str, limit: int) -> str:
+    return words if len(words) <= limit else f"{words[: limit - 1]}…"
+
+
+def _may_show(kind: str, path: str) -> bool:
+    flat = re.sub(r"\[\d+\]", "[]", path)
+    return any(
+        flat == shown or flat.startswith((f"{shown}.", f"{shown}["))
+        for shown in SHOWN_SETTINGS.get(kind, ())
+    )
+
+
+def _setting_name(path: str, shown: bool) -> str:
+    """A setting as a line names it: its whole path where its value is shown, else only the
+    top of it, since a path below a setting can hold anything a person typed. Never a name
+    shaped like a key."""
+    named = path if shown else re.split(r"[.\[]", path, maxsplit=1)[0]
+    return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
+
+
+def _host(value: object) -> str | None:
+    """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
+    address holds its secret in the path. None for one that isn't a plain address, such as an
+    expression."""
+    if not isinstance(value, str) or value.startswith("="):
+        return None
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https") or not host:
+        return None
+    return f"{parts.scheme}://{_cut(host, VALUE_SHOWN)}"
+
+
+def _address_words(old: object, new: object) -> str:
+    """What changed in an address: the hosts when they differ, else only that it changed."""
+    before, after = _host(old), _host(new)
+    if before and after and before != after and not shaped_like_a_key([before, after]):
+        return f"the address changed from {before} to {after}"
+    return "the address changed"
+
+
+def _shown(path: str, value: object) -> str | None:
+    """A value of a setting that may be shown, as the line says it, or None when it is no plain
+    value. A value shaped like a key is never shown."""
+    if shaped_like_a_key(value):
+        return HIDDEN
+    match value:
+        case bool():
+            return "true" if value else "false"
+        case int() | float():
+            return str(value)
+        case str():
+            return f"“{_cut(value, VALUE_SHOWN)}”"
+        case _:
+            return None
+
+
+def _changed_words(name: str, was: Block, now: Block) -> str:
+    """A block's changed settings by name. The old and new value come only for a setting a
+    change may show (`SHOWN_SETTINGS`). A block of another kind has no settings to compare."""
+    if was.type != now.type:
+        return f"Changed “{name}”."
+    old, new = _leaves(dict(was.parameters)), _leaves(dict(now.parameters))
+    named = [
+        path
+        for path in [*old, *(p for p in new if p not in old)]
+        if old.get(path, _GONE) != new.get(path, _GONE)
+    ]
+    parts: list[str] = []
+    for path in dict.fromkeys(
+        _setting_name(p, _may_show(was.type, p)) if not _may_show(was.type, p) else p for p in named
+    ):
+        if not _may_show(was.type, path):
+            parts.append(f"{path} changed")
+            continue
+        before, after = (
+            _shown(path, old[path]) if path in old else None,
+            _shown(path, new[path]) if path in new else None,
+        )
+        if path == "url" and was.type == "n8n-nodes-base.httpRequest":
+            parts.append(_address_words(old.get(path), new.get(path)))
+        elif path not in new:
+            parts.append(f"{_setting_name(path, True)} was removed")
+        elif path not in old:
+            parts.append(f"{_setting_name(path, True)} was set")
+        elif before and after:
+            parts.append(f"{_setting_name(path, True)} from {before} to {after}")
+        else:
+            parts.append(f"{_setting_name(path, True)} changed")
+    extra = len(parts) - SETTINGS_SHOWN
+    parts = parts[:SETTINGS_SHOWN]
+    if extra > 0:
+        parts.append(f"and {extra} more settings")
+    return f"Changed “{name}”: {', '.join(parts)}." if parts else f"Changed “{name}”."
+
+
+_GONE: Final = object()
 
 
 def _paired(old: Flow, new: Flow) -> dict[str, str]:

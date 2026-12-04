@@ -41,6 +41,12 @@ async def dropped_by(fix_lab: FixLab, fix_id: str) -> tuple[str | None, str | No
     return row["dropped_why"], row["dropped_by"]
 
 
+def test_the_words_after_discard_say_nothing_about_the_workflow_being_off():
+    """Walk 8, S1d-02: they showed on a workflow that was On, with "so it stays off"."""
+    assert " off" not in DISCARDED
+    assert DISCARDED == "This fix was discarded and never went live. The workflow stays as it was."
+
+
 async def test_a_ready_fix_is_discarded_with_who_and_another_fix_can_start(fix_lab: FixLab):
     await fix_lab.set_up_and_stop()
     ready = await fix_lab.handed_in()

@@ -563,7 +563,7 @@ EVERY_STOP = [stopped(row) for row in STOPS] + [NO_START]
 def test_someone_with_n8n_access_is_never_told_to_ask_someone_with_it():
     """Walk 3 of 3 Dec 2026, G-04: Carol has n8n access, so a step in n8n is hers to take."""
     asked = [stop for stop in EVERY_STOP if ASKS_FOR_N8N in answers(stop).safe_to_retry]
-    assert len(asked) == 3
+    assert len(asked) == 2
     for stop in asked:
         theirs = answers(stop, n8n_access=True)
         said = f"{explain_failure(stop, n8n_access=True).suggestion} {theirs.safe_to_retry}"
@@ -575,12 +575,16 @@ def test_someone_with_n8n_access_is_never_told_to_ask_someone_with_it():
             assert explain_failure(stop, n8n_access=True) == explain_failure(stop)
 
 
-def test_a_version_that_failed_the_check_is_theirs_to_look_at_in_n8n():
+def test_a_version_that_failed_the_check_is_changed_through_a_sandbox_copy():
+    """Walk 8, S2b-03: nobody has an account in the platform's n8n, so no one is sent to look
+    there. The step that works is the sandbox copy, for everyone who reads it."""
     stop = failure("SafetyDenied", False, "pending", "This version failed the check.")
-    assert answers(stop, n8n_access=True).safe_to_retry == (
-        "No. This kind of stop can’t be retried. Nothing was read or written. Look at this "
-        "version in n8n, then start a new run once it passes the check."
+    want = (
+        "No. This kind of stop can’t be retried. Nothing was read or written. Change this "
+        "version through a sandbox copy, then start a new run once it passes the check. If that "
+        "can’t be done, report it to support."
     )
+    assert answers(stop).safe_to_retry == answers(stop, n8n_access=True).safe_to_retry == want
 
 
 NAMED = ("“Slack post”", "“Jira create”")
@@ -701,7 +705,7 @@ def block_stop(block: str | None, own_error: str | None = None) -> RunFailedData
             "stage": "working",
             "reason": "WorkflowNodeError",
             "retryable": True,
-            "message": f'"{block}" failed in n8n: m.',
+            "message": f"“{block}” failed in n8n: m.",
             "block": block,
             "own_error": own_error,
         }
