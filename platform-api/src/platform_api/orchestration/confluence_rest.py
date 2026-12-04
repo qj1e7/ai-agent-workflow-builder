@@ -1,5 +1,6 @@
 """The one Confluence adapter. It reads a page Confluence's key can read (ENGINE-PLAN 2.7, D2,
-DG13). It never writes.
+DG13), and lists the pages the key can see for a pick list, by id and title (DG15). It never
+writes.
 
 The address and the key come from the settings, never from a request. A request names any page by
 its id, the number in its address, or a listed page (CONFLUENCE_PAGES) by its title, and the key
@@ -19,7 +20,7 @@ from urllib.parse import quote
 
 import httpx
 
-from platform_api.jira_format import json_object
+from platform_api.jira_format import json_list, json_object
 from platform_api.orchestration.dispatch import Identity, identity_of
 from platform_api.orchestration.n8n_calls import (
     CONFLUENCE_PAGE,
@@ -51,6 +52,9 @@ NAME_IT_BY_ID: Final = (
     "number in its address."
 )
 PAGE_ID: Final = re.compile(r"[0-9]{1,20}")
+LISTED: Final = 50
+"""The most pages a pick list reads, those changed last first."""
+LIST_QUERY: Final = "type = page order by lastmodified desc"
 
 
 class ConfluenceError(Exception):
@@ -189,6 +193,23 @@ class ConfluenceRest:
         url = f"{self._base}/pages/viewpage.action?pageId={quote(page_id, safe='')}"
         return PageRead(page_id, title, version, url, storage)
 
+    async def pages(self) -> list[NodeOption]:
+        """The pages the key can see, changed last first, by id and title. It reads no page's
+        text."""
+        response = await self._get(
+            "/rest/api/content/search", {"cql": LIST_QUERY, "limit": str(LISTED)}
+        )
+        if response.status_code != 200:
+            raise _status_failure(response.status_code, "list the pages")
+        found = [json_object(r) for r in json_list(_body(response).get("results"))]
+        return [
+            NodeOption(page_id, title)
+            for page in found[:LISTED]
+            if isinstance(page_id := page.get("id"), str)
+            and PAGE_ID.fullmatch(page_id)
+            and isinstance(title := page.get("title"), str)
+        ]
+
     async def _get(self, path: str, params: dict[str, str]) -> httpx.Response:
         """A read, so a busy or failing Confluence is tried again, three times at most."""
         for attempt in range(1, ATTEMPTS + 1):
@@ -261,6 +282,12 @@ class ConfluencePages:
         if self._rest is None:
             raise ConfluenceRefused(NOT_CONNECTED)
         return await self._rest.read_page(page_id)
+
+    async def reached(self) -> list[NodeOption]:
+        """Every page Confluence's key can see, for a pick list."""
+        if self._rest is None:
+            raise ConfluenceRefused(NOT_CONNECTED)
+        return await self._rest.pages()
 
     async def places(self, source: str) -> Sequence[NodeOption]:
         if source != CONFLUENCE_PAGE:

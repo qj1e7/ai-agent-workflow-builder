@@ -8,7 +8,8 @@ names for GitHub then. A key the platform can't use reads nothing. An Operator's
 through the vetted transport (platform_addresses.VettedTransport), so a name that answers with
 one of the platform's own addresses reaches nothing.
 
-There are two reads: a repository, and its newest releases. GitHub answers a renamed repository
+There are three reads: a repository, its newest releases, and the repositories the key can see,
+for a pick list (DG15). GitHub answers a renamed repository
 with a redirect. The platform team chose only the first address, so every hop after it goes
 through the vetted transport, whatever the key (the Fable review of DG13, minor 4), and httpx
 sends the key to no other origin. The answer says the read moved."""
@@ -27,6 +28,8 @@ from platform_api.settings import GITHUB_API
 from platform_api.wire import REPO_PATTERN, WireModel
 
 PAGE_SIZE: Final = 30
+LISTED: Final = 50
+"""The most repositories a pick list reads, those changed last first."""
 NOTES_LENGTH: Final = 400
 """How much of a release's notes an agent reads."""
 RETRY_STATUSES: Final = frozenset({429})
@@ -73,6 +76,14 @@ class GitHubNotRead(WireModel):
     code: int | None = Field(description="GitHub's HTTP status, or null when none came.")
 
 
+class GitHubRepositories(WireModel):
+    status: Literal["listed"] = "listed"
+    repositories: list[str] = Field(
+        max_length=LISTED,
+        description="Each repository the key can see, as owner/name, those changed last first.",
+    )
+
+
 type ReleasesAnswer = Annotated[GitHubReleases | GitHubNotRead, Field(discriminator="status")]
 type RepositoryAnswer = Annotated[GitHubRepository | GitHubNotRead, Field(discriminator="status")]
 
@@ -96,6 +107,7 @@ class _Repository(BaseModel):
 
 _RELEASES = TypeAdapter(list[_Release])
 _REPOSITORY = TypeAdapter(_Repository)
+_REPOSITORIES = TypeAdapter(list[_Repository])
 _REPO = re.compile(REPO_PATTERN)
 
 
@@ -109,7 +121,7 @@ class SystemGitHub:
         """For an Operator's key (platform_addresses.VettedTransport)."""
 
     async def releases(self, repo: str) -> GitHubReleases | GitHubNotRead:
-        answer = await self._get(repo, "/releases", {"per_page": PAGE_SIZE})
+        answer = await self._get(_repo_path(repo, "/releases"), {"per_page": PAGE_SIZE})
         if isinstance(answer, GitHubNotRead):
             return answer
         try:
@@ -130,7 +142,7 @@ class SystemGitHub:
         return GitHubReleases(releases=releases, moved=bool(answer.history))
 
     async def repository(self, repo: str) -> GitHubRepository | GitHubNotRead:
-        answer = await self._get(repo, "", {})
+        answer = await self._get(_repo_path(repo, ""), {})
         if isinstance(answer, GitHubNotRead):
             return answer
         try:
@@ -139,17 +151,34 @@ class SystemGitHub:
             return GitHubNotRead(failure="unavailable", code=None)
         return GitHubRepository(full_name=found.full_name, moved=bool(answer.history))
 
+    async def repositories(self) -> GitHubRepositories | GitHubNotRead:
+        """Every repository GitHub's key can see, for a pick list. With no key there is nobody
+        to list them for, so GitHub is not asked."""
+        answer = await self._get(
+            "/user/repos", {"per_page": LISTED, "sort": "updated"}, needs_key=True
+        )
+        if isinstance(answer, GitHubNotRead):
+            return answer
+        try:
+            found = _REPOSITORIES.validate_json(answer.content)
+        except ValidationError:
+            return GitHubNotRead(failure="unavailable", code=None)
+        named = [r.full_name for r in found if is_repo(r.full_name)]
+        return GitHubRepositories(repositories=named[:LISTED])
+
     async def close(self) -> None:
         await self._client.aclose()
         await self._vetted.aclose()
 
     async def _get(
-        self, repo: str, tail: str, params: Mapping[str, int]
+        self, path: str | None, params: Mapping[str, int | str], needs_key: bool = False
     ) -> httpx.Response | GitHubNotRead:
-        if not is_repo(repo):
+        if path is None:
             return GitHubNotRead(failure="refused", code=400)
         match await self._keys.key_now("github"):
             case KeyUnusable():
+                return GitHubNotRead(failure="no_key", code=None)
+            case None if needs_key:
                 return GitHubNotRead(failure="no_key", code=None)
             case None:
                 address, token, client = GITHUB_API, None, self._client
@@ -157,13 +186,10 @@ class SystemGitHub:
                 token = str(key.data.get("accessToken") or "") or None
                 address = key.address
                 client = self._client if key.from_settings else self._vetted
-        owner, name = (quote(part, safe="") for part in repo.split("/"))
         headers = dict(HEADERS) | ({} if token is None else {"Authorization": f"Bearer {token}"})
         try:
             first = await client.get(
-                f"{address.rstrip('/')}/repos/{owner}/{name}{tail}",
-                params=dict(params),
-                headers=headers,
+                f"{address.rstrip('/')}{path}", params=dict(params), headers=headers
             )
             response = first
             if first.next_request is not None:
@@ -176,6 +202,14 @@ class SystemGitHub:
 
 def is_repo(repo: str) -> bool:
     return _REPO.match(repo) is not None and repo.split("/")[-1] not in {".", ".."}
+
+
+def _repo_path(repo: str, tail: str) -> str | None:
+    """The path of a repository's read, or None for a name that isn't owner/name."""
+    if not is_repo(repo):
+        return None
+    owner, name = (quote(part, safe="") for part in repo.split("/"))
+    return f"/repos/{owner}/{name}{tail}"
 
 
 def _refused(response: httpx.Response) -> GitHubNotRead | None:
