@@ -55,6 +55,8 @@ async function stoppedRuns(backend: Backend, names: readonly string[]): Promise<
     await setMockGithubMode('unavailable')
     const runs = await Promise.all(ids.map((id) => backend.checkNow('alice', id)))
     for (const run of runs) await backend.waitForState(run, ['failed'], 150_000)
+    // n8n ends each execution a moment after its run stops, and until it does a retry is refused as still running.
+    for (const run of runs) await expect.poll(async () => (await backend.run(run)).retryable, { timeout: 30_000 }).toBe(true)
     return runs
   } finally {
     await setMockGithubMode('ok')
