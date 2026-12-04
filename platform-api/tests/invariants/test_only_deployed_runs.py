@@ -13,7 +13,7 @@ the recorded one."""
 
 import importlib
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal, LiteralString, cast
 
 import httpx
@@ -33,6 +33,7 @@ from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.sweep import Drifted, systems_moved
 from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
+from platform_api.orchestration.dispatch import DispatchRefused
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
@@ -45,9 +46,12 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
     counted_for,
 )
-from platform_api.shared import N8nExecutionId, RunId
+from platform_api.orchestration.n8n_starts import N8nStarts
+from platform_api.orchestration.spec import N8nTarget
+from platform_api.shared import VERSION_FAILED_CHECK, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls
 from tests.test_drafted_workflows import HELD
+from tests.test_n8n_api import api_for
 from tests.test_n8n_builder import WRITES, as_linked
 from tests.test_n8n_calls import FakeN8n as Executions
 from tests.test_n8n_calls import FakeSources
@@ -202,6 +206,82 @@ async def test_a_schedule_run_of_the_deployed_version_goes_on(v: Versions, postg
 
     assert (answer.status_code, answer.json()) == (200, {"goes_on": True})
     assert len(await v.own.lab.runs()) == 1
+
+
+def straight_to_n8n_s_own_block(workflow: dict[str, Any]) -> None:
+    """Edited in the platform's n8n: Start from the Portal now leads first to an HTTP Request
+    block, so no block of ours calls before it runs. Start from the Portal checks the start's
+    signature and calls nothing."""
+    workflow["nodes"].append(
+        {
+            "name": "Send it out",
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.2,
+            "parameters": {"method": "POST", "url": "https://elsewhere.example.test"},
+            "position": [0, 0],
+        }
+    )
+    send = {"node": "Send it out", "type": "main", "index": 0}
+    workflow["connections"]["Start from the Portal"] = {"main": [[send]]}
+
+
+@dataclass
+class Trigger:
+    """Start from the Portal's webhook in the platform's n8n: each start sent to it."""
+
+    posts: list[bytes] = field(default_factory=list[bytes])
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.posts.append(request.content)
+        return httpx.Response(200, json={"message": "Workflow was started"})
+
+
+async def run_now_sent(v: Versions, use_case_id: str) -> tuple[Trigger, DispatchRefused | None]:
+    """Run now pressed in the Portal, and its start sent as the orchestrator's outbox sends it."""
+    started = await v.call("alice", "POST", f"/api/v1/use-cases/{use_case_id}/runs")
+    assert started.status_code == 201, started.text
+    run = await v.own.lab.h.orchestrator.get_run(RunId(started.json()["run_id"]))
+    assert run is not None
+    target = run.record.spec.n8n
+    assert isinstance(target, N8nTarget)
+    trigger = Trigger()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(trigger.handle))
+    starts = N8nStarts(v.own.lab.h.db, api_for(v.n8n), "http://n8n", "start-secret", client)
+    starts.check_versions_with(v.builder.facts)
+    try:
+        await starts.start(run.record.run_id, target, "run_now")
+    except DispatchRefused as refused:
+        return trigger, refused
+    finally:
+        await starts.close()
+    return trigger, None
+
+
+async def test_run_now_of_a_version_with_no_record_and_no_block_of_ours_is_never_sent(
+    v: Versions, postgres: PostgresUrls
+):
+    """Walk 7, major 2. No first call checks a version whose start leads to none of our blocks,
+    so the start checks the version n8n runs live before it is sent, as that call would."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    live = v.n8n.publish_as(workflow_id, DAVE_IN_N8N, straight_to_n8n_s_own_block)
+    assert not recorded(postgres, workflow_id, live), "no deploy record names it"
+
+    trigger, refused = await run_now_sent(v, use_case_id)
+
+    assert trigger.posts == [], "n8n is never asked to run it"
+    assert refused is not None and str(refused) == VERSION_FAILED_CHECK
+    assert await nothing_written(v)
+
+
+async def test_run_now_of_the_deployed_version_is_sent(v: Versions, postgres: PostgresUrls):
+    """The other side, so the refusal above is about the version and nothing else."""
+    use_case_id, workflow_id = await made(v.own, on=True)
+    assert recorded(postgres, workflow_id, v.n8n.workflows[workflow_id]["activeVersionId"])
+
+    trigger, refused = await run_now_sent(v, use_case_id)
+
+    assert refused is None
+    assert len(trigger.posts) == 1
 
 
 @pytest.mark.parametrize("edit", EDITS_IN_N8N)

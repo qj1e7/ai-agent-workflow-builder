@@ -18,7 +18,12 @@ from platform_api.monitoring import CannotRetry
 from platform_api.orchestration.dispatch import DispatchFailure, DispatchRefused
 from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, StillRetrying
 from platform_api.orchestration.n8n_call_book import CallBook
-from platform_api.orchestration.n8n_calls import StartKind, start_signature
+from platform_api.orchestration.n8n_calls import (
+    RanVersion,
+    SettingsCheck,
+    StartKind,
+    start_signature,
+)
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.workflow_check import pins_digest, unpinned_for_tests
 from platform_api.shared import (
@@ -129,6 +134,14 @@ class RunStarts(Protocol):
         ...
 
 
+class VersionCheck(Protocol):
+    """The use case builder's version check, as a run's first call makes it."""
+
+    async def version(
+        self, n8n_workflow_id: str, version_id: str, settings: SettingsCheck
+    ) -> RanVersion | None: ...
+
+
 class N8nStarts:
     def __init__(
         self,
@@ -144,6 +157,11 @@ class N8nStarts:
         self._base_url = base_url.rstrip("/")
         self._secret = start_secret
         self._client = client
+        self._versions: VersionCheck | None = None
+
+    def check_versions_with(self, versions: VersionCheck) -> None:
+        """The use case builder's side, bound once it is built (wiring.py)."""
+        self._versions = versions
 
     async def start(
         self, run_id: RunId, target: N8nTarget, kind: StartKind

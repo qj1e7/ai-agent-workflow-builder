@@ -992,6 +992,8 @@ async def build(settings: Settings) -> Services:
         except Exception:
             log.exception("could not sweep the workflows before any run")
     facts = builder.facts
+    if starts is not None:
+        starts.check_versions_with(facts)
     sources = facts.sources
     tells, tell_flow = tell_outlet(settings, db)
     catalog = NodeCatalog(facts, sources, node_writes(settings))

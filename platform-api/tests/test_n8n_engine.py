@@ -88,6 +88,7 @@ from platform_api.settings import N8nOwner
 from platform_api.shared import (
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
+    VERSION_FAILED_CHECK,
     WRITE_STOP_ADVICE,
     N8nExecutionId,
     Principal,
@@ -314,7 +315,16 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             ),
         )
         records = N8nRecords()
-        records.workflows[WORKFLOW] = {"id": WORKFLOW, "versionId": "v1", "checksum": "c1"}
+        records.workflows[WORKFLOW] = {
+            "id": WORKFLOW,
+            "name": "Weekly releases",
+            "nodes": [],
+            "connections": {},
+            "settings": {},
+            "versionId": "v1",
+            "activeVersionId": "v1",
+            "checksum": "c1",
+        }
         records.keys.append("seed")
 
         def ran(execution: str, item: dict[str, Any] | None, retry_of: str | None) -> None:
@@ -337,6 +347,7 @@ async def e(postgres: PostgresUrls) -> AsyncIterator[Engine]:
             SECRET,
             httpx.AsyncClient(transport=httpx.MockTransport(trigger.handle)),
         )
+        starts.check_versions_with(workflows)
         waits = FakeN8nWaits()
         waker_client = httpx.AsyncClient(transport=httpx.MockTransport(waits.handle))
         orchestrator = Orchestrator(
@@ -395,6 +406,25 @@ async def test_run_now_of_a_workflow_whose_start_leads_to_no_block_of_ours_ends_
     assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
     await e.tick(timedelta(minutes=9))
     assert await e.state(run_id) == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+
+
+async def test_safety_run_now_of_a_version_no_record_names_is_never_sent_to_n8n(e: Engine):
+    """P1. Start from the Portal calls nothing, so a version whose start leads straight to n8n's
+    own blocks makes no first call, and nothing there would check it. The start checks the
+    version n8n runs live first, as that call would, and a version no record makes deployed
+    stops the run before n8n is asked to run anything."""
+    e.records.workflows[WORKFLOW]["activeVersionId"] = "v-edited-in-n8n"
+    run_id = await e.start()
+    await e.tick()
+
+    assert e.trigger.posts == [], "n8n is never asked to run it"
+    failed = await e.state(run_id)
+    assert isinstance(failed, Failed)
+    assert (failed.failure.reason, failed.failure.message, failed.failure.retryable) == (
+        FailureReason.SAFETY_DENIED,
+        VERSION_FAILED_CHECK,
+        False,
+    )
 
 
 async def test_run_now_goes_from_the_trigger_to_bob_s_yes_and_one_ticket(e: Engine):
