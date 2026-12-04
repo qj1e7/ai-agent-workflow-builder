@@ -269,17 +269,33 @@ def _starts(canvas: _Canvas, plan: LayoutPlan) -> list[str]:
     return starts
 
 
-def _about(canvas: _Canvas, plan: LayoutPlan, what: str, changes: Sequence[str] = ()) -> None:
-    _note(canvas, plan.name, plan.portal_link, what, changes)
+def _about(
+    canvas: _Canvas, plan: LayoutPlan, what: str, changes: Sequence[str] = (), asked: bool = True
+) -> None:
+    _note(canvas, plan.name, plan.portal_link, what, changes, asked)
 
 
-def _note(canvas: _Canvas, name: str, portal_link: str, what: str, changes: Sequence[str]) -> None:
-    """`changes` names each system the workflow's own writes change, which wait for approval in
-    Teams. A workflow that changes nothing there gets no such line."""
+def _note(
+    canvas: _Canvas,
+    name: str,
+    portal_link: str,
+    what: str,
+    changes: Sequence[str],
+    asked: bool | None,
+) -> None:
+    """`changes` names each system the workflow's own writes change, and `asked` whether an Ask
+    an Approver step stands before each of them, or None when that is the layout's own to say
+    write by write. A workflow that changes nothing there gets no such line."""
+    systems = " and ".join(changes)
     waits = (
-        f" Every change to {' and '.join(changes)} waits for approval in Teams before it is made."
-        if changes
-        else ""
+        ""
+        if not changes
+        else f" Each change to {systems} waits for an Approver in Teams before it is made."
+        if asked
+        else f" Changes to {systems} are made with no approval on each run."
+        if asked is False
+        else f" A change to {systems} waits for an Approver in Teams only where an Ask an"
+        " Approver step stands before it."
     )
     content = (
         f"## {name}\n{what}\n\nSet up in the Portal: {portal_link}\n\n"
@@ -293,7 +309,13 @@ def release_check(plan: LayoutPlan, repo: str, project: str) -> Document:
     the tickets, and only a newer one goes on to a ticket. A quiet run ends at Nothing to
     change."""
     canvas = _Canvas(plan.use_case_id)
-    _about(canvas, plan, f"Checks {repo} for a new release and raises a ticket in {project}.", JIRA)
+    _about(
+        canvas,
+        plan,
+        f"Checks {repo} for a new release and raises a ticket in {project}.",
+        JIRA,
+        plan.ask_before_writes,
+    )
     starts = _starts(canvas, plan)
     read = canvas.node(READ_RELEASE, "read", 1, 0, {"source": "github_releases", "place": repo})
     for start in starts:
@@ -350,7 +372,8 @@ def agent_cards(plan: LayoutPlan) -> Document:
     and a run with nothing to change ends at Nothing to change."""
     canvas = _Canvas(plan.use_case_id)
     names = ", ".join(agent.name for agent in plan.agents)
-    _about(canvas, plan, f"Runs {names}.", JIRA if any(a.writes for a in plan.agents) else ())
+    writes = JIRA if any(a.writes for a in plan.agents) else ()
+    _about(canvas, plan, f"Runs {names}.", writes, plan.ask_before_writes)
     previous = _starts(canvas, plan)
     taken: set[str] = {START, ABOUT, *previous}
     for column, agent in enumerate(plan.agents, start=1):
@@ -486,7 +509,12 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
     plan = drafted.plan
     canvas = _Canvas(drafted.use_case_id)
     _note(
-        canvas, plan.name, drafted.portal_link, "Drafted by the Workflow drafter.", _changes(plan)
+        canvas,
+        plan.name,
+        drafted.portal_link,
+        "Drafted by the Workflow drafter.",
+        _changes(plan),
+        None,
     )
     placed = _placed(plan, values, drafted.time_zone)
     columns = _columns(plan)

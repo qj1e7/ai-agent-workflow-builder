@@ -60,7 +60,7 @@ SIGN_OFF = "A notice from AI Workflow Builder. It asks for nothing."
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
 THE_LIST = "the team's list"
-MADE = "Made after approval"
+MADE = "Made"
 DECLINED = "Declined. Nothing was written."
 OPEN_THE_RUN = "Open the run in AI Workflow Builder"
 
@@ -137,7 +137,8 @@ def notice_parts(results: Sequence[BlockResult]) -> tuple[NoticePart, ...]:
 
 
 def made_parts(made: Sequence[WriteDone]) -> tuple[NoticePart, ...]:
-    """What the write gateway made after a yes, from its own records. A Tell names no other
+    """What the write gateway made, from its own records, after a yes or with none on each run
+    where the deploy record asks for none (DG7). A Tell names no other
     change, so it never claims one the gateway did not make."""
     if not made:
         return ()

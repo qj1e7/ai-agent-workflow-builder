@@ -18416,7 +18416,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null for a set-up approval, which has no run.",
+            "description": "Null for a deploy approval, which has no run.",
             "title": "Run Id"
           },
           "text": {
@@ -34613,7 +34613,7 @@
     },
     "/internal/v1/runs/{run_id}/fixes/{fix_id}/events": {
       "post": {
-        "description": "Writes one event of the fix on the stopped run, under the activity log's rules for a fix, or says why the log took none. Never the fix's start, which platform-api writes itself. A proposal must name the version stored under the fix, and once the log takes it, the version waits for a set-up approval.",
+        "description": "Writes one event of the fix on the stopped run, under the activity log's rules for a fix, or says why the log took none. Never the fix's start, which platform-api writes itself. A proposal must name the version stored under the fix, and once the log takes it, the version waits for its deploy approval.",
         "operationId": "note_fix_event_internal_v1_runs__run_id__fixes__fix_id__events_post",
         "parameters": [
           {

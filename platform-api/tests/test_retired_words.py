@@ -33,10 +33,7 @@ RETIRED = (
 LABELS = ("Ask for approval",)
 """Matched as written: the block's old name. A sentence may still ask for approval."""
 
-STILL_HERE: dict[str, set[str]] = {
-    "builder/fix_http.py": {"Set-up approval"},
-    "orchestration/http.py": {"Set-up approval"},
-}
+STILL_HERE: dict[str, set[str]] = {}
 
 
 def plain(words: str) -> str:

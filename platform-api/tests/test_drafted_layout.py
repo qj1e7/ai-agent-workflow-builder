@@ -12,6 +12,7 @@ from platform_api.builder.layout import (
     lay_out_drafted,
     record_runs,
 )
+from platform_api.builder.workflow_report import WRITE_TAG_ASKED, WRITE_TAG_UNASKED, block_steps
 from platform_api.orchestration import (
     TYPE_OF,
     KnownOptions,
@@ -196,7 +197,33 @@ def test_the_note_names_the_writes_that_wait_for_approval_and_none_where_it_chan
 
     assert "Jira" not in told
     assert told.endswith("Safe to change here: when it runs, and the words in a block.")
-    assert ticket.endswith("Every change to Jira waits for approval in Teams before it is made.")
+    assert ticket.endswith(
+        "A change to Jira waits for an Approver in Teams only where an Ask an Approver step "
+        "stands before it."
+    )
+
+
+def test_the_run_line_says_a_write_waits_for_approval_only_behind_the_step():
+    document = laid(release_check())
+    tags = {step.name: step.description for step in block_steps(document)}
+    assert tags["Make the ticket"] == WRITE_TAG_ASKED
+    nodes_now = [n for n in document["nodes"] if n["name"] != "Ask for a yes"]
+    joined = {
+        **document,
+        "nodes": nodes_now,
+        "connections": {
+            name: links
+            for name, links in document["connections"].items()
+            if name != "Ask for a yes"
+        }
+        | {
+            "Propose a ticket": {
+                "main": [[{"node": "Make the ticket", "type": "main", "index": 0}]]
+            }
+        },
+    }
+    tags = {step.name: step.description for step in block_steps(joined)}
+    assert tags["Make the ticket"] == WRITE_TAG_UNASKED
 
 
 def test_a_setting_still_needed_keeps_its_placeholder_and_the_check_says_so():

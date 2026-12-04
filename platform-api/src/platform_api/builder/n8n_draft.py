@@ -91,8 +91,10 @@ class DraftRefused:
     findings: tuple[Finding, ...]
 
 
-def test_run_skips(name: str) -> str:
-    return f'A test run skips "{name}", so it changes and posts nothing.'
+def not_run_in_tests(name: str) -> str:
+    return (
+        f'A test run doesn\'t run "{name}", so that step changes and posts nothing during the test.'
+    )
 
 
 def added_line(write: str) -> str:
@@ -148,7 +150,7 @@ def check_draft(
     if changes:
         lines.append(("status", CHECKING))
     lines.extend(("note", added_line(step.write)) for step in steps if step.kept)
-    lines.extend(("note", test_run_skips(name)) for name in skipped_in_tests(laid))
+    lines.extend(("note", not_run_in_tests(name)) for name in skipped_in_tests(laid))
     return Checked(dict(laid), graded, tuple(lines))
 
 

@@ -36,8 +36,14 @@ from platform_api.builder.n8n_draft import (
     DraftRefused,
     approval_steps,
     check_draft,
+    not_run_in_tests,
 )
-from platform_api.builder.workflow_report import block_steps
+from platform_api.builder.workflow_report import (
+    WRITE_TAG_ASKED,
+    WRITE_TAG_UNASKED,
+    block_steps,
+    tag_of,
+)
 from platform_api.orchestration import (
     ASK_EXITS,
     KEYS,
@@ -45,6 +51,7 @@ from platform_api.orchestration import (
     KnownOptions,
     Schedule,
     grade,
+    read_flow,
     unpinned_for_tests,
 )
 from platform_api.orchestration.platform_keys import made_key
@@ -234,6 +241,20 @@ def test_a_layout_with_the_step_removed_runs_the_write_unasked_with_a_risk_note(
     )
 
 
+@pytest.mark.parametrize("plan", [RELEASE_CHECK, AGENT_CARDS])
+def test_a_write_with_no_step_never_says_it_waits_for_approval(plan: LayoutPlan) -> None:
+    """DG11's leftover: the n8n note, the report's step and the run line said every change waits
+    for approval in Teams, though a write with no step before it waits for nobody."""
+    for ask, note, tag in (
+        (True, "Each change to Jira waits for an Approver in Teams", WRITE_TAG_ASKED),
+        (False, "Changes to Jira are made with no approval on each run.", WRITE_TAG_UNASKED),
+    ):
+        laid = lay_out(replace(plan, ask_before_writes=ask))
+        by_name = {node["name"]: node for node in laid["nodes"]}
+        assert note in by_name["About this workflow"]["parameters"]["content"]
+        assert tag_of(read_flow(laid).blocks[CREATE_TICKET], unasked=not ask) == tag
+
+
 def test_the_watchlist_lays_out_its_own_ask_an_approver_step() -> None:
     laid = watchlist(WATCHLIST)
     assert [step.kept for step in approval_steps(laid)] == [True]
@@ -305,7 +326,7 @@ def test_the_release_check_may_tell_slack_with_the_platform_s_key_and_needs_no_y
     assert "CUSTOM.wabAskForYes" not in kinds
     assert checked.lines == (
         ("check", FIT),
-        ("note", 'A test run skips "Tell Slack", so it changes and posts nothing.'),
+        ("note", not_run_in_tests("Tell Slack")),
     )
     assert checked.document["pinData"] == {
         "Tell Slack": [{"json": {"skipped": "Tell Slack skipped in the test run."}}]

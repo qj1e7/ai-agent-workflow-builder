@@ -116,7 +116,7 @@ def _not_simulated(not_simulated: NotSimulated) -> JSONResponse:
     description="Writes one event of the fix on the stopped run, under the activity log's rules "
     "for a fix, or says why the log took none. Never the fix's start, which platform-api writes "
     "itself. A proposal must name the version stored under the fix, and once the log takes it, "
-    "the version waits for a set-up approval.",
+    "the version waits for its deploy approval.",
     responses={**REFUSED, 422: error_response(NOT_THIS_FIX)},
 )
 async def note_fix_event(

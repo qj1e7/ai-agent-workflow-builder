@@ -278,6 +278,8 @@ NO_TELL_FLOW = (
 )
 """As Settings says it: the Tell flow is not set up yet, and whoever set up the platform sets it."""
 STARTS = "Starts it"
+WRITE_TAG_ASKED = "Writes after approval"
+WRITE_TAG_UNASKED = "Writes with no approval on each run"
 SHAPES = "Shapes the data"
 OUR_TAGS: Mapping[BlockKind, str] = {
     "schedule": STARTS,
@@ -288,7 +290,7 @@ OUR_TAGS: Mapping[BlockKind, str] = {
     "agent": "Runs an agent",
     "propose": "Shapes the change",
     "ask": "Waits for approval",
-    "write": "Writes after approval",
+    "write": WRITE_TAG_ASKED,
     "tell": "Tells the team",
     "report": "Reports a failure",
     "branch": SHAPES,
@@ -534,13 +536,17 @@ def _kind(flow: Flow, name: str) -> BlockKind | None:
 def _step(version: _Version, name: str) -> Step:
     block = version.flow.blocks[name]
     ours = face(block.type, block.version, block.parameters).ours
-    return Step(_quote(name), ours, tag_of(block, name in version.held))
+    return Step(_quote(name), ours, tag_of(block, name in version.held, name in version.unasked))
 
 
-def tag_of(block: Block, held: bool = False) -> str:
-    """What the block does, in the few words its step on the run line and the report show."""
+def tag_of(block: Block, held: bool = False, unasked: bool = False) -> str:
+    """What the block does, in the few words its step on the run line and the report show. Our
+    write says it writes after approval only where an Ask an Approver step guards every path to
+    it (ADR 0061)."""
     seen = face(block.type, block.version, block.parameters)
     match seen.kind:
+        case "write" if unasked:
+            return WRITE_TAG_UNASKED
         case None:
             return NOT_YET if held and not seen.ours else UNCLASSED
         case "read":
@@ -567,12 +573,13 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
     if document is None or not blocks or any(block.kind == "agent" for block in blocks):
         return []
     flow = read_flow(document)
+    asked = {write.block for write in asked_before_writes(document) if write.asked}
     on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
     return [
         BlockView(
             key=f"step_{number}",
             name=block.name,
-            description=tag_of(flow.blocks[block.name]),
+            description=tag_of(flow.blocks[block.name], unasked=block.name not in asked),
             kind=LINE_KINDS.get(block.kind, "step"),
         )
         for number, block in enumerate(on_line, start=1)
