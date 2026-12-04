@@ -159,10 +159,32 @@ describe('the next step', () => {
     expect(sent(undefined), 'before the troubleshooter answers, only the failure text').toBe(failureText)
   })
 
-  it('decides the same way when the troubleshooter has not answered yet', () => {
-    expect(draw(failed({ retryable: true }), undefined, OPERATOR, true)).toContain('>Retry<')
+  it('waits for the platform’s check before it offers Retry, and offers Report at once for a stop that can’t be retried', () => {
+    const waiting = draw(failed({ retryable: true }), undefined, OPERATOR, true)
+    expect(waiting).not.toContain('>Retry<')
+    expect(waiting).not.toContain('data-report')
     expect(draw(failed({ retryable: false }), undefined, OPERATOR, true)).toContain('data-report')
     expect(text(draw(failed(), undefined, OPERATOR, true))).toContain('The AI troubleshooter is looking at what happened.')
+  })
+
+  /** Walk 5, M3-14: the stop allowed a retry and the page offered one, while the press refused it, as the test run’s draft had moved. */
+  it('takes Retry from the platform’s check, not the stop, so a retry the press would refuse is never offered', () => {
+    const allowed = failed({ stage: 'pending', reason: 'DispatchFailed', retryable: true })
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <Troubleshooting runId="run_1" useCaseId="uc_1" failure={allowed} advice={nextIs('test_again')} loading={false} me={OPERATOR} reports={[]} nameOf={nameOf} />
+      </MemoryRouter>,
+    )
+    expect(html).not.toContain('>Retry<')
+    expect(html).toContain('data-test-again="uc_1"')
+  })
+
+  it('says the platform’s No, not Not yet, when its check refuses a retry while no AI model is connected', () => {
+    const refused = nextIs('report')
+    const no = { ...refused, answers: { ...refused.answers, safe_to_retry: 'No. The workflow changed in n8n.' } }
+    const html = text(renderToStaticMarkup(<Troubleshooting runId="run_1" failure={failed()} advice={no} loading={false} me={OPERATOR} reports={[]} nameOf={nameOf} modelOff />))
+    expect(html).toContain('No. The workflow changed in n8n.')
+    expect(html).not.toContain(NOT_YET_NO_MODEL)
   })
 
   it('shows the platform’s Safe to retry whole, including what to do instead of a retry', () => {
