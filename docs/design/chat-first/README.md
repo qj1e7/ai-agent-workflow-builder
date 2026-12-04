@@ -9,7 +9,7 @@
 - It is the source of truth for screens, flows, words and motion. Build what it shows, in its words.
 - Use the controls above the app window:
   - "View as" switches between Alice, Alice with n8n access, and Bob, an Approver.
-  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Bob turns approval off, and Explain.
+  - "Play" runs each flow: Morning check, Ask in my words, Change by talking, Something it can't do, Bob declines, Browse, Change in the sandbox, Draft a workflow, Bob approves a draft, Bob approves a change, Access review, Bob turns approval off, Explain, Bob reviews an access review, and A system’s address changed.
   - "Speed" set to Instant is best for screenshots.
   - "Tracing" turns the thumbs under each Planner answer on or off, as the capability registry will (ADR 0050).
   - "Approval switch" turns the approval of each deploy to live on or off, as Settings, Approval does for an Approver (ADR 0061).
@@ -318,3 +318,54 @@ Open questions for the team lead, besides ADR 0061's own:
 - Principle 6 says nobody decides inside Teams, yet the Teams drawer has shown Approve on a run card since 26 Nov. The deploy card follows the drawer, with "Approve and deploy". Keep it, or offer only "Open in AI Workflow Builder"?
 - "Put back the approved version" reads wrong for a version deployed while approval was off. "Put back the deployed version"?
 - Should turning approval off need a second Approver to confirm, as a new Approver does today?
+
+## Four sections the app now has, 4 Dec 2026 (DG15b)
+
+Status: **built or being built**. Where it differs from an earlier section of this README, this section wins. Words come from the Portal source where it exists, and from the plan (`DEPLOY-GATE-PLAN.md`) where it does not yet.
+
+### Discard a fix nobody has decided on
+
+On the run's AI troubleshooter card, an Operator has Discard, last among the fix's buttons, while the fix is ready (waiting with no decision) or handed back. It asks first, as a drafted workflow's Discard does: "Discard this fix? You can’t get it back.", or while it waits for approval "Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.", with "Keep the fix" and "Yes, discard it". The record keeps who: "Discarded by Alice. Nothing changed." The fix's approval page reads "Discarded" with "Withdrawn, because the fix was discarded. Nothing changed." and no Approve, and the fix leaves Bob's Needs you. An Approver who isn't an Operator has no Discard. Discard isn't offered while the fix is drafting, approved, testing, on, failed or declined.
+
+Where to click: set "Why it stopped" to "A field moved", open the run as Alice, press "Fix it for me", then "Discard". Set "Fix it for me" to "Handed back" first to see it on a handed-back fix. To see the withdrawn approval, press "Review the fix" as Bob before Alice discards.
+
+Open point: after a discard the sketch offers "Fix it for me" again, as it does after a decline. The plan does not say.
+
+New words for the team lead to confirm: "Discard", "Discard this fix? You can’t get it back.", "Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.", "Keep the fix", "Yes, discard it", "Discarded by Alice. Nothing changed.", "Alice discarded the fix. Nothing changed." (the log line), "Discarded" (the pill) and "Withdrawn, because the fix was discarded. Nothing changed."
+
+### Settings, Systems shows Jira twice (DG13)
+
+Two cards. "Jira" is Jira's System key, where our reads and n8n's Jira block go. It keeps Update, Renew and Check now, and says "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read." (the Portal's words, from the system catalogue). "Jira, for approved changes" is the account our Make the approved changes block writes with. It is set in the platform's settings, so it has no form, no Update and no status. Everyone sees both, and an Operator can change only the first.
+
+Where to click: Settings, Systems, as Alice and as Bob.
+
+Open points: the Portal's Systems tab does not draw the second card yet, so its words come from the brief. The sketch's canvas still names the block "Make approved changes", and the brief says "Make the approved changes". Which one?
+
+New words for the team lead to confirm: "System key. Our reads and n8n’s Jira block go here.", "Jira, for approved changes", "Set in the platform’s settings, not here." and "The account our Make the approved changes block writes with, after an Approver says yes." The "Workflows read whatever…" sentence is the Portal's.
+
+### Deploy to live again, after a system changed (DG9)
+
+When a system a deployed version names changes address or account, the sweep turns the workflow off, and the workflow page says "Jira’s address or account changed. Deploy to live again to turn it back on." Under it, each system that changed is one line: "Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test". An Operator has the button "Deploy to live again". It moves nothing: the same version goes live with today's places.
+
+- **Approval on.** The press shows "Waiting for an Approver. You can’t approve your own deploy." A Bob who is not a party gets a Needs you row and opens its page, titled "Deploy to live again, after a system changed". The page leads with What changed (the same lines), then "The workflow itself didn’t change.", then What it reads and changes, What looks risky, "What the platform checked" and "Approve and deploy". Decline keeps the workflow off and gives the Operator the button again.
+- **Approval off.** The press shows "It’s being deployed to live now." Then the real test run, which writes nothing, and "Deployed to live with approval off. The test run passed, so it’s on." After an approval the line reads "Approved by Bob, and deployed to live. The test run passed, so it’s on."
+- **An Approver who isn't an Operator** sees the banner and the lines, with no button.
+- Resume is not offered. The Teams drawer has no card for this yet.
+
+Where to click: press the Play button "A system’s address changed" (it turns Jira's address and runs the sweep, then opens the workflow page). As Alice press "Deploy to live again". Switch "View as" to Bob, open Needs you, then Approve and deploy. Set "Approval switch" to Off first to see the one-press path. "Start over" clears it.
+
+Open points: the Teams drawer needs a card for this approval if the team lead wants one (principle 6 open question applies). A renewed token that keeps the address and account turns nothing off, so the sketch does not draw it.
+
+New words for the team lead to confirm: "Jira’s address or account changed. Deploy to live again to turn it back on.", the line "Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test", "Deploy to live again", "Waiting for an Approver. You can’t approve your own deploy.", "Alice asked to deploy it to live again. It waits for your approval.", "It’s being deployed to live now.", "Deployed to live with approval off. The test run passed, so it’s on.", "Approved by Bob, and deployed to live. The test run passed, so it’s on.", "Bob declined it. It stays off.", "Declined by Bob. It stays off.", "Approved by Bob. It’s being deployed to live now.", "Deploy to live again, after a system changed", "What changed", "The workflow itself didn’t change.", "It is the same version that was approved before.", "You can’t approve your own deploy. You pressed it.", the Needs you row "Alice asks to deploy FastAPI release check to live again", and the Play button "A system’s address changed" (sketch only).
+
+### Ask an Approver with items and next steps (DG-ASK)
+
+A run that waits at an Ask an Approver step with nothing proposed has an approval page that says "Its next steps wait for your approval.", and for a two-Approver step "Step 1 of 2. It needs two Approvers, one after the other." (the Portal's `turnWords`). Step 2 reads "Step 2 of 2. Bob approved first." It then lists the next steps it guards, each by name with its system: “Remove from group” Could change data in Microsoft Entra. Then it shows every item that reached the step in full, here 3 Microsoft Entra accounts with four fields each, and a kind beside any value that isn't text ("number", "true or false"), so the number 112 never reads as the text "112". Bob, who is not a party, has Decline and Approve at step 1. Alice sees "Waiting for an Approver. You can’t approve your own work." After Bob approves, Bob sees "Waiting for another Approver. You approved the step before, and no one approves twice." (the Portal's words). The Teams card shows the first two items in short, "and 1 more", and "See all on the approval page, in full, before you decide." It has "Open in AI Workflow Builder" only, with no Approve or Decline.
+
+The example is the access review on Microsoft Entra, as the plan's golden test has it, because n8n's GitLab block can't remove a member. The sketch's own "Access review" draft still removes people from GitLab, so the two examples differ.
+
+Where to click: play "Bob reviews an access review" (it opens Bob's page), press Approve, then switch "View as" to Alice and open the Teams drawer, then "Open in AI Workflow Builder". The Teams drawer shows the short card.
+
+Open points: Erin, the second Approver, has no view in the sketch, so step 2 stays waiting. The Portal's page for this does not exist in the base, so the section names ("The next steps it guards", "What reached this step") are mine.
+
+New words for the team lead to confirm: "Its next steps wait for your approval.", "Step 1 of 2. It needs two Approvers, one after the other.", "Step 2 of 2. Bob approved first.", "The next steps it guards", "“Remove from group”", "Could change data in Microsoft Entra", "What reached this step", "3 accounts, each in full.", "Item 1" to "Item 3", the kinds "number" and "true or false", "Declined by Bob. Nothing was removed.", "Waiting for another Approver. You approved the step before, and no one approves twice.", "Waiting for another Approver.", the Teams card ("Access review: its next steps wait for approval.", "“Remove from group” Could change data in Microsoft Entra.", "ana.lim@acme.test, 112 days", "and 1 more", "See all on the approval page, in full, before you decide."), and the Play button "Bob reviews an access review" (sketch only).

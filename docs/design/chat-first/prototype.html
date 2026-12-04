@@ -990,7 +990,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
@@ -1055,6 +1055,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Play “Access review”. Alice’s words ask for 2 Approvers, so the draft has an approval step. She can remove it, or put it back.</li>
       <li>The block is called “Ask an Approver” everywhere. The set-up card has an “Approval step” row for each write, with “Remove the step” and “Put it back”.</li>
       <li>In the Teams drawer, Bob’s own chat has “Approve and deploy”. The channel card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
+    </ul>
+  </section>
+  <section class="read" aria-labelledby="h-dg15b">
+    <h2 id="h-dg15b">Four sections the app now has, 4 Dec 2026</h2>
+    <ul>
+      <li>Ask an Approver with items: play “Bob reviews an access review”, then press Approve for step 2 of 2. Open the Teams drawer to see the short card.</li>
+      <li>Settings, Systems shows Jira twice: its System key, and “Jira, for approved changes”, which is set in the platform’s settings.</li>
+      <li>Discard for a fix: set “Why it stopped” to “A field moved”, open the run, press “Fix it for me”, then “Discard”.</li>
+      <li>Deploy to live again: play “A system’s address changed”, press “Deploy to live again”, then switch “View as” to Bob. Set “Approval switch” to Off to see the one-press path.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-conn">
@@ -1243,6 +1252,10 @@ const quiet = (p) => p.catch((e) => { if (e !== STOP) throw e; });
 let SBX = 'built';
 let DRIFT = false;
 const drifted = (id) => DRIFT && id === 'fastapi';
+/* SYSX: Jira's address changed and the sweep turned the FastAPI release check off. Deploy to live again puts the same version back, with today's places. W.rd is where that stands: sent (waits for an Approver), deploying, on or declined. */
+let SYSX = false;
+const sysChanged = (id) => SYSX && id === 'fastapi';
+const SYS_LINES = ['Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'];
 const sbxOn = () => SBX !== 'none';
 /* The approval switch (ADR 0061, proposed). On, Deploy to live waits for an Approver who isn't a party. Off, it goes live at once. Only an Approver flips it, turning it off asks first, and every flip is logged. */
 let APPR = { on: true, ask: false, log: [] };
@@ -1365,7 +1378,7 @@ let FIXPLAN = 'ready';
    the person who has something to do, the same rule as their Needs you list. Anyone else reads On, with what it waits on. */
 const NEEDS = 'Needs you';
 function wfState(id) {
-  if (drifted(id)) return ['Paused', 'err', 'Paused'];
+  if (drifted(id) || sysChanged(id)) return ['Paused', 'err', 'Paused'];
   if (W.paused[id]) return ['Paused', 'idle', 'Paused'];
   if (W.user === 'bob') {
     if (id === 'fastapi' && (W.appr === 'waiting' || fixNeeds().length)) return [NEEDS, 'wait', NEEDS];
@@ -1384,9 +1397,11 @@ function softState(k) {
   return s.run === s.latest ? ['Up to date', 'ok'] : ['Newer out', 'wait'];
 }
 /* A fix that waits for approval is a row in an Approver’s Needs you, as any set-up approval is. The person who asked has no row. */
+const arNeeds = () => (W.user === 'bob' && W.ar === 's1' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of <b>Quarterly access review</b>', s: '<b>Access review</b> needs your approval', sub: 'It would remove 3 accounts from Ops admins. Step 1 of 2.', go: 'Review and decide', open: 'arun', tone: 'wait' }] : []);
+const rdNeeds = () => (W.user === 'bob' && sysChanged('fastapi') && W.rd === 'sent' ? [{ g: 'now', t: '<b>Alice</b> asks to deploy <b>FastAPI release check</b> to live again', s: '<b>FastAPI deploy</b> needs your approval', sub: 'Jira’s address or account changed. The workflow itself didn’t change.', go: 'Check it', open: 'rdappr', tone: 'wait' }] : []);
 const fixNeeds = () => (W.user === 'bob' && moved() && W.fix === 'ready' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of a fix for <b>FastAPI release check</b>', s: '<b>FastAPI fix</b> needs your approval', sub: 'The cause, the change and the platform’s checks are on the approval.', go: 'Check it', open: 'fixappr', tone: 'wait' }] : []);
 function needs() {
-  if (W.user === 'bob') return [...fixNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
+  if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
@@ -1507,6 +1522,11 @@ const FIX = {
   back: 'I couldn’t fix this. Here’s the cause and what I tried.',
   declined: 'An Approver said no, so the fix stays off. The workflow stays as it was.',
 };
+/* Discard sits last among the fix's buttons, for an Operator, while the fix is ready (waiting with no decision) or handed back. It asks first, withdraws an approval that still waits, and the record keeps who. */
+const canDiscardFix = () => canEdit() && ['ready', 'back'].includes(W.fix);
+const fixDiscardBtn = () => (canDiscardFix() ? `<button class="btn ghost sm" type="button" data-fix="discard">${nw('Discard')}</button>` : '');
+const fixDiscardAsk = () => `<p class="fx-say" role="alert">${nw(W.fix === 'ready' ? 'Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this fix? You can’t get it back.')}</p><div class="c-act"><button class="btn ghost sm" type="button" data-fix="discardno">${nw('Keep the fix')}</button><button class="btn danger sm" type="button" data-fix="discardyes">${nw('Yes, discard it')}</button></div>`;
+const FIX_DISCARDED = () => nw('Discarded by Alice. Nothing changed.');
 const FIX_CRUMBS = [
   ['8:02:10', 'Alice asked for a fix.'],
   ['8:02:14', 'I found the cause in the “Read release” block, and the platform checked the run stopped there.'],
@@ -1527,19 +1547,21 @@ function fixHTML() {
     const ask = canEdit()
       ? '<div class="c-act"><button class="btn ghost" type="button" data-fix="answer|fastapi/fastapi">fastapi/fastapi</button><button class="btn ghost" type="button" data-fix="answer|tiangolo/fastapi">tiangolo/fastapi</button></div>'
       : '<p class="fx-note">An Operator answers this.</p>';
-    return `<p class="fx-say">${FIX.back}</p>${fixCrew()}<dl class="qa"><div><dt>Why I stopped</dt><dd>A round made no progress.</dd></div><div><dt>What I tried</dt><dd><ul class="fx-rows"><li>Round 1: 0 of 3 scenarios passed.</li><li>Round 2: 0 of 3 scenarios passed, no better than before.</li></ul></dd></div></dl><p><b>GitHub</b> Which repository should “Read release” read?</p>${ask}<p>Open the workflow and change it yourself, or report this to support.</p><div class="c-act"><button class="btn ghost sm" type="button" data-open="wf:fastapi">Open the workflow</button></div>`;
+    return `<p class="fx-say">${FIX.back}</p>${fixCrew()}<dl class="qa"><div><dt>Why I stopped</dt><dd>A round made no progress.</dd></div><div><dt>What I tried</dt><dd><ul class="fx-rows"><li>Round 1: 0 of 3 scenarios passed.</li><li>Round 2: 0 of 3 scenarios passed, no better than before.</li></ul></dd></div></dl><p><b>GitHub</b> Which repository should “Read release” read?</p>${ask}<p>Open the workflow and change it yourself, or report this to support.</p>${W.fixAsk && canDiscardFix() ? fixDiscardAsk() : `<div class="c-act"><button class="btn ghost sm" type="button" data-open="wf:fastapi">Open the workflow</button>${fixDiscardBtn()}</div>`}`;
   }
+  if (f === 'discarded') return `<p class="fx-say">${FIX_DISCARDED()}</p>${canEdit() ? '<div class="c-act"><button class="btn" type="button" data-fix="again">Fix it for me</button></div>' : ''}`;
   const say = { ready: 'A fix is ready. Nothing changes until an Approver approves it.', approved: FIX.approved, testing: FIX.testing, on: FIX.on, failed: FIX.failed, declined: FIX.declined }[f];
   let act = '';
-  if (f === 'ready') act = `<button class="btn ${W.user === 'bob' ? '' : 'ghost'} sm" type="button" data-open="fixappr">${W.user === 'bob' ? 'Review the fix' : 'Open the approval'}</button>`;
+  if (f === 'ready') act = `<button class="btn ${W.user === 'bob' ? '' : 'ghost'} sm" type="button" data-open="fixappr">${W.user === 'bob' ? 'Review the fix' : 'Open the approval'}</button>${fixDiscardBtn()}`;
   if (f === 'declined') act = canEdit() ? '<button class="btn" type="button" data-fix="again">Fix it for me</button>' : '';
   if (f === 'approved') act = canEdit() ? '<button class="btn" type="button" data-fix="on">Turn back on</button>' : '<span class="c-left">An Operator turns it back on.</span>';
   const tone = f === 'on' ? 'okline' : f === 'failed' || f === 'declined' ? 'fx-say' : 'fx-say';
-  return `<p class="${tone}"${['testing', 'ready'].includes(f) ? ' role="status"' : ''}>${f === 'on' ? ICON.check : ''}${say}</p>${f === 'ready' || f === 'testing' ? fixCrew() : ''}${act ? `<div class="c-act">${act}</div>` : ''}`;
+  const ask = f === 'ready' && W.fixAsk && canDiscardFix();
+  return `<p class="${tone}"${['testing', 'ready'].includes(f) ? ' role="status"' : ''}>${f === 'on' ? ICON.check : ''}${say}</p>${f === 'ready' || f === 'testing' ? fixCrew() : ''}${ask ? fixDiscardAsk() : act ? `<div class="c-act">${act}</div>` : ''}`;
 }
 function fixLogRows() {
-  const f = W.fix;
-  if (f === 'none') return [];
+  const f = W.fix === 'discarded' ? W.fixWas : W.fix;
+  if (f === 'none' || !f) return [];
   const l = [...FIX_CRUMBS];
   if (f === 'back') l.push(['8:03:02', 'Round 1: 0 of 3 scenarios passed.'], ['8:03:40', 'Round 2: 0 of 3 scenarios passed, no better than before.'], ['8:03:41', 'I couldn’t fix this. A round made no progress. Nothing was changed.', 'bad']);
   if (['ready', 'approved', 'testing', 'on', 'failed', 'declined'].includes(f)) l.push(['8:02:48', 'I ran 3 scenarios in the simulation, and 3 passed.'], ['8:02:49', 'The platform checked the fixed version, and it passed.'], ['8:02:50', 'A fix is ready as version 4. Nothing changes until an Approver approves it.', 'now']);
@@ -1547,9 +1569,10 @@ function fixLogRows() {
   if (['approved', 'testing', 'on', 'failed'].includes(f)) l.push(['8:09:00', 'Bob approved the fix.']);
   if (f === 'on') l.push(['8:10:30', 'The fix passed its test run, so the workflow is back on with it. Bob approved it.']);
   if (f === 'failed') l.push(['8:10:30', 'The fix’s test run didn’t pass, so the workflow stays as it was. Bob approved it.', 'bad']);
+  if (W.fix === 'discarded') l.push(['8:06:00', nw('Alice discarded the fix. Nothing changed.'), 'bad']);
   return l;
 }
-const fixPill = () => ({ none: null, drafting: ['Drafting a fix', 'run'], ready: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], back: ['Handed back', 'err'], approved: ['Approved', 'ok'], testing: ['Testing', 'run'], on: ['Back on', 'ok'], failed: ['Test failed', 'err'], declined: ['Declined', 'idle'] })[W.fix];
+const fixPill = () => ({ none: null, drafting: ['Drafting a fix', 'run'], ready: [W.user === 'bob' ? 'Needs your approval' : 'Waiting for approval', 'wait'], back: ['Handed back', 'err'], approved: ['Approved', 'ok'], testing: ['Testing', 'run'], on: ['Back on', 'ok'], failed: ['Test failed', 'err'], declined: ['Declined', 'idle'], discarded: ['Discarded', 'idle'] })[W.fix];
 function patchFix(el) {
   const html = fixHTML();
   el.hidden = !html;
@@ -1576,6 +1599,8 @@ function fixApprView() {
     foot = W.user === 'bob'
       ? '<button class="btn ghost" type="button" data-fix="no">Decline</button><span class="c-act"><button class="btn" type="button" data-fix="ok">Approve</button></span>'
       : '<span class="c-left">You can’t approve your own work. You asked for this fix.</span>';
+  } else if (W.fix === 'discarded') {
+    foot = `<span class="c-left">${nw('Withdrawn, because the fix was discarded. Nothing changed.')}</span>`;
   } else if (decided) {
     foot = `<span class="c-left ${W.fix === 'declined' ? '' : 'okline'}">${W.fix === 'declined' ? 'Declined by Bob: not what I wanted. The fix stays off.' : `${ICON.check}Approved by Bob.`}</span>`;
   }
@@ -1592,7 +1617,7 @@ function fixApprView() {
 }
 function patchFixAppr(el) {
   const p = fixPill();
-  $$('[data-live="fix-pill"]', el).forEach((x) => { if (p) { x.textContent = p[0]; x.dataset.s = p[1]; } });
+  $$('[data-live="fix-pill"]', el).forEach((x) => { if (p) { x.innerHTML = W.fix === 'discarded' ? nw(p[0]) : esc(p[0]); x.dataset.s = p[1]; } });
   const foot = $('.pv-foot', el);
   if (foot) foot.innerHTML = $('.pv-foot', document.createRange().createContextualFragment(fixApprView()))?.innerHTML ?? '';
 }
@@ -2343,6 +2368,79 @@ function patchAppr(el) {
   const th = $('[data-live="appr-thread"]', el);
   if (th) th.innerHTML = W.asked ? `<p class="note-line"><b>You asked Alice:</b> ${esc(W.asked)}<br><span class="muted">No reply yet. The request stays open.</span></p>` : '';
 }
+const rdLines = (tag = 'li') => SYS_LINES.map((l) => `<${tag}>${nw(l)}</${tag}>`).join('');
+/* An Ask an Approver step with nothing proposed (DG-ASK). The page shows the next steps it guards, and every item that reached it in full, with its kind beside any value that isn't text. */
+const AR_ITEMS = [
+  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true },
+  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true },
+  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false },
+];
+const AR_KIND = { number: 'number', boolean: 'true or false' };
+const arVal = (v) => (typeof v === 'string' ? esc(v) : `${esc(String(v))} <span class="muted small">${nw(AR_KIND[typeof v])}</span>`);
+const arStep = () => (W.ar === 's2' ? 'Step 2 of 2. Bob approved first.' : 'Step 1 of 2. It needs two Approvers, one after the other.');
+function arunInner() {
+  const bob = W.user === 'bob';
+  const [pt, ps] = W.ar === 'declined' ? ['Declined', 'idle'] : [bob && W.ar === 's1' ? NEEDS : 'Waiting', 'wait'];
+  const foot = W.ar === 'declined' ? `<span class="c-left">${nw('Declined by Bob. Nothing was removed.')}</span>`
+    : W.ar === 's2' ? `<span class="c-left">${bob ? nw('Waiting for another Approver. You approved the step before, and no one approves twice.') : nw('Waiting for another Approver.')}</span>`
+    : bob ? '<button class="btn ghost" type="button" data-ar="no">Decline</button><span class="c-act"><button class="btn" type="button" data-ar="ok">Approve</button></span>'
+    : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>';
+  return `<div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s access review</p><h3>Quarterly access review</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
+    <p class="pv-sent">${nw('Its next steps wait for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
+    <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Remove from group”')}</b> ${nw('Could change data in Microsoft Entra')}</li></ul></div>
+    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')}</p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${Object.entries(it).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${arVal(v)}</dd></div>`).join('')}</dl>`).join('')}</div>
+    <div class="pv-foot" data-live="ar-foot">${foot}</div>`;
+}
+const arunView = () => `<div class="pv" data-live="arun">${arunInner()}</div>`;
+function arDecide(ok) {
+  if (W.user !== 'bob' || W.ar !== 's1') return;
+  W.ar = ok ? 's2' : 'declined';
+  if (paging) renderPage();
+  refresh();
+}
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
+function rdBanner(id) {
+  const op = canEdit();
+  const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
+  const foot = W.rd === 'sent' ? `<span class="c-left">${nw(op ? 'Waiting for an Approver. You can’t approve your own deploy.' : 'Alice asked to deploy it to live again. It waits for your approval.')}</span>`
+    : W.rd === 'deploying' ? `<span class="c-left" role="status">${nw('It’s being deployed to live now.')}</span>`
+    : op ? `${W.rd === 'declined' ? `<span class="c-left">${nw('Bob declined it. It stays off.')}</span>` : ''}<span class="c-act"><button class="btn sm" type="button" data-rd="press">${nw('Deploy to live again')}</button></span>` : '';
+  return `<span>${say}</span><ul class="caps" style="flex-basis:100%;margin:0">${rdLines()}</ul>${foot}`;
+}
+const rdDoneLine = () => nw(`${W.rdBy ? `Approved by ${W.rdBy}, and deployed to live` : 'Deployed to live with approval off'}. The test run passed, so it’s on.`);
+async function rdDeploy() {
+  W.rd = 'deploying';
+  refresh();
+  await wait(1800);
+  W.rd = 'on';
+  SYSX = false;
+  if (paging) renderPage();
+  refresh();
+}
+function rdPress() {
+  if (!canEdit() || !sysChanged('fastapi') || ['sent', 'deploying'].includes(W.rd)) return;
+  W.rdBy = '';
+  if (APPR.on) { W.rd = 'sent'; refresh(); } else quiet(rdDeploy());
+}
+function rdDecide(ok) {
+  if (W.user !== 'bob' || W.rd !== 'sent') return;
+  if (ok) { W.rdBy = 'Bob'; quiet(rdDeploy()); } else { W.rd = 'declined'; if (paging) renderPage(); refresh(); }
+}
+function rdApprInner() {
+  const bob = W.user === 'bob';
+  const [pt, ps] = W.rd === 'declined' ? ['Declined', 'idle'] : ['deploying', 'on'].includes(W.rd) ? ['Approved', 'ok'] : [bob ? NEEDS : 'Waiting', 'wait'];
+  const foot = ['deploying', 'on'].includes(W.rd) ? `<span class="c-left okline done-line">${ICON.check}${W.rd === 'on' ? rdDoneLine() : nw('Approved by Bob. It’s being deployed to live now.')}</span>`
+    : W.rd === 'declined' ? `<span class="c-left">${nw('Declined by Bob. It stays off.')}</span>`
+    : bob ? `<button class="btn ghost" type="button" data-rd="no">Decline</button><span class="c-act"><button class="btn" type="button" data-rd="ok">${nw('Approve and deploy')}</button></span>`
+    : `<span class="c-left">${nw('You can’t approve your own deploy. You pressed it.')}</span>`;
+  return `<div class="pv-head"><div><p class="pv-kind">${nw('Deploy to live again, after a system changed')}</p><h3>FastAPI release check</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
+    <div class="pv-sec"><h4>${nw('What changed')}</h4><ul class="caps">${rdLines()}</ul><p class="small muted">${nw('The workflow itself didn’t change.')}</p></div>
+    <div class="pv-sec"><h4>${nw('What it reads and changes')}</h4><dl class="dl2 rp-rwp"><div><dt>Reads</dt><dd>GitHub</dd></div><div><dt>Changes</dt><dd>Jira</dd></div></dl></div>
+    <div class="pv-sec"><h4>${nw('What looks risky')}</h4><p>${nw('Nothing looks risky.')}</p></div>
+    <div class="pv-foot">${foot}</div>
+    <div class="pv-sec"><h4>What the platform checked</h4><ul class="fx-sc"><li><span class="v ok">Passed</span><span>${nw('It is the same version that was approved before.')}</span></li><li><span class="v ok">Passed</span><span>It passes the safety check.</span></li></ul></div>`;
+}
+const rdApprView = () => `<div class="pv" data-live="rdappr">${rdApprInner()}</div>`;
 function patchWf(el) {
   const id = el.dataset.wf;
   const f = W.wf[id];
@@ -2354,6 +2452,8 @@ function patchWf(el) {
   const b = $('[data-live="wf-banner"]', el);
   b.dataset.tone = '';
   if (drifted(id)) { const next = !canEdit() ? 'An Operator can put back the approved version.' : sbxOn() ? 'Put back the approved version, or change it through the sandbox.' : 'Put back the approved version to undo the change.'; b.dataset.tone = 'err'; b.innerHTML = `<span>${nw(`It was changed outside the platform, so it was turned off. In n8n, the run time is now 7:30 and “Ask an Approver” is gone. ${next}`)}</span>${canEdit() ? `<span class="c-act"><button class="btn sm" type="button" data-putback="${id}">${nw('Put back the approved version')}</button>${sbxOn() ? `<button class="btn ghost sm" type="button" data-editor="${id}">${nw('Make a sandbox copy to change')}</button>` : ''}</span>` : ''}`; }
+  else if (sysChanged(id)) { b.dataset.tone = 'err'; b.innerHTML = rdBanner(id); }
+  else if (id === 'fastapi' && W.rd === 'on') { b.dataset.tone = 'ok'; b.innerHTML = `<span class="okline">${ICON.check}${rdDoneLine()}</span>`; }
   else if (W.chg && W.chg.id === id && W.chg.status === 'sent') b.innerHTML = `<span>${nw(`A change waits for an Approver. Version ${W.wf[id].ver} keeps running until then.`)}</span><button class="btn ghost sm" type="button" data-open="chg:${id}">${nw('See what changed')}</button>`;
   else if (W.paused[id]) b.innerHTML = '<span>Paused. It won’t run until you resume it.</span>';
   else if (!full && id === 'fastapi' && (W.stage === 'stopped' || W.stage === 'waiting')) { b.dataset.tone = s; b.innerHTML = `<span>${W.stage === 'stopped' ? 'Stopped today at 8:00.' : 'Waiting for Bob to approve.'}</span><button class="btn sm" type="button" data-open="run">Open the run</button>`; }
@@ -2401,6 +2501,8 @@ function refresh() {
   patchHtml('conns', connHTML());
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
+  patchHtml('rdappr', rdApprInner());
+  patchHtml('arun', arunInner());
   renderApOff();
   $$('[data-live="cset"]').forEach(patchCset);
   $$('[data-live="soft-act"]').forEach((el) => { el.innerHTML = softActs(el.dataset.soft); });
@@ -2588,6 +2690,8 @@ function viewHTML(spec, full = false) {
   if (v === 'setup') return setupView(id);
   if (v === 'chg') return chgView(id);
   if (v === 'fixappr') return fixApprView();
+  if (v === 'rdappr') return rdApprView();
+  if (v === 'arun') return arunView();
   if (v === 'dw') return dwView(id, full);
   if (v === 'slog') return slogView(id);
   if (v === 'settings') return settingsView();
@@ -3194,7 +3298,7 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${deploys}${waiting || deploys ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
@@ -4080,6 +4184,11 @@ function canDo(S) {
   const grp = (t, items) => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw('Nothing yet')}</span>`}</dd></div>`;
   return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${grp('Changes', [...S.p, ...S.c, ...S.n])}</dl>`;
 }
+const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
+/* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
+const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
+    <p class="s">${nw('The account our Make the approved changes block writes with, after an Approver says yes.')}</p>
+    <dl class="uses can" aria-label="What approved changes can do in Jira"><div><dt>${nw('Changes')}</dt><dd><ul>${CAT.jira.c.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></div></dl></article>`;
 function connCard(id) {
   const S = CAT[id];
   const c = CONN[id];
@@ -4096,7 +4205,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${canDo(S)}${note}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S)}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -4108,7 +4217,7 @@ function connHTML() {
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
   <p class="small muted">${nw(can ? 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Operators add, update and fix them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
-  <div class="conn-grid">${ids.map(connCard).join('')}</div>`;
+  <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>`;
 }
 const DEFROWS = [
   { id: 'jira', label: 'Jira project', place: 'jira' },
@@ -4304,6 +4413,27 @@ const TASKS = {
     },
   },
 };
+Object.assign(TASKS, {
+  arun: {
+    start: () => scene({ user: 'bob', ar: 's1' }, true),
+    async run() {
+      await wait(700);
+      await tap(vis('[data-need="arun"]'));
+      await showPage('arun', false, 'chat');
+    },
+  },
+  syschg: {
+    start: () => { SYSX = false; scene({}, true); },
+    async run() {
+      await wait(500);
+      toast('Jira’s address changed to https://acme-new.atlassian.net.');
+      await wait(1600);
+      toast('The sweep ran. Jira’s address or account changed, so FastAPI release check was turned off.');
+      SYSX = true;
+      await showPage('wf:fastapi', false, 'chat');
+    },
+  },
+});
 const lastDraft = () => lastIn('[data-live="dcard"]');
 const dqBtn = (v) => $$('#msgs [data-dq]').filter((b) => b.dataset.dq.split('|')[2] === v).pop();
 async function openSetup(k) {
@@ -4441,8 +4571,9 @@ function press(group, attr, value) { $$(`[${attr}]`, group).forEach((b) => b.set
 function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', String(k)); press($('#speed'), 'data-k', String(k)); }
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
-const whoWorld = (u, keepFix = false) => {
-  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '' } : {}) };
+const whoWorld = (u, keepFix = false) => ({ ...whoWorld0(u, keepFix), ...(W.rd ? { rd: W.rd, rdBy: W.rdBy || '' } : {}), ...(W.ar ? { ar: W.ar } : {}) });
+const whoWorld0 = (u, keepFix = false) => {
+  if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '', fixWas: W.fixWas || '' } : {}) };
   return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
 };
 const whoNow = () => $('#whoSeg [aria-pressed="true"]')?.dataset.u || 'alice';
@@ -4456,7 +4587,7 @@ press($('#causeSeg'), 'data-cause', 'quiet');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -4572,14 +4703,20 @@ app.addEventListener('click', (e) => {
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }
   if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
+  if (pick('[data-ar]')) { arDecide(pick('[data-ar]').dataset.ar === 'ok'); return; }
+  if (pick('[data-tarun]')) { closeTeams(); quiet(openView('arun')); return; }
+  if (pick('[data-rd]')) { const a = pick('[data-rd]').dataset.rd; if (a === 'press') rdPress(); else rdDecide(a === 'ok'); return; }
   if (pick('[data-fix]')) {
     const a = pick('[data-fix]').dataset.fix;
     if (a === 'ask') quiet(fixAsk());
     if (a === 'ok') { W.fix = 'approved'; refresh(); }
     if (a.startsWith('answer|')) { W.fixAns = a.slice(7); W.fix = 'ready'; refresh(); }
-    if (a === 'again') { W.fix = 'none'; W.fixAns = ''; quiet(fixAsk()); }
+    if (a === 'again') { W.fix = 'none'; W.fixAns = ''; W.fixAsk = false; quiet(fixAsk()); }
     if (a === 'no') { W.fix = 'declined'; refresh(); }
     if (a === 'on') quiet(fixOn());
+    if (a === 'discard' && canDiscardFix()) { W.fixAsk = true; refresh(); vis('[data-fix="discardno"]')?.focus(); }
+    if (a === 'discardno') { W.fixAsk = false; refresh(); }
+    if (a === 'discardyes' && canDiscardFix()) { Object.assign(W, { fixWas: W.fix, fix: 'discarded', fixAsk: false, fixAns: '' }); if (paging) renderPage(); refresh(); }
     return;
   }
   if (pick('[data-open]')) { quiet(openView(pick('[data-open]').dataset.open, inP)); return; }
