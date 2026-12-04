@@ -35,7 +35,7 @@ from platform_api.builder.cards import library_card
 from platform_api.builder.checks_before_deploy import (
     Check,
     Places,
-    fix_first,
+    checks_wait,
     version_checks,
 )
 from platform_api.builder.deploys import (
@@ -2011,9 +2011,7 @@ class DraftedWorkflows:
             if stopped
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
-            else fix_first(failing)
-            if failing
-            else None
+            else checks_wait(checks)
         )
         sandbox = self._copies.view(newest.sandbox, kept.set_up_at is not None)
         built = sandbox is not None and sandbox.state == "built"

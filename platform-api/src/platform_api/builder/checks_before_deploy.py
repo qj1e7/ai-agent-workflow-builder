@@ -38,6 +38,11 @@ type SystemState = Literal["working", "not_working", "not_added"]
 
 WAITS: Final = 3.0
 """The longest one check waits on its system, in seconds."""
+SANDBOX: Final = "Sandbox"
+SANDBOX_WAITS: Final = (
+    "The sandbox didn't answer, so I can't tell a practice address from a real one, and Deploy "
+    "to live waits until I can."
+)
 KIND_OF: Final[Mapping[str, PlaceKind]] = {name: kind for kind, name in SYSTEM_OF.items()}
 SHAPES: Final[Mapping[PlaceKind, re.Pattern[str]]] = {
     "jira_project": JIRA_PROJECT_PATTERN,
@@ -138,9 +143,12 @@ def fix_first(failing: int) -> str:
 
 
 def checks_wait(checks: Sequence[Check]) -> str | None:
-    """Why Deploy to live waits for the checks, or None once every one passed."""
-    failing = sum(not c.passed for c in checks)
-    return fix_first(failing) if failing else None
+    """Why Deploy to live waits for the checks, or None once every one passed. The lines that
+    wait for the sandbox aren't anyone's to fix, so one sentence says why for all of them."""
+    unsure = sum(c.state == "no_answer" and c.system == SANDBOX for c in checks)
+    failing = sum(not c.passed for c in checks) - unsure
+    said = [fix_first(failing) if failing else None, SANDBOX_WAITS if unsure else None]
+    return ". ".join(s for s in said if s) or None
 
 
 def place_check(place: PlaceToCheck, found: Found, system: SystemNow | None) -> Check:
@@ -218,7 +226,7 @@ def practice_checks(
     that calls a written address, since nobody can tell."""
     if practice is None:
         blocks = dict.fromkeys(block for block, _ in called)
-        return [Check("no_answer", _unsure(block), block, None, None) for block in blocks]
+        return [Check("no_answer", _unsure(block), SANDBOX, None, None) for block in blocks]
     return [
         Check("not_found", _practice(block, host), block, None, None)
         for block, host in dict.fromkeys(called)
