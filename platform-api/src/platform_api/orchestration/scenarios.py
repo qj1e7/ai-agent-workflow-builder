@@ -32,6 +32,7 @@ from typing import Annotated, Any, Final, Literal, Self, cast
 
 from pydantic import Field, JsonValue, model_validator
 
+from platform_api.orchestration.ask_steps import guarded_by_asks
 from platform_api.orchestration.mock_setup import BlockMode, Mode
 from platform_api.orchestration.n8n import START_NAME, START_TYPE
 from platform_api.orchestration.n8n_calls import NODE_WRITES
@@ -202,6 +203,10 @@ class SimulationPlan:
     n8n's own blocks not known to only read, as the deploy record names them
     (`asked_before_writes`). Deny by default: a Jira create, a post or an HTTP POST is one, and
     so is a block the class file doesn't know."""
+    asks_with_nothing_proposed: frozenset[str]
+    """The Ask an Approver steps that ask even when the run proposed nothing, as platform-api's
+    ask does: one with nothing before it that proposes, or one before n8n's own change (walk 9,
+    major M1)."""
 
     def having(self, role: Role) -> tuple[PlanBlock, ...]:
         return tuple(block for block in self.blocks if block.role == role)
@@ -258,11 +263,17 @@ def plan_of(version: Mapping[str, Any], modes: Sequence[BlockMode]) -> Simulatio
         return NO_START
     try:
         could_change = frozenset(write.block for write in asked_before_writes(version))
+        guarded = guarded_by_asks(version)
     except Unreadable as unreadable:
         return str(unreadable)
     writes = [nodes[b.name] for b in blocks if b.role == "write"]
     connections = cast(Mapping[str, Any], version.get("connections") or {})
-    return SimulationPlan(tuple(blocks), _after_writes(writes, connections), could_change)
+    return SimulationPlan(
+        tuple(blocks),
+        _after_writes(writes, connections),
+        could_change,
+        frozenset(g.ask for g in guarded if g.asks_with_nothing_proposed),
+    )
 
 
 def _after_writes(
@@ -599,7 +610,12 @@ def stage(spec: ScenarioSpec, plan: SimulationPlan, samples: RecordedSamples) ->
             proposes=reply.proposes,
         )
     approver = "no" if spec.kind == "approver_says_no" else "yes"
-    gateway = Scenario(name=spec.name, blocks=answers, approver=approver)
+    gateway = Scenario(
+        name=spec.name,
+        blocks=answers,
+        approver=approver,
+        asks_with_nothing_proposed=sorted(plan.asks_with_nothing_proposed),
+    )
     plays = _plays(filled, plan)
     return Staged(spec.kind, spec.name, gateway, pins, github, tuple(not_tried), played, plays)
 
