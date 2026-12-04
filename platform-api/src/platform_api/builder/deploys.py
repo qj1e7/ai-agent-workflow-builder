@@ -59,6 +59,7 @@ from platform_api.orchestration import (
     TryAgain,
     asked_before_writes,
     fed_by,
+    workflow_digest,
 )
 from platform_api.shared import ApprovalId, Principal, Role, UserId, new_id
 
@@ -103,6 +104,7 @@ GOING: Final[frozenset[DeployState]] = frozenset(
 """A deploy still on its way. A workflow has one at most."""
 WORKED: Final[frozenset[DeployState]] = frozenset({"approved", "approval_off", "moved", "tested"})
 """The states whose next step the worker takes on its own."""
+AFTER_THE_MOVE: Final[frozenset[DeployState]] = frozenset({"moved", "tested"})
 NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
     "pressed": frozenset({"waiting", "approval_off", "withdrawn", "failed"}),
     "waiting": frozenset({"approved", "declined", "withdrawn", "expired"}),
@@ -151,6 +153,11 @@ NO_LONGER_AN_OPERATOR: Final = (
 PRESSED_BEFORE_THE_UPGRADE: Final = (
     "It was pressed before an upgrade changed how Jira is recorded, so it never went live. The "
     "workflow stays as it was. Press Deploy to live again."
+)
+PRESSED_BEFORE_ITS_STEPS: Final = (
+    "It was pressed before an upgrade changed how approval steps are recorded, and the version "
+    "it moved has changed since, so it never went live. The workflow stays as it was. Press "
+    "Deploy to live again."
 )
 
 
@@ -784,6 +791,7 @@ class Deploys:
         every other system's place, and one that waits for a new press stays cleared."""
         document = await self._document(deploy)
         if document is None:
+            await self._not_kept(deploy)
             return
         fields: dict[str, object] = {}
         if deploy.systems_before is not None:
@@ -817,17 +825,39 @@ class Deploys:
             ).fetchone()
         return None if row is None else row["digest"]
 
+    async def _not_kept(self, deploy: Deploy) -> None:
+        """The record stays as it is, so a run of it stops at a step it can't read (`step_of`). A
+        deploy past its move can never be filled, so it ends, to be pressed again, and its turn
+        on never puts live a version its record can't describe (the Fable review of W11b, major 1
+        and minor 7). One before its move is left to the move, which stops a version that changed
+        since."""
+        if deploy.state not in AFTER_THE_MOVE:
+            log.debug("deploy %s: the version it names isn't kept as it was", deploy.deploy_id)
+            return
+        log.warning(
+            "deploy %s: the version it moved has changed since, so what its record is missing"
+            " can't be worked out, and it ends",
+            deploy.deploy_id,
+        )
+        await self._reach(deploy, Reached("failed", {"words": PRESSED_BEFORE_ITS_STEPS}))
+
     async def _document(self, deploy: Deploy) -> Mapping[str, Any] | None:
-        if deploy.subject_id is not None and deploy.state != "on":
-            return await self._target(deploy).document(deploy)
+        """The version the record names, and no other (the Fable review of W11b, major 1). One
+        that counts reads the stored version whose digest is its run digest, as a run finds its
+        record (`counted_for`), or for a record from before with none, the version it names. Any
+        other reads its target's version only while it is the one pressed, since a Planner
+        layout or a change's copy may have changed since. None when it isn't kept so."""
+        if deploy.state not in COUNTS:
+            if deploy.subject_id is None:
+                return None
+            document = await self._target(deploy).document(deploy)
+            return document if document is not None and _pressed(deploy, document) else None
+        if deploy.run_digest is None:
+            query, value = _VERSION_NAMED, deploy.version
+        else:
+            query, value = _VERSION_THAT_RUNS, deploy.run_digest
         async with self._db.connection("builder") as conn:
-            row = await (
-                await conn.execute(
-                    "SELECT document FROM builder.use_case_versions"
-                    " WHERE use_case_id = %s AND version = %s",
-                    (deploy.use_case_id, deploy.version),
-                )
-            ).fetchone()
+            row = await (await conn.execute(query, (deploy.use_case_id, value))).fetchone()
         return None if row is None else row["document"]
 
     async def _describe(self, document: Mapping[str, Any]) -> Described:
@@ -931,6 +961,22 @@ class _Served:
 class ApprovalOffFlip:
     by: UserId
     at: datetime
+
+
+def _pressed(deploy: Deploy, document: Mapping[str, Any]) -> bool:
+    """Whether the document is the version the deploy pressed. A Planner layout and Deploy to
+    live again keep the press's digest as n8n runs it, and a drafted workflow, a change and a
+    fix keep the document's own."""
+    return deploy.digest in (workflow_digest(document), run_digest(document))
+
+
+_VERSION_NAMED: Final = (
+    "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND version = %s"
+)
+_VERSION_THAT_RUNS: Final = (
+    "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND digest = %s"
+    " ORDER BY version DESC LIMIT 1"
+)
 
 
 def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
