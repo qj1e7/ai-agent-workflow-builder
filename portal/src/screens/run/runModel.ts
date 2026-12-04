@@ -723,6 +723,11 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
   return Math.max(0, stations.findIndex((station) => station.key !== 'trigger' && station.label === block))
 }
 
+/** What a step says when a test run stopped at it. A test run stops at the Ask an Approver step by design, so this is no failure. */
+export const TEST_STOPS_HERE = 'The test run stops here and asks nobody.'
+
+const testPassed = (model: RunModel): boolean => model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+
 /**
  * How far along a line of n8n blocks the run's events show it went: the gate once it asked, a write it made, and each block a Read
  * or a Tell names. A passed test run stops at the gate. The events say nothing of n8n's own blocks, so a block past this is drawn not
@@ -730,7 +735,7 @@ function stoppedStationOf(stations: readonly Skeleton[], plan: readonly PlanBloc
  */
 function provenOf(model: RunModel, stations: readonly Skeleton[]): number {
   const named = new Set(model.chat.flatMap((item) => (item.kind === 'read' || item.kind === 'told' ? [item.block] : [])))
-  const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+  const tested = testPassed(model)
   return stations.reduce((furthest, station, index) => {
     const { at } = station.spot
     const shown = (at === 'gate' && (model.approvalId !== null || tested)) || (at === 'write' && model.written.length > 0) || (at === 'step' && named.has(station.label))
@@ -820,7 +825,8 @@ function underOf(model: RunModel, stations: readonly Skeleton[], index: number, 
   }
   const written = model.written.filter((write) => write.ref !== '')
   if (at === 'write' && state === 'done' && written.length > 0) return { kind: 'tickets', written }
-  const tested = model.phase.state === 'succeeded' && model.phase.outcome === 'test_passed'
+  const tested = testPassed(model)
+  if (at === 'gate' && state === 'skip' && tested) return { kind: 'note', text: TEST_STOPS_HERE }
   if (at === 'write' && state === 'skip' && (model.phase.state === 'rejected' || tested)) return { kind: 'note', text: 'Nothing written' }
   const unsent = state === 'skip' ? sentNothing(model, stations[index]) : null
   if (unsent) return { kind: 'note', text: unsent === 'not_set_up' ? 'Tell flow isn’t set up' : 'Nothing sent' }
@@ -838,6 +844,15 @@ function sentNothing(model: RunModel, station: Skeleton | undefined): DataOf<'to
 }
 
 /**
+ * A step as n8n's record has it, with the two Ask steps the record can't tell apart: the one that was declined, which n8n ran, and the
+ * one a test run stopped at, which n8n records as failed.
+ */
+function recordedStateOf(model: RunModel, station: Skeleton, declined: boolean, ran: StepState): StepState {
+  if (declined) return 'no'
+  return station.spot.at === 'gate' && ran === 'err' && testPassed(model) ? 'skip' : ran
+}
+
+/**
  * The run line: the workflow's blocks and nothing else. What started the run, one step per agent, the gate and the write.
  * The plan, when known, names the steps and fixes how many there are, so the line does not grow as agents join.
  */
@@ -850,7 +865,7 @@ export function stationsOf(model: RunModel, plan: readonly PlanBlock[] | null, t
   // n8n ran the Ask step that was declined, so its record reads it done. The run's events say it was declined.
   const declined = record && model.phase.state === 'rejected' ? stations.findLastIndex((station) => station.spot.at === 'gate' && record[station.label] !== undefined) : -1
   return stations.map((station, index) => {
-    const recorded = record && station.key !== 'trigger' ? (index === declined ? 'no' : RAN_AS[record[station.label] ?? 'none']) : null
+    const recorded = record && station.key !== 'trigger' ? recordedStateOf(model, station, index === declined, RAN_AS[record[station.label] ?? 'none']) : null
     const reached = recorded ?? stateOf(model, station, index, current, failed, proven)
     const state = reached === 'done' && sentNothing(model, station) !== null ? 'skip' : reached
     const agent = faceAgent(model, station, state)
