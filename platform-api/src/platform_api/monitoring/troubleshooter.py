@@ -394,6 +394,9 @@ class CannotRetry:
 
     why: str
     next: NextStep = "report"
+    ran: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which ran before the run stopped,
+    whether or not a retry is allowed. None when nobody can tell."""
 
 
 type RetryCheck = CanRetry | CannotRetry
@@ -686,7 +689,7 @@ def _wait_first(advice: Advice) -> str:
 def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE:
         return CHANGE_NOT_MADE
-    ran = check.ran if isinstance(check, CanRetry) else ()
+    ran = check.ran
     if ran is None:
         said = CANT_TELL_WHAT_RAN
     else:

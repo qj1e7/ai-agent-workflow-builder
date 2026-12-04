@@ -1485,6 +1485,24 @@ async def test_a_retry_while_n8n_can_t_say_where_the_run_stopped_asks_again_late
     assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
+async def test_a_refused_retry_still_says_which_of_n8n_s_blocks_ran(
+    e: Engine, postgres: PostgresUrls
+):
+    """Walk 8, S3-40 and S1e-07: what ran is a fact of the run, not of whether a retry is allowed.
+    A paused workflow's Code block that ran read "Nothing was written." """
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    e.failures.failed[execution] = replace(
+        e.failures.failed[execution], changed=("Code in JavaScript",)
+    )
+    paused(e)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["retry"]["possible"] is False
+    assert "“Code in JavaScript”" in said["what_affected"]
+    assert "Nothing was written" not in said["what_affected"]
+
+
 RETRY_REFUSALS = (
     RETRY_DELETED,
     RETRY_NOT_ON,
