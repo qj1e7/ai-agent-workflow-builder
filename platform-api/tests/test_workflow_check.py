@@ -1580,8 +1580,8 @@ def test_an_approval_step_whose_yes_leads_nowhere_stops_the_version() -> None:
         (
             "yes_leads_nowhere",
             "Ask an Approver",
-            "“Ask an Approver”: its Yes exit leads nowhere, so an Approver's yes would end the "
-            "run with nothing done. Join the Yes exit to the step it guards.",
+            "“Ask an Approver”: its Yes exit leads nowhere, so when an Approver approves, the "
+            "run ends with nothing done. Join the Yes exit to the step it guards.",
         )
     ]
 

@@ -1517,8 +1517,8 @@ def _yes_leads_nowhere(flow: Flow) -> Iterable[Finding]:
             yield _found(
                 "yes_leads_nowhere",
                 name,
-                f"“{name}”: its Yes exit leads nowhere, so an Approver's yes would end the run "
-                "with nothing done. Join the Yes exit to the step it guards.",
+                f"“{name}”: its Yes exit leads nowhere, so when an Approver approves, the run "
+                "ends with nothing done. Join the Yes exit to the step it guards.",
             )
 
 
