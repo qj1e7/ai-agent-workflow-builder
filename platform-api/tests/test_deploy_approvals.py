@@ -1,6 +1,7 @@
 """Set-up approvals (ADR 0051, flow steps 7 to 9): the run gate's rules, a Teams card, and the
 builder's set-up once approved, each job keyed by our own request id."""
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -60,6 +61,8 @@ class Channel:
     posted: list[SetUpNotice] = field(default_factory=list[SetUpNotice])
     updated: list[ApprovalOutcome] = field(default_factory=list[ApprovalOutcome])
     fails: bool = False
+    while_editing: Callable[[], Awaitable[None]] | None = None
+    """What happens elsewhere while a card is edited."""
 
     @property
     def name(self) -> str:
@@ -73,6 +76,8 @@ class Channel:
 
     async def update(self, ref: MessageRef, outcome: ApprovalOutcome) -> None:
         self.updated.append(outcome)
+        if self.while_editing is not None:
+            await self.while_editing()
 
 
 @dataclass
@@ -80,6 +85,8 @@ class SetUps:
     answers: list[SetUpFinished | TryAgain] = field(default_factory=list[SetUpFinished | TryAgain])
     asked: list[ApprovedSetUp] = field(default_factory=list[ApprovedSetUp])
     given_up: list[str] = field(default_factory=list[str])
+    after: str | None = None
+    """What came of an approved deploy that didn't go live, once the builder says so."""
 
     async def set_up(self, approved: ApprovedSetUp) -> SetUpFinished | TryAgain:
         self.asked.append(approved)
@@ -89,7 +96,7 @@ class SetUps:
         self.given_up.append(detail)
 
     async def after_yes(self, approval_id: ApprovalId) -> str | None:
-        return None
+        return self.after
 
 
 @dataclass
@@ -208,6 +215,27 @@ async def test_one_approver_s_yes_sets_the_approved_digest_up_and_shows_it_in_te
     assert (outcome.verdict, outcome.by) == ("approved", ("Bob",))
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.set_up == "done"
+
+
+async def test_a_deploy_that_ends_off_while_its_card_is_edited_still_says_nothing_went_live(
+    lab: Lab,
+):
+    """The Fable review of walk 4's fixes, minor 4: the builder asked for the card again while
+    the worker edited it with what it had read before, and the worker's done undid the ask."""
+    request = await lab.approvals.send(ASK)
+    await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+    ended = "The test run didn't pass, so it stays off. Nothing went live."
+
+    async def the_test_fails() -> None:
+        lab.channel.while_editing = None
+        lab.setups.after = ended
+        await lab.approvals.show_outcome_again(request.id)
+
+    lab.channel.while_editing = the_test_fails
+    await lab.approvals.work_once()
+    await lab.approvals.work_once()
+
+    assert [outcome.after for outcome in lab.channel.updated] == [None, ended]
 
 
 async def test_a_decline_keeps_its_reason_and_sets_nothing_up(lab: Lab):

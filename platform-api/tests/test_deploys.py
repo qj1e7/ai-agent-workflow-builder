@@ -415,6 +415,31 @@ async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_wen
     assert last.after == f"{TEST_FAILED} Nothing went live."
 
 
+async def test_a_card_a_restart_left_untold_says_after_it_that_nothing_went_live(
+    lab: Lab, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of walk 4's fixes, minor 4: the process stopped after the builder kept
+    the failed test and before it asked for the card again, so the card kept saying only that
+    Bob approved."""
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+
+    async def stopped(approval_id: ApprovalId) -> None:
+        raise ConnectionError("the process stopped")
+
+    monkeypatch.setattr(lab.approvals, "show_outcome_again", stopped)
+    await lab.deployed(view, user="carol")
+    assert lab.channel.updated[-1].after is None
+    monkeypatch.undo()
+
+    restarted(lab, db)
+    await lab.work()
+
+    last = lab.channel.updated[-1]
+    assert (last.verdict, last.by) == ("approved", ("Bob",))
+    assert last.after == f"{TEST_FAILED} Nothing went live."
+
+
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):
     lab.trials.answer = Stop(TEST_FAILED)
     view = await lab.start(user="alice")
