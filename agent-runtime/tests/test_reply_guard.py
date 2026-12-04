@@ -226,6 +226,8 @@ TURNED_OFF = Given(
         "Yes, Morning new-ticket check is on.",
         "Yes, it's on. Open Workflows to see its last run.",
         "Yes, Morning new-ticket check is running.",
+        "Yes, it's still running.",
+        "Yes, Morning new-ticket check is still on.",
     ],
 )
 def test_a_yes_that_a_turned_off_workflow_is_on_or_running_falls_back(text: str):
