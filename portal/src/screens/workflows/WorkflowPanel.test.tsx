@@ -19,7 +19,7 @@ const MOVED: UseCaseView = {
   turned_off: 'system_moved',
   needs_you: 'fix',
   next_run_at: null,
-  changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'],
+  changed_outside: ['Jira’s address or account changed.'],
 }
 const READY = { ...(againReady as DeployAgainView), use_case_id: MOVED.use_case_id }
 const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. Jira project MOCK not found.'

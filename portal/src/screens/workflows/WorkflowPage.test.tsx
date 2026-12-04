@@ -1006,7 +1006,7 @@ describe('a workflow changed outside the platform', () => {
 })
 
 describe('a workflow turned off because a system it uses moved (DG15b)', () => {
-  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed.'] }
   const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
   const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
   const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])

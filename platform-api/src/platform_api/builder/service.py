@@ -122,6 +122,7 @@ from platform_api.builder.sweep import (
     OpenRequests,
     VersionsSweep,
     moved_systems,
+    said_now,
     what_moved,
 )
 from platform_api.builder.templates import (
@@ -416,7 +417,9 @@ def _view(
         move_refused=None if _own(row) else row["move_refused"],
         start_refused=NO_START if _no_start(row) else None,
         made_in_n8n_by=row["made_in_n8n_by"],
-        changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
+        changed_outside=said_now(lifecycle.changes)
+        if isinstance(lifecycle, ChangedOutside)
+        else [],
         went_live=None
         if live is None or state in ("draft", "changed_outside")
         else WentLiveView(approval=live.approval, by=live.by, off_since=live.off_since),

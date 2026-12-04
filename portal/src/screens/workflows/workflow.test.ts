@@ -1120,7 +1120,7 @@ describe('whether a sandbox n8n is linked, as the platform says it', () => {
 })
 
 describe('a workflow the sweep turned off because a system it uses moved (DG15b)', () => {
-  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] } as UseCaseView
+  const MOVED = { ...AGENTS, state: 'changed_outside', changed_outside: ['Jira’s address or account changed.'] } as UseCaseView
   const OPERATOR: Viewer = { id: 'alice', operator: true, approver: true }
   const APPROVER: Viewer = { id: 'bob', operator: false, approver: true }
   const base = (viewer: Viewer) => bannerOf({ useCase: MOVED, viewer, now: new Date('2026-12-04T09:00:00+08:00'), nameOf: (id) => id })
@@ -1212,8 +1212,8 @@ describe('the one next step for a workflow turned off because a system it uses m
     expect(movedStep(undefined)).toBeNull()
   })
 
-  it('follows what moved in the chat’s answer, never the step the sweep wrote when it turned it off', () => {
-    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  it('follows what moved in the chat’s answer with the step the platform’s answer gives', () => {
+    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed.'] }
     expect(turnedOffWhy(moved, true, REFUSED)).toBe(`Jira’s address or account changed. ${REFUSED}`)
     expect(turnedOffWhy(moved, true, movedStep(againReady as DeployAgainView))).toBe('Jira’s address or account changed. Deploy to live again to turn it back on.')
     expect(turnedOffWhy(moved, true, null)).toBe('Jira’s address or account changed.')

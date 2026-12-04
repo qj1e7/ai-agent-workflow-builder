@@ -670,8 +670,8 @@ export function movedStep(again: AgainFacts | null | undefined): string | null {
   return again.why_not_deploy === null ? null : curly(again.why_not_deploy)
 }
 
-/** What moved, in the platform's words from when it turned the workflow off, without the step they named then, which may no longer work. */
-const whatMoved = (changes: readonly string[]): string => curly(changes.join(' ')).replace(TURN_BACK_ON, '').trim()
+/** What moved, in the platform's words from when it turned the workflow off. They name no step, which `movedStep` gives. */
+const whatMoved = (changes: readonly string[]): string => curly(changes.join(' '))
 
 /**
  * Why the platform turned a workflow off, and the step its page banner offers, in the banner's words: what moved and `step`, from

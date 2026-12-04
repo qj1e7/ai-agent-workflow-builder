@@ -220,10 +220,15 @@ def moved_systems(described: Described | None, held: Mapping[str, SystemPlace]) 
     return [was.system for was, _ in moved_places(described, held)]
 
 
-def systems_moved(names: Sequence[str]) -> str:
-    """Why a workflow whose systems changed is off, and the way back (DG9): Deploy to live
-    again (`redeploys`)."""
-    return f"{what_moved(names)} Deploy to live again to turn it back on."
+OLD_STEP: Final = " Deploy to live again to turn it back on."
+"""The step the sweep stored after what moved until 4 Dec 2026 (walk 7). It may no longer work,
+so words stored then are read without it (`said_now`). Deploy to live again's answer names the
+step that works now (`redeploys.Redeploys.way_back`)."""
+
+
+def said_now(changes: Sequence[str]) -> list[str]:
+    """What a workflow's stored mark says, without a step the sweep stored with it before."""
+    return [change.removesuffix(OLD_STEP) for change in changes]
 
 
 CHANGE_THROUGH_SANDBOX: Final = "Change it through the sandbox, then deploy the change to live."
@@ -538,9 +543,11 @@ class VersionsSweep:
         """A system the deployed version uses has another address or account now, so the version
         is no longer deployed: its runs stop at their first call, and the workflow goes off with
         why, as one changed outside does. Resume and Pause change nothing then. A paused one
-        keeps its pause for when it goes live again (ADR 0061, section 4)."""
+        keeps its pause for when it goes live again (ADR 0061, section 4). It keeps what moved
+        and no step, as the way back may change while it is off: Deploy to live again's answer
+        names it (DG9)."""
         use_case_id = row["use_case_id"]
-        words = systems_moved(names)
+        words = what_moved(names)
         state = changed_outside(lifecycle_of(row), uow.now, (words,))
         if not isinstance(state, ChangedOutside):
             return None

@@ -109,7 +109,7 @@ describe('the Workflows card (show my workflows)', () => {
 })
 
 describe('Check my workflows about one the platform turned off because a system moved (walk 7)', () => {
-  const MOVED: UseCaseView = { ...STOPPED, name: 'LangGraph release check 2', state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const MOVED: UseCaseView = { ...STOPPED, name: 'LangGraph release check 2', state: 'changed_outside', turned_off: 'system_moved', needs_you: 'fix', next_run_at: null, changed_outside: ['Jira’s address or account changed.'] }
   const asked = answered({ ...(checkWorkflows as PlannerReply), use_case_id: MOVED.use_case_id } as PlannerReply)
   const REFUSED = 'It can’t go live again as it is. Jira project MOCK not found. Change it through the sandbox, then deploy the change to live.'
   const ready = { ...(againReady as DeployAgainView), use_case_id: MOVED.use_case_id }
