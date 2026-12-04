@@ -152,6 +152,18 @@ def test_a_card_run_tells_the_story_the_contract_fixture_records():
     assert without_timestamps(result) == without_timestamps(card_finished())
 
 
+def test_a_card_run_keeps_its_agent_s_whole_report_beside_the_one_line_summary():
+    """Walk 4, minor 10: the Ask an Approver page showed what the run read cut at 300 characters,
+    since the summary was the only text the run handed on."""
+    report = (
+        "I found one new release.\n\n- **Release:** 1.2.25\n" + "Checked in full. " * 30 + "Done."
+    )
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    assert result.output.report == report
+    assert len(result.output.summary) <= 300 and "\n" not in result.output.summary
+
+
 def test_every_event_is_delivered_in_order_with_a_gapless_sequence():
     room = Room(ScriptedChat(script=releases_then_search_then_create()), jira=FakeJira())
     result = room.run()
