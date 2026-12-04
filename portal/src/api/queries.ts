@@ -80,13 +80,17 @@ export function useDevUsers() {
   })
 }
 
-export function useMe(enabled = true) {
+/** How often the shell reads who is signed in again, so a fact on it that another person changes (the approval switch) shows without a reload. */
+export const ME_REFRESH_MS = 15_000
+
+export function useMe(enabled = true, refreshMs?: number) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
     queryKey: keys.me(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/me')),
     staleTime: 60_000,
+    refetchInterval: refreshMs ?? false,
     enabled,
   })
 }

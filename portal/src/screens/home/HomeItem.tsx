@@ -213,6 +213,8 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
   const { tone, subject, rest } = lineOf(need, now)
   const item = panelItemOf(need)
   const to = openPathOf(need)
+  // A turned-off workflow's tile says the next step the platform gives, so the person reads what to do without opening it.
+  const next = tile && need.kind === 'fix' ? wordsOf(need, now).why : null
   const words = (
     <>
       {tile ? (
@@ -224,6 +226,7 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
       )}
       <span className={styles['needText']}>
         <b>{subject}</b> {rest}
+        {next ? <span className={styles['needNext']}>{next}</span> : null}
       </span>
       <IconChevronRight size={16} aria-hidden="true" />
     </>

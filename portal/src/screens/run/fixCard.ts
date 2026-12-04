@@ -18,21 +18,21 @@ export const YES_DISCARD_FIX = 'Yes, discard it'
 /** Discard asks first: a fix waiting for an Approver has its approval withdrawn, and a discarded fix can't be got back. */
 export const sureDiscardFix = (view: Pick<FixView, 'state'>): string =>
   view.state === 'waiting' ? 'Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.' : 'Discard this fix? You can’t get it back.'
-export const HANDED_BACK_HEAD = "I couldn't fix this. Here's the cause and what I tried."
+export const HANDED_BACK_HEAD = 'I couldn’t fix this. Here’s the cause and what I tried.'
 export const NEXT_STEP = 'Open the workflow and change it yourself, or report this to support.'
 
 /** The platform's words for each reason a fix is handed back (HANDED_BACK in monitoring/fix_events.py). */
 export const HAND_BACK_WORDS: Readonly<Record<FixHandBack, string>> = {
-  no_cause: "The cause couldn't be confirmed.",
+  no_cause: 'The cause couldn’t be confirmed.',
   no_progress: 'A round made no progress.',
-  no_answer: "The Fix drafter didn't answer.",
+  no_answer: 'The Fix drafter didn’t answer.',
   widened: 'The change went further than the failed part.',
   round_limit: 'I reached the limit of 3 rounds.',
   handoff_limit: 'I reached the limit of 12 hand-offs.',
   cost_limit: 'I reached the cost limit for one fix.',
   time_limit: 'I reached the time limit for one fix.',
   gave_up: 'I found no change that works.',
-  not_replayed: "The practice systems couldn't replay the stop, so no fix could be proven.",
+  not_replayed: 'The practice systems couldn’t replay the stop, so no fix could be proven.',
 }
 export const TIME_LIMIT = HAND_BACK_WORDS.time_limit
 

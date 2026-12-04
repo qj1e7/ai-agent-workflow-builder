@@ -47,6 +47,7 @@ import {
   EACH_TICKET_WAITS,
   removeStep,
   stepRemoved,
+  stepRemovedByWords,
   isChosenProject,
   JIRA_CHOICE,
   PROJECT_BOX,
@@ -819,7 +820,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const crosses = crossParts(
     form.marked.filter((part) => part.mark === 'cant'),
     { when: form.when, short: true },
-    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can't do yet: ${part.text}`} /> : null),
+    (part) => (part.reason === 'cant_do' ? <AskTheTeam capability={part.text} starter={`I asked the Planner for: ${form.text}\n\nWhat it can’t do yet: ${part.text}`} /> : null),
   )
 
   if (phase.kind === 'dropped')
@@ -837,7 +838,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   if (phase.kind === 'built')
     return (
       <div data-card={id}>
-        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, removed ? false : writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
+        <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, removed ? false : writes, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} askedNoApproval={stepRemovedByWords(form)} />
       </div>
     )
   if (!live) return <p className="muted">{SETTLED[keeping]}</p>

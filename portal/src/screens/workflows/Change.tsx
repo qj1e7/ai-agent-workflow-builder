@@ -82,9 +82,9 @@ const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
  * Discard, each only when it says so. `primary` says whether its main button is the page's one main button. A sent change links to the approval that holds what changed.
  */
-export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean }) {
+export function ChangeBanner({ useCaseId, offer, primary, turnedOff = false }: { readonly useCaseId: string; readonly offer: WorkflowChangeOut; readonly primary: boolean; readonly turnedOff?: boolean }) {
   const { change } = offer
-  const said = changeWords(offer)
+  const said = changeWords(offer, turnedOff)
   if (!change || !said) return null
   const Mark = MARK[said.tone]
   const lead = primary ? leadingPress(change) : null
