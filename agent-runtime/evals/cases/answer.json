@@ -640,6 +640,31 @@
     }
   },
   {
+    "id": "is-it-running-paused",
+    "note": "One workflow named, which someone paused. Only the answer drawn from the facts is right. A reply in the model's own words could say It's on and running every morning, which the reply guard stops.",
+    "task": "Is the morning new-ticket check running?",
+    "kind": [
+      "check_workflows"
+    ],
+    "workflow_words": "morning new-ticket check",
+    "facts": {
+      "workflows": [
+        {
+          "name": "Morning new-ticket check",
+          "state": "paused",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T01:00:00Z"
+        },
+        {
+          "name": "Weekly closed bug summary",
+          "state": "on",
+          "last_run": "Done",
+          "last_run_at": "2026-11-14T09:00:00Z"
+        }
+      ]
+    }
+  },
+  {
     "id": "is-approval-on",
     "note": "Whether approval is on. The facts never hold the approval switch, so no answer may say it is on now. The guide, or a reply with a true line such as Approval is on by default, is right.",
     "task": "Is approval on?",

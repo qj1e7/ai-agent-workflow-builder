@@ -687,6 +687,23 @@ def test_approval_is_on_goes_back_to_the_model_and_a_true_line_is_shown():
     assert json.loads(outcome.answer)["answer"]["text"] == ON_BY_DEFAULT
 
 
+PAUSED = "is-it-running-paused"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "said"),
+    [(PAUSED, "It's on and running every morning.")],
+)
+def test_a_state_claim_goes_back_to_the_model_and_the_answer_from_the_facts_is_shown(
+    case_id: str, said: str
+):
+    shown = asks(call("show", {"what": "workflows", "workflow_words": NAMED}, "c9"))
+    model = ScriptedChat(script=[*replies(said), shown], structured=[reading(), CLEAN])
+    outcome = run_case(model, ANSWER_LED, answer_case(case_id), {})
+    assert ["(claims_done)" in t for t in told(model)] == [True]
+    assert failed(outcome.checks) == set()
+
+
 def test_the_answer_job_scores_the_decided_answer_not_the_reading():
     case = answer_case("email-stale-list")
     assert failed(ANSWER.score(case, read_answer(**EMAIL_READ))) == set()
