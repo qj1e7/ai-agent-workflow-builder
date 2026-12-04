@@ -497,6 +497,28 @@ def a_proposal_on_one_branch() -> dict[str, Any]:
     return {"name": "New workflow 10", "nodes": nodes, "connections": edges, "settings": {}}
 
 
+def test_a_passed_case_of_a_version_with_no_write_expects_each_ending_code_passes():
+    """Walk 10, minor 3: NW11's happy path passed at the approval step, yet its expected line
+    said "It runs to the end." Code passes the case at the yes too, so the words say so."""
+    plan = planned(set_then_ask("={{ $json.x }}"))
+    made = staged(plan)
+    yes = simulated(approver="yes", woke="delivered")
+    done = grade(
+        plan, made["happy_path"], yes, execution("success", (START, EDIT, ASK_TWO, "Done"))
+    )
+
+    assert (done.verdict, done.happened) == (
+        "passed",
+        "It reached the approval step with 0 changes proposed.",
+    )
+    assert done.expected == (
+        "It reaches the approval step, runs to the end, or ends with nothing new."
+    )
+    assert NO_WRITE_EXPECTED["approver_says_no"] == (
+        "It ends as Declined, runs to the end, or ends with nothing new."
+    )
+
+
 def test_approver_says_no_takes_the_no_exit_only_of_a_step_the_run_reached_with_nothing_proposed():
     """The Fable review of W11b, minor 6. The case was held to the No exit whenever the version
     had any step that asks with nothing proposed, so a run that rightly took the other branch
