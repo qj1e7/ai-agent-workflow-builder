@@ -3,7 +3,7 @@ import { useErrorWords } from '../../api/context'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { pressOnce, useLatch } from '../../api/latch'
 import { useStartRun } from '../../api/queries'
-import { useDeployPlanner, usePlannerDeploy } from '../../api/draftedQueries'
+import { useDeployDrafted, useDeployPlanner, useDrafted, usePlannerDeploy } from '../../api/draftedQueries'
 import type { UseCaseView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { useChatNavigate } from '../../ui/fromChat'
@@ -22,15 +22,19 @@ interface Draft {
 }
 
 /**
- * A draft's own controls: Test run, which opens the run, and Deploy to live, the one way a workflow the Planner laid out goes live
- * (ADR 0061). Its press and its reason are the set-up card's, from the same read, so a draft that can't be deployed says why here
- * in place of the button. The workflow reads On only once the platform answers that it is on. A page puts the buttons in its title
- * row and the words under the sentence, and the panel puts all three together in DraftActions. Null while the person has no test to press.
+ * A draft's own controls: Test run, which opens the run, and Deploy to live, the one way a draft goes live (ADR 0061). A Planner
+ * layout's press and reason are its set-up card's, and a draft a drafted workflow set up, as one whose deploy's test run failed, has
+ * its drafted workflow's, each from the same read as its card, so a draft that can't be deployed says why here in place of the button.
+ * The workflow reads On only once the platform answers that it is on. A page puts the buttons in its title row and the words under the
+ * sentence, and the panel puts all three together in DraftActions. Null while the person has no test to press.
  */
 export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const start = useStartRun()
-  const deploy = useDeployPlanner(useCase.use_case_id)
-  const planner = usePlannerDeploy(useCase.use_case_id, useCase.state === 'draft' && viewer.operator).data
+  const draftedId = useCase.state === 'draft' && viewer.operator ? (useCase.drafted_id ?? '') : ''
+  const drafted = useDrafted(draftedId).data
+  const deployDrafted = useDeployDrafted(draftedId)
+  const deployPlanner = useDeployPlanner(useCase.use_case_id)
+  const planner = usePlannerDeploy(useCase.use_case_id, useCase.state === 'draft' && viewer.operator && !useCase.drafted_id).data
   const latch = useLatch()
   const navigate = useChatNavigate()
   const words = useErrorWords()
@@ -39,8 +43,10 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   if (!controls.includes('test')) return null
   const passed = controls.includes('turn_on')
   const last = useCase.last_run
-  const deployable = planner?.can_deploy === true
-  const said = planner ? deployWords(planner) : ''
+  const way = useCase.drafted_id ? drafted : planner
+  const deployable = way?.can_deploy === true
+  const said = way ? deployWords(way) : ''
+  const deploying = deployDrafted.isPending || deployPlanner.isPending
 
   const test = () =>
     latch.run((settled) =>
@@ -49,7 +55,11 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
         { onSuccess: (run) => navigate(`/runs/${run.run_id}`), onError: (error) => setProblem(`Could not start the test run. ${words(error)}`), onSettled: settled },
       ),
     )
-  const goLive = () => pressOnce(latch, (outcome) => deploy.mutate(undefined, outcome), { onSuccess: () => setProblem(null), onError: (error) => setProblem(words(error)) })
+  const answers = { onSuccess: () => setProblem(null), onError: (error: unknown) => setProblem(words(error)) }
+  const goLive = () =>
+    drafted && useCase.drafted_id
+      ? pressOnce(latch, (outcome) => deployDrafted.mutate(drafted.revision, outcome), answers)
+      : pressOnce(latch, (outcome) => deployPlanner.mutate(undefined, outcome), answers)
 
   return {
     words: said !== '' ? said : passed && last ? stageWords(stageOfLast(last), (id) => id) : DRAFT_WORDS,
@@ -59,7 +69,7 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
           Test run
         </Button>
         {deployable ? (
-          <Button variant="primary" loading={deploy.isPending} onClick={goLive}>
+          <Button variant="primary" loading={deploying} onClick={goLive}>
             {DEPLOY_TO_LIVE}
           </Button>
         ) : null}
