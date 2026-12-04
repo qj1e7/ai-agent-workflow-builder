@@ -750,6 +750,18 @@ export function bannerOf({ useCase, viewer, now, nameOf, sandbox = false }: Bann
 }
 
 /**
+ * How the version in use went live, from its deploy record, in the sketch's deploy line: "Approved by Bob, and deployed to live.", or
+ * "Deployed to live with approval off." with who turned approval off and when, as the banner says it. Null when no record says.
+ */
+export function wentLiveWords(useCase: Pick<UseCaseView, 'went_live'>, now: Date, nameOf: NameOf): string | null {
+  const live = useCase.went_live
+  if (!live) return null
+  if (live.approval === 'approved') return `Approved by ${nameOf(live.by)}, and deployed to live.`
+  const when = live.off_since ? ` ${runWhen(live.off_since, now).replace(/^Today/, 'today')}` : ''
+  return `Deployed to live with approval off. ${nameOf(live.by)} turned it off${when}.`
+}
+
+/**
  * Who says yes, as the sketch has it, with the count its step asks and where they decide: "Any Approver but you, in the Portal." Nobody
  * says yes to their own work, so the owner is named, as "you" when it is the person reading. The whole rule is one tap away, in `ownWorkRule`.
  */

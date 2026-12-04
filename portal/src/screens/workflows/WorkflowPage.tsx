@@ -68,6 +68,7 @@ import {
   scheduleSavedWords,
   sentenceOf,
   viewerOf,
+  wentLiveWords,
   whoSaysYes,
   type Place,
 } from './workflow'
@@ -220,6 +221,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
   const ask = askStepOf(useCase)
+  const wentLive = useCase.state === 'draft' ? null : wentLiveWords(useCase, now, nameOf)
   const draft = useDraft(useCase, viewer)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
   const runAction = banner.action !== null && titleRowAction(banner.action) ? banner.action : null
@@ -383,6 +385,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             </p>
           )}
           {draft ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{draft.words}</p> : null}
+          {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
           {showBanner ? (
             <StatusBanner
               banner={banner}

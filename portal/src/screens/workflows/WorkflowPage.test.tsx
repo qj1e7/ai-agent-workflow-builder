@@ -31,6 +31,7 @@ import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-aga
 import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
 import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
+import liveApprovalOff from '../../../../contracts/fixtures/builder/use-case.live-approval-off.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
@@ -217,6 +218,14 @@ describe('a workflow page', () => {
   it('says how many Approvers its Ask an Approver step asks (walk 4, minor 11)', () => {
     const two: UseCaseView = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
     expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
+  })
+
+  it('says from its deploy record how its version went live, and who turned approval off (walk 4, minor 12)', () => {
+    expect(text(mainOf(render({ useCase: turnedOn as UseCaseView })))).toContain('Approved by Bob, and deployed to live.')
+    const off = text(mainOf(render({ useCase: liveApprovalOff as UseCaseView })))
+    expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
+    expect(off).not.toContain('Approved by')
+    expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
   })
 
   it('says the watchlist’s tickets wait for approval only while its version has the step', () => {
