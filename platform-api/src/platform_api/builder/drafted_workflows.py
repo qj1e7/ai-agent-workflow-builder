@@ -236,6 +236,11 @@ REFUSED_THERE: Final = (
 )
 NEWER_BELOW: Final = "A newer revision is below."
 SET_UP_ALREADY: Final = "It's on Workflows now. Change it from there."
+CHANGED_SINCE_SET_UP: Final = (
+    "It changed after it was set up, so it can't go live as it is. Delete it and draft it again."
+)
+"""Once set up, Deploy to live puts live only the version the workflow holds, as its page draws
+it (`_moved_before`), so a newer revision, or a version changed on Workflows since, can't go."""
 SETTING_UP: Final = "It's being deployed to live now."
 FLAGGED_NOW: Final = (
     "It can't run on this platform under today's rules, so it can't be approved now. Ask the "
@@ -1909,6 +1914,21 @@ class DraftedWorkflows:
     async def _mine(self, kept: Kept) -> Deploy | None:
         return _of_newest(kept, await self._latest(kept))
 
+    async def _holds(self, kept: Kept) -> bool:
+        """Whether the workflow it set up holds its newest revision, the one version a move can
+        put live (`_moved_before`)."""
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT v.document FROM builder.use_cases u JOIN builder.use_case_versions v"
+                    " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+                    " WHERE u.use_case_id = %s",
+                    (kept.use_case_id,),
+                )
+            ).fetchone()
+        held = None if row is None else row["document"]
+        return held is not None and workflow_digest(held) == kept.newest.digest
+
     async def _deploy_view(self, deploy: Deploy) -> DeployView:
         return await deploy_view(self._approvals, deploy)
 
@@ -2018,6 +2038,8 @@ class DraftedWorkflows:
         question = next_question(checked.settings, options) if editing else None
         if why is None and sandbox is not None:
             why = SANDBOX_HOLDS.get(sandbox.state)
+        if editing and kept.set_up_at is not None and not await self._holds(kept):
+            why = CHANGED_SINCE_SET_UP
         if kept.in_n8n is not None:
             why = IN_N8N_NOW
         # A blank would fail every case, so a revision that still needs a setting waits, and the
