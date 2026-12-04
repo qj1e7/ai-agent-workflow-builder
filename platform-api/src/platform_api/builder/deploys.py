@@ -851,11 +851,12 @@ class Deploys:
         await self._reach(deploy, Reached("failed", {"words": PRESSED_BEFORE_ITS_STEPS}))
 
     async def _document(self, deploy: Deploy) -> Mapping[str, Any] | None:
-        """The version the record names, and no other (the Fable review of W11b, major 1). One
-        that counts reads the stored version whose digest is its run digest, as a run finds its
-        record (`counted_for`), or for a record from before with none, the version it names. Any
-        other reads its target's version only while it is the one pressed, since a Planner
-        layout or a change's copy may have changed since. None when it isn't kept so."""
+        """The version the record names, and no other (the Fable review of W11b, major 1). A
+        record that counts reads the stored version whose digest is its run digest, as a run
+        finds its record (`counted_for`), or the version it names when it has no run digest. A
+        record still going reads its target's version only while it is still the one pressed,
+        since a Planner layout or a change's copy may have changed since. None when no stored
+        version matches."""
         if deploy.state not in COUNTS:
             if deploy.subject_id is None:
                 return None
