@@ -1,6 +1,7 @@
 """Failures reported through Report a failure, or found by the sweep (ENGINE-PLAN 2.3.9 and 2.8):
 each fails the run its execution carried, with the block's words, and never a run that ended."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -32,6 +33,7 @@ from platform_api.orchestration.n8n_calls import (
     PlatformWorkflow,
     ProposeCall,
     ReadCall,
+    StillRunning,
     TryLater,
 )
 from platform_api.orchestration.runs import (
@@ -78,6 +80,13 @@ class FakeFailures:
     """The platform workflows n8n cannot say where it holds just now."""
     unread: set[str] = field(default_factory=set[str])
     """The executions n8n cannot be read for just now."""
+    running: set[str] = field(default_factory=set[str])
+    """The executions n8n still runs or waits in."""
+    held: dict[str, asyncio.Event] = field(default_factory=dict[str, asyncio.Event])
+    """The executions n8n answers for only once their event is set."""
+    answering: int = 0
+    most_at_once: int = 0
+    """The most reads n8n was answering at the same time."""
     where_read: list[str] = field(default_factory=list[str])
 
     async def platform_workflows(self) -> dict[str, PlatformWorkflow]:
@@ -99,12 +108,23 @@ class FakeFailures:
         if execution_id in self.finished:
             return Finished(execution_id)
         found = await self.failure(execution_id)
-        return None if isinstance(found, TryLater) else found
+        return found if isinstance(found, FailedExecution) else None
 
-    async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
+    async def failure(
+        self, execution_id: N8nExecutionId
+    ) -> FailedExecution | StillRunning | TryLater | None:
         self.read.append(execution_id)
+        self.answering += 1
+        self.most_at_once = max(self.most_at_once, self.answering)
+        try:
+            if execution_id in self.held:
+                await self.held[execution_id].wait()
+        finally:
+            self.answering -= 1
         if execution_id in self.unread:
             return TryLater("n8n cannot be read.")
+        if execution_id in self.running:
+            return StillRunning()
         return self.failed.get(execution_id)
 
 

@@ -1125,6 +1125,11 @@ class Finished:
     execution_id: N8nExecutionId
 
 
+@dataclass(frozen=True)
+class StillRunning:
+    """n8n still runs the execution, or waits in it."""
+
+
 type Ended = Finished | FailedExecution
 
 
