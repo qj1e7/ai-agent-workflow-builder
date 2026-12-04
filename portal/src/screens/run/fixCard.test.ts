@@ -81,6 +81,8 @@ describe('why a fix was handed back', () => {
   })
 })
 
+const CODE_IS_ITS_OWN = 'A fix can’t change a block’s code. Change it through a sandbox copy instead.'
+
 describe('who is offered the button', () => {
   const CAN = { can: true, why_not: null }
   const base = { operator: true, next: 'report' as const, offer: CAN, stage: null }
@@ -115,6 +117,14 @@ describe('who is offered the button', () => {
   it('keeps the platform’s reason out beside Retry, which is the step for an outage', () => {
     const offer = { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' }
     expect(askFix({ ...base, next: 'retry', offer })).toBeNull()
+  })
+
+  it('offers an Operator the sandbox step in its place when a fix can’t change the cause, beside Retry too (W9d)', () => {
+    const offer = { can: false, why_not: CODE_IS_ITS_OWN, instead: 'change' as const }
+    for (const next of ['retry', 'report', undefined] as const) expect(askFix({ ...base, next, offer })).toEqual({ is: 'change', words: CODE_IS_ITS_OWN })
+    expect(askFix({ ...base, next: 'change', offer })).toEqual({ is: 'note', words: CODE_IS_ITS_OWN })
+    expect(askFix({ ...base, offer, operator: false })).toBeNull()
+    expect(fixLeads({ ask: { is: 'change', words: CODE_IS_ITS_OWN }, stage: null, view: undefined, approverId: null })).toBe(true)
   })
 
   it('offers nothing while a fix is under way or done, and again only after a no or a dropped fix', () => {

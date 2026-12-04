@@ -159,7 +159,7 @@
    "tags": {},
    "message": "Code doesn't return items properly"
   },
-  "own_error": null
+  "own_error": "code"
  },
  "expr-missing-node": {
   "block": {

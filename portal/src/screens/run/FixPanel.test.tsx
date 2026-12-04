@@ -39,7 +39,7 @@ interface Given {
   readonly view?: FixView
   readonly operator?: boolean
   readonly next?: 'retry' | 'report' | undefined
-  readonly offer?: { can: boolean; why_not: string | null } | null
+  readonly offer?: { can: boolean; why_not: string | null; instead?: 'change' | null } | null
   readonly started?: FixView
   readonly approverId?: string | null
   readonly now?: number
@@ -56,6 +56,7 @@ function draw(given: Given = {}): string {
         <MemoryRouter>
           <FixSection
             runId="run_01JB9"
+            useCaseId="uc_01JB9"
             fix={given.fix === undefined ? null : given.fix}
             operator={given.operator ?? true}
             next={'next' in given ? given.next : 'report'}
@@ -98,6 +99,17 @@ describe('the button on a stopped run', () => {
     expect(draw({ offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBe('')
     expect(draw({ offer: null })).toBe('')
     expect(draw({ next: 'retry', offer: { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' } })).toBe('')
+  })
+
+  it('offers the sandbox step in its place when a fix can’t change the cause, and says why (W9d)', () => {
+    const offer = { can: false, why_not: 'A fix can’t change a block’s code. Change it through a sandbox copy instead.', instead: 'change' as const }
+    for (const next of ['retry', 'report'] as const) {
+      const html = draw({ next, offer })
+      expect(buttons(html)).toEqual([])
+      expect(links(html)).toEqual([['/workflows/uc_01JB9', 'Change it']])
+      expect(text(html)).toContain(offer.why_not)
+    }
+    expect(draw({ next: 'retry', offer, operator: false })).toBe('')
   })
 
   it('offers Fix it for me beside Retry when the platform says a fix can start (walk 7)', () => {

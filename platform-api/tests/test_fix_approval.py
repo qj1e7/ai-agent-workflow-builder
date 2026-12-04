@@ -10,6 +10,7 @@ real test run, which writes nothing, tries it, and only then is it turned on. A 
 off. A fix never changes a setting: when the cause needs one, the hand-back asks the person for
 it."""
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -39,10 +40,13 @@ from platform_api.builder.fix_parts import (
     fix_token_ok,
 )
 from platform_api.builder.fixes import (
+    CODE_IS_ITS_OWN,
     DECLINED,
+    FIXABLE_KINDS,
     HANDED_BACK,
     NEVER_PROPOSED,
     NOT_IN_THE_WORKFLOW,
+    NOT_ITS_KIND,
     ON,
     ON_PAUSED,
     READY,
@@ -84,8 +88,8 @@ from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
-from tests.support import LOCAL_ENV
-from tests.test_block_errors import expression_stop
+from tests.support import FIXTURES, LOCAL_ENV
+from tests.test_block_errors import expression_stop, record_of, spike_cases, stop_of
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
@@ -1320,6 +1324,54 @@ async def test_a_stop_on_a_block_s_own_error_is_offered_a_fix_though_it_can_be_r
     assert len(fix_lab.runtime.started) == 1
 
 
+@pytest.mark.parametrize("case", ["code-typeerror", "code-bad-return"])
+async def test_a_stop_in_a_block_s_own_code_offers_the_sandbox_step_not_a_fix(
+    fix_lab: FixLab, case: str
+):
+    """W9d: a fix never changes code, a query or a command (the runtime's scope check), so Fix it
+    for me would only hand back. The run offers the step that works instead, with words that say
+    a fix can't change code. A retry stays as the stop allows it. A Code block that returns the
+    wrong shape is an error in its own code too, though n8n gives the error no name."""
+    given = spike_cases()[case]
+    await fix_lab.set_up_and_stop(failed=await stop_of(record_of(given["block"], given["error"])))
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, CODE_IS_ITS_OWN, "change")
+    assert (await fix_lab.ask(status=409))["detail"] == CODE_IS_ITS_OWN
+    assert fix_lab.runtime.started == []
+    assert await fix_lab.fix_events() == []
+
+
+async def test_a_stop_in_a_setting_of_a_kind_of_block_a_fix_can_t_change_offers_the_sandbox_step(
+    fix_lab: FixLab,
+):
+    """A fix changes only the settings the runtime lets it change for the block's type
+    (fixing/scope.py MAY_CHANGE). An Ask an Approver step's settings are a person's choice, so a
+    stop on an expression in one gets the sandbox step."""
+    fix_lab.records.stopped_at = ASK
+    await fix_lab.set_up_and_stop(
+        failed=await expression_stop({"name": ASK, "type": TYPE_OF["ask"]})
+    )
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not, offer.instead) == (False, NOT_ITS_KIND, "change")
+    assert (await fix_lab.ask(status=409))["detail"] == NOT_ITS_KIND
+    assert fix_lab.runtime.started == []
+
+
+async def test_a_stop_a_fix_can_change_has_no_other_step(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.instead) == (True, None)
+    fix_lab.models.access_now = None
+    no_model = await fix_lab.fixes.offer(RUN)
+    assert (no_model.can, no_model.instead) == (False, None)
+
+
+def test_the_kinds_of_block_a_fix_may_change_are_the_runtime_s_own():
+    """One list, the runtime's scope check, written to contracts/fixtures/agent/fix-scope.json."""
+    scope = json.loads((FIXTURES / "agent" / "fix-scope.json").read_text())
+    assert set(scope["may_change"]) == FIXABLE_KINDS
+
+
 async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_run_does(
     fix_lab: FixLab,
 ):
@@ -1345,7 +1397,9 @@ async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_r
     pressed = await fix_lab.deploy(view["fix_id"])
     assert pressed.status_code == 202, pressed.text
     cause = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]["cause"]
-    assert cause == f"n8n stopped the run at “{PROPOSE}”, on an error in one of the block’s settings."
+    assert (
+        cause == f"n8n stopped the run at “{PROPOSE}”, on an error in one of the block’s settings."
+    )
     assert cause == explain_failure(stopped).likely_cause
 
 
