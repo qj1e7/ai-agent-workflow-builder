@@ -482,9 +482,9 @@ START_NAME = "Start from the Portal"
 VOUCHED = frozenset({"running", "waiting"})
 """The only execution statuses whose node calls our API takes: n8n says the execution is live."""
 ENDED = frozenset({"success", "error", "crashed", "canceled"})
+"""The statuses of an execution n8n will run no further."""
 ENDED_KEPT = 1024
 """How many ended executions a process keeps the failure of: the ones it read last."""
-"""The statuses of an execution n8n will run no further."""
 LANDED = frozenset({"running", "success", "error"})
 """A wake that met a 409 after an earlier try still landed when n8n shows the execution running
 or finished: the earlier try resumed it, and only its answer was lost."""
@@ -646,9 +646,9 @@ class ExecutionRecord:
     running: str | None = None
     """The block n8n runs now, the head of the execution stack it saved. Read only with the
     execution's data."""
-    changed: tuple[str, ...] = ()
-    """n8n's own blocks that could change or send something, which it ran: each a test run skips
-    by its pin, in the workflow the execution ran. Read only with the execution's data."""
+    workflow: Mapping[str, JsonValue] | None = None
+    """The workflow the execution ran, from its workflowData. Read only with the execution's
+    data."""
 
 
 @dataclass(frozen=True)
@@ -1018,14 +1018,8 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         node_runs(_at(execution.data, *result, "runData")),
         _settings_ran(execution),
         _running(execution),
-        _changed(execution),
+        execution.workflow_data,
     )
-
-
-def _changed(execution: _ExecutionOut) -> tuple[str, ...]:
-    ran = _ran(execution)
-    could = skipped_in_tests(execution.workflow_data or {})
-    return tuple(name for name in could if name in ran)
 
 
 def _running(execution: _ExecutionOut) -> str | None:
@@ -1596,13 +1590,14 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
 
 
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
+    could = skipped_in_tests(record.workflow or {})
     return FailedExecution(
         execution_id,
         _facts(record),
         record.failed_node,
         record.error,
         record.failed_block,
-        record.changed,
+        tuple(name for name in could if name in record.ran),
     )
 
 
