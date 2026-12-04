@@ -229,7 +229,7 @@ def test_working_with_nothing_to_write_succeeds():
     assert moved.state == NOTHING_WRITTEN
     assert kinds(moved.events) == ["step_finished", "run_succeeded"]
     assert moved.events[0].data.model_dump()["outcome"] == "nothing_to_write"
-    assert moved.events[1].data.model_dump() == {"outcome": "nothing_to_write"}
+    assert moved.events[1].data.model_dump() == {"outcome": "nothing_to_write", "blocks": None}
 
 
 def test_proposed_opens_the_approval_and_ends_the_work_leg():
@@ -272,7 +272,7 @@ def test_acting_claims_the_act_leg_then_succeeds():
     assert moved.state == WRITTEN
     assert kinds(moved.events) == ["write_action_done", "step_finished", "run_succeeded"]
     assert moved.events[0].data.model_dump()["approved_by"] == ["bob"]
-    assert moved.events[2].data.model_dump() == {"outcome": "written"}
+    assert moved.events[2].data.model_dump() == {"outcome": "written", "blocks": None}
 
 
 @pytest.mark.parametrize(
@@ -294,6 +294,7 @@ def test_failing_keeps_where_to_resume(state, stage, resume):
         "retryable": True,
         "message": "GitHub was unavailable",
         "block": None,
+        "own_error": None,
     }
 
 

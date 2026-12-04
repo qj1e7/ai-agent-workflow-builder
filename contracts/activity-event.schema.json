@@ -2340,7 +2340,8 @@
       "enum": [
         "written",
         "nothing_to_write",
-        "test_passed"
+        "test_passed",
+        "may_have_changed"
       ],
       "type": "string"
     },
@@ -2592,6 +2593,22 @@
     "RunSucceededData": {
       "additionalProperties": false,
       "properties": {
+        "blocks": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For may_have_changed, n8n's own blocks that could change or send something, which the run ran, by their names in n8n. Null when the platform can't tell which ran, for every other outcome, and on runs from before.",
+          "title": "Blocks"
+        },
         "outcome": {
           "$ref": "#/$defs/RunOutcome"
         }

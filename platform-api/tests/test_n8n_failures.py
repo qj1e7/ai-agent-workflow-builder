@@ -3,8 +3,11 @@ each fails the run its execution carried, with the block's words, and never a ru
 
 import asyncio
 from collections.abc import AsyncIterator
+from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from json import loads
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -58,7 +61,9 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.shared import VERSION_FAILED_CHECK, ApprovalId, N8nExecutionId, ProposalId, RunId
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
+from tests.fake_n8n import FakeN8n as N8nServer
 from tests.support import ALICE, BOB, NOW, SPEC
+from tests.test_n8n_api import failures_for
 from tests.test_n8n_calls import JIRA, REPO, WORKFLOW, FakeN8n, FakeSources, FakeWorkflows
 from tests.test_orchestrator import (
     WRITE_ACTION,
@@ -550,6 +555,148 @@ async def test_the_sweep_passes_a_test_run_n8n_finished_before_any_block_called(
     assert await r.calls.sweep() == [run_id]
     assert await r.state() == Succeeded(run_id, Outcome.TEST_PASSED, ())
     assert await r.calls.sweep() == []
+
+
+KEPT = Path(__file__).parent / "golden" / "n8n_executions"
+N8N_BLOCKS = ("HTTP Request", "Code in JavaScript")
+
+
+def pinned_test_run() -> dict[str, Any]:
+    """n8n's own record of test run run_01M8ZRA1074BSRV4P4CDQWY21Z on the team lead's stack
+    (execution 57, 4 Dec 2026), with its start nonce and resume token kept out. Its HTTP Request
+    and Code in JavaScript show among the blocks n8n ran, each with its pinned output, "skipped in
+    the test run", in place of what it does."""
+    return loads((KEPT / "pinned_test_run.json").read_text())
+
+
+def ran_for_real(record: dict[str, Any], *left_out: str) -> dict[str, Any]:
+    """The same record as the deployed version's run on its schedule would leave it, with n8n's
+    own blocks run for real, all but those left out, which n8n never reached."""
+    live = deepcopy(record)
+    live["mode"] = "trigger"
+    ran = live["data"]["resultData"]["runData"]
+    for name in N8N_BLOCKS:
+        ran[name][0]["data"] = {"main": [[{"json": {"tag": "1.2.25"}, "pairedItem": {"item": 0}}]]}
+    for name in left_out:
+        del ran[name]
+    return live
+
+
+@dataclass
+class FromN8n:
+    """The sweep reading how each execution ended from n8n's own record, through n8n's API."""
+
+    r: Reports
+    server: N8nServer
+
+
+@pytest.fixture
+async def n(postgres: PostgresUrls) -> AsyncIterator[FromN8n]:
+    async with open_harness(postgres) as h:
+        n8n, workflows, server = FakeN8n(), FakeWorkflows(), N8nServer()
+        calls = NodeCalls(
+            h.db,
+            h.log,
+            h.agent,
+            mint,
+            NodeCatalog(workflows, FakeSources(), [JIRA]),
+            workflows,
+            n8n,
+            FakeSources(),
+            {},
+            failures=failures_for(server),
+        )
+        # The sweep reads n8n's record through `server`; the fake failures go unused.
+        yield FromN8n(Reports(h, n8n, workflows, FakeFailures(), calls), server)
+
+
+async def ended_by_the_sweep(n: FromN8n, record: dict[str, Any]) -> tuple[RunState, Any]:
+    """The live run of execution 57, linked by its first call, after the sweep read that n8n ran
+    it to its end, as `record` says: its state and its last event."""
+    n.r.started("57")
+    await n.r.call("57", READ, "Read latest releases")
+    [run] = await n.r.runs()
+    n.server.executions["57"] = record
+    assert await n.r.calls.sweep() == [run.run_id]
+    events = await n.r.h.log.read_after(run.run_id, 0)
+    return await n.r.state(), events[-1]
+
+
+async def test_a_live_run_whose_n8n_blocks_ran_says_they_may_have_changed_data(n: FromN8n):
+    """Walk 7, W9a open point 5: a deployed workflow whose own n8n blocks may change data in
+    another system, with no Ask an Approver step, ran to its end, and every page said "Nothing to
+    write" and "Done. Nothing was written.", which is untrue once they ran. The platform saw no
+    write of its own, so it never claims one: it says those blocks ran and may have changed
+    data, by their names."""
+    state, ended = await ended_by_the_sweep(n, ran_for_real(pinned_test_run()))
+
+    assert isinstance(state, Succeeded) and state.written == ()
+    assert (state.outcome.value, ended.kind, ended.data.model_dump(), ended.summary) == (
+        "may_have_changed",
+        "run_succeeded",
+        {"outcome": "may_have_changed", "blocks": list(N8N_BLOCKS)},
+        "The run succeeded. “HTTP Request” and “Code in JavaScript” ran, and they may have "
+        "changed data in another system.",
+    )
+
+
+async def test_a_live_run_names_only_the_n8n_blocks_n8n_reached(n: FromN8n):
+    state, ended = await ended_by_the_sweep(
+        n, ran_for_real(pinned_test_run(), "Code in JavaScript")
+    )
+
+    assert isinstance(state, Succeeded) and state.outcome.value == "may_have_changed"
+    assert ended.summary == (
+        "The run succeeded. “HTTP Request” ran, and it may have changed data in another system."
+    )
+
+
+async def test_a_live_run_whose_record_can_t_say_what_ran_never_reads_nothing_to_write(n: FromN8n):
+    """n8n's record holds no workflow, so nobody can tell which of its blocks ran."""
+    record = ran_for_real(pinned_test_run())
+    del record["workflowData"]
+
+    state, ended = await ended_by_the_sweep(n, record)
+
+    assert isinstance(state, Succeeded) and state.outcome.value == "may_have_changed"
+    assert (ended.data.model_dump(), ended.summary) == (
+        {"outcome": "may_have_changed", "blocks": None},
+        "The run succeeded. The platform can’t tell which steps ran, so it may have changed "
+        "data in another system.",
+    )
+
+
+async def test_a_live_run_where_only_our_blocks_ran_still_had_nothing_to_change(n: FromN8n):
+    record = ran_for_real(pinned_test_run(), *N8N_BLOCKS)
+
+    state, ended = await ended_by_the_sweep(n, record)
+
+    assert state == Succeeded(state.run_id, Outcome.NOTHING_TO_WRITE, ())
+    assert ended.summary == "The run succeeded. There was nothing to change."
+
+
+async def test_safety_a_test_run_whose_pinned_blocks_show_as_run_still_wrote_nothing(n: FromN8n):
+    """P5. n8n lists a pinned block among those it ran, with its pinned output, as test run 57's
+    own record shows. A test run ran none of them for real, so it still had nothing to change."""
+    run_id = RunId("run_test")
+    record = RunRecord(
+        run_id, SPEC, SPEC.owner, NOW, NOW, 1, Pending(run_id, 1, None, NOW), (), None
+    )
+    async with n.r.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:test")
+        start = await CallBook().issue_start(uow, run_id, "test", WORKFLOW)
+    n.r.started("57", "manual", start.nonce)
+    await n.r.call("57", READ, "Read latest releases")
+    n.server.executions["57"] = pinned_test_run()
+
+    assert await n.r.calls.sweep() == [run_id]
+
+    assert await n.r.state() == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+    [*_, ended] = await n.r.h.log.read_after(run_id, 0)
+    assert (ended.kind, ended.summary) == (
+        "run_succeeded",
+        "The run succeeded. There was nothing to change.",
+    )
 
 
 async def run_now_waiting(r: Reports) -> tuple[RunId, str]:

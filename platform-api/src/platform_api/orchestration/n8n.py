@@ -10,7 +10,7 @@ import logging
 import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import Enum
@@ -1608,6 +1608,17 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
     )
 
 
+def _changed(record: ExecutionRecord, ran: Collection[str]) -> tuple[str, ...] | None:
+    """n8n's own blocks that could change or send something, the ones a test run skips by their
+    pins, which the execution ran, in the workflow's order. None when n8n's record holds no
+    workflow for it, so nobody can tell. In a test run n8n lists a pinned block as run, with its
+    pin as its output, so this says what ran only for a run that isn't one."""
+    workflow = record.workflow
+    if workflow is None:
+        return None
+    return tuple(name for name in skipped_in_tests(workflow) if name in ran)
+
+
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
     """n8n's retry picks up at the first of the blocks still to run in the progress it saved,
     which for an error is the block that failed. A cancelled or crashed execution's error names
@@ -1618,13 +1629,8 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
     ran = set(record.ran)
     if end != "error" and record.running is not None:
         ran.add(record.running)
-    workflow = record.workflow
-    changed = (
-        None
-        if workflow is None
-        else tuple(name for name in skipped_in_tests(workflow) if name in ran)
-    )
-    named = [n for n in _nodes(workflow or {}) if n.get("name") == record.running]
+    changed = _changed(record, ran)
+    named = [n for n in _nodes(record.workflow or {}) if n.get("name") == record.running]
     block = record.failed_block or (named[0] if named else None)
     waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
     own = None if end != "error" or not record.failed_with else own_error(record.failed_with, block)
@@ -1985,10 +1991,11 @@ class N8nWorkflows:
         return None
 
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
-        """Its status alone, and its data only once it failed, for the block and the words."""
+        """Its status alone, and its data only once it ended: for a failure the block and the
+        words, and for any end n8n's own blocks that ran and could change or send something."""
         try:
             record = await self._api.execution(execution_id, data=False)
-            if record is not None and record.status in ENDED - {"success"}:
+            if record is not None and record.status in ENDED:
                 record = await self._api.execution(execution_id)
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
@@ -1996,7 +2003,7 @@ class N8nWorkflows:
         if record is None or record.status not in ENDED:
             return None
         if record.status == "success":
-            return Finished(execution_id)
+            return Finished(execution_id, _changed(record, record.ran))
         return _failed(execution_id, record)
 
     async def failure(

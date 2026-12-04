@@ -287,9 +287,10 @@ class LastRunView(WireModel):
     )
     outcome: RunOutcomeName | None = Field(
         default=None,
-        description="How a finished run ended: written, nothing_to_write, or test_passed for a "
-        "test run that stopped before the approval step and wrote nothing. Null until it "
-        "succeeded.",
+        description="How a finished run ended: written, nothing_to_write, test_passed for a "
+        "test run that stopped before the approval step and wrote nothing, or may_have_changed "
+        "when n8n's own blocks that could change data in another system ran, or the platform "
+        "can't tell which ran, and the platform wrote nothing itself. Null until it succeeded.",
     )
     stop: RunStopView | None = Field(
         description="When and why a stopped run stopped, the words every place that names the "

@@ -12,7 +12,7 @@ from platform_api.orchestration.approvals import Verdict
 from platform_api.orchestration.http import CurrentOrchestrator
 from platform_api.orchestration.service import PastDecision
 from platform_api.shared import RunId, UseCaseId, UserId
-from platform_api.wire import RunState, WireModel
+from platform_api.wire import RunOutcome, RunState, WireModel
 
 router = APIRouter(prefix="/api/v1", tags=["orchestration"])
 
@@ -37,6 +37,11 @@ class PastDecisionView(WireModel):
         "for any other run."
     )
     declined_by: UserId | None = Field(description="Who declined the run, when it was declined.")
+    outcome: RunOutcome | None = Field(
+        default=None,
+        description="How the run ended, once it succeeded, as the run's own outcome says. Null "
+        "until then.",
+    )
 
 
 class DecisionsView(WireModel):
@@ -61,6 +66,7 @@ def _view(past: PastDecision) -> PastDecisionView:
         connector=past.connector,
         approved_before=list(gist.approved_by) if gist.state == "rejected" else [],
         declined_by=gist.declined_by,
+        outcome=gist.outcome,
     )
 
 

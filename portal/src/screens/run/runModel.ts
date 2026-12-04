@@ -111,7 +111,14 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
     }
   | { readonly kind: 'denied' }
   | { readonly kind: 'retried'; readonly by: string | null }
-  | { readonly kind: 'finished'; readonly outcome: RunOutcome; readonly count: number; readonly operation: string | null }
+  | {
+      readonly kind: 'finished'
+      readonly outcome: RunOutcome
+      readonly count: number
+      readonly operation: string | null
+      /** For may_have_changed, n8n's own blocks that ran and may have changed data in another system. Null when the platform can't tell which ran. */
+      readonly blocks: readonly string[] | null
+    }
   | { readonly kind: 'declined'; readonly record: Declined }
   | { readonly kind: 'stopped'; readonly stage: FailureStage }
   | { readonly kind: 'reported'; readonly by: string; readonly requestId: string }
@@ -510,6 +517,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
         outcome: event.data.outcome,
         count: model.written.length,
         operation: model.written[0]?.operation ?? null,
+        blocks: event.data.blocks ?? null,
       })
     }
     case 'run_rejected': {
