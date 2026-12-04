@@ -458,8 +458,21 @@ class FixScenarioView(WireModel):
     why: str | None = Field(description="How a failed run ended, as code read it.")
 
 
+class FixApproversView(WireModel):
+    """An Ask an Approver step whose Approver count the fix changes, as each version lays it
+    out. A fix may raise it and never lowers it."""
+
+    step: str
+    before: int
+    after: int
+
+
 type FixCheck = Literal[
-    "inside_the_failed_part", "every_scenario_passed", "safety_check", "settings_unchanged"
+    "inside_the_failed_part",
+    "every_scenario_passed",
+    "safety_check",
+    "settings_unchanged",
+    "approvers_kept",
 ]
 
 
@@ -485,7 +498,13 @@ class FixEvidenceView(WireModel):
     answered_by: str | None = Field(description="The person who answered, by name.")
     cause: str | None = Field(description="The cause, in code's own words.")
     failed_part: list[str]
-    changes: list[FixChangeView]
+    changes: list[FixChangeView] = Field(
+        description="Each value the fix changed. A step's Approver count is in approvers instead."
+    )
+    approvers: list[FixApproversView] = Field(
+        description="Each Ask an Approver step whose Approver count the fix changes, on a row of "
+        "its own. Empty when it changes none."
+    )
     read_list: str | None = Field(
         description="The repositories the fixed version reads that join the team's read list "
         "once it is turned back on, in code's words. Null when it adds none."

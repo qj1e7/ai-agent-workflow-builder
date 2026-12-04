@@ -118,7 +118,7 @@ from platform_api.orchestration.approvals import (
     Verdict,
 )
 from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
-from platform_api.orchestration.ask_steps import fewest_approvers, guarded_by_asks
+from platform_api.orchestration.ask_steps import approvers_of, fewest_approvers, guarded_by_asks
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
     KIND_EXAMPLES,
@@ -419,6 +419,7 @@ from platform_api.orchestration.write_actions import Binding
 __all__ = [
     "AskStep",
     "GuardedStep",
+    "approvers_of",
     "fewest_approvers",
     "guarded_by_asks",
     "CATALOGUE",

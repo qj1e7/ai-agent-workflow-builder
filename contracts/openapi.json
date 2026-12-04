@@ -8383,6 +8383,31 @@
         "title": "FixAnswerIn",
         "type": "object"
       },
+      "FixApproversView": {
+        "additionalProperties": false,
+        "description": "An Ask an Approver step whose Approver count the fix changes, as each version lays it\nout. A fix may raise it and never lowers it.",
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step",
+          "before",
+          "after"
+        ],
+        "title": "FixApproversView",
+        "type": "object"
+      },
       "FixChangeView": {
         "additionalProperties": false,
         "description": "One value the fix changed, from the stopped version to the fixed one, as data.",
@@ -8433,7 +8458,8 @@
           "inside_the_failed_part",
           "every_scenario_passed",
           "safety_check",
-          "settings_unchanged"
+          "settings_unchanged",
+          "approvers_kept"
         ],
         "type": "string"
       },
@@ -8663,6 +8689,14 @@
             "description": "The person who answered, by name.",
             "title": "Answered By"
           },
+          "approvers": {
+            "description": "Each Ask an Approver step whose Approver count the fix changes, on a row of its own. Empty when it changes none.",
+            "items": {
+              "$ref": "#/components/schemas/FixApproversView"
+            },
+            "title": "Approvers",
+            "type": "array"
+          },
           "asked_by": {
             "description": "The name of the person who asked for the fix.",
             "title": "Asked By",
@@ -8681,6 +8715,7 @@
             "title": "Cause"
           },
           "changes": {
+            "description": "Each value the fix changed. A step's Approver count is in approvers instead.",
             "items": {
               "$ref": "#/components/schemas/FixChangeView"
             },
@@ -8752,6 +8787,7 @@
           "cause",
           "failed_part",
           "changes",
+          "approvers",
           "read_list",
           "scenarios",
           "checks"

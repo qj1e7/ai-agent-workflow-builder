@@ -39,7 +39,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, LiteralString, Protocol, cast
 
-from pydantic import Field, ValidationError
+from pydantic import Field, JsonValue, ValidationError
 
 from platform_api.builder.beside_deploys import NEWER_CAME_FIRST, NOT_TRIED, Beside, WentLive
 from platform_api.builder.checks_before_deploy import Check, checks_wait
@@ -48,8 +48,10 @@ from platform_api.builder.drafted_settings import (
     PLACEHOLDER,
     SettingNow,
     Source,
+    Sources,
     Unread,
     asking,
+    counted,
     read_answer,
     settings_of,
     with_answer,
@@ -58,6 +60,7 @@ from platform_api.builder.drafted_views import (
     AfterYes,
     AfterYesView,
     CheckView,
+    FixApproversView,
     FixChangeView,
     FixCheckView,
     FixEvidenceView,
@@ -102,6 +105,7 @@ from platform_api.orchestration import (
     EVENT_SUMMARY_LIMIT,
     GITHUB_RELEASES,
     MOST_EVENTS,
+    STEP_APPROVERS,
     STOP_MESSAGE_LIMIT,
     TYPE_OF,
     AgentRejected,
@@ -122,6 +126,7 @@ from platform_api.orchestration import (
     SetUpState,
     StoppedRun,
     WorkflowPlan,
+    approvers_of,
     workflow_digest,
 )
 from platform_api.shared import ApprovalId, Digest, Principal, RunId, UserId, new_id
@@ -213,6 +218,7 @@ CHECK_WORDS: Final[Mapping[str, str]] = {
     "every_scenario_passed": "Every scenario passed on practice systems.",
     "safety_check": "It passes the safety check.",
     "settings_unchanged": "No setting a person filled changed.",
+    "approvers_kept": "No Ask an Approver step was removed or asks fewer Approvers.",
 }
 DROPPED_WORDS: Final[Mapping[str, str]] = {
     "declined": DECLINED,
@@ -540,7 +546,9 @@ def settings_kept(stopped: WorkflowPlan, fixed: WorkflowPlan) -> bool:
 
 
 def _leaves(value: object, path: str = "") -> dict[str, object]:
-    if isinstance(value, dict) and value:
+    """Each value by its path. A block with no parameters has no values, and an empty object
+    inside one is a value."""
+    if isinstance(value, dict) and (value or not path):
         found: dict[str, object] = {}
         for key, inner in cast(dict[str, object], value).items():
             found |= _leaves(inner, f"{path}.{key}" if path else key)
@@ -571,12 +579,16 @@ def _shown(value: object) -> str | None:
 
 
 def changes_between(stopped: WorkflowPlan, fixed: WorkflowPlan) -> list[FixChangeView]:
-    """Each value the fix changed, block by block, as the run reads it."""
+    """Each value the fix changed, block by block, as the run reads it. A step's Approver count
+    has a row of its own (`approvers_between`)."""
     before, after = _resolved(stopped), _resolved(fixed)
+    steps = set(asks_of(stopped, {})) | set(asks_of(fixed, {}))
     changes: list[FixChangeView] = []
     for block in [b.name for b in fixed.blocks]:
         was, now = before.get(block, {}), after.get(block, {})
         for path in sorted(set(was) | set(now)):
+            if block in steps and path == STEP_APPROVERS:
+                continue
             if was.get(path) != now.get(path):
                 changes.append(
                     FixChangeView(
@@ -587,6 +599,33 @@ def changes_between(stopped: WorkflowPlan, fixed: WorkflowPlan) -> list[FixChang
                     )
                 )
     return changes
+
+
+def asks_of(plan: WorkflowPlan, sources: Sources) -> dict[str, int]:
+    """Each Ask an Approver step, with how many Approvers it asks as it is laid out."""
+    laid = cast(Mapping[str, Mapping[str, JsonValue]], _resolved(counted(plan, sources)))
+    return {b.name: approvers_of(laid[b.name]) for b in plan.blocks if b.type == TYPE_OF["ask"]}
+
+
+def approvers_kept(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, was: Sources, now: Sources | None = None
+) -> bool:
+    """Every Ask an Approver step of the stopped version is still there and asks at least as
+    many Approvers: a step a person chose stays binding (ADR 0061), so no model lowers it. A plan
+    has no way to turn a block off, so a step turned off is a step gone."""
+    after = asks_of(fixed, was if now is None else now)
+    return all(after.get(step, 0) >= count for step, count in asks_of(stopped, was).items())
+
+
+def approvers_between(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, was: Sources, now: Sources
+) -> list[FixApproversView]:
+    before, after = asks_of(stopped, was), asks_of(fixed, now)
+    return [
+        FixApproversView(step=step, before=before[step], after=count)
+        for step, count in after.items()
+        if step in before and before[step] != count
+    ]
 
 
 def changed_blocks(stopped: WorkflowPlan, fixed: WorkflowPlan) -> set[str]:
@@ -902,7 +941,9 @@ class Fixes:
         set_up = await self._drafted.set_up_plan(row.use_case_id)
         if set_up is None:
             raise NotStored(ENDED, 409)
-        if not settings_kept(set_up.plan, plan):
+        if not settings_kept(set_up.plan, plan) or not approvers_kept(
+            set_up.plan, plan, set_up.sources
+        ):
             raise NotStored(SETTING)
         part = set(cause.failed_part)
         if (
@@ -1118,6 +1159,8 @@ class Fixes:
                 read.value, "chose" if answer.choice is not None else "typed", person.user_id
             ),
         }
+        if not approvers_kept(set_up.plan, plan, set_up.sources, sources):
+            return Refused(SETTING)
         laid = await self._drafted.fix_laid(row.drafted_id, plan, sources)
         if laid is None:
             return Refused(NOT_READY)
@@ -1511,6 +1554,10 @@ class Fixes:
         checks.append(("safety_check", laid.grade == "can_run"))
         if drafter:
             checks.append(("settings_unchanged", settings_kept(set_up.plan, row.plan)))
+        sources = await self._sources(row, set_up)
+        checks.append(
+            ("approvers_kept", approvers_kept(set_up.plan, row.plan, set_up.sources, sources))
+        )
         names = await self._approvals.names(
             [row.asked_by, *([row.answered_by] if row.answered_by else [])]
         )
@@ -1524,6 +1571,7 @@ class Fixes:
             cause=self._cause_words(row),
             failed_part=part,
             changes=changes_between(set_up.plan, row.plan),
+            approvers=approvers_between(set_up.plan, row.plan, set_up.sources, sources),
             read_list=_read_list(set_up.plan, row.plan),
             scenarios=[
                 FixScenarioView(
