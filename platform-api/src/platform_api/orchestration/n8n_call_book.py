@@ -35,6 +35,18 @@ process, and the next call takes it over."""
 
 type Outcome = Literal["working", "answered", "refused"]
 
+
+@dataclass(frozen=True)
+class UnusedStart:
+    """A start our API sent to a Start from the Portal trigger that no execution has used yet,
+    for a run that still waits to start."""
+
+    nonce: str
+    run_id: RunId
+    workflow_id: str
+    issued_at: datetime
+
+
 actions_adapter: TypeAdapter[tuple[WriteAction, ...]] = TypeAdapter(tuple[WriteAction, ...])
 _write_adapter: TypeAdapter[WriteAnswer] = TypeAdapter(WriteAnswer)
 
@@ -482,6 +494,27 @@ class CallBook:
             (start.nonce, run_id, kind, workflow_id, uow.now, start.expires_at),
         )
         return start
+
+    async def unused_starts(self, uow: UnitOfWork) -> list[UnusedStart]:
+        """Each start sent to a trigger, still in its lifetime, that no execution used, for a run
+        that waits with no execution named. A test run's start is not one: n8n names its
+        execution at once."""
+        rows = await (
+            await uow.conn.execute(
+                "SELECT s.nonce, s.run_id, s.n8n_workflow_id, s.issued_at"
+                " FROM orchestration.starts s JOIN orchestration.runs r ON r.run_id = s.run_id"
+                " WHERE s.used_at IS NULL AND s.kind <> 'test' AND s.expires_at >= %s"
+                " AND r.state = 'Pending' AND r.state_data ->> 'claimant' IS NULL"
+                " ORDER BY s.issued_at",
+                (uow.now,),
+            )
+        ).fetchall()
+        return [
+            UnusedStart(
+                row["nonce"], RunId(row["run_id"]), row["n8n_workflow_id"], row["issued_at"]
+            )
+            for row in rows
+        ]
 
     async def proposed(self, uow: UnitOfWork, run_id: RunId) -> tuple[WriteAction, ...]:
         """The run's proposal, which is what its blocks proposed, in the order they answered. A
