@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Any, Final, Literal
 
 from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS, Source, Sources
-from platform_api.builder.place_links import Named, NotAdded, Reach, Unreached
+from platform_api.builder.place_links import Named, NotAdded, Reach, ours_first
 from platform_api.db import Database
 from platform_api.orchestration import TYPE_OF, DrafterFacts, PlanSetting, WorkflowPlan
 from platform_api.shared import Principal, Role, UserId
@@ -151,16 +151,8 @@ class TeamDefaults:
         its projects just now."""
         if key == "approvers":
             return (Named(ANY_APPROVER, ANY_APPROVER),), None
-        listed = NotAdded() if self._reach is None else await self._reach.jira_projects()
-        ours = {value: Named(value, value) for value in self._writes}
-        match listed:
-            case Unreached(words):
-                return tuple(ours.values()), words
-            case NotAdded():
-                return tuple(ours.values()), None
-            case _:
-                reached = {named.value: named for named in listed}
-                return tuple({**ours, **reached}.values()), None
+        listed = NotAdded() if self._reach is None else await self._reach.listed("jira_project")
+        return ours_first((Named(value, value) for value in self._writes), listed)
 
     async def change(
         self, key: DefaultKey, value: str | None, person: Principal

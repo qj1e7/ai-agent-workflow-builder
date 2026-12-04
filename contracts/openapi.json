@@ -13017,6 +13017,47 @@
         "title": "PersonOut",
         "type": "object"
       },
+      "PlaceChoicesOut": {
+        "additionalProperties": false,
+        "description": "A set-up card input's pick list (DG15): the team's own places first, then each other one\nthe system's key can see, by the system's own names.",
+        "properties": {
+          "choices": {
+            "description": "A repository's value and label are owner/name. A Confluence page's value is its id and its label its title. Empty when there are none.",
+            "items": {
+              "$ref": "#/components/schemas/DraftChoiceView"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "github_repo",
+              "confluence_page"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "why_short": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why some may be missing: the system's own words when it didn't answer. Null when it answered, or nobody added it, when only the team's own are offered.",
+            "title": "Why Short"
+          }
+        },
+        "required": [
+          "kind",
+          "choices",
+          "why_short"
+        ],
+        "title": "PlaceChoicesOut",
+        "type": "object"
+      },
       "PlanBlock": {
         "additionalProperties": false,
         "properties": {
@@ -26576,6 +26617,91 @@
         "summary": "Set Operator",
         "tags": [
           "people"
+        ]
+      }
+    },
+    "/api/v1/place-choices/{kind}": {
+      "get": {
+        "description": "A set-up card input's pick list (DG15): a GitHub repository or a Confluence page, the team's own first, then each other one the system's key on Settings, Systems can see, read only and kept half a minute. A system nobody added, or one that didn't answer, gives only the team's own, and why_short says why when it didn't answer. Operators only.",
+        "operationId": "read_place_choices_api_v1_place_choices__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "github_repo",
+                "confluence_page"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaceChoicesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, or the person is not on the People list"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Read Place Choices",
+        "tags": [
+          "builder"
         ]
       }
     },

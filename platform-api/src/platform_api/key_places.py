@@ -18,7 +18,7 @@ from platform_api.orchestration.confluence_rest import ConfluenceError, Confluen
 from platform_api.orchestration.jira import JiraError
 from platform_api.orchestration.slack_channels import SlackChannels
 from platform_api.orchestration.system_catalogue import CATALOGUE, NeedsSetup
-from platform_api.orchestration.system_github import GitHubNotRead, SystemGitHub
+from platform_api.orchestration.system_github import GitHubNotRead, SystemGitHub, not_read_words
 from platform_api.orchestration.system_jira import SystemJira
 from platform_api.orchestration.system_keys import SystemKeys
 
@@ -38,7 +38,9 @@ class KeyPlaces:
     held: Callable[[], Awaitable[Mapping[str, SystemPlace]]]
     """Each system's address as the deploy record names it, keys from the settings included."""
     clock: Callable[[], float] = time.monotonic
-    _projects: tuple[float, tuple[Named, ...]] | None = None
+    _lists: dict[LinkKind, tuple[float, tuple[Named, ...] | NotAdded]] = field(
+        default_factory=dict[LinkKind, tuple[float, tuple[Named, ...] | NotAdded]]
+    )
     _kept: dict[tuple[str, str], tuple[float, Found]] = field(
         default_factory=dict[tuple[str, str], tuple[float, Found]]
     )
@@ -53,17 +55,38 @@ class KeyPlaces:
         host = (urlsplit(place.address).hostname or "").lower()
         return "github.com" if host == GITHUB_API else host or None
 
-    async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
+    async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
         now = self.clock()
-        if self._projects is not None and now - self._projects[0] < KEPT_FOR:
-            return self._projects[1]
-        try:
-            projects = await self.jira.projects()
-        except JiraError as error:
-            return Unreached(str(error))
-        named = tuple(Named(p.key, p.name) for p in projects)
-        self._projects = (now, named)
-        return named
+        kept = self._lists.get(kind)
+        if kept is not None and now - kept[0] < KEPT_FOR:
+            return kept[1]
+        found = await self._list(kind)
+        if not isinstance(found, Unreached):
+            self._lists[kind] = (now, found)
+        return found
+
+    async def _list(self, kind: LinkKind) -> tuple[Named, ...] | Unreached | NotAdded:
+        match kind:
+            case "jira_project":
+                try:
+                    projects = await self.jira.projects()
+                except JiraError as error:
+                    return Unreached(str(error))
+                return tuple(Named(p.key, p.name) for p in projects)
+            case "repository":
+                answer = await self.github.repositories()
+                if isinstance(answer, GitHubNotRead):
+                    no_key = answer.failure == "no_key"
+                    return NotAdded() if no_key else Unreached(not_read_words(answer))
+                return tuple(Named(repo, repo) for repo in answer.repositories)
+            case "confluence_page":
+                if "Confluence" not in await self.held():
+                    return NotAdded()
+                try:
+                    pages = await self.confluence.reached()
+                except ConfluenceError as error:
+                    return Unreached(str(error))
+                return tuple(Named(page.id, page.name) for page in pages)
 
     async def find(self, kind: PlaceKind, value: str) -> Found:
         now = self.clock()
@@ -78,7 +101,7 @@ class KeyPlaces:
     async def _look(self, kind: PlaceKind, value: str) -> Found:
         match kind:
             case "jira_project":
-                projects = await self.jira_projects()
+                projects = await self.listed("jira_project")
                 if not isinstance(projects, Sequence):
                     return projects
                 return next((p for p in projects if p.value == value), None)

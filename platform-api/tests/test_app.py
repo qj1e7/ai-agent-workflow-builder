@@ -154,6 +154,7 @@ ROUTES = {
     ("GET", "/api/v1/settings/history"),
     ("GET", "/api/v1/settings/approval"),
     ("PUT", "/api/v1/settings/approval"),
+    ("GET", "/api/v1/place-choices/{kind}"),
     ("GET", "/api/v1/settings/team-defaults"),
     ("PUT", "/api/v1/settings/team-defaults/{key}"),
     ("GET", "/api/v1/settings/systems"),

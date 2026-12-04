@@ -72,6 +72,10 @@ class FakePlaces:
             "repository": "github.com",
         }
     )
+    lists: dict[str, Sequence[Named] | Unreached | NotAdded] = field(
+        default_factory=lambda: {"repository": NotAdded(), "confluence_page": NotAdded()}
+    )
+    """What each other system's key can see, by kind."""
     asked: list[tuple[str, str]] = field(default_factory=list[tuple[str, str]])
 
     async def host(self, kind: LinkKind) -> str | None:
@@ -85,8 +89,8 @@ class FakePlaces:
             return next((p for p in self.projects if p.value == value), None)
         return None
 
-    async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
-        return self.projects
+    async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
+        return self.projects if kind == "jira_project" else self.lists[kind]
 
     async def now(self) -> Mapping[str, SystemNow]:
         return self.systems

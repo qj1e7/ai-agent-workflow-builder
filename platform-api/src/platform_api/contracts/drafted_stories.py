@@ -24,9 +24,11 @@ from platform_api.builder.drafted_views import (
     DeployView,
     DeployWriteView,
     DraftAnswerIn,
+    DraftChoiceView,
     DraftedItemView,
     DraftedListView,
     DraftedSandboxView,
+    PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
     DISCARDED,
@@ -526,6 +528,19 @@ def drafted_fixtures() -> dict[str, WireModel]:
                     setting="repository",
                 )
             ],
+        ),
+        "builder/place-choices.github_repo.json": PlaceChoicesOut(
+            kind="github_repo",
+            choices=[
+                DraftChoiceView(value="langchain-ai/langgraph", label="langchain-ai/langgraph"),
+                DraftChoiceView(value="codesparks/ops-runbooks", label="codesparks/ops-runbooks"),
+            ],
+            why_short=None,
+        ),
+        "builder/place-choices.confluence_page.json": PlaceChoicesOut(
+            kind="confluence_page",
+            choices=[DraftChoiceView(value="123456", label="Software inventory")],
+            why_short="Confluence could not list the pages (503).",
         ),
         "builder/drafted.answer.link.json": DraftAnswerIn(
             revision=2,

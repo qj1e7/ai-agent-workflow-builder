@@ -8,7 +8,7 @@ read only: a project, a page or a repository the system doesn't hold is refused.
 Pure, but for the Reach port the platform fills in."""
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal, Protocol
 from urllib.parse import parse_qs, urlsplit
@@ -74,9 +74,28 @@ class Reach(Protocol):
 
     async def find(self, kind: PlaceKind, value: str) -> Found: ...
 
-    async def jira_projects(self) -> Sequence[Named] | Unreached | NotAdded:
-        """Every project Jira's key can see."""
+    async def listed(self, kind: LinkKind) -> Sequence[Named] | Unreached | NotAdded:
+        """Every place of the kind the system's key can see, for a pick list: Jira's projects,
+        GitHub's repositories or Confluence's pages."""
         ...
+
+
+def ours_first(
+    ours: Iterable[Named], listed: Sequence[Named] | Unreached | NotAdded
+) -> tuple[tuple[Named, ...], str | None]:
+    """A pick list: the team's own places first, then each other one the system's key can see,
+    each by the system's own name when it gives one, and why some may be missing. A system
+    nobody added gives only the team's own, with no words. One that didn't answer gives them
+    with its own words."""
+    mine = {named.value: named for named in ours}
+    match listed:
+        case Unreached(words):
+            return tuple(mine.values()), words
+        case NotAdded():
+            return tuple(mine.values()), None
+        case _:
+            reached = {named.value: named for named in listed}
+            return tuple({**mine, **reached}.values()), None
 
 
 @dataclass(frozen=True)

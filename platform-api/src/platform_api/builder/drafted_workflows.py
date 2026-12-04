@@ -112,6 +112,7 @@ from platform_api.builder.place_links import (
     NotAdded,
     Unreached,
     named_by,
+    ours_first,
 )
 from platform_api.builder.simulation_views import SimulationView
 from platform_api.builder.simulations import (
@@ -2093,6 +2094,16 @@ class DraftedWorkflows:
         options, _ = await self._options_listed()
         return options
 
+    async def choices(
+        self, kind: Literal["repository", "confluence_page"]
+    ) -> tuple[tuple[Named, ...], str | None]:
+        """A pick list for a place (DG15): the team's own repositories or pages first, then each
+        other one the system's key can see, and why some may be missing."""
+        source = GITHUB_RELEASES if kind == "repository" else CONFLUENCE_PAGE
+        own = sorted(await self._facts.sources.places(source), key=lambda place: place.id)
+        listed = NotAdded() if self._places is None else await self._places.listed(kind)
+        return ours_first((Named(place.id, place.name) for place in own), listed)
+
     async def _options_listed(self) -> tuple[DrafterFacts, str | None]:
         """The team's own data, and when Slack last listed its channels once it stopped
         answering, in the team's time, as 10:05."""
@@ -2103,7 +2114,7 @@ class DraftedWorkflows:
         )
         known = await self._facts.known()
         pages = await self._facts.sources.places(CONFLUENCE_PAGE)
-        repositories = await self._facts.sources.places(GITHUB_RELEASES)
+        repositories, _ = await self.choices("repository")
         when = (
             f"{listed.as_of.astimezone(ZoneInfo(self._zone)):%H:%M}"
             if listed.stale and listed.as_of is not None
@@ -2112,13 +2123,13 @@ class DraftedWorkflows:
         # A Read's and n8n's Jira block's project is any Jira's key can see. One a change lands
         # in is one of the team's own, which its question offers alone (DG14).
         ours = sorted({project for places in known.writes.values() for project in places})
-        reached = () if self._places is None else await self._places.jira_projects()
+        reached = () if self._places is None else await self._places.listed("jira_project")
         seen = [] if isinstance(reached, Unreached | NotAdded) else list(reached)
         projects = [*ours, *sorted(n.value for n in seen if n.value not in ours)]
         return DrafterFacts(
             jira_projects=projects[:JIRA_LISTED],
             confluence_pages=sorted(page.id for page in pages),
-            repositories=sorted(repo.id for repo in repositories),
+            repositories=[repo.value for repo in repositories],
             channels=listed.channels,
             jira_writes=ours,
             names={n.value: n.name for n in seen} | {page.id: page.name for page in pages},

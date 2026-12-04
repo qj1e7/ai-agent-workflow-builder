@@ -1,4 +1,5 @@
-from typing import Annotated
+from collections.abc import Mapping
+from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
@@ -8,12 +9,14 @@ from platform_api.builder.drafted_views import (
     DeployDecisionIn,
     DraftAnswerIn,
     DraftChangeIn,
+    DraftChoiceView,
     DraftDeployIn,
     DraftedListView,
     DraftedWorkflowView,
     DraftInN8nIn,
     DraftSimulationIn,
     DraftWorkflowIn,
+    PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
     DraftedWorkflows,
@@ -22,7 +25,7 @@ from platform_api.builder.drafted_workflows import (
     Refused,
     Unavailable,
 )
-from platform_api.builder.http import operators_only
+from platform_api.builder.http import Operator, operators_only
 from platform_api.builder.refinements import OFF
 from platform_api.shared import Principal
 from platform_api.wire import error_response
@@ -133,6 +136,34 @@ async def list_drafted(
     use_case_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
 ) -> DraftedListView:
     return await drafted.listed(principal, use_case_id)
+
+
+CARD_PLACES: Final[Mapping[str, Literal["repository", "confluence_page"]]] = {
+    "github_repo": "repository",
+    "confluence_page": "confluence_page",
+}
+"""The kind of place each set-up card input names."""
+
+
+@router.get(
+    "/place-choices/{kind}",
+    description="A set-up card input's pick list (DG15): a GitHub repository or a Confluence "
+    "page, the team's own first, then each other one the system's key on Settings, Systems can "
+    "see, read only and kept half a minute. A system nobody added, or one that didn't answer, "
+    "gives only the team's own, and why_short says why when it didn't answer. Operators only.",
+    responses={**OPERATORS_ONLY},
+)
+async def read_place_choices(
+    kind: Literal["github_repo", "confluence_page"],
+    principal: Operator,
+    drafted: CurrentDrafted,
+) -> PlaceChoicesOut:
+    offered, why = await drafted.choices(CARD_PLACES[kind])
+    return PlaceChoicesOut(
+        kind=kind,
+        choices=[DraftChoiceView(value=n.value, label=n.name) for n in offered],
+        why_short=why,
+    )
 
 
 @router.get(
