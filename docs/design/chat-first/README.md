@@ -332,3 +332,13 @@ Where to click: set "Why it stopped" to "A field moved", open the run as Alice, 
 Open point: after a discard the sketch offers "Fix it for me" again, as it does after a decline. The plan does not say.
 
 New words for the team lead to confirm: "Discard", "Discard this fix? You can’t get it back.", "Discard this fix? Its waiting approval is withdrawn, and you can’t get it back.", "Keep the fix", "Yes, discard it", "Discarded by Alice. Nothing changed.", "Alice discarded the fix. Nothing changed." (the log line), "Discarded" (the pill) and "Withdrawn, because the fix was discarded. Nothing changed."
+
+### Settings, Systems shows Jira twice (DG13)
+
+Two cards. "Jira" is Jira's System key, where our reads and n8n's Jira block go. It keeps Update, Renew and Check now, and says "Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read." (the Portal's words, from the system catalogue). "Jira, for approved changes" is the account our Make the approved changes block writes with. It is set in the platform's settings, so it has no form, no Update and no status. Everyone sees both, and an Operator can change only the first.
+
+Where to click: Settings, Systems, as Alice and as Bob.
+
+Open points: the Portal's Systems tab does not draw the second card yet, so its words come from the brief. The sketch's canvas still names the block "Make approved changes", and the brief says "Make the approved changes". Which one?
+
+New words for the team lead to confirm: "System key. Our reads and n8n’s Jira block go here.", "Jira, for approved changes", "Set in the platform’s settings, not here." and "The account our Make the approved changes block writes with, after an Approver says yes." The "Workflows read whatever…" sentence is the Portal's.

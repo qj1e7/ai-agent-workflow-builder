@@ -4090,6 +4090,11 @@ function canDo(S) {
   const grp = (t, items) => `<div><dt>${nw(t)}</dt><dd>${items.length ? `<ul>${items.map((u) => `<li>${nw(u)}</li>`).join('')}</ul>` : `<span class="muted small">${nw('Nothing yet')}</span>`}</dd></div>`;
   return `<dl class="uses can" aria-label="What workflows can do with ${S.name}">${grp('Reads', S.r)}${grp('Changes', [...S.p, ...S.c, ...S.n])}</dl>`;
 }
+const JIRA_READS = 'Workflows read whatever this key can read, for anyone who builds them. Use a key that sees only what the team should read.';
+/* Our Make the approved changes block writes with its own Jira account, set in the platform’s settings, so it is no form here (DG13). */
+const jiraWriteCard = () => `<article class="conn" aria-label="Jira, for approved changes"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON.write}</span><div><h4 class="conn-name">${nw('Jira, for approved changes')}</h4><p class="conn-when">${nw('Set in the platform’s settings, not here.')}</p></div></div>
+    <p class="s">${nw('The account our Make the approved changes block writes with, after an Approver says yes.')}</p>
+    <dl class="uses can" aria-label="What approved changes can do in Jira"><div><dt>${nw('Changes')}</dt><dd><ul>${CAT.jira.c.map((u) => `<li>${nw(u)}</li>`).join('')}</ul></dd></div></dl></article>`;
 function connCard(id) {
   const S = CAT[id];
   const c = CONN[id];
@@ -4106,7 +4111,7 @@ function connCard(id) {
   const fixBtn = can && !open ? `<button class="btn${urgent ? '' : ' ghost'} sm" type="button" data-csopen="${id}|settings">${nw(urgent ? `${verb(id)} ${n}` : `Update ${n}`)}</button>` : '';
   const foot = `${c.st === 'ok' ? check : ''}${fixBtn}`;
   return `<article class="conn${open ? ' open' : ''}" aria-label="${n}"><div class="conn-top"><span class="sys" aria-hidden="true">${ICON[S.ic]}</span><div><h4 class="conn-name">${n}</h4><p class="conn-when">${nw(when)}</p></div><span class="conn-tags">${S.practice ? `<span class="tag">${nw('Practice copy')}</span>` : ''}<span class="pill" data-s="${ST[c.st][1]}">${nw(ST[c.st][0])}</span></span></div>
-    ${canDo(S)}${note}
+    ${jira ? `<p class="s">${nw('System key. Our reads and n8n’s Jira block go here.')}</p>` : ''}${canDo(S)}${jira ? `<p class="small muted">${nw(JIRA_READS)}</p>` : ''}${note}
     ${open ? `<div data-live="cset" data-id="${id}" data-where="settings"></div>` : ''}
     ${foot ? `<div class="conn-foot">${foot}</div>` : ''}</article>`;
 }
@@ -4118,7 +4123,7 @@ function connHTML() {
   return `<p class="health"><span class="hdots" aria-hidden="true">${ids.map((i) => `<i class="${CONN[i].st === 'bad' ? 'bad' : ''}"></i>`).join('')}</span><span><b>${nw(`${ok} of ${ids.length} working.`)}</b> ${nw('A check only reads, so it never changes anything.')}</span>${can && !adding ? `<button class="btn sm" type="button" data-csopen="|settings" style="margin-inline-start:auto">${nw('Add a system')}</button>` : ''}</p>
   <p class="small muted">${nw(can ? 'Any Operator can add, update or fix a system. Nobody sees a key after it is saved.' : 'Everyone can see if a system works. Operators add, update and fix them.')}</p>
   ${adding ? '<div data-live="cset" data-id="" data-where="settings"></div>' : ''}
-  <div class="conn-grid">${ids.map(connCard).join('')}</div>`;
+  <div class="conn-grid">${ids.map((i) => connCard(i) + (i === 'jira' ? jiraWriteCard() : '')).join('')}</div>`;
 }
 const DEFROWS = [
   { id: 'jira', label: 'Jira project', place: 'jira' },
