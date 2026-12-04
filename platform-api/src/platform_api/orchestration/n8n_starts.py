@@ -4,7 +4,9 @@
 Each start names a nonce our API issued for exactly one pending run. Run now sends it signed to
 the workflow's Start from the Portal trigger, which n8n runs as mode webhook. A test run hands it
 to n8n's run of the draft as the trigger's output, so the draft runs without being published. The
-first block's call links the execution to the run by that nonce (2.3), never by the start alone.
+first block's call links the execution to the run by that nonce (2.3), never by the start alone,
+or, when no block of ours calls, the sweep finds it by that nonce in n8n's own record. Before a
+start goes to the trigger, the version n8n runs live gets the check that first call makes.
 """
 
 from collections.abc import Mapping
