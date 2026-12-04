@@ -68,6 +68,13 @@ describe('drafted workflow words', () => {
     expect(stillMoving({ state: 'draft' })).toBe(false)
   })
 
+  it('keeps reading while a deploy that began is still on its way to live, whatever the card’s own state says, until it ends', () => {
+    const deploy = (state: NonNullable<DeployApprovalView['deploy']>['state'], stuck = false) => ({ ...(deployApproval.deploy as NonNullable<DeployApprovalView['deploy']>), state, stuck })
+    for (const state of ['pressed', 'approved', 'approval_off', 'moved', 'tested'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(true)
+    for (const state of ['on', 'test_failed', 'failed', 'declined'] as const) expect(stillMoving({ state: 'draft', deploy: deploy(state) }), state).toBe(false)
+    expect(stillMoving({ state: 'draft', deploy: deploy('moved', true) }), 'a deploy n8n didn’t take stands still').toBe(false)
+  })
+
   it('reads an approval page again while what came after the yes still moves, and stops once it settles', () => {
     const approved = (after_yes: AfterYesView | null, deploy: DeployApprovalView['deploy'] = null) => ({ approval: { status: 'approved' as const }, deploy, after_yes })
     const at = (state: NonNullable<DeployApprovalView['deploy']>['state']) => ({ ...(deployApproval.deploy as NonNullable<DeployApprovalView['deploy']>), state })
