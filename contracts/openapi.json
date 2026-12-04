@@ -15675,6 +15675,36 @@
         "minLength": 1,
         "type": "string"
       },
+      "RunBlocksView": {
+        "additionalProperties": false,
+        "description": "Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.\nIt names no more than those steps already show.",
+        "properties": {
+          "from_n8n": {
+            "description": "n8n's own record of the ended run was read, so a block that is not in states never ran.",
+            "title": "From N8N",
+            "type": "boolean"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "states": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NodeState"
+            },
+            "description": "As RunN8nView's states.",
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_id",
+          "states",
+          "from_n8n"
+        ],
+        "title": "RunBlocksView",
+        "type": "object"
+      },
       "RunCreated": {
         "additionalProperties": false,
         "properties": {
@@ -27449,6 +27479,97 @@
         "summary": "Get Run",
         "tags": [
           "orchestration"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/blocks": {
+      "get": {
+        "description": "Which of a run's blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, for the steps view that everyone signed in reads. Once n8n's own record of the ended run is read (from_n8n), a block that is not in states never ran.",
+        "operationId": "run_blocks_api_v1_runs__run_id__blocks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunBlocksView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list. Ask an Operator to add you"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          }
+        ],
+        "summary": "Run Blocks",
+        "tags": [
+          "builder"
         ]
       }
     },

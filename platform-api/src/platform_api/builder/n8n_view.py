@@ -89,6 +89,18 @@ class RunN8nView(WireModel):
     )
 
 
+class RunBlocksView(WireModel):
+    """Which of a run's blocks ran, by name, as RunN8nView says it, for the steps everyone reads.
+    It names no more than those steps already show."""
+
+    run_id: RunId
+    states: dict[str, NodeState] = Field(description="As RunN8nView's states.")
+    from_n8n: bool = Field(
+        description="n8n's own record of the ended run was read, so a block that is not in "
+        "states never ran."
+    )
+
+
 class RunsReader(Protocol):
     async def read(self, run_id: RunId) -> RunInN8n | None: ...
 

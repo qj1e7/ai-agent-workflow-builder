@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from platform_api.auth import SIGNED_IN, CurrentPrincipal
 from platform_api.builder.http import NO_SUCH, NOT_FOUND
-from platform_api.builder.n8n_view import InN8nViews, RunN8nView, UseCaseN8nView
+from platform_api.builder.n8n_view import InN8nViews, RunBlocksView, RunN8nView, UseCaseN8nView
 from platform_api.orchestration import NO_ACCESS
 from platform_api.shared import Principal, RunId
 from platform_api.wire import error_response
@@ -60,3 +60,19 @@ async def run_in_n8n(run_id: RunId, principal: N8nViewer, views: CurrentViews) -
     if view is None:
         raise HTTPException(404, "No such run")
     return view
+
+
+@router.get(
+    "/runs/{run_id}/blocks",
+    description="Which of a run's blocks ran, by name, as GET /api/v1/runs/{run_id}/n8n says it, "
+    "for the steps view that everyone signed in reads. Once n8n's own record of the ended run is "
+    "read (from_n8n), a block that is not in states never ran.",
+    responses={**SIGNED_IN, 404: error_response("No such run")},
+)
+async def run_blocks(
+    run_id: RunId, principal: CurrentPrincipal, views: CurrentViews
+) -> RunBlocksView:
+    view = await views.run(run_id)
+    if view is None:
+        raise HTTPException(404, "No such run")
+    return RunBlocksView(run_id=run_id, states=view.states, from_n8n=view.from_n8n)
