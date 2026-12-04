@@ -695,6 +695,28 @@ async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next
     assert e.records.retries == []
 
 
+async def test_a_run_n8n_waits_in_with_no_time_limit_offers_report_instead_of_waiting(
+    e: Engine, postgres: PostgresUrls
+):
+    """W7c review, minor 4: n8n waits with no time limit for an answer nobody sends a stopped run,
+    so the page waited for n8n to end the run, reading again every 3 s with no button."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    del e.failures.failed[execution]
+    e.failures.waits_for_good.add(execution)
+    waits = (
+        "This run is still waiting in n8n for an answer, with no time limit, so it can’t be "
+        "retried."
+    )
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert (said["retry"]["possible"], said["next"]) == (False, "report")
+    assert said["safe_to_retry"] == f"No. {waits}"
+    assert await e.orchestrator.retry(run_id, ALICE) == NotRetryable(waits)
+    await e.tick(timedelta(seconds=3))
+    assert [post["kind"] for post in e.trigger.posts] == ["run_now"], "nothing started again"
+
+
 async def test_safety_a_run_stopped_while_it_waited_for_a_yes_starts_again_and_asks_again(
     e: Engine,
 ):

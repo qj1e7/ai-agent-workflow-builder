@@ -598,6 +598,30 @@ async def test_an_execution_n8n_still_runs_or_waits_in_is_still_running() -> Non
         assert await failures.failure(N8nExecutionId(status)) == StillRunning(), status
 
 
+@pytest.mark.parametrize(
+    ("status", "wait_till", "for_good"),
+    [
+        ("waiting", "3000-01-01T00:00:00.000Z", True),
+        ("waiting", None, True),
+        ("waiting", "2026-12-04T07:46:58.941Z", False),
+        ("running", None, False),
+        ("new", None, False),
+    ],
+)
+async def test_an_execution_n8n_waits_in_with_no_time_limit_is_told_from_one_that_runs(
+    status: str, wait_till: str | None, for_good: bool
+) -> None:
+    """W7c review, minor 4: n8n waits with no time limit until 3000-01-01, as our Ask an Approver
+    does (spike q4b-waiting and q9-after-restart), and such a wait never ends by itself. A Wait
+    with a time ends at it (q4-waiting)."""
+    n8n = FakeN8n()
+    n8n.execution("45", status, wait_till=wait_till)
+
+    found = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert found == StillRunning(waits_without_limit=for_good)
+
+
 STOPPED_BEFORE_THE_WRITE = {
     "Start from the Portal": (TYPE_OF["start"], 1, {}),
     "Record the run": (TYPE_OF["record"], 1, {}),
