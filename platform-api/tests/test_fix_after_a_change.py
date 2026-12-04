@@ -7,7 +7,9 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.changes import candidate_of
+from platform_api.builder.drafted_workflows import WHY_NOT
 from platform_api.builder.fixes import NOT_HELD
 from platform_api.builder.layout import START, lay_out
 from platform_api.builder.versions import (
@@ -20,10 +22,12 @@ from platform_api.builder.versions import (
     run_digest,
 )
 from platform_api.db import json
-from platform_api.orchestration import TYPE_OF, sandbox_form, workflow_digest
+from platform_api.orchestration import TYPE_OF, KnownOptions, sandbox_form, workflow_digest
+from platform_api.orchestration.approvals import Refusal
 from platform_api.shared import RunId, UserId
 from tests.test_block_errors import expression_stop
-from tests.test_fix_approval import MOVED_FIELD, PROPOSE, RUN, FixLab, fix_lab
+from tests.test_drafted_workflows import Facts
+from tests.test_fix_approval import ALL_PASSED, MOVED_FIELD, PROPOSE, RUN, FixLab, fix_lab
 from tests.test_layout import AGENT_CARDS
 
 pytestmark = pytest.mark.anyio
@@ -305,6 +309,80 @@ async def test_a_planner_layout_is_offered_a_fix_from_its_own_document(fix_lab: 
     [note] = [n for n in laid.document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
     assert "Laid out by the Planner." in note["parameters"]["content"]
     assert "Workflow drafter" not in note["parameters"]["content"]
+
+
+CARD_INPUTS = {
+    "crd_sprint_digest": {"Jira project": None, "Since": None},
+    VERSION_CHECKER_ID: {"GitHub repository": None, "Jira project": None},
+}
+
+
+async def cards_known(facts: Facts) -> KnownOptions:
+    """The team's lists with the Planner layout's two agent cards, and an input Since that the
+    Sprint digest card takes too."""
+    return KnownOptions(frozenset(CARD_INPUTS), facts.writes, CARD_INPUTS, {})
+
+
+async def test_the_person_who_described_a_planner_layout_never_approves_its_fix(
+    fix_lab: FixLab, monkeypatch: pytest.MonkeyPatch
+):
+    """The Fable review of W10b, minor 4 (P4): Alice described the workflow and the Planner
+    laid it out, Bob turned it on, and Carol asked for the fix and pressed Deploy to live. The
+    version names no author, so only the workflow's owner makes Alice a party. Dave, who had no
+    part, decides."""
+    monkeypatch.setattr(Facts, "known", cards_known)
+    use_case_id = await planner_layout(fix_lab)
+    async with fix_lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET published_by = 'bob', published_in = 'portal'"
+            " WHERE use_case_id = %s AND version = 1",
+            (use_case_id,),
+        )
+    fix_lab.records.stopped_at = "Sprint digest"
+    stopped = await expression_stop({"name": "Sprint digest", "type": TYPE_OF["agent"]})
+    await fix_lab.stop(use_case_id, stopped)
+    asked = await fix_lab.ask(user="carol")
+    plan = fix_lab.stopped()
+    since = {"name": "Since", "value": "={{ $json.since }}"}
+    blocks = [
+        b.model_copy(
+            update={
+                "parameters": {
+                    **b.parameters,
+                    "inputs": {"input": [*b.parameters["inputs"]["input"], since]},
+                }
+            }
+        )
+        if b.name == "Sprint digest"
+        else b
+        for b in plan.blocks
+    ]
+    fixed = plan.model_copy(update={"blocks": blocks})
+    await fix_lab.fixes.simulated_on(asked["fix_id"], fixed, ALL_PASSED)
+    stored = await fix_lab.internal(
+        "/revisions", {"version": fixed.model_dump(mode="json"), "cause": CAUSE_IN_THE_DIGEST}
+    )
+    assert stored.status_code == 200, stored.text
+    assert (await fix_lab.propose(**stored.json())).json() == {"refused": None}
+    pressed = await fix_lab.deploy(asked["fix_id"], "carol")
+    assert pressed.status_code == 202, pressed.text
+    approval_id = pressed.json()["approval_id"]
+
+    state = await fix_lab.lab.approvals.latest(asked["fix_id"])
+    assert state is not None and state.request.parties == {"alice", "bob", "carol"}
+    page = await fix_lab.page(approval_id, user="alice")
+    assert (page["you_can_decide"], page["why_not"]) == (False, WHY_NOT[Refusal.OWN_WORK])
+    own = await fix_lab.decide(approval_id, "alice")
+    assert (own.status_code, own.json()) == (403, {"detail": WHY_NOT[Refusal.OWN_WORK]})
+    assert (await fix_lab.page(approval_id, user="dave"))["you_can_decide"] is True
+
+
+CAUSE_IN_THE_DIGEST = {
+    "failed_part": ["Sprint digest"],
+    "system": None,
+    "failure_kind": "changed_field",
+    "detail": "since",
+}
 
 
 # A plan read back must lay out to the version's own document (the Fable review of W10b, minor 3)
