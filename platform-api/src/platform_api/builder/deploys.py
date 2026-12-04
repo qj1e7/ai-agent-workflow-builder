@@ -1013,6 +1013,28 @@ async def counted(conn: Connection, use_case_id: str, run_digest: str) -> Deploy
     return None if row is None else _deploy(row)
 
 
+async def never_deployed(conn: Connection, use_case_ids: Sequence[str]) -> set[str]:
+    """Of these workflows, the ones whose version in use no record counts for (`counted`), so
+    each run stops at its first call, while none of their deploys is past its approval on its
+    way to on. A version with no digest yet is left out, as is one whose record waits for the
+    worker to fill its run digest (`_fill`)."""
+    rows = await (
+        await conn.execute(
+            "SELECT u.use_case_id FROM builder.use_cases u JOIN builder.use_case_versions v"
+            " ON v.use_case_id = u.use_case_id AND v.version = u.current_version"
+            " WHERE u.use_case_id = ANY(%s) AND v.digest IS NOT NULL AND NOT EXISTS ("
+            " SELECT 1 FROM builder.deploys d WHERE d.use_case_id = u.use_case_id"
+            " AND d.state IN ('on', 'carried') AND (d.run_digest = v.digest"
+            " OR d.run_digest IS NULL AND d.version = u.current_version)"
+            ") AND NOT EXISTS ("
+            " SELECT 1 FROM builder.deploys d WHERE d.use_case_id = u.use_case_id"
+            " AND d.state = ANY(%s))",
+            (list(use_case_ids), sorted(WORKED)),
+        )
+    ).fetchall()
+    return {row["use_case_id"] for row in rows}
+
+
 async def counted_before(conn: Connection, deploy: Deploy) -> Deploy | None:
     """The newest other record that counted for the deploy's version when it was pressed, as
     Deploy to live again's approval page compares them."""

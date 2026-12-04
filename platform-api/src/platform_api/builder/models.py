@@ -413,6 +413,13 @@ class UseCaseView(WireModel):
         "Deploy to live was pressed on that version, with the last renewal. A renewal pauses "
         "nothing (ADR 0061, section 4), so the workflow says it. Empty otherwise.",
     )
+    not_deployed: str | None = Field(
+        default=None,
+        description="Why every run of it is refused although it is on or paused, in words with "
+        "the next step: no deploy record counts for its version in use, as for one kept from "
+        "n8n's editor, or saved while paused, before Deploy to live. While it is on it needs a "
+        "fix (needs_you). Null when a record counts, and for a draft.",
+    )
 
 
 class UseCaseList(WireModel):
@@ -1153,7 +1160,7 @@ class DraftList(WireModel):
     )
 
 
-FixReason = Literal["cant_run"]
+FixReason = Literal["cant_run", "not_deployed"]
 
 
 def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
@@ -1163,9 +1170,12 @@ def off_workflows(views: Iterable[UseCaseView]) -> set[UseCaseId]:
 
 
 def fix_of(view: UseCaseView) -> FixReason | None:
-    """Why a workflow that is on can't run: its version in use has a stop, which its page says
-    how to fix to both roles. A risk note never is one. A workflow that could not move to n8n has
-    no button, so it is not here. One rule for the pill and for Home's Needs you row."""
-    if view.state != "on" or view.grade != "cant_run":
+    """Why a workflow that is on can't run: no deploy record counts for its version in use, or
+    it has a stop, which its page says how to fix to both roles. A risk note never is one. A
+    workflow that could not move to n8n has no button, so it is not here. One rule for the pill
+    and for Home's Needs you row, so a workflow whose every run is refused never reads On."""
+    if view.state != "on":
         return None
-    return view.grade
+    if view.not_deployed is not None:
+        return "not_deployed"
+    return "cant_run" if view.grade == "cant_run" else None

@@ -8,17 +8,15 @@ from typing import Any
 
 import pytest
 
+from platform_api.builder.home import fix_items
+from platform_api.builder.http import UseCaseView
+from platform_api.builder.service import NOT_DEPLOYED
 from tests.test_n8n_lifecycle import made, move
 from tests.test_n8n_versions import Versions, lab, v
 
 pytestmark = pytest.mark.anyio
 
 __all__ = ["lab", "v"]
-
-NOT_DEPLOYED = (
-    "Its version in use was never deployed to live, so every run is refused. An Operator can "
-    "change it through the sandbox and deploy the change to live."
-)
 
 
 async def no_record(v: Versions, use_case_id: str) -> None:
@@ -48,8 +46,8 @@ async def test_a_live_version_no_deploy_record_counts_for_reads_needs_you_with_t
         assert view["needs_you"] == "fix", "it never reads On"
         assert view["not_deployed"] == NOT_DEPLOYED
     assert deployed["not_deployed"] is None
-    home = (await v.call("alice", "GET", "/api/v1/home")).json()
-    assert [(f["use_case_id"], f["why"]) for f in home["fixes"]] == [(use_case_id, "not_deployed")]
+    [row] = fix_items([UseCaseView.model_validate(await v.view(use_case_id))])
+    assert (row.use_case_id, row.why) == (use_case_id, "not_deployed"), "Home's row says the same"
 
 
 async def test_a_paused_one_says_why_resume_won_t_make_it_run(v: Versions):

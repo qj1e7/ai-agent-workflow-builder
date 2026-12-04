@@ -9044,8 +9044,11 @@
             "type": "string"
           },
           "why": {
-            "const": "cant_run",
-            "description": "Why it can't run: its version in use has a stop the safety checker found.",
+            "description": "Why it can't run: no deploy record counts for its version in use (not_deployed), or it has a stop the safety checker found (cant_run).",
+            "enum": [
+              "cant_run",
+              "not_deployed"
+            ],
             "title": "Why",
             "type": "string"
           }
@@ -19677,6 +19680,18 @@
             ],
             "description": "When the workflow next runs on its own. Null while it is a draft, while it is paused, while its schedule is held because the owner can no longer run it, and for a workflow with no schedule.",
             "title": "Next Run At"
+          },
+          "not_deployed": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why every run of it is refused although it is on or paused, in words with the next step: no deploy record counts for its version in use, as for one kept from n8n's editor, or saved while paused, before Deploy to live. While it is on it needs a fix (needs_you). Null when a record counts, and for a draft.",
+            "title": "Not Deployed"
           },
           "owner": {
             "title": "Owner",

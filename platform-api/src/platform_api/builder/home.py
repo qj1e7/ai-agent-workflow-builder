@@ -195,7 +195,8 @@ class FixItem(WireModel):
     use_case_id: str
     use_case_name: str
     why: FixReason = Field(
-        description="Why it can't run: its version in use has a stop the safety checker found."
+        description="Why it can't run: no deploy record counts for its version in use "
+        "(not_deployed), or it has a stop the safety checker found (cant_run)."
     )
 
 

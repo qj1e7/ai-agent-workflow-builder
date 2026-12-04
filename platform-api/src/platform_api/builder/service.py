@@ -27,6 +27,7 @@ from platform_api.builder.deploys import (
     carry_from,
     counted,
     keys_renewed,
+    never_deployed,
 )
 from platform_api.builder.drafts import Drafts, TooManyDrafts
 from platform_api.builder.fixes import STALE
@@ -338,6 +339,7 @@ def _view(
     team_zone: str,
     moving: bool = False,
     keys_renewed: Sequence[KeyRenewedView] = (),
+    not_deployed: bool = False,
 ) -> UseCaseView:
     template = TEMPLATES[row["template"]]
     lifecycle = lifecycle_of(row)
@@ -385,6 +387,7 @@ def _view(
         made_in_n8n_by=row["made_in_n8n_by"],
         changed_outside=list(lifecycle.changes) if isinstance(lifecycle, ChangedOutside) else [],
         keys_renewed=list(keys_renewed),
+        not_deployed=NOT_DEPLOYED if not_deployed else None,
     )
 
 
@@ -505,6 +508,10 @@ class NoTestRun:
 
 NO_START = (
     "It has no Start from the Portal block, so the Portal can't start it. Add the block in n8n."
+)
+NOT_DEPLOYED = (
+    "Its version in use was never deployed to live, so every run is refused. An Operator can "
+    "change it through the sandbox and deploy the change to live."
 )
 STOPPED_TEST = "The draft in n8n can't run on this platform: {found} Fix it in n8n, then test it."
 UNREAD_TEST = "n8n did not show the draft, so no test run started. Try again in a minute."
@@ -771,6 +778,7 @@ class Builder:
         now = self._db.clock()
         moving = await self._moving(rows)
         renewed = await self._keys_renewed(rows)
+        unrecorded = await self._never_deployed(rows)
         views = [
             _view(
                 row,
@@ -781,6 +789,7 @@ class Builder:
                 self._zone,
                 row["use_case_id"] in moving,
                 renewed.get(row["use_case_id"], []),
+                row["use_case_id"] in unrecorded,
             )
             for row in rows
         ]
@@ -798,6 +807,19 @@ class Builder:
             )
             for view in views
         ]
+
+    async def _never_deployed(self, rows: Sequence[Mapping[str, Any]]) -> set[str]:
+        """The workflows on or paused in an n8n workflow of their own whose version in use no
+        deploy record counts for (`deploys.never_deployed`)."""
+        live = [
+            row["use_case_id"]
+            for row in rows
+            if _own(row) and _state(lifecycle_of(row)) in ("on", "paused")
+        ]
+        if not live:
+            return set()
+        async with self._db.connection("builder") as conn:
+            return await never_deployed(conn, live)
 
     async def _keys_renewed(
         self, rows: Sequence[Mapping[str, Any]]
