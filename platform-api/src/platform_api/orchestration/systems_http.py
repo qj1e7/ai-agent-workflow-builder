@@ -245,7 +245,7 @@ def approved_changes_out(found: ApprovedChanges | None) -> ApprovedChangesOut | 
 async def get_system_form(
     system: str, principal: CurrentPrincipal, keys: CurrentSystemKeys
 ) -> SystemFormOut:
-    match await keys.form(system):
+    match await keys.form_to_fill(system):
         case None:
             raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
         case Refused(words):

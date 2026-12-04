@@ -247,6 +247,10 @@ class PlatformKeys:
         """An Operator's key can be kept, sealed, so it can be made again."""
         return self._vault is not None
 
+    def given(self, system: str) -> N8nKey | None:
+        """The key Key Vault gives the system through the platform's settings, if any."""
+        return self._keys.get(cast(KeySystem, system))
+
     async def made(self) -> dict[str, MadeKey]:
         """Each key the platform made and n8n holds as it was made, by id. Only these pass the
         checker."""

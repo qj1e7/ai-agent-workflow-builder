@@ -62,7 +62,8 @@ class SystemJira:
         self._keys = keys
         self._settings = settings
         self._client = client
-        """For a key from the platform's settings, whose address the platform team chose."""
+        """For a key at an address the platform team chose: a key from the platform's settings,
+        or an Operator's at the Jira the settings name, such as the practice Jira."""
         self._vetted = vetted
         """For an Operator's key (platform_addresses.VettedTransport)."""
         self._writer = writer
@@ -81,7 +82,8 @@ class SystemJira:
             raise JiraUnavailable(CANT_READ)
         digest = _digest(key)
         if digest != self._last[0]:
-            client = self._client if key.from_settings else self._vetted
+            chosen = key.from_settings or key.address == self._settings.address
+            client = self._client if chosen else self._vetted
             self._last = (digest, reading(key, self._settings, client))
         return self._last[1]
 
