@@ -58,6 +58,7 @@ from platform_api.builder.lifecycle import (
 )
 from platform_api.builder.models import (
     ApprovalStepView,
+    BlockView,
     BuildLineView,
     CardChecked,
     CardDefinition,
@@ -124,6 +125,7 @@ from platform_api.builder.templates import (
     AGENT_CARDS,
     SOFTWARE_WATCHLIST,
     TEMPLATES,
+    Template,
     suggest_template,
 )
 from platform_api.builder.use_case_simulations import UseCaseSimulations
@@ -330,6 +332,15 @@ def _state(state: Lifecycle) -> UseCaseState:
             return "paused"
 
 
+def use_case_plan(
+    template: Template, cards: Sequence[CardView], document: Mapping[str, Any] | None
+) -> list[BlockView]:
+    """The line a run of the version in use draws, which its page, run line and sentence read."""
+    if template.key == AGENT_CARDS.key:
+        return plan_for_cards(cards) or block_steps(document)
+    return template_view(template).blocks
+
+
 def _view(
     row: Mapping[str, Any],
     agents: Sequence[PinnedAgent],
@@ -345,11 +356,7 @@ def _view(
     lifecycle = lifecycle_of(row)
     state = _state(lifecycle)
     held = schedule is not None and schedule.held is not None
-    plan = (
-        plan_for_cards([a.card for a in agents]) or block_steps(row["document"])
-        if template.key == AGENT_CARDS.key
-        else template_view(template).blocks
-    )
+    plan = use_case_plan(template, [a.card for a in agents], row["document"])
     return UseCaseView(
         use_case_id=row["use_case_id"],
         version=row["version"],
