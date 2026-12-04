@@ -125,10 +125,11 @@ class PlatformAddresses:
     """PRIVATE_SYSTEM_HOSTS: the hosts of systems on a private network, such as DevNet, that the
     team named. The DevNet move gives n8n the same names in N8N_SSRF_ALLOWED_HOSTNAMES."""
     browser_only_hosts: frozenset[str] = frozenset()
-    """The hosts the platform only hands to people's browsers and never calls, such as the
-    sandbox editor's sandbox.localhost, which may resolve to nothing inside platform-api (walk 4,
-    major 2). Each is still one of `hosts`, so it is refused by name, and its addresses count
-    whenever it resolves."""
+    """The hosts the platform only hands to people's browsers and never calls. One that names this
+    machine, such as the sandbox editor's sandbox.localhost, may resolve to nothing inside
+    platform-api (walk 4, major 2). Any other, such as the Portal's name on Azure, must resolve as
+    a called host must (the Fable review of walk 4's fixes, minor 1). Each is still one of
+    `hosts`, so it is refused by name, and its addresses count whenever it resolves."""
     _last: dict[str, frozenset[IpAddress]] = field(
         default_factory=dict[str, frozenset[IpAddress]], init=False, compare=False, repr=False
     )
@@ -163,13 +164,7 @@ class PlatformAddresses:
             own = {carried(own_ip) for own in self.hosts if (own_ip := _ip(own)) is not None}
             return _machine_or_cloud(ip) or carried(ip) in own
         short = {own.split(".")[0] for own in self.hosts if _ip(own) is None}
-        return (
-            host in self.hosts
-            or host in self.services
-            or host in short
-            or host in MACHINE
-            or host.endswith(".localhost")
-        )
+        return host in self.hosts or host in self.services or host in short or _machine(host)
 
     async def vetted(self, host: str) -> frozenset[IpAddress]:
         """The addresses `host` resolves to now, or none when it names one of the platform's own
@@ -187,7 +182,8 @@ class PlatformAddresses:
 
     async def _own_addresses(self) -> set[IpAddress] | None:
         """Every address a platform host resolves to now, or at its last good lookup while it
-        resolves to nothing. None when a host that isn't browser-only has never resolved."""
+        resolves to nothing. None when a host has never resolved, unless browsers alone use it and
+        it names this machine."""
         names = sorted(self.hosts | self.services)
         answers = await asyncio.gather(*(self.resolve(name) for name in names))
         own: set[IpAddress] = set()
@@ -195,7 +191,8 @@ class PlatformAddresses:
             if answer:
                 self._last[name] = answer
             known = answer or self._last.get(name, frozenset())
-            if not known and name in self.hosts and name not in self.browser_only_hosts:
+            may_be_unknown = name in self.browser_only_hosts and _machine(name)
+            if not known and name in self.hosts and not may_be_unknown:
                 return None
             own |= {carried(ip) for ip in known}
         return own
@@ -383,6 +380,11 @@ def _ip(host: str) -> IpAddress | None:
         return ip_address(host)
     except ValueError:
         return None
+
+
+def _machine(host: str) -> bool:
+    """A name for the machine the stack runs on."""
+    return host in MACHINE or host.endswith(".localhost")
 
 
 def _machine_or_cloud(ip: IpAddress) -> bool:
