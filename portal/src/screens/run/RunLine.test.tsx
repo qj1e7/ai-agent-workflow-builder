@@ -159,6 +159,18 @@ describe('the run line', () => {
     expect(html).toMatch(/class="[^"]*_arrive_[^"]*"[^>]*data-state="wait"/)
   })
 
+  it('draws no link into a step nothing leads into, as a block left unconnected in n8n (walk 8, major 3)', () => {
+    const stations = stationsOf(emptyModel, PLAN, 'Started by Alice')
+    const html = (unjoined?: ReadonlySet<string>) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <RunLine stations={stations} arrivedLive={null} settled={null} small noRun {...(unjoined ? { unjoined } : {})} />
+        </MemoryRouter>,
+      )
+    const all = links(html())
+    expect(links(html(new Set([stations[1]!.key])))).toEqual(all.slice(1))
+  })
+
   it('lets the keyboard reach the steps, so a line too long for its space can be scrolled', () => {
     for (const small of [false, true]) expect(line(replay(success), { small })).toMatch(/<div class="[^"]*_scroll_[^"]*" tabindex="0" role="group" aria-label="Steps">/)
   })

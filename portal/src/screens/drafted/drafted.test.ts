@@ -13,7 +13,7 @@ import waitingOff from '../../../../contracts/fixtures/builder/drafted.waiting-a
 import testFailed from '../../../../contracts/fixtures/builder/drafted.test-failed.json'
 import declined from '../../../../contracts/fixtures/builder/drafted.declined.json'
 import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
-import { addedWords, changingWords, declinedWords, deployLines, draftedPath, draftedPill, draftedRowWords, draftedTitle, settledWords, stationsOf, type DeployLine } from './drafted'
+import { addedWords, changingWords, declinedWords, deployLines, draftedPath, draftedPill, draftedRowWords, draftedTitle, settledWords, stepLineOf, type DeployLine } from './drafted'
 import { deployMoving, stillMoving } from '../../api/draftedQueries'
 
 describe('drafted workflow words', () => {
@@ -34,7 +34,7 @@ describe('drafted workflow words', () => {
   })
 
   it('leaves Start from the Portal out of the step line', () => {
-    const labels = stationsOf((ready as DraftedWorkflowView).blocks).map((station) => station.label)
+    const labels = stepLineOf((ready as DraftedWorkflowView).blocks).stations.map((station) => station.label)
     expect(labels[0]).toBe('Every Monday')
     expect(labels).not.toContain('Start from the Portal')
   })
@@ -42,9 +42,27 @@ describe('drafted workflow words', () => {
   it('leaves Record the run out of the step line, since the platform adds it after every trigger', () => {
     const blocks = (ready as DraftedWorkflowView).blocks
     const record = { name: 'Record the run', kind: 'record', badge: 'ours', tag: null, next: [] } as unknown as (typeof blocks)[number]
-    const labels = stationsOf([blocks[0]!, record, ...blocks.slice(1)]).map((station) => station.label)
+    const labels = stepLineOf([blocks[0]!, record, ...blocks.slice(1)]).stations.map((station) => station.label)
     expect(labels).not.toContain('Record the run')
     expect(labels[0]).toBe('Every Monday')
+  })
+
+  it('draws a link only into a step something leads into, through Record the run (walk 8, major 3)', () => {
+    type Block = DraftedWorkflowView['blocks'][number]
+    const block = (name: string, kind: string, ...to: string[]): Block => ({ name, kind, badge: 'n8n', tag: null, next: to.map((target) => ({ exit: null, to: target })) }) as unknown as Block
+    const manual = block('When clicking ‘Execute workflow’', 'manual')
+    const unwired = stepLineOf([block('Start from the Portal', 'start'), manual, block('Edit Fields', 'other')])
+    expect(unwired.stations.map((station) => station.label)).toEqual(['When clicking ‘Execute workflow’', 'Edit Fields'])
+    expect([...unwired.unjoined]).toEqual(unwired.stations.map((station) => station.key))
+
+    const fromStart = stepLineOf([block('Start from the Portal', 'start', 'Record the run'), manual, block('Record the run', 'record', 'Edit Fields'), block('Edit Fields', 'other')])
+    expect(fromStart.stations.map((station) => station.label)).toEqual(['Start from the Portal', 'When clicking ‘Execute workflow’', 'Edit Fields'])
+    const [start, trigger, edit] = fromStart.stations
+    expect(fromStart.unjoined.has(edit!.key)).toBe(false)
+    expect(fromStart.unjoined.has(trigger!.key) && fromStart.unjoined.has(start!.key)).toBe(true)
+
+    const { stations, unjoined } = stepLineOf((ready as DraftedWorkflowView).blocks)
+    expect(stations.slice(1).every((station) => !unjoined.has(station.key))).toBe(true)
   })
 
   it('names what the check added only when it added something', () => {
