@@ -17,7 +17,7 @@ from typing import Any, Final, Literal
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.monitoring import AgentEvent, PendingEvent, user_actor
+from platform_api.monitoring import AgentEvent, CannotRetry, PendingEvent, user_actor
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -174,7 +174,6 @@ from platform_api.orchestration.service import (
     ActiveModel,
     ActivityLogPort,
     CallbackMinter,
-    NotRetryable,
     approval_link,
     enqueue_announcement,
     request_for,
@@ -461,7 +460,7 @@ class NodeCalls:
 
     async def retry_from(
         self, workflow_id: str, execution: N8nExecutionId | None, test: bool
-    ) -> RetryFrom | NotRetryable:
+    ) -> RetryFrom | CannotRetry:
         """Where a failed run of this workflow may carry on from, by the checks its first call
         makes, made before n8n is asked for anything. n8n's own retry only from a stop at one of
         ours that calls the platform, whose call checks the version again. From any other stop,
@@ -469,7 +468,7 @@ class NodeCalls:
         starts again from its trigger: n8n's retry isn't a run by hand, so n8n may run a block
         that has pinned output for real, and the start checks every block has its pin."""
         if await self._workflows.deleted(workflow_id):
-            return NotRetryable(RETRY_DELETED)
+            return CannotRetry(RETRY_DELETED)
         own = await self._workflows.workflow(workflow_id)
         version = None
         if execution is not None:
@@ -478,12 +477,12 @@ class NodeCalls:
             if ran is not None and ran.version_id is not None:
                 version = await self._workflows.version(workflow_id, ran.version_id, ran.record)
         if (refused := retry_refusal(own, version, execution is not None, test)) is not None:
-            return NotRetryable(refused)
+            return CannotRetry(refused)
         if test or execution is None or self._failures is None:
             return FromTheTrigger()
         match await self._failures.failure(execution):
             case TryLater():
-                return NotRetryable(RETRY_UNREAD)
+                return CannotRetry(RETRY_UNREAD)
             case FailedExecution(block=block) if block is not None and calls_platform(
                 str(block.get("type"))
             ):

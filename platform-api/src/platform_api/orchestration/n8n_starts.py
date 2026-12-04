@@ -9,11 +9,12 @@ first block's call links the execution to the run by that nonce (2.3), never by 
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
 from platform_api.db import Database
+from platform_api.monitoring import CannotRetry
 from platform_api.orchestration.dispatch import DispatchFailure, DispatchRefused
 from platform_api.orchestration.n8n import N8nApi, N8nError, RetryRefused, StillRetrying
 from platform_api.orchestration.n8n_call_book import CallBook
@@ -54,6 +55,52 @@ async def issue_start(
     return SignedStart({"nonce": start.nonce, "kind": kind, "expires": expires}, signature)
 
 
+@dataclass(frozen=True)
+class StartRefusal:
+    """Why a start would be refused: as the start says it, which stops the run, and as a retry's
+    check says it before the press, with the step to take instead."""
+
+    said: str
+    retry: CannotRetry
+
+
+AT_THE_START = "so a retry would stop at the start."
+NO_START = StartRefusal(
+    NO_START_BLOCK,
+    CannotRetry(f"The workflow has no Start from the Portal block, {AT_THE_START}"),
+)
+DRAFT_MOVED = StartRefusal(
+    DRAFT_CHANGED,
+    CannotRetry(
+        f"The workflow changed in n8n after the platform checked it for this test run, "
+        f"{AT_THE_START} Do a test run again, so the platform checks it as n8n holds it now.",
+        "test_again",
+    ),
+)
+DRAFT_GONE = StartRefusal(
+    GONE_FROM_N8N, CannotRetry(f"n8n no longer has the workflow, {AT_THE_START}")
+)
+
+
+def draft_refusal(draft: Mapping[str, Any] | None, target: N8nTarget) -> StartRefusal | None:
+    """Why a test run of this draft would not start: n8n no longer has it, it isn't the draft
+    the platform checked, its blocks or its pins, or a block in it would run for real."""
+    if draft is None:
+        return DRAFT_GONE
+    if target.draft_version is not None and draft.get("versionId") != target.draft_version:
+        return DRAFT_MOVED
+    if target.draft_pins is not None and pins_digest(draft.get("pinData")) != target.draft_pins:
+        return DRAFT_MOVED
+    if unpinned := unpinned_for_tests(draft):
+        names = " and ".join(f"“{name}”" for name in unpinned)
+        retry = (
+            f"{names} would run for real in a test run, {AT_THE_START} Change it through a "
+            "sandbox copy."
+        )
+        return StartRefusal(would_run_for_real(unpinned), CannotRetry(retry, "change"))
+    return None
+
+
 def _words(error: Exception) -> str:
     """n8n's own words, or only the kind of a transport error, which may name an address."""
     return str(error) if isinstance(error, N8nError) else type(error).__name__
@@ -73,6 +120,12 @@ class RunStarts(Protocol):
     async def retry(self, execution_id: N8nExecutionId, workflow_id: str) -> RetryRefused | None:
         """None once n8n shows a retry of the execution. Raises DispatchFailure when n8n could
         not be asked, or has not shown one yet, to be tried again."""
+        ...
+
+    async def refusal(self, target: N8nTarget, kind: StartKind) -> StartRefusal | None:
+        """Why a start of this kind would be refused now, by the start's own check, read before
+        a retry is pressed. None when it would go, or when n8n can't be read, which the start
+        itself tries again."""
         ...
 
 
@@ -100,7 +153,7 @@ class N8nStarts:
         if self._secret is None:
             raise DispatchFailure("WAB_START_SECRET is not set, so no start can be signed")
         if target.webhook_id is None:
-            raise DispatchRefused(NO_START_BLOCK)
+            raise DispatchRefused(NO_START.said)
         signed = await issue_start(
             self._db, self._secret, run_id, kind, target.workflow_id, target.webhook_id
         )
@@ -122,19 +175,21 @@ class N8nStarts:
             start = await CallBook().issue_start(uow, run_id, "test", target.workflow_id)
         item = {"nonce": start.nonce, "kind": "test", "workflow_id": target.workflow_id}
         try:
-            draft = await self._api.draft(target.workflow_id)
-            if draft is None:
-                raise DispatchRefused(GONE_FROM_N8N)
-            if target.draft_version is not None and draft.get("versionId") != target.draft_version:
-                raise DispatchRefused(DRAFT_CHANGED)
-            pins = pins_digest(draft.get("pinData"))
-            if target.draft_pins is not None and pins != target.draft_pins:
-                raise DispatchRefused(DRAFT_CHANGED)
-            if unpinned := unpinned_for_tests(draft):
-                raise DispatchRefused(would_run_for_real(unpinned))
+            refused = draft_refusal(await self._api.draft(target.workflow_id), target)
+            if refused is not None:
+                raise DispatchRefused(refused.said)
             return N8nExecutionId(await self._api.run_draft(target.workflow_id, item))
         except (N8nError, httpx.HTTPError) as error:
             raise DispatchFailure(f"n8n did not run the draft: {_words(error)}") from None
+
+    async def refusal(self, target: N8nTarget, kind: StartKind) -> StartRefusal | None:
+        if kind != "test":
+            return NO_START if target.webhook_id is None else None
+        try:
+            draft = await self._api.draft(target.workflow_id)
+        except N8nError, httpx.HTTPError:
+            return None
+        return draft_refusal(draft, target)
 
     async def retry(self, execution_id: N8nExecutionId, workflow_id: str) -> RetryRefused | None:
         """A retry n8n did not answer in time counts only once n8n lists it, so a refusal n8n

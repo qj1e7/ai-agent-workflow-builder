@@ -359,8 +359,64 @@ def source_advice(stop: SourceStop) -> Advice:
     )
 
 
-def explain_failure(failure: RunFailedData, n8n_access: bool = False) -> Advice:
-    return for_reader(_advice_for(failure), n8n_access)
+type NextStep = Literal["report", "test_again", "change"]
+"""The one step a stop that can't be retried offers instead: Report to support, Do a test run
+again, or Change it."""
+
+
+@dataclass(frozen=True)
+class CanRetry:
+    """The platform's check lets a retry go now. `starts_again`: the run starts again from its
+    first step. Else it carries on at the step that stopped."""
+
+    starts_again: bool
+
+
+@dataclass(frozen=True)
+class CannotRetry:
+    """The platform's check refuses a retry now, in its own words, with the step to take
+    instead."""
+
+    why: str
+    next: NextStep = "report"
+
+
+type RetryCheck = CanRetry | CannotRetry
+
+
+class RetryChecks(Protocol):
+    async def check_retry(self, run_id: RunId) -> RetryCheck | None:
+        """The one answer to whether the stopped run can be retried now, which the press acts on.
+        None for a run that hasn't stopped."""
+        ...
+
+
+NEXT_ACTIONS: Final[Mapping[NextStep, SuggestedAction]] = {
+    "report": "ask_maintainer",
+    "test_again": "test_again",
+    "change": "change_it",
+}
+
+
+def explain_failure(
+    failure: RunFailedData, n8n_access: bool = False, check: RetryCheck | None = None
+) -> Advice:
+    """The advice for the stop. When the platform's check refuses a retry the stop itself
+    allows, what to do is the check's."""
+    advice = for_reader(_advice_for(failure), n8n_access)
+    if isinstance(check, CannotRetry) and failure.retryable:
+        return advice.model_copy(
+            update={"suggested_action": NEXT_ACTIONS[check.next], "suggestion": check.why}
+        )
+    return advice
+
+
+def alone(failure: RunFailedData) -> RetryCheck:
+    """What the stop says by itself, for a run no check goes beyond: a run of the shared run
+    workflow, whose retry runs its leg again on the platform."""
+    if failure.retryable:
+        return CanRetry(starts_again=failure.stage != "acting")
+    return CannotRetry(explain_failure(failure).suggestion, next_step(failure))
 
 
 def _advice_for(failure: RunFailedData) -> Advice:
@@ -583,8 +639,12 @@ def _wait_first(advice: Advice) -> str:
     return ""
 
 
-def _safe_to_retry(failure: RunFailedData, retry: RetryAnswer, n8n_access: bool) -> str:
+def _safe_to_retry(
+    failure: RunFailedData, check: RetryCheck, retry: RetryAnswer, n8n_access: bool
+) -> str:
     """The answer to "Safe to retry?". It starts with Yes or No, then says why."""
+    if isinstance(check, CannotRetry) and failure.retryable:
+        return f"No. {check.why}"
     if not retry.possible:
         advice = explain_failure(failure, n8n_access)
         return f"No. This kind of stop can't be retried. {advice.suggestion}"
@@ -621,29 +681,34 @@ def what_happened(failure: RunFailedData, at: datetime | None = None) -> str:
 
 
 def answers(
-    failure: RunFailedData, at: datetime | None = None, n8n_access: bool = False
+    failure: RunFailedData,
+    at: datetime | None = None,
+    n8n_access: bool = False,
+    check: RetryCheck | None = None,
 ) -> Answers:
-    """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
-    `n8n_access` whether the person reading them has n8n access."""
+    """The three answers to a stop. `at` is when it stopped, in the team's time zone,
+    `n8n_access` whether the person reading them has n8n access, and `check` the platform's one
+    answer to whether the run can be retried now, which the press acts on. Without one, the stop
+    answers alone."""
+    check = alone(failure) if check is None or not failure.retryable else check
     at_the_write = failure.stage == "acting"
-    advice = explain_failure(failure)
-    retry = RetryAnswer(
-        possible=failure.retryable, asks_again=failure.retryable and not at_the_write
-    )
+    possible = isinstance(check, CanRetry)
+    retry = RetryAnswer(possible=possible, asks_again=possible and not at_the_write)
     return Answers(
         what_happened=what_happened(failure, at),
         what_affected=CHANGE_NOT_MADE
-        if advice is ENDED_WITHOUT_THE_CHANGE
+        if _advice_for(failure) is ENDED_WITHOUT_THE_CHANGE
         else MAYBE_WRITTEN
         if at_the_write
         else NOTHING_WRITTEN,
-        safe_to_retry=_safe_to_retry(failure, retry, n8n_access),
+        safe_to_retry=_safe_to_retry(failure, check, retry, n8n_access),
         retry=retry,
-        next="retry" if retry.possible else _next_step(failure),
+        next="retry" if isinstance(check, CanRetry) else check.next,
     )
 
 
-def _next_step(failure: RunFailedData) -> Literal["report", "test_again", "change"]:
+def next_step(failure: RunFailedData) -> NextStep:
+    """The step a stop that can't be retried offers instead, by its advice."""
     match explain_failure(failure).suggested_action:
         case "test_again":
             return "test_again"
