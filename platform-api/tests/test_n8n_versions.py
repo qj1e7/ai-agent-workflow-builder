@@ -409,7 +409,7 @@ def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_show
     secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
     said = changes_between(_set_block(_assign("none"), SET), _set_block(_assign("hunter2"), SET))
     assert "hunter2" not in " ".join(said) and "none" not in " ".join(said)
-    assert "assignments changed" in said[0]
+    assert said == ["Changed “Edit Fields”: the field “a”."]
 
     def condition(operand: str) -> dict[str, object]:
         return {"conditions": {"conditions": [{"leftValue": operand, "rightValue": "x"}]}}
@@ -419,6 +419,45 @@ def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_show
             changes_between(_set_block(condition("old"), kind), _set_block(condition(secret), kind))
         )
         assert secret not in line and "old" not in line and "conditions changed" in line
+
+
+def _fields(*named: tuple[str, str, str]) -> dict[str, object]:
+    listed = [{"id": i, "name": n, "type": "string", "value": v} for i, n, v in named]
+    return {"assignments": {"assignments": listed}}
+
+
+def test_a_set_block_s_change_names_the_field_it_sets_and_never_its_value():
+    """Walk 9, m1: a change approval read "Changed “Edit Fields”: assignments changed." A
+    field's name is safe to show. Its typed value isn't: no allow-list names a Set block."""
+    broken = "={{ $('No such block').item.json.x }}"
+    said = changes_between(
+        _set_block(_fields(("f1", "status", broken)), SET),
+        _set_block(_fields(("f1", "status", "ok")), SET),
+    )
+    assert said == ["Changed “Edit Fields”: the field “status”."]
+    assert "No such block" not in said[0] and "ok”" not in said[0]
+    moved = changes_between(
+        _set_block(_fields(("f1", "status", "a"), ("f2", "owner", "b")), SET),
+        _set_block(_fields(("f1", "status", "a"), ("f3", "team", "c")), SET),
+    )
+    assert moved == ["Changed “Edit Fields”: the field “owner” was removed, a new field “team”."]
+
+
+def test_safety_a_set_field_named_like_a_key_is_not_named():
+    secret = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    said = changes_between(
+        _set_block(_fields(("f1", secret, "a")), SET), _set_block(_fields(("f1", secret, "b")), SET)
+    )
+    assert said == ["Changed “Edit Fields”: a field."]
+
+
+def test_an_edit_to_a_note_reads_as_a_changed_note():
+    """Walk 9, m1: the Versions list read "Changed “About this workflow”: content changed"."""
+    note = "n8n-nodes-base.stickyNote"
+    said = changes_between(
+        _set_block({"content": "Old words."}, note), _set_block({"content": "New words."}, note)
+    )
+    assert said == ["Changed the note."]
 
 
 def test_safety_a_password_like_value_is_never_shown():

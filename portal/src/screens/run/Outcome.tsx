@@ -7,7 +7,7 @@ import { ChangeIt, CHANGE_IT } from './ChangeIt'
 import { ReportToSupport } from './Report'
 import type { Phase, RunModel } from './runModel'
 import type { Answer } from './stageAnswers'
-import { failureText } from './support'
+import { failureLine, failureText } from './support'
 import { TEST_AGAIN } from './testAgain'
 import { withCurrentNames, type NameOf } from './words'
 import styles from './panels.module.css'
@@ -98,10 +98,9 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
  * text. `named` is for a card that already says AI troubleshooter. Someone who isn't an Operator reads the answers, and a note where the buttons are.
  */
 export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean }) {
-  const note = failureText(failure.message)
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
   const waitsForModel = advice?.answers.retry.possible === true && modelOff
-  const details = [cause, note ? `The failure text: ${note}` : ''].filter((part) => part !== '')
+  const details = [cause, failureLine(failure.message)].filter((part) => part !== '')
   return (
     <>
       {advice ? (

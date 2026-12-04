@@ -5552,7 +5552,7 @@
                 "type": "null"
               }
             ],
-            "description": "For a drafted workflow's deploy: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
+            "description": "For a drafted workflow's deploy, a fix or a change: how many Approvers its Ask an Approver step asks on each run, one after the other, whether or not a write follows. Null when it has no such step.",
             "title": "Approvers"
           },
           "change": {
@@ -8522,51 +8522,6 @@
         "title": "FixApproversView",
         "type": "object"
       },
-      "FixChangeView": {
-        "additionalProperties": false,
-        "description": "One value the fix changed, from the stopped version to the fixed one, as data.",
-        "properties": {
-          "after": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "After"
-          },
-          "before": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Before"
-          },
-          "block": {
-            "title": "Block",
-            "type": "string"
-          },
-          "parameter": {
-            "description": "The parameter's path in the block, as a.b.",
-            "title": "Parameter",
-            "type": "string"
-          }
-        },
-        "required": [
-          "block",
-          "parameter",
-          "before",
-          "after"
-        ],
-        "title": "FixChangeView",
-        "type": "object"
-      },
       "FixCheck": {
         "enum": [
           "inside_the_failed_part",
@@ -8829,9 +8784,9 @@
             "title": "Cause"
           },
           "changes": {
-            "description": "Each value the fix changed. A step's Approver count is in approvers instead.",
+            "description": "What the fix changed, block by block, in the words a change approval uses. A step's Approver count is in approvers instead.",
             "items": {
-              "$ref": "#/components/schemas/FixChangeView"
+              "type": "string"
             },
             "title": "Changes",
             "type": "array"
@@ -8849,6 +8804,11 @@
             },
             "title": "Failed Part",
             "type": "array"
+          },
+          "failure_text": {
+            "description": "n8n's words for the stop: the stopped run's own message, which the run's Details show as the failure text.",
+            "title": "Failure Text",
+            "type": "string"
           },
           "fix_id": {
             "title": "Fix Id",
@@ -8899,6 +8859,7 @@
           "made_by",
           "answered_by",
           "cause",
+          "failure_text",
           "failed_part",
           "changes",
           "approvers",

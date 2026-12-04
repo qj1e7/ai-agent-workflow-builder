@@ -1,5 +1,7 @@
 import type { FixEvidenceView } from '../../api/types'
+import { failureLine } from '../run/support'
 import styles from './Drafted.module.css'
+import { KIND_WORDS } from './simulation'
 
 type Fix = FixEvidenceView
 
@@ -9,39 +11,30 @@ export const NO_CHECKS = 'The platform has no checks to show for this fix.'
 /** An Ask an Approver step's count has a row of its own, before the data rows: a fix may raise it and never lowers it. */
 const APPROVERS_IT_ASKS = 'Approvers it asks'
 
-/** What a block's parameter is for, in plain words, by the last part of its path. A path we don't know reads as a field. */
-const PARAMETER_WORDS: Readonly<Record<string, string>> = {
-  place: 'Place it reads',
-  title: 'Title',
-  body: 'Body',
-  subject: 'Subject',
-  what: 'What it tells',
-  inputs: 'What it reads',
-  url: 'Address',
-  owner: 'Owner',
-  repository: 'Repository',
-  text: 'Message',
-  value: 'Value',
-}
-export const parameterWords = (path: string): string => PARAMETER_WORDS[path.split('.').at(-1)?.replace('[]', '') ?? ''] ?? 'Field it reads'
-
 /** The coordinator's own replay of the stop has a name made for code. Say it in plain words. */
-const SCENARIO_NAME: Readonly<Record<string, string>> = { replay_the_stop: 'Replay the stop' }
+const REPLAY_THE_STOP = 'Replay the stop'
+
+const namedByKind = (name: string): name is keyof typeof KIND_WORDS => Object.hasOwn(KIND_WORDS, name)
+
+/** A case of code's own is named by its kind, so it reads as the Check card names that kind. A name the Scenario writer gave is its own. */
+const caseName = (name: string): string => (name === 'replay_the_stop' ? REPLAY_THE_STOP : namedByKind(name) ? KIND_WORDS[name] : name)
 
 function ListHead({ children }: { children: string }) {
   return <h2 className={styles['kind']}>{children}</h2>
 }
 
 /**
- * What an Approver decides on for a fix, all of it the platform's own: the cause, the change from what it was to what it becomes,
- * each scenario and its verdict, and each check. Nothing here is the AI's summary, and the page says so.
+ * What an Approver decides on for a fix, all of it the platform's own: the cause with n8n's words for the stop, what changed in the
+ * words a change approval uses, each scenario and its verdict, and each check. Nothing here is the AI's summary, and the page says so.
  */
 export function FixEvidence({ fix }: { fix: Fix }) {
+  const failed = failureLine(fix.failure_text)
   return (
     <>
       <section className={styles['more']} aria-label="The cause">
         <ListHead>The cause</ListHead>
         <p>{fix.cause ?? 'The platform could not confirm the cause.'}</p>
+        {failed ? <p>{failed}</p> : null}
       </section>
       <section className={styles['more']} aria-label="What it changes">
         <ListHead>What it changes</ListHead>
@@ -52,10 +45,8 @@ export function FixEvidence({ fix }: { fix: Fix }) {
                 <b>{step.step}</b> <span className="muted">{APPROVERS_IT_ASKS}</span> <s>{step.before}</s> <span aria-hidden="true">→</span> <b>{step.after}</b>
               </li>
             ))}
-            {fix.changes.map((change) => (
-              <li key={`${change.block}:${change.parameter}`}>
-                <b>{change.block}</b> <span className="muted">{parameterWords(change.parameter)}</span> <s>{change.before ?? 'nothing'}</s> <span aria-hidden="true">→</span> <b>{change.after ?? 'nothing'}</b>
-              </li>
+            {fix.changes.map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         ) : (
@@ -69,7 +60,7 @@ export function FixEvidence({ fix }: { fix: Fix }) {
         <ul className={styles['rows']}>
           {fix.scenarios.map((scenario) => (
             <li key={scenario.name}>
-              <span>{SCENARIO_NAME[scenario.name] ?? scenario.name}</span> <b>{VERDICT[scenario.verdict]}</b>
+              <span>{caseName(scenario.name)}</span> <b>{VERDICT[scenario.verdict]}</b>
               {scenario.why ? <span className="muted"> {scenario.why}</span> : null}
             </li>
           ))}

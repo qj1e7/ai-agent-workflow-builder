@@ -19,8 +19,9 @@ const EVIDENCE: Evidence = {
   answered_by: null,
   made_by: 'fix_drafter',
   cause: 'GitHub answered, but the “Read release” block couldn’t find the field “tag”.',
+  failure_text: 'Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.',
   failed_part: ['Read release'],
-  changes: [{ block: 'Read release', parameter: 'field', before: 'tag', after: 'tag_name' }],
+  changes: ['Changed “Read release”: the field “tag”.'],
   approvers: [],
   scenarios: [
     { name: 'replay_the_stop', kind: 'replay_the_stop', verdict: 'passed', step: null, why: null },
@@ -62,7 +63,13 @@ describe('the approval page for a fix', () => {
   it('shows the cause, and the change from what it was to what it becomes', () => {
     const words = text(draw(view()))
     expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”.')
-    expect(words).toMatch(/Read release\s+Field it reads\s+tag\s+→\s+tag_name/)
+    expect(words).toContain('What it changes Changed “Read release”: the field “tag”.')
+  })
+
+  it('shows n8n’s words for the stop under the cause, as the run’s Details show them', () => {
+    const words = text(draw(view()))
+    expect(words).toContain('The cause GitHub answered, but the “Read release” block couldn’t find the field “tag”. The failure text: Stopped before it read anything. “Read release” failed in n8n: Referenced node doesn\'t exist.')
+    expect(text(draw(view({ fix: { ...EVIDENCE, failure_text: '' } })))).not.toContain('The failure text')
   })
 
   it('shows each scenario with the platform’s verdict, and why one failed', () => {
@@ -71,6 +78,18 @@ describe('the approval page for a fix', () => {
     expect(words).toContain('No newer release Failed')
     expect(words).toContain('It stopped at the Compare block.')
     expect(words).toContain('Late answer Not tried')
+  })
+
+  it('names each case of code’s own by its kind’s plain name, as the Check card does, and keeps a name the Scenario writer gave', () => {
+    const scenarios = [
+      { name: 'happy_path', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+      { name: 'approver_says_no', kind: 'approver_says_no', verdict: 'passed', step: null, why: null },
+      { name: 'replay_the_stop', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+      { name: 'A newer release', kind: 'happy_path', verdict: 'passed', step: null, why: null },
+    ] as const
+    const words = text(draw(view({ fix: { ...EVIDENCE, scenarios: [...scenarios] } })))
+    expect(words).toContain('Happy path Passed Approver says no Passed Replay the stop Passed A newer release Passed')
+    expect(words).not.toMatch(/happy_path|approver_says_no|replay_the_stop/)
   })
 
   it('shows each of the platform’s checks in its words, passed or not', () => {
@@ -84,16 +103,12 @@ describe('the approval page for a fix', () => {
     expect(text(draw(view({ fix: { ...EVIDENCE, read_list: null } })))).not.toContain('read list')
   })
 
-  it('names a block’s parameter in plain words, not by its path', () => {
-    const changes = [
-      { block: 'Read release', parameter: 'place', before: 'a/b', after: 'c/d' },
-      { block: 'Make ticket', parameter: 'title', before: 'Old', after: 'New' },
-      { block: 'Tell', parameter: 'assignments.assignments[].value', before: 'x', after: 'y' },
-    ]
-    const words = text(draw(view({ fix: { ...EVIDENCE, changes } })))
-    expect(words).toContain('Read release Place it reads a/b')
-    expect(words).toContain('Make ticket Title Old')
-    expect(words).toContain('Tell Value x')
+  it('says each change in the platform’s own words, as a change approval does, and never a raw value', () => {
+    const changes = ['Changed “Read release”: place from “a/b” to “c/d”.', 'Changed “Edit Fields”: the field “status”.']
+    const html = draw(view({ fix: { ...EVIDENCE, changes } }))
+    expect(text(html)).toContain('Changed “Read release”: place from “a/b” to “c/d”. Changed “Edit Fields”: the field “status”.')
+    expect(text(html)).not.toContain('Field it reads')
+    expect(html).not.toContain('<s>')
   })
 
   it('shows a step’s Approver count on a row of its own, never among the data it reads', () => {

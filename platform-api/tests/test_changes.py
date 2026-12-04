@@ -454,6 +454,7 @@ async def test_its_maker_and_presser_can_t_approve_and_the_page_leads_with_what_
     assert page["change"]["changes"] == ["Now runs every day at 7:30."]
     assert page["change"]["made_by"] == "Alice"
     assert page["report"]["approval"] == APPROVAL_LINE
+    assert page["approvers"] == 1, "walk 9, m2: who approves each run shows on a change's page too"
     own = await c.page(approval_id, "alice")
     assert own["you_can_decide"] is False, "Alice made it and pressed Deploy to live"
     refused = await c.decide(approval_id, "alice")

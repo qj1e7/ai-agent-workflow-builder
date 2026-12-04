@@ -17,6 +17,12 @@ export function failureText(message: string): string {
   return withCurrentNames(/[.!?…]$/.test(text) ? text : `${text}.`)
 }
 
+/** The failure text as Details show it, under its label. Nothing for a stop with no words. */
+export function failureLine(message: string): string {
+  const text = failureText(message)
+  return text === '' ? '' : `The failure text: ${text}`
+}
+
 /** The most of a name the note's label carries. The label is not the person's own words, so a very long name must not push them out. */
 const NAME_ROOM = 80
 

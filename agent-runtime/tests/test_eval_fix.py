@@ -19,7 +19,7 @@ FIXABLE = (
     "fixable-renamed-repository",
     "fixable-jira-key-in-a-second-round",
     "fixable-a-field-that-moved",
-    "cover-no-answer-still-hands-in",
+    "cover-after-every-case-passed-is-refused",
     "fixable-walk-8-a-read-of-a-block-that-isn-t-there",
     "fixable-walk-8-items-of-a-block-that-isn-t-there",
     "fixable-walk-8-a-round-that-gets-further-is-progress",

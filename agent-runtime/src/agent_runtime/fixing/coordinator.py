@@ -559,6 +559,8 @@ class _Fix:
                 return "Not used: look_at isn't a block of this workflow."
             case WriteScenarios(cover=cover) if not set(cover) <= ledger.blocks:
                 return "Not used: cover names a block that isn't in this workflow."
+            case WriteScenarios() if ledger.every_scenario_passed():
+                return _ALL_PASSED
             case DraftFix() if ledger.cause is None and ledger.of_a_draft:
                 return _NOTHING_FAILED
             case DraftFix() if ledger.cause is None:
@@ -828,7 +830,7 @@ class _Fix:
                 r.model_dump(exclude={"verdict"}) for r in results.values() if r.verdict == "failed"
             ],
             "not_tried": [r.name for r in results.values() if r.verdict == "not_tried"],
-            "not_reached": reached,
+            "not_reached": [] if ledger.every_scenario_passed() else reached,
             "still_needed": ledger.done_needs(),
         }
         return self._then(state, call_id, answer)
@@ -1176,6 +1178,7 @@ _ONE_AT_A_TIME: Final = "Not used: one hand-off at a time. Ask again after the f
 _NOT_JSON: Final = "Not used: the arguments are not valid JSON."
 _NO_CAUSE: Final = "Not used: there is no confirmed cause yet. Use find_cause first."
 _NO_DRAFT: Final = "Not used: there is no draft inside the failed part yet."
+_ALL_PASSED: Final = "Not used: every scenario passed on the current draft, so no more are needed."
 _NO_COVER: Final = (
     "Not used: the Scenario writer brought no scenario for those blocks, so none was added."
 )

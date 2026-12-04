@@ -81,6 +81,7 @@ from platform_api.orchestration import (
     FixStartRequest,
     ModelAccess,
     NodeState,
+    PlanBlock,
     RunInN8n,
     TryAgain,
     WorkflowPlan,
@@ -690,14 +691,7 @@ async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_ap
     assert page["digest"] == state.request.digest
     evidence = page["fix"]
     assert evidence["cause"]
-    assert evidence["changes"] == [
-        {
-            "block": PROPOSE,
-            "parameter": "title",
-            "before": "={{ 'New release ' + $json.tag }}",
-            "after": MOVED_FIELD,
-        }
-    ]
+    assert evidence["changes"] == [f"Changed “{PROPOSE}”: title changed."]
     assert {s["name"]: s["verdict"] for s in evidence["scenarios"]} == {
         "happy_path": "passed",
         "replay_the_stop": "passed",
@@ -710,6 +704,7 @@ async def test_a_proposal_makes_the_fix_ready_and_deploy_to_live_asks_for_its_ap
         "approvers_kept": True,
     }
     assert evidence["approvers"] == []
+    assert page["approvers"] == 1, "walk 9, m2: who approves each run shows on a fix's page too"
     assert page["report"]["reworded"] is None
 
 
@@ -813,10 +808,43 @@ async def test_a_fix_that_asks_more_approvers_shows_the_count_on_its_own_row(fix
 
     pressed = await fix_lab.deploy(view["fix_id"])
     assert pressed.status_code == 202, pressed.text
-    evidence = (await fix_lab.page(pressed.json()["approval_id"]))["fix"]
+    page = await fix_lab.page(pressed.json()["approval_id"])
+    evidence = page["fix"]
     assert evidence["approvers"] == [{"step": ASK, "before": 1, "after": 2}]
+    assert page["approvers"] == 2, "who approves each run, as the fixed version asks"
     assert evidence["changes"] == []
     assert {c["check"]: c["passed"] for c in evidence["checks"]}["approvers_kept"] is True
+
+
+def _with_block(plan: WorkflowPlan, name: str, kind: str, **parameters: Any) -> WorkflowPlan:
+    added = PlanBlock(name=name, type=kind, version=1, parameters=parameters)
+    return plan.model_copy(update={"blocks": [*plan.blocks, added]})
+
+
+def test_a_fix_s_change_line_names_the_field_a_set_block_sets_as_a_change_approval_does():
+    """Walk 9, M2: the fix approval page printed a Set block's fields as raw JSON under "Field it
+    reads". It now says what changed in the words a change approval uses: the block, then the
+    field by its name. The value a person typed stays hidden."""
+
+    def edit(value: str) -> WorkflowPlan:
+        field = {"id": "f1", "name": "status", "type": "string", "value": value}
+        assigned = {"assignments": {"assignments": [field]}}
+        return _with_block(release_check(), "Edit Fields", "n8n-nodes-base.set", **assigned)
+
+    said = fixes_module.changes_between(edit("={{ $('No such block').item.json.x }}"), edit("ok"))
+    assert said == ["Changed “Edit Fields”: the field “status”."]
+
+
+def test_safety_a_fix_s_change_line_shows_an_address_by_its_host_only():
+    def call(url: str) -> WorkflowPlan:
+        return _with_block(release_check(), "Call", "n8n-nodes-base.httpRequest", url=url)
+
+    said = fixes_module.changes_between(
+        call("https://a.example.test/hook/secret?token=1"), call("https://b.example.test/v2")
+    )
+    assert said == [
+        "Changed “Call”: the address changed from https://a.example.test to https://b.example.test."
+    ]
 
 
 async def test_deploy_to_live_on_a_fix_waits_until_every_check_passes(fix_lab: FixLab):
@@ -1026,12 +1054,7 @@ async def test_a_hand_back_asks_for_the_setting_a_fix_may_not_change(fix_lab: Fi
     assert {"alice", "carol"} <= state.request.parties, "who pressed and who answered"
     page = await fix_lab.page(pressed.json()["approval_id"])
     assert page["fix"]["changes"] == [
-        {
-            "block": READ,
-            "parameter": "place",
-            "before": "langchain-ai/langgraph",
-            "after": "langchain-ai/langgraph-py",
-        }
+        f"Changed “{READ}”: place from “langchain-ai/langgraph” to “langchain-ai/langgraph-py”."
     ]
 
     assert page["fix"]["read_list"] == (
@@ -1172,6 +1195,41 @@ async def test_the_yes_and_the_turn_on_go_in_the_run_s_log_with_the_approver_and
         "turned_on",
     )
     assert data.test_run_id == "run_01TEST"
+
+
+async def fix_record(fix_lab: FixLab, fix_id: str) -> tuple[str | None, datetime | None]:
+    async with fix_lab.db.transaction("builder") as uow:
+        found = await (
+            await uow.conn.execute(
+                "SELECT approval_id, approved_at FROM builder.fixes WHERE fix_id = %s", (fix_id,)
+            )
+        ).fetchone()
+    assert found is not None
+    return found["approval_id"], found["approved_at"]
+
+
+async def test_the_fix_s_record_keeps_the_approval_and_when_its_yes_came(fix_lab: FixLab):
+    """Walk 9, m6: Bob approved and the fix went live, but builder.fixes kept approval_id and
+    approved_at empty. The record now matches the page and the deploy (P3)."""
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed()
+    assert await fix_record(fix_lab, view["fix_id"]) == (None, None), "no yes yet"
+    said_at = fix_lab.clock()
+    assert (await fix_lab.decide(view["approval_id"], "bob")).status_code == 201
+    fix_lab.trials.answer = Passed()
+    await fix_lab.work()
+    assert await fix_record(fix_lab, view["fix_id"]) == (view["approval_id"], said_at)
+    deploys = await fix_lab.call("alice", "GET", f"/api/v1/fixes/{view['fix_id']}")
+    assert deploys.json()["approval_id"] == view["approval_id"]
+
+
+async def test_a_no_leaves_the_fix_s_record_without_a_yes(fix_lab: FixLab):
+    await fix_lab.set_up_and_stop()
+    view = await fix_lab.pressed()
+    no = await fix_lab.decide(view["approval_id"], "bob", "decline", reason="Not needed")
+    assert no.status_code == 201, no.text
+    await fix_lab.work()
+    assert await fix_record(fix_lab, view["fix_id"]) == (None, None)
 
 
 async def test_a_no_and_a_test_run_that_failed_go_in_the_run_s_log(fix_lab: FixLab):
@@ -1435,6 +1493,21 @@ async def test_the_approval_page_s_cause_says_where_n8n_stopped_the_run_as_the_r
         cause == f"n8n stopped the run at “{PROPOSE}”, on an error in one of the block’s settings."
     )
     assert cause == explain_failure(stopped).likely_cause
+
+
+async def test_the_approval_page_carries_n8n_s_words_for_the_stop_as_the_run_s_details_do(
+    fix_lab: FixLab,
+):
+    """Walk 9, M2: a cause of no known kind read "The Edit Fields block stopped on an error.",
+    without n8n's "Referenced node doesn't exist", which the run's Details show as the failure
+    text. The page carries the stop's own message, the one the run's Details read."""
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData)
+    pressed = await fix_lab.pressed()
+    evidence = (await fix_lab.page(pressed["approval_id"]))["fix"]
+    assert evidence["failure_text"] == stopped.message
+    assert "failed in n8n" in evidence["failure_text"]
 
 
 async def test_the_offer_says_why_when_the_version_isn_t_one_the_platform_holds(fix_lab: FixLab):
