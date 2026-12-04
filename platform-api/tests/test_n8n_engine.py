@@ -7,7 +7,7 @@ import json
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 import httpx
@@ -1118,6 +1118,27 @@ async def test_a_retry_at_the_write_n8n_can_t_say_where_it_carries_on_names_each
     assert said["safe_to_retry"].startswith("Check first.")
     assert "“Slack post”" in said["safe_to_retry"]
     assert KEYED not in said["safe_to_retry"]
+
+
+@pytest.mark.parametrize("end", ["canceled", "crashed"])
+async def test_safety_a_stop_at_the_write_n8n_holds_no_step_for_is_never_n8n_s_retry(
+    e: Engine, postgres: PostgresUrls, end: Literal["canceled", "crashed"]
+):
+    """W7c review, minor 2: n8n's record of a cancelled or crashed execution names no step its
+    retry would carry on at, so nobody can say where n8n's retry would go on."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    facts = e.n8n.executions[execution]
+    e.failures.failed[execution] = FailedExecution(
+        N8nExecutionId(execution), facts, None, None, None, (), end=end
+    )
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    refused = await e.orchestrator.retry(run_id, ALICE)
+
+    assert said["safe_to_retry"] == f"No. {RETRY_NOTHING_TO_CARRY_ON}"
+    assert refused == NotRetryable(RETRY_NOTHING_TO_CARRY_ON)
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
 
 
 async def test_safety_a_stop_at_the_write_while_a_block_waited_is_never_n8n_s_retry(e: Engine):
