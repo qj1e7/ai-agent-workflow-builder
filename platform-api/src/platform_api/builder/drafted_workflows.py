@@ -876,8 +876,11 @@ class DraftedWorkflows:
                 if isinstance(read, NotReadBack) or read.kept:
                     return None
                 plan = never_guessed(read.plan)
-                return VersionPlan(
-                    use_case_id, number, None, plan, digest, dict(read.sources), "planner"
+                return await self._laid_as_held(
+                    VersionPlan(
+                        use_case_id, number, None, plan, digest, dict(read.sources), "planner"
+                    ),
+                    document,
                 )
             case _:
                 return None
@@ -891,8 +894,8 @@ class DraftedWorkflows:
         by: UserId | None,
     ) -> VersionPlan | None:
         """Version `number`, made from `base`, read back against its plan as Done reads a copy
-        back. None when it holds a key, holds what a plan can't, or nobody is named as its
-        maker."""
+        back. None when it holds a key, holds what a plan can't, nobody is named as its maker, or
+        the plan doesn't lay out to it (`_laid_as_held`)."""
         laid = await (
             await conn.execute(
                 "SELECT document FROM builder.use_case_versions"
@@ -909,15 +912,41 @@ class DraftedWorkflows:
             return None
         plan = never_guessed(read.plan)
         sources = as_read_back(plan, carried(base.sources, plan, read.sources, by))
-        return VersionPlan(
-            base.use_case_id,
-            number,
-            base.drafted_id,
-            plan,
-            workflow_digest(document),
-            sources,
-            base.made,
+        return await self._laid_as_held(
+            VersionPlan(
+                base.use_case_id,
+                number,
+                base.drafted_id,
+                plan,
+                workflow_digest(document),
+                sources,
+                base.made,
+            ),
+            document,
         )
+
+    async def _laid_as_held(
+        self, read: VersionPlan, document: Mapping[str, Any]
+    ) -> VersionPlan | None:
+        """The plan read back from the version's document, only if it lays out, as a fix of it
+        is laid out, to that document as n8n runs it (`run_digest`) under the same name. A
+        read-back that lost something would show on the fix's page as no change, while the fix
+        changes it (the Fable review of W10b, minor 3). The error workflow is the version's own,
+        as every layout sets it again."""
+        settings = document.get("settings")
+        error_workflow = (
+            cast(Mapping[str, Any], settings).get("errorWorkflow")
+            if isinstance(settings, Mapping)
+            else None
+        )
+        if not isinstance(error_workflow, str):
+            return None
+        laid = await self._check(
+            read.use_case_id, read.plan, error_workflow, read.sources, read.made
+        )
+        if run_digest(laid) != run_digest(document) or laid.get("name") != document.get("name"):
+            return None
+        return read
 
     async def drafter_facts(self) -> DrafterFacts:
         """The team's facts, as the drafter gets them."""

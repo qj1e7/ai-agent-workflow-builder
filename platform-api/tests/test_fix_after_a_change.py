@@ -3,13 +3,13 @@ starts from that version's own plan: the drafted revision it was set up from, a 
 through a sandbox copy, read back against the version it was made from, a fix, or a Planner
 layout read back from its own document. A version the platform never held is still refused."""
 
-from copy import deepcopy
 from typing import Any
 
 import pytest
 
+from platform_api.builder.changes import candidate_of
 from platform_api.builder.fixes import NOT_HELD
-from platform_api.builder.layout import lay_out
+from platform_api.builder.layout import START, lay_out
 from platform_api.builder.versions import (
     Held,
     Made,
@@ -20,7 +20,7 @@ from platform_api.builder.versions import (
     run_digest,
 )
 from platform_api.db import json
-from platform_api.orchestration import TYPE_OF, workflow_digest
+from platform_api.orchestration import TYPE_OF, sandbox_form, workflow_digest
 from platform_api.shared import RunId, UserId
 from tests.test_block_errors import expression_stop
 from tests.test_fix_approval import MOVED_FIELD, PROPOSE, RUN, FixLab, fix_lab
@@ -65,15 +65,37 @@ async def went_live(
 
 
 async def changed_through_a_copy(
-    fix_lab: FixLab, use_case_id: str, *, live: bool = True
+    fix_lab: FixLab,
+    use_case_id: str,
+    *,
+    live: bool = True,
+    settings: dict[str, Any] | None = None,
+    draws_from_start: bool = False,
 ) -> dict[str, Any]:
     """Carol changed the live workflow through a sandbox copy, and version 2 went live with
-    her title on Propose a ticket (walk 8, NW2 version 2). With `live` False the change itself
-    never went live, though version 2 holds its document."""
+    her title on Propose a ticket (walk 8, NW2 version 2), as Done makes it from the copy, with
+    any `settings` she set there, and with `draws_from_start` a Set block she wired from Start
+    from the Portal. With `live` False the change itself never went live, though version 2
+    holds its document."""
     base = await document_of(fix_lab, use_case_id, 1)
-    document = deepcopy(base)
-    [propose] = [n for n in document["nodes"] if n["name"] == PROPOSE]
+    copy = sandbox_form(base)
+    [propose] = [n for n in copy["nodes"] if n["name"] == PROPOSE]
     propose["parameters"]["title"] = CAROLS_TITLE
+    copy["settings"] = {**copy["settings"], **(settings or {})}
+    if draws_from_start:
+        copy["nodes"].append(
+            {
+                "id": "n-edit-fields",
+                "name": "Edit Fields",
+                "type": "n8n-nodes-base.set",
+                "typeVersion": 3.4,
+                "position": [0, 0],
+                "parameters": {"assignments": {"assignments": []}, "options": {}},
+            }
+        )
+        [starts] = copy["connections"][START]["main"]
+        starts.append({"node": "Edit Fields", "type": "main", "index": 0})
+    document = candidate_of(copy, base, {}, use_case_id)
     async with fix_lab.db.transaction("builder") as uow:
         await uow.conn.execute(
             "INSERT INTO builder.changes (change_id, use_case_id, name, base_version,"
@@ -152,13 +174,13 @@ async def test_a_version_a_fix_made_is_offered_a_fix_from_the_fix_s_plan(fix_lab
     assert ran is not None and title_of(ran.plan) == MOVED_FIELD, "the fixed version"
 
 
-async def test_a_version_save_schedule_made_is_read_back_against_the_one_it_came_from(
-    fix_lab: FixLab,
-):
-    use_case_id = await fix_lab.set_up()
+async def saved_at_five(fix_lab: FixLab, use_case_id: str, **settings: Any) -> None:
+    """Alice's Save schedule moved version 1's Monday run to 17:00 as version 2, with any
+    `settings` added."""
     document = await document_of(fix_lab, use_case_id, 1)
     [monday] = [n for n in document["nodes"] if n["name"] == "Every Monday"]
     monday["parameters"]["rule"]["interval"][0]["triggerAtHour"] = 17
+    document["settings"] = {**document["settings"], **settings}
     async with fix_lab.db.transaction("builder") as uow:
         await publish(uow, use_case_id, 1, ScheduleChange(UserId("alice"), "page", None, None))
         await uow.conn.execute(
@@ -166,6 +188,13 @@ async def test_a_version_save_schedule_made_is_read_back_against_the_one_it_came
             " digest = %s, grade = 'can_run' WHERE use_case_id = %s AND version = 2",
             (json(document), run_digest(document), use_case_id),
         )
+
+
+async def test_a_version_save_schedule_made_is_read_back_against_the_one_it_came_from(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    await saved_at_five(fix_lab, use_case_id)
     await fix_lab.stop(use_case_id, version=2)
 
     offer = await fix_lab.fixes.offer(RUN)
@@ -232,11 +261,12 @@ async def test_a_change_that_never_went_live_is_no_plan_of_a_version(fix_lab: Fi
     assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
 
 
-async def planner_layout(fix_lab: FixLab) -> str:
-    """A workflow the Planner laid out from agent cards and deployed to live: no drafted
-    workflow set it up."""
+async def planner_layout(fix_lab: FixLab, **settings: Any) -> str:
+    """A workflow the Planner laid out from agent cards and deployed to live, with any
+    `settings` added: no drafted workflow set it up."""
     use_case_id = "uc_01JB9CARDS"
     document = lay_out(AGENT_CARDS)
+    document["settings"] = {**document["settings"], **settings}
     async with fix_lab.db.transaction("builder") as uow:
         await uow.conn.execute(
             "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
@@ -275,3 +305,50 @@ async def test_a_planner_layout_is_offered_a_fix_from_its_own_document(fix_lab: 
     [note] = [n for n in laid.document["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
     assert "Laid out by the Planner." in note["parameters"]["content"]
     assert "Workflow drafter" not in note["parameters"]["content"]
+
+
+# A plan read back must lay out to the version's own document (the Fable review of W10b, minor 3)
+
+ANOTHER_ZONE = {"timezone": "America/New_York"}
+"""A time zone set in n8n's editor, not the team's. No plan holds it, so a read-back loses it,
+and a fix laid out from the plan would move the workflow to the team's time zone."""
+
+
+async def test_a_change_that_draws_a_wire_from_start_lays_out_to_its_document_again(
+    fix_lab: FixLab,
+):
+    """Done keeps a wire drawn from Start from the Portal (W10b), and the plan read back from
+    such a version lays it out again, so its fix starts from it."""
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id, draws_from_start=True)
+
+    ran = await fix_lab.lab.drafted.version_plan(use_case_id, 2)
+
+    assert ran is not None
+    assert [(w.from_block, w.to_block) for w in ran.plan.wires if w.from_block == START] == [
+        (START, "Edit Fields")
+    ]
+
+
+async def test_a_change_whose_plan_doesn_t_lay_out_to_its_document_gives_no_plan(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    await changed_through_a_copy(fix_lab, use_case_id, settings=ANOTHER_ZONE)
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
+
+
+async def test_a_version_save_schedule_made_whose_plan_doesn_t_lay_out_to_it_gives_no_plan(
+    fix_lab: FixLab,
+):
+    use_case_id = await fix_lab.set_up()
+    await saved_at_five(fix_lab, use_case_id, **ANOTHER_ZONE)
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 2) is None
+
+
+async def test_a_planner_layout_whose_plan_doesn_t_lay_out_to_it_gives_no_plan(fix_lab: FixLab):
+    use_case_id = await planner_layout(fix_lab, **ANOTHER_ZONE)
+
+    assert await fix_lab.lab.drafted.version_plan(use_case_id, 1) is None
