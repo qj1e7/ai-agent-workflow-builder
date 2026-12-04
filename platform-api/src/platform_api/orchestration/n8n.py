@@ -27,6 +27,7 @@ from platform_api.orchestration.n8n_calls import (
     Finished,
     PlatformWorkflow,
     Publisher,
+    StillRunning,
     TryLater,
 )
 from platform_api.orchestration.workflow_check import (
@@ -644,8 +645,8 @@ class ExecutionRecord:
     settings: Mapping[str, JsonValue] | None = None
     """The settings it runs with, from its workflowData. Read only with the execution's data."""
     running: str | None = None
-    """The block n8n runs now, the head of the execution stack it saved. Read only with the
-    execution's data."""
+    """The block n8n runs now, or for an ended execution would run next, the head of the
+    execution stack it saved. Read only with the execution's data."""
     workflow: Mapping[str, JsonValue] | None = None
     """The workflow the execution ran, from its workflowData. Read only with the execution's
     data."""
@@ -1024,7 +1025,8 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
 
 def _running(execution: _ExecutionOut) -> str | None:
     """n8n saves an execution's progress after each block, with the stack of blocks still to run,
-    and runs the head of that stack next. So while a block runs, the saved stack's head is it."""
+    and runs the head of that stack next. So while a block runs, the saved stack's head is it, and
+    once an execution was cancelled or crashed, it is where n8n's own retry picks up."""
     name = _at(execution.data, "executionData", "nodeExecutionStack", 0, "node", "name")
     return name if isinstance(name, str) else None
 
@@ -1590,14 +1592,20 @@ def _facts(record: ExecutionRecord) -> ExecutionFacts:
 
 
 def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExecution:
-    could = skipped_in_tests(record.workflow or {})
+    """n8n's retry picks up at the first of the blocks still to run in the progress it saved,
+    which for an error is the block that failed. A cancelled or crashed execution's error names
+    no block, and its last block run may be the one before (n8n 2.42.6, spike 4 Dec 2026)."""
+    workflow = record.workflow
+    changed = (
+        None
+        if workflow is None
+        else tuple(name for name in skipped_in_tests(workflow) if name in record.ran)
+    )
+    named = [n for n in _nodes(workflow or {}) if n.get("name") == record.running]
+    block = record.failed_block or (named[0] if named else None)
+    waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
     return FailedExecution(
-        execution_id,
-        _facts(record),
-        record.failed_node,
-        record.error,
-        record.failed_block,
-        tuple(name for name in could if name in record.ran),
+        execution_id, _facts(record), record.failed_node, record.error, block, changed, waited
     )
 
 
@@ -1942,9 +1950,13 @@ class N8nWorkflows:
             return Finished(execution_id)
         return _failed(execution_id, record)
 
-    async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | TryLater | None:
-        """The block that failed and n8n's words for it, from n8n's own record. None unless n8n
-        has the execution and it ended in an error. n8n is asked once for one that ended."""
+    async def failure(
+        self, execution_id: N8nExecutionId
+    ) -> FailedExecution | StillRunning | TryLater | None:
+        """Where the execution stopped and n8n's words for it, from n8n's own record, for one that
+        ended in an error, was cancelled or crashed. StillRunning while n8n runs it or waits in
+        it. None when n8n ran it to its end or no longer has it. n8n is asked once for one that
+        ended."""
         if execution_id in self._ended:
             return self._ended[execution_id]
         try:
@@ -1952,11 +1964,12 @@ class N8nWorkflows:
         except (N8nError, httpx.HTTPError) as error:
             log.warning("could not read n8n execution %s: %s", execution_id, error)
             return N8N_UNREADABLE
-        found = (
-            None if record is None or record.status != "error" else _failed(execution_id, record)
-        )
-        if record is not None and record.status in ENDED:
-            self._ended[execution_id] = found
-            if len(self._ended) > ENDED_KEPT:
-                self._ended.popitem(last=False)
+        if record is None:
+            return None
+        if record.status not in ENDED:
+            return StillRunning()
+        found = None if record.status == "success" else _failed(execution_id, record)
+        self._ended[execution_id] = found
+        if len(self._ended) > ENDED_KEPT:
+            self._ended.popitem(last=False)
         return found

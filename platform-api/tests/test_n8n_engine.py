@@ -16,7 +16,7 @@ import pytest
 from platform_api.monitoring.troubleshooter import CanRetry
 from platform_api.orchestration import TYPE_OF
 from platform_api.orchestration.agents import CardsInputs, CardSpec
-from platform_api.orchestration.dispatch import N8nWaker
+from platform_api.orchestration.dispatch import RETRY_POLICY, N8nWaker
 from platform_api.orchestration.jira import PRACTICE_SITE
 from platform_api.orchestration.model_settings import KeyBox
 from platform_api.orchestration.n8n import N8nApi
@@ -67,6 +67,7 @@ from platform_api.orchestration.runs import (
 from platform_api.orchestration.service import (
     NO_EXECUTION,
     NOT_CHECKED,
+    NOT_CHECKED_IN_TIME,
     TEST_STARTS_AGAIN,
     NotRetryable,
     Orchestrator,
@@ -1195,16 +1196,31 @@ async def test_safety_a_test_run_runs_only_the_draft_the_platform_checked(e: Eng
 
 async def test_a_list_asks_n8n_about_its_stopped_runs_together_and_waits_only_briefly(e: Engine):
     """Walk 5 review, minor 4: Home, the Workflows list and the run lists read the retry check of
-    each stopped run. They ask n8n about the runs together, and one n8n doesn't answer for in
+    each stopped run. They ask n8n about the runs together, and a run n8n doesn't answer for in
     time offers no Retry there."""
     stopped = [await e.stopped_at_n8n_s_own_block() for _ in range(3)]
-    slow_run, slow_execution = stopped[0]
-    e.failures.held[slow_execution] = asyncio.Event()
+    for _, execution in stopped:
+        e.failures.held[execution] = asyncio.Event()
 
     with anyio.fail_after(10):
         runs = await e.orchestrator.list_runs()
 
-    e.failures.held[slow_execution].set()
-    retryable = {run.record.run_id: isinstance(run.retry, CanRetry) for run in runs}
-    assert retryable == {slow_run: False, stopped[1][0]: True, stopped[2][0]: True}
-    assert e.failures.most_at_once > 1, "asked together"
+    assert e.failures.most_at_once == 3, "asked together"
+    assert [run.retry for run in runs] == [NOT_CHECKED_IN_TIME] * 3
+    for event in e.failures.held.values():
+        event.set()
+    assert all(isinstance(run.retry, CanRetry) for run in await e.orchestrator.list_runs())
+
+
+async def test_a_run_s_own_page_waits_for_its_retry_check(e: Engine):
+    """Only a list gives up on a slow check. The run's page says what the press would do."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    e.failures.held[execution] = asyncio.Event()
+
+    page = asyncio.ensure_future(e.orchestrator.get_run(run_id))
+    await asyncio.sleep(RETRY_POLICY.list_check_wait.total_seconds() + 0.5)
+    assert not page.done(), "still checking"
+    e.failures.held[execution].set()
+
+    detail = await page
+    assert detail is not None and isinstance(detail.retry, CanRetry)

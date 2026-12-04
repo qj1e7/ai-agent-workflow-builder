@@ -813,7 +813,7 @@ async def test_the_sweep_reads_an_execution_s_data_only_once_it_failed() -> None
     assert await N8nExecutions(api_for(n8n)).landed(N8nExecutionId("46"))
     assert n8n.data_reads == []
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
-        N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK
+        N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
     )
     assert n8n.data_reads == ["47"]
 

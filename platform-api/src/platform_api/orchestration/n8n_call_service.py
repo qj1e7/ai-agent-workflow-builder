@@ -60,6 +60,8 @@ from platform_api.orchestration.n8n_calls import (
     NOTHING_READ,
     RETRY_DELETED,
     RETRY_NOTHING_TO_CARRY_ON,
+    RETRY_PAST_A_WAIT,
+    RETRY_STILL_RUNNING,
     RETRY_UNREAD,
     SELF_TEST_FAILS,
     START_TOO_LATE,
@@ -113,6 +115,7 @@ from platform_api.orchestration.n8n_calls import (
     Refused,
     RetryFrom,
     SourceReads,
+    StillRunning,
     StopRun,
     StopStart,
     TellCall,
@@ -213,7 +216,12 @@ from platform_api.orchestration.watch import (
     watchlist_inputs,
 )
 from platform_api.orchestration.watch_store import WatchStore
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, SELF_TEST, calls_platform
+from platform_api.orchestration.workflow_check import (
+    ERROR_WORKFLOW,
+    SELF_TEST,
+    calls_platform,
+    makes_approved_changes,
+)
 from platform_api.orchestration.write_actions import (
     AuthorizedWrite,
     Carried,
@@ -391,7 +399,7 @@ class NodeCalls:
         match await self._failures.failure(failed):
             case TryLater() as later:
                 return later
-            case None:
+            case None | StillRunning():
                 return NOT_FAILED
             case found:
                 pass
@@ -488,20 +496,28 @@ class NodeCalls:
             return CannotRetry(refused)
         if test or self._failures is None:
             return FromTheTrigger()
-        found = None if execution is None else await self._failures.failure(execution)
-        match found:
+        if execution is None:
+            return FromTheTrigger() if starts_again else CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
+        match await self._failures.failure(execution):
             case TryLater():
                 return CannotRetry(RETRY_UNREAD)
+            case StillRunning():
+                return CannotRetry(RETRY_STILL_RUNNING)
+            case FailedExecution(waited=True) as failed if starts_again:
+                return FromTheTrigger(failed.changed)
+            case FailedExecution(waited=True):
+                return CannotRetry(RETRY_PAST_A_WAIT)
             case FailedExecution(block=block) as failed if block is not None and calls_platform(
                 str(block.get("type"))
             ):
-                return FromTheStop(failed.changed)
-            case FailedExecution() as failed:
-                return FromTheTrigger(failed.changed, failed.node)
+                return FromTheStop(failed.changed, makes_approved_changes(str(block.get("type"))))
+            case FailedExecution(block=block) as failed:
+                stopped_at = None if block is None else str(block.get("name"))
+                return FromTheTrigger(failed.changed, stopped_at)
             case None if not starts_again:
                 return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case None:
-                return FromTheTrigger()
+                return FromTheTrigger(None)
 
     async def sweep(self) -> list[RunId]:
         """Settles each open run whose execution n8n says ended, for an end no call or report

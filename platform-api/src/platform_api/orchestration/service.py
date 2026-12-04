@@ -449,6 +449,14 @@ TEST_STARTS_AGAIN = (
 """n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
 pinned output may not stand in for them (DG-PIN)."""
 NO_EXECUTION = "n8n holds no execution of this run to retry."
+NOT_CHECKED_IN_TIME = CannotRetry(
+    "n8n didn’t answer in time. Open the run to see whether it can be retried."
+)
+"""A list's answer for a run whose retry check n8n didn't answer in time: no Retry there. The run's
+own page and the press wait for the check."""
+CHECKS_AT_ONCE = 4
+"""How many retry checks a list makes at once, so a long list keeps database connections and n8n
+free for everyone else."""
 
 
 def approval_link(approval_id: ApprovalId) -> str:
@@ -1398,7 +1406,7 @@ class Orchestrator:
         starts_again = not isinstance(state.resume, ResumeAct)
         target = record.spec.n8n
         if target is None:
-            return CanRetry(starts_again)
+            return CanRetry(starts_again, at_our_write=not starts_again)
         if self._retries is None:
             return CannotRetry(NOT_CHECKED)
         test = record.spec.test or record.spec.stops_at_gate
@@ -1413,10 +1421,10 @@ class Orchestrator:
                 return CannotRetry(TEST_STARTS_AGAIN, "test_again")
             case FromTheStop() | FromTheTrigger() if execution is None:
                 return CannotRetry(NO_EXECUTION)
-            case FromTheStop(changed=changed):
-                return CanRetry(False, changed)
-            case FromTheTrigger(changed=changed, stopped_at=stopped_at):
-                return CanRetry(False, changed, tuple(n for n in changed if n == stopped_at))
+            case FromTheStop(changed=changed, at_our_write=at_our_write):
+                return CanRetry(False, changed, at_our_write=at_our_write)
+            case FromTheTrigger(changed=changed) as carried:
+                return CanRetry(False, changed, carried.runs_again_in_n8n())
 
     async def get_run(self, run_id: RunId) -> RunDetail | None:
         async with self._db.transaction("orchestration") as uow:
@@ -1424,7 +1432,7 @@ class Orchestrator:
             if record is None:
                 return None
             detail = await self._detail(uow, record)
-        (checked,) = await self._checked([detail])
+        (checked,) = await self._checked([detail], in_full=True)
         return checked
 
     async def list_runs(self) -> list[RunDetail]:
@@ -1477,9 +1485,14 @@ class Orchestrator:
             asked = await load_questions_for(uow, waiting)
         return runs_of(await self._checked(details), viewer, asked)
 
-    async def _checked(self, details: Sequence[RunDetail]) -> list[RunDetail]:
+    async def _checked(
+        self, details: Sequence[RunDetail], in_full: bool = False
+    ) -> list[RunDetail]:
         """Each stopped run with the check the press would make now. Read after the run's own
-        transaction, so n8n is never asked while one is open."""
+        transaction, so n8n is never asked while one is open. The runs are checked together, a
+        few at a time, and a list waits for them only `list_check_wait`: a run whose check
+        doesn't answer by then offers no Retry there. `in_full` waits for every check, as the
+        run's own page does."""
         stopped = [
             (d.record, d.record.state) for d in details if isinstance(d.record.state, Failed)
         ]
@@ -1491,8 +1504,22 @@ class Orchestrator:
                 for r, _ in stopped
                 if r.spec.n8n is not None
             }
+        at_once = asyncio.Semaphore(CHECKS_AT_ONCE)
+
+        async def check(record: RunRecord, state: Failed) -> RetryCheck:
+            async with at_once:
+                return await self._check(record, state, newest.get(record.run_id))
+
+        asked = {r.run_id: asyncio.ensure_future(check(r, state)) for r, state in stopped}
+        wait = None if in_full else self._retry.list_check_wait.total_seconds()
+        try:
+            _, late = await asyncio.wait(asked.values(), timeout=wait)
+        finally:
+            for task in asked.values():
+                task.cancel()
         checks = {
-            r.run_id: await self._check(r, state, newest.get(r.run_id)) for r, state in stopped
+            run_id: NOT_CHECKED_IN_TIME if task in late else task.result()
+            for run_id, task in asked.items()
         }
         return [replace(d, retry=checks.get(d.record.run_id)) for d in details]
 

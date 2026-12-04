@@ -1026,6 +1026,11 @@ def calls_platform(node_type: str) -> bool:
     return spec is not None and spec.kind in CALLS
 
 
+def makes_approved_changes(node_type: str) -> bool:
+    spec = NODE_TYPES.get(node_type)
+    return spec is not None and spec.kind == "write"
+
+
 def _ours_first(flow: Flow) -> Iterable[Finding]:
     """On every way from where a run starts, one of our blocks that calls the platform comes
     before any other block: n8n's own, HTTP Request, Code, a data block, or one the class file
