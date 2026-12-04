@@ -425,11 +425,17 @@ type RetryResult = Retried | NotRetryable | NotFound
 
 class RetryChecks(Protocol):
     async def retry_from(
-        self, workflow_id: str, execution: N8nExecutionId | None, test: bool
+        self,
+        workflow_id: str,
+        execution: N8nExecutionId | None,
+        test: bool,
+        starts_again: bool,
     ) -> RetryFrom | CannotRetry:
         """Where a failed run may carry on from, or why not, by the checks its first call makes:
         its workflow deleted or not on, the version that ran graded failed, and the block it
-        stopped at. `execution` is the run's newest, or None when n8n never ran it."""
+        stopped at. `execution` is the run's newest, or None when n8n never ran it.
+        `starts_again`: whether the run may start again from its trigger, which a run at its
+        write step may not, so only n8n's retry of a failed execution carries it on."""
         ...
 
 
@@ -1393,7 +1399,7 @@ class Orchestrator:
         if self._retries is None:
             return CannotRetry(NOT_CHECKED)
         test = record.spec.test or record.spec.stops_at_gate
-        match await self._retries.retry_from(target.workflow_id, execution, test):
+        match await self._retries.retry_from(target.workflow_id, execution, test, starts_again):
             case CannotRetry() as refused:
                 return refused
             case FromTheTrigger() if starts_again:
@@ -1627,7 +1633,8 @@ class Orchestrator:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and
         no request ever does. What the retry does, the run hears from its blocks' calls. The
         press's checks are made again first, so a pause, a delete or a failed grade in the short
-        delay stops it. n8n not saying where the run stopped is tried again later."""
+        delay stops it, and so does an execution n8n holds no failure for, which n8n won't retry.
+        n8n not saying where the run stopped is tried again later."""
         if self._starts is None:
             raise DispatchFailure("this platform cannot retry n8n workflows of their own")
         execution = N8nExecutionId(row.payload["execution_id"])
@@ -1638,7 +1645,7 @@ class Orchestrator:
         checked = (
             CannotRetry(NOT_CHECKED)
             if self._retries is None
-            else await self._retries.retry_from(workflow_id, execution, test)
+            else await self._retries.retry_from(workflow_id, execution, test, starts_again=False)
         )
         match checked:
             case CannotRetry(why=why) if why == RETRY_UNREAD:

@@ -77,6 +77,7 @@ from platform_api.shared import (
     JIRA_SITE_CHANGED,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    WRITE_STOP_ADVICE,
     ApprovalId,
     Digest,
     N8nExecutionId,
@@ -1017,6 +1018,12 @@ RETRY_UNKNOWN_PUBLISHER = (
 )
 RETRY_VERSION_FAILED = "This version failed the check, so the run can't be retried."
 RETRY_UNREAD = "n8n can't be read just now, so the run wasn't retried. Try again in a minute."
+RETRY_NOTHING_TO_CARRY_ON = (
+    "n8n has no failed step in this run to carry on from, so the run can’t be retried. "
+    f"{WRITE_STOP_ADVICE}"
+)
+"""Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
+an execution that failed, and this one finished, still runs, or is gone."""
 
 
 def retry_refusal(
