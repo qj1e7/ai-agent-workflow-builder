@@ -89,6 +89,11 @@ export const STOP_ANYTIME_WORDS = 'You can stop at any step. Nothing changes unt
 export const PICK_WORDS = 'Pick the one you want workflows to use. n8n tells us what it needs.'
 export const NOT_TESTABLE_WORDS = 'Not available for this system'
 export const NOTHING_YET = 'Nothing yet'
+export const SET_IN_SETTINGS_WORDS = 'Set in the platform’s settings, not here.'
+export const APPROVED_CHANGES_WORDS = 'The account our Make the approved changes block writes with.'
+
+/** What the Changes row of a system's card says when its own key changes nothing but approved changes are written there through another account. */
+export const changesElsewhereWords = (name: string): string => `None with this key. See ${name}.`
 
 /** "Added by Alice, today 10:02." or, for a system the platform's own settings gave, when that was true. Then who updated it. */
 export function addedLine(system: SystemOut, now: Date): string {
@@ -102,7 +107,7 @@ export function addedLine(system: SystemOut, now: Date): string {
 export const renewedWords = (by: string, at: string, now: Date): string => `Key renewed by ${by}, ${sketchWhen(at, now)}.`
 
 /** Where a system's key points, then who it signs in as. */
-export function whereLine(system: SystemOut): string | null {
+export function whereLine(system: Pick<SystemOut, 'address' | 'account'>): string | null {
   const parts = [system.address, system.account].filter((part): part is string => part !== null && part !== '')
   return parts.length > 0 ? parts.join(' · ') : null
 }
