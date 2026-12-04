@@ -6,6 +6,8 @@ type Fix = FixEvidenceView
 const VERDICT: Readonly<Record<Fix['scenarios'][number]['verdict'], string>> = { passed: 'Passed', failed: 'Failed', not_tried: 'Not tried' }
 export const CHECKS_ARE_CODES = 'These come from the platform’s own checks, never from an AI’s summary.'
 export const NO_CHECKS = 'The platform has no checks to show for this fix.'
+/** An Ask an Approver step's count has a row of its own, before the data rows: a fix may raise it and never lowers it. */
+const APPROVERS_IT_ASKS = 'Approvers it asks'
 
 /** What a block's parameter is for, in plain words, by the last part of its path. A path we don't know reads as a field. */
 const PARAMETER_WORDS: Readonly<Record<string, string>> = {
@@ -43,8 +45,13 @@ export function FixEvidence({ fix }: { fix: Fix }) {
       </section>
       <section className={styles['more']} aria-label="What it changes">
         <ListHead>What it changes</ListHead>
-        {fix.changes.length > 0 ? (
+        {fix.changes.length > 0 || fix.approvers.length > 0 ? (
           <ul className={styles['rows']}>
+            {fix.approvers.map((step) => (
+              <li key={`approvers:${step.step}`}>
+                <b>{step.step}</b> <span className="muted">{APPROVERS_IT_ASKS}</span> <s>{step.before}</s> <span aria-hidden="true">→</span> <b>{step.after}</b>
+              </li>
+            ))}
             {fix.changes.map((change) => (
               <li key={`${change.block}:${change.parameter}`}>
                 <b>{change.block}</b> <span className="muted">{parameterWords(change.parameter)}</span> <s>{change.before ?? 'nothing'}</s> <span aria-hidden="true">→</span> <b>{change.after ?? 'nothing'}</b>
