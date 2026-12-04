@@ -597,6 +597,22 @@ async def test_safety_a_retry_of_a_stop_at_n8n_s_own_block_starts_again_from_the
     assert isinstance(joined, Working) and joined.execution == again
 
 
+async def test_a_retry_from_the_first_step_names_n8n_s_own_post_that_ran_before_the_stop(
+    e: Engine, postgres: PostgresUrls
+):
+    """Walk 5: a stop at n8n's own block starts again from the trigger, so n8n's post that ran
+    before it posts again. The answer names it and says so, never that nothing was written."""
+    run_id, execution = await e.stopped_at_n8n_s_own_block()
+    e.failures.failed[execution] = replace(e.failures.failed[execution], changed=("Slack post",))
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+
+    assert said["retry"]["possible"] is True
+    assert not said["safe_to_retry"].startswith("Yes")
+    assert "“Slack post”" in said["safe_to_retry"]
+    assert "“Slack post”" in said["what_affected"]
+
+
 async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_again(e: Engine):
     """Never the live version through its trigger. It stops at the yes and writes nothing, so it
     starts again while the workflow is a draft, as it started."""

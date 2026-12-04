@@ -6,6 +6,7 @@ import pytest
 from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
+    CanRetry,
     answers,
     asks_the_model,
     explain,
@@ -577,3 +578,33 @@ def test_a_version_that_failed_the_check_is_theirs_to_look_at_in_n8n():
         "No. This kind of stop can't be retried. Nothing was read or written. Look at this "
         "version in n8n, then start a new run once it passes the check."
     )
+
+
+NAMED = ("“Slack post”", "“Jira create”")
+
+
+def test_a_retry_from_the_first_step_names_n8n_s_blocks_that_ran_and_runs_them_again():
+    """Walk 5: "Nothing was written, so a retry is safe" was said after n8n's own blocks that
+    change or send something had run, and a retry from the first step runs them again."""
+    ran = ("Slack post", "Jira create")
+    said = answers(failure("WorkflowNodeError", True), check=CanRetry(True, ran, ran))
+    assert (said.retry.possible, said.next) == (True, "retry")
+    assert not said.safe_to_retry.startswith("Yes")
+    assert "safe" not in said.safe_to_retry
+    assert "again" in said.safe_to_retry
+    for name in NAMED:
+        assert name in said.safe_to_retry and name in said.what_affected
+    assert "Nothing was written" not in said.what_affected
+
+
+def test_a_retry_that_keeps_n8n_s_blocks_as_they_ran_says_they_don_t_run_again():
+    said = answers(failure("WorkflowNodeError", True), check=CanRetry(False, ("Slack post",)))
+    assert said.safe_to_retry.startswith("Yes. ")
+    assert NAMED[0] in said.safe_to_retry and NAMED[0] in said.what_affected
+    assert "Nothing was written" not in said.what_affected
+
+
+def test_a_retry_after_none_of_n8n_s_blocks_that_change_things_ran_is_safe():
+    said = answers(failure("WorkflowNodeError", True), check=CanRetry(True))
+    assert said.safe_to_retry == "Yes. Nothing was written, so a retry is safe."
+    assert said.what_affected == "Nothing was written."

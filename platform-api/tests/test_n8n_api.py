@@ -34,11 +34,12 @@ from platform_api.orchestration.n8n_calls import (
     Publisher,
     TryLater,
 )
-from platform_api.orchestration.workflow_check import ERROR_WORKFLOW
+from platform_api.orchestration.workflow_check import ERROR_WORKFLOW, TYPE_OF
 from platform_api.settings import N8nOwner
 from platform_api.shared import N8nExecutionId, UserId
 from tests.conftest import PostgresUrls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_ID, OWNER_PASSWORD, FakeN8n
+from tests.test_workflow_check import RUN_FOR_REAL
 
 pytestmark = pytest.mark.anyio
 
@@ -533,6 +534,40 @@ async def test_a_failure_carries_the_failed_block_as_the_execution_ran_it() -> N
     failed = await failures.ended(N8nExecutionId("45"))
     assert isinstance(failed, FailedExecution) and failed.block == github
     assert await failures.failure(N8nExecutionId("45")) == failed
+
+
+async def test_a_failure_names_n8n_s_own_blocks_that_ran_and_could_change_or_send_something():
+    """The blocks a test run skips by their pin, as the execution ran them, each that n8n ran: a
+    retry from the first step runs them again."""
+    n8n = FakeN8n()
+    n8n.execution("45", "error", failed=("Top stories", "Hacker News answered 503."))
+    blocks = {
+        "Start from the Portal": (TYPE_OF["start"], 1, {}),
+        "Record the run": (TYPE_OF["record"], 1, {}),
+        "Slack post": RUN_FOR_REAL["Slack post"],
+        "Top stories": ("n8n-nodes-base.hackerNews", 1, {}),
+        "Slack post after": RUN_FOR_REAL["Slack post"],
+    }
+    chain = list(blocks)
+    n8n.executions["45"]["workflowData"] = {
+        "nodes": [
+            {"name": name, "type": kind, "typeVersion": version, "parameters": parameters}
+            for name, (kind, version, parameters) in blocks.items()
+        ],
+        "connections": {
+            source: {"main": [[{"node": target, "type": "main", "index": 0}]]}
+            for source, target in zip(chain, chain[1:], strict=False)
+        },
+    }
+    ran = {name: [{"executionStatus": "success"}] for name in chain[:3]}
+    n8n.executions["45"]["data"]["resultData"]["runData"] = {
+        **ran,
+        "Top stories": [{"executionStatus": "error"}],
+    }
+
+    failed = await failures_for(n8n).failure(N8nExecutionId("45"))
+
+    assert isinstance(failed, FailedExecution) and failed.changed == ("Slack post",)
 
 
 async def test_a_failure_without_the_workflow_takes_the_block_from_n8n_s_error() -> None:
