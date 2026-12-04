@@ -4,6 +4,8 @@ status: accepted
 
 # Simulation mode tries each workflow on mock systems in a separate n8n, before the real test run
 
+> Amended by ADR 0055 (5 Dec 2026): in a version with no write, the happy path and Approver says no pass when the run ends as the version says, with nothing to approve. A version with a write keeps section 5's rule.
+
 On 23 and 24 Nov 2026 the team lead asked for Simulation mode as an upgrade to the Check step (ADR 0053), with 2 to 4 options and this ADR before any code. The proposal: before a workflow version is turned on, it runs through a few short scenarios against mock systems, in a separate n8n that holds no real key. The AI writes the scenarios and explains the results. Code builds the mock setup, runs the scenarios and decides pass or fail. One real test run, which writes nothing, stays the final check.
 
 It builds on ADR 0044 (the test run), ADR 0045 (the node allow list and pinned output), ADR 0051 (the drafter and the digest) and ADR 0053 (Describe, Check, Turn on). It adds a new service, so `AGENTS.md` asks for this ADR. It doesn't change the approval gate, the safety checker, the test run or the digest. ADR 0055 ("Fix it for me") uses it to prove a fix.
