@@ -18,13 +18,15 @@ interface OpenProps {
   readonly leads: boolean
   /** Whether a live version keeps running meanwhile: only while the workflow is on, never while it is paused or turned off. */
   readonly running: boolean
+  /** The button's words where the page asking for it names the step differently, such as a run's Change it. */
+  readonly label?: string
 }
 
 /**
  * Make a sandbox copy to change: opens the change, then its copy in the sandbox n8n, in a new tab. Under it, the sketch's line that
  * the live version keeps running. It is drawn only where the platform says it works for this person.
  */
-export function MakeASandboxCopy({ useCaseId, offer, leads, running }: OpenProps) {
+export function MakeASandboxCopy({ useCaseId, offer, leads, running, label }: OpenProps) {
   const open = useOpenChange(useCaseId)
   const words = useErrorWords()
   const latch = useLatch()
@@ -61,7 +63,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running }: OpenProps
     <div className={styles['sandboxOpen']}>
       <WithN8nLogin>
         <Button variant={leads ? 'primary' : 'secondary'} loading={open.isPending} onClick={press}>
-          {openWords(offer.change)}
+          {label ?? openWords(offer.change)}
           <IconExternal size={16} />
           <span className="visually-hidden"> (opens in a new tab)</span>
         </Button>

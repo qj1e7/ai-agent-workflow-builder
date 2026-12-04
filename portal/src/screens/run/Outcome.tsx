@@ -1,9 +1,9 @@
 import { useId, type ReactNode } from 'react'
 import type { TroubleshootingOut } from '../../api/types'
 import { useShownInPanel } from '../../ui/sidePanel'
-import { ButtonLink } from '../../ui/Button'
 import { RetryButton, TestAgainButton } from '../home/HomeItem'
 import { stoppedActions } from '../home/home'
+import { ChangeIt, CHANGE_IT } from './ChangeIt'
 import { ReportToSupport } from './Report'
 import type { Phase, RunModel } from './runModel'
 import type { Answer } from './stageAnswers'
@@ -46,7 +46,7 @@ type Failed = Extract<Phase, { state: 'failed' }>
 export const OPERATORS_RETRY = 'An Operator can retry the run.'
 export const OPERATORS_REPORT = 'An Operator can report this to support.'
 export const OPERATORS_TEST_AGAIN = 'An Operator can do a test run again.'
-export const CHANGE_IT = 'Change it'
+export { CHANGE_IT }
 export const OPERATORS_CHANGE = 'An Operator can change it through a sandbox copy.'
 
 /** Safe to retry while no AI model is connected: a retry would fail again, so the platform's Yes is not yet true (spec 5.4). */
@@ -156,9 +156,7 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
   }
   if (useCaseId && next === 'change') {
     return me?.operator ? (
-      <ButtonLink to={`/workflows/${encodeURIComponent(useCaseId)}`} variant={quiet ? 'secondary' : 'primary'} aria-describedby={safeId}>
-        {CHANGE_IT}
-      </ButtonLink>
+      <ChangeIt useCaseId={useCaseId} primary={!quiet} />
     ) : (
       <p className={styles['note']}>{OPERATORS_CHANGE}</p>
     )
