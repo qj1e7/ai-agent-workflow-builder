@@ -1224,7 +1224,7 @@ class PlannerFront:
                 return SetupCardReply(
                     name=name,
                     rows=_rows(rows),
-                    similar=await self._similar(name),
+                    similar=await self._similar(name, ask),
                     also=await self._rest(also, viewer),
                     ask_before_writes=ask,
                 )
@@ -1233,7 +1233,7 @@ class PlannerFront:
                     name=name,
                     rows=_rows(rows),
                     cant=[_cant_row(c) for c in cant],
-                    similar=await self._similar(name),
+                    similar=await self._similar(name, ask),
                     ask_before_writes=ask,
                 )
             case CantAnswer(cant=cant, alternative=alternative):
@@ -1297,7 +1297,7 @@ class PlannerFront:
                 return SetupCardReply(
                     name=name,
                     rows=_rows(rows),
-                    similar=await self._similar(name),
+                    similar=await self._similar(name, ask),
                     ask_before_writes=ask,
                 )
             case WatchlistAnswer() as watch:
@@ -1373,15 +1373,18 @@ class PlannerFront:
     async def _use_cases(self) -> list[UseCaseView]:
         return (await self._workflows.list_use_cases()).use_cases
 
-    async def _similar(self, name: str) -> SimilarWorkflow | None:
+    async def _similar(self, name: str, ask_before_writes: bool) -> SimilarWorkflow | None:
         """The workflow they already have that is the one they ask for: the same name, and it
         watches a GitHub repository, as a release check does. A same-named workflow that watches
-        none may do something else, so their request is set up as they asked."""
+        none may do something else, and one that asks an Approver on each run is not one asked
+        for without approval, so their request is set up as they asked."""
         wanted = _norm(name)
         named = [
             u
             for u in await self._use_cases()
-            if u.template != SOFTWARE_WATCHLIST.key and _norm(u.name) == wanted
+            if u.template != SOFTWARE_WATCHLIST.key
+            and _norm(u.name) == wanted
+            and (ask_before_writes or not any(b.kind == "approval" for b in u.plan))
         ]
         if not named:
             return None
