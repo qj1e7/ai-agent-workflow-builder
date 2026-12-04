@@ -118,7 +118,7 @@ export function SystemCard({ system, canChange, now, open, onOpen, onClose, onDo
         <Can title="Changes" items={system.changes} name={system.name} />
       </dl>
       {system.note ? <p className={styles['small']}>{system.note}</p> : null}
-      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} /> : null}
+      {open ? <SystemForm system={system.system} onDone={onDone} onCancel={onClose} withNote={false} /> : null}
       <div className={styles['buttons']}>
         {canChange ? <CheckNow system={system} /> : null}
         {canChange && !open ? (

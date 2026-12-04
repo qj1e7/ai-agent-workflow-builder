@@ -253,10 +253,12 @@ interface FormProps {
   readonly onCancel: () => void
   /** The way back to the list of systems, when the person picked this one from it. */
   readonly onBack?: () => void
+  /** False inside a system's card, which says what to know about the key already. */
+  readonly withNote?: boolean
 }
 
 /** Adds, updates or fixes one system. It holds no idea of which system, only what n8n says it needs. */
-export function SystemForm({ system, onDone, onCancel, onBack }: FormProps) {
+export function SystemForm({ system, onDone, onCancel, onBack, withNote = true }: FormProps) {
   const form = useSystemForm(system)
   const words = useErrorWords()
   if (form.isPending) {
@@ -284,5 +286,5 @@ export function SystemForm({ system, onDone, onCancel, onBack }: FormProps) {
       </div>
     )
   }
-  return <Loaded form={form.data} onDone={onDone} onCancel={onCancel} onBack={onBack} />
+  return <Loaded form={withNote ? form.data : { ...form.data, note: null }} onDone={onDone} onCancel={onCancel} onBack={onBack} />
 }
