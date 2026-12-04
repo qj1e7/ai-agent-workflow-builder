@@ -646,3 +646,34 @@ def test_a_retry_n8n_can_t_say_where_it_carries_on_names_what_may_run_again():
     )
     assert said.safe_to_retry.startswith("Check first. ") and NAMED[0] in said.safe_to_retry
     assert "ticket" not in said.safe_to_retry
+
+
+def test_n8n_s_retry_after_an_earlier_try_of_the_run_says_check_first():
+    """W7c review, minor 1: n8n's retry carries on the newest try, and n8n's own block that an
+    earlier try ran, which the newest didn't, may run again. Where the newest's own answer is
+    Check first already, both reasons are said."""
+    stop = failure("WorkflowNodeError", True, "acting")
+    ours = answers(
+        stop, check=CanRetry(False, ("Slack post",), at_our_write=True, earlier=("Slack post",))
+    )
+    assert ours.safe_to_retry == (
+        "Check first. “Slack post” ran in an earlier try of this run, and a retry may run it again."
+    )
+    assert NAMED[0] in ours.what_affected
+    unknown = answers(stop, check=CanRetry(False, None, at_our_write=True, earlier=None))
+    assert unknown.safe_to_retry == (
+        "Check first. The platform can’t tell which steps an earlier try of this run ran. A step "
+        "that changes or sends something may run again."
+    )
+    carried = answers(
+        stop,
+        check=CanRetry(
+            False, ("Top stories", "Slack post"), ("Top stories",), earlier=("Slack post",)
+        ),
+    )
+    assert carried.safe_to_retry == (
+        "Check first. A retry carries on at “Top stories”, so it runs again, and it may have done "
+        "its part before the run stopped. “Slack post” ran in an earlier try of this run, and a "
+        "retry may run it again."
+    )
+    assert (carried.retry.possible, carried.retry.asks_again) == (True, False)
