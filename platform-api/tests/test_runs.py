@@ -294,6 +294,7 @@ def test_failing_keeps_where_to_resume(state, stage, resume):
         "retryable": True,
         "message": "GitHub was unavailable",
         "block": None,
+        "own_error": None,
     }
 
 
