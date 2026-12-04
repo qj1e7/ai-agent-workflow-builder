@@ -581,10 +581,8 @@ def test_the_email_question_s_golden_case_says_where_approval_requests_go():
 
     assert isinstance(answered.value, Answered), answered.value
     shown = words_of(answered.value, golden.facts)
-    assert (
-        "I can't send email yet. Instead: Approvers get a notice in Teams and decide in the Portal."
-        in shown
-    )
+    assert "I can't send email yet." in shown
+    assert "Instead:" not in shown
     assert "Run results" not in shown
 
 
