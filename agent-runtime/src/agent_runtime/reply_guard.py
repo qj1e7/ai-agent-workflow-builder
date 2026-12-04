@@ -255,10 +255,10 @@ passive, by the Planner, the platform or anyone, a decision someone made, that s
 done, exists, or is now on or running, or that a list holds the person's new thing. A first
 net only: the verifier asks the same question in other words (`reply_verifier`)."""
 SAYS_ON: Final = re.compile(
-    r"\b(?:is|are|['’]s|['’]re)\s+(?:still\s+)?on\s*(?:[,;.!?]|$)", re.IGNORECASE
+    r"\b(?:is|are|['’]s|['’]re)\s+(?:still\s+)?on(?:\s*(?:[,;.!?]|$)|\s+and\b)", re.IGNORECASE
 )
-"""That something is on, as "Yes, it's still on", even for a workflow that is paused or turned
-off. "Is on your Watchlist" is left to the list check."""
+"""That something is on, as "Yes, it's still on" or "It's on and running", even for a workflow
+that is paused or turned off. "Is on your Watchlist" is left to the list check."""
 ON_WHILE: Final = re.compile(
     r"\b(?:while|whether|if|when|whenever|once|until|unless|as\s+long\s+as)\b", re.IGNORECASE
 )
