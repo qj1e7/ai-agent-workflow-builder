@@ -1310,6 +1310,18 @@
         },
         "why": {
           "$ref": "#/$defs/FixHandBack"
+        },
+        "widened_by": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixWidening"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the Fix drafter's change went too far, when that ended the fix, so the hand-back gives the same reason as the hand-off."
         }
       },
       "required": [

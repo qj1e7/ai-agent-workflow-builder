@@ -26,7 +26,7 @@ export const HAND_BACK_WORDS: Readonly<Record<FixHandBack, string>> = {
   no_cause: 'The cause couldn’t be confirmed.',
   no_progress: 'A round made no progress.',
   no_answer: 'The Fix drafter didn’t answer.',
-  widened: 'The change went further than the failed part.',
+  widened: 'The Fix drafter’s change did more than a fix may do, so the platform refused it.',
   round_limit: 'I reached the limit of 3 rounds.',
   handoff_limit: 'I reached the limit of 12 hand-offs.',
   cost_limit: 'I reached the cost limit for one fix.',
@@ -54,9 +54,10 @@ export function fixLine(fix: FixState, view: Pick<FixView, 'fix_id' | 'state' | 
   return own.said
 }
 
-/** Why a fix was handed back, from the reason code the hand-back carried. The time limit when only the deadline passed. Null while the fix goes on. */
-export function handedBackWords(fix: FixState, now: number): string | null {
+/** Why a fix was handed back: the platform's words for this fix once it answers, the same as its hand-back in the run's history, and the reason code the hand-back carried until then. The time limit when only the deadline passed. Null while the fix goes on. */
+export function handedBackWords(fix: FixState, view: Pick<FixView, 'fix_id' | 'why_handed_back'> | undefined, now: number): string | null {
   if (fixEnd(fix, now) !== 'handed_back') return null
+  if (view !== undefined && view.fix_id === fix.id && view.why_handed_back) return view.why_handed_back
   return fix.why === null ? TIME_LIMIT : HAND_BACK_WORDS[fix.why]
 }
 

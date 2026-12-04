@@ -198,6 +198,17 @@ class FixHandedBackData(WireModel):
     fix_id: FixId
     why: FixHandBack
     spent: FixSpent | None = SPENT
+    widened_by: FixWidening | None = Field(
+        default=None,
+        description="How the Fix drafter's change went too far, when that ended the fix, so the "
+        "hand-back gives the same reason as the hand-off.",
+    )
+
+    @model_validator(mode="after")
+    def _widened_only(self) -> Self:
+        if self.widened_by is not None and self.why != "widened":
+            raise ValueError("widened_by says how a widened change went too far, and only that")
+        return self
 
 
 type FixData = FixStartedData | FixHandoffData | FixRoundData | FixProposedData | FixHandedBackData

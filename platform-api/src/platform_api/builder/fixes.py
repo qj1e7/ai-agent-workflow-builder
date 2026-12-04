@@ -86,6 +86,7 @@ from platform_api.monitoring import (
     ActivityEvent,
     FixData,
     FixDecidedData,
+    FixHandBack,
     FixHandedBackData,
     FixHandoffData,
     FixOutcomeData,
@@ -93,10 +94,12 @@ from platform_api.monitoring import (
     FixRefused,
     FixStartedData,
     FixTriedData,
+    FixWidening,
     RunCreatedData,
     cause_words,
     current_failure,
     explain_failure,
+    handed_back_words,
     inside_the_workflow,
     stop_kind,
 )
@@ -170,7 +173,11 @@ CODE_IS_ITS_OWN: Final = (
 NOT_ITS_KIND: Final = (
     "A fix can’t change this kind of block. Change it through a sandbox copy instead."
 )
-CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK})
+NOT_LIVE_YET: Final = (
+    "This test run tried a version that isn’t live yet, so a fix can’t help. Change that version "
+    "through a sandbox copy instead."
+)
+CHANGE_INSTEAD: Final = frozenset({CODE_IS_ITS_OWN, NOT_ITS_KIND, FAILED_THE_CHECK, NOT_LIVE_YET})
 """The refusals whose cause a person can change through a sandbox copy, though a fix can't."""
 FIXABLE_KINDS: Final = frozenset(
     {
@@ -370,6 +377,12 @@ class FixView(WireModel):
         "place its settings name and per system n8n's own blocks call. Only while it is ready or "
         "approved and waits for a press.",
     )
+    why_handed_back: str | None = Field(
+        default=None,
+        description="Why it was handed back, in the words its hand-back says in the run's "
+        "history. Null while it isn't handed back, and for one whose reason wasn't kept, as one "
+        "that only ran out of time, whose run's history says why.",
+    )
 
 
 class FixAnswerIn(WireIn):
@@ -462,6 +475,9 @@ class FixRow:
     proposed_at: datetime | None
     approval_id: str | None
     handed_back_at: datetime | None
+    handed_back_why: FixHandBack | None
+    refused_by: FixWidening | None
+    """How the scope check found the draft it refused widened the change."""
     approved_at: datetime | None
     dropped_at: datetime | None
     dropped_why: str | None
@@ -844,10 +860,13 @@ class Fixes:
             return Refused(NOT_IN_THE_WORKFLOW)
         if failure.data.own_error == "code":
             return Refused(CODE_IS_ITS_OWN)
+        record = await self._records.read(run_id)
+        # A fix starts from the version the run names. A test run beside it ran another one.
+        if record is not None and record.beside:
+            return Refused(NOT_LIVE_YET)
         ran = await self._drafted.version_plan(created.use_case_id, created.use_case_version)
         if ran is None:
             return Refused(NOT_HELD)
-        record = await self._records.read(run_id)
         nodes: Mapping[str, str] = {} if record is None else record.nodes
         stopped_at = [name for name, state in nodes.items() if state == "failed"]
         kinds = {b.name: b.type for b in ran.plan.blocks}
@@ -998,8 +1017,44 @@ class Fixes:
         if isinstance(data, FixProposedData):
             await self._mark(data.fix_id, "proposed_at = coalesce(proposed_at, %(now)s)")
         elif isinstance(data, FixHandedBackData):
-            await self._mark(data.fix_id, "handed_back_at = coalesce(handed_back_at, %(now)s)")
+            async with self._db.transaction("builder") as uow:
+                await uow.conn.execute(
+                    "UPDATE builder.fixes SET handed_back_at = coalesce(handed_back_at, %s),"
+                    " handed_back_why = coalesce(handed_back_why, %s),"
+                    " refused_by = coalesce(refused_by, %s) WHERE fix_id = %s",
+                    (uow.now, data.why, data.widened_by, data.fix_id),
+                )
         return None
+
+    async def keep_refused(
+        self,
+        run_id: RunId,
+        fix_id: str,
+        refused: WorkflowPlan,
+        cause: CauseFound | None,
+        widened_by: FixWidening,
+    ) -> None:
+        """Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked
+        to fix, and how the draft widened the change, so the refusal can be checked later (P3).
+        It is never a version: only a fix that stored none keeps one, or NotStored says why."""
+        async with self._db.transaction("builder") as uow:
+            kept = await (
+                await uow.conn.execute(
+                    "UPDATE builder.fixes SET refused_plan = %s, refused_by = %s,"
+                    " cause = coalesce(cause, %s) WHERE fix_id = %s AND run_id = %s"
+                    " AND stored_at IS NULL RETURNING fix_id",
+                    (
+                        json(refused.model_dump(mode="json")),
+                        widened_by,
+                        None if cause is None else json(cause.model_dump(mode="json")),
+                        fix_id,
+                        run_id,
+                    ),
+                )
+            ).fetchone()
+        if kept is None:
+            raise NotStored(ENDED, 409)
+        log.info("fix %s: kept the draft the scope check refused (%s)", fix_id, widened_by)
 
     async def store(
         self, run_id: RunId, fix_id: str, plan: WorkflowPlan, cause: CauseFound
@@ -1772,6 +1827,9 @@ class Fixes:
             approval_off=await self._deploys.approval_off() is not None,
             can_discard=await self._why_not_discard(row) is None,
             checks=check_views(checks),
+            why_handed_back=None
+            if state != "handed_back" or row.handed_back_why is None
+            else handed_back_words(row.handed_back_why, row.refused_by),
         )
 
 
@@ -1800,7 +1858,8 @@ _SOME_TIME: Final = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
 _COLUMNS: Final = (
     "fix_id, run_id, use_case_id, drafted_id, name, stopped_version, stopped_at, stop,"
     " asked_by, asked_by_name, started_at, ends_by, plan, document, digest, version, cause,"
-    " made_by, answered_by, stored_at, proposed_at, approval_id, handed_back_at, approved_at,"
+    " made_by, answered_by, stored_at, proposed_at, approval_id, handed_back_at, handed_back_why,"
+    " refused_by, approved_at,"
     " dropped_at, dropped_why, simulated, test_run_id, test_draft, testing_by, testing_at,"
     " turned_on_at, test_failed_at, turn_on_problem, stays_paused"
 )
@@ -1847,6 +1906,8 @@ def _from(r: Mapping[str, Any]) -> FixRow:
         proposed_at=r["proposed_at"],
         approval_id=r["approval_id"],
         handed_back_at=r["handed_back_at"],
+        handed_back_why=r["handed_back_why"],
+        refused_by=r["refused_by"],
         approved_at=r["approved_at"],
         dropped_at=r["dropped_at"],
         dropped_why=r["dropped_why"],

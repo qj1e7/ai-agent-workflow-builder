@@ -158,6 +158,26 @@ def test_it_returns_the_plan_code_checked_with_only_the_block_named_changed(
     assert plan.settings == stopped.settings
 
 
+def test_it_hands_in_a_default_it_wrote_out_as_the_stopped_version_writes_it(
+    catalogue: Catalogue, stopped: WorkflowPlan
+):
+    """n8n reads a parameter left out as its default, so the fix the Approver reads and
+    platform-api checks changes only what the run reads differently (walk 11 major 1)."""
+    submitted = proposed(NEW_TITLE)
+    for block in submitted["blocks"]:
+        if block["name"] == PROPOSE:
+            written = json.loads(block["parameters"])
+            block["parameters"] = json.dumps({**written, "body": "", "subject": ""})
+    chat = RecordedChat(turns=[submits(submitted)])
+    plan = drafter(catalogue, chat).draft(asked_of(stopped), 100.0, lambda: 1.0)
+    assert isinstance(plan, WorkflowPlan)
+    was = {b.name: b.parameters for b in stopped.blocks}
+    assert {b.name: b.parameters for b in plan.blocks}[PROPOSE] == {
+        **was[PROPOSE],
+        "title": NEW_TITLE,
+    }
+
+
 def test_it_reads_the_stopped_version_the_blocks_the_cause_and_the_failed_scenarios(
     catalogue: Catalogue, stopped: WorkflowPlan
 ):

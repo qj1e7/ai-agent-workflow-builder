@@ -8985,6 +8985,17 @@
           },
           "why": {
             "$ref": "#/components/schemas/FixHandBack"
+          },
+          "widened_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixWidening"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the Fix drafter's change went too far, when that ended the fix, so the hand-back gives the same reason as the hand-off."
           }
         },
         "required": [
@@ -9383,6 +9394,37 @@
           "waits"
         ],
         "title": "FixQuestionView",
+        "type": "object"
+      },
+      "FixRefusalIn": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CauseFound"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cause the Fix drafter was asked to fix."
+          },
+          "version": {
+            "$ref": "#/components/schemas/WorkflowPlan",
+            "description": "The draft the scope check refused."
+          },
+          "widened_by": {
+            "$ref": "#/components/schemas/FixWidening",
+            "description": "How the draft widened the change."
+          }
+        },
+        "required": [
+          "version",
+          "cause",
+          "widened_by"
+        ],
+        "title": "FixRefusalIn",
         "type": "object"
       },
       "FixResultOut": {
@@ -10089,6 +10131,18 @@
           "use_case_id": {
             "title": "Use Case Id",
             "type": "string"
+          },
+          "why_handed_back": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it was handed back, in the words its hand-back says in the run's history. Null while it isn't handed back, and for one whose reason wasn't kept, as one that only ran out of time, whose run's history says why.",
+            "title": "Why Handed Back"
           },
           "why_not_deploy": {
             "anyOf": [
@@ -35432,6 +35486,98 @@
           }
         },
         "summary": "Note Fix Event",
+        "tags": [
+          "internal"
+        ]
+      }
+    },
+    "/internal/v1/runs/{run_id}/fixes/{fix_id}/refusals": {
+      "post": {
+        "description": "Keeps the draft the runtime's scope check refused, the cause the Fix drafter was asked to fix and how the draft widened the change, so the refusal can be checked later. It is never a version: only a fix that stored none keeps one.",
+        "operationId": "keep_refused_internal_v1_runs__run_id__fixes__fix_id__refusals_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fix_id",
+            "required": true,
+            "schema": {
+              "pattern": "^fix_[0-9A-Za-z]{1,40}$",
+              "title": "Fix Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Fix-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Fix-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixRefusalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The fix's token is not valid for this run and fix"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The fix stored a version, or isn't this run's"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Refused",
         "tags": [
           "internal"
         ]

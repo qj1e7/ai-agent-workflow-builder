@@ -362,3 +362,16 @@ def test_propose_a_change_lists_the_changes_the_platform_offers(catalogue: Catal
     action = next(p for p in described["parameters"] if p["name"] == "action")
 
     assert action["options"] == [{"name": "Create a Jira ticket", "value": "jira.create_ticket"}]
+
+
+def test_defaults_are_what_n8n_reads_for_each_parameter_left_out(catalogue: Catalogue):
+    written = {"options": {}, "assignments": {}}
+    assert catalogue.defaults("n8n-nodes-base.set", 3.4, written) == {
+        "mode": "manual",
+        "duplicateItem": False,
+        "includeOtherFields": False,
+    }
+    shown_by_an_expression = {"duplicateItem": "={{ $json.twice }}"}
+    assert "duplicateCount" not in catalogue.defaults(
+        "n8n-nodes-base.set", 3.4, shown_by_an_expression
+    )

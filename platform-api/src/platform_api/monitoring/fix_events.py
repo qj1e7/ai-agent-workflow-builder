@@ -200,6 +200,17 @@ class FixHandedBackData(WireModel):
     fix_id: FixId
     why: FixHandBack
     spent: FixSpent | None = SPENT
+    widened_by: FixWidening | None = Field(
+        default=None,
+        description="How the Fix drafter's change went too far, when that ended the fix, so the "
+        "hand-back gives the same reason as the hand-off.",
+    )
+
+    @model_validator(mode="after")
+    def _widened_only(self) -> Self:
+        if self.widened_by is not None and self.why != "widened":
+            raise ValueError("widened_by says how a widened change went too far, and only that")
+        return self
 
 
 type FixData = FixStartedData | FixHandoffData | FixRoundData | FixProposedData | FixHandedBackData
@@ -235,7 +246,7 @@ def fix_dedupe_key(data: FixData) -> str:
 WIDENED: Final[Mapping[FixWidening, str]] = {
     "outside_failed_part": "changes a block outside the failed part",
     "adds_a_block": "adds a block",
-    "adds_a_write": "adds a write",
+    "adds_a_write": "makes a block do something else",
     "adds_a_system": "adds a system",
     "adds_a_key": "touches a key",
     "reads_a_key": "reads where a key can be",
@@ -250,7 +261,7 @@ HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
     "no_cause": "The cause couldn’t be confirmed.",
     "no_progress": "A round made no progress.",
     "no_answer": "The Fix drafter didn’t answer.",
-    "widened": "The change went further than the failed part.",
+    "widened": "The Fix drafter’s change did more than a fix may do, so the platform refused it.",
     "round_limit": f"I reached the limit of {MOST_ROUNDS} rounds.",
     "handoff_limit": f"I reached the limit of {MOST_HANDOFFS} hand-offs.",
     "cost_limit": "I reached the cost limit for one fix.",
@@ -258,6 +269,19 @@ HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
     "gave_up": "I found no change that works.",
     "not_replayed": "The practice systems couldn’t replay the stop, so no fix could be proven.",
 }
+
+
+def refused_words(by: FixWidening) -> str:
+    """How code refused a widened change, as the hand-off and the hand-back both say it."""
+    return f"change {WIDENED[by]}, so the platform refused it"
+
+
+def handed_back_words(why: FixHandBack, widened_by: FixWidening | None = None) -> str:
+    """Why a fix was handed back, the same in the run's history and on the fix: for a widened
+    change, how it widened, when that was kept."""
+    if why == "widened" and widened_by is not None:
+        return f"The Fix drafter’s {refused_words(widened_by)}."
+    return HANDED_BACK[why]
 
 
 def _blocks(names: Sequence[str]) -> str:
@@ -294,8 +318,7 @@ def _handoff_words(data: FixHandoffData) -> str:
             if found == "inside":
                 return f"{asked}. The platform checked the change stays inside the failed part."
             if found == "widened" and data.widened_by is not None:
-                how = WIDENED[data.widened_by]
-                return f"{asked}, but its change {how}, so the platform refused it."
+                return f"{asked}, but its {refused_words(data.widened_by)}."
             if found == "not_in_catalogue":
                 return f"{asked}, but its change uses a block the platform can’t run."
             return f"{asked}, but it didn’t answer."
@@ -339,7 +362,10 @@ def fix_summary(data: FixData) -> str:
                 "to live."
             )
         case FixHandedBackData():
-            return f"I couldn’t fix this. {HANDED_BACK[data.why]} Nothing was changed."
+            return (
+                f"I couldn’t fix this. {handed_back_words(data.why, data.widened_by)} Nothing was "
+                "changed."
+            )
 
 
 # What happens to a fix after it is handed in (ADR 0055, section 8): the decision with the

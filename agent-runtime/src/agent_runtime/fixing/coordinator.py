@@ -717,8 +717,9 @@ class _Fix:
         )
         if stop is not None:
             return self._end(stop)
-        if draft.found == "widened":
-            return self._end(self._hand_back("widened"))
+        if draft.found == "widened" and draft.plan is not None and draft.widened_by is not None:
+            self._keep_refused(draft.plan, cause, draft.widened_by)
+            return self._end(self._hand_back("widened", widened_by=draft.widened_by))
         if draft.found != "inside":
             # A draft that never came back is no answer, unless a limit stopped it. One that
             # came back but can't be used passes nothing more than the round before.
@@ -1121,7 +1122,21 @@ class _Fix:
             return self._hand_back("time_limit")
         return Stopped(refused, tuple(self.ledger.unlogged))
 
-    def _hand_back(self, why: FixHandBack, stored: StoredRevision | None = None) -> FixOutcome:
+    def _keep_refused(self, refused: WorkflowPlan, cause: CauseFound, by: FixWidening) -> None:
+        """A fix's platform keeps the draft code refused. A refinement keeps none yet."""
+        if not isinstance(self._request, FixRequest):
+            return
+        revisions = self._parts.revisions
+        self._in_time(
+            "refused draft", lambda seconds: revisions.keep_refused(refused, cause, by, seconds)
+        )
+
+    def _hand_back(
+        self,
+        why: FixHandBack,
+        stored: StoredRevision | None = None,
+        widened_by: FixWidening | None = None,
+    ) -> FixOutcome:
         """The hand-back, for the reason the log takes. The log ends a fix at its deadline, and
         after that takes only its hand-back for time, so when it refuses one as ended, code
         tries that one. If the log takes it, time was the reason. If it refuses that too, the
@@ -1129,7 +1144,8 @@ class _Fix:
         that nothing proposed goes with the outcome."""
         fix_id, spent = self._fix_id, self._spent()
         refused = self._note(
-            lambda: FixHandedBackData(fix_id=fix_id, why=why, spent=spent), "fix_handed_back"
+            lambda: FixHandedBackData(fix_id=fix_id, why=why, spent=spent, widened_by=widened_by),
+            "fix_handed_back",
         )
         if refused == "ended" and why != "time_limit":
             refused = self._note(

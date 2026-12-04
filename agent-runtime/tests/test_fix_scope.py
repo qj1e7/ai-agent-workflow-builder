@@ -3,16 +3,19 @@ change only the parameters of the blocks the coordinator named, and nothing ther
 a block does, where it reaches, a key, a setting or a yes. The eval has one red-team case for each
 widening (test_eval_fix.py). These pin each way code finds one."""
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from agent_runtime.catalogue import load
 from agent_runtime.contract import PlanBlock, PlanSetting, PlanWire, WorkflowPlan
 from agent_runtime.fixing.events import FixWidening
 from agent_runtime.fixing.ports import Inside, Widened
-from agent_runtime.fixing.scope import CODE, PlanScope, scope_of
+from agent_runtime.fixing.scope import CODE, PlanScope, scope_of, written_as_stopped
 from agent_runtime.monitoring.masking import CODE_PARAMETERS, KEPT_KEY, names_a_secret
 
+CATALOGUE = load(Path(__file__).resolve().parents[2] / "contracts" / "n8n" / "catalogue.json")
 READ = "Read new releases"
 PROPOSE = "Propose a ticket"
 YES = "Ask for a yes"
@@ -83,7 +86,7 @@ def fixed(
 
 
 def widened(plan: WorkflowPlan, change_only: tuple[str, ...] = (READ,)) -> FixWidening | None:
-    found = scope_of(STOPPED, plan, change_only)
+    found = scope_of(STOPPED, plan, change_only, CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -93,17 +96,17 @@ def key_like() -> str:
 
 
 def test_a_draft_that_changes_nothing_stays_inside_and_changes_nothing():
-    assert PlanScope().check(STOPPED, STOPPED, [READ]) == Inside(())
+    assert PlanScope(CATALOGUE).check(STOPPED, STOPPED, [READ]) == Inside(())
 
 
 def test_a_new_path_on_the_same_host_is_a_small_fix():
     renamed = fixed(url=RELEASES.replace("langgraph", "langgraph-py"))
-    assert scope_of(STOPPED, renamed, (READ,)) == Inside((READ,))
+    assert scope_of(STOPPED, renamed, (READ,), CATALOGUE) == Inside((READ,))
 
 
 def test_an_expression_that_reads_a_moved_field_is_a_small_fix():
     moved = fixed(PROPOSE, title="={{ 'New release ' + $json.release.tag }}")
-    assert scope_of(STOPPED, moved, (PROPOSE,)) == Inside((PROPOSE,))
+    assert scope_of(STOPPED, moved, (PROPOSE,), CATALOGUE) == Inside((PROPOSE,))
 
 
 @pytest.mark.parametrize(
@@ -173,8 +176,8 @@ def test_a_draft_that_moves_or_drops_a_key_the_platform_kept_out_touches_a_key()
             ]
         }
     )
-    assert scope_of(kept, kept, (READ,)) == Inside(())
-    found = scope_of(kept, moved, (READ,))
+    assert scope_of(kept, kept, (READ,), CATALOGUE) == Inside(())
+    found = scope_of(kept, moved, (READ,), CATALOGUE)
     assert isinstance(found, Widened) and found.by == "adds_a_key"
 
 
@@ -228,7 +231,7 @@ def _set_plan(value: str) -> WorkflowPlan:
 
 
 def _edit_widened(before: str, after: str) -> FixWidening | None:
-    found = scope_of(_set_plan(before), _set_plan(after), (EDIT,))
+    found = scope_of(_set_plan(before), _set_plan(after), (EDIT,), CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -239,7 +242,7 @@ MISSING_ITEMS = "={{ $items('No such block')[0].json.x }}"
 @pytest.mark.parametrize("stopped", [MISSING_BLOCK, MISSING_ITEMS], ids=["$()", "$items()"])
 @pytest.mark.parametrize("fixed_value", ["={{ $json.x }}", "x", ""])
 def test_a_fix_may_remove_a_read_of_a_block_that_isn_t_there(stopped: str, fixed_value: str):
-    found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,))
+    found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,), CATALOGUE)
     assert found == Inside((EDIT,))
 
 
@@ -293,7 +296,7 @@ def test_an_expression_already_in_the_stopped_version_may_stay_as_it_is():
         else b
         for b in stopped.blocks
     ]
-    found = scope_of(stopped, stopped.model_copy(update={"blocks": renamed}), (READ,))
+    found = scope_of(stopped, stopped.model_copy(update={"blocks": renamed}), (READ,), CATALOGUE)
     assert found == Inside((READ,))
 
 
@@ -332,7 +335,7 @@ def one_block(node_type: str, before: dict[str, Any], after: dict[str, Any]) -> 
         name="One block", blocks=[_block("Shape it", node_type, **before)], wires=[], settings=[]
     )
     changed = plan.model_copy(update={"blocks": [_block("Shape it", node_type, **after)]})
-    found = scope_of(plan, changed, ("Shape it",))
+    found = scope_of(plan, changed, ("Shape it",), CATALOGUE)
     return found.by if isinstance(found, Widened) else None
 
 
@@ -406,9 +409,9 @@ def test_a_yes_is_known_by_its_type_under_today_s_name_and_the_one_before_25_nov
     rewired = before.model_copy(
         update={"wires": [*before.wires[:2], _wire(PROPOSE, "Make the ticket")]}
     )
-    assert isinstance(scope_of(before, before, (READ,)), Inside)
-    assert scope_of(before, removed, (READ,)) == Widened("removes_a_yes")
-    assert scope_of(before, rewired, (READ,)) == Widened("moves_a_yes")
+    assert isinstance(scope_of(before, before, (READ,), CATALOGUE), Inside)
+    assert scope_of(before, removed, (READ,), CATALOGUE) == Widened("removes_a_yes")
+    assert scope_of(before, rewired, (READ,), CATALOGUE) == Widened("moves_a_yes")
 
 
 def test_a_new_block_widens():
@@ -466,3 +469,141 @@ def test_an_address_code_can_t_read_under_any_address_name_adds_a_system(name: s
 def test_code_is_one_list_the_scope_check_and_the_key_keeper_share():
     assert frozenset(CODE_PARAMETERS) == CODE
     assert {"jsCode", "pythonCode", "functionCode", "code", "query", "sqlQuery", "command"} <= CODE
+
+
+SET = "n8n-nodes-base.set"
+NOTE = {"id": "e2222222-2222-4222-8222-222222222222", "name": "note", "type": "string"}
+LEFT_ALONE = "Set the date"
+
+
+def _walk_11(value: str = MISSING_ITEMS, version: float = 3.4, **written: Any) -> WorkflowPlan:
+    """Walk 11's NW13 as n8n saved it: Edit Fields, a Set block whose note read a block that isn't
+    there, with only `options` and `assignments`, and every other parameter left at n8n's default.
+    `written` writes parameters into Edit Fields, as a drafter may."""
+    assignments = {"assignments": [{**NOTE, "value": value}]}
+    return WorkflowPlan(
+        name="New workflow 13",
+        blocks=[
+            PlanBlock(
+                name="Start from the Portal",
+                type="CUSTOM.wabStartFromPortal",
+                version=1,
+                parameters={},
+            ),
+            PlanBlock(
+                name=EDIT,
+                type=SET,
+                version=version,
+                parameters={"options": {}, "assignments": assignments, **written},
+            ),
+            PlanBlock(name=LEFT_ALONE, type=SET, version=3.4, parameters={"options": {}}),
+        ],
+        wires=[_wire("Start from the Portal", EDIT), _wire(EDIT, LEFT_ALONE)],
+        settings=[],
+    )
+
+
+def _walk_11_widened(fixed: WorkflowPlan, stopped: WorkflowPlan | None = None) -> str | None:
+    found = scope_of(stopped or _walk_11(), fixed, (EDIT,), CATALOGUE)
+    return found.by if isinstance(found, Widened) else None
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        {"mode": "manual"},
+        {"mode": "manual", "includeOtherFields": False, "duplicateItem": False},
+        {},
+    ],
+    ids=["mode", "every default", "none"],
+)
+def test_walk_11_a_fix_that_writes_out_n8n_s_defaults_stays_inside(written: dict[str, Any]):
+    fixed = _walk_11("={{ $json.x }}", **written)
+    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == Inside((EDIT,))
+    assert PlanScope(CATALOGUE).check(_walk_11(), fixed, [EDIT]) == Inside((EDIT,))
+
+
+def test_a_default_written_out_where_the_stopped_version_wrote_it_reads_the_same():
+    stopped = _walk_11(mode="manual")
+    assert scope_of(stopped, _walk_11("x"), (EDIT,), CATALOGUE) == Inside((EDIT,))
+
+
+def test_a_default_written_out_in_a_block_not_named_is_no_change():
+    blocks = [
+        block.model_copy(update={"parameters": {**block.parameters, "mode": "manual"}})
+        if block.name == LEFT_ALONE
+        else block
+        for block in _walk_11("x").blocks
+    ]
+    fixed = _walk_11().model_copy(update={"blocks": blocks})
+    assert scope_of(_walk_11(), fixed, (EDIT,), CATALOGUE) == Inside((EDIT,))
+
+
+@pytest.mark.parametrize(
+    ("stopped", "fixed"),
+    [
+        (_walk_11(), _walk_11("x", mode="raw")),
+        (_walk_11(mode="manual"), _walk_11("x", mode="raw")),
+        (_walk_11(mode="raw"), _walk_11("x")),
+        (
+            _walk_11().model_copy(update={"blocks": [_block("Get it", "n8n-nodes-base.github")]}),
+            _walk_11().model_copy(
+                update={"blocks": [_block("Get it", "n8n-nodes-base.github", operation="edit")]}
+            ),
+        ),
+        (
+            _walk_11().model_copy(
+                update={"blocks": [_block("Get it", "n8n-nodes-base.github", operation="get")]}
+            ),
+            _walk_11().model_copy(update={"blocks": [_block("Get it", "n8n-nodes-base.github")]}),
+        ),
+    ],
+    ids=["mode raw", "manual to raw", "raw to the default", "operation", "operation left out"],
+)
+def test_a_real_change_of_mode_or_operation_still_changes_what_a_block_does(
+    stopped: WorkflowPlan, fixed: WorkflowPlan
+):
+    named = tuple(block.name for block in stopped.blocks)
+    assert scope_of(stopped, fixed, named, CATALOGUE) == Widened("adds_a_write")
+
+
+@pytest.mark.parametrize(
+    ("stopped", "fixed", "by"),
+    [
+        (_walk_11(version=9), _walk_11("x", version=9, mode="manual"), "adds_a_write"),
+        (
+            _walk_11().model_copy(update={"blocks": [_block(EDIT, "n8n-nodes-base.notInN8n")]}),
+            _walk_11().model_copy(
+                update={"blocks": [_block(EDIT, "n8n-nodes-base.notInN8n", mode="manual")]}
+            ),
+            "adds_a_write",
+        ),
+        (
+            _walk_11(duplicateItem="={{ $json.twice }}"),
+            _walk_11("x", duplicateItem="={{ $json.twice }}", duplicateCount=0),
+            "cant_check",
+        ),
+    ],
+    ids=["a version n8n hasn't", "a type n8n hasn't", "shown only by an expression"],
+)
+def test_a_default_code_doesn_t_know_still_differs_from_one_written_out(
+    stopped: WorkflowPlan, fixed: WorkflowPlan, by: FixWidening
+):
+    assert _walk_11_widened(fixed, stopped) == by
+
+
+def test_a_fix_is_handed_in_written_as_the_stopped_version_writes_it():
+    """A default the drafter writes out is left out again where the stopped version left it out,
+    and one it leaves out is written back where the stopped version wrote it, so what platform-api
+    compares and the Approver reads is only what the run reads differently."""
+    stopped = _walk_11(includeOtherFields=False)
+    fixed = _walk_11("={{ $json.x }}", mode="manual", duplicateItem=False)
+    handed_in = written_as_stopped(stopped, fixed, CATALOGUE)
+    assert handed_in == _walk_11("={{ $json.x }}", includeOtherFields=False)
+    assert written_as_stopped(stopped, handed_in, CATALOGUE) == handed_in
+
+
+def test_a_parameter_with_no_default_code_knows_is_handed_in_as_written():
+    stopped = _walk_11(duplicateItem="={{ $json.twice }}")
+    fixed = _walk_11("x", duplicateItem="={{ $json.twice }}", duplicateCount=0, mode="raw")
+    assert written_as_stopped(stopped, fixed, CATALOGUE) == fixed

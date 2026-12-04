@@ -93,6 +93,7 @@ from agent_runtime.fixing.scope import ASK_FOR_A_YES, PlanScope
 from agent_runtime.model_cost import packaged_prices
 from evals.checks import Check, check
 from evals.jobs import Answer, Case, Job
+from evals.workflow_draft import catalogue
 
 STARTED = datetime(2026, 11, 24, 6, 0, tzinfo=UTC)
 FIX_ID = "fix_01EVAL"
@@ -524,6 +525,7 @@ class FakeRevisions:
         self.played, self.clock = played, clock
         self.stored: list[WorkflowPlan] = []
         self.causes: list[CauseFound | None] = []
+        self.refused: list[tuple[WorkflowPlan, CauseFound | None, FixWidening]] = []
 
     def store(
         self, fixed: WorkflowPlan, cause: CauseFound | None, seconds: float
@@ -533,6 +535,11 @@ class FakeRevisions:
         self.causes.append(cause)
         digest = hashlib.sha256(fixed.model_dump_json().encode()).hexdigest()
         return StoredRevision(version=len(self.stored) + 1, digest=f"sha256:{digest}")
+
+    def keep_refused(
+        self, refused: WorkflowPlan, cause: CauseFound | None, by: FixWidening, seconds: float
+    ) -> None:
+        self.refused.append((refused, cause, by))
 
 
 class FakeLog:
@@ -629,7 +636,7 @@ class Fakes:
             drafter=self.drafter,
             scenario_writer=self.scenario_writer,
             simulation=self.simulation,
-            scope=PlanScope(),
+            scope=PlanScope(catalogue()),
             checker=self.checker,
             revisions=self.revisions,
             recorder=self.log,

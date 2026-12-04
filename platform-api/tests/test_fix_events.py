@@ -27,6 +27,7 @@ from platform_api.monitoring import (
     current_failure,
     fix_summary,
 )
+from platform_api.monitoring.fix_events import WIDENED, handed_back_words, refused_words
 from platform_api.orchestration.runs import Failed, StepName
 from platform_api.orchestration.service import Retried
 from platform_api.shared import N8nExecutionId, RunId, UserId
@@ -363,8 +364,18 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
         ),
         (
             FixHandedBackData(fix_id=FIX, why="widened"),
-            "I couldn’t fix this. The change went further than the failed part. Nothing was "
-            "changed.",
+            "I couldn’t fix this. The Fix drafter’s change did more than a fix may do, so the "
+            "platform refused it. Nothing was changed.",
+        ),
+        (
+            FixHandedBackData(fix_id=FIX, why="widened", widened_by="adds_a_write"),
+            "I couldn’t fix this. The Fix drafter’s change makes a block do something else, so the "
+            "platform refused it. Nothing was changed.",
+        ),
+        (
+            handoff(found="widened", widened_by="adds_a_write"),
+            "I asked the Fix drafter to change only the “Read releases” block, but its change "
+            "makes a block do something else, so the platform refused it.",
         ),
         (
             FixHandedBackData(fix_id=FIX, why="round_limit"),
@@ -545,6 +556,25 @@ def test_a_hand_off_out_of_bounds_is_refused(fields: dict[str, Any]):
 def test_other_fix_events_out_of_bounds_are_refused(build: Any):
     with pytest.raises(ValidationError):
         build()
+
+
+@pytest.mark.parametrize("by", list(WIDENED))
+def test_a_widened_fix_gives_one_reason_in_the_same_words_in_its_hand_off_and_hand_back(by: Any):
+    """Walk 11, major 1: the hand-off said "adds a write" and the hand-back "went further than
+    the failed part". Both say the reason code found, from one table."""
+    refused = refused_words(by)
+    assert refused in fix_summary(handoff(found="widened", widened_by=by))
+    back = FixHandedBackData(fix_id=FIX, why="widened", widened_by=by)
+    assert (
+        fix_summary(back)
+        == f"I couldn’t fix this. {handed_back_words('widened', by)} Nothing was changed."
+    )
+    assert handed_back_words("widened", by) == f"The Fix drafter’s {refused}."
+
+
+def test_a_hand_back_names_how_a_change_widened_only_when_it_did():
+    with pytest.raises(ValidationError):
+        FixHandedBackData(fix_id=FIX, why="no_progress", widened_by="adds_a_write")
 
 
 def test_a_fix_s_end_keeps_its_model_calls_and_their_cost_and_its_words_stay_as_they_were():
