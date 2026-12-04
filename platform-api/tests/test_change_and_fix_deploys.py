@@ -25,7 +25,14 @@ CHANGES = cast(LiteralString, MIGRATION.CHANGES)
 FIXES = cast(LiteralString, MIGRATION.FIXES)
 SENT = NOW - timedelta(hours=2)
 DOCUMENT = {"name": "n", "nodes": [], "connections": {}, "settings": {"timezone": "UTC"}}
-STOP = {"stage": "working", "reason": "WorkflowNodeError", "retryable": False, "message": "m"}
+STOP = {
+    "stage": "working",
+    "reason": "WorkflowNodeError",
+    "retryable": True,
+    "message": "\"Propose\" failed in n8n: Referenced node doesn’t exist.",
+}
+"""A fix's stop as the platform keeps it, from a block that stopped on its own expression: every
+block failure can be retried (walk 7)."""
 PLAN = {"name": "n", "blocks": [], "wires": [], "settings": []}
 
 type Conn = psycopg.Connection[Any]
