@@ -132,7 +132,7 @@ async def test_a_new_draft_shows_the_defaults_as_guesses_and_asks_the_time(
     settings = {s["id"]: s for s in view["settings"]}
     project, approvers = settings["jira_project"], settings[APPROVERS]
     assert (project["value"], project["mark"], project["how"]) == ("MOCK", "guessed", "default")
-    assert project["said"] == "From your team's defaults"
+    assert project["said"] == "From your team’s defaults"
     assert (approvers["mark"], approvers["how"]) == ("guessed", "default")
     assert settings["run_time"]["mark"] == "needed"
     assert view["question"] == "run_time"
@@ -239,7 +239,7 @@ async def test_a_new_draft_asks_two_approvers_at_its_step_as_a_guess_it_can_chan
         "guessed",
         "default",
     )
-    assert approvers["said"] == "From your team's defaults"
+    assert approvers["said"] == "From your team’s defaults"
     assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER, TWO_APPROVERS]
     assert (
         "Waits for two Approvers on each run, one after the other, who decide in the Portal."

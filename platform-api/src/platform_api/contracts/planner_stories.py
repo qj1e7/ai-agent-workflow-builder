@@ -94,7 +94,7 @@ def crossed(text: str, reason: ReplyReason, *choices: str, note: str | None = No
     return PartView(text=text, mark="cant", reason=reason, note=note, choices=list(choices))
 
 
-OWN_WORK_NOTE: Final = "You can't approve your own work."
+OWN_WORK_NOTE: Final = "You can’t approve your own work."
 APPROVAL_SWITCH_NOTE: Final = "Only an Approver can change this in Settings, Approval."
 
 EDIT = EditReply(
@@ -144,7 +144,7 @@ CLASH_ROWS = [
 EMAIL = CantRowView(
     kind="do",
     text="email it to the team",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     system="email",
     instead=None,
@@ -346,7 +346,7 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
                     kind="schedule",
                     text="Every day at 9am",
                     note="The Software watchlist checks all your software together, on one "
-                    "schedule. I can't give one software its own time yet.",
+                    "schedule. I can’t give one software its own time yet.",
                     needs="new_tool",
                     system=None,
                     instead=None,
@@ -634,7 +634,7 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         "planner/answer.offline.too_slow.json": offline("too_slow"),
         "planner/check-part.in.json": CheckPartIn(kind="do", text="Email the list to the team"),
         "planner/check-part.cant.json": PartCheckCantDo(
-            note="I can't email the list to the team. I can only read Jira tickets, sum up what "
+            note="I can’t email the list to the team. I can only read Jira tickets, sum up what "
             "I find, check software for new releases, create a Jira ticket after approval, and ask "
             "Approvers for approval in the Portal.",
             needs="new_system",

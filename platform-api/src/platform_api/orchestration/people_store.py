@@ -453,7 +453,7 @@ class People:
             elif c.asked_by == left.id:
                 about_name = about.display if about is not None else "someone"
                 summary = (
-                    f"{left.display}'s request to make {about_name} an Approver was closed, "
+                    f"{left.display}’s request to make {about_name} an Approver was closed, "
                     f"because {left.display} {why}."
                 )
             else:

@@ -77,7 +77,7 @@ NO_SUCH_BLOCK = "The version has no block by this name."
 NO_MOCK = "No mock stands in for this block in a simulation, so its output is pinned."
 NOT_ANSWERED = "No mock answers what this block is set to do, so its output is pinned."
 CALLS_OUT = (
-    "It calls an address that isn't written out to one of the simulation's mocks, so its output "
+    "It calls an address that isn’t written out to one of the simulation’s mocks, so its output "
     "is pinned."
 )
 WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)

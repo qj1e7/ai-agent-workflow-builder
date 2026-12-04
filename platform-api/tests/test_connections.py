@@ -419,7 +419,7 @@ async def test_a_system_key_the_platform_can_t_use_asks_for_it_again(system: str
     found = await probe()
     assert (found.state, found.problem) == (
         "needs_attention",
-        f"{name}'s key on Settings, Systems can't be read with now. Add it again there.",
+        f"{name}’s key on Settings, Systems can’t be read with now. Add it again there.",
     )
 
 

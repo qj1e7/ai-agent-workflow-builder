@@ -236,7 +236,7 @@ def change_fixtures() -> dict[str, WireModel]:
                 "checks": [
                     CheckView(
                         state="not_added",
-                        words="Slack isn't added yet, so the workflow can't reach it.",
+                        words="Slack isn’t added yet, so the workflow can’t reach it.",
                         system="Slack",
                         system_id="slack",
                         setting=None,

@@ -100,7 +100,7 @@
       "system": "teams",
       "name": "Microsoft Teams",
       "added": false,
-      "needs_setup": "Signing in to Microsoft needs an app the platform doesn't have yet.",
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet.",
       "tested": false
     },
     {
@@ -128,14 +128,14 @@
       "system": "confluence",
       "name": "Confluence",
       "added": false,
-      "needs_setup": "Signing in to Atlassian needs an app the platform doesn't have yet.",
+      "needs_setup": "Signing in to Atlassian needs an app the platform doesn\u2019t have yet.",
       "tested": false
     },
     {
       "system": "sheets",
       "name": "Google Sheets",
       "added": false,
-      "needs_setup": "Signing in to Google needs an app the platform doesn't have yet.",
+      "needs_setup": "Signing in to Google needs an app the platform doesn\u2019t have yet.",
       "tested": false
     },
     {
@@ -170,7 +170,7 @@
       "system": "outlook",
       "name": "Outlook",
       "added": false,
-      "needs_setup": "Signing in to Microsoft needs an app the platform doesn't have yet.",
+      "needs_setup": "Signing in to Microsoft needs an app the platform doesn\u2019t have yet.",
       "tested": false
     },
     {
@@ -198,7 +198,7 @@
       "system": "salesforce",
       "name": "Salesforce",
       "added": false,
-      "needs_setup": "Signing in to Salesforce needs an app the platform doesn't have yet.",
+      "needs_setup": "Signing in to Salesforce needs an app the platform doesn\u2019t have yet.",
       "tested": false
     },
     {

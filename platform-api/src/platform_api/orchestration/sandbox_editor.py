@@ -193,18 +193,18 @@ def read_request(head: bytes, host: str) -> Request:
         raise bad("A line ends without a carriage return.")
     first = REQUEST_LINE.fullmatch(lines[0])
     if first is None:
-        raise bad("The request line isn't an HTTP/1.1 request.")
+        raise bad("The request line isn’t an HTTP/1.1 request.")
     method, target = first.group(1).decode(), first.group(2).decode()
     shaped = TARGET.fullmatch(target)
     if shaped is None:
-        raise bad("The request's target isn't a plain path and query.")
+        raise bad("The request’s target isn’t a plain path and query.")
     if method not in METHODS:
-        raise Refused(405, "Method Not Allowed", f"{method} isn't taken here.")
+        raise Refused(405, "Method Not Allowed", f"{method} isn’t taken here.")
     headers: list[tuple[bytes, bytes]] = []
     for line in lines[1:]:
         name, colon, value = line.partition(b":")
         if not colon or TOKEN.fullmatch(name) is None:
-            raise bad("A header can't be read.")
+            raise bad("A header can’t be read.")
         value = value.strip(b" \t")
         if VALUE.fullmatch(value) is None:
             raise bad("A header holds a control character.")
@@ -257,9 +257,9 @@ def _length(named: dict[bytes, list[bytes]]) -> int:
         raise bad("The request gives two lengths.")
     [text] = lengths
     if not text.isdigit() or len(text) > 12:
-        raise bad("The request's length isn't a number.")
+        raise bad("The request’s length isn’t a number.")
     if int(text) > BODY_LIMIT:
-        raise Refused(413, "Content Too Large", "The request's body is too large.")
+        raise Refused(413, "Content Too Large", "The request’s body is too large.")
     return int(text)
 
 
@@ -273,9 +273,9 @@ def _check_path(path: str) -> None:
         or ENCODED_DOT_OR_SLASH.search(path)
         or "%" in parts[1]
     ):
-        raise bad("The path holds a part this editor doesn't take.")
+        raise bad("The path holds a part this editor doesn’t take.")
     if parts[1].lower() not in EDITOR_PATHS:
-        raise Refused(404, "Not Found", "The sandbox n8n's editor doesn't serve this.")
+        raise Refused(404, "Not Found", "The sandbox n8n’s editor doesn’t serve this.")
 
 
 def _check_key_write(method: str, path: str) -> None:
@@ -296,7 +296,7 @@ def _check_upgrade(named: dict[bytes, list[bytes]], method: str, path: str, leng
         or [u.lower() for u in upgrades] != [b"websocket"]
         or b"upgrade" not in [part.strip() for part in connection.split(b",")]
     ):
-        raise bad("The one upgrade taken here is the editor's push connection.")
+        raise bad("The one upgrade taken here is the editor’s push connection.")
 
 
 def head_bytes(request: Request) -> bytes:
@@ -389,7 +389,7 @@ class Forward:
         except OSError, TimeoutError:
             log.warning("the editor did not answer")
             with contextlib.suppress(OSError):
-                writer.write(refusal(Refused(502, "Bad Gateway", "n8n's editor didn't answer.")))
+                writer.write(refusal(Refused(502, "Bad Gateway", "n8n’s editor didn’t answer.")))
                 await writer.drain()
             return
         try:
@@ -455,12 +455,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="Passes checked requests for the sandbox n8n's editor, and nothing else.",
     )
     parser.add_argument("--listen", type=address, required=True, help="host:port to listen at")
-    parser.add_argument("--to", type=address, required=True, help="n8n's editor, host:port")
+    parser.add_argument("--to", type=address, required=True, help="n8n’s editor, host:port")
     parser.add_argument(
         "--host",
         type=address,
         required=True,
-        help="the editor's own host:port, as a browser sends it in Host",
+        help="the editor’s own host:port, as a browser sends it in Host",
     )
     args = parser.parse_args(argv)
     logging.basicConfig(

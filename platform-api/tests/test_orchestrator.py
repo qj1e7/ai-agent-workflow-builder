@@ -839,7 +839,7 @@ async def test_an_update_closes_a_waiting_request_tells_its_approvers_and_refuse
         stopped.failure.message
         == STOPPED_BEFORE_WRITING
         == (
-            "This run started before the update and couldn't finish. Nothing was written. "
+            "This run started before the update and couldn’t finish. Nothing was written. "
             "Start it again."
         )
     )

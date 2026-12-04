@@ -702,7 +702,7 @@ async def test_restore_after_the_day_answers_410_and_it_stays_deleted(lab: Lab):
 
     assert (late.status_code, late.json()) == (
         410,
-        {"detail": "This workflow was deleted more than a day ago, so it can't be put back."},
+        {"detail": "This workflow was deleted more than a day ago, so it can’t be put back."},
     )
     assert await lab.listed() == []
     assert await lab.paused_columns(use_case_id) == (None, None, NOW, "alice")
@@ -722,7 +722,7 @@ async def test_the_software_watchlist_can_be_paused_and_resumed_but_not_deleted(
 
     assert (refused.status_code, refused.json()) == (
         409,
-        {"detail": "The Software watchlist can't be deleted. Remove its software instead."},
+        {"detail": "The Software watchlist can’t be deleted. Remove its software instead."},
     )
     assert [u["use_case_id"] for u in await lab.listed()] == [use_case_id]
     assert (await lab.move("alice", "pause", use_case_id)).json()["state"] == "paused"
@@ -1108,7 +1108,7 @@ async def test_a_schedule_cannot_be_saved_for_a_workflow_that_is_gone_or_the_wat
     refused = await save_schedule(lab, "alice", watchlist_id)
     assert (refused.status_code, refused.json()) == (
         409,
-        {"detail": "The Software watchlist's schedule is saved on the Software page."},
+        {"detail": "The Software watchlist’s schedule is saved on the Software page."},
     )
 
 

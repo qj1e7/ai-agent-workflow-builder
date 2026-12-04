@@ -1,7 +1,7 @@
 {
   "use_case_id": "uc_01JD0",
   "can_deploy": false,
-  "why_not_deploy": "Waiting for an Approver. You can't approve your own deploy.",
+  "why_not_deploy": "Waiting for an Approver. You can\u2019t approve your own deploy.",
   "approval_off": false,
   "changed_in_n8n": false,
   "moved": [

@@ -140,9 +140,9 @@ describe('the Workflows list', () => {
   })
 
   it('says why a run n8n would not start stopped, and when it last stopped, as the run and Needs you do', () => {
-    const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn't start it." }
+    const noStart = { at: '2026-11-04T04:06:57Z', what_happened: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." }
     const html = render({ useCases: [{ ...BUGS, schedule: { day: 'every_day', at: '03:05', time_zone: 'Asia/Singapore', owner_name: null, held: null }, last_run: lr({ state: 'failed', at: '2026-11-02T06:53:05Z', reason: 'DispatchFailed', stop: noStart }) }] })
-    expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn't start it When Daily 3:05")
+    expect(rowText(html, 'uc_bugs')).toContain("Last run Today 12:06 The workflow has no Start from the Portal block, so the Portal couldn’t start it When Daily 3:05")
   })
 
   it('says no schedule and no runs yet for a workflow that never ran, with only the On or Paused pill', () => {

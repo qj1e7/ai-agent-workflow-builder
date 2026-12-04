@@ -54,7 +54,7 @@ describe('Checks before deploy', () => {
     expect(html).toContain('aria-label="Found"')
     expect(html).toContain('aria-label="Not added"')
     expect(text(html)).toContain('GitHub repository langchain-ai/langgraph found')
-    expect(text(html)).toContain('Slack isn\'t added yet, so the workflow can\'t reach it.')
+    expect(text(html)).toContain('Slack isn’t added yet, so the workflow can’t reach it.')
   })
 
   it('gives an Operator a button that adds the system, closed until pressed', () => {
@@ -91,7 +91,7 @@ describe('Checks before deploy', () => {
   })
 
   it('offers no button where the form cannot help, and no words for it', () => {
-    const view = { ...CHECKS, checks: [{ state: 'not_added' as const, words: 'Slack isn\'t added yet.', system: 'Slack', system_id: null, setting: null }] }
+    const view = { ...CHECKS, checks: [{ state: 'not_added' as const, words: 'Slack isn’t added yet.', system: 'Slack', system_id: null, setting: null }] }
     expect(buttons(render(view, OPERATOR))).toEqual([])
   })
 

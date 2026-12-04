@@ -68,5 +68,5 @@ async def test_an_offer_that_raises_says_it_can_t_tell_and_the_read_goes_on():
     shown = await with_fix_offer(view("failure.final"), Fixes(RuntimeError("down")), RUN)
     assert isinstance(shown, FailedView)
     assert shown.fix_offer == FixOffer(
-        can=False, why_not="The platform couldn't tell whether a fix can start. Try again soon."
+        can=False, why_not="The platform couldn’t tell whether a fix can start. Try again soon."
     )

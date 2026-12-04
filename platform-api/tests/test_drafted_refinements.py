@@ -293,8 +293,8 @@ async def test_a_runtime_that_does_not_take_it_gives_up_at_once_with_a_plain_rea
     assert answer.status_code == 200, answer.text
     shown = answer.json()["refinement"]
     assert (shown["state"], shown["ends_by"]) == ("gave_up", None)
-    assert shown["said"] == f"I couldn't refine it. {WHY_SAID[NOT_TAKEN]}"
-    assert WHY_SAID[NOT_TAKEN] == "The AI service didn't start it, so nothing was tried."
+    assert shown["said"] == f"I couldn’t refine it. {WHY_SAID[NOT_TAKEN]}"
+    assert WHY_SAID[NOT_TAKEN] == "The AI service didn’t start it, so nothing was tried."
 
 
 # The refined draft
@@ -419,7 +419,7 @@ async def test_its_events_keep_a_fix_s_rules_by_the_drafted_workflow(lab: Lab):
     assert await lab.refinements.note(drafted_id, fix_id, two) == "ended"
     shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
     assert shown["state"] == "gave_up"
-    assert shown["said"] == f"I couldn't refine it. {WHY_SAID['widened']}"
+    assert shown["said"] == f"I couldn’t refine it. {WHY_SAID['widened']}"
     assert shown["rounds"] == [{"round": 1, "passed": 1, "scenarios": 2}]
 
 
@@ -437,7 +437,7 @@ async def test_past_its_deadline_only_the_hand_back_for_time_is_kept(lab: Lab):
     for_time = FixHandedBackData(fix_id=fix_id, why="time_limit")
     assert await lab.refinements.note(drafted_id, fix_id, for_time) is None
     shown = (await lab.bench.read(drafted_id, "alice"))["refinement"]
-    assert shown["said"] == f"I couldn't refine it. {WHY_SAID['time_limit']}"
+    assert shown["said"] == f"I couldn’t refine it. {WHY_SAID['time_limit']}"
 
 
 # Its routes

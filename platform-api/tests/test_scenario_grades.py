@@ -245,7 +245,7 @@ def test_our_read_s_missing_repository_is_graded_in_the_words_a_real_run_stops_w
     while n8n's record of a real run held only "Our platform could not do this step (HTTP 503)".
     n8n's record now holds our words, and the grade says what the real run's stop says."""
     plan = planned(release_check())
-    said = "GitHub can't find langchain-ai/langgraph."
+    said = "GitHub can’t find langchain-ai/langgraph."
     run = simulated(calls=[call("Read releases", "read", "refused", said)])
     block = our_read()
     failed = FailedExecution(N8nExecutionId("41"), FACTS, "Read releases", said, block)
@@ -253,9 +253,7 @@ def test_our_read_s_missing_repository_is_graded_in_the_words_a_real_run_stops_w
     graded = grade(plan, staged(plan)["source_not_found"], run, stopped)
     assert graded.verdict == "passed"
     words = failure_words(failed, read_anything=False).removeprefix(f"{NOTHING_READ_YET} ")
-    assert words.startswith(
-        'GitHub can\'t find langchain-ai/langgraph, so "Read releases" stopped.'
-    )
+    assert words.startswith('GitHub can’t find langchain-ai/langgraph, so "Read releases" stopped.')
     assert graded.happened == f'"Read releases" stopped it: {words}'
 
 

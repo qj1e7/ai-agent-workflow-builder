@@ -129,24 +129,24 @@ describe('how a fix ends', () => {
   })
 
   it('says it couldn’t fix this when it hands back, and marks the row', () => {
-    const model = withFix(started(), wire('fix_handed_back', "I couldn't fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }))
+    const model = withFix(started(), wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }))
     expect(model.fix?.ended).toBe('handed_back')
     expect(troubleFaceOf('failed', model.fix, BEFORE)).toBe('idle')
     expect(text(renderToStaticMarkup(<FixCrew fix={model.fix!} now={BEFORE} loadedUpTo={0} />))).toBe('I couldn’t fix this.')
-    expect(logRowsOf(model.chat, nameOf, []).at(-1)).toMatchObject({ tone: 'bad', text: "I couldn't fix this. A round made no progress. Nothing was changed." })
+    expect(logRowsOf(model.chat, nameOf, []).at(-1)).toMatchObject({ tone: 'bad', text: "I couldn’t fix this. A round made no progress. Nothing was changed." })
   })
 
   it('marks a cause named outside the version or where the run didn’t stop as refused, with no made-up name', () => {
     const model = withFix(
       started(),
-      handoff('troubleshooter', 'not_in_version', "I named a block that isn't in this workflow, so the platform didn't use it."),
-      handoff('troubleshooter', 'not_where_it_stopped', "I named the “Make ticket” block, but the run didn't stop there.", { blocks: ['Make ticket'] }),
+      handoff('troubleshooter', 'not_in_version', "I named a block that isn’t in this workflow, so the platform didn’t use it."),
+      handoff('troubleshooter', 'not_where_it_stopped', "I named the “Make ticket” block, but the run didn’t stop there.", { blocks: ['Make ticket'] }),
     )
     expect(logRowsOf(model.chat, nameOf, []).slice(-2).map((row) => row.tone)).toEqual(['bad', 'bad'])
   })
 
   it('marks a cause too wide for one fix as refused', () => {
-    const model = withFix(started(), handoff('troubleshooter', 'too_wide', "I named more than 10 blocks, too many for one fix, so the platform didn't use them."))
+    const model = withFix(started(), handoff('troubleshooter', 'too_wide', "I named more than 10 blocks, too many for one fix, so the platform didn’t use them."))
     expect(logRowsOf(model.chat, nameOf, []).at(-1)?.tone).toBe('bad')
   })
 
@@ -175,7 +175,7 @@ describe('what a hand-back and the later steps keep', () => {
       started(),
       round(1, 0, 'Round 1: 0 of 3 scenarios passed.'),
       round(2, 0, 'Round 2: 0 of 3 scenarios passed, no better than before.'),
-      wire('fix_handed_back', "I couldn't fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }),
+      wire('fix_handed_back', "I couldn’t fix this. A round made no progress. Nothing was changed.", { fix_id: FIX, why: 'no_progress' }),
     )
     expect(model.fix?.rounds).toEqual(['Round 1: 0 of 3 scenarios passed.', 'Round 2: 0 of 3 scenarios passed, no better than before.'])
     expect(model.fix?.why).toBe('no_progress')

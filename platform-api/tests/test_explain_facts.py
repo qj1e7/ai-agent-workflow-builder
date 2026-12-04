@@ -52,8 +52,8 @@ def holds(sentence: str, item: str, quoted: set[str]) -> bool:
 
 
 def negated(sentence: str) -> bool:
-    words = re.findall(r"[\w']+", QUOTED.sub(" ", sentence).lower())
-    return any(w in NEGATIONS or w.endswith("n't") for w in words)
+    words = re.findall(r"[\w'’]+", QUOTED.sub(" ", sentence).lower())
+    return any(w in NEGATIONS or w.endswith(("n't", "n’t")) for w in words)
 
 
 def test_the_fastapi_release_check_states_when_it_runs_what_it_reads_writes_and_changes():

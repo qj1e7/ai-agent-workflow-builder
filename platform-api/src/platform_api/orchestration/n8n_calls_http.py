@@ -165,7 +165,7 @@ class AskIn(_From):
     @model_validator(mode="after")
     def _for_this_execution(self) -> Self:
         if resume_path(self.resume_url, N8nExecutionId(self.execution_id)) is None:
-            raise ValueError("This is not n8n's resume address for this execution.")
+            raise ValueError("This is not n8n’s resume address for this execution.")
         return self
 
 

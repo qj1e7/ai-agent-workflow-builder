@@ -80,7 +80,7 @@ SOFTWARE_WATCHLIST = Template(
         Block(
             "approval_gate",
             "Approval gate",
-            "An Approver reviews all of the check's tickets in the Portal with one decision.",
+            "An Approver reviews all of the check’s tickets in the Portal with one decision.",
             "approval",
         ),
         Block(
@@ -123,7 +123,7 @@ TEMPLATES: Mapping[str, Template] = {
 
 WATCHLIST_NAME = "Software watchlist"
 WATCHLIST_INSTRUCTION = (
-    "Check the team's watched software for new releases and raise an upgrade ticket for each "
+    "Check the team’s watched software for new releases and raise an upgrade ticket for each "
     "one that is behind."
 )
 WATCHLIST_PROJECT = "MOCK"

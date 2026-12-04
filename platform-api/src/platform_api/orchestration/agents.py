@@ -775,7 +775,7 @@ class FreeReplyAnswer(WireModel):
         ):
             raise ValueError("Only a clarifying question has choices, 2 to 4 of them")
         if self.offer is not None and self.form != "cant":
-            raise ValueError("Only a can't offers something instead")
+            raise ValueError("Only a can’t offers something instead")
         return self
 
 
@@ -829,9 +829,9 @@ class EditAnswer(WireModel):
     @model_validator(mode="after")
     def _a_cant_proposes_nothing(self) -> Self:
         if self.cant is not None and (self.schedule is not None or self.holds_save):
-            raise ValueError("An edit the chat can't make proposes no schedule")
+            raise ValueError("An edit the chat can’t make proposes no schedule")
         if self.leaves_out_days and self.cant != "how_often":
-            raise ValueError("Only a schedule it can't hold leaves out days")
+            raise ValueError("Only a schedule it can’t hold leaves out days")
         return self
 
 
@@ -1444,7 +1444,7 @@ class HttpAgentRuntime:
         try:
             return task_result_adapter.validate_json(response.content)
         except ValueError as error:
-            return AgentRejected(f"The agent runtime's reply did not parse: {error}")
+            return AgentRejected(f"The agent runtime’s reply did not parse: {error}")
 
     async def connect_model(
         self, request: ConnectRequest
@@ -1556,7 +1556,7 @@ class HttpAgentRuntime:
         try:
             return CapabilityList.model_validate_json(response.content)
         except ValueError:
-            return AgentRejected("The agent runtime's answer did not parse")
+            return AgentRejected("The agent runtime’s answer did not parse")
 
     async def check_github(self) -> GitHubCheckResult | AgentUnavailable | AgentRejected:
         return await self._model_call(
@@ -1587,7 +1587,7 @@ class HttpAgentRuntime:
         try:
             return adapter.validate_json(response.content)
         except ValueError:
-            return AgentRejected("The agent runtime's answer did not parse")
+            return AgentRejected("The agent runtime’s answer did not parse")
 
     async def close(self) -> None:
         await self._client.aclose()

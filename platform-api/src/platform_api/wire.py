@@ -20,10 +20,10 @@ class WireModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-NUL_MESSAGE = "This text holds a NUL character (\\u0000), which can't be saved. Remove it."
+NUL_MESSAGE = "This text holds a NUL character (\\u0000), which can’t be saved. Remove it."
 BROKEN_TEXT_MESSAGE = (
     "This text holds half of a character pair (a lone \\ud800 to \\udfff escape), "
-    "which can't be saved. Remove it."
+    "which can’t be saved. Remove it."
 )
 
 

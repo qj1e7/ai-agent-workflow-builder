@@ -35,7 +35,7 @@ LABELS: Final[Mapping[DefaultKey, str]] = {
     "jira_project": "Jira project",
     "approvers": "Who approves",
 }
-ONLY_OPERATORS: Final = "Only an Operator can change the team's defaults."
+ONLY_OPERATORS: Final = "Only an Operator can change the team’s defaults."
 NOT_A_CHOICE: Final = "Pick one of the choices, or Ask each time."
 SHOWN: Final = 20
 """The newest changes the tab shows."""

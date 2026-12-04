@@ -127,7 +127,7 @@ async def test_slack_with_no_key_is_not_added_and_one_it_can_t_use_isn_t_answeri
 
     lab.keys.key = KeyUnusable("slack")
     found = await lab.places().find("channel", "#eng-housekeeping")
-    assert found == Unreached("Slack's key can't be used to list its channels.")
+    assert found == Unreached("Slack’s key can’t be used to list its channels.")
 
 
 async def test_each_system_is_added_and_working_or_names_the_form_that_adds_it():

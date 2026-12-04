@@ -157,7 +157,7 @@ async def test_words_that_name_a_yes_go_to_the_planner_first(chat: Chat):
 EMAIL_ROW = CantRow(
     kind="do",
     text="email the release notes",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     system="email",
     instead="Run results show here, in the chat.",
@@ -172,7 +172,7 @@ NO_ABILITY_ROW = CantRow(
 )
 """The runtime's can't for an order no ability is close to: no registry entry fits."""
 NOT_FOLLOWED_ROW = CantRow(
-    kind="look_for", text="only the major releases", note="I didn't follow this part."
+    kind="look_for", text="only the major releases", note="I didn’t follow this part."
 )
 REFUSED_ROW = CantRow(
     kind="do",

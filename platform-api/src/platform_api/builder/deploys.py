@@ -128,8 +128,8 @@ ASKED_WORDS: Final = "Waits for an Approver"
 TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
 NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
-TEST_FAILED: Final = "The test run didn't pass, so it stays off."
-TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
+TEST_FAILED: Final = "The test run didn’t pass, so it stays off."
+TEST_DIDNT_START: Final = "The test run didn’t start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
 GONE: Final = "The workflow was deleted since."
 NOT_AS_DRAWN: Final = "It changed after you looked at it. Look again before you deploy it."
@@ -935,10 +935,10 @@ def _update(fields: Mapping[str, object], where: LiteralString) -> sql.Composed:
 
 
 NEVER_DEPLOYED: Final = (
-    "This version was never deployed, so it can't be put back. Deploy it to live instead."
+    "This version was never deployed, so it can’t be put back. Deploy it to live instead."
 )
 NOT_DEPLOYED_IN_USE: Final = (
-    "The version in use was never deployed to live, so it can't change here. Deploy it to live "
+    "The version in use was never deployed to live, so it can’t change here. Deploy it to live "
     "first."
 )
 

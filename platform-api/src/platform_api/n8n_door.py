@@ -45,7 +45,7 @@ class N8nDoor:
 
     def __str__(self) -> str:
         at = "".join(f", and every port at {address}" for address in sorted(self.addresses))
-        return f"n8n's door: port {self.port}{at}"
+        return f"n8n’s door: port {self.port}{at}"
 
 
 def _lookup(host: str) -> list[str]:
@@ -77,7 +77,7 @@ def door_for(
     mine = {address for address in found if not ip_address(address).is_loopback and own(address)}
     if not mine:
         raise ConfigError(
-            f"WAB_API_URL's host {api.host} names no address of platform-api's own, so a block "
+            f"WAB_API_URL’s host {api.host} names no address of platform-api’s own, so a block "
             "could reach every route at it. Put platform-api on a network it shares with n8n "
             "alone, under that name."
         )

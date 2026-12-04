@@ -168,7 +168,7 @@ def problems(found: Scan, listed: Collection[str] | None = None) -> list[str]:
     it, and each package read in that `n8n_block_imports.json` doesn't list."""
     imports = listed if listed is not None else listed_imports()
     said = [
-        f"{name} reaches {', '.join(sorted(new))}, which ADR 0051 doesn't name for it. Read "
+        f"{name} reaches {', '.join(sorted(new))}, which ADR 0051 doesn’t name for it. Read "
         "its code, then hold it off or add it to KNOWN in platform_api/n8n_code_check.py."
         for name, reached in sorted(found.blocks.items())
         if (new := reached - KNOWN.get(name, frozenset()))
@@ -180,7 +180,7 @@ def problems(found: Scan, listed: Collection[str] | None = None) -> list[str]:
         if (new := reached - KNOWN_SHARED.get(path, frozenset()))
     ]
     said += [
-        f"n8n's blocks now read in {name}, which platform_api/n8n_block_imports.json doesn't "
+        f"n8n’s blocks now read in {name}, which platform_api/n8n_block_imports.json doesn’t "
         "list. Look at what it can do, then add it."
         for name in sorted(found.imports - set(imports))
     ]

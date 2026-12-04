@@ -10,7 +10,7 @@ from typing import Final
 from platform_api.db import Connection
 
 HELD_BEFORE: Final = (
-    "This workflow is still in someone's n8n space from before, so nothing can change or run "
+    "This workflow is still in someone’s n8n space from before, so nothing can change or run "
     "in it until the platform has taken it back. That takes a minute or two. Pause still works."
 )
 

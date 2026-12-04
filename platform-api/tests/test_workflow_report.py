@@ -337,7 +337,7 @@ def test_a_made_in_n8n_workflow_flags_each_of_n8n_s_blocks_and_who_clears_it() -
 
 
 SETTINGS_ONLY = (
-    "Only the platform's settings allow {}, and nobody can change them in the app. Ask the team "
+    "Only the platform’s settings allow {}, and nobody can change them in the app. Ask the team "
     "that runs the platform. No approval clears it."
 )
 
@@ -431,8 +431,8 @@ def test_a_block_our_n8n_doesn_t_load_or_holds_off_can_t_run_whatever_an_approva
     assert ("Call the hook", CantRunYet()) in [(a.block.text, a.decides) for a in report.approves]
     tags = {s.name.text: s.tag for s in report.steps}
     assert (tags["Open an issue"], tags["Call the hook"]) == (
-        "Does something the checker can't describe",
-        "Can't run on this platform",
+        "Does something the checker can’t describe",
+        "Can’t run on this platform",
     )
     assert text(report.in_short) == MADE_IN_N8N_IN_SHORT.replace(" at “hooks.example”", ""), (
         "only an HTTP Request names the address it calls"
@@ -452,14 +452,14 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
     assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
         ("Open an issue", Unasked(), "Runs with no approval on each run."),
         ("Post summary", Unasked(), "Posts with no approval on each run."),
-        ("Call the hook", CantRunYet(), "Can't run on this platform."),
+        ("Call the hook", CantRunYet(), "Can’t run on this platform."),
     ], "a block with only risk notes runs, and one with a stop can't"
     assert [(s.name.text, s.ours, s.tag) for s in report.steps] == [
         ("Every Monday", False, "Starts it"),
         ("Read FastAPI", True, "Reads GitHub"),
-        ("Open an issue", False, "Does something the checker can't describe"),
+        ("Open an issue", False, "Does something the checker can’t describe"),
         ("Post summary", False, "Posts in Slack"),
-        ("Call the hook", False, "Can't run on this platform"),
+        ("Call the hook", False, "Can’t run on this platform"),
     ]
 
 
@@ -812,7 +812,7 @@ def test_a_workflow_the_checker_can_t_read_claims_nothing_passed() -> None:
     assert [f.rule for f in report.flags] == ["unreadable"]
     assert (report.fixed, report.passed, report.touches, report.approves) == ((), (), (), ())
     assert report.needs_an_answer == 1
-    assert "can't read" in text(report.in_short)
+    assert "can’t read" in text(report.in_short)
 
 
 def test_a_read_says_its_system_and_place_and_a_post_names_its_platform_key() -> None:
@@ -913,7 +913,7 @@ MADE_IN_N8N_IN_SHORT = (
     "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
     "It could change data in Jira through “Open an issue”, with no approval on each run. "
     "It posts what “Read FastAPI” returned in Slack “C0TEAM”, with no approval on each run. "
-    "It could change or send data at “hooks.example” through “Call the hook”, but it can't run "
+    "It could change or send data at “hooks.example” through “Call the hook”, but it can’t run "
     "on this platform. It changes nothing else."
 )
 
@@ -927,7 +927,7 @@ def test_a_made_in_n8n_workflow_says_in_short_what_each_of_n8n_s_blocks_can_do()
     [
         ("={{ $json.summary }}", "posts what “Open an issue” returned"),
         ('={{ $node["Read FastAPI"].json.summary }}', "posts what “Read FastAPI” returned"),
-        ("={{ $env.SECRET }}", "posts words the run's data picks"),
+        ("={{ $env.SECRET }}", "posts words the run’s data picks"),
     ],
     ids=["the-block-before", "named-the-old-way", "nothing-in-this-workflow"],
 )
@@ -946,7 +946,7 @@ def test_a_post_to_a_place_the_run_s_data_picks_names_no_place() -> None:
     report = report_of(document, "n8n")
     [post] = [t for t in report.touches if t.action == "posts"]
     assert post.place is None
-    assert "in Slack, in a place the run's data picks" in text(post.phrase)
+    assert "in Slack, in a place the run’s data picks" in text(post.phrase)
     assert "notice_place_expression" in {f.rule for f in report.flags}
 
 
@@ -980,7 +980,7 @@ def test_a_post_to_a_place_still_asked_never_shows_its_placeholder() -> None:
     assert post.place is None
     assert "<<" not in text(post.phrase)
     assert "in Slack" in text(post.phrase)
-    assert "the run's data picks" not in text(post.phrase)
+    assert "the run’s data picks" not in text(post.phrase)
 
 
 def test_a_block_for_a_system_the_platform_has_no_key_for_still_says_where_it_posts() -> None:

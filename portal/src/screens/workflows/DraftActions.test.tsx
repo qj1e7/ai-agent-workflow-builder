@@ -60,7 +60,7 @@ describe('a draft on its page and in the panel', () => {
   })
 
   it('says why it can’t be deployed in place of the button, never a dead one', () => {
-    const html = draw(DRAFT, ALICE, { ...ready, can_deploy: false, why_not_deploy: 'This platform isn\'t connected to n8n, so nothing can go live.' })
+    const html = draw(DRAFT, ALICE, { ...ready, can_deploy: false, why_not_deploy: 'This platform isn’t connected to n8n, so nothing can go live.' })
     expect(buttons(html)).toEqual(['Test run'])
     expect(text(html)).toContain('This platform isn’t connected to n8n, so nothing can go live.')
   })

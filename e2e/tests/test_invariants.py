@@ -202,7 +202,7 @@ def test_p4_an_approver_never_approves_their_own_deploy(api: Api, mock_model: No
     decision = {"verdict": "approve", "digest": page["digest"]}
     path = f"/api/v1/deploy-approvals/{approval_id}/decisions"
     refused = api.post("alice", path, decision, expect=(403,)).json()
-    assert refused["detail"].startswith("You can't approve it."), refused
+    assert refused["detail"].startswith("You can’t approve it."), refused
     api.post("bob", path, decision, expect=(201,))
 
     done = drafted_now(api, drafted_id, ("on", "test_failed", "failed"), seconds=120)

@@ -134,7 +134,7 @@ class FixHandoffData(WireModel):
     @model_validator(mode="after")
     def _fits(self) -> Self:
         if self.found not in FOUND_BY[self.to]:
-            raise ValueError(f"{self.found} isn't something code finds of {self.to}")
+            raise ValueError(f"{self.found} isn’t something code finds of {self.to}")
         named = self.to == "fix_drafter" or self.found in ("confirmed", "not_where_it_stopped")
         if named != bool(self.blocks):
             raise ValueError("blocks name the failed part, only for the hand-offs about it")
@@ -219,20 +219,20 @@ WIDENED: Final[Mapping[FixWidening, str]] = {
     "moves_a_yes": "moves an approval step",
     "goes_past_a_failure": "lets a block go past a failure",
     "changes_a_persons_setting": "changes a setting a person filled in",
-    "cant_check": "is one the platform can't check",
+    "cant_check": "is one the platform can’t check",
 }
 
 HANDED_BACK: Final[Mapping[FixHandBack, str]] = {
-    "no_cause": "The cause couldn't be confirmed.",
+    "no_cause": "The cause couldn’t be confirmed.",
     "no_progress": "A round made no progress.",
-    "no_answer": "The Fix drafter didn't answer.",
+    "no_answer": "The Fix drafter didn’t answer.",
     "widened": "The change went further than the failed part.",
     "round_limit": f"I reached the limit of {MOST_ROUNDS} rounds.",
     "handoff_limit": f"I reached the limit of {MOST_HANDOFFS} hand-offs.",
     "cost_limit": "I reached the cost limit for one fix.",
     "time_limit": "I reached the time limit for one fix.",
     "gave_up": "I found no change that works.",
-    "not_replayed": "The practice systems couldn't replay the stop, so no fix could be proven.",
+    "not_replayed": "The practice systems couldn’t replay the stop, so no fix could be proven.",
 }
 
 
@@ -255,13 +255,13 @@ def _handoff_words(data: FixHandoffData) -> str:
                 "stopped there."
             )
         case "troubleshooter", "not_where_it_stopped":
-            return f"I named {_blocks(data.blocks)}, but the run didn't stop there."
+            return f"I named {_blocks(data.blocks)}, but the run didn’t stop there."
         case "troubleshooter", "not_in_version":
-            return "I named a block that isn't in this workflow, so the platform didn't use it."
+            return "I named a block that isn’t in this workflow, so the platform didn’t use it."
         case "troubleshooter", "too_wide":
             return (
                 f"I named more than {MOST_BLOCKS} blocks, too many for one fix, so the platform "
-                "didn't use them."
+                "didn’t use them."
             )
         case "troubleshooter", _:
             return "I looked for the cause, but got no answer."
@@ -273,26 +273,26 @@ def _handoff_words(data: FixHandoffData) -> str:
                 how = WIDENED[data.widened_by]
                 return f"{asked}, but its change {how}, so the platform refused it."
             if found == "not_in_catalogue":
-                return f"{asked}, but its change uses a block the platform can't run."
-            return f"{asked}, but it didn't answer."
+                return f"{asked}, but its change uses a block the platform can’t run."
+            return f"{asked}, but it didn’t answer."
         case "scenario_writer", "kept":
             return (
                 "I asked the Scenario writer for scenarios, and the platform checked they fit "
                 "this workflow."
             )
         case "scenario_writer", "refused":
-            return "I asked the Scenario writer for scenarios, but they didn't fit this workflow."
+            return "I asked the Scenario writer for scenarios, but they didn’t fit this workflow."
         case "scenario_writer", _:
-            return "I asked the Scenario writer for scenarios, but it didn't answer."
+            return "I asked the Scenario writer for scenarios, but it didn’t answer."
         case "simulation", "ran" if data.passed is not None and data.scenarios is not None:
             ran = _count(data.scenarios, "scenario")
             return f"I ran {ran} in the simulation, and {data.passed} passed."
         case "simulation", _:
-            return "I tried to run the scenarios in the simulation, but it didn't answer."
+            return "I tried to run the scenarios in the simulation, but it didn’t answer."
         case "checker", "passed":
             return "The platform checked the fixed version, and it passed."
         case _:
-            return "The platform checked the fixed version, and it didn't pass."
+            return "The platform checked the fixed version, and it didn’t pass."
 
 
 def fix_summary(data: FixData) -> str:
@@ -315,7 +315,7 @@ def fix_summary(data: FixData) -> str:
                 "to live."
             )
         case FixHandedBackData():
-            return f"I couldn't fix this. {HANDED_BACK[data.why]} Nothing was changed."
+            return f"I couldn’t fix this. {HANDED_BACK[data.why]} Nothing was changed."
 
 
 # What happens to a fix after it is handed in (ADR 0055, section 8): the decision with the
@@ -358,9 +358,9 @@ type FixOutcomeData = FixDecidedData | FixTriedData
 TRIED: Final[Mapping[FixTriedResult, str]] = {
     "turned_on": "The fix passed its test run, so the workflow is back on with it.",
     "kept_paused": "The fix passed its test run and is saved. The workflow stays paused.",
-    "test_failed": "The fix's test run didn't pass, so the workflow stays as it was.",
+    "test_failed": "The fix’s test run didn’t pass, so the workflow stays as it was.",
     "not_put_live": (
-        "The fix passed its test run, but the platform couldn't put it live. The workflow stays "
+        "The fix passed its test run, but the platform couldn’t put it live. The workflow stays "
         "as it was."
     ),
 }

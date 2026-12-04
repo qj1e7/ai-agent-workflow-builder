@@ -46,7 +46,7 @@ FIX_DATA: dict[str, type[FixData]] = {
     "fix_proposed": FixProposedData,
     "fix_handed_back": FixHandedBackData,
 }
-NOT_THIS_FIX = "The event is another fix's."
+NOT_THIS_FIX = "The event is another fix’s."
 
 
 def _parts(request: Request) -> FixParts | None:
@@ -58,7 +58,7 @@ def _key(request: Request) -> str:
 
 
 Parts = Annotated[FixParts | None, Depends(_parts)]
-NOT_SET_UP = "Fixes aren't set up here."
+NOT_SET_UP = "Fixes aren’t set up here."
 
 
 def _here(parts: FixParts | None) -> FixParts:

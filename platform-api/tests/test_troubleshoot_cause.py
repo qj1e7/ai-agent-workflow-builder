@@ -44,7 +44,7 @@ ACCESS = ModelAccess(
     model="claude-haiku-5-5",
     api_key="sk-" + "example-key-not-real-x7",
 )
-CAUSE = "The Read releases block stopped because GitHub can't find fastapi/fastapy."
+CAUSE = "The Read releases block stopped because GitHub can’t find fastapi/fastapy."
 FOUND = {
     "kind": "found",
     "failed_part": ["Read releases"],
@@ -436,9 +436,9 @@ async def test_no_sentence_the_runtime_sends_reaches_anyone(
 @pytest.mark.parametrize(
     ("delay", "kind", "words"),
     [
-        ("no_answer", "no_answer", "because GitHub doesn't answer."),
-        ("cut_off", "no_answer", "because GitHub doesn't answer."),
-        ("unreachable", "no_answer", "because GitHub doesn't answer."),
+        ("no_answer", "no_answer", "because GitHub doesn’t answer."),
+        ("cut_off", "no_answer", "because GitHub doesn’t answer."),
+        ("unreachable", "no_answer", "because GitHub doesn’t answer."),
         ("refused", "refused", "because GitHub refuses the request."),
         ("refused", "no_answer", "on an error from GitHub."),
         ("no_answer", "refused", "on an error from GitHub."),
@@ -473,32 +473,32 @@ ONE = ["Read releases"]
 TWO = ["Read releases", "Read the changelog"]
 WORDS: list[tuple[list[str], CauseSystem | None, FailureKind, str | None, str]] = [
     (ONE, "github", "not_found", "fastapi/fastapy",
-     "The Read releases block stopped because GitHub can't find fastapi/fastapy."),
+     "The Read releases block stopped because GitHub can’t find fastapi/fastapy."),
     (ONE, "github", "not_found", None,
-     "The Read releases block stopped because GitHub can't find what was asked for."),
+     "The Read releases block stopped because GitHub can’t find what was asked for."),
     (ONE, "jira", "refused", "MOCK",
      "The Read releases block stopped because Jira refuses the request for MOCK."),
     (ONE, "jira", "refused", None,
      "The Read releases block stopped because Jira refuses the request."),
     (ONE, "github", "no_answer", "fastapi/fastapy",
-     "The Read releases block stopped because GitHub doesn't answer the request for "
+     "The Read releases block stopped because GitHub doesn’t answer the request for "
      "fastapi/fastapy."),
     (ONE, "github", "no_answer", None,
-     "The Read releases block stopped because GitHub doesn't answer."),
+     "The Read releases block stopped because GitHub doesn’t answer."),
     (ONE, "github", "wrong_value", "LangGraph",
      "The Read releases block stopped because GitHub sends a value for LangGraph that the "
-     "block can't use."),
+     "block can’t use."),
     (ONE, "github", "wrong_value", None,
-     "The Read releases block stopped because GitHub sends a value the block can't use."),
+     "The Read releases block stopped because GitHub sends a value the block can’t use."),
     (ONE, "github", "changed_field", "tag_name",
      "The Read releases block stopped because the answer from GitHub is missing the field "
      "tag_name."),
     (ONE, "github", "changed_field", None,
      "The Read releases block stopped because the answer from GitHub is missing a field."),
     (ONE, "jira", "permission", "MOCK",
-     "The Read releases block stopped because Jira doesn't give the block access to MOCK."),
+     "The Read releases block stopped because Jira doesn’t give the block access to MOCK."),
     (ONE, "jira", "permission", None,
-     "The Read releases block stopped because Jira doesn't give the block access."),
+     "The Read releases block stopped because Jira doesn’t give the block access."),
     (ONE, "github", "limit", "fastapi/fastapy",
      "The Read releases block stopped because GitHub is limiting requests for "
      "fastapi/fastapy."),
@@ -511,12 +511,12 @@ WORDS: list[tuple[list[str], CauseSystem | None, FailureKind, str | None, str]] 
      "The Read releases block stopped on an error about fastapi/fastapy."),
     (ONE, None, "unknown", None, "The Read releases block stopped on an error."),
     (ONE, None, "not_found", "MOCK",
-     "The Read releases block stopped because a service can't find MOCK."),
+     "The Read releases block stopped because a service can’t find MOCK."),
     (TWO, "github", "not_found", "fastapi/fastapy",
-     "The Read releases and Read the changelog blocks stopped because GitHub can't find "
+     "The Read releases and Read the changelog blocks stopped because GitHub can’t find "
      "fastapi/fastapy."),
     (TWO, "github", "permission", None,
-     "The Read releases and Read the changelog blocks stopped because GitHub doesn't give the "
+     "The Read releases and Read the changelog blocks stopped because GitHub doesn’t give the "
      "blocks access."),
     ([*TWO, "Newer?"], None, "unknown", None,
      "The Read releases, Read the changelog and Newer? blocks stopped on an error."),

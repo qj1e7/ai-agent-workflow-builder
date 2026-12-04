@@ -318,7 +318,7 @@ def card_run_events() -> Timeline:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CARD,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     line = describe(ACTION)

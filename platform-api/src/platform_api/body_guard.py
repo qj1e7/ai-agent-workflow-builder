@@ -19,8 +19,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_DEPTH = 64
 """The deepest a body may nest. Real bodies nest fewer than ten levels."""
-TOO_DEEP_MESSAGE = f"This body nests more than {MAX_DEPTH} levels deep, which can't be read."
-NOT_TEXT_MESSAGE = "This body is not UTF-8, UTF-16 or UTF-32 text, so it can't be read."
+TOO_DEEP_MESSAGE = f"This body nests more than {MAX_DEPTH} levels deep, which can’t be read."
+NOT_TEXT_MESSAGE = "This body is not UTF-8, UTF-16 or UTF-32 text, so it can’t be read."
 TOO_LARGE_MESSAGE = "This body is larger than %d bytes, the most the API takes."
 
 # A JSON string, a bracket, or a quote the scan can't close. Strings are skipped whole, so a

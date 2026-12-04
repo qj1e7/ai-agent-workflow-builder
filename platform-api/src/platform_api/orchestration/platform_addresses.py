@@ -244,7 +244,7 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
             raise httpcore.ConnectTimeout(f"Looking {host} up took too long.") from slow
         if not vetted:
             raise httpcore.ConnectError(
-                f"{host} is one of the platform's own addresses, or resolves to none."
+                f"{host} is one of the platform’s own addresses, or resolves to none."
             )
         refused: list[Exception] = []
         for address in sorted(vetted, key=lambda ip: (ip.version, int(ip))):
@@ -262,7 +262,7 @@ class _VettedNetwork(httpcore.AsyncNetworkBackend):
         timeout: float | None = None,
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
-        raise httpcore.ConnectError("A system's address is never a socket file.")
+        raise httpcore.ConnectError("A system’s address is never a socket file.")
 
     async def sleep(self, seconds: float) -> None:
         await self._network.sleep(seconds)
@@ -306,7 +306,7 @@ def _setting_hosts(url: str) -> list[str]:
         written = None
     if not written:
         raise ConfigError(
-            "A setting platform-api calls has no host it can read, so the platform's own "
+            "A setting platform-api calls has no host it can read, so the platform’s own "
             "addresses would leave it out. Write it as scheme://host."
         )
     return [_canonical(host) for host in written.split(",")]

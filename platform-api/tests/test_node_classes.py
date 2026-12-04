@@ -347,14 +347,14 @@ def by_operation_only(raw: Raw) -> None:
         (drop_our_block, "n8n loads CUSTOM.wabTell, one of our blocks, which the class file"),
         (add_version, "classes n8n-nodes-base.noOp version 2, which n8n does not load."),
         (add_operation, "classes n8n-nodes-base.executionData version 1 delete, which n8n"),
-        (change_default, "n8n's default for n8n-nodes-base.merge version 3 is append, not combine"),
+        (change_default, "n8n’s default for n8n-nodes-base.merge version 3 is append, not combine"),
         (
             whole_where_n8n_picks,
             "n8n-nodes-base.dateTime version 2 picks what it does by operation",
         ),
         (drop_a_resource_operation, "n8n-nodes-base.jira version 1 issue can notify, which"),
         (drop_a_resource, "n8n-nodes-base.slack version 2.7 can star, which the class"),
-        (change_a_resource_default, "n8n's default for n8n-nodes-base.slack version 2 message"),
+        (change_a_resource_default, "n8n’s default for n8n-nodes-base.slack version 2 message"),
         (by_operation_only, "n8n-nodes-base.gmail version 2.2 picks what it does by resource"),
         (
             rename_a_label,

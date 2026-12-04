@@ -211,7 +211,7 @@ async def test_a_version_the_mock_setup_refuses_is_not_tried_and_names_each_bloc
 async def test_a_version_that_holds_a_key_is_not_tried_and_the_person_is_told_why():
     said = KEY_IN.format(block="Call anything")
     refused = {
-        "detail": "The simulation can't copy this version as it is.",
+        "detail": "The simulation can’t copy this version as it is.",
         "blocks": [
             {
                 "block": "Call anything",

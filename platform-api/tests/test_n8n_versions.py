@@ -537,9 +537,9 @@ async def test_safety_a_publisher_the_people_list_cant_match_is_never_guessed(v:
 @pytest.mark.parametrize(
     ("node_type", "said"),
     [
-        ("n8n-nodes-base.executeWorkflow", "which can't run on this platform"),
-        ("n8n-nodes-base.executeCommand", "which our n8n doesn't load"),
-        ("n8n-nodes-base.somethingNobodyClassed", "which our n8n doesn't load"),
+        ("n8n-nodes-base.executeWorkflow", "which can’t run on this platform"),
+        ("n8n-nodes-base.executeCommand", "which our n8n doesn’t load"),
+        ("n8n-nodes-base.somethingNobodyClassed", "which our n8n doesn’t load"),
     ],
 )
 async def test_safety_a_block_that_is_off_or_held_can_t_run(v: Versions, node_type: str, said: str):
@@ -564,7 +564,7 @@ async def test_a_block_the_checker_can_t_describe_is_a_risk_note(v: Versions, no
     view = await v.view(use_case_id)
     assert view["grade"] == "can_run"
     assert view["findings"] == [
-        f'"Added in n8n" uses {node_type}, which the checker can\'t describe.'
+        f'"Added in n8n" uses {node_type}, which the checker can’t describe.'
     ]
 
 
@@ -1395,7 +1395,7 @@ async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_
     view = await v.view(use_case_id)
     assert (view["version"], view["grade"]) == (1, "cant_run")
     assert view["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn\'t load.'
+        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
     ]
     assert await version_row(v.own, use_case_id, 1) == before
     row = await v.own.row(
@@ -1524,7 +1524,7 @@ async def test_safety_while_bootstrap_is_not_ready_the_grade_uses_the_error_work
     monkeypatch.setattr(drafts, "recorded_error_workflow_id", recorded)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "cant_run")]
     assert (await v.view(use_case_id))["findings"] == [
-        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn\'t load.'
+        '"Send it out" uses n8n-nodes-base.executeCommand, which our n8n doesn’t load.'
     ]
 
 
@@ -1543,7 +1543,7 @@ async def test_safety_with_no_error_workflow_on_record_every_workflow_needs_a_fi
     monkeypatch.setattr(drafts, "recorded_error_workflow_id", none)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "cant_run")]
     assert (await v.view(use_case_id))["findings"] == [
-        "Its failures do not go to the platform's error workflow."
+        "Its failures do not go to the platform’s error workflow."
     ]
     monkeypatch.setattr(drafts, "error_workflow_id", ready)
     assert await v.builder.sweep.sweep() == [Regraded(use_case_id, 1, "can_run")]

@@ -455,7 +455,7 @@ class JiraRestAdapter:
         path = f"/issue/{quote(key, safe='')}/transitions"
         response = await self._call("GET", path)
         if response.status_code != 200:
-            raise self._failure(response, "list the ticket's transitions")
+            raise self._failure(response, "list the ticket’s transitions")
         target: str | None = None
         for item in json_list(_body(response).get("transitions")):
             transition = json_object(item)

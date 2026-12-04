@@ -356,7 +356,7 @@ def work_leg_to_announcement(tl: Timeline) -> None:
         AgentMessageData(
             speaker=PLANNER,
             addressee=TO_CHECKER,
-            text="Agreed. I'll draft one ticket for an Approver to check.",
+            text="Agreed. I’ll draft one ticket for an Approver to check.",
         ),
     )
     tl.add(
@@ -530,7 +530,7 @@ def failure_events() -> Timeline:
         AgentMessageData(
             speaker=CHECKER,
             addressee=TO_ROOM,
-            text=f"I could not read LangGraph's releases: {GITHUB_503}.",
+            text=f"I could not read LangGraph’s releases: {GITHUB_503}.",
         ),
     )
     tl.add(

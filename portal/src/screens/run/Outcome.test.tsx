@@ -161,7 +161,7 @@ describe('the next step', () => {
   it('sends support what the troubleshooter found and the failure text, and never a guess from the reason code', () => {
     const noStart = failed({ stage: 'pending', reason: 'DispatchFailed', retryable: false, message: 'n8n did not take the start: the workflow has no Start from the Portal block to start it' })
     const sent = (advice: TroubleshootingOut | undefined) => (/data-found="([^"]*)"/.exec(draw(noStart, advice, OPERATOR, advice === undefined))?.[1] ?? '').replaceAll('&#x27;', "'")
-    const said = "The workflow has no Start from the Portal block, so the Portal couldn't start it."
+    const said = "The workflow has no Start from the Portal block, so the Portal couldn’t start it."
     const failureText = 'n8n did not take the start: the workflow has no Start from the Portal block to start it.'
     expect(sent(withAnswers({ what_happened: said }, { possible: false, asks_again: false }))).toBe(`${said} ${failureText}`)
     expect(sent(undefined), 'before the troubleshooter answers, only the failure text').toBe(failureText)

@@ -452,7 +452,7 @@ async def test_a_found_ticket_with_no_creator_is_refused(target: Target, db: Dat
     await crashed(connector, WRITE)
     with pytest.raises(WriteRefused, match="did not make it") as refused:
         await connector.execute(ACTION, WRITE)
-    assert "this run's label" in str(refused.value)
+    assert "this run’s label" in str(refused.value)
     assert "new run" not in str(refused.value)
 
 

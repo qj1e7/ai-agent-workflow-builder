@@ -93,7 +93,7 @@ TOOL_RULES: tuple[ToolRule, ...] = (
         "read",
         "Look up known vulnerabilities in packages",
         "Finds known vulnerabilities in the version we run of each Maven or npm package in OSV, "
-        "then reads each one's official score from NVD. Only the Maven and npm packages on the "
+        "then reads each one’s official score from NVD. Only the Maven and npm packages on the "
         "Software watchlist, and only a version someone gave.",
         system="OSV and NVD",
         in_cards=False,
@@ -151,7 +151,7 @@ KIND_EXAMPLES: Mapping[str, str] = {
         "2 or more capital letters, digits or underscores, starting with a letter, for example "
         "MOCK or AB_1"
     ),
-    "confluence_page": "the page's id, the digits after /pages/ in its address, for example 123456",
+    "confluence_page": "the page’s id, the digits after /pages/ in its address, for example 123456",
     "text": f"one line of 1 to {TEXT_LIMIT} characters",
 }
 

@@ -670,7 +670,7 @@ async def with_fix_offer(view: RunView, fixes: FixOffers | None, run_id: RunId) 
         log.warning("fix offer for %s: couldn't be read", run_id, exc_info=True)
         offer = FixOffer(
             can=False,
-            why_not="The platform couldn't tell whether a fix can start. Try again soon.",
+            why_not="The platform couldn’t tell whether a fix can start. Try again soon.",
         )
     return view.model_copy(update={"fix_offer": offer})
 

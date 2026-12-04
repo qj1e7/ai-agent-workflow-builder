@@ -11,7 +11,7 @@ import pytest
 from harness import Api, Json, approval_requested, assert_story, bob_decides, tickets_for
 
 ENDED = (
-    "This run started before the update and couldn't finish. Nothing was written. Start it again."
+    "This run started before the update and couldn’t finish. Nothing was written. Start it again."
 )
 
 pytestmark = pytest.mark.old_engine

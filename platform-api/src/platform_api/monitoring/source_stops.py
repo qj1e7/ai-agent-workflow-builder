@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from platform_api.shared import as_said_now
+
 REQUEST_LIMIT_SECONDS: Final = 30
 """How long a read by n8n's own blocks (GET, HEAD or OPTIONS) waits on a source for each try, as
 WAB_REQUEST_TIMEOUT_SECONDS sets it for n8n in deploy/compose.yaml and Terraform. Any other
@@ -42,11 +44,11 @@ starts the block's error message."""
 SOURCE_UNKNOWN: Final = "The source"
 
 _HAPPENED: Final[Mapping[Delay, str]] = {
-    "no_answer": "didn't answer {limit}",
+    "no_answer": "didn’t answer {limit}",
     "refused": "refused the connection",
     "cut_off": "closed the connection",
     "unreachable": "could not be reached",
-    "not_found": "can't find {place}",
+    "not_found": "can’t find {place}",
 }
 CAUSES: Final[Mapping[Delay, str]] = {
     "no_answer": "Nothing came back in that time, so it may be down, busy or out of reach.",
@@ -56,7 +58,7 @@ CAUSES: Final[Mapping[Delay, str]] = {
         "restarted."
     ),
     "unreachable": (
-        "n8n couldn't reach it, so it may be down, or its address may be wrong or blocked."
+        "n8n couldn’t reach it, so it may be down, or its address may be wrong or blocked."
     ),
     "not_found": (
         "The workflow may name the wrong one, or it may have been renamed, deleted or made private."
@@ -106,14 +108,14 @@ def _within(limit_ms: int | None) -> str:
 def not_found_words(source: str, place: str) -> str:
     """What our platform answers a Read block whose source has no such place. The block shows
     them in n8n, and `not_found_in` reads them back from n8n's record."""
-    return f"{source} can't find {place}."
+    return f"{source} can’t find {place}."
 
 
 NOT_FOUND_SOURCES: Final = ("GitHub",)
 """The sources our platform reads for a Read block and says it can't find a place at. Only these
 are read back as a stop, so other words that say "can't find" stay n8n's words for the block."""
 _NOT_FOUND: Final = re.compile(
-    rf"(?P<source>{'|'.join(map(re.escape, NOT_FOUND_SOURCES))}) can't find (?P<place>\S+?)\."
+    rf"(?P<source>{'|'.join(map(re.escape, NOT_FOUND_SOURCES))}) can['’]t find (?P<place>\S+?)\."
 )
 
 
@@ -137,12 +139,12 @@ def stop_words(stop: SourceStop) -> str:
 
 _READ: Final = re.compile(
     rf"^(?:{re.escape(NOTHING_READ_YET)} )?(?P<source>.+?) "
-    r"(?:(?P<no_answer>didn't answer "
+    r"(?:(?P<no_answer>didn['’]t answer "
     r"(?:in time|within (?P<count>[0-9.]+) (?P<unit>second|minute|hour)s?))"
     r"|(?P<refused>refused the connection)"
     r"|(?P<cut_off>closed the connection)"
     r"|(?P<unreachable>could not be reached)"
-    r"|(?P<not_found>can't find (?P<place>\S+?)))"
+    r"|(?P<not_found>can['’]t find (?P<place>\S+?)))"
     r', so "(?P<block>.+)" stopped(?: after (?P<tries>[0-9]+) tries)?\. '
 )
 
@@ -153,7 +155,7 @@ def read_stop(message: str) -> SourceStop | None:
     if found is None:
         return None
     delay: Delay = next(d for d in CAUSES if found.group(d) is not None)
-    if not message.endswith(CAUSES[delay]):
+    if not as_said_now(message).endswith(CAUSES[delay]):
         return None
     source = found.group("source")
     if delay == "not_found" and source not in NOT_FOUND_SOURCES:

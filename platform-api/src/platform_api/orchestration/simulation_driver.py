@@ -51,9 +51,9 @@ log = logging.getLogger(__name__)
 SIMULATION_SECONDS: Final = len(KINDS) * WAIT_LIMIT_SECONDS + 120
 """The most a whole simulation takes: each kind's wait for its run to end, and two minutes for
 the copies, the plan and the explainer."""
-DIDNT_ANSWER: Final = "The practice systems didn't answer, so nothing was tried."
-CANT_RUN: Final = "Nothing was tried. Practice systems can't run {blocks}."
-DONT_FIT: Final = "Nothing was tried. The cases don't fit this version."
+DIDNT_ANSWER: Final = "The practice systems didn’t answer, so nothing was tried."
+CANT_RUN: Final = "Nothing was tried. Practice systems can’t run {blocks}."
+DONT_FIT: Final = "Nothing was tried. The cases don’t fit this version."
 VERSION_FIELDS: Final = ("name", "nodes", "connections", "settings")
 """What a simulation reads of a version. Its pinned output never goes: a copy takes only a
 scenario's (ADR 0054, PR 5)."""
@@ -63,7 +63,7 @@ DRAFTS: Final = "/simulation/v1/drafts"
 ACCOUNTS: Final = "/simulation/v1/accounts"
 EDITOR_LISTS: Final = "/simulation/v1/editor-lists"
 PRACTICE_HOSTS: Final = "/simulation/v1/practice-hosts"
-NOT_TAKEN: Final = "The sandbox can't take this draft as it is."
+NOT_TAKEN: Final = "The sandbox can’t take this draft as it is."
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@
   "account": "ops@codesparks.example",
   "from_settings": false,
   "state": "not_working",
-  "state_words": "Zendesk didn't accept it. n8n said: Couldn't connect with these settings",
+  "state_words": "Zendesk didn\u2019t accept it. n8n said: Couldn't connect with these settings",
   "tested_at": "2026-12-03T02:07:00Z",
   "added_by": "alice",
   "added_by_name": "Alice",

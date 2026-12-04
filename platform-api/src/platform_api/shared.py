@@ -55,12 +55,12 @@ NO_START_BLOCK = "the workflow has no Start from the Portal block to start it"
 """Why n8n can't take a start from the Portal. The run stops at once, since trying again can't
 start it, and the troubleshooter names the block."""
 DRAFT_CHANGED = (
-    "The workflow changed in n8n after the platform checked it, so the test run didn't start."
+    "The workflow changed in n8n after the platform checked it, so the test run didn’t start."
 )
 """A test run runs only the draft the platform checked (ADR 0045, as amended). A retry would
 compare the same check again, so the run stops at once and a new test run checks it anew."""
 WOULD_RUN_FOR_REAL = "would run for real in a test run, so the test run did not start."
-GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn't start."
+GONE_FROM_N8N = "n8n no longer has the workflow, so the test run didn’t start."
 FINISHED_WITHOUT_THE_CHANGE = (
     "n8n finished the run, but no step made the change it was waiting for."
 )
@@ -77,19 +77,25 @@ def would_run_for_real(blocks: list[str]) -> str:
     return f"{names} {WOULD_RUN_FOR_REAL} Pin the output of each in n8n."
 
 
+def as_said_now(words: str) -> str:
+    """Stored words as the platform says them now. Until 4 Dec 2026 it wrote an apostrophe
+    straight, so a message stored before then still matches the words that made it."""
+    return words.replace("'", "’")
+
+
 JIRA_SITE_CHANGED = (
-    "Jira's settings changed after the Approvers approved, so the platform did not make the "
+    "Jira’s settings changed after the Approvers approved, so the platform did not make the "
     "ticket in a Jira they did not approve."
 )
 """Why the safety checker stopped a write approved for another Jira site (ADR 0041). The run's
 failure, the retry refusal and the AI troubleshooter give it, then WRITE_STOP_ADVICE."""
 VERSION_FAILED_CHECK = "This version failed the check."
-UNKNOWN_PUBLISHER_WORDS = "Published by someone we don't know."
+UNKNOWN_PUBLISHER_WORDS = "Published by someone we don’t know."
 """Why a version may not run (D5), refused at the first call of its run's execution, which
 stops the run as it starts. Neither is about a write."""
 DELETED_BEFORE_WORDS = "This workflow was deleted. Nothing was written."
 CANNOT_SEAL = (
-    "This platform cannot keep n8n's resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
+    "This platform cannot keep n8n’s resume address safe, because SETTINGS_ENCRYPTION_KEY is not "
     "set."
 )
 """Why a run stops at its Ask an Approver, before it asks anyone and before any write."""

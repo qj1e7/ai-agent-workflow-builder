@@ -99,6 +99,6 @@ async def test_a_run_s_log_says_a_key_was_renewed_after_its_version_was_deployed
     assert [(e.kind, e.summary) for e in events if e.kind == "key_renewed"] == [
         (
             "key_renewed",
-            "Jira's key was renewed by Carol on 3 Nov, 10:20, after this version was deployed.",
+            "Jira’s key was renewed by Carol on 3 Nov, 10:20, after this version was deployed.",
         )
     ], "GitHub's renewal came before the deploy"

@@ -21,6 +21,7 @@ from platform_api.shared import (
     WOULD_RUN_FOR_REAL,
     WRITE_STOP_ADVICE,
     RunId,
+    as_said_now,
 )
 from platform_api.wire import FailureReason, WireModel
 
@@ -55,7 +56,7 @@ ADVICE: Mapping[FailureReason, Advice] = {
         "changed in a way that breaks it.",
         suggested_action="retry",
         suggestion="Retry the run. If it fails on the same step, ask a maintainer to "
-        "look at the workflow engine's execution log.",
+        "look at the workflow engine’s execution log.",
     ),
     "TimedOut": Advice(
         explanation="The run waited too long for the workflow engine and gave up.",
@@ -93,7 +94,7 @@ ADVICE: Mapping[FailureReason, Advice] = {
     ),
     "OutOfOrderStep": Advice(
         explanation="The workflow called a step out of order, so the run stopped.",
-        likely_cause="The workflow was edited in the workflow engine's editor.",
+        likely_cause="The workflow was edited in the workflow engine’s editor.",
         suggested_action="reload_workflow",
         suggestion="Ask a maintainer to reload the workflow from git, then start a new "
         "run. Retrying would run the same edited workflow.",
@@ -109,16 +110,16 @@ ADVICE: Mapping[FailureReason, Advice] = {
 
 
 AGENTS_STOPPED = Advice(
-    explanation="The agents couldn't finish this step.",
-    likely_cause="The run's activity shows the error they stopped with.",
+    explanation="The agents couldn’t finish this step.",
+    likely_cause="The run’s activity shows the error they stopped with.",
     suggested_action="ask_maintainer",
-    suggestion="Ask a maintainer to look at the error in the run's activity and fix what it "
+    suggestion="Ask a maintainer to look at the error in the run’s activity and fix what it "
     "names, then start a new run.",
 )
 
 
 LOOK_AT_THE_AGENT = (
-    "Ask a maintainer to look at what the agent did in the run's activity, then start a new run."
+    "Ask a maintainer to look at what the agent did in the run’s activity, then start a new run."
 )
 
 
@@ -136,19 +137,19 @@ RATE_LIMIT_WORDS = "limiting how often"
 
 KNOWN_AGENT_STOPS: Mapping[str, Advice] = {
     "ModelNeeded": Advice(
-        explanation="No AI model is connected, so the agents couldn't start.",
+        explanation="No AI model is connected, so the agents couldn’t start.",
         likely_cause="Agents need an AI model, and none is connected in Settings.",
         suggested_action="ask_maintainer",
         suggestion="Ask an Operator to connect an AI model in Settings, then start a new run.",
     ),
     "JiraNotConnected": Advice(
-        explanation="Jira is not connected, so an agent couldn't read it.",
+        explanation="Jira is not connected, so an agent couldn’t read it.",
         likely_cause="An agent needs Jira, and none is connected in Settings.",
         suggested_action="ask_maintainer",
         suggestion="Ask an Operator to connect Jira in Settings, then start a new run.",
     ),
     "JiraRefused": Advice(
-        explanation="Jira refused an agent's request, so it couldn't read Jira.",
+        explanation="Jira refused an agent’s request, so it couldn’t read Jira.",
         likely_cause="The Jira connection in Settings may be wrong, or it may lack the right "
         "to read that project. Trying again is refused the same way.",
         suggested_action="ask_maintainer",
@@ -157,13 +158,13 @@ KNOWN_AGENT_STOPS: Mapping[str, Advice] = {
     ),
     "AgentTooSlow": Advice(
         explanation="An agent ran out of time before it finished.",
-        likely_cause="An agent's task has a time limit, and this one went over it.",
+        likely_cause="An agent’s task has a time limit, and this one went over it.",
         suggested_action="ask_maintainer",
         suggestion=LOOK_AT_THE_AGENT,
     ),
     "AgentTooLong": Advice(
         explanation="An agent used all its steps without finishing.",
-        likely_cause="An agent's task has a limit on its steps, and this one reached it.",
+        likely_cause="An agent’s task has a limit on its steps, and this one reached it.",
         suggested_action="ask_maintainer",
         suggestion=LOOK_AT_THE_AGENT,
     ),
@@ -173,7 +174,7 @@ KNOWN_AGENT_STOPS: Mapping[str, Advice] = {
 WRITE_REFUSED = Advice(
     explanation="The approved write was refused.",
     likely_cause="Either Jira refused the write and made nothing, or the platform found a "
-    "ticket it can't prove it made. The failure text says which one happened.",
+    "ticket it can’t prove it made. The failure text says which one happened.",
     suggested_action="ask_maintainer",
     suggestion=f"Read the failure text. {WRITE_STOP_ADVICE} If Jira refused the write, ask a "
     "maintainer to fix the Jira settings or the project.",
@@ -185,7 +186,7 @@ SITE_CHANGED = Advice(
     likely_cause="The platform now uses another Jira than the one the Approvers approved, so "
     "the safety checker stopped the write.",
     suggested_action="ask_maintainer",
-    suggestion=f"{WRITE_STOP_ADVICE} Ask a maintainer to check Jira's settings, so a new run "
+    suggestion=f"{WRITE_STOP_ADVICE} Ask a maintainer to check Jira’s settings, so a new run "
     "proposes the ticket for the Jira the team means to use.",
 )
 
@@ -195,18 +196,18 @@ NOTHING_WRITTEN = "Nothing was written."
 
 SAFETY_STOPS: Mapping[str, Advice] = {
     VERSION_FAILED_CHECK: Advice(
-        explanation="The run stopped as it started, because this version of the workflow hasn't "
+        explanation="The run stopped as it started, because this version of the workflow hasn’t "
         "passed the safety check.",
-        likely_cause="The safety checker found a problem in this version, or hasn't checked it "
+        likely_cause="The safety checker found a problem in this version, or hasn’t checked it "
         "yet. No run of it goes on until it passes.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to look at this "
         "version, then start a new run once it passes the check.",
     ),
     UNKNOWN_PUBLISHER_WORDS: Advice(
-        explanation="The run stopped as it started, because the platform can't tell who "
+        explanation="The run stopped as it started, because the platform can’t tell who "
         "published this version of the workflow.",
-        likely_cause="It was published in n8n by an account the platform can't match to anyone "
+        likely_cause="It was published in n8n by an account the platform can’t match to anyone "
         "on the People list. No run of it goes on.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access to check who "
@@ -221,8 +222,8 @@ SAFETY_STOPS: Mapping[str, Advice] = {
         "needed unless it was deleted by mistake.",
     ),
     CANNOT_SEAL: Advice(
-        explanation="The run stopped before it asked for approval, because the platform can't "
-        "keep n8n's resume address safe.",
+        explanation="The run stopped before it asked for approval, because the platform can’t "
+        "keep n8n’s resume address safe.",
         likely_cause="SETTINGS_ENCRYPTION_KEY is not set on the platform.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_WRITTEN} Ask a maintainer to set SETTINGS_ENCRYPTION_KEY, then "
@@ -242,7 +243,7 @@ STOPPED_WHILE_WRITING = Advice(
 
 
 MISSING_START = Advice(
-    explanation="The workflow has no Start from the Portal block, so the Portal couldn't start it.",
+    explanation="The workflow has no Start from the Portal block, so the Portal couldn’t start it.",
     likely_cause="It was made or changed in n8n without that block.",
     suggested_action="ask_maintainer",
     suggestion="Ask someone with n8n access to add Start from the Portal to it in n8n, then "
@@ -252,7 +253,7 @@ MISSING_START = Advice(
 
 TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
     DRAFT_CHANGED: Advice(
-        explanation="The test run didn't start, because the workflow changed in n8n after the "
+        explanation="The test run didn’t start, because the workflow changed in n8n after the "
         "platform checked it.",
         likely_cause="Someone saved it in n8n between the check and the start. A test run runs "
         "only what the platform checked, so a retry would stop the same way.",
@@ -261,7 +262,7 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
         "workflow as n8n holds it now.",
     ),
     WOULD_RUN_FOR_REAL: Advice(
-        explanation="The test run didn't start, because a block in it would run for real.",
+        explanation="The test run didn’t start, because a block in it would run for real.",
         likely_cause="A test run uses the pinned output of each block that could change or send "
         "data. This block has none, which only an edit in n8n leaves.",
         suggested_action="change_it",
@@ -269,7 +270,7 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
         "pins each such block when it checks the change.",
     ),
     GONE_FROM_N8N: Advice(
-        explanation="The test run didn't start, because n8n no longer has the workflow.",
+        explanation="The test run didn’t start, because n8n no longer has the workflow.",
         likely_cause="It was deleted in n8n.",
         suggested_action="ask_maintainer",
         suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access what happened to it.",
@@ -279,7 +280,7 @@ TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
 the same way again, so none is offered a retry, and none is blamed on the workflow engine."""
 
 
-CHANGE_NOT_MADE = "The approved change wasn't made."
+CHANGE_NOT_MADE = "The approved change wasn’t made."
 ENDED_WITHOUT_THE_CHANGE = Advice(
     explanation=FINISHED_WITHOUT_THE_CHANGE,
     likely_cause="No step after the Ask an Approver step made the change, as when its Yes exit "
@@ -434,29 +435,30 @@ def alone(failure: RunFailedData) -> RetryCheck:
 
 
 def _advice_for(failure: RunFailedData) -> Advice:
-    if failure.message == FINISHED_WITHOUT_THE_CHANGE and not failure.retryable:
+    said = as_said_now(failure.message)
+    if said == FINISHED_WITHOUT_THE_CHANGE and not failure.retryable:
         return ENDED_WITHOUT_THE_CHANGE
     stop = _source_stop(failure)
     if stop is not None:
         return source_advice(stop)
     if failure.reason == "AgentError" and not failure.retryable:
         # The work leg's failure message starts with the agent's error type, as "ModelNeeded: ...".
-        return KNOWN_AGENT_STOPS.get(failure.message.partition(": ")[0], AGENTS_STOPPED)
-    if failure.reason == "AgentError" and failure.retryable and RATE_LIMIT_WORDS in failure.message:
+        return KNOWN_AGENT_STOPS.get(said.partition(": ")[0], AGENTS_STOPPED)
+    if failure.reason == "AgentError" and failure.retryable and RATE_LIMIT_WORDS in said:
         return RATE_LIMITED
     if failure.reason == "WriteFailed" and not failure.retryable:
         return WRITE_REFUSED
-    if failure.reason == "SafetyDenied" and failure.message == JIRA_SITE_CHANGED:
+    if failure.reason == "SafetyDenied" and said == JIRA_SITE_CHANGED:
         return SITE_CHANGED
-    if failure.reason == "SafetyDenied" and failure.message in SAFETY_STOPS:
-        return SAFETY_STOPS[failure.message]
+    if failure.reason == "SafetyDenied" and said in SAFETY_STOPS:
+        return SAFETY_STOPS[said]
     if failure.reason == "StoppedByUpdate" and failure.stage == "acting":
         return STOPPED_WHILE_WRITING
     if failure.reason == "DispatchFailed" and not failure.retryable:
-        if NO_START_BLOCK in failure.message:
+        if NO_START_BLOCK in said:
             return MISSING_START
         for words, advice in TEST_RUN_STOPS.items():
-            if words in failure.message:
+            if words in said:
                 return advice
     return ADVICE[failure.reason]
 
@@ -511,20 +513,20 @@ SYSTEM_NAMES: Final[Mapping[CauseSystem, str]] = {
     "gmail": "Gmail",
 }
 CAUSE_WORDS: Final[Mapping[FailureKind, tuple[str, str]]] = {
-    "not_found": ("{who} can't find {detail}", "{who} can't find what was asked for"),
+    "not_found": ("{who} can’t find {detail}", "{who} can’t find what was asked for"),
     "refused": ("{who} refuses the request for {detail}", "{who} refuses the request"),
-    "no_answer": ("{who} doesn't answer the request for {detail}", "{who} doesn't answer"),
+    "no_answer": ("{who} doesn’t answer the request for {detail}", "{who} doesn’t answer"),
     "wrong_value": (
-        "{who} sends a value for {detail} that {block} can't use",
-        "{who} sends a value {block} can't use",
+        "{who} sends a value for {detail} that {block} can’t use",
+        "{who} sends a value {block} can’t use",
     ),
     "changed_field": (
         "the answer from {who} is missing the field {detail}",
         "the answer from {who} is missing a field",
     ),
     "permission": (
-        "{who} doesn't give {block} access to {detail}",
-        "{who} doesn't give {block} access",
+        "{who} doesn’t give {block} access to {detail}",
+        "{who} doesn’t give {block} access",
     ),
     "limit": (
         "{who} is limiting requests for {detail}",
@@ -681,7 +683,7 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck, n8n_access: bool) 
             return f"No. {why}"
         case CannotRetry():
             advice = explain_failure(failure, n8n_access)
-            return f"No. This kind of stop can't be retried. {advice.suggestion}"
+            return f"No. This kind of stop can’t be retried. {advice.suggestion}"
         case CanRetry(starts_again=True, runs_again=None):
             return (
                 "Check first. A retry starts again from the first step, and the platform can’t "
@@ -774,7 +776,7 @@ def what_happened(failure: RunFailedData, at: datetime | None = None) -> str:
     found = DIDNT_ANSWER.search(failure.message)
     if failure.reason == "AgentError" and failure.retryable and found is not None:
         when = "" if at is None else f" at {at.hour}:{at.minute:02d}"
-        return f"{found.group('source')} didn't answer{when}."
+        return f"{found.group('source')} didn’t answer{when}."
     return explain_failure(failure).explanation
 
 

@@ -169,7 +169,7 @@ describe('a workflow page', () => {
   })
 
   it('says why a workflow that could not move to n8n starts no run, and never gives a next run', () => {
-    const refused = 'Not running. n8n did not take it yet, so it can\'t run on its schedule. The platform tries again every minute. If this stays, ask for help.'
+    const refused = 'Not running. n8n did not take it yet, so it can’t run on its schedule. The platform tries again every minute. If this stays, ask for help.'
     const schedule = { day: 'tuesday', at: '07:30', time_zone: 'Asia/Singapore', owner_name: 'Alice', held: null } as const
     const html = text(mainOf(render({ useCase: { ...AGENTS, schedule, next_run_at: null, move_refused: refused } })))
     expect(html).toContain(refused)
@@ -485,7 +485,7 @@ describe('a workflow page', () => {
   it('says a stop in the run’s own words in Recent runs, whatever the AI troubleshooter says', () => {
     const advice = { ...(troubleshooting as TroubleshootingOut), answers: { ...(troubleshooting as TroubleshootingOut).answers, what_happened: 'GitHub did not answer three times.' } }
     const html = render({ last: {}, runs: [{ ...(failed as RunView), use_case_id: 'uc_01JD0' }], advice })
-    expect(recentOf(html)).toContain("GitHub didn't answer")
+    expect(recentOf(html)).toContain("GitHub didn’t answer")
     expect(text(mainOf(html))).not.toContain('GitHub did not answer')
     expect(text(mainOf(html))).not.toMatch(/write key/i)
   })
@@ -906,7 +906,7 @@ describe('the workflow page with a sandbox n8n', () => {
   it('lists the checks before deploy for a copy that fails one, with Fix 1 check first and no Deploy to live', () => {
     const html = render({ me: withN8n, change: asOffer(changechecks) })
     expect(text(mainOf(html))).toContain('Checks before deploy')
-    expect(text(mainOf(html))).toContain('Slack isn\'t added yet, so the workflow can\'t reach it.')
+    expect(text(mainOf(html))).toContain('Slack isn’t added yet, so the workflow can’t reach it.')
     expect(text(mainOf(html))).toContain('Fix 1 check first')
     expect(buttons(html)).toContain('Add Slack')
     expect(buttons(html)).not.toContain('Deploy to live')

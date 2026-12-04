@@ -113,8 +113,8 @@ class NoFinder:
 
 
 NOT_ASKED = (
-    "I couldn't ask the agent runtime just now, so I can't check {name} yet. Try again, or "
-    "choose where it's published and type its address: owner/name on GitHub, "
+    "I couldn’t ask the agent runtime just now, so I can’t check {name} yet. Try again, or "
+    "choose where it’s published and type its address: owner/name on GitHub, "
     "groupId:artifactId on Maven Central, or its package name on npm."
 )
 
@@ -890,7 +890,7 @@ class Watchlist:
                 draft = await on.drafts.save_draft(laid.document)
             except (N8nError, httpx.HTTPError) as error:
                 log.warning("n8n did not take the watchlist's workflow: %s", error)
-                return N8nNotReady("n8n did not take the watchlist's workflow. It runs as before.")
+                return N8nNotReady("n8n did not take the watchlist’s workflow. It runs as before.")
             await _name_in_n8n(uow, record.use_case_id, draft.workflow_id)
         async with self._db.transaction("builder") as uow:
             record = await self._hold(uow)
@@ -905,7 +905,7 @@ class Watchlist:
                 await discard(on.drafts, draft.workflow_id)
                 await _name_in_n8n(uow, record.use_case_id, None)
                 return N8nNotReady(
-                    "n8n did not turn the watchlist's workflow on. It runs as before."
+                    "n8n did not turn the watchlist’s workflow on. It runs as before."
                 )
             moved = await self._next_version(uow, record, record.software)
             owner = record.owner if saved is None else saved.owner

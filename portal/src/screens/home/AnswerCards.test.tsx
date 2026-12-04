@@ -375,7 +375,7 @@ describe('a clause the Planner didn’t follow, sent as a can’t with the rest 
   it('still names a real can’t on its own card, with the clause crossed on the card it sets up instead', () => {
     const mixed: CantReply = { ...(cant as CantReply), parts: [...(cant as CantReply).parts, NOT_FOLLOWED] }
     const html = draw(mixed)
-    expect(text(html)).toContain('I can\'t send email yet. Ask the team')
+    expect(text(html)).toContain('I can’t send email yet. Ask the team')
     expect(text(html)).toContain('What I can do instead')
     expect(text(cardOf(html))).toContain('“Colour them by team” I didn’t follow this part.')
     expect(text(cardOf(html))).not.toMatch(/email/i)
@@ -561,7 +561,7 @@ describe('the clauses an answer didn’t read', () => {
 describe('an answer that is partly a can’t', () => {
   it('crosses what it can’t do on the card, with the registry’s reason and Ask the team, and sets up the part it can', () => {
     const html = draw(part as PartReply)
-    expect(text(cardOf(html))).toContain('Can’t do: Email it to the team. I can\'t send email yet.')
+    expect(text(cardOf(html))).toContain('Can’t do: Email it to the team. I can’t send email yet.')
     expect(buttons(html)).toContain('Ask the team')
     const rows = text(cardOf(html)).split('Can’t do:')[0]?.split(' Draft ')[1] ?? ''
     expect(rows, 'the ticked rows hold only the part it can do').toContain('Sum them up')
@@ -1063,7 +1063,7 @@ describe('the core release check, already on the watchlist', () => {
   const LANGGRAPH = { name: 'LangGraph', software_id: 'sw_01JBW00000000000000000002' }
   const asked = (words: string, mark: PartView['mark'], reason: PartView['reason'] = null): PartView => ({ text: words, mark, reason, note: null, choices: [] })
   const watch = (more: Partial<WatchlistReply> = {}): WatchlistReply => ({ trace_id: null, answer: 'watchlist', word: 'releases', software: 'LangGraph', already_listed: LANGGRAPH, also: null, covers: [], parts: [], ...more })
-  const OWN_TIME: CantRowView = { kind: 'schedule', text: 'Every day at 9am', note: 'The Software watchlist checks all your software together, on one schedule. I can\'t give one software its own time yet.', needs: 'new_tool', system: null, instead: null, unsupported: false }
+  const OWN_TIME: CantRowView = { kind: 'schedule', text: 'Every day at 9am', note: 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.', needs: 'new_tool', system: null, instead: null, unsupported: false }
   const EVERY_DAY = 'Every day at 9am, check LangGraph for new releases'
   const everyDay: CantReply = { trace_id: null, answer: 'cant', cant: [OWN_TIME], alternative: watch(), draft_words: EVERY_DAY, parts: [asked('Every day at 9am', 'cant', 'own_time'), asked('check LangGraph for new releases', 'will_do')] }
   const CORE = 'Every Monday, check LangGraph for a new release and create a Jira ticket'
@@ -1173,7 +1173,7 @@ describe('the core release check, already on the watchlist', () => {
       )
     }
     expect(inChat(everyDay)).not.toContain('Build it with any n8n block')
-    const email: CantRowView = { kind: 'where', text: 'email me', note: 'I can\'t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }
+    const email: CantRowView = { kind: 'where', text: 'email me', note: 'I can’t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }
     expect(inChat({ ...everyDay, cant: [OWN_TIME, email], parts: [...everyDay.parts, asked('email me', 'cant', 'cant_do')] })).toContain('Build it with any n8n block')
     expect(inChat({ ...everyDay, alternative: watch({ already_listed: null }) }), 'the watch card says it too').not.toContain('Build it with any n8n block')
   })
@@ -1224,7 +1224,7 @@ describe('a can’t a card already names', () => {
   })
 
   it('keeps a time of its own on the card of a software that isn’t watched yet, and off the What I can’t do yet card', () => {
-    const own: CantReply = { trace_id: null, answer: 'cant', cant: [row('every day at 8am', 'The Software watchlist checks all your software together, on one schedule. I can\'t give one software its own time yet.')], alternative: alternative(false), draft_words: null, parts: [crossed('every day at 8am', 'own_time')] }
+    const own: CantReply = { trace_id: null, answer: 'cant', cant: [row('every day at 8am', 'The Software watchlist checks all your software together, on one schedule. I can’t give one software its own time yet.')], alternative: alternative(false), draft_words: null, parts: [crossed('every day at 8am', 'own_time')] }
     expect(buttons(draw(own, { leftovers: true })), 'the card holds the time, never a line above it').toEqual([])
     expect(text(draw(own)), 'while the watchlist isn’t read, the card keeps the cross’s words').toContain('I can’t give one software its own time yet.')
     expect(text(draw(own))).not.toContain('What I can’t do yet')

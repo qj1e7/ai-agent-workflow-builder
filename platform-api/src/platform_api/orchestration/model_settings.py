@@ -280,7 +280,7 @@ async def close_address_asked_by(
         uow,
         "model",
         closed_by,
-        f"{asker_name}'s request to use {model} at {host} was closed, because {asker_name} "
+        f"{asker_name}’s request to use {model} at {host} was closed, because {asker_name} "
         f"{why}. Its key was deleted.",
         confirmation_id=waiting.id,
     )

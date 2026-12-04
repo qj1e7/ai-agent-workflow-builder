@@ -184,7 +184,7 @@ async def test_safety_a_changed_address_turns_off_each_live_workflow_that_uses_i
 
     assert seen == [Drifted(use_case_id, (JIRA_MOVED,))]
     assert JIRA_MOVED == (
-        "Jira's address or account changed. Deploy to live again to turn it back on."
+        "Jira’s address or account changed. Deploy to live again to turn it back on."
     )
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
     view = await v.view(use_case_id)
@@ -239,7 +239,7 @@ def test_the_words_for_a_moved_system_read_well_for_a_name_of_several_words():
     """DG13: where approved Jira changes go is a system of its own in the record, and its name is
     a phrase, which takes no 's."""
     assert systems_moved(["Jira"]) == (
-        "Jira's address or account changed. Deploy to live again to turn it back on."
+        "Jira’s address or account changed. Deploy to live again to turn it back on."
     )
     assert systems_moved([APPROVED_JIRA]) == (
         "The address or account of Jira, for approved changes, changed. Deploy to live again to "

@@ -167,9 +167,9 @@ def pin_problems(
     whose code it didn't read, and each block that runs shell commands that n8n still loads."""
     said = problems(found, listed)
     said += [
-        f"{name} reaches child_process, so it can run anything in n8n's container. Add it to "
+        f"{name} reaches child_process, so it can run anything in n8n’s container. Add it to "
         "LEFT_OUT in platform_api/orchestration/n8n_blocks.py, which NODES_EXCLUDE and "
-        "bootstrap's check follow."
+        "bootstrap’s check follow."
         for name, reached in sorted(found.blocks.items())
         if "child_process" in reached and name not in LEFT_OUT
     ]
@@ -178,7 +178,7 @@ def pin_problems(
         if _kept(name) and not name.startswith(OURS) and name not in found.blocks:
             base = _made_from(name, names)
             if base is None or base not in found.blocks:
-                said.append(f"n8n serves {name}, whose code the pin check didn't read.")
+                said.append(f"n8n serves {name}, whose code the pin check didn’t read.")
     return said
 
 
@@ -280,7 +280,7 @@ def _kept(name: str) -> bool:
         return False
     raise ValueError(
         f"n8n serves {name}, from {from_package}, which platform_api/n8n_catalogue.py "
-        "doesn't know. "
+        "doesn’t know. "
         "Say whether the image ships it (SHIPPED) or n8n fetches it (FETCHED). Community "
         "nodes stay off."
     )

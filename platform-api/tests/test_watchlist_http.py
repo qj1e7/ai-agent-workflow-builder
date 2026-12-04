@@ -255,7 +255,7 @@ async def test_restoring_is_allowed_for_a_day_after_the_removal_then_a_410_in_pl
     late = await timed_client.post(f"/api/v1/watchlist/software/{old}/restore", headers=CAROL)
     assert (late.status_code, late.json()) == (
         410,
-        {"detail": "This software was removed more than a day ago, so it can't be put back."},
+        {"detail": "This software was removed more than a day ago, so it can’t be put back."},
     )
     view = (await timed_client.get("/api/v1/watchlist", headers=ALICE)).json()["watchlist"]
     assert view["software"] == []

@@ -72,7 +72,7 @@ def test_a_play_may_name_gone_places_on_a_read_that_can_be_not_found() -> None:
     pinned = {"Read the issue": {"serve": "recorded", "gone": ["SUP"]}}
     assert check(spec("happy_path", reads=pinned), plan, samples) == (
         '"Read the issue" names places that are gone, but its output is pinned, so a '
-        "simulation can't play it as not found.",
+        "simulation can’t play it as not found.",
     )
 
 

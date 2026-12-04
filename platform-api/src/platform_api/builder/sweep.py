@@ -89,7 +89,7 @@ is not made again."""
 LOOK_SECONDS = 10.0
 """How long a look at one workflow may hold its row. n8n slower than this is looked at again at
 the next sweep, so it never holds up Undo or a schedule save for long."""
-UNNAMED: Final = "Changed in a way our platform can't name."
+UNNAMED: Final = "Changed in a way our platform can’t name."
 """What changed, when the blocks, the schedule and the settings read the same but n8n runs
 something else, such as a block's own options."""
 
@@ -227,7 +227,7 @@ def systems_moved(names: Sequence[str]) -> str:
 
 
 CHANGED_IN_N8N_TOO: Final = (
-    "n8n holds another version of it now, so it can't go live again as it was. Change it through "
+    "n8n holds another version of it now, so it can’t go live again as it was. Change it through "
     "the sandbox, then deploy the change to live."
 )
 """The one way back for a workflow off for a changed system that was then changed in n8n too:
@@ -237,7 +237,7 @@ would put live a copy n8n no longer holds (the final review of the deploy gate, 
 
 def what_moved(names: Sequence[str]) -> str:
     if len(names) == 1 and " " not in names[0]:
-        return f"{names[0]}'s address or account changed."
+        return f"{names[0]}’s address or account changed."
     if len(names) == 1:
         # A name with a comma in it, as "Jira, for approved changes", closes with one.
         closing = "," if "," in names[0] else ""

@@ -82,16 +82,16 @@ async def test_a_link_becomes_the_place_the_system_holds_or_is_refused_in_words(
         "Confluence has no confluence page called 999."
     )
     assert await named_by(places, "confluence_page", f"https://{SITE}/wiki/home") == (
-        "I couldn't find a confluence page in that link."
+        "I couldn’t find a confluence page in that link."
     )
     assert await named_by(places, "confluence_page", page.replace(SITE, "other.example")) == (
-        f"That link is to other.example, not the team's Confluence at {SITE}."
+        f"That link is to other.example, not the team’s Confluence at {SITE}."
     )
-    places.places[("confluence_page", "4821")] = Unreached("Confluence didn't answer.")
-    assert await named_by(places, "confluence_page", page) == "Confluence didn't answer."
+    places.places[("confluence_page", "4821")] = Unreached("Confluence didn’t answer.")
+    assert await named_by(places, "confluence_page", page) == "Confluence didn’t answer."
     places.places[("confluence_page", "4821")] = NotAdded()
     assert await named_by(places, "confluence_page", page) == (
-        "Confluence isn't added yet, so I can't look up that link."
+        "Confluence isn’t added yet, so I can’t look up that link."
     )
 
 
@@ -135,5 +135,5 @@ async def test_a_project_a_change_lands_in_must_be_one_of_the_team_s_own(places_
     )
 
     assert refused["detail"] == (
-        "Propose a change writes only to the team's own Jira projects. Pick one of them."
+        "Propose a change writes only to the team’s own Jira projects. Pick one of them."
     )

@@ -81,18 +81,18 @@ REFINE_TIME_LIMIT: Final = timedelta(minutes=20)
 MOST_NAMED: Final = 10
 """As many failed cases and blocks no case reached as a refinement takes."""
 
-OFF: Final = "Refining isn't turned on here."
-NO_MODEL: Final = "No AI model is connected yet, so it can't be refined."
+OFF: Final = "Refining isn’t turned on here."
+NO_MODEL: Final = "No AI model is connected yet, so it can’t be refined."
 NOTHING_TO_REFINE: Final = (
-    "Every case passed and reached every block, so there's nothing to refine."
+    "Every case passed and reached every block, so there’s nothing to refine."
 )
-REFINING: Final = "It's being refined now."
+REFINING: Final = "It’s being refined now."
 TRIED: Final = "This draft was refined once already."
 ENDED: Final = "The refinement ended."
-SETTING: Final = "A refinement can't change a setting."
+SETTING: Final = "A refinement can’t change a setting."
 OUTSIDE: Final = "A refinement changes only the blocks where a case failed."
 UNPROVEN: Final = "Nothing here proved it on practice systems."
-NOT_STORED: Final = "The proposal names a version this refinement didn't keep."
+NOT_STORED: Final = "The proposal names a version this refinement didn’t keep."
 
 OFFERED_FAILED: Final = (
     "A case failed on practice systems. I can change the draft where it failed and try it again."
@@ -104,16 +104,16 @@ REFINING_SAID: Final = "Refining it on practice systems."
 UNCHANGED_SAID: Final = (
     "Tried more cases on practice systems. Every case passed, so nothing changed."
 )
-GAVE_UP_SAID: Final = "I couldn't refine it. {why}"
+GAVE_UP_SAID: Final = "I couldn’t refine it. {why}"
 WHY_SAID: Final[Mapping[str, str]] = {
-    "no_progress": "A change didn't make more cases pass.",
+    "no_progress": "A change didn’t make more cases pass.",
     "widened": "A change went past the blocks where cases failed.",
     "round_limit": "It took more than 3 rounds.",
     "handoff_limit": "It took too many steps.",
     "cost_limit": "It reached its cost limit.",
     "time_limit": "It ran out of time.",
-    "no_answer": "The drafter didn't answer.",
-    "not_taken": "The AI service didn't start it, so nothing was tried.",
+    "no_answer": "The drafter didn’t answer.",
+    "not_taken": "The AI service didn’t start it, so nothing was tried.",
 }
 NOT_TAKEN: Final = "not_taken"
 """Why a refinement the agent runtime never took ended, kept by platform-api alone: its event is
@@ -130,7 +130,7 @@ CALL_COLUMNS: Final[Mapping[ModelCall, LiteralString]] = {
 def refined_said(rounds: int) -> str:
     return (
         f"Refined on practice systems in {rounds} {'round' if rounds == 1 else 'rounds'}. "
-        f"It's checked again like any draft. {REFINE_AGAIN}"
+        f"It’s checked again like any draft. {REFINE_AGAIN}"
     )
 
 

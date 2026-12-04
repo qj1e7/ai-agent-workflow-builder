@@ -201,10 +201,10 @@ async def test_the_history_says_where_each_key_pointed_before_a_renewal_and_wher
         ("alice", "Zendesk was added at https://acme.zendesk.com, as ops@example.test."),
         (
             "carol",
-            "Zendesk's key was renewed. Before: https://acme.zendesk.com, as ops@example.test."
+            "Zendesk’s key was renewed. Before: https://acme.zendesk.com, as ops@example.test."
             " Now: https://acme.zendesk.com, as carol@example.test.",
         ),
-        ("carol", "Slack's key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
+        ("carol", "Slack’s key was renewed. Before: http://slack/api. Now: https://slack.com/api."),
         ("alice", "PagerDuty was added at https://api.pagerduty.com."),
     ]
 
@@ -260,7 +260,7 @@ async def test_a_key_n8n_s_test_fails_saves_nothing_and_says_n8n_s_reason(sk: La
 
     assert failed.status_code == 422, failed.text
     assert failed.json()["detail"] == (
-        "Zendesk didn't accept it. n8n said: Authorization failed - please check your credentials"
+        "Zendesk didn’t accept it. n8n said: Authorization failed - please check your credentials"
     )
     assert await sk.row("zendesk") is None
     assert sk.n8n.credentials == {}, "nothing is left in n8n"
@@ -344,7 +344,7 @@ async def test_sign_in_systems_need_setup_and_draw_no_form(sk: Lab):
     put = await sk.put("teams", {})
     listed = (await sk.call("alice", "GET", "/api/v1/settings/systems")).json()
 
-    why = "Signing in to Microsoft needs an app the platform doesn't have yet."
+    why = "Signing in to Microsoft needs an app the platform doesn’t have yet."
     assert (form.status_code, form.json()["detail"]) == (409, why)
     assert (put.status_code, put.json()["detail"]) == (422, why)
     needs = {o["system"]: o["needs_setup"] for o in listed["offered"] if o["needs_setup"]}
@@ -410,7 +410,7 @@ async def test_github_s_server_field_says_github_as_the_product_writes_it(sk: La
     refused = await sk.put("github", {"server": "ftp://x", "user": "c", "accessToken": "ghp-1"})
 
     assert [f["label"] for f in drawn["fields"]] == ["GitHub server", "User", "Access Token"]
-    assert refused.json()["detail"] == "GitHub server isn't a web address n8n can use."
+    assert refused.json()["detail"] == "GitHub server isn’t a web address n8n can use."
 
 
 async def test_an_address_typed_with_no_scheme_is_kept_as_n8n_reads_it(sk: Lab):
@@ -538,7 +538,7 @@ async def test_check_now_keeps_what_n8n_s_test_says(sk: Lab):
     assert checked.status_code == 200, checked.text
     assert (checked.json()["state"], checked.json()["state_words"]) == (
         "not_working",
-        "Zendesk didn't accept it. n8n said: Forbidden",
+        "Zendesk didn’t accept it. n8n said: Forbidden",
     )
 
 

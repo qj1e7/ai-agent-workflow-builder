@@ -182,7 +182,7 @@ async def test_the_first_add_makes_the_watchlist_use_case_with_the_software_in_v
         "carol",
     )
     assert use_case.params == {"ticket_project": "MOCK"}
-    assert use_case.instruction.startswith("Check the team's watched software")
+    assert use_case.instruction.startswith("Check the team’s watched software")
     assert await watchlist.view() == view
 
 

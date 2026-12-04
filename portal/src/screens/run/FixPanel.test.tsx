@@ -202,7 +202,7 @@ describe('the hand-back card', () => {
   })
 
   it('says the team lead’s sentence, why it stopped and each round it tried', () => {
-    const words = text(draw({ fix: back, view: view({ state: 'handed_back', said: "I couldn't fix this. Here's the cause and what I tried." }) }))
+    const words = text(draw({ fix: back, view: view({ state: 'handed_back', said: "I couldn’t fix this. Here’s the cause and what I tried." }) }))
     expect(words).toContain('I couldn’t fix this. Here’s the cause and what I tried.')
     expect(words).toContain('A round made no progress.')
     expect(words).toContain('Round 1: 0 of 3 scenarios passed.')

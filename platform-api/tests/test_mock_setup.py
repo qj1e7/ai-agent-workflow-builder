@@ -221,7 +221,7 @@ KEY_IN_THE_WORKFLOW = (
     "A value in this workflow looks like a key. Put keys on Settings, Systems, not in a block."
 )
 CALLS_OUT = (
-    "It calls an address that isn't written out to one of the simulation's mocks, so its output "
+    "It calls an address that isn’t written out to one of the simulation’s mocks, so its output "
     "is pinned."
 )
 

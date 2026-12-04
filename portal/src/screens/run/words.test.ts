@@ -52,7 +52,7 @@ describe('a Tell in the run\'s chat', () => {
   const told = (line: string, bad: boolean): ChatItem => ({ kind: 'told', seq: 1, at: 0 as ChatItem['at'], line, bad, block: 'Tell the team', status: bad ? 'not_confirmed' : 'sent' })
 
   it('is the platform saying what it sent, or why nothing was, in its own words', () => {
-    const would = 'Would have posted to CODESparks Ops and emailed the team\'s list. Nothing was sent in a test run.'
+    const would = 'Would have posted to CODESparks Ops and emailed the team’s list. Nothing was sent in a test run.'
     expect(lineOf(told(would, false), nameOf, null)).toEqual({ speaker: { kind: 'platform' }, text: would, tone: 'plain' })
     expect(lineOf(told('Not confirmed: the Tell flow answered 502. It is not sent again.', true), nameOf, null).tone).toBe('bad')
   })
@@ -254,7 +254,7 @@ describe('the agents’ own words, for support', () => {
     expect(messages(replay(success))).toEqual([
       '10:14:02 Planner: Please check LangGraph for new releases.',
       '10:14:05 Version checker: LangGraph has a new release: 1.2.16. I suggest one ticket.',
-      "10:14:05 Planner: Agreed. I'll draft one ticket for an Approver to check.",
+      "10:14:05 Planner: Agreed. I’ll draft one ticket for an Approver to check.",
     ])
   })
 
@@ -276,8 +276,8 @@ describe('the stage words, one function for the row, the banner, the strip and R
 
   it('says why a run stopped in the troubleshooter’s sentence from the platform, as a phrase', () => {
     expect(stage({ state: 'failed', whyStopped: 'An agent could not finish its work.' })).toBe('An agent could not finish its work')
-    expect(stage({ state: 'failed', whyStopped: "The workflow has no Start from the Portal block, so the Portal couldn't start it." })).toBe(
-      "The workflow has no Start from the Portal block, so the Portal couldn't start it",
+    expect(stage({ state: 'failed', whyStopped: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." })).toBe(
+      "The workflow has no Start from the Portal block, so the Portal couldn’t start it",
     )
   })
 

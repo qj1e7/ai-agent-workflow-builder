@@ -66,7 +66,7 @@ NODE_FIELDS: Final = frozenset(
 RETRIES: Final = frozenset({"retryOnFail", "maxTries", "waitBetweenTries"})
 """What the layout gives our blocks. On one of n8n's own, a plan can't hold them."""
 AGAIN: Final = "Undo it in the sandbox, then press Done in the sandbox again."
-NOT_A_WORKFLOW: Final = "n8n gave back something that isn't a workflow, so nothing changed."
+NOT_A_WORKFLOW: Final = "n8n gave back something that isn’t a workflow, so nothing changed."
 NO_BLOCKS: Final = f"It has no blocks left. {AGAIN}"
 
 
@@ -111,7 +111,7 @@ def read_back_any(
     if not kept:
         return NotReadBack(NO_BLOCKS)
     if any(KEY_SHAPE.search(str(n["name"])) for n in kept):
-        return NotReadBack("A block's name holds a key, so nothing was read. Rename it in n8n.")
+        return NotReadBack("A block’s name holds a key, so nothing was read. Rename it in n8n.")
     names = [str(n["name"]) for n in kept]
     if twice := next((name for name in names if names.count(name) > 1), None):
         return NotReadBack(f"Two blocks in n8n are named “{twice}”, so nothing was read.")
@@ -183,7 +183,7 @@ def read_back(
     was = {str(n.get("name")): cast(dict[str, Any], n.get("parameters") or {}) for n in laid_nodes}
     if (twins := _shared_id(kept)) is not None:
         return NotReadBack(
-            f"“{twins[0]}” and “{twins[1]}” in n8n share one id, which n8n's editor never makes. "
+            f"“{twins[0]}” and “{twins[1]}” in n8n share one id, which n8n’s editor never makes. "
             "Delete one of them in the sandbox, then press Done in the sandbox again."
         )
     now_named = _renamed(kept, laid_nodes)
@@ -263,7 +263,7 @@ def _as_n8n_runs(node: Mapping[str, Any]) -> dict[str, Any]:
 
 NAME_LIMIT: Final = 80
 NAME_CUT: Final = (
-    f"The name given in n8n is longer than {NAME_LIMIT} characters, so it's cut to fit."
+    f"The name given in n8n is longer than {NAME_LIMIT} characters, so it’s cut to fit."
 )
 SHOWN: Final = 60
 """The most of a typed value the card shows."""
@@ -304,19 +304,19 @@ def _typed(
     if setting.kind == "run_time":
         if run_time is None:
             return None, [
-                f"The schedule set in n8n for “{label}” is one the Portal can't show. "
-                "So it's asked again."
+                f"The schedule set in n8n for “{label}” is one the Portal can’t show. "
+                "So it’s asked again."
             ]
         return passes("run_time", run_time, facts), []
     if any(isinstance(t, str) and t.startswith("=") for t in typed):
         return None, [
             f"You put an expression in n8n where “{label}” goes. A setting takes a value "
-            "written out, so it's asked again."
+            "written out, so it’s asked again."
         ]
     texts = list(dict.fromkeys(t for t in typed if isinstance(t, str) and t))
     if not texts:
         return None, [
-            f"You changed “{label}” in n8n to something a setting can't hold. So it's asked again."
+            f"You changed “{label}” in n8n to something a setting can’t hold. So it’s asked again."
         ]
     notes: list[str] = []
     if len(texts) > 1:
@@ -335,7 +335,7 @@ def _not_counted(typed: str, label: str, kind: SettingKind) -> str:
     why = UNREAD[kind].rstrip(".")
     return (
         f"You typed “{_short(typed)}” in n8n for “{label}”, but {why[:1].lower()}{why[1:]}. "
-        "So it's asked again."
+        "So it’s asked again."
     )
 
 
@@ -360,7 +360,7 @@ def _moved_words(label: str, block: str, takes: SettingKind | None) -> str:
 
 def _key_picked(block: str) -> str:
     return (
-        f"The key picked on “{block}” in n8n isn't kept. The platform puts on only the keys "
+        f"The key picked on “{block}” in n8n isn’t kept. The platform puts on only the keys "
         "it may use."
     )
 
@@ -376,7 +376,7 @@ def unheld_on(node: Mapping[str, Any]) -> str | None:
         return None
     return (
         f"“{node.get('name')}” has {', '.join(sorted(fields))} set in n8n, which the platform "
-        f"can't read back yet. {AGAIN}"
+        f"can’t read back yet. {AGAIN}"
     )
 
 
@@ -392,7 +392,7 @@ def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> 
     """What n8n holds that a plan can't, in words that say where."""
     for node in nodes:
         if not isinstance(node.get("name"), str) or not node["name"]:
-            return f"A block in n8n has no name, which the platform can't read back. {AGAIN}"
+            return f"A block in n8n has no name, which the platform can’t read back. {AGAIN}"
         if (words := unheld_on(node)) is not None:
             return words
     for source, outputs in connections.items():
@@ -405,7 +405,7 @@ def _unheld(nodes: Sequence[dict[str, Any]], connections: Mapping[str, Any]) -> 
         )
         if others:
             return (
-                f"“{source}” is linked by {', '.join(others)}, which the platform can't read "
+                f"“{source}” is linked by {', '.join(others)}, which the platform can’t read "
                 f"back yet. {AGAIN}"
             )
     return None

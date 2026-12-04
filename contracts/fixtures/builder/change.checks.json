@@ -79,7 +79,7 @@
   "checks": [
     {
       "state": "not_added",
-      "words": "Slack isn't added yet, so the workflow can't reach it.",
+      "words": "Slack isn\u2019t added yet, so the workflow can\u2019t reach it.",
       "system": "Slack",
       "system_id": "slack",
       "setting": null

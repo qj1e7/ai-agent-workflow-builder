@@ -319,7 +319,7 @@ FOUR_ROWS = [
 EMAIL = CantRow(
     kind="do",
     text="email it",
-    note="I can't send email yet.",
+    note="I can’t send email yet.",
     needs="new_system",
     system="email",
     instead="Run results show here, in the chat.",
@@ -1712,7 +1712,7 @@ async def test_a_run_n8n_could_not_start_says_why_and_when_it_last_stopped(front
     assert last["stop"] == {
         "at": "2026-10-28T01:41:00Z",
         "what_happened": "The workflow has no Start from the Portal block, so the Portal "
-        "couldn't start it.",
+        "couldn’t start it.",
     }
 
 
@@ -2413,7 +2413,7 @@ def test_the_limit_is_a_setting():
             answers_per_minute_from_env({"PLANNER_ANSWERS_PER_MINUTE": bad})
 
 
-NOT_HERE = "Practice systems aren't set up here."
+NOT_HERE = "Practice systems aren’t set up here."
 SIMULATE = spec(
     "workflows.simulate",
     kind="none",

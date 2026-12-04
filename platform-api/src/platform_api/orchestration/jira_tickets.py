@@ -37,13 +37,13 @@ from platform_api.shared import STORED_JIRA_PROJECT_PATTERN
 NOT_A_PROJECT: Final = ReadRefused(
     "That place is not a Jira project key, such as MOCK or AB_1, so Jira was not asked."
 )
-UNBALANCED: Final = ReadRefused("The Jira query's brackets don't match, so it was not run.")
-UNCLOSED: Final = ReadRefused("The Jira query has a quote that isn't closed, so it was not run.")
+UNBALANCED: Final = ReadRefused("The Jira query’s brackets don’t match, so it was not run.")
+UNCLOSED: Final = ReadRefused("The Jira query has a quote that isn’t closed, so it was not run.")
 LOOSE_ESCAPE: Final = ReadRefused(
     "The Jira query has a backslash outside quotes, so it was not run."
 )
 QUERY_REFUSED: Final = (
-    "Jira refused to read {project}{status}. Check that Jira's key on Settings, Systems can see "
+    "Jira refused to read {project}{status}. Check that Jira’s key on Settings, Systems can see "
     "the project, and the fields and values in the query."
 )
 """Our words for a read Jira refuses. Jira answers the same for a project its key can't see as

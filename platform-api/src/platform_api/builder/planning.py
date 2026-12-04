@@ -98,7 +98,7 @@ class RuntimeNotAnswering:
 
 
 PROBLEM_WORDS: Mapping[str, str] = {
-    "address_not_allowed": "The AI model's address is not allowed. Check it in Settings.",
+    "address_not_allowed": "The AI model’s address is not allowed. Check it in Settings.",
     "unreachable": "The AI model could not be reached. Try again, or check Settings.",
     "key_refused": "The AI model refused the key. Check the key in Settings.",
     "not_a_model_api": "The address in Settings does not look like an AI model service.",
@@ -299,10 +299,10 @@ STARTERS: Final = (
 )
 type FallbackWhy = Literal["no_model", "too_slow", "trouble"]
 FALLBACK_WORDS: Final[Mapping[FallbackWhy, str]] = {
-    "no_model": "No AI model is connected, so the Planner can't read your task yet. Start from "
+    "no_model": "No AI model is connected, so the Planner can’t read your task yet. Start from "
     "one of these, or connect a model in Settings.",
     "too_slow": "The Planner took too long to read your task. Start from one of these, or try "
     "again.",
-    "trouble": "The Planner couldn't read your task just now. Start from one of these, or try "
+    "trouble": "The Planner couldn’t read your task just now. Start from one of these, or try "
     "again.",
 }

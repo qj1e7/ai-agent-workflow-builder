@@ -42,14 +42,14 @@ SETTLE_EVERY: Final = timedelta(seconds=15)
 
 NO_ACCESS: Final = "Only people with n8n access can open n8n. An admin can add it in Settings."
 APPROVERS_NO_ACCESS: Final = (
-    "Approvers can't have n8n access. An Operator with n8n access can open it."
+    "Approvers can’t have n8n access. An Operator with n8n access can open it."
 )
-NO_SANDBOX: Final = "Editing in n8n isn't available here."
+NO_SANDBOX: Final = "Editing in n8n isn’t available here."
 SET_PASSWORD: Final = (
     "Set your password for the sandbox n8n first. The link is on your Settings page."
 )
 NOT_MADE: Final = "The sandbox n8n made no account for you. Try again in a minute."
-DIDNT_ANSWER: Final = "The sandbox n8n didn't answer. Try again in a minute."
+DIDNT_ANSWER: Final = "The sandbox n8n didn’t answer. Try again in a minute."
 
 
 def no_access_words(approver: bool) -> str:

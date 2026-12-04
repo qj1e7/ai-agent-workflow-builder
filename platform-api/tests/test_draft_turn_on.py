@@ -58,7 +58,7 @@ TURN_ON_PATH = "/api/v1/use-cases/{use_case_id}/turn-on"
 RUNS_PATH = "/api/v1/use-cases/{use_case_id}/runs"
 EVERY_MONDAY = {"day": "monday", "at": "09:00"}
 TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
-NOT_ON_YET = {"detail": "This workflow isn't on yet. Do a test run, or turn it on to run it."}
+NOT_ON_YET = {"detail": "This workflow isn’t on yet. Do a test run, or turn it on to run it."}
 
 
 def test_a_draft_is_not_on_and_turning_it_on_puts_it_on():
@@ -397,7 +397,7 @@ async def test_with_approval_on_bob_approves_and_it_moves_tests_and_goes_on(plan
     assert (after["deploy"]["state"], after["can_deploy"], after["why_not_deploy"]) == (
         "waiting",
         False,
-        "Waiting for an Approver. You can't approve your own draft.",
+        "Waiting for an Approver. You can’t approve your own draft.",
     )
     assert planner.n8n.workflows == {}, "nothing is in the platform's n8n before the yes"
     approval_id = after["approval_link"].rsplit("/", 1)[1]

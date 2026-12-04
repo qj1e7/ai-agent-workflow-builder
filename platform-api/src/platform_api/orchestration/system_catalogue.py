@@ -128,7 +128,7 @@ review of DG13)."""
 
 
 def _signs_in(provider: str) -> NeedsSetup:
-    return NeedsSetup(f"Signing in to {provider} needs an app the platform doesn't have yet.")
+    return NeedsSetup(f"Signing in to {provider} needs an app the platform doesn’t have yet.")
 
 
 def _system(
@@ -419,7 +419,7 @@ def values_of(drawn: SystemForm, given: Mapping[str, object]) -> dict[str, Value
             continue
         parsed = _parsed(f, raw)
         if parsed is None:
-            return Refused(f"{f.label} isn't a {_kind_words(f)}.")
+            return Refused(f"{f.label} isn’t a {_kind_words(f)}.")
         values[f.name] = parsed
     for f in drawn.fields:
         if f.required and f.name not in values and _is_shown(f, values, by_name):
@@ -483,7 +483,7 @@ def place_of(drawn: SystemForm, values: Mapping[str, Value]) -> Place | Refused:
             address = (raw if "://" in raw else f"https://{raw}").rstrip("/")
             host = host_of(address)
             if host is None or not address.lower().startswith(("https://", "http://")):
-                return Refused(f"{_label(drawn, name)} isn't a web address n8n can use.")
+                return Refused(f"{_label(drawn, name)} isn’t a web address n8n can use.")
             if "@" in address.partition("://")[2].partition("/")[0]:
                 # Everyone signed in sees the address, and deploy records keep it unsealed.
                 return Refused(

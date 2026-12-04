@@ -319,7 +319,7 @@ def tell_email_from_env(env: Mapping[str, str], flow_set: bool) -> tuple[str, ..
         if not (at and local and "." in domain) or any(c.isspace() or c == ";" for c in email):
             raise ConfigError(f"{email!r} in TELL_EMAIL_TO is not an email.")
     if flow_set and not emails:
-        raise ConfigError("TEAMS_TELL_WEBHOOK_URL needs TELL_EMAIL_TO, the team's email list.")
+        raise ConfigError("TEAMS_TELL_WEBHOOK_URL needs TELL_EMAIL_TO, the team’s email list.")
     return emails
 
 
@@ -686,7 +686,7 @@ def simulation_with_its_editor(env: Mapping[str, str]) -> SimulationSettings | N
     simulation = simulation_from_env(env)
     if simulation is not None and simulation.editor_url and not env.get("SETTINGS_ENCRYPTION_KEY"):
         raise ConfigError(
-            "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person's "
+            "SANDBOX_EDITOR_URL needs SETTINGS_ENCRYPTION_KEY, which seals each person’s "
             "password link for the sandbox n8n."
         )
     return simulation
@@ -768,7 +768,7 @@ def sandbox_editor_url(env: Mapping[str, str]) -> str | None:
     if host in SHARED_HOSTS or _is_ip_address(host):
         raise ConfigError(
             "SANDBOX_EDITOR_URL needs a host name of its own, such as sandbox.localhost, so a "
-            "browser never sends it the real n8n's sign-in for localhost or an IP address."
+            "browser never sends it the real n8n’s sign-in for localhost or an IP address."
         )
     return raw
 

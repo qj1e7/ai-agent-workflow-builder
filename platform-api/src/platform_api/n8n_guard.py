@@ -84,13 +84,13 @@ def loaded_findings(served: Collection[str]) -> list[str]:
     strangers = sorted(t for t in loaded if not t.startswith(OURS) and package(t) not in SHIPPED)
     if strangers:
         findings.append(
-            f"n8n loads {len(strangers)} block(s) that are not n8n's own or ours, "
+            f"n8n loads {len(strangers)} block(s) that are not n8n’s own or ours, "
             f"{_named(strangers)}: community nodes and fetched blocks stay off"
         )
     if left_in := sorted(LEFT_OUT & loaded):
         findings.append(
             f"n8n loads {', '.join(left_in)}, which NODES_EXCLUDE must leave out: each reaches "
-            "n8n's own secrets, disk or host"
+            "n8n’s own secrets, disk or host"
         )
     if missing := sorted(set(NODE_CLASSES.names()) - loaded):
         findings.append(
@@ -107,21 +107,21 @@ def deployed_findings(settings: Mapping[str, str]) -> list[str]:
     if missing := sorted(LEFT_OUT - _excluded(said.get("NODES_EXCLUDE"))):
         findings.append(
             f"NODES_EXCLUDE must leave out {', '.join(missing)}, as a JSON list: each reaches "
-            "n8n's own secrets, disk or host"
+            "n8n’s own secrets, disk or host"
         )
     if said.get("N8N_BLOCK_ENV_ACCESS_IN_NODE", "").lower() != "true":
         findings.append(
             "N8N_BLOCK_ENV_ACCESS_IN_NODE must be true, or n8n hands its whole environment to "
-            "every expression and every block's code"
+            "every expression and every block’s code"
         )
     if said.get("N8N_RUNNERS_MODE") != "external":
         findings.append(
-            "N8N_RUNNERS_MODE must be external, so code runs in the task runner's own container "
-            "and never in n8n's"
+            "N8N_RUNNERS_MODE must be external, so code runs in the task runner’s own container "
+            "and never in n8n’s"
         )
     for name, why in (
         ("N8N_DEPRECATED_NODES_BLOCK", "Function, Function Item and LangChain Code run in n8n"),
-        ("N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES", "the file blocks could reach n8n's own folders"),
+        ("N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES", "the file blocks could reach n8n’s own folders"),
     ):
         if said.get(name, "").lower() in FALSE:
             findings.append(f"{name} must not be false: {why}")
@@ -140,7 +140,7 @@ def folder_findings(value: str) -> list[str]:
     if not folders:
         return [
             "N8N_RESTRICT_FILE_ACCESS_TO is empty, which lets the file blocks reach every path, "
-            "n8n's environment in /proc included. Leave it unset or name a folder"
+            "n8n’s environment in /proc included. Leave it unset or name a folder"
         ]
     findings: list[str] = []
     for folder in folders:
@@ -157,7 +157,7 @@ def folder_findings(value: str) -> list[str]:
         elif system := [own for own in SYSTEM_FOLDERS if path == own or _inside(path, own)]:
             findings.append(
                 f"N8N_RESTRICT_FILE_ACCESS_TO names {folder}, a system folder ({system[0]}) that "
-                "holds the host's settings or other runs' files"
+                "holds the host’s settings or other runs’ files"
             )
     return findings
 
@@ -178,7 +178,7 @@ def shown_findings(shown: Mapping[str, Any]) -> list[str]:
     left_out = set(cast(Sequence[str], excluded)) if isinstance(excluded, list) else set[str]()
     if missing := sorted(LEFT_OUT - left_out):
         findings.append(
-            f"n8n's NODES_EXCLUDE leaves in {', '.join(missing)}, which reach its own secrets, "
+            f"n8n’s NODES_EXCLUDE leaves in {', '.join(missing)}, which reach its own secrets, "
             "disk or host"
         )
     if shown.get("communityNodesEnabled") is not False:

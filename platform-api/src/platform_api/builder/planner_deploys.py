@@ -78,9 +78,9 @@ OURS: Final = "uc_"
 """How a workflow's id starts (`new_id("uc")`): a deploy approval filed under one is a Planner
 layout's."""
 
-WAITING: Final = "Waiting for an Approver. You can't approve your own draft."
-DEPLOYING: Final = "It's being deployed to live now."
-NO_N8N: Final = "This platform isn't connected to n8n, so nothing can go live."
+WAITING: Final = "Waiting for an Approver. You can’t approve your own draft."
+DEPLOYING: Final = "It’s being deployed to live now."
+NO_N8N: Final = "This platform isn’t connected to n8n, so nothing can go live."
 CHANGED: Final = "It changed since Deploy to live was pressed, so it stays off."
 CHANGED_IN_N8N: Final = (
     "It was changed in n8n since it was laid out, so it stays off. Delete it and set it up again."
@@ -318,7 +318,7 @@ class PlannerDeploys:
                 return Stop(NO_N8N)
             rules = await self._rules.todays_rules()
             if rules.error_workflow is None:
-                return TryAgain("n8n's error workflow is not loaded")
+                return TryAgain("n8n’s error workflow is not loaded")
             graded = grade(layout.document, rules.error_workflow, rules.time_zone, rules.known)
             if graded.grade != "can_run":
                 return Stop(NOT_SAFE_NOW)

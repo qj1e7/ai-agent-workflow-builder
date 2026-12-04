@@ -271,7 +271,7 @@ describe('each item in words', () => {
       meta: 'Today, 10:14',
       lines: [],
       note: null,
-      why: "GitHub didn't answer. Retry the run. If it fails again, check whether that service is up.",
+      why: "GitHub didn’t answer. Retry the run. If it fails again, check whether that service is up.",
     })
   })
 

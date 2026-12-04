@@ -455,7 +455,7 @@ class LaidOut:
     log: tuple[BuildLineView, ...]
 
 
-NOT_DEPLOYED_YET = "It isn't in n8n yet. Deploy to live runs its test run, which writes nothing."
+NOT_DEPLOYED_YET = "It isn’t in n8n yet. Deploy to live runs its test run, which writes nothing."
 
 
 @dataclass(frozen=True)
@@ -496,12 +496,12 @@ type PutBackRefused = (
 """Why Put back the approved version changed nothing."""
 
 NOT_CONNECTED = "This platform is not connected to n8n."
-NOT_CHANGED_OUTSIDE = "It wasn't changed outside the platform, so there is nothing to put back."
+NOT_CHANGED_OUTSIDE = "It wasn’t changed outside the platform, so there is nothing to put back."
 NO_APPROVED_RECORD = (
-    "The platform has no copy of the deployed version it can write, so it can't put it back."
+    "The platform has no copy of the deployed version it can write, so it can’t put it back."
 )
-NOT_PUT_BACK = "n8n didn't take the deployed version, so it stays off. Try again."
-NOT_AS_APPROVED = "n8n didn't keep the deployed version as written, so it stays off. Try again."
+NOT_PUT_BACK = "n8n didn’t take the deployed version, so it stays off. Try again."
+NOT_AS_APPROVED = "n8n didn’t keep the deployed version as written, so it stays off. Try again."
 
 type Republished = (
     UseCaseView
@@ -546,13 +546,13 @@ class NoTestRun:
 
 
 NO_START = (
-    "It has no Start from the Portal block, so the Portal can't start it. Add the block in n8n."
+    "It has no Start from the Portal block, so the Portal can’t start it. Add the block in n8n."
 )
 NOT_DEPLOYED = (
     "Its version in use was never deployed to live, so every run is refused. An Operator can "
     "change it through the sandbox and deploy the change to live."
 )
-STOPPED_TEST = "The draft in n8n can't run on this platform: {found} Fix it in n8n, then test it."
+STOPPED_TEST = "The draft in n8n can’t run on this platform: {found} Fix it in n8n, then test it."
 UNREAD_TEST = "n8n did not show the draft, so no test run started. Try again in a minute."
 NOT_SHOWN = "n8n did not show this version, so it stayed off. Try again in a minute."
 
@@ -646,9 +646,9 @@ def _planned(card: CardView, values: Mapping[str, str]) -> PlannedAgent:
 NOT_TAKEN = "n8n did not take the change. Nothing changed. Try again."
 NOT_SAFE_TO_TRY = "It no longer passes the safety check, so it was not tried."
 CHANGED_IN_N8N = "Changed again since, in n8n, so nothing changed."
-NOT_KEPT_BEFORE = "The version before isn't kept in n8n's form, so Undo can't put it back."
+NOT_KEPT_BEFORE = "The version before isn’t kept in n8n’s form, so Undo can’t put it back."
 NOT_ONE_SCHEDULE = (
-    "This workflow doesn't run on one schedule the Portal can change. Change it through the"
+    "This workflow doesn’t run on one schedule the Portal can change. Change it through the"
     " sandbox."
 )
 TURNED_OFF = (
@@ -656,7 +656,7 @@ TURNED_OFF = (
     " to run it again."
 )
 DELETED_IN_N8N = (
-    "This workflow was deleted in n8n, so it can't run again. Its runs and versions are kept."
+    "This workflow was deleted in n8n, so it can’t run again. Its runs and versions are kept."
 )
 
 

@@ -101,7 +101,7 @@ async def test_a_stop_reads_the_same_from_the_run_the_list_the_workflow_and_need
     (last,) = [row["last_run"] for row in rows if row["use_case_id"] == use_case_id]
     (needs,) = (await lab.home("carol"))["stopped"]
 
-    said = "GitHub didn't answer."
+    said = "GitHub didn’t answer."
     assert (one["what_happened"], listed["what_happened"], needs["what_happened"]) == (
         said,
         said,

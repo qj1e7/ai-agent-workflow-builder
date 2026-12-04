@@ -319,9 +319,9 @@ class N8nWebhooks:
         try:
             execution = str(response.json()["n8n_execution_id"])
         except (ValueError, KeyError, TypeError) as error:
-            raise DispatchFailure(f"n8n's 202 carried no execution id: {error!r}") from error
+            raise DispatchFailure(f"n8n’s 202 carried no execution id: {error!r}") from error
         if not execution:
-            raise DispatchFailure("n8n's 202 carried an empty execution id")
+            raise DispatchFailure("n8n’s 202 carried an empty execution id")
         return N8nExecutionId(execution)
 
     async def close(self) -> None:

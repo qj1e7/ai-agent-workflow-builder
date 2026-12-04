@@ -59,7 +59,7 @@ FALLBACK = "A notice from AI Workflow Builder."
 SIGN_OFF = "A notice from AI Workflow Builder. It asks for nothing."
 SUBJECT_LIMIT = 200
 LABEL_LIMIT = 200
-THE_LIST = "the team's list"
+THE_LIST = "the team’s list"
 MADE = "Made"
 DECLINED = "Declined. Nothing was written."
 OPEN_THE_RUN = "Open the run in AI Workflow Builder"
@@ -290,7 +290,7 @@ def would_have_line(
     return f"Would have {' and '.join(s for s in said if s)}. {why}"
 
 
-NO_FLOW_YET = "Nothing was sent: the Tell flow isn't set up yet."
+NO_FLOW_YET = "Nothing was sent: the Tell flow isn’t set up yet."
 """Why a Tell the practice copy kept sent nothing, as the card says it: nothing goes out until the
 Tell flow is set up."""
 

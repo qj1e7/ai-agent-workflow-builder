@@ -124,7 +124,7 @@ from platform_api.orchestration import (
     sandbox_form,
     workflow_digest,
 )
-from platform_api.shared import Digest, Principal, Role, UserId, new_id
+from platform_api.shared import Digest, Principal, Role, UserId, as_said_now, new_id
 from platform_api.wire import WireModel
 
 log = logging.getLogger(__name__)
@@ -147,7 +147,7 @@ LIVE: Final = "Version {live} is live."
 LIVE_PAUSED: Final = (
     "Version {live} is saved. The workflow stays paused, so it runs once someone resumes it."
 )
-TEST_FAILED: Final = "The test run didn't pass, so the change didn't go live."
+TEST_FAILED: Final = "The test run didn’t pass, so the change didn’t go live."
 DECLINED: Final = "Declined."
 EXPIRED: Final = "Nobody approved it in time, so it was dropped."
 STALE: Final = (
@@ -163,24 +163,24 @@ COPY_GONE: Final = (
     "The sandbox n8n no longer has the copy, so the change was dropped. Make a new sandbox copy "
     "to change it."
 )
-TURN_ON_FIRST: Final = "Turn it on first. A draft can't be changed in the sandbox."
+TURN_ON_FIRST: Final = "Turn it on first. A draft can’t be changed in the sandbox."
 NOT_OWN: Final = "This workflow has no n8n workflow of its own yet."
-GONE: Final = "This workflow was deleted in n8n, so it can't be opened there."
+GONE: Final = "This workflow was deleted in n8n, so it can’t be opened there."
 SOFTWARE_PAGE: Final = "Change the Software watchlist on the Software page."
 WAITS_NOW: Final = "A change to it is being deployed to live."
 ANOTHER_GOING: Final = "Another version of it is being deployed to live now."
 DONE_FIRST: Final = "Press Done first, so the platform can check your copy."
-NOTHING_CHANGED: Final = "Nothing changed in the copy, so there's nothing to deploy."
+NOTHING_CHANGED: Final = "Nothing changed in the copy, so there’s nothing to deploy."
 FLAGGED: Final = (
-    "It can't run on this platform under today's rules, so it can't be deployed. Change it in "
+    "It can’t run on this platform under today’s rules, so it can’t be deployed. Change it in "
     "the sandbox first."
 )
 FLAGGED_NOW: Final = (
-    "It can't run on this platform under today's rules, so it can't be approved now. Ask "
+    "It can’t run on this platform under today’s rules, so it can’t be approved now. Ask "
     "whoever deployed it to change it in the sandbox again."
 )
-DECIDED: Final = "It's being deployed to live, so it can't be discarded now."
-COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can't be changed there."
+DECIDED: Final = "It’s being deployed to live, so it can’t be discarded now."
+COPY_REFUSED: Final = "The sandbox n8n refused the copy, so it can’t be changed there."
 NO_ACCESS: Final = "Only an Operator with n8n access can change a workflow in the sandbox."
 CHANGE_NAME: Final = "a change to {name}"
 """How the Teams card names it: "Alice asks to set up a change to Release check."."""
@@ -1207,7 +1207,9 @@ class Changes:
                 await self._end(row.change_id, "expired", None)
             case "withdrawn":
                 await self._end(row.change_id, "abandoned", None)
-            case "failed" if deploy is not None and deploy.words == NEWER_CAME_FIRST:
+            case "failed" if (
+                deploy is not None and as_said_now(deploy.words or "") == NEWER_CAME_FIRST
+            ):
                 await self._end(row.change_id, "stale", None)
             case "test_failed":
                 await self._fail(row.change_id, None)

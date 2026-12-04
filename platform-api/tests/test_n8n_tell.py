@@ -200,7 +200,7 @@ async def t(postgres: PostgresUrls) -> AsyncIterator[Tells]:
 async def test_a_tell_posts_what_the_run_read_to_the_one_fixed_flow(t: Tells):
     t.started("101")
     await t.read_and_compare("101", "LangGraph is behind: 1.2.16 is out.")
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"][0]["content"])
     for read in ("Read release", "1.2.16", "Compare", "LangGraph 1.2.16 is out.", "is behind"):
@@ -209,7 +209,7 @@ async def test_a_tell_posts_what_the_run_read_to_the_one_fixed_flow(t: Tells):
     assert post["emailTo"] == "ops-lead@codesparks.example; support@codesparks.example"
     assert set(post) == {"type", "attachments", "emailSubject", "emailHtml", "emailTo"}
     assert await t.told() == [
-        ("Tell you", "sent", "Posted to CODESparks Ops and emailed the team's list.")
+        ("Tell you", "sent", "Posted to CODESparks Ops and emailed the team’s list.")
     ]
 
 
@@ -231,7 +231,7 @@ async def test_a_tell_after_the_write_also_reports_what_the_gateway_made(t: Tell
     t.started("101")
     await t.read_and_compare("101")
     await t.made()
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"])
     assert f"{TOLD_MADE}" in card and "MOCK-142" in card and "MOCK-142" in post["emailHtml"]
@@ -259,7 +259,7 @@ async def test_a_tell_after_success_comes_only_from_the_execution_that_carried_t
     assert await t.tell("101") == ANOTHER_EXECUTION
     assert t.flow.posts == []
     assert await t.tell("102") == Told(
-        "sent", "Posted to CODESparks Ops and emailed the team's list."
+        "sent", "Posted to CODESparks Ops and emailed the team’s list."
     )
 
 
@@ -269,7 +269,7 @@ async def test_a_tell_after_a_no_or_no_answer_says_nothing_was_written(t: Tells,
     t.started("101")
     await t.read_and_compare("101")
     await t.end(ENDINGS[ending])
-    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team's list.")
+    assert await t.tell() == Told("sent", "Posted to CODESparks Ops and emailed the team’s list.")
     [post] = t.flow.posts
     card = json.dumps(post["attachments"])
     assert "Nothing was written." in card and "Nothing was written." in post["emailHtml"]
@@ -308,7 +308,7 @@ async def test_a_tell_in_a_test_run_sends_nothing_and_says_what_it_would_have_se
     t.started("101", "manual", start.nonce)
     await t.read_and_compare("101", "LangGraph is behind.")
     would = (
-        "Would have posted to CODESparks Ops and emailed the team's list. "
+        "Would have posted to CODESparks Ops and emailed the team’s list. "
         "Nothing was sent in a test run."
     )
     assert await t.tell() == Told("would_have_sent", would)
@@ -399,7 +399,7 @@ async def test_the_practice_copy_keeps_the_notice_once_as_the_flow_would_get_it(
     await t.read_and_compare("101")
     assert await t.tell(tell=TellCall("email", "result")) == Told(
         "not_set_up",
-        "Would have emailed the team's list. Nothing was sent: the Tell flow isn't set up yet.",
+        "Would have emailed the team’s list. Nothing was sent: the Tell flow isn’t set up yet.",
     ), 'walk 5, minor 5 (H-03): a practice Tell read "Posted to CODESparks Ops."'
     assert [status for _, status, _ in await t.told()] == ["not_set_up"], (
         "walk 6, S2-07: a run's Tell that the practice copy kept says why it sent nothing, as a "

@@ -365,7 +365,7 @@ TOKEN = "token=" + "abcdefgh1"
         ({"user": "alee", "note": "Basic " + "plan2024x"}, "in its field “note”"),
         ({"targets": {"ids": ["u1", "u2"], "ref": TOKEN}}, "in its field “targets”"),
         ({"user": "alee", "more": {TOKEN: "x"}}, "in its field “more”"),
-        ({"user": "alee", TOKEN: "x"}, "in a field's name"),
+        ({"user": "alee", TOKEN: "x"}, "in a field’s name"),
     ],
 )
 async def test_safety_an_item_holding_something_shaped_like_a_key_stops_the_run_and_is_never_kept(
@@ -438,7 +438,7 @@ async def test_an_item_with_broken_text_gets_a_plain_refusal_and_stops_the_run(w
     broken = {"name": "Ann " + chr(0xD800)}
     answer = await w.call("101", AskCall(resume_url("101"), (LEAVERS[0], broken)), ASK)
     words = (
-        "Item 2 holds broken text that can't be shown, so the run stops here and nobody is "
+        "Item 2 holds broken text that can’t be shown, so the run stops here and nobody is "
         "asked. Fix or leave out that field before the step."
     )
     assert answer == Refused(422, words)

@@ -711,14 +711,14 @@ def _setting_view(
     )
 
 
-FROM_DEFAULTS: Final = "From your team's defaults"
+FROM_DEFAULTS: Final = "From your team’s defaults"
 SAID_BY: Final[Mapping[How, tuple[str, str]]] = {
-    "words": ("From your words", "From {name}'s words"),
+    "words": ("From your words", "From {name}’s words"),
     "chose": ("You chose", "{name} chose"),
     "typed": ("You typed it", "{name} typed it"),
     "n8n": ("You typed it in n8n", "{name} typed it in n8n"),
     "default": (FROM_DEFAULTS, FROM_DEFAULTS),
-    "link": ("From your link", "From {name}'s link"),
+    "link": ("From your link", "From {name}’s link"),
 }
 GUESSED: Final = "I guessed"
 NEEDED: Final = "Needed"

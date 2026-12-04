@@ -373,7 +373,7 @@ test('@lane3-day Undo more than a day after the removal is refused in plain word
     const listed = (await viewOf(backend)).software.map((r) => r.name)
     await shotTo(page, 3, 'p6-undo-late.png', true)
     save(3, 'p6-undo-late.json', { softwareId: langgraph.id, late, listed, onPage: await text(problem(page)) })
-    expect(late).toEqual({ status: 410, body: { detail: 'This software was removed more than a day ago, so it can\'t be put back.' } })
+    expect(late).toEqual({ status: 410, body: { detail: 'This software was removed more than a day ago, so it can’t be put back.' } })
     expect(listed).toEqual(['Redis'])
     assertClean(watch)
     await context.close()
