@@ -74,6 +74,7 @@ ABOUT_A_PART = frozenset(
         "no_yes_before_write",
         "write_place_not_allowed",
         "second_yes",
+        "yes_leads_nowhere",
         "proposed_after_the_step",
         "reads_before_the_step",
         "change_not_allowed",
@@ -82,6 +83,10 @@ ABOUT_A_PART = frozenset(
         "tell_place",
         "no_run_time",
         "run_time_unshowable",
+        "notice_place_expression",
+        "notice_words_expression",
+        "notice_words_unreadable",
+        "calls_everyone",
     }
 )
 """The rules about a part a workflow may not have, which show only when it has one."""

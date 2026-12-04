@@ -48,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol, cast
 from urllib.parse import urlsplit
 
+from platform_api.orchestration.block_sources import CODE, HTTP_REQUEST
 from platform_api.orchestration.key_shapes import HIDDEN, KEY_SHAPE
 from platform_api.orchestration.n8n import N8nCredential, N8nWorkflow
 from platform_api.orchestration.node_classes import (
@@ -79,8 +80,6 @@ CALLS_OUT = (
     "It calls an address that isn't written out to one of the simulation's mocks, so its output "
     "is pinned."
 )
-HTTP_REQUEST = "n8n-nodes-base.httpRequest"
-CODE = "n8n-nodes-base.code"
 WRITTEN_OUT = re.compile(r"https?://([a-z0-9.-]+)(?::\d{1,5})?(?:[/?][^\s\\@#]*)?", re.IGNORECASE)
 """An address written out in full, with nothing in it that could read as another host to n8n."""
 SENT_ON = ("proxy", "pagination")
