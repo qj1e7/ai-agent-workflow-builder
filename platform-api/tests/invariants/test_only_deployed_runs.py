@@ -11,17 +11,21 @@ with no record stops at its first call, Record the run, before any block reads o
 recorded one goes on. The drift check also turns off a workflow whose live version differs from
 the recorded one."""
 
+import ast
 import importlib
 import json as as_json
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Literal, LiteralString, cast
 
 import httpx
 import psycopg
 import pytest
 
+import platform_api
 from platform_api.builder.deploys import (
     APPROVED_JIRA,
     POLL,
@@ -758,3 +762,220 @@ async def test_a_version_whose_system_moved_runs_only_as_its_deploy_again_test_u
     live = await facts.version(workflow_id, stored, ran)
     assert live is not None and live.deployed is not None
     assert live.deployed.record == again.deploy_id
+
+
+SOURCE = Path(platform_api.__file__).parent
+WRITES_VERSIONS = re.compile(
+    r"\b(?:INSERT\s+INTO|UPDATE)\s+builder\.use_case_versions\b", re.IGNORECASE
+)
+DIGEST_ALONE: Mapping[tuple[str, str], str] = {
+    ("builder/service.py", "_put_back"): (
+        "the digest stored for the kept version, or the run digest of its stored document, once "
+        "n8n keeps that document as written"
+    ),
+    ("builder/sweep.py", "_first_digest"): (
+        "a version from before digests: the run digest of its stored document, or of what n8n "
+        "runs under the version id the platform wrote when the stored one cannot be read"
+    ),
+    ("builder/versions.py", "digest_again"): (
+        "the re-key: each new digest is the run digest of the stored document of every version "
+        "that had the old one"
+    ),
+}
+"""The writers that store a run digest and leave the document, and why it is the stored
+document's."""
+
+
+@dataclass(frozen=True)
+class VersionWrite:
+    path: str
+    function: str
+    line: int
+    statement: str
+    params: ast.expr | None
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line} in {self.function}"
+
+
+def _within(text: str, start: int) -> str:
+    """What the brackets opening at `start` hold."""
+    depth = 0
+    for at in range(start, len(text)):
+        depth += {"(": 1, ")": -1}.get(text[at], 0)
+        if depth == 0:
+            return text[start + 1 : at]
+    raise AssertionError(f"no closing bracket in {text!r}")
+
+
+def _items(text: str) -> list[str]:
+    """The items of a comma-separated SQL list, with brackets and quotes kept whole."""
+    items: list[str] = []
+    depth, quoted, item = 0, False, ""
+    for char in text:
+        if char == "'":
+            quoted = not quoted
+        elif not quoted:
+            depth += {"(": 1, ")": -1}.get(char, 0)
+        if char == "," and depth == 0 and not quoted:
+            items.append(item.strip())
+            item = ""
+        else:
+            item += char
+    return [*items, item.strip()]
+
+
+def _written(statement: str) -> tuple[dict[str, str], int]:
+    """Each column the statement writes with the SQL it writes there, and how many placeholders
+    come before those values."""
+    if statement.upper().startswith("INSERT"):
+        columns = _items(_within(statement, statement.index("(")))
+        rest = statement[statement.index("(") + len(_within(statement, statement.index("("))) + 2 :]
+        if (values := re.match(r"\s*VALUES\s*", rest, re.IGNORECASE)) is not None:
+            sql = _within(rest, values.end())
+        else:
+            chosen = re.match(r"\s*SELECT\s+(.*?)\s+FROM\s", rest, re.IGNORECASE | re.DOTALL)
+            assert chosen is not None, f"an insert neither of values nor of a select: {statement}"
+            sql = chosen[1]
+        values_at = statement.index(sql)
+        written = dict(zip(columns, _items(sql), strict=True))
+    else:
+        assigned = re.match(
+            r"UPDATE\s+builder\.use_case_versions(?:\s+\w+)?\s+SET\s+(.*?)(?:\s+FROM\s|\s+WHERE\s|$)",
+            statement,
+            re.IGNORECASE | re.DOTALL,
+        )
+        assert assigned is not None, f"an update with no SET: {statement}"
+        values_at = assigned.start(1)
+        pairs = [item.split("=", 1) for item in _items(assigned[1])]
+        written = {column.strip(): value.strip() for column, value in pairs}
+    return written, statement[:values_at].count("%s")
+
+
+FILLED = "\x00"
+"""Where an f-string fills in a value."""
+
+
+def _text(node: ast.expr) -> str | None:
+    """The SQL a string or an f-string holds, with FILLED where the f-string fills a value."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            str(part.value) if isinstance(part, ast.Constant) else FILLED for part in node.values
+        )
+    return None
+
+
+def _version_writes() -> list[VersionWrite]:
+    """Each write of builder.use_case_versions in the source, migrations included."""
+    writes: list[VersionWrite] = []
+    for file in sorted(SOURCE.rglob("*.py")):
+        path = file.relative_to(SOURCE).as_posix()
+        tree = ast.parse(file.read_text())
+        functions = {
+            id(node): each.name
+            for each in ast.walk(tree)
+            if isinstance(each, ast.FunctionDef | ast.AsyncFunctionDef)
+            for node in ast.walk(each)
+        }
+        parts = {
+            id(part)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.JoinedStr)
+            for part in node.values
+        }
+        sent: set[int] = set()
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            if (sql := _text(node.args[0])) is None:
+                continue
+            sent.add(id(node.args[0]))
+            for found in WRITES_VERSIONS.finditer(sql):
+                statement = sql[found.start() :].split(";")[0].strip()
+                where = f"{path}:{node.lineno}"
+                assert FILLED not in statement, (
+                    f"{where} fills in a write of builder.use_case_versions, which this check "
+                    "cannot read"
+                )
+                params = node.args[1] if len(node.args) > 1 else None
+                function = functions.get(id(node), "<module>")
+                writes.append(VersionWrite(path, function, node.lineno, statement, params))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.expr) or id(node) in sent or id(node) in parts:
+                continue
+            sql = _text(node)
+            assert sql is None or not WRITES_VERSIONS.search(sql), (
+                f"{path}:{node.lineno} holds a write of builder.use_case_versions that is not "
+                "the SQL of a call, which this check cannot read"
+            )
+    return writes
+
+
+def _unwrapped(expression: ast.expr) -> tuple[str, ast.expr]:
+    """The value under `None if ... else value`, with the condition."""
+    if (
+        isinstance(expression, ast.IfExp)
+        and isinstance(expression.body, ast.Constant)
+        and expression.body.value is None
+    ):
+        return ast.dump(expression.test), expression.orelse
+    return "", expression
+
+
+def _digest_of_the_document(write: VersionWrite, written: dict[str, str], before: int) -> None:
+    document, digest = written["document"], written["digest"]
+    if document != "%s":
+        copied = re.fullmatch(r"(\w+\.)?document", document)
+        assert copied is not None, f"{write} stores {document} as the document"
+        assert digest == f"{copied[1] or ''}digest", (
+            f"{write} copies the document of one version and the digest of another"
+        )
+        return
+    assert digest == "%s", f"{write} stores {digest} as the digest of the document it is sent"
+    assert isinstance(write.params, ast.Tuple), f"{write} sends its document in no tuple"
+    columns, values = list(written), list(written.values())
+    at = before + sum(value.count("%s") for value in values[: columns.index("document")])
+    after = before + sum(value.count("%s") for value in values[: columns.index("digest")])
+    when, stored = _unwrapped(write.params.elts[at])
+    digest_when, digested = _unwrapped(write.params.elts[after])
+    assert when == digest_when, f"{write} stores its document and its digest under two conditions"
+    assert isinstance(stored, ast.Call) and len(stored.args) == 1, (
+        f"{write} stores {ast.unparse(stored)} as the document"
+    )
+    assert (
+        isinstance(digested, ast.Call)
+        and isinstance(digested.func, ast.Name)
+        and digested.func.id == "run_digest"
+        and len(digested.args) == 1
+        and ast.dump(digested.args[0]) == ast.dump(stored.args[0])
+    ), (
+        f"{write} stores {ast.unparse(digested)} as the digest of "
+        f"{ast.unparse(stored.args[0])}, not its run digest"
+    )
+
+
+def test_safety_every_writer_of_a_version_stores_its_document_and_run_digest_together():
+    """The Fable review of W9b, finding 5. The first call finds a version's deploy record through
+    its stored run digest, and the re-key (versions.digest_again) works the digest out again from
+    the stored document. A writer that changed the document alone would move an approval to a
+    document nobody approved, or keep it on one no longer stored. So each write of a document
+    stores the run digest of that same document with it, and a write of a digest alone is one of
+    a few, each saying why its digest is the stored document's."""
+    writes = _version_writes()
+    digest_alone: set[tuple[str, str]] = set()
+    with_document = 0
+    for write in writes:
+        written, before = _written(write.statement)
+        if "document" in written:
+            assert "digest" in written, f"{write} stores a document with no run digest"
+            _digest_of_the_document(write, written, before)
+            with_document += 1
+        elif "digest" in written:
+            assert (write.path, write.function) in DIGEST_ALONE, (
+                f"{write} stores a run digest without the document it is the digest of"
+            )
+            digest_alone.add((write.path, write.function))
+    assert digest_alone == set(DIGEST_ALONE), "each writer of a digest alone is still there"
+    assert with_document >= 9, f"the check found only {with_document} writers of a document"
