@@ -88,11 +88,13 @@ interface BuildingProps {
   readonly parts: readonly Part[]
   readonly newAgents: readonly string[]
   readonly draftKept: boolean
+  /** The person's own words asked for no approval, as the card said before Set it up. The platform keeps no source for a step it did not lay out. */
+  readonly askedNoApproval?: boolean
 }
 
 /** One row for each write: the Ask an Approver step laid out before it, or its removal and the risk note. The layout is made, so there is no button here. */
-const stepParts = (steps: PlannerDeployView['approval_steps']): Part[] =>
-  approvalStepParts(steps.map((step, index) => ({ key: String(index), kept: step.kept, words: step.kept ? step.words : step.from_words ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS })))
+const stepParts = (steps: PlannerDeployView['approval_steps'], askedNoApproval: boolean): Part[] =>
+  approvalStepParts(steps.map((step, index) => ({ key: String(index), kept: step.kept, words: step.kept ? step.words : step.from_words || askedNoApproval ? STEP_ASKED_NONE_WORDS : STEP_REMOVED_WORDS })))
 
 /**
  * The set-up card once Set up made the workflow as a Draft the platform keeps. Its lines appear as the build log says the blocks
@@ -100,7 +102,7 @@ const stepParts = (steps: PlannerDeployView['approval_steps']): Part[] =>
  * (it writes nothing) and turns it on, after an Approver's yes while approval is on. The card only presses and then reads, and says
  * On only once the platform says the workflow is on.
  */
-export function Building({ useCaseId, title, parts, newAgents, draftKept }: BuildingProps) {
+export function Building({ useCaseId, title, parts, newAgents, draftKept, askedNoApproval = false }: BuildingProps) {
   const { setUp, useCase, planner, unread, replay, stage } = useBuilt(useCaseId)
   const beside = useShownInPanel({ kind: 'build', id: useCaseId })
   useShowBesideOnWide({ kind: 'build', id: useCaseId })
@@ -116,7 +118,7 @@ export function Building({ useCaseId, title, parts, newAgents, draftKept }: Buil
   const stations = stationsOf(emptyModel, planOf(useCase), useCase?.schedule ? scheduleShort(useCase.schedule) : 'Start')
   const line = buildLine(stations, log, shown, stage.kind === 'on')
   const notes = notesOf(replay.lines)
-  const steps = replay.done ? stepParts(planner?.approval_steps ?? setUp?.created.approval_steps ?? []) : []
+  const steps = replay.done ? stepParts(planner?.approval_steps ?? setUp?.created.approval_steps ?? [], askedNoApproval) : []
   const said = planner ? deployWords(planner) : ''
   const canDeploy = planner?.can_deploy === true
   // With no digest the platform checks no version, so the card waits until it knows the one it drew.
