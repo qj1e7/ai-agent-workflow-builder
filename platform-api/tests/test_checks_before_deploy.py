@@ -221,6 +221,31 @@ async def test_a_block_that_calls_a_practice_address_only_the_sandbox_reaches_st
     )
 
 
+SANDBOX_WAITS = (
+    "The sandbox didn't answer, so I can't tell a practice address from a real one, and Deploy "
+    "to live waits until I can."
+)
+
+
+async def test_while_the_sandbox_doesn_t_answer_deploy_to_live_says_why_once_for_every_block():
+    """Walk 5 review, m5: while the sandbox doesn't answer, each block that calls a written
+    address keeps its own line, and the deploy page says once why Deploy to live waits for them,
+    where it would say to fix them, which nobody can."""
+    document = calling("https://api.github.com/repos/langchain-ai/langgraph/releases")
+    fetch = {**document["nodes"][-1], "name": "Fetch notes"}
+    document["nodes"].append(fetch | {"parameters": {"url": "https://example.org/notes"}})
+    unsure = [
+        c
+        for c in await version_checks(reaching(None), document, report_of(document))
+        if not c.passed
+    ]
+
+    assert [c.state for c in unsure] == ["no_answer", "no_answer"]
+    assert checks_wait(unsure) == SANDBOX_WAITS
+    missing = place_check(PlaceToCheck("jira_project", "jira_project", "NOPE"), None, None)
+    assert checks_wait([missing, *unsure]) == f"Fix 1 check first. {SANDBOX_WAITS}"
+
+
 def test_a_place_found_passes_and_one_missing_says_so():
     found = place_check(PlaceToCheck("repository", "repository", REPO), Named(REPO, REPO), None)
     assert (found.state, found.words) == ("passed", f"GitHub repository {REPO} found")
