@@ -22,6 +22,16 @@ describe('the folded history', () => {
     expect(words).not.toContain('What happened')
   })
 
+  it('says no count of steps when it lists none, so the count is always the list it shows (walk 9, m10)', () => {
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <History rows={[]} messages={[]} loadedUpTo={9} open={false} onToggle={() => undefined} />
+      </MemoryRouter>,
+    )
+    expect(text(html)).not.toContain('0 steps')
+    expect(text(html)).not.toContain('Run history')
+  })
+
   it('names its list Run history', () => {
     expect(draw(true)).toContain('aria-label="Run history"')
   })

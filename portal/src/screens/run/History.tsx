@@ -23,6 +23,8 @@ interface HistoryProps {
 export function History({ rows, messages, loadedUpTo, open, onToggle, line, listRef }: HistoryProps) {
   const [said, setSaid] = useState(false)
   const listId = useId()
+  // Nothing to list: no heading with a count of 0, which the picture of the steps above it would contradict.
+  if (rows.length === 0 && messages.length === 0 && !line) return null
   return (
     <section className={styles['history']}>
       <details open={open}>
@@ -32,7 +34,7 @@ export function History({ rows, messages, loadedUpTo, open, onToggle, line, list
             onToggle(!open)
           }}
         >
-          Run history ({count(rows.length, 'step')})
+          Run history{rows.length > 0 ? ` (${count(rows.length, 'step')})` : ''}
         </summary>
         <div className={styles['historyBody']}>
           {line}
