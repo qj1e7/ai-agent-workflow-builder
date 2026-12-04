@@ -401,12 +401,14 @@ def _report(
     name = _quote(str(document.get("name") or ""))
     awaiting = set[str]() if drafted is None else _awaiting(document)
     unnamed = set[str]() if drafted is None else _address_needed(document)
+    loose = _never_run(document)
     flags = _flags(
         [
             f
             for f in graded.findings
             if not (f.block in awaiting and f.rule in AWAITS)
             and not (f.block in unnamed and f.rule == "platform_address")
+            and not (f.block in loose and _a_note(f))
         ]
     )
     asked = sum(isinstance(f.clears, NeedsAnAnswer) for f in flags)
@@ -441,7 +443,7 @@ def _report(
         frozenset(f.block for f in graded.findings if f.block and f.rule == "operation_off"),
         frozenset(n for n in order if _quote(n) in held),
         team.tell_flow,
-        frozenset(unconnected(flow)),
+        loose,
         _asked_by(document),
     )
     used = [cards[a] for a in _agents(flow) if a in cards]
@@ -474,6 +476,21 @@ def _report(
         APPROVAL[laid_by],
         asked if drafted is None else sum(s.mark == "needed" for s in settings),
     )
+
+
+def _a_note(finding: Finding) -> bool:
+    kept = next((row.clears for rule, row in FLAG_RULES.items() if rule == finding.rule), None)
+    return isinstance(finding.clears or kept, Note)
+
+
+def _never_run(document: Mapping[str, Any]) -> frozenset[str]:
+    """The blocks no path from a start reaches. A risk note is about what a block does when a
+    run reaches it, so one of these gets none: the flag that says it never runs is what is true
+    of it (walk 10, minor 8)."""
+    try:
+        return frozenset(unconnected(read_flow(document)))
+    except Unreadable:
+        return frozenset()
 
 
 @dataclass(frozen=True)
