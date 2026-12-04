@@ -168,7 +168,7 @@ type Read = Extract<ChatItem, { kind: 'checked' }>
 /**
  * The plain step for a read of releases: "Checked GitHub: found 0.165.0". A run that read more than one software names each ("Checked
  * Express on npm: found 5.1.0"). A read that failed says so and why, and is never "no releases found": that is a read that worked
- * and found nothing a stable release rule counts. A newest release the software check found isn't newer than the version the checks compare from, or read on
+ * and found nothing a stable release rule counts. A newest release the software check found isn't newer than the version the checks compare from, so the line says nothing is newer, or read on
  * the first check, is never said as found, which reads as a new release.
  */
 export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 'source' | 'software' | 'state'>, named: boolean): string {
@@ -183,7 +183,7 @@ export function checkedWords(read: Pick<Read, 'newest' | 'problem' | 'reason' | 
   }
   const head = named && read.software ? `Checked ${read.software} on ${where}` : `Checked ${where}`
   if (read.newest === null) return `${head}: no stable releases found`
-  if (read.state === 'up_to_date') return `${head}: the newest release is ${read.newest}, which isn’t newer than the version the checks compare from`
+  if (read.state === 'up_to_date') return `${head}: nothing newer than ${read.newest}`
   if (read.state === 'starting_point') return `${head}: the newest release is ${read.newest}. It’s the first check, so later checks look for newer ones`
   return `${head}: found ${read.newest}`
 }
