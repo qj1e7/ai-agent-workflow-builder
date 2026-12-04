@@ -305,7 +305,8 @@ export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWord
 export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>, operator: boolean): DeployLine[] {
   const { deploy } = view
   const asked = deploy?.state === 'waiting' && !operator ? `${deploy.pressed_by} asked to deploy it to live again. It waits for your approval.` : null
-  const lines = deployLines({ ...view, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
+  // These lines sit in the banner of a workflow turned off, so an earlier deploy that went on says nothing of where it stands now.
+  const lines = deployLines({ ...view, deploy: deploy?.state === 'on' ? null : deploy, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
   const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
   if (asked !== null) return [{ tone: 'said', words: asked }]
   if (deploy?.state === 'waiting') return [{ tone: 'said', words: why ?? AGAIN_WAITING }]

@@ -30,4 +30,16 @@ describe('Needs you’s two looks', () => {
     expect(html).toMatch(/_mark_/)
     expect(html).not.toMatch(/_dot_/)
   })
+
+  it('draws the next step under a turned-off workflow’s tile, and not in the compact rows', () => {
+    const home = { ...(aliceHome as unknown as HomeOut), fixes: [{ use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' as const }] }
+    const drawn = (tiles: boolean) =>
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <NeedRows needs={needsOf(home).shown} now={NOW} more={null} tiles={tiles} {...(tiles ? { level: 3 as const } : {})} />
+        </MemoryRouter>,
+      )
+    expect(drawn(true)).toContain('Deploy to live again to turn it back on.')
+    expect(drawn(false)).not.toContain('Deploy to live again to turn it back on.')
+  })
 })

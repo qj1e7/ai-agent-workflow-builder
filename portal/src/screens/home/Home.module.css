@@ -483,6 +483,13 @@
   overflow-wrap: anywhere;
 }
 
+.needNext {
+  display: block;
+  margin-block-start: var(--space-1);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
 .dot {
   flex: none;
   width: 8px;

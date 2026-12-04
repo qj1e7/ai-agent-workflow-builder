@@ -4,6 +4,7 @@ import watchlistUseCase from '../../../../contracts/fixtures/builder/use-case.js
 import heldWatchlist from '../../../../contracts/fixtures/builder/use-case.held.json'
 import pausedWatchlist from '../../../../contracts/fixtures/builder/use-case.paused.json'
 import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
+import againOn from '../../../../contracts/fixtures/builder/deploy-again.on.json'
 import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
 import againApprovalOff from '../../../../contracts/fixtures/builder/deploy-again.approval-off.json'
 import againWaiting from '../../../../contracts/fixtures/builder/deploy-again.waiting.json'
@@ -1127,6 +1128,17 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
 
   it('tells an Approver who is not an Operator that it waits for their approval', () => {
     expect(of(againWaiting, APPROVER).notes).toEqual([{ tone: 'said', words: 'Alice asked to deploy it to live again. It waits for your approval.' }])
+  })
+
+  it('never says the earlier deploy’s “so it’s on” while the workflow is turned off', () => {
+    const earlier = { ...(againReady as DeployAgainView), deploy: { ...(againOn as DeployAgainView).deploy } }
+    const banner = of(earlier, OPERATOR)
+    expect(banner.tone).toBe('bad')
+    expect(banner.text).toBe(SAY)
+    expect(banner.moved).toEqual([LINE])
+    expect(banner.action).toEqual({ kind: 'deployagain' })
+    expect(JSON.stringify(banner)).not.toMatch(/so it’s on|deployed to live\./)
+    expect(banner.notes).toEqual([])
   })
 
   it('says it is being deployed, with no button', () => {
