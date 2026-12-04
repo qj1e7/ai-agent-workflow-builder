@@ -402,6 +402,13 @@ async def test_a_run_whose_execution_finished_after_the_yes_ends_saying_so(w: Wa
     assert not run.state.failure.retryable, "a retry can't run an execution n8n finished"
 
 
+def test_the_words_for_a_run_n8n_finished_without_its_change_claim_no_approval():
+    """The Fable review of walk 4's fixes, minor 6: a run also waits for its change with no
+    approval request, as a write with no Ask an Approver step does, so the words that end it
+    can't say it was approved."""
+    assert "approv" not in FINISHED_WITHOUT_THE_CHANGE.lower()
+
+
 async def test_a_run_whose_execution_still_runs_at_its_deadline_times_out(w: Wait):
     await w.ask()
     await w.decide(BOB)
