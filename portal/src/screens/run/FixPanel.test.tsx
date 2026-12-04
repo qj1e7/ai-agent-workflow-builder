@@ -94,10 +94,14 @@ describe('the button on a stopped run', () => {
     expect(text(html)).toBe('A fix for this workflow is already under way.')
   })
 
-  it('shows nothing when fixes are off, before the platform has said, or on a stop a retry fixes', () => {
+  it('shows nothing when fixes are off, before the platform has said, or on an outage a retry clears', () => {
     expect(draw({ offer: { can: false, why_not: 'Fix it for me is off here.' } })).toBe('')
     expect(draw({ offer: null })).toBe('')
-    expect(draw({ next: 'retry' })).toBe('')
+    expect(draw({ next: 'retry', offer: { can: false, why_not: 'The cause isn’t in the workflow’s own settings or wiring, so a fix can’t help.' } })).toBe('')
+  })
+
+  it('offers Fix it for me beside Retry when the platform says a fix can start (walk 7)', () => {
+    expect(draw({ next: 'retry' })).toContain('Fix it for me')
   })
 
   it('hides the button once the press was answered, before the run’s own event arrives', () => {

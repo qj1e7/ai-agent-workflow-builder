@@ -1944,6 +1944,13 @@
       "title": "LegDispatchedData",
       "type": "object"
     },
+    "OwnError": {
+      "enum": [
+        "code",
+        "setting"
+      ],
+      "type": "string"
+    },
     "Read": {
       "additionalProperties": false,
       "description": "What a Read block found, once its source answered. A repeat of the call, or another\nexecution of the run given the same answer, adds no line.",
@@ -2227,6 +2234,18 @@
         "message": {
           "title": "Message",
           "type": "string"
+        },
+        "own_error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Where n8n says the block stopped on its own error: in its code, or in one of its settings, an expression in one included. Then the cause is inside the workflow (ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as an answer from where the block called, and on runs from before."
         },
         "reason": {
           "$ref": "#/$defs/FailureReason"

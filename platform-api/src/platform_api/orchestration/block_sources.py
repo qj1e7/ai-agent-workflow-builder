@@ -13,6 +13,7 @@ from typing import Any, Final, cast
 
 from platform_api.monitoring import REQUEST_LIMIT_SECONDS, SourceStop, delay_in, not_found_in
 from platform_api.orchestration.node_classes import NODE_CLASSES, NodeClasses, OnType
+from platform_api.wire import OwnError
 
 HTTP_REQUEST: Final = "n8n-nodes-base.httpRequest"
 CODE: Final = "n8n-nodes-base.code"
@@ -140,6 +141,42 @@ def limit_ms_of(block: Mapping[str, Any], classes: NodeClasses = NODE_CLASSES) -
     if on == "read" and what not in POSTED_READS.get(node_type, frozenset()):
         return _cut(N8N_LIMIT_MS, "GET")
     return N8N_LIMIT_MS if on in ("read", "notice") else None
+
+
+JS_ERRORS: Final = frozenset(
+    {
+        None,
+        "Error",
+        "TypeError",
+        "ReferenceError",
+        "SyntaxError",
+        "RangeError",
+        "EvalError",
+        "URIError",
+    }
+)
+"""JavaScript's own errors, as n8n names the one a Code block's code threw, and None for a plain
+`throw new Error`. Any other name, such as AxiosError for a request the code made, came from
+somewhere else."""
+
+
+def own_error(error: Mapping[str, Any], block: Mapping[str, Any] | None) -> OwnError | None:
+    """Where n8n 2.42.6 says a failed block's own error is, from the error that ended the
+    execution (spike W9a, 4 Dec 2026, tests/golden/n8n_executions). n8n reads a block's settings
+    before it runs, so an expression it couldn't read is in a setting of any block, ours
+    included. The rest is read only for n8n's own blocks, since ours fail in the platform's
+    words: an error n8n caught from a Code block's code is in the code, and one a block raised
+    about its own settings is in a setting. Anything else, such as an answer from where the block
+    called, is neither."""
+    name = error.get("name")
+    if name == "ExpressionError":
+        return "setting"
+    node_type = None if block is None else str(block.get("type"))
+    if node_type is None or node_type.startswith(OURS):
+        return None
+    if name == "WrappedExecutionError":
+        return "code" if node_type == CODE and error.get("description") in JS_ERRORS else None
+    return "setting" if name == "NodeOperationError" else None
 
 
 def source_stop(

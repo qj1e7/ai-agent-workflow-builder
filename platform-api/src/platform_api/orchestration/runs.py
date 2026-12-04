@@ -41,7 +41,7 @@ from platform_api.shared import (
     UserId,
     stop_advice,
 )
-from platform_api.wire import ApprovalStepView, StepOutcome, Trigger
+from platform_api.wire import ApprovalStepView, OwnError, StepOutcome, Trigger
 from platform_api.wire import RunState as RunStateName
 
 
@@ -115,6 +115,8 @@ class Failure:
     block: str | None = None
     """The block the run stopped at, by its name in n8n, when a block's call was refused or
     n8n says which block failed."""
+    own_error: OwnError | None = None
+    """Where n8n says that block's own error is, when it stopped on one."""
 
 
 @dataclass(frozen=True)
@@ -288,6 +290,7 @@ def failed_data(stage: Stage, failure: Failure) -> RunFailedData:
         retryable=failure.retryable,
         message=failure.message,
         block=failure.block,
+        own_error=failure.own_error,
     )
 
 

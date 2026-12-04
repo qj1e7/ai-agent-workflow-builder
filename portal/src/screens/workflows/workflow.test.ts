@@ -32,6 +32,8 @@ import {
   bannerOf,
   CHANGED_OUTSIDE,
   movedBanner,
+  movedStep,
+  turnedOffWhy,
   putBackWords,
   CHANGED_SINCE_OPENED,
   changedSinceOpened,
@@ -109,6 +111,16 @@ const NOW = new Date('2026-11-04T15:00:00+08:00')
 const LAST: LastRun = { run_id: 'run_07', state: 'rejected', at: '2026-10-26T01:41:00Z', test: false, declined_by: 'bob', decline_reason: null, approved_by: [], proposed: 3, written: 0, tickets: true, you_can_decide: false, you_can_open: false, retryable: false, reason: null, outcome: null, stop: null }
 const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ last_run: { ...LAST, ...change } })
 
+/** Deploy to live again as the platform answers it once a check refuses the version as it is, after an Approver declined an earlier press. */
+const REFUSED =
+  'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. “Get practice releases” calls mock-github, a practice address only the sandbox reaches, so its runs would fail on the live n8n. Change it to the real address in the sandbox.'
+const againRefused: DeployAgainView = {
+  ...(againTestFailed as DeployAgainView),
+  can_deploy: false,
+  why_not_deploy: REFUSED,
+  deploy: { ...(againTestFailed as DeployAgainView).deploy!, state: 'declined', words: 'Too risky as it is' },
+}
+
 const PUT_BACK_OR_SANDBOX = 'Put back the approved version, or change it through the sandbox.'
 const PUT_BACK_TO_UNDO = 'Put back the approved version to undo the change.'
 const AN_OPERATOR_PUTS_IT_BACK = 'An Operator can put back the approved version.'
@@ -126,9 +138,9 @@ describe('the status words', () => {
     expect(stageWords(stageOfRun(run(failed)), nameOf)).toBe("GitHub didn’t answer")
   })
 
-  it('say what a finished run wrote and who said yes, and that nothing was new', () => {
+  it('say what a finished run wrote and who said yes, and that there was nothing to write', () => {
     expect(stageWords(stageOfRun(run(done)), nameOf)).toBe('1 ticket created, approved by Bob')
-    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing new to write')
+    expect(stageWords(stageOfRun(run(done, { outcome: 'nothing_to_write', written: [] })), nameOf)).toBe('Nothing to write')
   })
 
   it('say a declined run wrote nothing, with who declined', () => {
@@ -203,10 +215,10 @@ describe('a workflow row’s line', () => {
     expect(line({ declined_by: null })).toBe('Daily 8:00 · last run Mon 26 Oct, declined. Nothing was written.')
   })
 
-  it('counts what a finished run wrote, as tickets or changes, and says when nothing was new', () => {
+  it('counts what a finished run wrote, as tickets or changes, and says when there was nothing to write', () => {
     expect(line({ state: 'succeeded', declined_by: null, proposed: 3, written: 3, approved_by: ['bob'] })).toBe('Daily 8:00 · last run Mon 26 Oct, 3 tickets created, approved by Bob')
     expect(line({ state: 'succeeded', declined_by: null, proposed: 2, written: 2, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, 2 changes written')
-    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing new to write')
+    expect(line({ state: 'succeeded', declined_by: null, proposed: 0, tickets: false })).toBe('Daily 8:00 · last run Mon 26 Oct, nothing to write')
   })
 
   it('says what a run that is writing creates, and that one in progress is running', () => {
@@ -462,11 +474,11 @@ describe('where a row opens', () => {
 describe('a draft’s test run, in the same words everywhere', () => {
   const passed: LastRun = { ...LAST, state: 'succeeded', test: true, declined_by: null, proposed: 1, outcome: 'test_passed' }
 
-  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Nothing new', () => {
+  it('says a test run that stopped at the yes passed and wrote nothing, on the row and in Recent runs, never Done', () => {
     expect(stageWords(stageOfLast(passed), (id) => id)).toBe('Test run passed. Nothing was written.')
     expect(runPill(stageOfLast(passed)).label).toBe('Test run passed')
     expect(testPassed(passed)).toBe(true)
-    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing new is no test').toBe(false)
+    expect(testPassed({ ...passed, test: false, outcome: 'nothing_to_write' }), 'a real run with nothing to write is no test').toBe(false)
     expect(testPassed({ ...passed, state: 'failed', outcome: null })).toBe(false)
   })
 
@@ -1169,11 +1181,41 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
     expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
   })
 
+  it('names the way back that works, with no earlier press’s ending, once a check refuses Deploy to live again (walk 7, minor 2)', () => {
+    const banner = of(againRefused, OPERATOR)
+    expect(banner).toEqual({ tone: 'bad', text: `Jira’s address or account changed. ${REFUSED}`, action: null, moved: [LINE], notes: [], link: null })
+    expect(JSON.stringify(banner)).not.toMatch(/Deploy to live again|Declined/)
+    expect(of(againRefused, APPROVER).text).toBe(banner.text)
+  })
+
   it('leaves a change made in n8n as it is, with Put back, when no system moved', () => {
     expect(of(againNothingMoved, OPERATOR)).toEqual(base(OPERATOR))
   })
 
   it('is on hold, with no button at all, until the platform has answered', () => {
     expect(movedBanner(base(OPERATOR), null, MOVED.changed_outside ?? [], OPERATOR).action).toBeNull()
+  })
+})
+
+describe('the one next step for a workflow turned off because a system it uses moved', () => {
+  it('is Deploy to live again while it may be pressed, or while one is on its way', () => {
+    for (const view of [againReady, againTestFailed, againWaiting, againDeploying]) expect(movedStep(view as DeployAgainView)).toBe('Deploy to live again to turn it back on.')
+  })
+
+  it('is the platform’s reason it can’t be pressed, which names what works instead', () => {
+    expect(movedStep(againRefused)).toBe(REFUSED)
+    expect(movedStep(againChangedInN8n as DeployAgainView)).toBe('n8n holds another version of it now, so it can’t go live again as it was. Change it through the sandbox, then deploy the change to live.')
+  })
+
+  it('is none until the platform has answered', () => {
+    expect(movedStep(null)).toBeNull()
+    expect(movedStep(undefined)).toBeNull()
+  })
+
+  it('follows what moved in the chat’s answer, never the step the sweep wrote when it turned it off', () => {
+    const moved: Pick<UseCaseView, 'turned_off' | 'changed_outside'> = { turned_off: 'system_moved', changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+    expect(turnedOffWhy(moved, true, REFUSED)).toBe(`Jira’s address or account changed. ${REFUSED}`)
+    expect(turnedOffWhy(moved, true, movedStep(againReady as DeployAgainView))).toBe('Jira’s address or account changed. Deploy to live again to turn it back on.')
+    expect(turnedOffWhy(moved, true, null)).toBe('Jira’s address or account changed.')
   })
 })

@@ -47,7 +47,7 @@ describe('Home’s board', () => {
     const html = draw([made('a', { last_run: lastRun('succeeded') })])
     expect(html).not.toContain('role="img"')
     expect(html).toMatch(/Today 8:00/)
-    expect(html).toMatch(/nothing new/i)
+    expect(html).toMatch(/Today 8:00: Nothing to write/)
   })
 
   it('says No runs yet before the first run, with no line', () => {

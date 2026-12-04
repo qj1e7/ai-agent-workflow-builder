@@ -678,7 +678,7 @@ export function stageFactsOf(model: RunModel): StageFacts {
   }
 }
 
-/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
+/** A test run passed when it ran to the yes, or to the end with nothing to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
 const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (run.outcome === 'test_passed' || (run.test === true && run.count === 0))
 
 /**
@@ -706,7 +706,8 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
       if (testPassed(run)) return 'Test run passed. Nothing was written.'
-      if (run.count === 0) return 'Nothing new to write'
+      // Writing nothing is no sign the run found nothing new: a workflow that reads and tells has no step that writes.
+      if (run.count === 0) return 'Nothing to write'
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)
       return `${refs.length > 0 ? andList(refs) : noun(run.count)} ${run.tickets ? 'created' : 'written'}${approvers.length > 0 ? `, approved by ${andList(approvers)}` : ''}`
@@ -718,7 +719,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
 
 export type StageTone = 'ok' | 'wait' | 'bad' | 'new' | 'quiet'
 
-/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Nothing new or Declined. */
+/** The one pill a run has: Stopped, Running, Waiting for approval, Done, Test run passed or Declined. */
 export function runPill(run: StageFacts): { readonly label: string; readonly tone: StageTone } {
   switch (run.state) {
     case 'failed':
@@ -732,7 +733,7 @@ export function runPill(run: StageFacts): { readonly label: string; readonly ton
       return { label: 'Running', tone: 'new' }
     case 'succeeded':
       if (testPassed(run)) return { label: 'Test run passed', tone: 'ok' }
-      return run.count === 0 ? { label: 'Nothing new', tone: 'quiet' } : { label: 'Done', tone: 'ok' }
+      return { label: 'Done', tone: 'ok' }
     case 'rejected':
       return { label: 'Declined', tone: 'quiet' }
     case 'skipped':

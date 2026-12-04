@@ -1,0 +1,806 @@
+{
+ "code-typeerror": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const r = undefined;\nreturn r.map(x => x);",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": "TypeError",
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "lineNumber": 2,
+   "message": "Cannot read properties of undefined (reading 'map') [line 2]"
+  },
+  "own_error": "code"
+ },
+ "code-syntax": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "return [{json: {a: 1}};",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": "SyntaxError",
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "message": "Unexpected token ';'"
+  },
+  "own_error": "code"
+ },
+ "x-code-throw": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "throw new Error('the block said no');",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": null,
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "lineNumber": 1,
+   "message": "the block said no [line 1]"
+  },
+  "own_error": "code"
+ },
+ "y-code-range": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "throw new RangeError('too far');",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": "RangeError",
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "lineNumber": 1,
+   "message": "too far [line 1]"
+  },
+  "own_error": "code"
+ },
+ "y-code-missing-node": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const x = $('No such block').first();\nreturn [{json: {x}}];",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "timestamp": 1796391624040,
+   "context": {
+    "runIndex": 0,
+    "itemIndex": 0,
+    "nodeCause": "No such block",
+    "descriptionKey": "nodeNotFound"
+   },
+   "message": "Referenced node doesn't exist"
+  },
+  "own_error": "code"
+ },
+ "x-code-http-503": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "const r = await this.helpers.httpRequest({ url: 'http://host.docker.internal:5799/503' });\nreturn [{ json: r }];",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": "AxiosError",
+   "tags": {},
+   "name": "WrappedExecutionError",
+   "message": "Request failed with status code 503"
+  },
+  "own_error": null
+ },
+ "code-bad-return": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "parameters": {
+    "mode": "runOnceForAllItems",
+    "language": "javaScript",
+    "jsCode": "return 5;",
+    "notice": ""
+   }
+  },
+  "error": {
+   "level": "info",
+   "shouldReport": false,
+   "description": "Please return an array of objects, one for each item you would like to output.",
+   "tags": {},
+   "message": "Code doesn't return items properly"
+  },
+  "own_error": null
+ },
+ "expr-missing-node": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "parameters": {
+    "mode": "manual",
+    "duplicateItem": false,
+    "assignments": {
+     "assignments": [
+      {
+       "id": "eeba7a22-2d04-4dd4-b8cf-2535d8dfa449",
+       "name": "field",
+       "value": "={{ $('No such block').item.json.x }}",
+       "type": "string"
+      }
+     ]
+    },
+    "includeOtherFields": true,
+    "include": "all",
+    "options": {}
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391287722,
+   "context": {
+    "itemIndex": 0,
+    "nodeCause": "No such block",
+    "descriptionKey": "nodeNotFound",
+    "parameter": "assignments"
+   },
+   "functionality": "regular",
+   "name": "NodeOperationError",
+   "node": {
+    "id": "db1e4462-6bda-4a14-a706-c3f64b5ab5ed",
+    "name": "Failing",
+    "type": "n8n-nodes-base.set",
+    "typeVersion": 3.4,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "mode": "manual",
+     "duplicateItem": false,
+     "assignments": {
+      "assignments": [
+       {
+        "id": "eeba7a22-2d04-4dd4-b8cf-2535d8dfa449",
+        "name": "field",
+        "value": "={{ $('No such block').item.json.x }}",
+        "type": "string"
+       }
+      ]
+     },
+     "includeOtherFields": true,
+     "include": "all",
+     "options": {}
+    }
+   },
+   "messages": [],
+   "message": "Referenced node doesn't exist"
+  },
+  "own_error": "setting"
+ },
+ "set-wrong-type": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "parameters": {
+    "mode": "manual",
+    "duplicateItem": false,
+    "assignments": {
+     "assignments": [
+      {
+       "id": "b77f337e-568d-49c1-b748-8b6f71574a2a",
+       "name": "field",
+       "value": "abc",
+       "type": "number"
+      }
+     ]
+    },
+    "includeOtherFields": true,
+    "include": "all",
+    "options": {}
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "description": "To fix the error try to change the type for the field \"field\" or activate the option “Ignore Type Conversion Errors” to apply a less strict type validation",
+   "tags": {},
+   "timestamp": 1796391288313,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeOperationError",
+   "node": {
+    "id": "db0b8429-e418-4957-85d5-a31a413af3c2",
+    "name": "Failing",
+    "type": "n8n-nodes-base.set",
+    "typeVersion": 3.4,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "mode": "manual",
+     "duplicateItem": false,
+     "assignments": {
+      "assignments": [
+       {
+        "id": "b77f337e-568d-49c1-b748-8b6f71574a2a",
+        "name": "field",
+        "value": "abc",
+        "type": "number"
+       }
+      ]
+     },
+     "includeOtherFields": true,
+     "include": "all",
+     "options": {}
+    }
+   },
+   "messages": [],
+   "message": "'field' expects a number but we got 'abc' [item 0]"
+  },
+  "own_error": "setting"
+ },
+ "http-bad-url": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "not a url",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391290956,
+   "context": {},
+   "functionality": "regular",
+   "name": "NodeOperationError",
+   "node": {
+    "id": "01919eda-3ba6-4d85-baec-b4f8a2528d67",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "not a url",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [],
+   "message": "Invalid URL: not a url. URL must start with \"http\" or \"https\"."
+  },
+  "own_error": "setting"
+ },
+ "x-expr-syntax": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.set",
+   "typeVersion": 3.4,
+   "parameters": {
+    "mode": "manual",
+    "duplicateItem": false,
+    "assignments": {
+     "assignments": [
+      {
+       "id": "d4275e7c-d597-48ba-b94f-3b173ee4363a",
+       "name": "field",
+       "value": "={{ $json. }}",
+       "type": "string"
+      }
+     ]
+    },
+    "includeOtherFields": true,
+    "include": "all",
+    "options": {}
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391294417,
+   "context": {
+    "parameter": "assignments",
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeOperationError",
+   "node": {
+    "id": "b5fe5a16-4150-4e31-be4f-d653f7cc8351",
+    "name": "Failing",
+    "type": "n8n-nodes-base.set",
+    "typeVersion": 3.4,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "mode": "manual",
+     "duplicateItem": false,
+     "assignments": {
+      "assignments": [
+       {
+        "id": "d4275e7c-d597-48ba-b94f-3b173ee4363a",
+        "name": "field",
+        "value": "={{ $json. }}",
+        "type": "string"
+       }
+      ]
+     },
+     "includeOtherFields": true,
+     "include": "all",
+     "options": {}
+    }
+   },
+   "messages": [],
+   "message": "invalid syntax"
+  },
+  "own_error": "setting"
+ },
+ "x-http-expr-missing-node": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "={{ $('No such block').item.json.x }}",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "cause": "={{ $('No such block').item.json.x }}",
+   "level": "warning",
+   "shouldReport": false,
+   "tags": {},
+   "timestamp": 1796391294994,
+   "context": {
+    "runIndex": 0,
+    "itemIndex": 0,
+    "nodeCause": "No such block",
+    "descriptionKey": "nodeNotFound",
+    "parameter": "url"
+   },
+   "functionality": "regular",
+   "name": "ExpressionError",
+   "message": "Referenced node doesn't exist"
+  },
+  "own_error": "setting"
+ },
+ "x-http-expr-call-on-missing": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "={{ $json.nothing.toUpperCase() }}",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391295573,
+   "context": {},
+   "functionality": "regular",
+   "name": "NodeOperationError",
+   "node": {
+    "id": "d1bdd654-021e-495e-a93e-6242f4a1f625",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "={{ $json.nothing.toUpperCase() }}",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [],
+   "message": "URL parameter must be a string, got undefined"
+  },
+  "own_error": "setting"
+ },
+ "http-503": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "http://host.docker.internal:5799/503",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "description": "stub said 503",
+   "tags": {},
+   "timestamp": 1796391289197,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeApiError",
+   "node": {
+    "id": "699a768d-a52d-4482-88c5-fdead60c24ce",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://host.docker.internal:5799/503",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [
+    "503 - \"{\\\"message\\\":\\\"stub said 503\\\"}\""
+   ],
+   "httpCode": "503",
+   "message": "Service unavailable - try again later or consider setting this node to retry automatically (in the node settings)"
+  },
+  "own_error": null
+ },
+ "http-404": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "http://host.docker.internal:5799/404",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "description": "stub said 404",
+   "tags": {},
+   "timestamp": 1796391289787,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeApiError",
+   "node": {
+    "id": "cebb1d4a-8f55-4af5-a163-6464ed4991dc",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://host.docker.internal:5799/404",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [
+    "404 - \"{\\\"message\\\":\\\"stub said 404\\\"}\""
+   ],
+   "httpCode": "404",
+   "message": "The resource you are requesting could not be found"
+  },
+  "own_error": null
+ },
+ "http-401": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "http://host.docker.internal:5799/401",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "description": "stub said 401",
+   "tags": {},
+   "timestamp": 1796391292065,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeApiError",
+   "node": {
+    "id": "50a85618-09aa-45fc-8a72-7d5dda3a1b23",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://host.docker.internal:5799/401",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [
+    "401 - \"{\\\"message\\\":\\\"stub said 401\\\"}\""
+   ],
+   "httpCode": "401",
+   "message": "Authorization failed - please check your credentials"
+  },
+  "own_error": null
+ },
+ "http-unreachable": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "http://127.0.0.1:1/",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {},
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391290374,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeApiError",
+   "node": {
+    "id": "1e76fa2f-ead1-49fa-a592-47a7307b77c1",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://127.0.0.1:1/",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {},
+     "infoMessage": ""
+    }
+   },
+   "messages": [
+    "connect ECONNREFUSED 127.0.0.1:1",
+    "connect ECONNREFUSED 127.0.0.1:1"
+   ],
+   "httpCode": "ECONNREFUSED",
+   "message": "The service refused the connection - perhaps it is offline"
+  },
+  "own_error": null
+ },
+ "y-http-timeout": {
+  "block": {
+   "name": "Failing",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "parameters": {
+    "curlImport": "",
+    "method": "GET",
+    "url": "http://host.docker.internal:5799/slow",
+    "authentication": "none",
+    "provideSslCertificates": false,
+    "sendQuery": false,
+    "sendHeaders": false,
+    "sendBody": false,
+    "options": {
+     "timeout": 500
+    },
+    "infoMessage": ""
+   }
+  },
+  "error": {
+   "level": "warning",
+   "shouldReport": true,
+   "tags": {},
+   "timestamp": 1796391625130,
+   "context": {
+    "itemIndex": 0
+   },
+   "functionality": "regular",
+   "name": "NodeApiError",
+   "node": {
+    "id": "5f58573d-b0c1-4c10-b89e-0be16b0fbc69",
+    "name": "Failing",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "curlImport": "",
+     "method": "GET",
+     "url": "http://host.docker.internal:5799/slow",
+     "authentication": "none",
+     "provideSslCertificates": false,
+     "sendQuery": false,
+     "sendHeaders": false,
+     "sendBody": false,
+     "options": {
+      "timeout": 500
+     },
+     "infoMessage": ""
+    }
+   },
+   "messages": [
+    "timeout of 500ms exceeded",
+    "timeout of 500ms exceeded"
+   ],
+   "httpCode": "ECONNABORTED",
+   "message": "The connection was aborted, perhaps the server is offline"
+  },
+  "own_error": null
+ }
+}

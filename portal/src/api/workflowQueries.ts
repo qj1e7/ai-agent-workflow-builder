@@ -57,17 +57,24 @@ export function useRereadWorkflow(): (useCaseId: string) => void {
   }
 }
 
+/**
+ * The view the platform answered Pause, Resume, Restore or Put back with: held for the page, put in the list, and the lists read again.
+ * The sandbox change's words end with what runs meanwhile, which the move changed, so they are read again too.
+ */
+export function applyMovedView(queryClient: QueryClient, user: string, view: UseCaseView): void {
+  queryClient.setQueryData(keys.useCase(user, view.use_case_id), view)
+  void queryClient.invalidateQueries({ queryKey: keys.useCaseChange(user, view.use_case_id) })
+  changeList(queryClient, user, (list) => withView(list, view))
+  rereadWorkflowsAndWatchlist(queryClient)
+}
+
 export function useMoveWorkflow() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation({
     mutationFn: async ({ move, useCaseId }: { move: Move; useCaseId: string }) => unwrap(await post(client, move, useCaseId)),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.useCase(user, view.use_case_id), view)
-      changeList(queryClient, user, (list) => withView(list, view))
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
+    onSuccess: (view) => applyMovedView(queryClient, user, view),
   })
 }
 

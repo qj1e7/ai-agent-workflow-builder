@@ -7,7 +7,7 @@ import { QueryClient } from '@tanstack/react-query'
 import { keys, turnOffScheduleOptions } from './queries'
 import { ApiError } from './client'
 import type { ApiClient } from './client'
-import { applySavedView, madeBySetUp, saveScheduleOptions, setUpOffOptions, withView } from './workflowQueries'
+import { applyMovedView, applySavedView, madeBySetUp, saveScheduleOptions, setUpOffOptions, withView } from './workflowQueries'
 
 const NEWER = agentUseCase as UseCaseView
 const OLDER = watchlistUseCase as UseCaseView
@@ -35,6 +35,21 @@ describe('the cache after a schedule is saved', () => {
 
     expect(queryClient.getQueryData(keys.useCase('me', NEWER.use_case_id))).toEqual(saved)
     expect(queryClient.getQueryData(keys.useCases('me'))).toEqual([saved, OLDER])
+  })
+})
+
+describe('the cache after Pause, Resume or Put back', () => {
+  it('reads the workflow’s sandbox change again, whose words say whether it stays paused (walk 7, minor 3)', () => {
+    const queryClient = new QueryClient()
+    const paused = { ...NEWER, state: 'paused' as const }
+    queryClient.setQueryData(keys.useCase('me', NEWER.use_case_id), paused)
+    queryClient.setQueryData(keys.useCaseChange('me', NEWER.use_case_id), { change: { said: 'The test run didn’t pass, so the change didn’t go live. The workflow stays paused.' } })
+    const resumed = { ...NEWER, state: 'on' as const }
+
+    applyMovedView(queryClient, 'me', resumed)
+
+    expect(queryClient.getQueryData(keys.useCase('me', NEWER.use_case_id))).toEqual(resumed)
+    expect(queryClient.getQueryState(keys.useCaseChange('me', NEWER.use_case_id))?.isInvalidated).toBe(true)
   })
 })
 

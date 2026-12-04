@@ -20,6 +20,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from platform_api.db import Database
+from platform_api.orchestration.block_sources import own_error
 from platform_api.orchestration.n8n_calls import (
     Ended,
     ExecutionFacts,
@@ -655,6 +656,9 @@ class ExecutionRecord:
     data."""
     wait_till: datetime | None = None
     """When n8n wakes the execution by itself, while it waits."""
+    failed_with: Mapping[str, Any] | None = None
+    """n8n's error that ended the execution, as its record holds it. Read only with the
+    execution's data."""
 
 
 @dataclass(frozen=True)
@@ -1027,6 +1031,7 @@ def _record_of(execution: _ExecutionOut) -> ExecutionRecord:
         _running(execution),
         execution.workflow_data,
         execution.wait_till,
+        _fields(_at(execution.data, *result, "error")) or None,
     )
 
 
@@ -1617,8 +1622,17 @@ def _failed(execution_id: N8nExecutionId, record: ExecutionRecord) -> FailedExec
     named = [n for n in _nodes(workflow or {}) if n.get("name") == record.running]
     block = record.failed_block or (named[0] if named else None)
     waited = block is not None and record.ran.get(str(block.get("name"))) == "waiting"
+    own = None if end != "error" or not record.failed_with else own_error(record.failed_with, block)
     return FailedExecution(
-        execution_id, _facts(record), record.failed_node, record.error, block, changed, waited, end
+        execution_id,
+        _facts(record),
+        record.failed_node,
+        record.error,
+        block,
+        changed,
+        waited,
+        end,
+        own,
     )
 
 

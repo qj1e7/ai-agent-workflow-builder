@@ -693,3 +693,50 @@ def test_a_safety_stop_stored_before_the_words_turned_curly_gets_the_same_advice
         == explain_failure(now)
         != explain_failure(failure("SafetyDenied", False, "pending", "m"))
     )
+
+
+def block_stop(block: str | None, own_error: str | None = None) -> RunFailedData:
+    return RunFailedData.model_validate(
+        {
+            "stage": "working",
+            "reason": "WorkflowNodeError",
+            "retryable": True,
+            "message": f'"{block}" failed in n8n: m.',
+            "block": block,
+            "own_error": own_error,
+        }
+    )
+
+
+def test_a_block_stop_s_details_name_the_block_and_where_n8n_says_the_error_is():
+    """Walk 7: every block stop read "A workflow node could not reach the platform, or the
+    workflow was changed in a way that breaks it.", a guess that was untrue for a broken block.
+    The model is still asked for the cause of each."""
+    setting = block_stop("Set fields", "setting")
+    assert explain_failure(setting).likely_cause == (
+        "n8n stopped the run at “Set fields”, on an error in one of the block’s settings."
+    )
+    other = block_stop("HTTP Request")
+    assert explain_failure(other).likely_cause == (
+        "n8n stopped the run at “HTTP Request”. The failure text says what n8n reported."
+    )
+    unnamed = block_stop(None)
+    assert explain_failure(unnamed) == explain("WorkflowNodeError")
+    assert all(asks_the_model(stop) for stop in (setting, other, unnamed))
+
+
+def test_affected_never_says_the_block_the_run_stopped_at_ran_before_it_stopped():
+    """Walk 7 (S2-14, S3-07): "“Code in JavaScript” ran before the run stopped." named the block
+    the run stopped at. n8n's own block that stopped may have done part of its work first."""
+    code = block_stop("Code in JavaScript", "code")
+    alone = answers(code, check=CanRetry(True, ("Code in JavaScript",), ("Code in JavaScript",)))
+    assert alone.what_affected == (
+        "The run stopped at “Code in JavaScript”, which may have done part of its work first."
+    )
+    http = block_stop("HTTP Request")
+    ran = ("Post releases in Teams", "HTTP Request")
+    both = answers(http, check=CanRetry(True, ran, ran))
+    assert both.what_affected == (
+        "“Post releases in Teams” ran before the run stopped. The run stopped at “HTTP Request”, "
+        "which may have done part of its work first."
+    )

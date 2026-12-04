@@ -23,7 +23,7 @@ import { RecentRuns } from '../workflows/RecentRuns'
 import { emptyModel, foldWire, type RunModel } from './runModel'
 import { RunPill } from './RunPill'
 import { storyOf } from './useRunStory'
-import { stageFactsOf, type RunState } from './words'
+import { logRowsOf, stageFactsOf, stageWords, type RunState } from './words'
 
 const NAMES: Record<string, string> = { alice: 'Alice', bob: 'Bob' }
 const nameOf = (id: string) => NAMES[id] ?? id
@@ -37,6 +37,25 @@ const replay = (raw: readonly { run_id: string; seq: number }[], upTo = Infinity
 /** A run that ended where the line has no chat item for it: nobody answered, or n8n lost it. */
 const endedAs = (model: RunModel, phase: RunModel['phase']): RunModel => ({ ...model, phase, reached: [...model.reached, { spot: { at: 'done' }, at: model.chat.at(-1)?.at ?? model.reached[0]?.at ?? (0 as RunModel['reached'][number]['at']) }] })
 const view = (base: unknown, change: Record<string, unknown> = {}): RunView => ({ ...(base as object), ...change }) as RunView
+
+const PLATFORM = { kind: 'platform', id: 'platform', display: 'Platform' }
+/** Walk 7's run_01M90FA32BGKZZP2PTQDMYHS7J, as the platform logged it: a workflow that reads and tells, and has no step that writes. */
+const READ_AND_TELL = [
+  { run_id: 'run_rt', seq: 1, ts: '2026-12-04T12:08:51.019Z', actor: { kind: 'user', id: 'alice', display: 'Alice' }, summary: '', kind: 'run_created', data: { trigger: 'person', started_by: 'alice', use_case_id: 'uc_rt', use_case_version: 1 } },
+  { run_id: 'run_rt', seq: 2, ts: '2026-12-04T12:08:51.099Z', actor: PLATFORM, summary: '', kind: 'execution_linked', data: { mode: 'webhook', execution_id: '78' } },
+  { run_id: 'run_rt', seq: 3, ts: '2026-12-04T12:08:51.576Z', actor: PLATFORM, summary: '', kind: 'read', data: { line: 'Found 9 releases in GitHub.', block: 'Read latest releases', found: 9 } },
+  {
+    run_id: 'run_rt',
+    seq: 4,
+    ts: '2026-12-04T12:08:51.588Z',
+    actor: PLATFORM,
+    summary: '',
+    kind: 'told',
+    data: { line: 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.', block: 'Tell Teams channel', status: 'not_set_up' },
+  },
+  { run_id: 'run_rt', seq: 5, ts: '2026-12-04T12:08:55.164Z', actor: PLATFORM, summary: '', kind: 'run_succeeded', data: { outcome: 'nothing_to_write' } },
+]
+const readAndTell = replay(READ_AND_TELL)
 const DECISION = decisions.decisions[1] as PastDecisionView
 
 const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
@@ -69,7 +88,7 @@ function card(model: RunModel): string {
 }
 
 interface Case {
-  readonly state: RunState | 'nothing new'
+  readonly state: RunState | 'nothing to write'
   readonly model: RunModel
   readonly view: RunView
   readonly decision: Partial<PastDecisionView>
@@ -86,12 +105,12 @@ const CASES: readonly Case[] = [
   { state: 'acting', model: replay(success, 18), view: view(waitingView, { state: 'acting' }), decision: { run_state: 'acting', written: 0 }, pill: 'Running', words: /Creating the ticket/ },
   { state: 'succeeded', model: replay(success), view: view(doneView), decision: { run_state: 'succeeded', written: 1 }, pill: 'Done', words: /\b(1 ticket|MOCK-142) created\b/ },
   {
-    state: 'nothing new',
-    model: { ...replay(success), phase: { state: 'succeeded', outcome: 'nothing_to_write' }, written: [] },
+    state: 'nothing to write',
+    model: readAndTell,
     view: view(doneView, { outcome: 'nothing_to_write', written: [] }),
     decision: { run_state: 'succeeded', written: 0 },
-    pill: 'Nothing new',
-    words: /Nothing new to write/,
+    pill: 'Done',
+    words: /Nothing to write/,
   },
   { state: 'rejected', model: replay(rejected), view: view(rejectedView), decision: { run_state: 'rejected', written: 0, declined_by: 'bob' }, pill: 'Declined', words: /Nothing was written\./ },
   { state: 'failed', model: replay(failure), view: view(failedView), decision: { run_state: 'failed', written: 0 }, pill: 'Stopped', words: null },
@@ -146,4 +165,15 @@ describe('one run state, the same words on the card, the panel, the chat’s dec
       expect(decided, 'the chat’s decided card').toMatch(one.words)
     })
   }
+
+  it('never says nothing new about a run whose history says what it found (walk 7, S3-09 and S3-10)', () => {
+    expect(logRowsOf(readAndTell.chat, nameOf, []).map((row) => row.text)).toEqual(['Found 9 releases in GitHub.', 'Would have posted to CODESparks Ops. Nothing was sent: the Tell flow isn’t set up yet.'])
+    const places = {
+      card: text(card(readAndTell)),
+      page: stageWords(stageFactsOf(readAndTell), nameOf),
+      recent: text(wrap(<RecentRuns runs={[view(doneView, { outcome: 'nothing_to_write', written: [] })]} now={NOW} nameOf={nameOf} firstRun={null} />)),
+      decided: decisionSub({ ...DECISION, run_state: 'succeeded', written: 0 }, NOW, nameOf),
+    }
+    for (const [place, words] of Object.entries(places)) expect(words, place).not.toMatch(/\bnew\b/i)
+  })
 })

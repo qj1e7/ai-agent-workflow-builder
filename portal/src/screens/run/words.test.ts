@@ -296,11 +296,11 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ state: 'acting', count: 2, tickets: false })).toBe('Writing the changes')
   })
 
-  it('says what a finished run wrote and who said yes, and says so when nothing was new', () => {
+  it('says what a finished run wrote and who said yes, and only that there was nothing to write when it wrote nothing', () => {
     expect(stage({ count: 1, approvedBy: ['bob'] })).toBe('1 ticket created, approved by Bob')
     expect(stage({ count: 2, approvedBy: ['bob', 'alice'] })).toBe('2 tickets created, approved by Bob and Alice')
     expect(stage({ count: 1, tickets: false })).toBe('1 change written')
-    expect(stage({ count: 0 })).toBe('Nothing new to write')
+    expect(stage({ count: 0 }), 'a run that wrote nothing may still have found something (walk 7, S3-09)').toBe('Nothing to write')
   })
 
   it('says a declined run wrote nothing, and never says created', () => {
@@ -326,7 +326,7 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(runPill({ ...base, state: 'working' })).toEqual({ label: 'Running', tone: 'new' })
     expect(runPill({ ...base, state: 'awaiting_approval' })).toEqual({ label: 'Waiting for approval', tone: 'wait' })
     expect(runPill({ ...base, count: 1 })).toEqual({ label: 'Done', tone: 'ok' })
-    expect(runPill(base)).toEqual({ label: 'Nothing new', tone: 'quiet' })
+    expect(runPill(base), 'a run that ran to the end and wrote nothing is done too (walk 7, S3-09)').toEqual({ label: 'Done', tone: 'ok' })
     expect(runPill({ ...base, state: 'rejected' })).toEqual({ label: 'Declined', tone: 'quiet' })
   })
 })

@@ -84,6 +84,7 @@ from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, Role, RunId, SeedPerson, UserId
 from tests.conftest import PostgresUrls
 from tests.support import LOCAL_ENV
+from tests.test_block_errors import expression_stop
 from tests.test_checks_before_deploy import REPO, FakePlaces
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
@@ -309,19 +310,14 @@ class FixLab:
         await self.stop(use_case["use_case_id"], **stop)
         return str(use_case["use_case_id"])
 
-    async def stop(
-        self,
-        use_case_id: str,
-        reason: Any = "WorkflowNodeError",
-        message: str = "The ticket's title read a field that isn't there: tag",
-        retryable: bool = False,
-    ) -> None:
+    async def stop(self, use_case_id: str, failed: RunFailedData | None = None) -> None:
+        """The run stops as `failed` says, by default as the platform fails it when n8n says
+        Propose a ticket stopped on an expression in its own settings."""
+        if failed is None:
+            failed = await expression_stop({"name": PROPOSE, "type": TYPE_OF["propose"]})
         async with self.db.transaction("monitoring") as uow:
             created = RunCreatedData(
                 use_case_id=use_case_id, use_case_version=1, started_by=UserId("alice")
-            )
-            failed = RunFailedData(
-                stage="working", reason=reason, retryable=retryable, message=message
             )
             await self.log.append(
                 uow,
@@ -1289,6 +1285,7 @@ async def test_the_offer_says_why_not_in_the_words_the_start_would_refuse_with(f
         ("WriteFailed", "Jira said no.", False),
         ("TimedOut", "Waited too long.", True),
         ("WorkflowNodeError", "GitHub returned 503 three times.", True),
+        ("WorkflowNodeError", '"Propose a ticket" failed in n8n: m.', False),
     ],
 )
 async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refused(
@@ -1296,13 +1293,30 @@ async def test_a_stop_outside_the_workflow_is_offered_no_fix_and_a_start_is_refu
 ):
     """ADR 0055, section 1: only a stop whose cause is inside the workflow gets a fix. It is an
     allow-list: a key, n8n, the platform's own code, an outage and a write that failed get none."""
-    await fix_lab.set_up_and_stop(reason=reason, message=message, retryable=retryable)
+    stop = RunFailedData.model_validate(
+        {"stage": "working", "reason": reason, "retryable": retryable, "message": message}
+    )
+    await fix_lab.set_up_and_stop(failed=stop)
     offer = await fix_lab.fixes.offer(RUN)
     assert (offer.can, offer.why_not) == (False, NOT_IN_THE_WORKFLOW)
     refused = await fix_lab.ask(status=409)
     assert refused["detail"] == NOT_IN_THE_WORKFLOW
     assert fix_lab.runtime.started == []
     assert await fix_lab.fix_events() == []
+
+
+async def test_a_stop_on_a_block_s_own_error_is_offered_a_fix_though_it_can_be_retried(
+    fix_lab: FixLab,
+):
+    """Walk 7, blocker: every block failure can be retried, and Fix it for me was refused for
+    each one. The offer reads n8n's account of what failed, never whether a retry may go."""
+    await fix_lab.set_up_and_stop()
+    [stopped] = [e.data for e in await fix_lab.log.read_after(RUN, 0) if e.kind == "run_failed"]
+    assert isinstance(stopped, RunFailedData) and stopped.retryable
+    offer = await fix_lab.fixes.offer(RUN)
+    assert (offer.can, offer.why_not) == (True, None)
+    await fix_lab.ask()
+    assert len(fix_lab.runtime.started) == 1
 
 
 async def test_the_offer_says_why_when_the_workflow_wasn_t_drafted_here(fix_lab: FixLab):

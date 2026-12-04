@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
+import { useDeployAgain } from '../../api/draftedQueries'
 import { useDecisions, useHome, useWaitingPages } from '../../api/homeQueries'
 import { useDisplayName } from '../../api/people'
 import { useMe, useRun, useUseCases, useWatchlist } from '../../api/queries'
@@ -8,7 +9,7 @@ import { operatorsSay } from '../../shell/OperatorsNote'
 import { ButtonLink } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
-import { REFRESH_MS, rowsOf, viewerOf } from '../workflows/workflow'
+import { movedStep, REFRESH_MS, rowsOf, viewerOf } from '../workflows/workflow'
 import { behindWords, hasNewer, REFRESH_MS as WATCH_REFRESH } from '../software/software'
 import { useCapabilities } from '../../api/plannerQueries'
 import { ideasSay, needsSay, oneWorkflowSay, startingPoints, workflowsSay } from './answers'
@@ -51,7 +52,9 @@ export function CheckWorkflowsAnswer({ useCaseId, now, say }: { useCaseId: strin
   const asker = useAsker()
   const nameOf = useDisplayName()
   const [only] = rows?.length === 1 ? rows : []
-  const sentence = only ? oneWorkflowSay(only.useCase, now, nameOf, asker) : rows ? workflowsSay(rows, asker) : null
+  const moved = only?.useCase.state === 'changed_outside' && only.useCase.turned_off === 'system_moved'
+  const again = useDeployAgain(only?.useCase.use_case_id ?? '', moved)
+  const sentence = only ? oneWorkflowSay(only.useCase, now, nameOf, asker, movedStep(again.data)) : rows ? workflowsSay(rows, asker) : null
   useSaidOnce(sentence, say)
   if (!rows) {
     return (

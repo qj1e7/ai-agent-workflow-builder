@@ -12549,6 +12549,13 @@
         "title": "OptionsOut",
         "type": "object"
       },
+      "OwnError": {
+        "enum": [
+          "code",
+          "setting"
+        ],
+        "type": "string"
+      },
       "PackageIn": {
         "additionalProperties": false,
         "description": "A package on a registry the team installs from (ADR 0025).",
@@ -16037,6 +16044,17 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "own_error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnError"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where n8n says the block stopped on its own error: in its code, or in one of its settings, an expression in one included. Then the cause is inside the workflow (ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as an answer from where the block called, and on runs from before."
           },
           "reason": {
             "$ref": "#/components/schemas/FailureReason"

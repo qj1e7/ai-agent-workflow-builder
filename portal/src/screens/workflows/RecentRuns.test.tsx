@@ -55,9 +55,9 @@ describe('the recent runs of a workflow', () => {
     expect(render([done as RunView])).toContain('>Recent runs</h2>')
   })
 
-  it('says a run in progress is running, and one that wrote nothing is Nothing new', () => {
+  it('says a run in progress is running, and one that wrote nothing is done with nothing to write', () => {
     expect(text(render([scheduled as RunView]))).toContain('Running')
-    expect(text(render([{ ...(done as RunView), outcome: 'nothing_to_write', written: [] } as RunView]))).toContain('Nothing new to write Nothing new')
+    expect(text(render([{ ...(done as RunView), outcome: 'nothing_to_write', written: [] } as RunView]))).toContain('Nothing to write Done')
   })
 
   it('show the newest ones first and offer the older ones on request', () => {

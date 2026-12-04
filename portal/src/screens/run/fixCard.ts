@@ -66,13 +66,15 @@ const ASK_AGAIN: ReadonlySet<FixStage> = new Set(['declined', 'dropped'])
 
 /**
  * What a stopped run offers about a fix, from the platform's own answer to whether one can start (the run's fix_offer). An
- * Operator gets the button when it can, and the platform's reason when it can't. An Approver reads why they can't ask, and
- * nothing when a fix couldn't start anyway. Nothing shows while a fix is under way or done, and again only after a no.
+ * Operator gets the button when it can, beside Retry too, since a block whose own code broke may also be retried. When it can't,
+ * an Operator reads the platform's reason only where Report to support is the next step: beside Retry, Retry is the step. An
+ * Approver reads why they can't ask, and nothing when a fix couldn't start anyway. Nothing shows while a fix is under way or done,
+ * and again only after a no.
  */
 export function askFix({ operator, next, offer, stage }: { operator: boolean; next: NextStep | undefined; offer: FixOffer | null | undefined; stage: FixStage | null }): Ask | null {
-  if (next !== 'report' || offer === null || offer === undefined) return null
+  if (offer === null || offer === undefined) return null
   if (stage !== null && !ASK_AGAIN.has(stage)) return null
-  if (!offer.can) return operator && offer.why_not !== null && offer.why_not !== FIX_OFF ? { is: 'note', words: offer.why_not } : null
+  if (!offer.can) return next === 'report' && operator && offer.why_not !== null && offer.why_not !== FIX_OFF ? { is: 'note', words: offer.why_not } : null
   return operator ? { is: 'button' } : { is: 'note', words: ONLY_OPERATORS }
 }
 

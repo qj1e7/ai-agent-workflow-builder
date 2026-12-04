@@ -28,6 +28,7 @@ from platform_api.wire import (
     FailureReason,
     FailureStage,
     Leg,
+    OwnError,
     RunOutcome,
     StepName,
     StepOutcome,
@@ -183,6 +184,13 @@ class RunFailedData(WireModel):
         description="The block the run stopped at, by its name in n8n: the block whose call the "
         "platform refused, or the one n8n says failed. Null when no block is known, such as when "
         "n8n never took the start, and on runs from before.",
+    )
+    own_error: OwnError | None = Field(
+        default=None,
+        description="Where n8n says the block stopped on its own error: in its code, or in one "
+        "of its settings, an expression in one included. Then the cause is inside the workflow "
+        "(ADR 0055, section 1), whether or not a retry may go. Null for any other stop, such as "
+        "an answer from where the block called, and on runs from before.",
     )
 
 

@@ -272,7 +272,8 @@
       "reason": "AgentError",
       "retryable": true,
       "message": "UpstreamUnavailable: Could not check LangGraph: GitHub returned 503 Service Unavailable three times",
-      "block": null
+      "block": null,
+      "own_error": null
     }
   }
 ]
