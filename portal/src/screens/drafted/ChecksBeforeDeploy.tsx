@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { isOperator } from '../../api/me'
 import { useMe } from '../../api/queries'
 import type { CheckView, DraftedWorkflowView } from '../../api/types'
@@ -86,7 +86,7 @@ function SystemFixing({ check, operator }: { check: CheckView; operator: boolean
   )
 }
 
-function CheckRow({ view, check, operator }: { view: DraftedWorkflowView | undefined; check: CheckView; operator: boolean }) {
+function CheckRow({ view, check, operator, notFound }: { view: DraftedWorkflowView | undefined; check: CheckView; operator: boolean; notFound: ReactNode }) {
   const { mark, ok } = STATES[check.state]
   const setting = check.state === 'not_found' ? view?.settings.find((candidate) => candidate.id === check.setting) : undefined
   return (
@@ -100,6 +100,7 @@ function CheckRow({ view, check, operator }: { view: DraftedWorkflowView | undef
           {check.state === 'not_found' && setting ? <> {PICK_ONE_WORDS}</> : null}
         </span>
         {view && setting ? <AnswerPicks view={view} setting={setting} /> : null}
+        {check.state === 'not_found' && !setting && notFound ? <span className={styles['picks']}>{notFound}</span> : null}
         {check.state === 'not_added' || check.state === 'not_working' ? <SystemFixing check={check} operator={operator} /> : null}
       </span>
     </li>
@@ -108,9 +109,10 @@ function CheckRow({ view, check, operator }: { view: DraftedWorkflowView | undef
 
 /**
  * The lines themselves, under their heading. A drafted card passes its view, so a place not found can be picked again there. A set-up
- * card, a change and a fix pass only their checks: each has its own way to answer.
+ * card, a change and a fix pass only their checks: each has its own way to answer. `notFound` is that way for a place not found, as a
+ * change's button to its sandbox copy, drawn on the line itself.
  */
-export function CheckLines({ checks, view }: { checks: readonly CheckView[]; view?: DraftedWorkflowView }) {
+export function CheckLines({ checks, view, notFound = null }: { checks: readonly CheckView[]; view?: DraftedWorkflowView; notFound?: ReactNode }) {
   const operator = isOperator(useMe().data)
   if (checks.length === 0) return null
   return (
@@ -118,7 +120,7 @@ export function CheckLines({ checks, view }: { checks: readonly CheckView[]; vie
       <p className={styles['checksHead']}>{CHECKS_HEADING}</p>
       <ul className={styles['parts']} aria-label={CHECKS_HEADING}>
         {checks.map((check, index) => (
-          <CheckRow key={`${check.state}-${check.system}-${String(index)}`} view={view} check={check} operator={operator} />
+          <CheckRow key={`${check.state}-${check.system}-${String(index)}`} view={view} check={check} operator={operator} notFound={notFound} />
         ))}
       </ul>
     </div>

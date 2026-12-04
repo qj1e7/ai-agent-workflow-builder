@@ -52,6 +52,7 @@ from platform_api.orchestration.node_classes import (
 )
 from platform_api.orchestration.platform_addresses import PlatformAddresses, host_of
 from platform_api.orchestration.platform_keys import KEY_FOR_TYPE, NO_KEY, MadeKey
+from platform_api.orchestration.system_catalogue import CATALOGUE, Form
 
 type Document = dict[str, Any]
 
@@ -1218,10 +1219,14 @@ def _keys(flow: Flow, keys: Mapping[str, MadeKey]) -> Iterable[Finding]:
             takes = () if spec is None else tuple(spec.by_kind)
             ours = {key for key, made in keys.items() if made.kind in takes}
             if not ours:
-                yield _found(
+                added = added_on_settings(block.type)
+                yield Finding(
                     "no_platform_key",
                     block.name,
                     f'"{block.name}" has no key: the platform has none for it.',
+                    clears=None
+                    if added is None
+                    else NeedsASetting(f"An Operator adds {added} on Settings, Systems."),
                 )
             elif not any(
                 isinstance(named, dict) and named.get("id") in ours
@@ -1740,6 +1745,16 @@ class Note:
 type Clears = FixedForYou | NeedsAnAnswer | NeedsASetting | CantRun | Note
 """Who clears a finding, which is also its fate: a Note runs, FixedForYou is put right whenever
 code lays a version out and stops one that still breaks it, and every other stops."""
+
+
+def added_on_settings(block_type: str) -> str | None:
+    """The system an Operator adds on Settings, Systems for a block of this type, by the name the
+    page gives it, or None when nobody can there, as for a system that signs in through an app
+    the platform doesn't have yet (walk 4, minor 8)."""
+    for system in CATALOGUE.values():
+        if block_type in system.blocks and isinstance(system.setup, Form):
+            return system.name
+    return None
 
 
 def _only_in_settings(kind: str) -> NeedsASetting:

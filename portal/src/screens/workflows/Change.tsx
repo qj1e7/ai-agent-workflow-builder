@@ -98,7 +98,9 @@ export function ChangeBanner({ useCaseId, offer, primary }: { readonly useCaseId
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} />
       </div>
       {!change.can_deploy && change.why_not_deploy && (change.state === 'read_back' || change.state === 'checked') ? <p className={styles['small']}>{change.why_not_deploy}</p> : null}
-      {change.state === 'read_back' || change.state === 'checked' ? <CheckLines checks={change.checks ?? []} /> : null}
+      {change.state === 'read_back' || change.state === 'checked' ? (
+        <CheckLines checks={change.checks ?? []} notFound={<MakeASandboxCopy useCaseId={useCaseId} offer={offer} leads={false} running={false} />} />
+      ) : null}
     </div>
   )
 }
