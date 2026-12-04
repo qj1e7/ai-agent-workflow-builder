@@ -815,6 +815,15 @@ describe('the status banner', () => {
     expect(needsFix(stuck)).toBe(true)
   })
 
+  it('says why a workflow no deploy record counts for starts no run, with the way back, and offers no Run now', () => {
+    const words = 'Its version in use was never deployed to live, so every run is refused. An Operator can change it through the sandbox and deploy the change to live.'
+    const unrecorded = { ...on, not_deployed: words } as UseCaseView
+    expect(bannerOf(facts({ useCase: unrecorded }))).toEqual({ tone: 'bad', text: words, action: null })
+    expect(bannerOf(facts({ useCase: { ...unrecorded, state: 'paused' } })).text, 'Resume won’t make it run').toBe(words)
+    expect(nextRunWords(unrecorded, NOW)).toBe('Not running')
+    expect(controlsOf(unrecorded, ALICE)).toEqual(['pause', 'delete'])
+  })
+
   it('says a workflow with no schedule runs only when you press Run now, and never while Run now can’t start it', () => {
     expect(bannerOf(facts({ useCase: AGENTS })).text).toBe('On. Runs only when you press Run now.')
     expect(bannerOf(facts({ useCase: { ...AGENTS, start_refused: NO_START } })).text).toBe('On.')
