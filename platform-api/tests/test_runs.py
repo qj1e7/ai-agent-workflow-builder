@@ -428,3 +428,12 @@ def test_each_node_call_moves_the_working_deadline_on():
     assert working.touch(LATER) == Working(
         RUN, HOLDER, 1, 1, LATER + DEADLINES[Working], NOW + CALLBACK_LIFETIME
     )
+
+
+def test_a_test_run_n8n_ran_to_its_end_never_says_it_reached_an_approval_step():
+    """Walk 4, major 1: a test run of a workflow with no Ask an Approver step read "Test run
+    passed up to the approval step." A run that no block of ours called never reached one."""
+    moved = PENDING.passed_test()
+
+    assert moved.state == Succeeded(RUN, Outcome.TEST_PASSED, ())
+    assert [e.summary for e in moved.events] == ["Test run passed. Nothing was written."]
