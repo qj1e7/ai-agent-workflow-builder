@@ -140,6 +140,8 @@ class FakeWaker:
     def __init__(self, refusals: int = 0) -> None:
         self.refusals = refusals
         self.wakes: list[tuple[HeldWait, ApprovalId, WakeDecision]] = []
+        self.passed: list[tuple[Mapping[str, Any], ...]] = []
+        """The items each wake passed on, in turn."""
 
     async def wake(
         self,
@@ -152,6 +154,7 @@ class FakeWaker:
             self.refusals -= 1
             raise DispatchFailure("n8n answered the wake with 404")
         self.wakes.append((held, request_id, decision))
+        self.passed.append(tuple(items))
         return Delivered()
 
 
@@ -619,6 +622,19 @@ async def test_practice_asks_while_another_run_of_the_workflow_waits_where_live_
     second = await practice.ask(HELD, approver="no_answer", execution="42")
     assert isinstance(first, Waiting) and isinstance(second, Waiting)
     assert len(practice.waker.wakes) == 2
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("approver", "passed"), [("yes", HELD), ("no", ()), ("no_answer", ())])
+async def test_yes_passes_on_the_items_the_step_held_as_platform_api_s_wake_does(
+    approver: WakeDecision, passed: tuple[Mapping[str, Any], ...]
+) -> None:
+    """The Fable review of W11b, minor 4. Practice woke the step with no items, so the steps
+    after its Yes exit got the decision in place of the run's items, and could go another way
+    than live."""
+    practice = Practice()
+    assert isinstance(await practice.ask(HELD, approver=approver), Waiting)
+    assert practice.waker.passed == [passed]
 
 
 @pytest.mark.parametrize("approver", ["yes", "no", "no_answer"])

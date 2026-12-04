@@ -629,8 +629,8 @@ class SimulatedCalls:
     ) -> CallResult:
         """As platform-api's ask: with nothing proposed, the block leaves by Nothing to change,
         unless the version's step asks then too, and items an Approver can't be shown in full
-        stop the run there (the Fable review of W11b, minor 3). Otherwise it waits, and the
-        scenario's answer wakes it. Unlike platform-api's,
+        stop the run there. Otherwise it waits, and the scenario's answer wakes it, passing the
+        items on with a yes (the Fable review of W11b, minors 3 and 4). Unlike platform-api's,
         it never skips a run while another run of the workflow waits: a simulation runs one
         scenario at a time, each on a copy of its own."""
         if not run.proposed and call.node_name not in scenario.asks_with_nothing_proposed:
@@ -640,7 +640,8 @@ class SimulatedCalls:
         request = ApprovalId(new_id("simapr"))
         run.approver = scenario.approver
         held = HeldWait(call.execution_id, asked.resume_url)
-        self._spawn(self._wake(run, held, request, scenario.approver))
+        passed = asked.items if scenario.approver == "yes" else ()
+        self._spawn(self._wake(run, held, request, scenario.approver, passed))
         return Waiting(request)
 
     def _spawn(self, work: Coroutine[Any, Any, None]) -> None:
@@ -649,12 +650,17 @@ class SimulatedCalls:
         task.add_done_callback(self._wakes.discard)
 
     async def _wake(
-        self, run: SimulatedRun, held: HeldWait, request: ApprovalId, decision: WakeDecision
+        self,
+        run: SimulatedRun,
+        held: HeldWait,
+        request: ApprovalId,
+        decision: WakeDecision,
+        items: Sequence[Mapping[str, Json]],
     ) -> None:
         await self._sleep(WAKE_DELAY)
         for _ in range(WAKE_TRIES):
             try:
-                answer = await self._waker.wake(held, request, decision)
+                answer = await self._waker.wake(held, request, decision, items)
             except DispatchFailure:
                 await self._sleep(WAKE_GAP)
                 continue
