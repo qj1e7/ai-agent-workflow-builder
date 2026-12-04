@@ -720,6 +720,17 @@ class RolesNow(Protocol):
     async def roles_now(self, uow: UnitOfWork, person_id: UserId) -> frozenset[Role] | None: ...
 
 
+def _answered(run_id: RunId, task: asyncio.Future[RetryCheck]) -> RetryCheck:
+    """A list's answer from one run's check. A check that broke fails only its own run, and its
+    error is read here, so asyncio never reports it as never retrieved."""
+    if not task.done() or task.cancelled():
+        return NOT_CHECKED_IN_TIME
+    if (error := task.exception()) is not None:
+        log.warning("could not check whether run %s can be retried", run_id, exc_info=error)
+        return CannotRetry(NOT_CHECKED)
+    return task.result()
+
+
 class Orchestrator:
     def __init__(
         self,
@@ -1501,8 +1512,8 @@ class Orchestrator:
         """Each stopped run with the check the press would make now. Read after the run's own
         transaction, so n8n is never asked while one is open. The runs are checked together, a
         few at a time, and a list waits for them only `list_check_wait`: a run whose check
-        doesn't answer by then offers no Retry there. `in_full` waits for every check, as the
-        run's own page does."""
+        doesn't answer by then offers no Retry there, nor does one whose check broke. `in_full`
+        waits for every check, as the run's own page does."""
         stopped = [
             (d.record, d.record.state) for d in details if isinstance(d.record.state, Failed)
         ]
@@ -1521,14 +1532,11 @@ class Orchestrator:
         asked = {r.run_id: asyncio.ensure_future(check(r, state)) for r, state in stopped}
         wait = None if in_full else self._retry.list_check_wait.total_seconds()
         try:
-            _, late = await asyncio.wait(asked.values(), timeout=wait)
+            await asyncio.wait(asked.values(), timeout=wait)
         finally:
             for task in asked.values():
                 task.cancel()
-        checks = {
-            run_id: NOT_CHECKED_IN_TIME if task in late else task.result()
-            for run_id, task in asked.items()
-        }
+            checks = {run_id: _answered(run_id, task) for run_id, task in asked.items()}
         return [replace(d, retry=checks.get(d.record.run_id)) for d in details]
 
     async def _detail(self, uow: UnitOfWork, record: RunRecord) -> RunDetail:
