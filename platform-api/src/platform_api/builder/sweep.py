@@ -64,7 +64,7 @@ from platform_api.builder.lifecycle import (
 )
 from platform_api.builder.moves import RESTORE_ASK_LIVES
 from platform_api.builder.use_case_simulations import UseCaseSimulations
-from platform_api.builder.versions import NO_CHANGE, changes_between, run_digest
+from platform_api.builder.versions import NO_CHANGE, changes_between, digest_again, run_digest
 from platform_api.db import Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
     GRADING_RULES,
@@ -396,6 +396,9 @@ class VersionsSweep:
         row = await (await uow.conn.execute(mine, (use_case_id,))).fetchone()
         if row is None:
             return None
+        if again := await digest_again(uow.conn, use_case_id):
+            log.info("digested the versions of %s again under this release's rule", use_case_id)
+            row["digest"] = again.get(row["digest"], row["digest"])
         workflow_id = row["n8n_workflow_id"]
         workflow = await self._n8n.look(workflow_id)
         if isinstance(lifecycle_of(row), Draft):
