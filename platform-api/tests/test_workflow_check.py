@@ -389,7 +389,7 @@ def test_a_yes_turned_off_in_n8n_is_no_yes() -> None:
     result = grade(turned_off(release_check(), "Ask an Approver"), ERROR_WORKFLOW, TEAM_ZONE)
     assert result.grade == "can_run"
     assert [f.text for f in result.findings] == [
-        '"Create ticket" makes its changes with no approval on each run.'
+        "“Create ticket” makes its changes with no approval on each run."
     ]
 
 
@@ -491,7 +491,7 @@ def test_a_block_n8n_loads_that_the_checker_can_t_describe_is_a_risk_note(
     """n8n loads every built-in block (ADR 0051, build step 12), so it runs this one as it is
     once the version is deployed. The Approver reads the note (ADR 0061, section 5)."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("operation_off", f'"Off" uses {block_type}, which the checker can’t describe.', False)
+        ("operation_off", f"“Off” uses {block_type}, which the checker can’t describe.", False)
     ]
 
 
@@ -510,7 +510,7 @@ def test_a_block_n8n_loads_that_can_t_run_here_says_why_and_runs_anyway(
 ) -> None:
     [(rule, text, runs_anyway)] = off_findings(with_block(release_check(), block_type, "Held"))
     assert (rule, runs_anyway) == ("block_held", True)
-    assert text.startswith(f'"Held" uses {block_type}, which can’t run on this platform. {because}')
+    assert text.startswith(f"“Held” uses {block_type}, which can’t run on this platform. {because}")
 
 
 @pytest.mark.parametrize(
@@ -533,7 +533,7 @@ def test_a_block_n8n_does_not_load_can_t_run_and_never_runs(block_type: str) -> 
     """The Fable review of DG10, minor 6: a name in n8n's package or ours that the image doesn't
     serve loads no more than a community block, so the deploy page must not say it runs."""
     assert off_findings(with_block(release_check(), block_type, "Off")) == [
-        ("block_off", f'"Off" uses {block_type}, which our n8n doesn’t load.', False)
+        ("block_off", f"“Off” uses {block_type}, which our n8n doesn’t load.", False)
     ]
 
 
@@ -544,12 +544,12 @@ CANT_DESCRIBE = "the checker can’t describe"
 @pytest.mark.parametrize(
     ("version", "parameters", "says"),
     [
-        (9, {}, f'"Date" uses version 9 of {DATE}, which nobody here has checked.'),
-        (None, {}, f'"Date" uses version None of {DATE}, which nobody here has checked.'),
-        ("2", {}, f'"Date" uses version 2 of {DATE}, which nobody here has checked.'),
-        (1, {}, f'"Date" uses version 1 of {DATE}, which nobody here has checked.'),
-        (2, {"operation": "teleport"}, f'"Date" does something {CANT_DESCRIBE}: teleport.'),
-        (2, {"operation": 3}, f'"Date" does something {CANT_DESCRIBE}: 3.'),
+        (9, {}, f"“Date” uses version 9 of {DATE}, which nobody here has checked."),
+        (None, {}, f"“Date” uses version None of {DATE}, which nobody here has checked."),
+        ("2", {}, f"“Date” uses version 2 of {DATE}, which nobody here has checked."),
+        (1, {}, f"“Date” uses version 1 of {DATE}, which nobody here has checked."),
+        (2, {"operation": "teleport"}, f"“Date” does something {CANT_DESCRIBE}: teleport."),
+        (2, {"operation": 3}, f"“Date” does something {CANT_DESCRIBE}: 3."),
     ],
     ids=["unknown-version", "no-version", "version-as-text", "version-off", "unknown", "no-text"],
 )
@@ -567,7 +567,7 @@ def test_an_operation_classed_off_is_off_and_the_default_is_the_one_n8n_runs() -
     assert findings(kept) == [], "it removes duplicate items, n8n's default"
     node(kept, "Dedupe")["parameters"] = {"operation": "clearDeduplicationHistory"}
     assert findings(kept) == [
-        f'"Dedupe" does something {CANT_DESCRIBE}: clearDeduplicationHistory.'
+        f"“Dedupe” does something {CANT_DESCRIBE}: clearDeduplicationHistory."
     ]
 
 
@@ -587,7 +587,7 @@ def test_an_expression_in_what_a_block_does_is_off(
     picked = with_block(
         release_check(), block_type, "Picked", version=version, parameters=parameters
     )
-    assert findings(picked) == ['"Picked" picks what it does with an expression.']
+    assert findings(picked) == ["“Picked” picks what it does with an expression."]
 
 
 def test_a_workflow_that_nothing_starts_needs_a_fix() -> None:
@@ -697,9 +697,9 @@ def test_a_schedule_whose_next_run_n8n_decides_is_a_risk_note(interval: dict[str
 @pytest.mark.parametrize(
     ("rule", "said"),
     [
-        ({}, '"Daily 8:00" leaves its hour or minute for n8n to pick.'),
-        ({"interval": [None]}, '"Daily 8:00" leaves its hour or minute for n8n to pick.'),
-        ({"interval": []}, '"Daily 8:00" has no time to run.'),
+        ({}, "“Daily 8:00” leaves its hour or minute for n8n to pick."),
+        ({"interval": [None]}, "“Daily 8:00” leaves its hour or minute for n8n to pick."),
+        ({"interval": []}, "“Daily 8:00” has no time to run."),
     ],
 )
 def test_a_rule_with_no_interval_runs_at_a_time_n8n_picks_and_an_empty_one_never(
@@ -747,7 +747,7 @@ def test_a_merge_by_sql_is_one_the_checker_can_t_describe() -> None:
     merge = with_block(release_check(), "n8n-nodes-base.merge", "Merge", version=3.2)
     assert graded(merge) == "can_run", "it appends, n8n's default, when the mode is left out"
     node(merge, "Merge")["parameters"] = {"mode": "combineBySql"}
-    assert findings(merge) == [f'"Merge" does something {CANT_DESCRIBE}: combineBySql.']
+    assert findings(merge) == [f"“Merge” does something {CANT_DESCRIBE}: combineBySql."]
 
 
 def test_a_tell_elsewhere_needs_a_fix() -> None:
@@ -933,7 +933,7 @@ def test_a_notice_to_a_place_an_expression_picks_is_off(channel: Any, where: str
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = channel
     assert notice_findings(document) == [
-        ('"Tell Slack" posts to a place an expression picks.', False)
+        ("“Tell Slack” posts to a place an expression picks.", False)
     ]
 
 
@@ -953,7 +953,7 @@ def test_a_notice_written_with_an_expression_is_off(where: str, value: Any) -> N
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = value
     assert notice_findings(document) == [
-        ('"Tell Slack" writes its message with an expression.', False)
+        ("“Tell Slack” writes its message with an expression.", False)
     ]
 
 
@@ -961,7 +961,7 @@ def test_a_notice_whose_blocks_the_checker_can_t_read_is_off() -> None:
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["blocksUi"] = '{"blocks": [<!channel>'
     assert notice_findings(document) == [
-        ('"Tell Slack" has a message the checker can’t read.', False)
+        ("“Tell Slack” has a message the checker can’t read.", False)
     ]
 
 
@@ -979,25 +979,25 @@ def test_an_email_s_copy_to_an_address_an_expression_picks_is_off() -> None:
             "additionalFields": {"ccRecipients": "={{ $json.who }}"},
         },
     )
-    assert ('"Email" posts to a place an expression picks.', False) in (notice_findings(document))
+    assert ("“Email” posts to a place an expression picks.", False) in (notice_findings(document))
 
 
 @pytest.mark.parametrize(
     ("parameters", "says"),
     [
-        ({"operation": "create"}, f'"Read tickets" does something {CANT_DESCRIBE}: issue create.'),
-        ({}, f'"Read tickets" does something {CANT_DESCRIBE}: issue create.'),
+        ({"operation": "create"}, f"“Read tickets” does something {CANT_DESCRIBE}: issue create."),
+        ({}, f"“Read tickets” does something {CANT_DESCRIBE}: issue create."),
         (
             {"resource": "issueComment", "operation": "add"},
-            f'"Read tickets" does something {CANT_DESCRIBE}: issueComment add.',
+            f"“Read tickets” does something {CANT_DESCRIBE}: issueComment add.",
         ),
         (
             {"operation": "={{ $json.what }}"},
-            '"Read tickets" picks what it does with an expression.',
+            "“Read tickets” picks what it does with an expression.",
         ),
         (
             {"resource": "={{ 'user' }}", "operation": "get"},
-            '"Read tickets" picks what it does with an expression.',
+            "“Read tickets” picks what it does with an expression.",
         ),
     ],
     ids=[
@@ -1022,25 +1022,25 @@ def test_a_key_the_platform_did_not_make_needs_a_fix_that_runs_anyway() -> None:
     document = release_notice()
     node(document, "Tell Slack")["credentials"] = {"slackApi": {"id": "aliceSlack", "name": "Mine"}}
     assert notice_findings(document) == [
-        ('"Tell Slack" does not use the platform’s key.', False),
-        ('"Tell Slack" uses a key the platform did not make.', True),
+        ("“Tell Slack” does not use the platform’s key.", False),
+        ("“Tell Slack” uses a key the platform did not make.", True),
     ]
     reads = jira_read(release_notice(), {"operation": "get"}, key="aliceJira")
-    assert ('"Read tickets" uses a key the platform did not make.', True) in notice_findings(reads)
+    assert ("“Read tickets” uses a key the platform did not make.", True) in notice_findings(reads)
 
 
 def test_a_key_named_by_name_only_is_not_the_platform_s() -> None:
     document = release_notice()
     node(document, "Tell Slack")["credentials"] = {"slackApi": {"name": "The platform's Slack key"}}
-    assert ('"Tell Slack" uses a key the platform did not make.', True) in notice_findings(document)
+    assert ("“Tell Slack” uses a key the platform did not make.", True) in notice_findings(document)
 
 
 def test_without_the_platform_s_keys_every_key_is_someone_else_s() -> None:
     """Fail closed: a grade that is not told the platform's keys trusts none."""
     graded = grade(release_notice(), ERROR_WORKFLOW, TEAM_ZONE)
     assert [f.text for f in graded.findings] == [
-        '"Tell Slack" has no key: the platform has none for it.',
-        '"Tell Slack" uses a key the platform did not make.',
+        "“Tell Slack” has no key: the platform has none for it.",
+        "“Tell Slack” uses a key the platform did not make.",
     ]
     assert graded.grade == "cant_run"
 
@@ -1050,20 +1050,20 @@ def test_a_platform_key_in_another_block_s_slot_needs_a_fix() -> None:
     document = release_notice()
     node(document, "Tell Slack")["credentials"] = {"slackOAuth2Api": {"id": SLACK_KEY, "name": "x"}}
     assert notice_findings(document) == [
-        ('"Tell Slack" uses a platform key made for another block.', False)
+        ("“Tell Slack” uses a platform key made for another block.", False)
     ]
 
 
 def test_a_key_on_one_of_our_own_blocks_is_not_the_platform_s_either() -> None:
     document = release_notice()
     node(document, "Compare")["credentials"] = {"slackApi": {"id": "aliceSlack", "name": "x"}}
-    assert ('"Compare" uses a key the platform did not make.', True) in notice_findings(document)
+    assert ("“Compare” uses a key the platform did not make.", True) in notice_findings(document)
 
 
 def test_a_block_n8n_loads_but_the_platform_has_not_classed_needs_a_fix_that_runs_anyway() -> None:
     document = with_block(release_notice(), "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     assert notice_findings(document) == [
-        ('"Post it" uses n8n-nodes-base.httpRequest, which the checker can’t describe.', False)
+        ("“Post it” uses n8n-nodes-base.httpRequest, which the checker can’t describe.", False)
     ]
 
 
@@ -1080,7 +1080,7 @@ def test_an_older_version_of_a_system_block_is_off_and_runs_anyway(
 ) -> None:
     document = with_block(release_notice(), block_type, "Old", "Newer?", version)
     assert notice_findings(document) == [
-        (f'"Old" uses version {version:g} of {block_type}, which nobody here has checked.', False)
+        (f"“Old” uses version {version:g} of {block_type}, which nobody here has checked.", False)
     ]
 
 
@@ -1100,18 +1100,18 @@ def test_a_block_for_a_system_with_no_platform_key_needs_a_fix() -> None:
         },
     )
     assert notice_findings(document) == [
-        ('"Tell Teams" has no key: the platform has none for it.', False)
+        ("“Tell Teams” has no key: the platform has none for it.", False)
     ]
     assert notice_findings(release_notice(), {JIRA_KEY: made_key("jira", PAT, True)}) == [
-        ('"Tell Slack" has no key: the platform has none for it.', False),
-        ('"Tell Slack" uses a key the platform did not make.', True),
+        ("“Tell Slack” has no key: the platform has none for it.", False),
+        ("“Tell Slack” uses a key the platform did not make.", True),
     ]
 
 
 def test_a_block_with_its_key_taken_off_does_not_use_the_platform_s_key() -> None:
     document = release_notice()
     del node(document, "Tell Slack")["credentials"]
-    assert notice_findings(document) == [('"Tell Slack" does not use the platform’s key.', False)]
+    assert notice_findings(document) == [("“Tell Slack” does not use the platform’s key.", False)]
 
 
 FEED = "https://azure.microsoft.com/en-us/updates/feed/"
@@ -1169,7 +1169,7 @@ def test_a_feed_whose_address_an_expression_picks_is_a_risk_note(url: str) -> No
     n8n's SSRF protection still judges the address when it runs."""
     document = n8n_read("n8n-nodes-base.rssFeedRead", 1.2, {"url": url}, "Read feed")
     assert run_findings(document) == [
-        ("address_by_expression", '"Read feed" calls an address the run’s data picks.', False)
+        ("address_by_expression", "“Read feed” calls an address the run’s data picks.", False)
     ]
     assert isinstance(FLAG_RULES["address_by_expression"].clears, Note)
 
@@ -1318,12 +1318,12 @@ def test_a_password_in_an_address_stops_as_a_key_and_never_shows() -> None:
         (
             True,
             "operation_off",
-            '"Read feed" does something the checker can’t describe: options.ignoreSSL.',
+            "“Read feed” does something the checker can’t describe: options.ignoreSSL.",
         ),
         (
             "={{ $json.insecure }}",
             "picked_by_expression",
-            '"Read feed" picks what it does with an expression.',
+            "“Read feed” picks what it does with an expression.",
         ),
     ],
     ids=["on", "set-by-an-expression"],
@@ -1347,7 +1347,7 @@ def test_a_key_on_a_block_that_needs_none_is_one_the_platform_did_not_make() -> 
     document = n8n_read("n8n-nodes-base.hackerNews", 1, {"resource": "all"}, "Top stories")
     node(document, "Top stories")["credentials"] = {"httpHeaderAuth": {"id": "alice", "name": "x"}}
     assert run_findings(document) == [
-        ("key_not_made", '"Top stories" uses a key the platform did not make.', True)
+        ("key_not_made", "“Top stories” uses a key the platform did not make.", True)
     ]
 
 
@@ -1375,7 +1375,7 @@ def test_a_google_read_is_classed_but_has_no_key_yet(
     """ADR 0059: Google Drive's and Google Sheets' reads are classed, so they need no flag. The
     platform has no Google key, so the block can't run until it has one."""
     assert run_findings(n8n_read(block_type, version, parameters, "Read it")) == [
-        ("no_platform_key", '"Read it" has no key: the platform has none for it.', False)
+        ("no_platform_key", "“Read it” has no key: the platform has none for it.", False)
     ]
 
 
@@ -1406,7 +1406,7 @@ def test_a_google_change_is_still_off_and_runs_anyway(
     """ADR 0059: only the reads are classed. Everything else Google Drive and Google Sheets do
     stays off, and n8n would run it all the same."""
     assert run_findings(n8n_read(block_type, version, parameters, "Change it")) == [
-        ("operation_off", f'"Change it" does something {CANT_DESCRIBE}: {does}.', False)
+        ("operation_off", f"“Change it” does something {CANT_DESCRIBE}: {does}.", False)
     ]
 
 
@@ -1427,7 +1427,7 @@ def classes_of(classed: Classed) -> set[str]:
             return set().union(*(classes_of(o) for o in operations.values()))
 
 
-FIRST = '"{}" runs before any of our steps. Add one of our steps first, so each run is recorded.'
+FIRST = "“{}” runs before any of our steps. Add one of our steps first, so each run is recorded."
 
 
 def test_one_of_n8n_s_blocks_before_any_of_ours_needs_a_fix_that_runs_anyway() -> None:
@@ -1471,7 +1471,7 @@ def test_a_notice_that_calls_out_a_whole_channel_is_off(where: str, value: Any) 
     """The Tell rule: a notice tells the people it is for, never a whole channel at once."""
     document = release_notice()
     node(document, "Tell Slack")["parameters"][where] = value
-    assert notice_findings(document) == [('"Tell Slack" calls out a whole channel.', False)]
+    assert notice_findings(document) == [("“Tell Slack” calls out a whole channel.", False)]
 
 
 @pytest.mark.parametrize("switch", [True, "={{ true }}"], ids=["on", "an-expression"])
@@ -1479,7 +1479,7 @@ def test_a_notice_that_links_names_is_off(switch: Any) -> None:
     """Slack's link_names turns a written @channel into a call to everyone in it."""
     document = release_notice()
     node(document, "Tell Slack")["parameters"]["otherOptions"] = {"link_names": switch}
-    assert notice_findings(document) == [('"Tell Slack" calls out a whole channel.', False)]
+    assert notice_findings(document) == [("“Tell Slack” calls out a whole channel.", False)]
 
 
 def test_a_notice_that_names_one_person_or_leaves_link_names_off_is_fine() -> None:
@@ -1502,7 +1502,7 @@ def test_platform_stops_names_only_the_stops_n8n_would_run_whatever_the_platform
     with_block(document, "n8n-nodes-base.httpRequest", "Post it", "Newer?", 4.2)
     with_block(document, "n8n-nodes-base.executeCommand", "Run it", "Newer?")
     assert [f.text for f in platform_stops(document, KEYS_MADE)] == [
-        '"Compare" uses a key the platform did not make.',
+        "“Compare” uses a key the platform did not make.",
     ], "a block n8n does not load never runs, so it is not one"
 
 
@@ -1511,8 +1511,8 @@ def test_platform_stops_counts_a_block_before_ours_and_a_key_the_platform_no_lon
     first = next(n["name"] for n in document["nodes"] if n["type"].endswith("scheduleTrigger"))
     link(document, first, "Tell Slack")
     assert [f.text for f in platform_stops(document, {})] == [
-        '"Tell Slack" uses a key the platform did not make.',
-        f'"Tell Slack" runs before any of our steps. {OURS_FIRST}',
+        "“Tell Slack” uses a key the platform did not make.",
+        f"“Tell Slack” runs before any of our steps. {OURS_FIRST}",
     ]
 
 
@@ -2310,9 +2310,9 @@ def test_the_deploy_record_names_n8n_s_own_writes_beside_ours() -> None:
 def test_a_write_some_paths_skip_the_step_for_says_so() -> None:
     some = link(release_check(), "Compare", "Create ticket")
     [note] = grade(some, ERROR_WORKFLOW, TEAM_ZONE).notes
-    assert note.text == '"Create ticket": some paths skip the Ask an Approver step.'
+    assert note.text == "“Create ticket”: some paths skip the Ask an Approver step."
     [note] = grade(gate_removed(), ERROR_WORKFLOW, TEAM_ZONE).notes
-    assert note.text == '"Create ticket" makes its changes with no approval on each run.'
+    assert note.text == "“Create ticket” makes its changes with no approval on each run."
 
 
 def test_code_never_puts_an_approval_step_back_by_itself() -> None:
@@ -2336,16 +2336,16 @@ NOTED = [("address_by_expression", False, False)]
 @pytest.mark.parametrize(
     "url",
     [
-        '={{ "http://platform-api:8000/internal/v1/runs" }}',
+        "={{ “http://platform-api:8000/internal/v1/runs” }}",
         "={{ 'http://platform-' + 'api:8000/' }}",
-        '=http://{{ "n8n" }}:5678/rest/workflows',
+        "=http://{{ “n8n” }}:5678/rest/workflows",
         "={{ `http://169.254.169.254/` }}",
-        '={{ "http://" + 2130706433 + "/" }}',
-        '={{ atob("aHR0cDovL3BsYXRmb3JtLWFwaTo4MDAw") }}',
+        "={{ “http://” + 2130706433 + “/” }}",
+        "={{ atob(“aHR0cDovL3BsYXRmb3JtLWFwaTo4MDAw”) }}",
         '={{ $json.path + "http://postgres:5432/" }}',
         "={{ $json.ok ? 'http://n8n:5678/' : $json.url }}",
-        '={{ "http://platform\\x2dapi:8000/" }}',
-        '={{ "http://platform\\u002dapi:8000/" }}',
+        "={{ “http://platform\\x2dapi:8000/” }}",
+        "={{ “http://platform\\u002dapi:8000/” }}",
         "=http://platform-api{{ $json.port }}/",
         "={{ $json.scheme }}//n8n:5678/",
         "={{ String.fromCharCode(104, 116, 116, 112) + $json.rest }}",
