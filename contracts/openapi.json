@@ -241,6 +241,7 @@
             "fix_tried": "#/components/schemas/FixTried",
             "key_renewed": "#/components/schemas/KeyRenewed",
             "leg_dispatched": "#/components/schemas/LegDispatched",
+            "read": "#/components/schemas/Read",
             "run_created": "#/components/schemas/RunCreated",
             "run_expired": "#/components/schemas/RunExpired",
             "run_failed": "#/components/schemas/RunFailed",
@@ -350,6 +351,9 @@
           },
           {
             "$ref": "#/components/schemas/Told"
+          },
+          {
+            "$ref": "#/components/schemas/Read"
           },
           {
             "$ref": "#/components/schemas/FixStarted"
@@ -14544,6 +14548,79 @@
           "answer"
         ],
         "title": "QuestionView",
+        "type": "object"
+      },
+      "Read": {
+        "additionalProperties": false,
+        "description": "What a Read block found, once its source answered. A repeat of the call, or another\nexecution of the run given the same answer, adds no line.",
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/Actor"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ReadData"
+          },
+          "kind": {
+            "const": "read",
+            "default": "read",
+            "title": "Kind",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "seq": {
+            "minimum": 1.0,
+            "title": "Seq",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "ts": {
+            "format": "date-time",
+            "title": "Ts",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "seq",
+          "ts",
+          "actor",
+          "summary",
+          "data"
+        ],
+        "title": "Read",
+        "type": "object"
+      },
+      "ReadData": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "description": "The Read block, by its name in the workflow.",
+            "title": "Block",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many items it passed on.",
+            "title": "Found",
+            "type": "integer"
+          },
+          "line": {
+            "description": "What it found, in plain words.",
+            "title": "Line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "block",
+          "found",
+          "line"
+        ],
+        "title": "ReadData",
         "type": "object"
       },
       "ReadFieldView": {

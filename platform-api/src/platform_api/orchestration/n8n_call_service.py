@@ -17,7 +17,14 @@ from typing import Any, Final, Literal, cast
 from zoneinfo import ZoneInfo
 
 from platform_api.db import Database, UnitOfWork
-from platform_api.monitoring import AgentEvent, CannotRetry, PendingEvent, user_actor
+from platform_api.monitoring import (
+    PLATFORM,
+    AgentEvent,
+    CannotRetry,
+    PendingEvent,
+    ReadData,
+    user_actor,
+)
 from platform_api.orchestration.agents import (
     AgentRejected,
     AgentRuntime,
@@ -45,9 +52,11 @@ from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
     BUSY,
     CHANGED_CALL,
+    CONFLUENCE_PAGE,
     DELETED_BEFORE,
     DENIED,
     GITHUB_RELEASES,
+    JIRA_TICKETS,
     NAMED_BY_N8N,
     NO_EXECUTION,
     NO_TELL_FLOW,
@@ -1369,12 +1378,11 @@ class NodeCalls:
                     uow, call, admitted.run_id, answer, actions, call_id=admitted.call_id
                 ):
                     return BUSY
-                if (
-                    earlier is None
-                    and isinstance(answer, Answer)
-                    and (found := _found(call, state, answer, actions)) is not None
-                ):
-                    await self._activity.append(uow, admitted.run_id, [found])
+                if earlier is None and isinstance(answer, Answer):
+                    lines = (_found(call, state, answer, actions), _read(call, answer))
+                    said = [line for line in lines if line is not None]
+                    if said:
+                        await self._activity.append(uow, admitted.run_id, said)
                 return answer
 
     async def _ask(
@@ -1729,6 +1737,31 @@ def _found(
         working.try_number,
         outcome,
         one_line(summary, FOUND_LINE),
+    )
+
+
+READ_FROM: Mapping[str, tuple[str, str, str]] = {
+    GITHUB_RELEASES: ("GitHub", "release", "releases"),
+    JIRA_TICKETS: ("Jira", "ticket", "tickets"),
+    CONFLUENCE_PAGE: ("Confluence", "page", "pages"),
+}
+"""Each Read source's system, and what one and many of its items are called."""
+
+
+def _read(call: NodeCall, answer: Answer) -> PendingEvent | None:
+    """What a Read block found, for the run's history. The software watchlist's own Read lists
+    the software it checks, which the checker's lines say."""
+    match call.work:
+        case ReadCall(source, place) if source in READ_FROM and place != WATCHLIST_PLACE.id:
+            system, one, many = READ_FROM[source]
+        case _:
+            return None
+    count = len(answer.items)
+    found = f"no {many}" if count == 0 else f"{count} {one if count == 1 else many}"
+    most = ", the most a Read passes on" if answer.cut_off else ""
+    line = f"Found {found} in {system}{most}."
+    return PendingEvent(
+        PLATFORM, "read", line, ReadData(block=call.node_name, found=count, line=line)
     )
 
 

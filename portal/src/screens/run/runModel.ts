@@ -551,6 +551,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
       return advanceTo({ ...model, phase: { state: 'expired' } }, { at: 'done' }, event)
     case 'run_lost':
       return advanceTo({ ...model, phase: { state: 'lost' } }, { at: 'done' }, event)
+    case 'read':
     case 'leg_dispatched':
     case 'execution_linked':
     case 'execution_resumed':

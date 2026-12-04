@@ -277,6 +277,7 @@ async def test_the_ask_makes_one_request_for_what_the_blocks_proposed(w: Wait):
     assert await w.h.kinds(run.run_id) == [
         "run_created",
         "execution_linked",
+        "read",
         "write_action_proposed",
         "approval_requested",
     ]

@@ -295,7 +295,7 @@ async def test_a_scheduled_first_call_makes_a_run_of_the_publisher_and_reads(t: 
     run = await t.only_run()
     assert (run.started_by, run.spec.trigger) == (ALICE, "schedule")
     assert run.state == working_on(run.run_id, N8nExecutionId("101"), 1, NOW)
-    assert await t.kinds(run.run_id) == ["run_created", "execution_linked"]
+    assert await t.kinds(run.run_id) == ["run_created", "execution_linked", "read"]
     assert t.sources.reads == [("github_releases", REPO, None)]
 
 
