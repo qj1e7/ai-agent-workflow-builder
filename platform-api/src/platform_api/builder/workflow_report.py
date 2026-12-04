@@ -899,8 +899,12 @@ def each_run_approvers(document: Mapping[str, Any]) -> int | None:
     """How many Approvers decide on each run before the version's own writes, one after the other:
     the fewest any Ask an Approver step that guards one of them asks. None when some path reaches
     one of them with no yes, or it has none. It reads the writes as the version's deploy record
-    keeps them (`asked_before_writes`), so the line a page draws and the record never disagree."""
-    ours = [write for write in asked_before_writes(document) if write.ours]
+    keeps them (`asked_before_writes`), so the line a page draws and the record never disagree. A
+    version the checker can't read claims no step, as its report claims nothing."""
+    try:
+        ours = [write for write in asked_before_writes(document) if write.ours]
+    except Unreadable:
+        return None
     if not ours or not all(write.asked for write in ours):
         return None
     asked = _asked_by(document)

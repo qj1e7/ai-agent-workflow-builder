@@ -93,3 +93,10 @@ def test_the_watchlist_draws_its_step_only_while_its_version_has_one():
         "agent",
         "write_action",
     ]
+
+
+def test_a_version_the_checker_can_t_read_draws_no_step():
+    assert [b.kind for b in use_case_plan(AGENT_CARDS, [VERSION_CHECKER], {})] == [
+        "agent",
+        "write_action",
+    ]
