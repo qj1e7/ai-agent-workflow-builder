@@ -535,6 +535,7 @@ async def test_a_start_again_runs_the_workflow_of_the_version_in_use(n8n_lab: N8
         "SELECT document FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1",
         use_case_id,
     )
+    assert row is not None
     assert await n8n_lab.facts().in_use("wf1") == row["document"]
     assert await n8n_lab.facts().in_use("wf-none") is None
 
