@@ -1,0 +1,10 @@
+{
+ "status": 200,
+ "answer": {
+  "mode": "webhook",
+  "startedAt": "2026-12-04T07:42:32.884Z",
+  "stoppedAt": "2026-12-04T07:42:32.956Z",
+  "finished": false,
+  "status": "canceled"
+ }
+}
