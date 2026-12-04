@@ -7,7 +7,7 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.deploys import TEST_FAILED, Stop
+from platform_api.builder.deploys import TEST_FAILED, Passed, Stop
 from platform_api.builder.service import Builder
 from tests.support import CAROL
 from tests.test_drafted_workflows import Lab, lab
@@ -61,3 +61,25 @@ async def test_a_draft_changed_after_it_was_set_up_offers_no_deploy_it_can_t_fin
     assert (pressed.status_code, pressed.json()["detail"]) == (409, CHANGED_SINCE_SET_UP)
     await lab.work()
     assert len(lab.channel.posted) == asked
+
+
+NOT_AS_DRAWN = "It changed after you looked at it. Look again before you deploy it."
+
+
+async def test_the_draft_s_page_deploys_only_the_version_it_drew(lab: Lab):
+    """Walk 5 review, m7: the draft's page names the version it drew with its Deploy to live, so
+    a press that would put any other live is refused before anyone is asked."""
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+    set_up = await lab.deployed(view, user="carol")
+    [use_case] = await lab.use_cases()
+    drawn = await builder(lab).get_use_case(use_case["use_case_id"], CAROL)
+    assert drawn is not None
+    path = f"/api/v1/drafted-workflows/{set_up['drafted_id']}/deploy"
+
+    other = await lab.call("carol", "POST", path, {"revision": 2, "digest": "0" * 64})
+
+    assert (other.status_code, other.json()["detail"]) == (409, NOT_AS_DRAWN)
+    lab.trials.answer = Passed()
+    pressed = await lab.call("carol", "POST", path, {"revision": 2, "digest": drawn.digest})
+    assert pressed.status_code == 200, pressed.text
