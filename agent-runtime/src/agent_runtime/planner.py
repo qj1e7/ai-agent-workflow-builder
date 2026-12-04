@@ -263,6 +263,7 @@ def run_cards(
         reports.append(outcome.text)
     output = TaskOutput(
         summary=one_line(reports[-1]) if reports[-1] else f"{ref.display} finished.",
+        report=reports[-1],
         new_tags=[],
         proposed=task.proposed,
         carry_forward=CarryForward(),

@@ -799,6 +799,7 @@ def card_finished() -> TaskFinished:
         task_id="run_01JD1/work/1/1",
         output=TaskOutput(
             summary=CARD_REPORT,
+            report=CARD_REPORT,
             new_tags=[],
             proposed=[
                 ProposedIntent(

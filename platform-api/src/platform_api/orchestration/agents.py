@@ -213,6 +213,8 @@ class TaskOutput(WireModel):
     proposed: list[ProposedIntentIn]
     carry_forward: CarryForward
     findings: list[Finding] = Field(default_factory=list[Finding])
+    report: str = ""
+    """A card run's last report, whole. Empty from a runtime before walk 4, or for a watchlist."""
 
 
 class TaskError(WireModel):

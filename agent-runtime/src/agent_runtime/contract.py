@@ -493,6 +493,11 @@ class TaskOutput(WireModel):
         default_factory=list[Finding],
         description="One per watched software, in the order of the inputs. Empty for a card run.",
     )
+    report: str = Field(
+        default="",
+        description="A card run's last report, whole, as its agent wrote it. The summary is its "
+        "first 300 characters on one line. Empty for a watchlist check.",
+    )
 
 
 class TaskError(WireModel):
