@@ -227,6 +227,13 @@ def mock_keys(
     return {key.kind: key for key in keys}
 
 
+def practice_hosts(keys: Mapping[str, MockKey]) -> tuple[str, ...]:
+    """The hosts the mocks answer at that only the simulation's network has, which a block that
+    goes live can't reach: every mock key's, but mock Slack's, which that network gives Slack's
+    own name. The one list of the sandbox's practice addresses."""
+    return tuple(sorted({key.host for key in keys.values() if key.host != SLACK_HOST}))
+
+
 def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower()
 
@@ -561,6 +568,10 @@ class MockSetups:
         self._keys = dict(keys)
         self._made: set[str] = set()
         self._lock = asyncio.Lock()
+
+    @property
+    def practice_hosts(self) -> tuple[str, ...]:
+        return practice_hosts(self._keys)
 
     def modes(self, version: Mapping[str, Any]) -> tuple[BlockMode, ...] | SetupRefused:
         """How a copy would run each block of the version, without making anything."""

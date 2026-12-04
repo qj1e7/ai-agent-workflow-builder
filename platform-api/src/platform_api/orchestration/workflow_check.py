@@ -699,6 +699,22 @@ def _addresses(flow: Flow, addresses: PlatformAddresses) -> Iterable[Finding]:
             )
 
 
+def called_hosts(document: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """Each host an address written out in one of n8n's own blocks names, with the block, as the
+    checker reads a block's addresses. Empty for a document it can't read."""
+    try:
+        flow = read_flow(document)
+    except Unreadable:
+        return []
+    return [
+        (block.name, host)
+        for block in flow.blocks.values()
+        if not _ours(block.type)
+        for value in _address_values(block)
+        if (host := written_host(value)) is not None
+    ]
+
+
 def _platform_words(name: str, called: set[Called | None]) -> str:
     said = (
         f'"{name}" calls one of the platform\'s own addresses.'

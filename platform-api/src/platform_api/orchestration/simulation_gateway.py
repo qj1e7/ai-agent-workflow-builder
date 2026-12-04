@@ -427,6 +427,13 @@ class SampleOut(WireModel):
     items: list[dict[str, JsonValue]] = Field(description="As its allow list keeps them.")
 
 
+class PracticeHostsOut(WireModel):
+    hosts: list[str] = Field(
+        description="The host names the mocks answer at that only the sandbox's network has, "
+        "such as mock-github. A block that calls one reaches nothing once it is live."
+    )
+
+
 class PlanOut(WireModel):
     blocks: list[PlanBlockOut]
     kinds: list[ScenarioKind] = Field(description="The kinds that apply, as code picks them.")
@@ -782,6 +789,18 @@ async def plan(body: SignedBody, simulations: CurrentSimulations) -> PlanOut | J
             return JSONResponse(status_code=422, content=out.model_dump())
         case found:
             return plan_out(found, scrubbed_samples(given.samples))
+
+
+@control.post(
+    "/practice-hosts",
+    response_model=PracticeHostsOut,
+    description="The host names the sandbox's mocks answer at that only its network has, from "
+    "the mock keys the copies name. platform-api's checks before deploy stop a block that calls "
+    "one. It makes nothing.",
+    responses={**REFUSED},
+)
+async def practice_hosts(body: SignedBody, setups: CurrentSetups) -> PracticeHostsOut:
+    return PracticeHostsOut(hosts=list(setups.practice_hosts))
 
 
 @control.post(

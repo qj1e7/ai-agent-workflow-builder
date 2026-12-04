@@ -1012,7 +1012,15 @@ async def build(settings: Settings) -> Services:
             follow_redirects=False,
         ),
     )
-    places = KeyPlaces(jira_reads, confluence, github, slack_channels, system_keys, systems.held)
+    places = KeyPlaces(
+        jira_reads,
+        confluence,
+        github,
+        slack_channels,
+        system_keys,
+        systems.held,
+        practice=None if simulation_client is None else simulation_client.practice_hosts,
+    )
     team_defaults = TeamDefaults(db, places, jira_projects(settings), settings.team_time_zone.key)
     await team_defaults.seed(settings.watchlist_jira_project)
     drafted = DraftedWorkflows(

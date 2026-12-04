@@ -29,6 +29,7 @@ from platform_api.builder.place_links import (
     Unreached,
 )
 from platform_api.builder.workflow_report import Touch, WorkflowReport
+from platform_api.orchestration import called_hosts
 from platform_api.shared import JIRA_PROJECT_PATTERN
 from platform_api.wire import REPO_PATTERN
 
@@ -62,8 +63,16 @@ class SystemsNow(Protocol):
         ...
 
 
-class Places(Reach, SystemsNow, Protocol):
-    """What the team's keys reach, and the state of each system, as the platform reads them."""
+class PracticeHosts(Protocol):
+    async def practice_hosts(self) -> frozenset[str] | None:
+        """The hosts only the sandbox reaches, which a live block can't (the gateway's one list,
+        mock_setup.practice_hosts). Empty with no sandbox, and None when it didn't answer."""
+        ...
+
+
+class Places(Reach, SystemsNow, PracticeHosts, Protocol):
+    """What the team's keys reach, the state of each system, and the sandbox's practice
+    addresses, as the platform reads them."""
 
 
 @dataclass(frozen=True)
@@ -197,7 +206,35 @@ async def version_checks(
     if places is None:
         return ()
     named = places_of(settings) if settings is not None else places_named(report.touches)
-    return await checks_for(places, places, named, n8n_systems(document, report.touches))
+    lines = await checks_for(places, places, named, n8n_systems(document, report.touches))
+    return (*lines, *practice_checks(called_hosts(document), await places.practice_hosts()))
+
+
+def practice_checks(
+    called: Sequence[tuple[str, str]], practice: frozenset[str] | None
+) -> list[Check]:
+    """A line for each block that calls a practice address only the sandbox reaches: built there,
+    it would reach nothing once live. While the sandbox doesn't answer, one line for each block
+    that calls a written address, since nobody can tell."""
+    if practice is None:
+        blocks = dict.fromkeys(block for block, _ in called)
+        return [Check("no_answer", _unsure(block), block, None, None) for block in blocks]
+    return [
+        Check("not_found", _practice(block, host), block, None, None)
+        for block, host in dict.fromkeys(called)
+        if host in practice
+    ]
+
+
+def _practice(block: str, host: str) -> str:
+    return (
+        f"“{block}” calls {host}, a practice address only the sandbox reaches, so its runs would "
+        "fail on the live n8n. Change it to the real address in the sandbox."
+    )
+
+
+def _unsure(block: str) -> str:
+    return f"The sandbox didn't answer, so I can't check that “{block}” calls a real address."
 
 
 async def _find(reach: Reach, place: PlaceToCheck) -> Found:
