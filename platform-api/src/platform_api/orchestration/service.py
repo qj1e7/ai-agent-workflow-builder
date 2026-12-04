@@ -446,9 +446,9 @@ NOT_CHECKED = "The platform can’t check this run just now, so it can’t be re
 TEST_STARTS_AGAIN = (
     "A test run can only start again from its first step, and this one can’t. Do a test run again."
 )
-NO_EXECUTION = "n8n holds no execution of this run to retry."
 """n8n's own retry of a test run would run n8n's blocks in a run that isn't by hand, where their
 pinned output may not stand in for them (DG-PIN)."""
+NO_EXECUTION = "n8n holds no execution of this run to retry."
 
 
 def approval_link(approval_id: ApprovalId) -> str:
@@ -1480,21 +1480,20 @@ class Orchestrator:
     async def _checked(self, details: Sequence[RunDetail]) -> list[RunDetail]:
         """Each stopped run with the check the press would make now. Read after the run's own
         transaction, so n8n is never asked while one is open."""
-        stopped = [d.record for d in details if isinstance(d.record.state, Failed)]
+        stopped = [
+            (d.record, d.record.state) for d in details if isinstance(d.record.state, Failed)
+        ]
         if not stopped:
             return list(details)
         async with self._db.transaction("orchestration") as uow:
             newest = {
                 r.run_id: await self._store.newest_execution(uow, r.run_id)
-                for r in stopped
+                for r, _ in stopped
                 if r.spec.n8n is not None
             }
-        checks: dict[RunId, RetryCheck] = {}
-        for record in stopped:
-            assert isinstance(record.state, Failed)
-            checks[record.run_id] = await self._check(
-                record, record.state, newest.get(record.run_id)
-            )
+        checks = {
+            r.run_id: await self._check(r, state, newest.get(r.run_id)) for r, state in stopped
+        }
         return [replace(d, retry=checks.get(d.record.run_id)) for d in details]
 
     async def _detail(self, uow: UnitOfWork, record: RunRecord) -> RunDetail:
