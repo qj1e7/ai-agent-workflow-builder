@@ -87,6 +87,8 @@ holds them (`n8n_catalogue.types_of`, which tests/test_n8n_catalogue.py holds it
 _TYPES = json.loads(TYPES_FILE.read_text())
 SERVED: frozenset[str] = frozenset(_TYPES["served"])
 """Every type n8n loads here: its own blocks, the tools it makes of them, and ours."""
+NAMES: Mapping[str, str] = _TYPES["names"]
+"""n8n's own name for each type it serves, as the editor shows it, such as "HTTP Request"."""
 STARTS: Mapping[str, str] = _TYPES["starts"]
 """The types n8n starts a run at, each with n8n's own name for it: each trigger, each block it
 polls, and each with a webhook that isn't the one a waiting run resumes by. n8n registers every
@@ -148,8 +150,11 @@ def package(node_type: str) -> str:
 
 
 def plain_type(node_type: str) -> str:
-    """A block's type in plain words, such as "Code" or "Http request", so a raw type like
-    n8n-nodes-base.code never reaches a person (walk 9, m8)."""
+    """A block's type in plain words, such as "Code" or "HTTP Request", so a raw type like
+    n8n-nodes-base.code never reaches a person (walk 9, m8). It is n8n's own name where the
+    catalogue knows the type, else the type's last word split at its capitals."""
+    if (name := NAMES.get(node_type)) is not None:
+        return name
     short = node_type.rpartition(".")[2].removesuffix("Trigger") or node_type.rpartition(".")[2]
     words = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", short).lower()
     return words[:1].upper() + words[1:]

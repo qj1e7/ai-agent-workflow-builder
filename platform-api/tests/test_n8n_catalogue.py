@@ -509,6 +509,8 @@ def test_the_safety_checker_s_types_are_the_catalogue_s(capsys: pytest.CaptureFi
     assert "n8n-nodes-base.wait" not in held["starts"]
     assert set(held["starts"]) >= LISTENS, "each trigger that changes nothing is one n8n starts at"
     assert held["starts"]["n8n-nodes-base.jiraTrigger"] == "Jira Trigger", "n8n's own name"
+    assert set(held["names"]) == set(held["served"]), "n8n's name for every type it serves"
+    assert held["names"]["n8n-nodes-base.httpRequest"] == "HTTP Request"
 
 
 def defaults(root: Path) -> None:

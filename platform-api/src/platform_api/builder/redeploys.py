@@ -472,6 +472,7 @@ class AgainApprovals:
             held=await self.held_now(state),
             after_yes=None,
             again=await self._redeploys.evidence(use_case_id, state),
+            document=in_use.document,
         )
 
     async def held_now(self, state: SetUpState) -> str | None:

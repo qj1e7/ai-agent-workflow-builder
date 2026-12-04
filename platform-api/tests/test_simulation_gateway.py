@@ -17,6 +17,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from platform_api.auth import ConfigError
 from platform_api.orchestration import n8n_calls_http
@@ -52,6 +53,7 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.sandbox import DraftCopies, SandboxAccounts, copy_owner
 from platform_api.orchestration.simulated_calls import (
+    VERSION_BLOCKS_LIMIT,
     MockGitHub,
     Scenario,
     SimulatedCalls,
@@ -188,6 +190,17 @@ def scenario(
         "Compare": {"serve": "recorded", "items": [{"summary": "1.2.16 is new."}]},
     }
     return {"name": name, "blocks": default if blocks is None else blocks, "approver": approver}
+
+
+def test_a_scenario_answers_as_many_blocks_as_a_version_may_have() -> None:
+    """W12a, item 3 (W11e open point 2): the gateway takes a version of up to
+    VERSION_BLOCKS_LIMIT blocks, so a scenario may answer every Read and Agent block in it."""
+    answers = {f"Read {n}": {"serve": "recorded", "items": [RELEASE]} for n in range(101)}
+    given = Scenario.model_validate(scenario(blocks=answers))
+    assert len(given.blocks) == 101
+    too_many = {f"Read {n}": {"serve": "recorded"} for n in range(VERSION_BLOCKS_LIMIT + 1)}
+    with pytest.raises(ValidationError):
+        Scenario.model_validate(scenario(blocks=too_many))
 
 
 def signed(

@@ -14,7 +14,7 @@ import { DraftPill } from '../home/Building'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { renewedWords } from '../settings/systems'
 import { StatusPills } from '../workflows/Status'
-import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, ON_PRACTICE_SYSTEMS, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
+import { AGAIN_TITLE, APPROVE_AND_DEPLOY, askWho, NOTHING_PROPOSED_ISNT_ASKED, ON_PRACTICE_SYSTEMS, WHO_APPROVES_A_PROPOSAL, WHO_APPROVES_EACH_RUN, deployFrom, deployLines, declinedWords, GONE_WORDS, movedLine, NEEDS_YOUR_APPROVAL, riskNotes, riskyWords, SAME_WORKFLOW, STAYS_OFF, WHAT_CHANGED, type PillWords } from './drafted'
 import { deployOfAChange, ChangeEvidence } from './ChangeEvidence'
 import { FixEvidence } from './FixEvidence'
 import { SimulationResult } from './SimulationResult'
@@ -282,9 +282,9 @@ export function DeployApproval({ view, now = new Date() }: { view: DeployApprova
       </p>
       {view.fix ? <FixEvidence fix={view.fix} /> : null}
       {view.approvers ? (
-        <section className={styles['more']} aria-label={WHO_APPROVES_EACH_RUN}>
-          <h2 className={styles['kind']}>{WHO_APPROVES_EACH_RUN}</h2>
-          <p>{askWho(view.approvers, view.approval.sent_by)}</p>
+        <section className={styles['more']} aria-label={view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}>
+          <h2 className={styles['kind']}>{view.asks_on_each_run ? WHO_APPROVES_EACH_RUN : WHO_APPROVES_A_PROPOSAL}</h2>
+          <p>{askWho(view.approvers, view.approval.sent_by)}{view.asks_on_each_run ? '' : ` ${NOTHING_PROPOSED_ISNT_ASKED}`}</p>
         </section>
       ) : null}
       {view.simulation ? (
