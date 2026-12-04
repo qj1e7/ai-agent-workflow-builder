@@ -78,18 +78,28 @@ MOVED_AGAIN: Final = (
     "can press Deploy to live again to ask again."
 )
 SAME_VERSION: Final = "The workflow itself didn’t change."
-AS_IT_IS: Final = f"It can’t go live again as it is. {CHANGE_THROUGH_SANDBOX}"
+AS_IT_IS: Final = "It can’t go live again as it is."
+THEN_DEPLOY: Final = "Then deploy the change to live."
+
+
+def as_it_is(checks: Sequence[Check]) -> bool:
+    """A check refuses the version as it is: a place it names isn't found, or it calls a practice
+    address. Only a change through the sandbox clears that."""
+    return any(c.state == "not_found" for c in checks)
 
 
 def refused_again(checks: Sequence[Check]) -> str | None:
-    """Why the checks before deploy refuse Deploy to live again, as one refusal. A place the
-    version names that isn't found, or a practice address it calls, can only be cleared by a
-    change, so the refusal then leads with that way back. A system that isn't added, isn't
-    working or didn't answer says so alone: once it is fixed, Deploy to live again goes."""
+    """Why the checks before deploy refuse Deploy to live again, as one refusal. A version refused
+    as it is (`as_it_is`) says so, then each check's line, then the way back that works: a change
+    through the sandbox, deployed to live. A line that already says what to change in the sandbox,
+    as a practice address's does, leaves only the deploy to add, so "sandbox" is said once. A
+    system that isn't added, isn't working or didn't answer says so alone: once it is fixed,
+    Deploy to live again goes."""
     refused = refusal(checks)
-    if refused is not None and any(c.state == "not_found" for c in checks):
-        return f"{AS_IT_IS} {refused}"
-    return refused
+    if refused is None or not as_it_is(checks):
+        return refused
+    said = any(c.says_the_change for c in checks if not c.passed)
+    return f"{AS_IT_IS} {refused} {THEN_DEPLOY if said else CHANGE_THROUGH_SANDBOX}"
 
 
 class DeployAgainView(WireModel):

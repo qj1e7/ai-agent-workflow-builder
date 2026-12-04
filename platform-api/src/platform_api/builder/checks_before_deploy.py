@@ -97,6 +97,9 @@ class Check:
     """Set when the person can add or fix the system on its form, from the check."""
     setting: str | None
     """The setting whose place it checks. Its question's choices fix a place not found."""
+    says_the_change: bool = False
+    """Its words already say what to change in the sandbox, as a practice address's line does, so
+    a refusal that adds the way back doesn't name the sandbox again (`redeploys.refused_again`)."""
 
     @property
     def passed(self) -> bool:
@@ -244,7 +247,7 @@ def practice_checks(
         blocks = dict.fromkeys(block for block, _ in called)
         return [Check("no_answer", _unsure(block), SANDBOX, None, None) for block in blocks]
     return [
-        Check("not_found", _practice(block, host), block, None, None)
+        Check("not_found", _practice(block, host), block, None, None, says_the_change=True)
         for block, host in dict.fromkeys(called)
         if host in practice
     ]
@@ -252,8 +255,8 @@ def practice_checks(
 
 def _practice(block: str, host: str) -> str:
     return (
-        f"“{block}” calls {host}, a practice address only the sandbox reaches, so its runs would "
-        "fail on the live n8n. Change it to the real address in the sandbox."
+        f"“{block}” calls {host}, a practice address that live runs can’t reach. Change it to the "
+        "real address in the sandbox."
     )
 
 

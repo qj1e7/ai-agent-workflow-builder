@@ -113,7 +113,7 @@ const lastOf = (change: Partial<LastRun>): Pick<UseCaseView, 'last_run'> => ({ l
 
 /** Deploy to live again as the platform answers it once a check refuses the version as it is, after an Approver declined an earlier press. */
 const REFUSED =
-  'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live. “Get practice releases” calls mock-github, a practice address only the sandbox reaches, so its runs would fail on the live n8n. Change it to the real address in the sandbox.'
+  'It can’t go live again as it is. “Get practice releases” calls mock-github, a practice address that live runs can’t reach. Change it to the real address in the sandbox. Then deploy the change to live.'
 const againRefused: DeployAgainView = {
   ...(againTestFailed as DeployAgainView),
   can_deploy: false,

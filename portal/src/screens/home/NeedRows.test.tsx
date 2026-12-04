@@ -55,7 +55,7 @@ describe('Needs you’s two looks', () => {
     const ready = { ...(againReady as DeployAgainView), use_case_id: 'uc_moved' }
     expect(drawn(true, ready)).toContain('A system it uses has another address or account now. Deploy to live again to turn it back on.')
     expect(drawn(false, ready)).not.toContain('Deploy to live again to turn it back on.')
-    const REFUSED = 'It can’t go live again as it is. Change it through the sandbox, then deploy the change to live.'
+    const REFUSED = 'It can’t go live again as it is. Jira project MOCK not found. Change it through the sandbox, then deploy the change to live.'
     const refused = drawn(true, { ...ready, can_deploy: false, why_not_deploy: REFUSED })
     expect(refused, 'a step a check refuses is never offered (walk 7, minor 2)').toContain(`A system it uses has another address or account now. ${REFUSED}`)
     expect(refused).not.toContain('Deploy to live again')
