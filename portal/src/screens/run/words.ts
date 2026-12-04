@@ -672,6 +672,8 @@ export interface StageFacts {
   readonly outcome?: RunOutcome | null
   /** A test run, which never writes. */
   readonly test?: boolean
+  /** Whether the workflow has a step that writes. False when it proposed nothing, so its words name no ticket and no write. Unset reads as true. */
+  readonly writes?: boolean
 }
 
 /** A run's facts when only its state and a few facts are known, as the strip and the chat's decided card know it. */
@@ -693,6 +695,7 @@ export function stageFactsOf(model: RunModel): StageFacts {
     retried: model.chat.some((item) => item.kind === 'retried'),
     refs: model.written.map((item) => item.ref).filter((ref) => ref !== ''),
     outcome: phase.state === 'succeeded' ? phase.outcome : null,
+    writes: operations.length > 0,
   }
 }
 
@@ -721,6 +724,8 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'proposed':
       return run.retried ? 'Retrying' : 'Running'
     case 'acting':
+      // A workflow with no write step still passes its yes: it names no ticket, because it creates none.
+      if (run.writes === false) return 'Running'
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
       if (testPassed(run)) return 'Test run passed. Nothing was written.'

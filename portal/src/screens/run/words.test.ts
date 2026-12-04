@@ -307,6 +307,11 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ state: 'acting', count: 2, tickets: false })).toBe('Writing the changes')
   })
 
+  it('names no ticket, and no write, for a run that is past its yes with nothing proposed to write', () => {
+    expect(stage({ state: 'acting', count: 0, writes: false })).toBe('Running')
+    expect(stage({ state: 'acting', count: 0, tickets: false, writes: false })).toBe('Running')
+  })
+
   it('says what a finished run wrote and who said yes, and only that there was nothing to write when it wrote nothing', () => {
     expect(stage({ count: 1, approvedBy: ['bob'] })).toBe('1 ticket created, approved by Bob')
     expect(stage({ count: 2, approvedBy: ['bob', 'alice'] })).toBe('2 tickets created, approved by Bob and Alice')
