@@ -147,6 +147,29 @@ async def test_put_back_of_a_version_calling_a_practice_address_says_it_can_t_go
     assert (await c.v.view(use_case_id))["state"] == "changed_outside"
 
 
+async def test_put_back_of_a_workflow_off_for_a_moved_system_names_the_step_deploy_again_leaves(
+    checked: Checked,
+):
+    """W9a's M2 follow-up: off for a moved Jira, its version calls a practice address, so a check
+    refuses Deploy to live again. Put back's 409 still said "Deploy to live again to turn it back
+    on." It now says the step Deploy to live again's answer leaves, in the same words."""
+    c = checked
+    use_case_id, workflow_id = await off_for_jira(c.v, c.held)
+    await calling_mock_github(c, use_case_id)
+
+    shown = (await again(c.v, use_case_id)).json()
+    put = await put_back(c.v, use_case_id)
+
+    assert shown["why_not_deploy"] == AGAIN_PRACTICE
+    assert (put.status_code, put.json()["detail"]) == (
+        409,
+        f"Jira’s address or account changed. {AGAIN_PRACTICE}",
+    )
+    assert "Deploy to live again" not in put.json()["detail"]
+    assert live_now(c, workflow_id) is None
+    assert (await c.v.view(use_case_id))["state"] == "changed_outside"
+
+
 async def test_put_back_runs_the_checks(checked: Checked):
     c = checked
     use_case_id, workflow_id = await drifted(c.v)
