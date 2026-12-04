@@ -1508,6 +1508,56 @@ async def test_a_draft_is_kept_as_refused_only_while_nothing_was_stored(fix_lab:
     assert (await fix_lab.internal("/refusals", body)).status_code == 409
 
 
+async def kept_refusal(fix_lab: FixLab, fix_id: str) -> tuple[Any, ...]:
+    async with fix_lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT refused_plan, refused_by, refused_cause FROM builder.fixes"
+                " WHERE fix_id = %s",
+                (fix_id,),
+            )
+        ).fetchone()
+    assert row is not None
+    return row["refused_plan"], row["refused_by"], row["refused_cause"]
+
+
+@pytest.mark.parametrize("ended", ["handed_back", "dropped"])
+async def test_a_refused_draft_is_kept_once_and_only_while_the_fix_is_drafting(
+    fix_lab: FixLab, ended: str
+):
+    """W13a review, minor 4: a second post, or one after the hand-back or a drop, overwrote the
+    refused draft and how it widened, so the fix's reason could differ from the log's. The first
+    is kept, and a post once the fix ended is refused."""
+    await fix_lab.set_up_and_stop()
+    fix_id = (await fix_lab.ask())["fix_id"]
+    first = {
+        "version": fixed(fix_lab.stopped()).model_dump(mode="json"),
+        "cause": CAUSE,
+        "widened_by": "adds_a_write",
+    }
+    other = {
+        "version": fix_lab.stopped().model_dump(mode="json"),
+        "cause": None,
+        "widened_by": "adds_a_key",
+    }
+    assert (await fix_lab.internal("/refusals", first)).status_code == 204
+    kept = await kept_refusal(fix_lab, fix_id)
+    assert (await fix_lab.internal("/refusals", other)).status_code == 204
+    assert await kept_refusal(fix_lab, fix_id) == kept, "the first is kept"
+    if ended == "handed_back":
+        data = {"fix_id": fix_id, "why": "widened", "widened_by": "adds_a_write"}
+        noted = await fix_lab.internal("/events", {"kind": "fix_handed_back", "data": data})
+        assert noted.json() == {"refused": None}, noted.text
+    else:
+        async with fix_lab.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.fixes SET dropped_at = %s, dropped_why = 'stale' WHERE fix_id = %s",
+                (uow.now, fix_id),
+            )
+    assert (await fix_lab.internal("/refusals", other)).status_code == 409
+    assert await kept_refusal(fix_lab, fix_id) == kept
+
+
 async def test_a_hand_back_with_no_reason_kept_reads_as_the_run_s_history_says(fix_lab: FixLab):
     """A fix handed back before its reason was kept, as walk 11's was, or only by its deadline,
     says nothing of its own, so the page reads the run's history."""
