@@ -85,10 +85,27 @@ describe('the Systems tab', () => {
   })
 
   it('lists what workflows can read and change, and says Nothing yet where there is nothing', () => {
-    const jira = text(cardOf(html, 'jira'))
+    const jira = text(cardOf(render({ systems: { ...ALICE_SYSTEMS, approved_changes: null } }), 'jira'))
     expect(jira).toContain('Reads Reads Jira issues')
     expect(jira).toContain('Changes Nothing yet')
     expect(text(cardOf(html, 'slack'))).toContain('Reads Nothing yet Changes Posts a message in Slack')
+  })
+
+  it('shows where approved changes are written, right after Jira, read only and with no state of its own', () => {
+    const card = cardOf(html, 'approved_changes')
+    expect(text(card)).toContain('Jira, for approved changes https://codesparks.atlassian.net · changes@codesparks.example Set in the platform’s settings, not here.')
+    expect(text(card)).toContain('The account our Make the approved changes block writes with.')
+    expect(text(card)).toContain('Changes Create a Jira ticket')
+    expect(buttonsIn(card)).toEqual([])
+    expect(card).not.toMatch(/data-tone=/)
+    expect(html.indexOf('data-system="approved_changes"')).toBeGreaterThan(html.indexOf('data-system="jira"'))
+    expect(html.indexOf('data-system="approved_changes"')).toBeLessThan(html.indexOf('data-system="slack"'))
+    expect(text(cardOf(render({ me: BOB, systems: BOB_SYSTEMS }), 'approved_changes'))).toContain('Changes Create a Jira ticket')
+  })
+
+  it('says on Jira’s card that its key changes nothing, and where approved changes go instead', () => {
+    expect(text(cardOf(html, 'jira'))).toContain('Changes None with this key. See Jira, for approved changes.')
+    expect(text(cardOf(html, 'zendesk'))).not.toContain('None with this key')
   })
 
   it('gives a system that does not work an amber callout with n8n’s words and a Fix button, never a plain card', () => {
