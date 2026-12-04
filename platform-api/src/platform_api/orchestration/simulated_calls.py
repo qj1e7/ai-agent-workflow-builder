@@ -29,7 +29,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, Protocol, cast
+from typing import Annotated, Any, Final, Literal, Protocol, cast
 
 import httpx
 from pydantic import Field, JsonValue
@@ -139,6 +139,8 @@ type Outcome = Literal[
 type Woke = Literal["delivered", "gone", "failed"]
 
 Name = Annotated[str, Field(min_length=1, max_length=200)]
+VERSION_BLOCKS_LIMIT: Final = 200
+"""The most blocks a version the gateway runs may have."""
 
 
 class Change(WireIn):
@@ -183,7 +185,7 @@ class Scenario(WireIn):
     )
     asks_with_nothing_proposed: list[Name] = Field(
         default_factory=list[str],
-        max_length=100,
+        max_length=VERSION_BLOCKS_LIMIT,
         description="The Ask an Approver steps that ask even when the run proposed nothing, as "
         "platform-api's ask does. Any other leaves by Nothing to change then.",
     )

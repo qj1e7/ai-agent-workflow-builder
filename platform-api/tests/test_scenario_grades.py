@@ -412,6 +412,19 @@ def test_approver_says_no_must_take_the_no_exit_of_a_step_that_asks_with_nothing
     assert graded.happened == "It ended with nothing new and proposed nothing."
 
 
+def test_a_version_with_more_than_a_hundred_steps_that_ask_with_nothing_proposed_stages():
+    """The Fable review of W11b, minor 7. The gateway took at most 100 such steps, so a version
+    with more failed to stage though each of its blocks fits."""
+    steps = [f"Ask {n}" for n in range(1, 102)]
+    nodes = [ours(START, "StartFromPortal"), *(ours(step, "AskForYes") for step in steps)]
+    edges = {START: to(steps[0])}
+    for step, after in zip(steps, steps[1:], strict=False):
+        edges[step] = {"main": [[], [{"node": after, "type": "main", "index": 0}], [], []]}
+    plan = planned({"name": "Many steps", "nodes": nodes, "connections": edges, "settings": {}})
+    assert plan.asks_with_nothing_proposed == set(steps)
+    assert staged(plan)["approver_says_no"].gateway.asks_with_nothing_proposed == sorted(steps)
+
+
 def test_a_step_after_a_proposal_asks_with_nothing_proposed_only_before_n8ns_own_change():
     assert planned(release_check()).asks_with_nothing_proposed == frozenset()
     assert planned(release_check(write=False)).asks_with_nothing_proposed == frozenset()

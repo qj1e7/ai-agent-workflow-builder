@@ -407,8 +407,8 @@ class Deployed:
     asks: Mapping[str, AskStep] | None = None
     """Each Ask an Approver step, by block name, with its Approver count and what it guards. None
     until the deploys' worker works them out, for a record from before DG-ASK or one builder 0050
-    cleared: until then its steps ask nobody. A step the record doesn't name never asks
-    (`step_of`)."""
+    cleared: until then each of its steps stops the run, and nobody is asked. A step the record
+    doesn't name stops the run too (`step_of`)."""
 
 
 @dataclass(frozen=True)
