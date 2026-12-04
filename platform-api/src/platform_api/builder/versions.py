@@ -702,10 +702,11 @@ def _setting_name(path: str, shown: bool) -> str:
     return "a setting" if shaped_like_a_key(named) or not named else _cut(named, PATH_SHOWN)
 
 
-def _address(value: str) -> str | None:
-    """An address as its scheme, host and path, with no user, port, query or fragment. None for
-    one that isn't a plain address, such as an expression."""
-    if value.startswith("="):
+def _host(value: object) -> str | None:
+    """An address as its scheme and host, with no user, port, path, query or fragment: a webhook
+    address holds its secret in the path. None for one that isn't a plain address, such as an
+    expression."""
+    if not isinstance(value, str) or value.startswith("="):
         return None
     try:
         parts = urlsplit(value)
@@ -714,16 +715,20 @@ def _address(value: str) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not host:
         return None
-    return f"{parts.scheme}://{host}{_cut(parts.path, VALUE_SHOWN)}"
+    return f"{parts.scheme}://{_cut(host, VALUE_SHOWN)}"
+
+
+def _address_words(old: object, new: object) -> str:
+    """What changed in an address: the hosts when they differ, else only that it changed."""
+    before, after = _host(old), _host(new)
+    if before and after and before != after and not shaped_like_a_key([before, after]):
+        return f"the address changed from {before} to {after}"
+    return "the address changed"
 
 
 def _shown(path: str, value: object) -> str | None:
     """A value of a setting that may be shown, as the line says it, or None when it is no plain
     value. A value shaped like a key is never shown."""
-    if path == "url":
-        value = _address(value) if isinstance(value, str) else None
-        if value is None:
-            return None
     if shaped_like_a_key(value):
         return HIDDEN
     match value:
@@ -759,7 +764,9 @@ def _changed_words(name: str, was: Block, now: Block) -> str:
             _shown(path, old[path]) if path in old else None,
             _shown(path, new[path]) if path in new else None,
         )
-        if path not in new:
+        if path == "url" and was.type == "n8n-nodes-base.httpRequest":
+            parts.append(_address_words(old.get(path), new.get(path)))
+        elif path not in new:
             parts.append(f"{_setting_name(path, True)} was removed")
         elif path not in old:
             parts.append(f"{_setting_name(path, True)} was set")

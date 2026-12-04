@@ -385,21 +385,23 @@ def test_a_change_to_a_place_that_is_never_secret_shows_its_old_and_new_value():
     assert said == ["Changed “Edit Fields”: place from “one/x” to “two/x”."]
 
 
-def test_safety_a_url_shows_only_its_scheme_host_and_path():
+def test_safety_a_url_shows_only_its_scheme_and_host_never_its_path():
+    """A webhook address carries its secret in the path."""
+
     def get(url: str) -> dict[str, object]:
         return _set_block({"url": url}, "n8n-nodes-base.httpRequest")
 
-    said = changes_between(
-        get("https://user:pass@api.example.test/v1/a?token=abc123#frag"),
-        get("https://api.example.test/v2/b?token=def456&x=1"),
-    )
+    hook = "https://hooks.slack.com/services/T000/B000/XXXXsecret"
+    said = changes_between(get(hook), get("https://user:pass@api.example.test/v2/b?token=def#f"))
     assert said == [
-        "Changed “Edit Fields”: url from “https://api.example.test/v1/a” "
-        "to “https://api.example.test/v2/b”."
+        "Changed “Edit Fields”: the address changed from https://hooks.slack.com "
+        "to https://api.example.test."
     ]
-    assert not any(w in said[0] for w in ("pass", "token", "abc123", "def456", "frag"))
+    assert not any(w in said[0] for w in ("services", "XXXX", "pass", "token", "/v2"))
+    same_host = changes_between(get(hook), get("https://hooks.slack.com/services/T1/B1/YYYY"))
+    assert same_host == ["Changed “Edit Fields”: the address changed."]
     expression = changes_between(get("https://a.test/x"), get("={{ $env.KEY }}"))
-    assert expression == ["Changed “Edit Fields”: url changed."]
+    assert expression == ["Changed “Edit Fields”: the address changed."]
 
 
 def test_safety_a_set_value_a_condition_operand_and_a_query_value_are_never_shown():

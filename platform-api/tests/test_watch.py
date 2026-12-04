@@ -307,7 +307,7 @@ def test_a_baseline_from_the_first_check_is_titled_without_calling_it_our_versio
     assert isinstance(review(FIRST_CHECK, FINDINGS, [right]), Reviewed)
     old_words = review(FIRST_CHECK, FINDINGS, [ticket(LANGGRAPH)])
     assert isinstance(old_words, Unusable)
-    assert 'differently from "Upgrade LangGraph to 1.2.16"' in old_words.detail
+    assert "differently from “Upgrade LangGraph to 1.2.16”" in old_words.detail
 
 
 def urgent_pair() -> tuple[WatchlistTask, TaskOutput]:
@@ -354,7 +354,7 @@ def test_an_urgent_title_without_a_critical_flaw_is_refused():
     )
     refused = review(task, [calm], output.proposed)
     assert isinstance(refused, Unusable)
-    assert 'differently from "Upgrade Log4j from 2.14.1 to 2.24.3"' in refused.detail
+    assert "differently from “Upgrade Log4j from 2.14.1 to 2.24.3”" in refused.detail
 
 
 def test_a_critical_flaw_needs_the_urgent_title():
@@ -365,7 +365,7 @@ def test_a_critical_flaw_needs_the_urgent_title():
     )
     refused = review(task, output.findings, [calm])
     assert isinstance(refused, Unusable)
-    assert 'differently from "Urgent: Upgrade Log4j from 2.14.1 to 2.24.3"' in refused.detail
+    assert "differently from “Urgent: Upgrade Log4j from 2.14.1 to 2.24.3”" in refused.detail
 
 
 @pytest.mark.parametrize(
@@ -425,7 +425,7 @@ def test_urgent_follows_the_version_checker_s_rule(
         (TASK, FINDINGS, [ticket(POSTGRES, "PostgreSQL", "17.2.0", "17.2.0")], "found it up_to"),
         (TASK, FINDINGS, [ticket(REDIS, "Redis", "8.2.0", "8.2.1")], "found it starting_point"),
         (TASK, OLDER, [ticket(LANGGRAPH, newest="1.2.13")], "1.2.13 is not newer than our"),
-        (TASK, FINDINGS, [ticket(LANGGRAPH, newest="1.2.17")], 'differently from "Upgrade'),
+        (TASK, FINDINGS, [ticket(LANGGRAPH, newest="1.2.17")], "differently from “Upgrade"),
         (TASK, FINDINGS, [ticket(LANGGRAPH, ours="1.2.15")], "titled the ticket for LangGraph"),
         (TASK, FINDINGS, [ticket(LANGGRAPH, title="Upgrade LangGraph")], "titled the ticket"),
         (TASK, [finding(LANGGRAPH, "behind", "1.2.16\n"), *FINDINGS[1:]], [], "not a tag"),

@@ -180,7 +180,7 @@ class FakeWorkflows:
             return None
         if "Project" not in values:
             return CannotRun(
-                '"Compare" needs "Project", so our platform knows where its change goes.'
+                "“Compare” needs “Project”, so our platform knows where its change goes."
             )
         return AgentToRun(CARD_RUN, self.release_of)
 
@@ -331,32 +331,32 @@ async def test_a_read_of_a_place_no_list_holds_goes_to_its_source_which_its_key_
     [
         pytest.param(
             ReadCall("gitlab_issues", "team/repo", None),
-            'Our platform does not know the source "gitlab_issues".',
+            "Our platform does not know the source “gitlab_issues”.",
             id="read-source",
         ),
         pytest.param(
             AgentCall("crd_unknown", {}),
-            'Our platform does not know the agent "crd_unknown".',
+            "Our platform does not know the agent “crd_unknown”.",
             id="agent",
         ),
         pytest.param(
             ProposeCall("http.request", "MOCK", "t", "b", None),
-            'Our platform does not know the change "http.request".',
+            "Our platform does not know the change “http.request”.",
             id="propose-action",
         ),
         pytest.param(
             ProposeCall("jira.create_ticket", "PROD", "t", "b", None),
-            'Our platform does not know the place "PROD".',
+            "Our platform does not know the place “PROD”.",
             id="propose-place",
         ),
         pytest.param(
             AgentCall(CARD.id, {"Project": "PROD"}),
-            'Our platform does not know the place "PROD".',
+            "Our platform does not know the place “PROD”.",
             id="agent-write-target",
         ),
         pytest.param(
             AgentCall(CARD.id, {"Project": "MOCK", "Repo": "evil/repo"}),
-            'Our platform does not know the input "Repo".',
+            "Our platform does not know the input “Repo”.",
             id="agent-input",
         ),
     ],
@@ -939,7 +939,7 @@ async def test_an_agent_whose_write_target_is_left_out_is_refused_not_defaulted(
     t.started("101")
     refused = await t.call("101", AgentCall(CARD.id, {}), node="Compare")
     assert refused == Refused(
-        422, '"Compare" needs "Project", so our platform knows where its change goes.'
+        422, "“Compare” needs “Project”, so our platform knows where its change goes."
     )
     assert t.h.agent.requests == []
 

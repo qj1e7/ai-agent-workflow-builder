@@ -123,7 +123,7 @@ async def test_a_draft_deployed_with_a_risk_note_keeps_it_in_its_version_s_findi
             await conn.execute("SELECT grade, findings FROM builder.use_case_versions")
         ).fetchall()
     assert [(row["grade"], row["findings"]) for row in rows] == [
-        ("can_run", ['"Make the ticket" makes its changes with no approval on each run.'])
+        ("can_run", ["“Make the ticket” makes its changes with no approval on each run."])
     ]
 
 

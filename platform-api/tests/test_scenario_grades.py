@@ -253,7 +253,7 @@ def test_our_read_s_missing_repository_is_graded_in_the_words_a_real_run_stops_w
     graded = grade(plan, staged(plan)["source_not_found"], run, stopped)
     assert graded.verdict == "passed"
     words = failure_words(failed, read_anything=False).removeprefix(f"{NOTHING_READ_YET} ")
-    assert words.startswith('GitHub can’t find langchain-ai/langgraph, so "Read releases" stopped.')
+    assert words.startswith("GitHub can’t find langchain-ai/langgraph, so “Read releases” stopped.")
     assert graded.happened == f'"Read releases" stopped it: {words}'
 
 
@@ -286,7 +286,7 @@ def test_a_timeout_at_mock_github_passes_when_the_troubleshooter_names_the_stop(
     graded = grade(plan, staged(plan)["timeout"], simulated(), stopped)
     assert graded.verdict == "passed"
     assert graded.happened.startswith(
-        '"GitHub releases" stopped it: GitHub closed the connection, so "GitHub releases" stopped.'
+        '"GitHub releases" stopped it: GitHub closed the connection, so “GitHub releases” stopped.'
     )
 
 
