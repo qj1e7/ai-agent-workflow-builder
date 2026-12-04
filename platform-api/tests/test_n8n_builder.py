@@ -377,7 +377,7 @@ async def test_the_build_log_replays_in_the_sketch_s_words_and_order(n8n_lab: N8
         (
             "note",
             "I added an approval step. Before each ticket is made, "
-            "an Approver must approve it in Teams.",
+            "an Approver must approve it in the Portal.",
         ),
         ("status", READY),
     ]

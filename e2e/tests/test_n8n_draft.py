@@ -12,7 +12,8 @@ SKETCH_LOG = [
     "Adding blocks in n8n…",
     "The blocks fit together.",
     "Safety checker is checking the write…",
-    "I added an approval step. Before each ticket is made, an Approver must approve it in Teams.",
+    "I added an approval step. Before each ticket is made, an Approver must approve it in the "
+    "Portal.",
     "Ready to deploy to live.",
 ]
 

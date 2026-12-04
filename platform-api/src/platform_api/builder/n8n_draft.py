@@ -24,7 +24,9 @@ from platform_api.orchestration import (
     Unreadable,
     asked_before_writes,
     face,
+    fewest_approvers,
     grade,
+    guarded_by_asks,
     read_flow,
     runs_here,
     skipped_in_tests,
@@ -101,7 +103,7 @@ def added_line(write: str) -> str:
     return (
         "I added an approval step. "
         f"Before {WHAT_IS_WRITTEN.get(write, 'each change')} is made, "
-        "an Approver must approve it in Teams."
+        "an Approver must approve it in the Portal."
     )
 
 
@@ -111,19 +113,25 @@ def approval_steps(document: Mapping[str, Any]) -> tuple[ApprovalStep, ...]:
     have no row: the deploy page names each with whether it is asked, and each is a risk note."""
     try:
         asked = asked_before_writes(document)
+        guarded = guarded_by_asks(document)
     except Unreadable:
         return ()
     return tuple(
         ApprovalStep(
             write.block,
             write.asked,
-            f"It waits for an Approver on each run, before {_made(write.block)} is made."
+            f"It waits for {_approvers(fewest_approvers(guarded, write.block) or 1)} on each run, "
+            f"before {_made(write.block)} is made."
             if write.asked
             else f"Nothing waits for an Approver on each run before {_made(write.block)} is made.",
         )
         for write in asked
         if write.ours
     )
+
+
+def _approvers(count: int) -> str:
+    return "an Approver" if count == 1 else f"{count} Approvers, one after the other,"
 
 
 def _made(write: str) -> str:

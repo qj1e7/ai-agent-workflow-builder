@@ -87,24 +87,24 @@ describe('the ticket as a small preview', () => {
 describe('who decides, and when they were asked', () => {
   const step = (over: Partial<ApprovalStepView> = {}): ApprovalStepView => ({ index: 0, label: 'Team approver', status: 'open', decided_by: null, decided_at: null, reason: null, post: 'sent', sent_to: [], sent_at: '2026-11-25T02:25:00Z', ...over })
 
-  it('says an Approver decides in Teams, and when they were asked', () => {
-    expect(decidesLine({ steps: [step()], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in Teams (asked 10:25).')
+  it('says an Approver decides in the Portal, and when Teams got the notice', () => {
+    expect(decidesLine({ steps: [step()], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25).')
   })
 
   it('names the day when they were asked on another day', () => {
-    expect(decidesLine({ steps: [step({ sent_at: '2026-11-24T02:25:00Z' })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in Teams (asked Tue 24 Nov, 10:25).')
+    expect(decidesLine({ steps: [step({ sent_at: '2026-11-24T02:25:00Z' })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams Tue 24 Nov, 10:25).')
   })
 
   it('tells the person who started the run that they cannot approve it', () => {
-    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'own_work', party: STARTER, now: NOW })).toBe('An Approver decides in Teams (asked 10:25). You can’t approve your own run.')
+    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'own_work', party: STARTER, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25). You can’t approve your own run.')
   })
 
   it('says why someone else cannot decide', () => {
-    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'not_an_approver', party: null, now: NOW })).toBe('An Approver decides in Teams (asked 10:25). Only an Approver can decide.')
+    expect(decidesLine({ steps: [step()], canDecide: false, whyNot: 'not_an_approver', party: null, now: NOW })).toBe('An Approver decides in the Portal (notice in Teams 10:25). Only an Approver can decide.')
   })
 
   it('does not name a time before the request is in Teams', () => {
-    expect(decidesLine({ steps: [step({ post: 'waiting', sent_at: null })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in Teams.')
+    expect(decidesLine({ steps: [step({ post: 'waiting', sent_at: null })], canDecide: true, whyNot: null, party: null, now: NOW })).toBe('An Approver decides in the Portal.')
   })
 
   it('says an Approver can still decide on the page when Teams could not be reached', () => {

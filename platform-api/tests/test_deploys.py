@@ -25,6 +25,7 @@ from platform_api.builder.deploys import (
     Deploys,
     Described,
     HeldNow,
+    HowLive,
     NotCarried,
     Passed,
     Renewal,
@@ -33,6 +34,7 @@ from platform_api.builder.deploys import (
     carry,
     carry_from,
     counted,
+    how_live,
     may_carry,
     still_in_place,
 )
@@ -295,6 +297,34 @@ async def test_with_approval_off_one_press_takes_it_to_on_and_the_log_says_so(la
     ]
 
 
+async def went(lab: Lab, view: dict[str, Any]) -> HowLive | None:
+    use_case_id = view["deploy"]["use_case_id"]
+    async with lab.db.connection("builder") as conn:
+        return (await how_live(conn, [use_case_id])).get(use_case_id)
+
+
+async def test_a_workflow_says_from_its_record_who_approved_its_version(lab: Lab):
+    """Walk 4, minor 12: the workflow's page said nothing of how its version went live."""
+    deployed = await lab.deployed(await lab.start(user="alice"), user="carol")
+
+    assert await went(lab, deployed) == HowLive("approved", UserId("bob"), None)
+
+
+async def test_a_workflow_says_from_its_record_that_approval_was_off_and_who_turned_it_off(
+    lab: Lab,
+):
+    """Walk 4, minor 12: the page never said approval was off at the deploy, or who turned it
+    off."""
+    await turned_off(lab)
+    assert lab.switch is not None
+    flipped = (await lab.switch.state()).last
+    assert flipped is not None
+
+    deployed = await lab.deployed(await lab.start(user="alice"), user="alice")
+
+    assert await went(lab, deployed) == HowLive("off", UserId("bob"), flipped.at)
+
+
 async def test_a_second_press_with_approval_off_withdraws_the_waiting_request_and_goes(lab: Lab):
     view = await lab.start(user="alice")
     first = (await lab.deploy(view["drafted_id"], view["revision"], user="carol")).json()
@@ -371,6 +401,18 @@ async def test_a_failed_test_leaves_it_off_with_the_reason(lab: Lab):
     [use_case] = await lab.use_cases()
     assert use_case["draft"] is True
     assert await lab.deploys.record_of("wf1", "v1") is None, "no record counts"
+
+
+async def test_a_failed_test_after_a_yes_says_on_the_teams_card_that_nothing_went_live(lab: Lab):
+    """Walk 4, minor 16: the card kept saying "Approved by Bob" after the test run failed."""
+    lab.trials.answer = Stop(TEST_FAILED)
+    view = await lab.start(user="alice")
+
+    await lab.deployed(view, user="carol")
+
+    last = lab.channel.updated[-1]
+    assert (last.verdict, last.by) == ("approved", ("Bob",))
+    assert last.after == f"{TEST_FAILED} Nothing went live."
 
 
 async def test_pressing_again_after_a_failed_test_takes_the_same_workflow_and_tries_again(lab: Lab):

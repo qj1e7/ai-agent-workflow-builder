@@ -464,6 +464,6 @@ export function startSteps(view: CapabilitiesView): readonly string[] {
     example === undefined ? 'Tell me what should run by itself, in your own words.' : `Tell me what should run by itself, in your own words, like “${example}”.`,
     'Check the card I make, and change anything I guessed.',
     'Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes.',
-    teams ? 'Where an Ask an Approver step comes before a write, the write waits for an Approver in Teams on each run. Without one, it is made with no approval.' : 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.',
+    teams ? 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.' : 'Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval.',
   ]
 }

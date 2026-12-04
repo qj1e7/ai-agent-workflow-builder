@@ -113,6 +113,8 @@ NEXT: Final[Mapping[DeployState, frozenset[DeployState]]] = {
 }
 """Every step a deploy may take. Nothing leaves an ended state. A press withdraws a deploy that
 gave up at any step before on (`ends_at_a_press`)."""
+NOT_LIVE_AFTER_A_YES: Final[frozenset[DeployState]] = frozenset({"test_failed", "failed"})
+"""The ends of an approved deploy that leave it off, which its Teams card then says."""
 BY_THE_PRESSER: Final[frozenset[DeployState]] = frozenset({"pressed", "approval_off", "on"})
 """The steps logged in the name of the person who pressed: the press, the press with approval
 off, and the turn on, which publishes the version as theirs."""
@@ -125,6 +127,7 @@ WORK_EVERY: Final = timedelta(seconds=5)
 ASKED_WORDS: Final = "Waits for an Approver"
 TWO_ASKED_WORDS: Final = "Waits for 2 Approvers, one after the other"
 SKIPPED_WORDS: Final = "Some paths skip the Ask an Approver step"
+NO_STEP_WORDS: Final = "Nothing waits for an Approver on each run"
 TEST_FAILED: Final = "The test run didn't pass, so it stays off."
 TEST_DIDNT_START: Final = "The test run didn't start, so it stays off."
 NOT_SAFE_NOW: Final = "It no longer passes the safety check, so it stays off."
@@ -704,6 +707,9 @@ class Deploys:
             log.info("deploy %s: %s, then %s", deploy.deploy_id, deploy.state, reached.state)
             if due:
                 self.nudge()
+            if reached.state in NOT_LIVE_AFTER_A_YES and deploy.approved_by is not None:
+                assert deploy.approval_id is not None
+                await self._approvals.show_outcome_again(deploy.approval_id)
 
     async def _send(self, deploy: Deploy, ask: DeployAsk) -> Deploy:
         request = await self._approvals.send(ask)
@@ -1057,6 +1063,45 @@ _LIVE: Final = """
 """
 
 
+@dataclass(frozen=True)
+class HowLive:
+    """How a workflow's version in use went live, from the press its record was made by."""
+
+    approval: Literal["approved", "off"]
+    by: UserId
+    """approved: the Approver. off: who had turned approval off."""
+    off_since: datetime | None
+    """off: when approval was turned off. None when approved."""
+
+
+_IN_USE: Final = """
+    SELECT DISTINCT ON (u.use_case_id) d.* FROM builder.use_cases u
+    JOIN builder.use_case_versions v
+      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+    JOIN builder.deploys d ON d.use_case_id = u.use_case_id AND d.state IN ('on', 'carried')
+      AND (d.run_digest = v.digest OR d.run_digest IS NULL AND d.version = u.current_version)
+    WHERE u.use_case_id = ANY(%s)
+    ORDER BY u.use_case_id, d.pressed_at DESC, d.deploy_id DESC
+"""
+"""The newest record that counts for each workflow's version in use, as `never_deployed` finds
+none."""
+
+
+async def how_live(conn: Connection, use_case_ids: Sequence[str]) -> dict[str, HowLive]:
+    """For each workflow whose version in use a record counts for, how that version went live,
+    from the press the record was made by (`pressed_for`): approved by an Approver, or with
+    approval off and who had turned it off. A version from before Deploy to live has no
+    Approver on record, so it is left out."""
+    found: dict[str, HowLive] = {}
+    for row in await (await conn.execute(_IN_USE, (list(use_case_ids),))).fetchall():
+        press = await pressed_for(conn, _deploy(row))
+        if press.approval == "asked" and press.approved_by is not None:
+            found[row["use_case_id"]] = HowLive("approved", press.approved_by, None)
+        elif press.approval == "off" and press.approval_off_by is not None:
+            found[row["use_case_id"]] = HowLive("off", press.approval_off_by, press.approval_off_at)
+    return found
+
+
 async def keys_renewed(
     conn: Connection, use_case_ids: Sequence[str], renewals: Mapping[str, Renewal]
 ) -> dict[str, list[tuple[str, Renewal]]]:
@@ -1342,14 +1387,16 @@ def ends_at_a_press(going: Deploy, off: ApprovalOffFlip | None) -> bool:
     return going.approval == "off" and going.gave_up
 
 
-def write_words(write: AskedWrite) -> str:
+def write_words(write: AskedWrite, asks: Mapping[str, AskStep]) -> str:
     """How the deploy approval page says whether the write waits for an Approver on each run,
-    and for how many. A trigger that registers itself says so instead, since nothing asks
-    before a run starts."""
+    and for how many. One no step guards waits for nobody, and one a step guards on some paths
+    only says some paths skip it. A trigger that registers itself says so instead, since nothing
+    asks before a run starts."""
     if write.registers_in is not None:
         return f"Starts runs from {write.registers_in} and registers itself there"
     if not write.asked:
-        return SKIPPED_WORDS
+        guarded = any(step.block == write.block for ask in asks.values() for step in ask.guards)
+        return SKIPPED_WORDS if guarded else NO_STEP_WORDS
     return ASKED_WORDS if write.approvers == 1 else TWO_ASKED_WORDS
 
 

@@ -100,7 +100,7 @@ function whyOf(whyNot: Refusal, party: Party | null): string | undefined {
 const stepAt = (steps: readonly ApprovalStepView[]) => steps.find((step) => step.status === 'open' || step.status === 'waiting')
 
 /**
- * "An Approver decides in Teams (asked 9:01)." and, for someone who may not decide, why not them: the person who started the run
+ * "An Approver decides in the Portal (notice in Teams 9:01)." and, for someone who may not decide, why not them: the person who started the run
  * reads "You can’t approve your own run." The time is when the platform put it in Teams, and is left out until it has.
  */
 export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: readonly ApprovalStepView[]; canDecide: boolean; whyNot: Refusal | null; party: Party | null; now: Date }): string {
@@ -109,8 +109,8 @@ export function decidesLine({ steps, canDecide, whyNot, party, now }: { steps: r
     open?.post === 'failed'
       ? 'An Approver decides on this page. Teams could not be reached.'
       : open?.post === 'sent' && open.sent_at
-        ? `An Approver decides in Teams (asked ${sinceWhen(open.sent_at, now)}).`
-        : 'An Approver decides in Teams.'
+        ? `An Approver decides in the Portal (notice in Teams ${sinceWhen(open.sent_at, now)}).`
+        : 'An Approver decides in the Portal.'
   const why = !canDecide && whyNot !== null ? whyOf(whyNot, party) : undefined
   return why ? `${where} ${why}` : where
 }

@@ -68,7 +68,7 @@ describe('the run page’s decision, for an Approver while it waits', () => {
   })
 
   it('says who decides and when they were asked', () => {
-    expect(text(html)).toContain('An Approver decides in Teams (asked 10:14).')
+    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14).')
   })
 
   it('offers Ask Alice, Approve and Decline in the same block, with one main button', () => {
@@ -106,7 +106,7 @@ describe('the same decision for the person who started the run', () => {
   const html = draw(ALICE, { me: 'alice' })
 
   it('says they cannot approve their own run, and offers no way to', () => {
-    expect(text(html)).toContain('An Approver decides in Teams (asked 10:14). You can’t approve your own run.')
+    expect(text(html)).toContain('An Approver decides in the Portal (notice in Teams 10:14). You can’t approve your own run.')
     expect(buttons(html)).toEqual([])
   })
 

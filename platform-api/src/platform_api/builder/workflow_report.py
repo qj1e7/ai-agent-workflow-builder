@@ -24,6 +24,7 @@ from platform_api.builder.versions import schedule_of, schedule_words
 from platform_api.orchestration import (
     FLAG_RULES,
     HIDDEN,
+    HTTP_REQUEST,
     KEY_FOR_TYPE,
     KEY_SHAPE,
     NODE_CLASSES,
@@ -56,6 +57,7 @@ from platform_api.orchestration import (
     read_flow,
     some_paths_skip,
     write_tools_used,
+    written_host,
 )
 
 
@@ -307,12 +309,13 @@ CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
 NOT_YET = "Can't run on this platform"
 WAITS = {
-    1: "Waits for an Approver in Teams on each run. Nobody who started the run or made the "
-    "workflow can approve it.",
-    2: "Waits for two Approvers in Teams on each run, one after the other. Nobody who started "
-    "the run or made the workflow can approve it.",
+    1: "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
+    "run or made the workflow can approve it.",
+    2: "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+    "Nobody who started the run or made the workflow can approve it.",
 }
 UNASKED_WRITE = "Makes its changes with no approval on each run."
+NOBODY_EACH_RUN = "Nobody. Nothing waits for an Approver on each run."
 SOME_PATHS = "Some paths skip the Ask an Approver step."
 WRITES_UNASKED = "Runs with no approval on each run."
 POSTS_UNASKED = "Posts with no approval on each run."
@@ -502,15 +505,16 @@ def _cleared(
     findings: Sequence[Finding], flow: Flow, laid_by_code: bool
 ) -> tuple[tuple[Cleared, ...], tuple[Cleared, ...]]:
     """Each rule no block breaks: under Added by the platform when code laid the workflow out
-    and made sure of it here, else under Passed."""
+    and made sure of it here, else under Passed. A rule about something the workflow doesn't
+    have, such as an Ask an Approver step or a ticket, is left out, so no line claims it."""
     broken = {f.rule for f in findings}
     fixed: list[Cleared] = []
     passed: list[Cleared] = []
     for rule, row in FLAG_RULES.items():
-        if rule in broken:
+        if rule in broken or not _applies(rule, flow):
             continue
         match row.clears:
-            case FixedForYou(added) if laid_by_code and _applies(rule, flow):
+            case FixedForYou(added) if laid_by_code:
                 fixed.append(Cleared(rule, added))
             case _:
                 passed.append(Cleared(rule, row.passed))
@@ -518,12 +522,24 @@ def _cleared(
 
 
 def _applies(rule: RuleId, flow: Flow) -> bool:
-    """Whether the workflow has anything for code to have made sure of."""
+    """Whether the workflow has anything the rule is about."""
     match rule:
         case "not_platform_key" | "key_not_made" | "key_for_other_block":
             return bool(flow.of_kind("system"))
         case "runs_before_ours":
             return bool(flow.of_kind("record"))
+        case "no_yes_before_write" | "write_place_not_allowed":
+            return bool(flow.of_kind("write"))
+        case "second_yes" | "proposed_after_the_step" | "reads_before_the_step":
+            return bool(flow.of_kind("ask"))
+        case "change_not_allowed":
+            return bool(flow.of_kind("propose", "agent"))
+        case "unknown_agent" | "unknown_agent_input":
+            return bool(flow.of_kind("agent"))
+        case "tell_place":
+            return bool(flow.of_kind("tell"))
+        case "no_run_time" | "run_time_unshowable":
+            return bool(flow.of_kind("schedule"))
         case _:
             return True
 
@@ -574,6 +590,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
         return []
     flow = read_flow(document)
     asked = {write.block for write in asked_before_writes(document) if write.asked}
+    approvers = {g.ask: g.approvers for g in guarded_by_asks(document)}
     on_line = [block for block in blocks if block.kind not in OFF_THE_LINE]
     return [
         BlockView(
@@ -581,6 +598,7 @@ def block_steps(document: Mapping[str, Any] | None) -> list[BlockView]:
             name=block.name,
             description=tag_of(flow.blocks[block.name], unasked=block.name not in asked),
             kind=LINE_KINDS.get(block.kind, "step"),
+            approvers=approvers.get(block.name),
         )
         for number, block in enumerate(on_line, start=1)
     ]
@@ -657,15 +675,26 @@ def _touches(version: _Version, name: str) -> list[Touch]:
         case None if not seen.ours:
             spec = KEY_FOR_TYPE.get(block.type)
             system = None if spec is None else spec.said
-            does = (
-                f"could change data in {system} through "
-                if system is not None and name in version.changes
-                else "could change or send data through "
-            )
+            host = _called_host(block)
+            if system is not None and name in version.changes:
+                does: Words = (f"could change data in {system} through ",)
+            elif host is not None:
+                does = ("could change or send data at ", host, " through ")
+            else:
+                does = ("could change or send data through ",)
             then = HELD if name in version.held else NO_YES_EACH_RUN
-            return [Touch("writes", system, None, quoted, (does, quoted, then))]
+            return [Touch("writes", system, host, quoted, (*does, quoted, then))]
         case _:
             return []
+
+
+def _called_host(block: Block) -> Quoted | None:
+    """The host an HTTP Request calls, when the block writes its address out. None for any other
+    block, and for an address a run's data picks."""
+    if block.type != HTTP_REQUEST:
+        return None
+    host = written_host(block.parameters.get("url"))
+    return None if host is None else _quote(host)
 
 
 def _reads(system: str, at: Quoted | None, count: int | None = None) -> Words:
@@ -879,6 +908,22 @@ def _asked_by(document: Mapping[str, Any]) -> dict[str, int]:
     }
 
 
+def each_run_approvers(document: Mapping[str, Any]) -> int | None:
+    """How many Approvers decide on each run before the version's own writes, one after the other:
+    the fewest any Ask an Approver step that guards one of them asks. None when some path reaches
+    one of them with no yes, or it has none. It reads the writes as the version's deploy record
+    keeps them (`asked_before_writes`), so the line a page draws and the record never disagree. A
+    version the checker can't read claims no step, as its report claims nothing."""
+    try:
+        ours = [write for write in asked_before_writes(document) if write.ours]
+    except Unreadable:
+        return None
+    if not ours or not all(write.asked for write in ours):
+        return None
+    asked = _asked_by(document)
+    return min(asked[write.block] for write in ours)
+
+
 def _approves(version: _Version, approvers: int) -> Iterable[WriteApproval]:
     """Whether each write waits for an Approver on each run, and for how many: the most the
     run's cards need or the step that guards it asks, as the gateway's request does."""
@@ -981,7 +1026,15 @@ def _set_settings(
             case _:
                 pass
     if flow.of_kind("write"):
-        who = "Any Approver" if approvers == 1 else "Two Approvers, one after the other"
+        asks = each_run_approvers(document)
+        count = None if asks is None else max(asks, approvers)
+        who = (
+            NOBODY_EACH_RUN
+            if count is None
+            else "Any Approver"
+            if count == 1
+            else f"{count} Approvers, one after the other"
+        )
         settings.append(Setting(("Who approves on each run",), (who,), "set", said))
     return tuple(settings)
 

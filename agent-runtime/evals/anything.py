@@ -723,8 +723,9 @@ def _how_to_start() -> list[str]:
         "Check the card I make, and change anything I guessed.",
         "Press Set up. I do a test run, which writes nothing.",
         "If the test passes, press Turn it on.",
-        "Where an Ask an Approver step comes before a write, the write waits for an Approver"
-        f"{' in Teams' if teams else ''} on each run. Without one, it is made with no approval.",
+        "Where an Ask an Approver step comes before a write, the write waits for an Approver on "
+        "each run. Without one, it is made with no approval."
+        f"{' Approvers get a notice in Teams and decide in the Portal.' if teams else ''}",
     ]
     numbered = [f"{n}. {step}" for n, step in enumerate(steps, 1)]
     return ["How to start:", START_LEAD, *numbered, " ".join(f"[{text}]" for text in examples)]

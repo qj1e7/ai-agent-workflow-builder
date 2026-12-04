@@ -59,7 +59,11 @@ def _cants(answer: PlannerAnswer) -> list[CantRow]:
 
 
 TEAMS = ("I can't post in Teams channels yet.", "Run results show here, in the chat.", False)
-EMAIL = ("I can't send email yet.", "Approval requests go to Approvers in Teams.", False)
+EMAIL = (
+    "I can't send email yet.",
+    "Approvers get a notice in Teams and decide in the Portal.",
+    False,
+)
 CONFLUENCE = (
     "I can't update Confluence yet.",
     "I can create a Jira ticket.",

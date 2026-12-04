@@ -203,13 +203,13 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
       return {
         speaker: gate,
         text: item.channel
-          ? `Asked for approval in Teams, in ${item.channel}. Nothing is written until an Approver approves.`
+          ? `Asked for approval in Teams, in ${item.channel}. An Approver decides in the Portal, and nothing is written until then.`
           : 'Waiting for an Approver to approve. Nothing is written until then.',
         tone: 'wait',
       }
     case 'decided': {
       const who = nameOf(item.by)
-      const as = item.step ? ` as ${item.step}` : ''
+      const as = item.step ? ` step ${item.step.number} of ${item.step.of}` : ''
       return item.verdict === 'approve'
         ? { speaker: gate, text: `${who} approved${as}.`, tone: 'ok' }
         : { speaker: gate, text: `${who} declined${as}.`, tone: 'bad' }
@@ -448,10 +448,10 @@ export function workingWords(since: number, now: number, small: boolean): string
   return small ? took : `Working, ${took}`
 }
 
-/** Under the waiting gate once its request is in Teams: "Sent to Bob" on a small line, "Sent to Bob in Teams" on a large one. */
+/** Under the waiting gate once its request is in Teams: "Sent to Bob" on a small line, and on a large one that the notice is in Teams and the decision is in the Portal. */
 export function sentToWords(to: readonly string[], small: boolean): string {
-  if (to.length === 0) return 'Sent to Teams'
-  return `Sent to ${andList(to)}${small ? '' : ' in Teams'}`
+  if (to.length === 0) return small ? 'Sent to Teams' : 'Sent to Teams, to decide in the Portal'
+  return `Sent to ${andList(to)}${small ? '' : ' in Teams, to decide in the Portal'}`
 }
 
 /** Under the waiting gate when its request could not be posted. An Approver can still decide in the app. */
@@ -676,9 +676,7 @@ export function stageFactsOf(model: RunModel): StageFacts {
   }
 }
 
-const TEST_PASSED = 'Test run passed up to the approval step. Nothing was written.'
-
-/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. */
+/** A test run passed when it ran to the yes, or to the end with nothing new to write. Either way it wrote nothing. Its words name no approval step, which a workflow may not have. */
 const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (run.outcome === 'test_passed' || (run.test === true && run.count === 0))
 
 /**
@@ -705,7 +703,7 @@ export function stageWords(run: StageFacts, nameOf: NameOf): string {
     case 'acting':
       return run.tickets ? `Creating the ${run.count > 1 ? 'tickets' : 'ticket'}` : 'Writing the changes'
     case 'succeeded': {
-      if (testPassed(run)) return run.outcome === 'test_passed' ? TEST_PASSED : 'Test run passed. Nothing was written.'
+      if (testPassed(run)) return 'Test run passed. Nothing was written.'
       if (run.count === 0) return 'Nothing new to write'
       const refs = run.refs ?? []
       const approvers = run.approvedBy.map(nameOf)

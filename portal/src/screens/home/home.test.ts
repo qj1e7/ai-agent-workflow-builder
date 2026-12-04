@@ -588,6 +588,8 @@ describe('a deploy approval waiting for this person’s yes', () => {
     const setup = needsOf(WITH_SETUP).shown.find((need) => need.kind === 'deploy') as Need
     expect(wordsOf(setup, NOW)).toMatchObject({ tone: 'wait', title: 'Release check', meta: 'Deploy to live, from Carol’s draft' })
     expect(lineOf(setup, NOW)).toEqual({ tone: 'wait', subject: 'Release check', rest: 'needs your approval to go live', short: 'needs your approval' })
+    const change = { ...setup, item: { ...(setup as Extract<Need, { kind: 'deploy' }>).item, name: 'a change to Release check' } } as Need
+    expect(lineOf(change, NOW).subject, 'a row starts with a capital, as a change’s name doesn’t (walk 4, minor 16)').toBe('A change to Release check')
     expect(actionsOf(setup)).toEqual([{ kind: 'open', label: 'Review and decide', to: row?.link }])
     expect(openPathOf(setup)).toBe('/deploy-approvals/apr_01JDRAFTRELEASE')
     expect(panelItemOf(setup)).toBeNull()

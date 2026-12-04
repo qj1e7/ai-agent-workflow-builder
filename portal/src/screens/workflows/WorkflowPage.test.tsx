@@ -31,6 +31,7 @@ import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-aga
 import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
 import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
+import liveApprovalOff from '../../../../contracts/fixtures/builder/use-case.live-approval-off.json'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
@@ -211,7 +212,34 @@ describe('a workflow page', () => {
     const html = render()
     expect(whenOf(html)).toBe('Runs only when you press Run now.')
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
-    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+  })
+
+  it('says how many Approvers its Ask an Approver step asks (walk 4, minor 11)', () => {
+    const two: UseCaseView = { ...AGENTS, plan: AGENTS.plan.map((block) => (block.kind === 'approval' ? { ...block, approvers: 2 } : block)) }
+    expect(sectionText(render({ useCase: two }), 'Who approves')).toMatch(/^2 Approvers but you, one after the other, in the Portal\. The writes after the Ask an Approver step wait for 2 Approvers on each run\. Approvers get a notice in Teams\./)
+  })
+
+  it('says from its deploy record how its version went live, and who turned approval off (walk 4, minor 12)', () => {
+    expect(text(mainOf(render({ useCase: turnedOn as UseCaseView })))).toContain('Approved by Bob, and deployed to live.')
+    const off = text(mainOf(render({ useCase: liveApprovalOff as UseCaseView })))
+    expect(off).toContain('Deployed to live with approval off. Bob turned it off today, 10:30.')
+    expect(off).not.toContain('Approved by')
+    expect(text(mainOf(render())), 'a workflow with no record of its deploy says nothing of it').not.toMatch(/deployed to live|Deployed to live/)
+  })
+
+  it('says the watchlist’s tickets wait for approval only while its version has the step', () => {
+    const removed: UseCaseView = { ...WATCHLIST, plan: WATCHLIST.plan.filter((block) => block.kind !== 'approval') }
+    expect(sentenceOfHtml(render({ useCase: WATCHLIST }))).toContain(', after approval.')
+    expect(sentenceOfHtml(render({ useCase: removed }))).not.toContain('after approval')
+  })
+
+  it('claims no approval at all for a workflow whose version has no Ask an Approver step (walk 4, major 1)', () => {
+    const removed: UseCaseView = { ...AGENTS, plan: AGENTS.plan.filter((block) => block.kind !== 'approval') }
+    const html = render({ useCase: removed })
+    expect(mainOf(html)).not.toContain('>Who approves</h2>')
+    expect(sentenceOfHtml(html)).toBe('Check langchain-ai/langgraph on GitHub for a new release when an Operator presses Run now. If there is one, create an upgrade ticket in Jira project MOCK.')
+    expect(text(mainOf(html))).not.toMatch(/Waits for approval|Writes after approval|Ask an Approver/)
   })
 
   it('keeps the sketch’s short Who says yes line, with the whole own-work rule folded one tap away', () => {
@@ -388,7 +416,7 @@ describe('a workflow page', () => {
 
   it('gives an Approver who may approve and the recent runs, but no manage buttons', () => {
     const html = render({ me: BOB, runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }] })
-    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in Teams\. The writes after the Ask an Approver step wait for an Approver on each run\. Who can’t approve /)
+    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in the Portal\. The writes after the Ask an Approver step wait for an Approver on each run\. Approvers get a notice in Teams\. Who can’t approve /)
     expect(text(mainOf(html))).toContain('Recent runs')
     expect(mainOf(html)).toContain('href="/runs/run_01JB8"')
     expect(buttons(html).filter((label) => /Run now|Pause|Resume|Delete|More actions/.test(label))).toEqual([])
@@ -558,7 +586,7 @@ describe('the rest of the workflow page', () => {
   })
 
   it('says the one approval rule where the page names who says yes', () => {
-    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run.')
+    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in the Portal. The writes after the Ask an Approver step wait for an Approver on each run. Approvers get a notice in Teams.')
   })
 })
 

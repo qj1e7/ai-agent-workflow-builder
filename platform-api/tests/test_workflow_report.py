@@ -65,6 +65,26 @@ KNOWN = KnownOptions(
     {SLACK_KEY: made_key("slack", "slackApi", True), JIRA_KEY: made_key("jira", PAT, True)},
 )
 TEAM = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=True)
+ABOUT_A_PART = frozenset(
+    {
+        "not_platform_key",
+        "key_not_made",
+        "key_for_other_block",
+        "runs_before_ours",
+        "no_yes_before_write",
+        "write_place_not_allowed",
+        "second_yes",
+        "proposed_after_the_step",
+        "reads_before_the_step",
+        "change_not_allowed",
+        "unknown_agent",
+        "unknown_agent_input",
+        "tell_place",
+        "no_run_time",
+        "run_time_unshowable",
+    }
+)
+"""The rules about a part a workflow may not have, which show only when it has one."""
 NO_TELL_FLOW = Team(ERROR_WORKFLOW, TEAM_ZONE, KNOWN, tell_flow=False)
 CARDS = {VERSION_CHECKER_ID: VERSION_CHECKER}
 FAKE_KEY = "_".join(("ghp", "Fak3" * 9))
@@ -253,8 +273,8 @@ def test_the_fastapi_release_check_reads_github_and_writes_jira_after_a_yes() ->
         (
             "“Create ticket”",
             EachRun(1),
-            "Waits for an Approver in Teams on each run. Nobody who started the run or made the "
-            "workflow can approve it.",
+            "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
+            "run or made the workflow can approve it.",
         )
     ], "who approves each write, in approval words"
     assert report.flags == ()
@@ -409,7 +429,9 @@ def test_a_block_our_n8n_doesn_t_load_or_holds_off_can_t_run_whatever_an_approva
         "Does something the checker can't describe",
         "Can't run on this platform",
     )
-    assert text(report.in_short) == MADE_IN_N8N_IN_SHORT
+    assert text(report.in_short) == MADE_IN_N8N_IN_SHORT.replace(" at “hooks.example”", ""), (
+        "only an HTTP Request names the address it calls"
+    )
 
 
 def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_posts() -> None:
@@ -418,8 +440,8 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
         ("reads", "GitHub", Quoted("fastapi/fastapi"), "Read FastAPI"),
         ("writes", "Jira", None, "Open an issue"),
         ("posts", "Slack", Quoted("C0TEAM"), "Post summary"),
-        ("writes", None, None, "Call the hook"),
-    ]
+        ("writes", None, Quoted("hooks.example"), "Call the hook"),
+    ], "an HTTP Request names the address written in it (walk 4, minor 7)"
     post = next(t for t in report.touches if t.action == "posts")
     assert "“Read FastAPI”" in text(post.phrase), "which block's output the words read"
     assert [(a.block.text, a.decides, a.words) for a in report.approves] == [
@@ -434,6 +456,13 @@ def test_a_made_in_n8n_workflow_says_what_each_of_n8n_s_blocks_reads_writes_and_
         ("Post summary", False, "Posts in Slack"),
         ("Call the hook", False, "Can't run on this platform"),
     ]
+
+
+def test_an_http_request_whose_address_a_run_s_data_picks_names_no_place() -> None:
+    document = made_in_n8n()
+    node(document, "Call the hook")["parameters"]["url"] = "={{ $json.hook }}"
+    [call] = [t for t in report_of(document, "n8n").touches if t.block.text == "Call the hook"]
+    assert (call.system, call.place) == (None, None)
 
 
 def test_a_post_that_calls_out_a_whole_channel_is_a_risk_note_and_runs_unasked():
@@ -489,11 +518,15 @@ def test_fixed_for_you_lists_what_code_made_sure_of_only_when_code_laid_it_out()
 def test_every_rule_shows_once_as_flagged_fixed_or_passed_and_every_write_has_its_approver(
     report: Any,
 ) -> None:
+    """A rule about a part the workflow may not have, such as an Ask an Approver step, shows
+    only when it has one (walk 4, minor 7). Every other rule always shows."""
     made: WorkflowReport = report()
     flagged = {f.rule for f in made.flags}
     fixed = [c.rule for c in made.fixed]
     passed = [c.rule for c in made.passed]
-    assert sorted([*flagged, *fixed, *passed]) == sorted(FLAG_RULES)
+    shown = [*flagged, *fixed, *passed]
+    assert len(shown) == len(set(shown)) and set(shown) <= set(FLAG_RULES)
+    assert set(FLAG_RULES) - ABOUT_A_PART <= set(shown)
     for cleared in made.passed:
         assert cleared.words == FLAG_RULES[cleared.rule].passed
     approved = {a.block for a in made.approves}
@@ -512,8 +545,8 @@ def test_two_approvers_say_yes_on_each_run_when_a_card_asks_for_two() -> None:
     assert [(a.decides, a.words) for a in report.approves] == [
         (
             EachRun(2),
-            "Waits for two Approvers in Teams on each run, one after the other. Nobody who "
-            "started the run or made the workflow can approve it.",
+            "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+            "Nobody who started the run or made the workflow can approve it.",
         )
     ]
 
@@ -812,8 +845,8 @@ MADE_IN_N8N_IN_SHORT = (
     "Every Monday at 9:00, it reads GitHub “fastapi/fastapi”. "
     "It could change data in Jira through “Open an issue”, with no approval on each run. "
     "It posts what “Read FastAPI” returned in Slack “C0TEAM”, with no approval on each run. "
-    "It could change or send data through “Call the hook”, but it can't run on this "
-    "platform. It changes nothing else."
+    "It could change or send data at “hooks.example” through “Call the hook”, but it can't run "
+    "on this platform. It changes nothing else."
 )
 
 

@@ -22,19 +22,22 @@
       "key": "crd_version_checker",
       "name": "Version checker",
       "description": "Checks a public GitHub repository for a new release and proposes a Jira ticket for it.",
-      "kind": "agent"
+      "kind": "agent",
+      "approvers": null
     },
     {
       "key": "approval_gate",
       "name": "Approval gate",
-      "description": "An Approver reviews what the agents propose in Teams before anything is written.",
-      "kind": "approval"
+      "description": "An Approver reviews what the agents propose in the Portal before anything is written. Teams gets a notice.",
+      "kind": "approval",
+      "approvers": 1
     },
     {
       "key": "jira_create_ticket",
       "name": "Create Jira tickets",
       "description": "Create a Jira ticket, written only after approval.",
-      "kind": "write_action"
+      "kind": "write_action",
+      "approvers": null
     }
   ],
   "agents": [
@@ -156,6 +159,11 @@
   "made_in_n8n_by": null,
   "changed_outside": [],
   "deployed_with_approval_off": false,
+  "went_live": {
+    "approval": "approved",
+    "by": "bob",
+    "off_since": null
+  },
   "keys_renewed": [],
   "not_deployed": null
 }

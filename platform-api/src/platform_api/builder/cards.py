@@ -451,26 +451,30 @@ def sorted_for_library(starters: Iterable[CardView], saved: Iterable[CardView]) 
 APPROVAL_BLOCK = BlockView(
     key="approval_gate",
     name="Approval gate",
-    description="An Approver reviews what the agents propose in Teams before anything is written.",
+    description="An Approver reviews what the agents propose in the Portal before anything is "
+    "written. Teams gets a notice.",
     kind="approval",
 )
 
 
-def plan_for_cards(cards: Sequence[CardView]) -> list[BlockView]:
-    """The line a card run draws: one block for each agent, then, if any agent writes, the
-    approval gate and one block for each kind of write."""
+def plan_for_cards(cards: Sequence[CardView], approvers: int | None) -> list[BlockView]:
+    """The line a card run draws: one block for each agent, then, if any agent writes, the Ask an
+    Approver step with the Approvers it asks, where one stands before the writes, and one block
+    for each kind of write. `approvers` is None when no step stands there."""
     blocks = [
         BlockView(key=card.card_id, name=card.name, description=card.purpose, kind="agent")
         for card in cards
     ]
     writes = write_tools_used(tool for card in cards for tool in card.tools)
-    if writes:
-        blocks.append(APPROVAL_BLOCK)
+    if writes and approvers is not None:
+        blocks.append(APPROVAL_BLOCK.model_copy(update={"approvers": approvers}))
     blocks.extend(
         BlockView(
             key=rule.id.replace(".", "_"),
             name=rule.action_name or rule.name,
-            description=f"{rule.name}, written only after approval.",
+            description=f"{rule.name}, written only after approval."
+            if approvers is not None
+            else f"{rule.name}, written with no approval on each run.",
             kind="write_action",
         )
         for rule in writes

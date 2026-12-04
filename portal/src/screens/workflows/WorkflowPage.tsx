@@ -39,7 +39,8 @@ import { useWorkflowChange } from '../../api/changeQueries'
 import { WorkflowInN8n } from './InN8n'
 import { NextRun, When } from './When'
 import {
-  APPROVAL_RULE,
+  approvalRule,
+  askStepOf,
   bannerOf,
   changeProblem,
   changeWords,
@@ -67,6 +68,7 @@ import {
   scheduleSavedWords,
   sentenceOf,
   viewerOf,
+  wentLiveWords,
   whoSaysYes,
   type Place,
 } from './workflow'
@@ -218,7 +220,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const deployAgain = useDeployAgainPress(id)
   const base = bannerOf({ useCase, viewer, now, nameOf, sandbox: offer !== null })
   const banner = outside && !again.isError ? movedBanner(base, again.data ?? null, useCase.changed_outside ?? [], viewer) : base
-  const gate = useCase.plan.some((block) => block.kind === 'approval')
+  const ask = askStepOf(useCase)
+  const wentLive = useCase.state === 'draft' ? null : wentLiveWords(useCase, now, nameOf)
   const draft = useDraft(useCase, viewer)
   const showBanner = !bannerRepeatsThePage(banner, useCase)
   const runAction = banner.action !== null && titleRowAction(banner.action) ? banner.action : null
@@ -382,6 +385,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
             </p>
           )}
           {draft ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{draft.words}</p> : null}
+          {wentLive ? <p className={`muted ${styles['draftWords'] ?? ''}`}>{wentLive}</p> : null}
           {showBanner ? (
             <StatusBanner
               banner={banner}
@@ -414,11 +418,11 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {draft?.problem}
           <div className={styles['strip']}>
             {listed ? null : <When useCase={useCase} now={now} mayChange={mayChange} onSaved={say} />}
-            {gate ? (
+            {ask ? (
               <section className={styles['section']} aria-labelledby="who-approves">
                 <h2 id="who-approves">Who approves</h2>
-                <p>{whoSaysYes(useCase.owner, viewer, nameOf)}</p>
-                <p>{APPROVAL_RULE}</p>
+                <p>{whoSaysYes(useCase.owner, viewer, nameOf, ask.approvers)}</p>
+                <p>{approvalRule(ask.approvers)}</p>
                 <details className={styles['rule']}>
                   <summary>Who can’t approve</summary>
                   <p>{ownWorkRule(useCase.schedule)}</p>

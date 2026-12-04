@@ -241,8 +241,9 @@ async def test_a_new_draft_asks_two_approvers_at_its_step_as_a_guess_it_can_chan
     )
     assert approvers["said"] == "From your team's defaults"
     assert [c["value"] for c in approvers["choices"]] == [ANY_APPROVER, TWO_APPROVERS]
-    assert "Waits for two Approvers in Teams on each run, one after the other." in str(
-        view["report"]
+    assert (
+        "Waits for two Approvers on each run, one after the other, who decide in the Portal."
+        in str(view["report"])
     )
     assert [g.approvers for g in guarded_by_asks(await stored(lab, view))] == [2]
 

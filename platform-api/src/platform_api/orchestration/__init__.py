@@ -119,6 +119,7 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.ask_steps import APPROVERS as STEP_APPROVERS
 from platform_api.orchestration.ask_steps import approvers_of, fewest_approvers, guarded_by_asks
+from platform_api.orchestration.block_sources import HTTP_REQUEST, written_host
 from platform_api.orchestration.cards import (
     INPUT_KINDS,
     KIND_EXAMPLES,
@@ -765,6 +766,8 @@ __all__ = [
     "tools_used",
     "without_stops_of",
     "write_tools_used",
+    "written_host",
+    "HTTP_REQUEST",
     "Checked",
     "CouldNotCheck",
     "FromFirstCheck",

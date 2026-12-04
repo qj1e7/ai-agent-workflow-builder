@@ -741,7 +741,10 @@ async def test_a_fix_of_a_workflow_whose_write_waits_for_two_approvers_goes_live
     assert pressed.status_code == 202, pressed.text
     page = await fix_lab.page(pressed.json()["approval_id"])
     assert page["you_can_decide"] is True
-    assert "Waits for two Approvers in Teams on each run, one after the other." in str(page)
+    assert (
+        "Waits for two Approvers on each run, one after the other, who decide in the Portal."
+        in str(page)
+    )
     assert (await fix_lab.decide(pressed.json()["approval_id"], "bob")).status_code == 201
 
 

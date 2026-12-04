@@ -160,7 +160,7 @@
     },
     {
       "id": "teams.ask",
-      "plain": "Ask an Approver in Teams at an Ask an Approver step",
+      "plain": "Ask an Approver at an Ask an Approver step, with a notice in Teams",
       "kind": "notify",
       "system": "Teams",
       "state": "ready",

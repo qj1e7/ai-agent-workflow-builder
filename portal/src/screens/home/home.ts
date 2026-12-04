@@ -383,7 +383,7 @@ export function lineOf(need: Need, now: Date): NeedLine {
     case 'approval':
       return line('wait', need.item.use_case_name, 'needs your approval')
     case 'deploy':
-      return line('wait', need.item.name, NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
+      return line('wait', upperFirst(need.item.name), NEEDS_YOUR_YES_TO_GO_LIVE, 'needs your approval')
     case 'connection':
       return connectionLine(need.item, now)
     case 'address':

@@ -181,7 +181,7 @@ test('bob sees who may approve and the recent runs, with no Run now, Pause or De
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await expect(page.getByRole('region', { name: 'Who approves' })).toContainText('Any Approver but Alice, in Teams.')
+  await expect(page.getByRole('region', { name: 'Who approves' })).toContainText('Any Approver but Alice, in the Portal.')
   await page.getByText('Who can’t approve').click()
   await expect(page.getByRole('region', { name: 'Who approves' }), 'the whole own-work rule is one tap away').toContainText('The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
   await expect(page.getByRole('region', { name: 'Recent runs' }).getByRole('link').first()).toBeVisible()

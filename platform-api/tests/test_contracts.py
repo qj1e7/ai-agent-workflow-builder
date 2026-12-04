@@ -306,6 +306,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "builder/agent-use-case.off.created.json": TypeAdapter(UseCaseCreated),
     "builder/use-case.draft.json": TypeAdapter(UseCaseView),
     "builder/use-case.turned-on.json": TypeAdapter(UseCaseView),
+    "builder/use-case.live-approval-off.json": TypeAdapter(UseCaseView),
     "builder/home.bob.json": TypeAdapter(HomeOut),
     "builder/home.alice.json": TypeAdapter(HomeOut),
     "builder/home.alice.declined-test.json": TypeAdapter(HomeOut),

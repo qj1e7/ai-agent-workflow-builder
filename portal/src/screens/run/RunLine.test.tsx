@@ -76,14 +76,14 @@ describe('the run line', () => {
 
   it('draws only the workflow’s blocks, says each step’s state in words, and marks the gate as the current step while it waits', () => {
     const html = line(replay(success, 15))
-    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Waiting for approval: Ask an Approver Sent to Bob in Teams', 'Not reached yet: Create Jira tickets'])
+    expect(stepsSaid(html)).toEqual(['Done: Started by Alice', 'Done: Read every source', 'Waiting for approval: Ask an Approver Sent to Bob in Teams, to decide in the Portal', 'Not reached yet: Create Jira tickets'])
     expect(html.match(/aria-current="step"/g)).toHaveLength(1)
     expect(html).toMatch(/aria-current="step"[^>]*data-state="wait"/)
   })
 
   it('says who the request went to under the waiting gate, only once the platform says it is in Teams', () => {
     expect(stepsSaid(line(replay(success, 14)))[2]).toBe('Waiting for approval: Ask an Approver')
-    expect(stepsSaid(line(replay(success, 15)))[2]).toBe('Waiting for approval: Ask an Approver Sent to Bob in Teams')
+    expect(stepsSaid(line(replay(success, 15)))[2]).toBe('Waiting for approval: Ask an Approver Sent to Bob in Teams, to decide in the Portal')
     expect(stepsSaid(line(replay(success, 15), { small: true }))[2]).toBe('Waiting for approval: Ask an Approver Sent to Bob')
     expect(stepItems(line(replay(success, 16)))[2], 'nothing is said once Bob has decided').not.toContain('Sent to')
   })
@@ -228,7 +228,7 @@ describe('the links between the steps', () => {
       const big = line(model)
       const small = line(model, { small: true })
       expect(links(small)).toEqual(links(big))
-      expect(stepsSaid(small)).toEqual(stepsSaid(big).map((said) => said.replace('Working…', '…').replace('Working, ', '').replace(' in Teams', '')))
+      expect(stepsSaid(small)).toEqual(stepsSaid(big).map((said) => said.replace('Working…', '…').replace('Working, ', '').replace(' in Teams, to decide in the Portal', '')))
     }
   })
 })
