@@ -36,6 +36,7 @@ from platform_api.builder.models import (
     WatchlistView,
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
+from platform_api.builder.names import free_name
 from platform_api.builder.planning import FALLBACK_WORDS, STARTERS, FallbackWhy
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
@@ -857,6 +858,8 @@ class ConnectionStates(Protocol):
 class Workflows(Protocol):
     async def list_use_cases(self) -> UseCaseList: ...
 
+    async def names_in_use(self) -> list[str]: ...
+
     async def get_use_case(self, use_case_id: str) -> UseCaseView | None: ...
 
     async def list_cards(self) -> CardList: ...
@@ -1222,7 +1225,7 @@ class PlannerFront:
         match answer:
             case SetupCardAnswer(name=name, rows=rows, also=also, ask_before_writes=ask):
                 return SetupCardReply(
-                    name=name,
+                    name=await self._free(name),
                     rows=_rows(rows),
                     similar=await self._similar(name, ask),
                     also=await self._rest(also, viewer),
@@ -1230,7 +1233,7 @@ class PlannerFront:
                 )
             case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
-                    name=name,
+                    name=await self._free(name),
                     rows=_rows(rows),
                     cant=[_cant_row(c) for c in cant],
                     similar=await self._similar(name, ask),
@@ -1295,7 +1298,7 @@ class PlannerFront:
                 return None
             case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask):
                 return SetupCardReply(
-                    name=name,
+                    name=await self._free(name),
                     rows=_rows(rows),
                     similar=await self._similar(name, ask),
                     ask_before_writes=ask,
@@ -1372,6 +1375,11 @@ class PlannerFront:
 
     async def _use_cases(self) -> list[UseCaseView]:
         return (await self._workflows.list_use_cases()).use_cases
+
+    async def _free(self, name: str) -> str:
+        """The name a card sets its workflow up under: the one asked for, or the next free number
+        after it, as the set-up names it, so the card and the workflow it sets up say the same."""
+        return free_name(name, await self._workflows.names_in_use())
 
     async def _similar(self, name: str, ask_before_writes: bool) -> SimilarWorkflow | None:
         """The workflow they already have that is the one they ask for: the same name, and it

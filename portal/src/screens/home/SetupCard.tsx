@@ -61,7 +61,6 @@ import {
   type RepoChoice,
   type RepoFind,
   savedCopyOf,
-  secondName,
   setUp,
   setUpWords,
   openPartsFor,
@@ -441,7 +440,7 @@ export type Phase = CardPhase
 const NO_PROJECTS: readonly string[] = []
 
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
-  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={{ ...start, form: { ...start.form, name: secondName(start.form.name || start.similar.name) } }} anyBlock={anyBlock} />} />
+  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={start} anyBlock={anyBlock} />} />
   return <SettingUp start={start} anyBlock={anyBlock} />
 }
 

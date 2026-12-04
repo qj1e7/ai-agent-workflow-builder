@@ -570,12 +570,6 @@ function timeQuestion(form: Form): Question {
   return { kind: 'when', field: 'at', words: hour === null ? 'At what time?' : `At ${orList(choices.map((choice) => choice.label))}?`, choices }
 }
 
-/** The name of another workflow like one they have: the next number after it, so no two share a name. */
-export function secondName(name: string): string {
-  const numbered = /^(.*\S) (\d+)$/.exec(name.trim())
-  return numbered ? `${numbered[1] ?? ''} ${String(Number(numbered[2]) + 1)}` : `${name.trim()} 2`
-}
-
 const ASK_INPUT: Readonly<Partial<Record<InputKind, string>>> = {
   jira_project: ASK_PROJECT,
   github_repo: 'Which GitHub repository should it read?',

@@ -764,6 +764,11 @@ class Builder:
         schedules = {saved.use_case_id: saved for saved in await self._schedules.all()}
         return UseCaseList(use_cases=await self._views(rows, schedules, viewer))
 
+    async def names_in_use(self) -> list[str]:
+        """Every name a new workflow's set-up keeps clear of."""
+        async with self._db.connection("builder") as conn:
+            return await names_in_use(conn, "")
+
     async def get_use_case(
         self, use_case_id: str, viewer: Principal | None = None
     ) -> UseCaseView | None:

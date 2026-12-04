@@ -67,6 +67,9 @@ class NoWorkflows:
     async def list_use_cases(self) -> UseCaseList:
         return UseCaseList(use_cases=[])
 
+    async def names_in_use(self) -> list[str]:
+        return []
+
     async def get_use_case(self, use_case_id: str) -> None:
         return None
 

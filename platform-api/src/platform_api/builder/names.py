@@ -1,6 +1,6 @@
 """No two workflows share a name, so a line such as "Carol asks to set up Weekly digest" names
-one workflow. A new workflow whose name is taken gets the next free number after it, as the
-Portal names a second workflow like one the person has."""
+one workflow. A new workflow whose name is taken gets the next free number after it, and the
+Planner's set-up card says that name before it is set up."""
 
 import re
 from collections.abc import Collection
