@@ -193,7 +193,7 @@ def test_text_we_did_not_write_goes_only_in_text_runs_which_show_no_markdown():
     runs = texts(card, "TextRun", "text")
     assert any(run.startswith("**Approve now** [here] (https[:]//evil[.]example)") for run in runs)
     assert all("\n" not in run for run in runs)
-    owner = card["body"][1]["inlines"][1]["text"]
+    owner = card["body"][2]["inlines"][1]["text"]
     assert owner.startswith("**Approve now** [here] (https[:]//evil[.]example)")
 
 
@@ -240,9 +240,9 @@ def test_the_card_says_what_would_be_written_what_the_agents_found_and_who_decid
     card = wire(approval_card(NOTICE))
     runs = " | ".join(texts(card, "TextRun", "text"))
     headings = texts(card, "TextBlock", "text")
-    assert [run["text"] for run in card["body"][0]["inlines"]] == [
-        "Software watchlist",
-        " wants to make 1 change. Nothing is written until an Approver approves it.",
+    assert [[run["text"] for run in block["inlines"]] for block in card["body"][:2]] == [
+        ["Software watchlist", " wants to make 1 change."],
+        ["Nothing is written until an Approver approves it."],
     ]
     assert "• Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16" in runs
     assert headings == ["What the agents found", "Who can decide"]
@@ -252,7 +252,7 @@ def test_the_card_says_what_would_be_written_what_the_agents_found_and_who_decid
 
 
 def test_the_card_names_the_workflows_owner_under_the_workflow():
-    owner_line = wire(approval_card(NOTICE))["body"][1]
+    owner_line = wire(approval_card(NOTICE))["body"][2]
     assert owner_line["type"] == "RichTextBlock"
     assert [run["text"] for run in owner_line["inlines"]] == ["Set up by ", "Alice"]
     assert all(run["type"] == "TextRun" for run in owner_line["inlines"])
@@ -292,7 +292,56 @@ def test_an_outcome_goes_on_top_and_replaces_an_earlier_one():
     declined = wire(with_outcome(approval_card(NOTICE), DECLINED))["body"][0]
     assert declined["inlines"][0]["text"] == "Declined by Bob"
     assert declined["inlines"][0]["color"] == "attention"
-    assert approved["body"][1:] == wire(approval_card(NOTICE))["body"]
+    asked = [
+        e for e in wire(approval_card(NOTICE))["body"] if not e.get("id", "").startswith("ask_")
+    ]
+    assert approved["body"][1:] == asked
+
+
+ASKING = (
+    "until an Approver approves",
+    "Who can decide",
+    "can’t decide",
+    "who is not part of",
+    "Approving passes",
+    "before you decide",
+)
+"""Words that ask for a decision. A decided card has none of them."""
+
+
+def said(card: AdaptiveCard) -> str:
+    """Every word of the card in order, one block after another."""
+    return " ".join(
+        element["text"]
+        if element["type"] == "TextBlock"
+        else "".join(run["text"] for run in element["inlines"])
+        for element in wire(card)["body"]
+    )
+
+
+def test_a_decided_card_says_what_was_decided_and_drops_the_asking_lines():
+    """Walk 11, minor 10: "Declined by Bob" sat above "Its next steps wait until an Approver
+    approves them" and "Who can decide"."""
+    withdrawn = replace(DECLINED, verdict="withdrawn", by=(), nothing="Nothing was set up.")
+    carry_on = replace(
+        NOTICE, actions=(), lines=(), guards=("Create ticket",), read=("1.2.16",), read_count=1
+    )
+    for waiting in (approval_card(NOTICE), approval_card(carry_on), deploy_card(SET_UP)):
+        assert any(words in said(waiting) for words in ASKING), "a waiting card asks"
+        for outcome in (APPROVED, DECLINED, AFTER_A_YES, withdrawn):
+            decided = said(with_outcome(waiting, outcome))
+            assert [w for w in ASKING if w in decided] == [], (outcome.verdict, decided)
+        assert [w for w in ASKING if w in said(outcome_card(DECLINED))] == []
+
+    assert said(with_outcome(approval_card(NOTICE), DECLINED)) == (
+        "Declined by Bob Nothing was written. Software watchlist wants to make 1 change. "
+        "Set up by Alice • Create Jira ticket in MOCK: Upgrade LangGraph to 1.2.16 "
+        "What the agents found LangGraph has a new release: 1.2.16."
+    )
+    assert said(with_outcome(deploy_card(SET_UP), APPROVED)) == (
+        "Approved by Bob Deploy to live: Release check, from Carol. "
+        "Every Monday at 17:00, it reads GitHub."
+    )
 
 
 def test_a_declined_card_gives_the_declined_record_under_who_decided():
