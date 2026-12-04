@@ -532,3 +532,27 @@ def test_start_from_the_portal_s_wires_to_what_a_trigger_starts_stay_the_layout_
 
     assert all(w.from_block != START for w in read.plan.wires)
     assert first_after_start(checked(read.plan)) == ["Read new releases"]
+
+
+def test_a_block_named_as_the_platform_s_own_start_is_refused_with_words():
+    document = built_in_the_sandbox()
+    for node in document["nodes"]:
+        if node["name"] == "When clicking ‘Execute workflow’":
+            node["name"] = START
+            node["type"] = "n8n-nodes-base.noOp"
+    document["nodes"].append(
+        {
+            "id": "n-start-again",
+            "name": "Start from the Portal 2",
+            "type": TYPE_OF["start"],
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {},
+        }
+    )
+    document["connections"]["Start from the Portal 2"] = document["connections"].pop(START)
+
+    read = read_back(document, FROM_NOTHING, checked(FROM_NOTHING), FACTS, DAN, ZONE)
+
+    assert isinstance(read, NotReadBack), read
+    assert read.words.startswith("A block is named “Start from the Portal”")

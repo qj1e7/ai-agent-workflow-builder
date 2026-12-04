@@ -75,7 +75,7 @@ NOT_A_WORKFLOW: Final = "n8n gave back something that isn’t a workflow, so not
 NO_BLOCKS: Final = f"It has no blocks left. {AGAIN}"
 START_TAKEN: Final = (
     f"A block is named “{START}”, as the platform’s own block is, so a wire from it can’t be "
-    f"told apart. Rename the block. {AGAIN}"
+    "told apart. Rename that block in the sandbox, then press Done in the sandbox again."
 )
 
 
