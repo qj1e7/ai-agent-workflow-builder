@@ -695,7 +695,16 @@ def _what_affected(failure: RunFailedData, check: RetryCheck) -> str:
     if ran is None:
         said = CANT_TELL_WHAT_RAN
     else:
-        said = f"{_named(ran)} ran before the run stopped." if ran else ""
+        # n8n's own block the run stopped at ran in part, so it may have changed or sent something.
+        stopped = failure.block if failure.block in ran else None
+        before = [block for block in ran if block != stopped]
+        parts = [f"{_named(before)} ran before the run stopped."] if before else []
+        if stopped is not None:
+            parts.append(
+                f"The run stopped at {_named([stopped])}, which may have done part of its work "
+                "first."
+            )
+        said = " ".join(parts)
     if failure.stage == "acting":
         return f"{MAYBE_WRITTEN} {said}".rstrip()
     return said or NOTHING_WRITTEN
