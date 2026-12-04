@@ -1089,6 +1089,57 @@ async def test_done_reads_a_workflow_built_from_nothing_back_as_any_draft_s(lab:
     assert after["report"] is not None, "checked again, as any read-back"
 
 
+async def test_done_keeps_a_wire_drawn_from_start_from_the_portal_and_the_note_says_who_built_it(
+    lab: Lab,
+):
+    """Walk 8, major 3 and R-H1-01: Carol wired Start from the Portal to a Set block. The version
+    Done stored had no links at all, and the copy's note said it was drafted by the drafter."""
+    view = (await build(lab)).json()
+    workflow_id = view["sandbox"]["workflow_id"]
+    held = lab.sandbox.held[workflow_id]
+    [start] = [n["name"] for n in held["nodes"] if n["type"] == "CUSTOM.wabStartFromPortal"]
+    held["nodes"].append(
+        {
+            "id": "c0ffee00-0000-4000-8000-000000000002",
+            "name": "Edit Fields",
+            "type": "n8n-nodes-base.set",
+            "typeVersion": 3.4,
+            "position": [400, 0],
+            "parameters": {"assignments": {"assignments": []}, "options": {}},
+        }
+    )
+    held["connections"][start] = {"main": [[{"node": "Edit Fields", "type": "main", "index": 0}]]}
+
+    after = await lab.done(view)
+
+    async with lab.db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT document FROM builder.drafted_revisions"
+                " WHERE drafted_id = %s AND revision = 2",
+                (view["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None
+    kept = row["document"]
+    names = {n["name"]: n["type"] for n in kept["nodes"]}
+    [start] = [name for name, kind in names.items() if kind == "CUSTOM.wabStartFromPortal"]
+    led = {t["node"] for t in kept["connections"][start]["main"][0]}
+    onward = {
+        t["node"]
+        for name in led
+        if names[name] == "CUSTOM.wabRecordTheRun"
+        for t in kept["connections"][name]["main"][0]
+    }
+    assert "Edit Fields" in led | onward, kept["connections"]
+    [note] = [n for n in kept["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
+    assert "Built in the sandbox editor by a person." in note["parameters"]["content"]
+    assert "Workflow drafter" not in note["parameters"]["content"]
+    copy = lab.sandbox.held[after["sandbox"]["workflow_id"]]
+    [note] = [n for n in copy["nodes"] if n["type"] == "n8n-nodes-base.stickyNote"]
+    assert "Workflow drafter" not in note["parameters"]["content"]
+
+
 async def test_the_same_key_answers_the_workflow_it_built_opened_again(lab: Lab):
     first = (await build(lab, key="press-1")).json()
     again = await build(lab, key="press-1")

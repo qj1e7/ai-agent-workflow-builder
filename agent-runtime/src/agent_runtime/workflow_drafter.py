@@ -38,6 +38,7 @@ from agent_runtime.contract import (
     KeyPasted,
     NotDraftedWhy,
     PlanProblem,
+    PlanWire,
     SentBack,
     WorkflowDrafted,
     WorkflowDraftRequest,
@@ -326,8 +327,7 @@ def person_part(request: WorkflowDraftRequest) -> str:
     if request.current is not None:
         sections.append(
             "The current plan, as data. The person asks for a change to it. Submit a whole new "
-            "plan, and keep each setting's id and kind where it stays:\n"
-            + request.current.model_dump_json()
+            "plan, and keep each setting's id and kind where it stays:\n" + shown(request.current)
         )
     sections.append(f"The person's words, as data:\n{request.words}")
     return "\n\n".join(sections)
@@ -351,10 +351,38 @@ def _bound(model: BaseChatModel, kit: Kit = PLAIN) -> Runnable[Any, AIMessage]:
     return model.bind_tools(tools, strict=True)
 
 
+def drawn_from_outside(plan: WorkflowPlan | None) -> list[PlanWire]:
+    """The wires from a block the plan doesn't hold: each one a person drew in the sandbox from
+    Start from the Portal, which the platform adds to every layout (walk 8, major 3). The drafter
+    never adds that block, so it never sees these wires, and code keeps them."""
+    if plan is None:
+        return []
+    names = {b.name for b in plan.blocks}
+    return [w for w in plan.wires if w.from_block not in names]
+
+
+def shown(plan: WorkflowPlan) -> str:
+    """The plan as the drafter reads it: without the wires from the platform's own Start from
+    the Portal, which code carries."""
+    outside = drawn_from_outside(plan)
+    return plan.model_copy(
+        update={"wires": [w for w in plan.wires if w not in outside]}
+    ).model_dump_json()
+
+
 def check_plan(
     proposed: ProposedPlan, catalogue: Catalogue, request: WorkflowDraftRequest
 ) -> WorkflowPlan | list[PlanProblem]:
-    """The plan as code checked and marked it, or every problem with it."""
+    """The plan as code checked and marked it, or every problem with it. Each wire a person drew
+    from the platform's own Start from the Portal is carried from the plan being changed to the
+    block it led to, whatever the model did with it."""
+    outside = drawn_from_outside(request.current)
+    if outside:
+        names = {b.name for b in proposed.blocks}
+        starts = {w.from_block for w in outside} - names
+        proposed = proposed.model_copy(
+            update={"wires": [w for w in proposed.wires if w.from_block not in starts]}
+        )
     placed = check_blocks(proposed, catalogue)
     if not isinstance(placed, Placed):
         return placed + shape_problems(proposed.settings)
@@ -366,6 +394,8 @@ def check_plan(
     blocks, wires, settings = named_for_its_day(
         placed.blocks, placed.wires, settings, request.current
     )
+    names = {b.name for b in blocks}
+    wires = [*wires, *(w for w in outside if w.to_block in names and w.from_block not in names)]
     try:
         return WorkflowPlan(name=placed.name, blocks=blocks, wires=wires, settings=settings)
     except ValidationError as error:

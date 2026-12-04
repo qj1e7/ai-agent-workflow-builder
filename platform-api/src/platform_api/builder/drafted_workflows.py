@@ -437,6 +437,13 @@ class Kept:
         return next(r for r in self.revisions if r.number == number)
 
     @property
+    def by_hand(self) -> bool:
+        """Whether a person began it in the sandbox editor, so every layout of it says so on its
+        note, after Done and any change too (walk 8, R-H1-01)."""
+        first = self.revisions[0]
+        return first.made_by == "n8n" and first.words == BUILT_IN_SANDBOX
+
+    @property
     def parties(self) -> frozenset[UserId]:
         """Who described it and everyone who asked for a change. The sender joins at send."""
         return frozenset({self.owner, *(r.asked_by for r in self.revisions)})
@@ -725,7 +732,7 @@ class DraftedWorkflows:
                 return Refused(N8N_NOT_READY)
             newest = kept.newest
             sources = carried(newest.sources, plan, {}, by)
-            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
+            laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.by_hand)
             if laid.grade != "can_run":
                 return Refused(NO_LONGER_PASSES)
             made = Made(by, REFINED, "refined", plan, sources, newest.catalogue)
@@ -779,7 +786,9 @@ class DraftedWorkflows:
         if kept is None or error_workflow is None:
             return None
         if document is None:
-            document = await self._check(kept.use_case_id, plan, error_workflow, sources)
+            document = await self._check(
+                kept.use_case_id, plan, error_workflow, sources, kept.by_hand
+            )
         graded = grade(dict(document), error_workflow, self._zone, await self._facts.known())
         report, _, _ = await self._report(document, plan, sources, None)
         return FixLaid(dict(document), graded.grade, report)
@@ -1082,7 +1091,7 @@ class DraftedWorkflows:
                     sources,
                     newest.catalogue,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow, sources),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.by_hand),
                 uow.now,
             )
         await self._started(drafted_id, new)
@@ -1222,7 +1231,7 @@ class DraftedWorkflows:
                     opened.catalogue,
                     read.notes,
                 ),
-                await self._laid(kept.use_case_id, plan, error_workflow, sources),
+                await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.by_hand),
                 uow.now,
             )
             await _out_of_n8n(uow.conn, drafted_id)
@@ -1783,7 +1792,7 @@ class DraftedWorkflows:
             defaults = await self._defaults.values()
             plan, defaulted = copied_into(plan, earlier, defaults, await self._options())
         sources = carried(earlier, plan, defaulted, kept.revision(number).asked_by)
-        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources)
+        laid = await self._laid(kept.use_case_id, plan, error_workflow, sources, kept.by_hand)
         claimed = await _finish(
             self._db,
             kept.drafted_id,
@@ -1829,7 +1838,7 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         error_workflow: str,
         sources: Sources,
-        by_hand: bool = False,
+        by_hand: bool,
     ) -> Laid:
         document = await self._check(use_case_id, plan, error_workflow, sources, by_hand)
         graded = grade(document, error_workflow, self._zone, await self._facts.known())
@@ -1842,7 +1851,7 @@ class DraftedWorkflows:
         plan: WorkflowPlan,
         error_workflow: str,
         sources: Sources,
-        by_hand: bool = False,
+        by_hand: bool,
     ) -> dict[str, Any]:
         """Laid out with what every layout adds and the Ask an Approver steps the plan has, each
         asking as many Approvers as who approves says, then the platform's keys, as Made in n8n's

@@ -37,6 +37,7 @@ from platform_api.orchestration import (
     Document,
     KeySpec,
     PlanBlock,
+    PlanWire,
     Schedule,
     Unreadable,
     WorkflowPlan,
@@ -528,10 +529,21 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
         column = columns[block.name]
         rows[column] = rows.get(column, -1) + 1
         canvas.drafted(block, column, rows[column], placed[block.name])
+    drawn = drawn_from_start(plan)
     for wire in plan.wires:
-        canvas.link(wire.from_block, wire.to_block, wire.exit_index, wire.input_index)
+        if wire not in drawn:
+            canvas.link(wire.from_block, wire.to_block, wire.exit_index, wire.input_index)
     _start_beside_triggers(canvas, plan, rows.get(0, -1) + 1)
     return canvas.document(drafted)
+
+
+def drawn_from_start(plan: WorkflowPlan) -> list[PlanWire]:
+    """The wires a person drew in the sandbox from Start from the Portal to a block no trigger
+    starts. The plan holds each as a wire from `START`, never as a block, since the platform adds
+    Start from the Portal to every layout and the drafter leaves it out."""
+    if any(block.name == START for block in plan.blocks):
+        return []
+    return [wire for wire in plan.wires if wire.from_block == START]
 
 
 def _changes(plan: WorkflowPlan) -> tuple[str, ...]:
@@ -588,9 +600,12 @@ def _put(parameters: dict[str, Any], path: str, placeholder: str, value: Any) ->
 
 
 def _columns(plan: WorkflowPlan) -> dict[str, int]:
-    """Each block's column: how many wires a run crosses to reach it from the nearest trigger."""
+    """Each block's column: how many wires a run crosses to reach it from the nearest trigger,
+    or from Start from the Portal for a block a person wired from it."""
     targets = {wire.to_block for wire in plan.wires}
     column = {b.name: 0 for b in plan.blocks if b.name not in targets}
+    if drawn_from_start(plan):
+        column[START] = 0
     queue = list(column)
     while queue:
         name = queue.pop(0)
@@ -603,11 +618,12 @@ def _columns(plan: WorkflowPlan) -> dict[str, int]:
 
 def _start_beside_triggers(canvas: _Canvas, plan: WorkflowPlan, row: int) -> None:
     """Start from the Portal, joined to every block a trigger starts, so Run now and a test run
-    can start it."""
+    can start it, and to each block a person wired it to in the sandbox."""
     starts = {b.name for b in plan.blocks if starts_runs(b.type)}
     joined = dict.fromkeys(
         (wire.to_block, wire.input_index) for wire in plan.wires if wire.from_block in starts
     )
+    joined.update(dict.fromkeys((w.to_block, w.input_index) for w in drawn_from_start(plan)))
     name = free_name(START, {b.name for b in plan.blocks} | {ABOUT})
     canvas.node(name, "start", 0, row, webhookId=block_id(canvas.key, "webhook/start"))
     for target, input_index in joined:
