@@ -5,9 +5,12 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
+import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-again.changed-in-n8n.json'
 import { ApiProvider } from '../../api/context'
+import { deployAgainKey } from '../../api/draftedQueries'
 import { createDevSession } from '../../api/session'
-import type { HomeOut, StoppedItem } from '../../api/types'
+import type { DeployAgainView, HomeOut, StoppedItem } from '../../api/types'
 import { needsOf, type Need } from './home'
 import { DraftRow, NeedItem, WaitingRow, type Motion } from './HomeItem'
 
@@ -17,10 +20,13 @@ const [ASK] = needsOf(bobHome as HomeOut).shown as [Need]
 const [STOPPED] = needsOf(aliceHome as HomeOut).shown as [Need]
 const ALICE = aliceHome as HomeOut
 
-function render(node: ReactNode): string {
+function render(node: ReactNode, again?: DeployAgainView): string {
+  const session = createDevSession(null)
+  const client = new QueryClient()
+  if (again) client.setQueryData(deployAgainKey(session.cacheScope(), again.use_case_id), again)
   return renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+    <QueryClientProvider client={client}>
+      <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
           <ul>{node}</ul>
         </MemoryRouter>
@@ -57,6 +63,21 @@ describe('the card', () => {
     expect(rest).toEqual([])
     expect(only).toMatchObject({ tag: 'a', name: 'See why it stopped' })
     expect(only?.attrs).toMatch(/_primary_/)
+  })
+})
+
+describe('a workflow turned off because a system it uses moved', () => {
+  const MOVED = needsOf({ ...ALICE, fixes: [{ use_case_id: 'uc_moved', use_case_name: 'Weekly closed tickets to Teams', why: 'system_moved' }] }).shown.find((need) => need.kind === 'fix') as Need
+  const button = (again?: DeployAgainView) => controls(render(<NeedItem need={MOVED} card now={NOW} motion={STILL} />, again)).map((c) => c.name)
+
+  it('names a change through the sandbox on its button once the platform says that is the one way back (W9a’s M2 follow-up)', () => {
+    const sandbox = { ...(againChangedInN8n as DeployAgainView), use_case_id: 'uc_moved' }
+    expect(button(sandbox)).toEqual(['Change it through the sandbox'])
+  })
+
+  it('says Turn it back on while Deploy to live again may be pressed, and until the platform has answered', () => {
+    expect(button({ ...(againReady as DeployAgainView), use_case_id: 'uc_moved' })).toEqual(['Turn it back on'])
+    expect(button()).toEqual(['Turn it back on'])
   })
 })
 

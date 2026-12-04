@@ -78,18 +78,29 @@ MOVED_AGAIN: Final = (
     "can press Deploy to live again to ask again."
 )
 SAME_VERSION: Final = "The workflow itself didn’t change."
-AS_IT_IS: Final = f"It can’t go live again as it is. {CHANGE_THROUGH_SANDBOX}"
+TURN_BACK_ON: Final = "Deploy to live again to turn it back on."
+AS_IT_IS: Final = "It can’t go live again as it is."
+THEN_DEPLOY: Final = "Then deploy the change to live."
+
+
+def as_it_is(checks: Sequence[Check]) -> bool:
+    """A check refuses the version as it is: a place it names isn't found, or it calls a practice
+    address. Only a change through the sandbox clears that."""
+    return any(c.state == "not_found" for c in checks)
 
 
 def refused_again(checks: Sequence[Check]) -> str | None:
-    """Why the checks before deploy refuse Deploy to live again, as one refusal. A place the
-    version names that isn't found, or a practice address it calls, can only be cleared by a
-    change, so the refusal then leads with that way back. A system that isn't added, isn't
-    working or didn't answer says so alone: once it is fixed, Deploy to live again goes."""
+    """Why the checks before deploy refuse Deploy to live again, as one refusal. A version refused
+    as it is (`as_it_is`) says so, then each check's line, then the way back that works: a change
+    through the sandbox, deployed to live. A line that already says what to change in the sandbox,
+    as a practice address's does, leaves only the deploy to add, so "sandbox" is said once. A
+    system that isn't added, isn't working or didn't answer says so alone: once it is fixed,
+    Deploy to live again goes."""
     refused = refusal(checks)
-    if refused is not None and any(c.state == "not_found" for c in checks):
-        return f"{AS_IT_IS} {refused}"
-    return refused
+    if refused is None or not as_it_is(checks):
+        return refused
+    said = any(c.says_the_change for c in checks if not c.passed)
+    return f"{AS_IT_IS} {refused} {THEN_DEPLOY if said else CHANGE_THROUGH_SANDBOX}"
 
 
 class DeployAgainView(WireModel):
@@ -109,6 +120,13 @@ class DeployAgainView(WireModel):
         description="n8n holds another version of it than the one in use, so it can't go live "
         "again as it was, and Put back can't either. The one way back is a change through the "
         "sandbox, which why_not_deploy says."
+    )
+    through_sandbox: bool = Field(
+        description="The one way back is a change through the sandbox, deployed to live, which "
+        "why_not_deploy says: n8n holds another version of it (changed_in_n8n), or a check "
+        "refuses the version as it is, for a place it names that isn't found or a practice "
+        "address it calls. False while Deploy to live again may be pressed, while one is on its "
+        "way, and while a fix elsewhere, as a system that isn't working, lets it go."
     )
     moved: list[MovedSystemView] = Field(
         description="Each system the version's deploy record names whose address or account the "
@@ -176,6 +194,16 @@ class Redeploys:
             if in_use is None:
                 return None
             return await self._viewed(conn, in_use)
+
+    async def way_back(self, use_case_id: str) -> str | None:
+        """The one next step for a workflow off for a system that moved, from this answer, as Put
+        back's refusal names it: Deploy to live again while it may be pressed, else why it can't
+        be, which names what works instead, such as a change through the sandbox or waiting for
+        the deploy on its way. None for a workflow this answer doesn't cover."""
+        view = await self.view(use_case_id)
+        if view is None:
+            return None
+        return TURN_BACK_ON if view.can_deploy else view.why_not_deploy
 
     async def press(
         self, use_case_id: str, person: Principal
@@ -253,9 +281,12 @@ class Redeploys:
         changed_in_n8n = marked and why_not is None and await self._held_otherwise(in_use)
         if changed_in_n8n:
             why_not = CHANGED_IN_N8N
+        through_sandbox = changed_in_n8n
         if marked and why_not is None:
             report = await self._report(in_use)
-            why_not = refused_again(await version_checks(self._places, in_use.document, report))
+            checks = await version_checks(self._places, in_use.document, report)
+            why_not = refused_again(checks)
+            through_sandbox = why_not is not None and as_it_is(checks)
         waiting = going if going is not None and going.state == "waiting" else None
         return DeployAgainView(
             use_case_id=in_use.use_case_id,
@@ -263,6 +294,7 @@ class Redeploys:
             why_not_deploy=why_not if marked else None,
             approval_off=off,
             changed_in_n8n=changed_in_n8n,
+            through_sandbox=through_sandbox,
             moved=moved,
             deploy=None if latest is None else await deploy_view(self._approvals, latest),
             approval_link=None

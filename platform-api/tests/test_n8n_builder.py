@@ -229,6 +229,7 @@ def planner_for(
         places=places,
     )
     drafted.serve_side(redeploys.side)
+    builder.serve_way_back(redeploys)
     lab.app.state.drafted = drafted
     lab.app.state.approval_switch = switch
     lab.app.state.planner_deploys = planner_deploys

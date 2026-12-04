@@ -32,9 +32,14 @@ __all__ = ["lab"]
 
 GONE = "GitHub repository langchain-ai/langgraph not found."
 PRACTICE = (
-    "“Get practice releases” calls mock-github, a practice address only the sandbox reaches, so "
-    "its runs would fail on the live n8n. Change it to the real address in the sandbox."
+    "“Get practice releases” calls mock-github, a practice address that live runs can’t reach. "
+    "Change it to the real address in the sandbox."
 )
+AS_IT_IS = "It can’t go live again as it is."
+AGAIN_GONE = f"{AS_IT_IS} {GONE} Change it through the sandbox, then deploy the change to live."
+AGAIN_PRACTICE = f"{AS_IT_IS} {PRACTICE} Then deploy the change to live."
+"""Deploy to live again's refusal (walk 7, minor 2): only a change clears a place not found or a
+practice address, so it says why, then that way back, naming the sandbox once."""
 
 
 @dataclass
@@ -108,8 +113,9 @@ async def test_deploy_to_live_again_waits_for_every_check_and_says_which_failed(
     shown = (await again(c.v, use_case_id)).json()
     pressed = await again(c.v, use_case_id, method="POST")
 
-    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, GONE)
-    assert (pressed.status_code, pressed.json()["detail"]) == (409, GONE)
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_GONE)
+    assert shown["through_sandbox"] is True, "Home's button names the way back (item 2)"
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_GONE)
 
 
 async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling_a_practice_address(
@@ -122,8 +128,10 @@ async def test_deploy_to_live_again_never_asks_an_approver_for_a_version_calling
     shown = (await again(c.v, use_case_id)).json()
     pressed = await again(c.v, use_case_id, user="carol", method="POST")
 
-    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, PRACTICE)
-    assert (pressed.status_code, pressed.json()["detail"]) == (409, PRACTICE)
+    assert (shown["can_deploy"], shown["why_not_deploy"]) == (False, AGAIN_PRACTICE)
+    assert shown["through_sandbox"] is True, "Home's button names the way back (item 2)"
+    assert (pressed.status_code, pressed.json()["detail"]) == (409, AGAIN_PRACTICE)
+    assert AGAIN_PRACTICE.count("sandbox") == 1
     assert await c.v.own.planner.approvals.latest(again_of(use_case_id)) is None
 
 
@@ -138,6 +146,29 @@ async def test_put_back_of_a_version_calling_a_practice_address_says_it_can_t_go
 
     assert (answer.status_code, answer.json()["detail"]) == (409, PRACTICE)
     assert live_now(c, workflow_id) is None, "nothing went live"
+    assert (await c.v.view(use_case_id))["state"] == "changed_outside"
+
+
+async def test_put_back_of_a_workflow_off_for_a_moved_system_names_the_step_deploy_again_leaves(
+    checked: Checked,
+):
+    """W9a's M2 follow-up: off for a moved Jira, its version calls a practice address, so a check
+    refuses Deploy to live again. Put back's 409 still said "Deploy to live again to turn it back
+    on." It now says the step Deploy to live again's answer leaves, in the same words."""
+    c = checked
+    use_case_id, workflow_id = await off_for_jira(c.v, c.held)
+    await calling_mock_github(c, use_case_id)
+
+    shown = (await again(c.v, use_case_id)).json()
+    put = await put_back(c.v, use_case_id)
+
+    assert shown["why_not_deploy"] == AGAIN_PRACTICE
+    assert (put.status_code, put.json()["detail"]) == (
+        409,
+        f"Jira’s address or account changed. {AGAIN_PRACTICE}",
+    )
+    assert "Deploy to live again" not in put.json()["detail"]
+    assert live_now(c, workflow_id) is None
     assert (await c.v.view(use_case_id))["state"] == "changed_outside"
 
 

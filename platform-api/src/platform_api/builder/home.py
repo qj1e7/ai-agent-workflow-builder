@@ -198,8 +198,8 @@ class FixItem(WireModel):
         description="Why it can't run: no deploy record counts for its version in use "
         "(not_deployed), it has a stop the safety checker found (cant_run), or, for an "
         "Operator, the platform turned it off because a system it uses moved (system_moved, "
-        "Deploy to live again turns it back on) or it was changed in n8n (changed_in_n8n, Put "
-        "back does)."
+        "its deploy-again answer names the way back) or it was changed in n8n (changed_in_n8n, "
+        "Put back does)."
     )
 
 

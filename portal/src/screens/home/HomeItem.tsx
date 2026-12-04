@@ -16,7 +16,7 @@ import { OpenButton, OpenLink } from '../../ui/OpenItem'
 import { useAfterPanelAction, useShownInPanel } from '../../ui/sidePanel'
 import { useRunPlace } from '../run/place'
 import { pressTestAgain } from '../run/testAgain'
-import { movedStep } from '../workflows/workflow'
+import { movedPress, movedStep } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
@@ -135,6 +135,12 @@ function MovedStep({ need }: { need: Need }) {
   return useCaseId === null ? null : <StepOf useCaseId={useCaseId} />
 }
 
+/** The press for a workflow turned off because a system moved, which names the step its page's banner offers (`movedPress`). */
+function useMovedPress(need: Need): string {
+  const useCaseId = movedStepOf(need)
+  return movedPress(useDeployAgain(useCaseId ?? '', useCaseId !== null).data)
+}
+
 function StepOf({ useCaseId }: { useCaseId: string }) {
   const step = movedStep(useDeployAgain(useCaseId, true).data)
   return step === null ? null : <> {step}</>
@@ -156,7 +162,8 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
   const modelOff = useModelOff()
   const pointsUp = connectAbove && modelOff && isModelNeed(need)
   const words = pointsUp ? { ...wordsOf(need, now, modelOff), title: NO_MODEL_TITLE, meta: CONNECT_ABOVE, note: null } : wordsOf(need, now, modelOff)
-  const actions = pointsUp ? [] : actionsOf(need, modelOff)
+  const moved = useMovedPress(need)
+  const actions = pointsUp ? [] : actionsOf(need, modelOff, moved)
   const Icon = TONE_ICON[words.tone]
   const { className, ...moving } = motionProps(motion)
   const icon = (

@@ -4,6 +4,7 @@
   "why_not_deploy": null,
   "approval_off": false,
   "changed_in_n8n": false,
+  "through_sandbox": false,
   "moved": [
     {
       "system": "Jira",

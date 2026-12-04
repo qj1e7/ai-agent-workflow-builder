@@ -6,11 +6,11 @@ from typing import Any, cast
 
 import pytest
 
-from platform_api.builder.checks_before_deploy import Check
+from platform_api.builder.checks_before_deploy import Check, practice_checks
 from platform_api.builder.deploys import HeldNow, SystemPlace, again_of
 from platform_api.builder.redeploys import CHANGED_IN_N8N, NOTHING_MOVED, WAITING, refused_again
 from platform_api.builder.service import DeployedVersion, TurnedOff
-from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, systems_moved
+from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, Drifted, what_moved
 from platform_api.orchestration import ApprovalOff
 from platform_api.shared import ApprovalId, Principal, Role, UseCaseId, UserId
 from tests.support import BOB
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.anyio
 __all__ = ["lab", "moving"]
 
 ELSEWHERE = "https://elsewhere.example.test"
-JIRA_MOVED = systems_moved(["Jira"])
+JIRA_MOVED = what_moved(["Jira"])
 
 
 async def off_for_jira(v: Versions, held: dict[str, SystemPlace]) -> tuple[str, str]:
@@ -47,6 +47,7 @@ async def test_it_goes_live_again_as_the_same_version_with_todays_places(
     live_before = v.n8n.workflows[workflow_id]["versionId"]
     shown = (await again(v, use_case_id)).json()
     assert (shown["can_deploy"], shown["why_not_deploy"]) == (True, None)
+    assert shown["through_sandbox"] is False
     assert [(m["system"], m["address"]) for m in shown["moved"]] == [("Jira", ELSEWHERE)]
 
     await v.own.planner.approval_off()
@@ -199,7 +200,11 @@ async def test_a_workflow_also_changed_in_n8n_has_one_way_back_through_the_sandb
         assert "through the sandbox" in words, words
         assert "Put back" not in words and "Deploy to live again" not in words, words
     assert put.json()["detail"].startswith("Jira’s address or account changed.")
-    assert (shown["can_deploy"], shown["changed_in_n8n"]) == (False, True)
+    assert (shown["can_deploy"], shown["changed_in_n8n"], shown["through_sandbox"]) == (
+        False,
+        True,
+        True,
+    )
 
 
 async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that_works():
@@ -207,24 +212,31 @@ async def test_a_check_that_refuses_the_version_as_it_is_names_the_way_back_that
     address, yet the page and Home still said to press it. A place the version names that isn't
     found, or a practice address, can only be cleared by a change, so the refusal leads with
     the way back that works. A system that isn't working is fixed in Settings, after which
-    Deploy to live again goes, so its line stands alone."""
-    practice = Check(
-        "not_found",
-        "“Get practice releases” calls mock-github, a practice address only the sandbox "
-        "reaches, so its runs would fail on the live n8n. Change it to the real address in the "
-        "sandbox.",
-        "Get practice releases",
-        None,
-        None,
+    Deploy to live again goes, so its line stands alone.
+
+    W9a's open point 6: the practice address's refusal read long and said "sandbox" three times.
+    It now says why first, then the way back, and names the sandbox once."""
+    [practice] = practice_checks(
+        [("Get practice releases", "mock-github")], frozenset({"mock-github"})
+    )
+    gone = Check(
+        "not_found", "GitHub repository langchain-ai/langgraph not found.", "GitHub", None, None
     )
     broken = Check(
         "not_working", "Jira isn’t working, so the workflow can’t reach it.", "Jira", "jira", None
     )
     passed = Check("passed", "Jira is added and working", "Jira", None, None)
 
-    assert refused_again([passed, practice]) == (
-        "It can’t go live again as it is. Change it through the sandbox, then deploy the change "
-        f"to live. {practice.words}"
+    refused = refused_again([passed, practice])
+    assert refused == (
+        "It can’t go live again as it is. “Get practice releases” calls mock-github, a practice "
+        "address that live runs can’t reach. Change it to the real address in the sandbox. Then "
+        "deploy the change to live."
+    )
+    assert refused.count("sandbox") == 1
+    assert refused_again([gone]) == (
+        "It can’t go live again as it is. GitHub repository langchain-ai/langgraph not found. "
+        "Change it through the sandbox, then deploy the change to live."
     )
     assert refused_again([broken]) == broken.words
     assert refused_again([passed]) is None

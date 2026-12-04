@@ -30,7 +30,8 @@ from platform_api.builder.deploys import (
 )
 from platform_api.builder.layout import RECORD
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
-from platform_api.builder.sweep import Drifted, systems_moved
+from platform_api.builder.redeploys import TURN_BACK_ON
+from platform_api.builder.sweep import Drifted, what_moved
 from platform_api.db import json
 from platform_api.migrations import downgrade, upgrade
 from platform_api.orchestration.dispatch import DispatchRefused
@@ -489,7 +490,7 @@ async def test_a_deploy_on_its_way_before_dg7_runs_once_on(
 SLACK = SystemPlace("Slack", "https://slack.com/api", "B0TEAMA")
 OTHER_SLACK = SystemPlace("Slack", "https://slack.com/api", "B0TEAMB")
 """A token for another workspace, as an Operator may renew Slack's key with."""
-SLACK_MOVED = systems_moved(["Slack"])
+SLACK_MOVED = what_moved(["Slack"])
 AS_BEFORE_DG13: LiteralString = """
     UPDATE builder.deploys SET systems = (
         SELECT jsonb_agg(s) FROM jsonb_array_elements(systems) s
@@ -536,7 +537,7 @@ async def test_safety_a_workflow_off_for_a_moved_system_stays_off_after_builder_
 
     put = await put_back(v, use_case_id)
     assert put.status_code == 409, put.text
-    assert put.json()["detail"] == SLACK_MOVED
+    assert put.json()["detail"] == f"{SLACK_MOVED} {TURN_BACK_ON}"
     assert v.n8n.workflows[workflow_id]["activeVersionId"] is None
     assert (await v.view(use_case_id))["state"] == "changed_outside"
 
