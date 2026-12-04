@@ -74,6 +74,8 @@ from tests.conftest import PostgresUrls
 from tests.fake_n8n import OWNER_EMAIL, OWNER_PASSWORD
 from tests.fake_n8n import FakeN8n as N8nRecords
 from tests.support import ALICE, BOB, NOW, SPEC
+from tests.test_monitoring_http import ALICE as DEV_ALICE
+from tests.test_monitoring_http import app_for
 from tests.test_n8n_calls import (
     CARD,
     DEPLOYED,
@@ -603,10 +605,15 @@ async def test_safety_a_test_run_started_again_runs_the_checked_draft_by_hand_ag
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
 
 
-async def failed_test_run(e: Engine) -> tuple[RunId, str]:
-    """A test run whose Read failed, as n8n ran the draft by hand."""
+async def failed_test_run(e: Engine, checked: str | None = None) -> tuple[RunId, str]:
+    """A test run whose Read failed, as n8n ran the draft by hand. `checked` is the draft's
+    version id the platform checked before it, as a test run asked for in the Portal holds."""
     e.pinned.on = False
-    run_id = await e.start(replace(OWN, stops_at_gate=True))
+    target = OWN.n8n
+    assert target is not None
+    run_id = await e.start(
+        replace(OWN, stops_at_gate=True, n8n=replace(target, draft_version=checked))
+    )
     await e.tick()
     pending = await e.state(run_id)
     assert isinstance(pending, Pending) and pending.claimant is not None
@@ -631,6 +638,51 @@ async def test_safety_a_test_run_stopped_at_one_of_ours_starts_again_from_its_tr
 
     assert e.records.retries == [] and await e.outbox(RETRY) == [], "n8n's own retry is never asked"
     assert len(e.records.draft_runs) == 2, "the draft, run by hand again"
+
+
+async def troubleshoot(e: Engine, postgres: PostgresUrls, run_id: RunId) -> dict[str, Any]:
+    """The AI troubleshooter's answer to the run, through its route, as the Portal reads it."""
+    application = app_for(e.h.log, postgres)
+    application.state.orchestrator = e.orchestrator
+    transport = httpx.ASGITransport(app=application)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        got = await client.get(f"/api/v1/runs/{run_id}/troubleshoot", headers=DEV_ALICE)
+    assert got.status_code == 200, got.text
+    return got.json()
+
+
+async def test_a_test_run_whose_draft_moved_since_its_check_says_no_before_the_press(
+    e: Engine, postgres: PostgresUrls
+):
+    """Walk 5, M3-03 then M3-14 (run_01M8ZFG139665AKD7H451ZRF1S): a later deploy changed the
+    draft the test run was held to. The page said Yes and offered Retry, and the press started
+    a run whose start was refused. The answer is No before the press, with Do a test run again,
+    and the press starts nothing."""
+    run_id, _ = await failed_test_run(e, checked="v1")
+    e.records.workflows[WORKFLOW]["versionId"] = "v2"
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    assert (said["retry"]["possible"], said["next"]) == (False, "test_again")
+    assert said["safe_to_retry"].startswith("No. ")
+    assert "Do a test run again" in said["safe_to_retry"]
+
+    refused = await e.orchestrator.retry(run_id, ALICE)
+    assert isinstance(refused, NotRetryable) and "Do a test run again" in refused.detail
+    await e.tick(timedelta(seconds=3))
+    assert len(e.records.draft_runs) == 1, "nothing started again"
+    assert isinstance(await e.state(run_id), Failed)
+
+
+async def test_a_test_run_whose_draft_is_as_checked_still_offers_a_retry(
+    e: Engine, postgres: PostgresUrls
+):
+    run_id, _ = await failed_test_run(e, checked="v1")
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    assert (said["retry"]["possible"], said["next"]) == (True, "retry")
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
+    await e.tick(timedelta(seconds=3))
+    assert len(e.records.draft_runs) == 2, "the checked draft, run by hand again"
 
 
 async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: Engine):
