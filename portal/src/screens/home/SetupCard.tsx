@@ -437,6 +437,8 @@ export type Phase = CardPhase
  * workflow as a draft, and the card goes on to build, test and turn it on.
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
+const NO_PROJECTS: readonly string[] = []
+
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
   if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={{ ...start, form: { ...start.form, name: secondName(start.form.name || start.similar.name) } }} anyBlock={anyBlock} />} />
   return <SettingUp start={start} anyBlock={anyBlock} />
@@ -498,7 +500,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const projects = useJiraProjects().data ?? []
+  const projects = useJiraProjects().data ?? NO_PROJECTS
   const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
   const words = useErrorWords()
