@@ -397,6 +397,15 @@ async def test_the_form_is_drawn_from_n8n_with_every_field_it_shows_with_no_defa
     assert github["user"]["required"] is True
 
 
+async def test_github_s_server_field_says_github_as_the_product_writes_it(sk: Lab):
+    """Walk 4, minor 9: n8n labels the field "Github Server"."""
+    drawn = (await sk.call("alice", "GET", "/api/v1/settings/systems/github/form")).json()
+    refused = await sk.put("github", {"server": "ftp://x", "user": "c", "accessToken": "ghp-1"})
+
+    assert [f["label"] for f in drawn["fields"]] == ["GitHub server", "User", "Access Token"]
+    assert refused.json()["detail"] == "GitHub server isn't a web address n8n can use."
+
+
 async def test_an_address_typed_with_no_scheme_is_kept_as_n8n_reads_it(sk: Lab):
     fields = {"domain": "jira.example.test", "email": "bot@example.test", "apiToken": "jt-1234"}
 
