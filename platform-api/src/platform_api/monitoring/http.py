@@ -232,11 +232,10 @@ async def troubleshoot(
     return TroubleshootingOut(
         run_id=run_id,
         failure=failure.data,
-        advice=explain_failure(failure.data, principal.n8n_access, check),
+        advice=explain_failure(failure.data, check),
         answers=answers(
             failure.data,
             failure.ts.astimezone(settings.team_time_zone),
-            principal.n8n_access,
             check,
         ),
         found=found,

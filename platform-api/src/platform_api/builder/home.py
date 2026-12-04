@@ -413,7 +413,7 @@ def _approval(ask: Ask, names: dict[UserId, str]) -> ApprovalItem:
     )
 
 
-def _stopped(stop: Stopped, n8n_access: bool) -> StoppedItem:
+def _stopped(stop: Stopped) -> StoppedItem:
     run = stop.run
     return StoppedItem(
         run_id=run.run_id,
@@ -424,7 +424,7 @@ def _stopped(stop: Stopped, n8n_access: bool) -> StoppedItem:
         reason=stop.failure.reason,
         retryable=stop.retryable,
         what_happened=what_happened(stop.failure),
-        advice=explain_failure(stop.failure, n8n_access, stop.retry),
+        advice=explain_failure(stop.failure, stop.retry),
     )
 
 
@@ -549,7 +549,6 @@ def _needs_page(
     live: set[str],
     names: dict[UserId, str],
     after: Cursor | None,
-    n8n_access: bool,
 ) -> NeedsPage:
     stopped = [s for s in runs.stopped if s.run.use_case_id in live]
     declined = [d for d in runs.declined if d.run.use_case_id in live]
@@ -559,9 +558,7 @@ def _needs_page(
             _approval(a, names) for a in _part(runs.asks, _run_place, "approvals", after, left)
         ],
         approvals_total=len(runs.asks),
-        stopped=[
-            _stopped(s, n8n_access) for s in _part(stopped, _run_place, "stopped", after, left)
-        ],
+        stopped=[_stopped(s) for s in _part(stopped, _run_place, "stopped", after, left)],
         stopped_total=len(stopped),
         declined=[
             _declined(d, names)
@@ -623,7 +620,7 @@ class Home:
         use_cases = (await self._builder.list_use_cases()).use_cases
         live = {u.use_case_id for u in use_cases}
         runs = without_stops_of(await self._runs.runs_for(viewer), off_workflows(use_cases))
-        return _needs_page(runs, live, await self._names(), after, viewer.n8n_access)
+        return _needs_page(runs, live, await self._names(), after)
 
     async def waiting_on_others(self, viewer: Principal, after: Cursor | None) -> WaitingPage:
         return _waiting_page(await self._runs.runs_for(viewer), after)
@@ -646,7 +643,6 @@ class Home:
             {u.use_case_id for u in use_cases},
             names,
             None,
-            viewer.n8n_access,
         )
         waiting = _waiting_page(runs, None)
         operator = Role.OPERATOR in viewer.roles
