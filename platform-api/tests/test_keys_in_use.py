@@ -5,7 +5,7 @@ which only platform-api's write connector holds, and a record names each identit
 for what reads and n8n's blocks reach and APPROVED_JIRA for where approved changes go."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import httpx
 import pytest
@@ -296,6 +296,20 @@ async def test_an_operator_s_jira_that_resolves_to_the_platform_s_own_address_is
     with pytest.raises(JiraUnavailable):
         await reads.whoami()
     assert settings.seen == writer.seen == []
+
+
+async def test_an_operator_s_key_at_the_jira_the_settings_name_is_read_as_the_settings_one_is():
+    """Walk 4, minor 9: an Operator may keep the practice Jira's address, which is the platform's
+    own, so the vetted transport would refuse every read. The settings chose that address, so
+    our reads call it as they call the settings' key."""
+    kept = replace(OPERATOR_KEY, address=TOLD.address, data={**OPERATOR_KEY.data, "domain": "d"})
+    rows, settings, operators, writer = Rows(kept), Called(), Called(), Called()
+    reads = reads_of(rows, settings, operators.client(), writer)
+
+    await reads.whoami()
+
+    assert [u.split("/rest")[0] for u, _ in settings.seen] == ["https://jira.example.test"]
+    assert operators.seen == writer.seen == []
 
 
 async def test_a_ticket_read_from_another_jira_opens_at_that_jira():

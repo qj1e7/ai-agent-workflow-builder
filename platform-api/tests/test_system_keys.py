@@ -836,6 +836,71 @@ async def test_everyone_sees_where_approved_changes_go_and_nobody_changes_it_her
     assert plain["approved_changes"] is None
 
 
+async def test_update_starts_from_the_address_and_account_the_key_has_and_never_its_secret(
+    sk: Lab,
+):
+    """Walk 4, minor 9: Update Jira drew an empty Domain."""
+    keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
+    await keys.adopt()
+    await keys.sweep()
+    wired(sk, keys)
+
+    async def defaults(system: str) -> dict[str, Any]:
+        drawn = await sk.call("alice", "GET", f"/api/v1/settings/systems/{system}/form")
+        return {f["name"]: f["default"] for f in drawn.json()["fields"]}
+
+    assert await defaults("jira") == {
+        "email": "bot@a",
+        "apiToken": None,
+        "domain": "https://jira.example.test",
+    }
+    assert (await defaults("github"))["server"] == "http://github"
+    assert await defaults("zendesk") == {"subdomain": None, "email": None, "apiToken": None}
+
+
+PRACTICE_JIRA = "http://platform-api:8000/practice-jira"
+PRACTICE_KEY = N8nKey(
+    "jiraSoftwareServerPatApi",
+    {"domain": "http://blocks-api:8001/practice-jira", "personalAccessToken": "practice-reader"},
+    PRACTICE_JIRA,
+)
+"""The practice Jira's browse-only key the settings give n8n: platform-api reads it at its own
+address, and n8n at its door (wiring.n8n_keys)."""
+
+
+async def test_an_operator_keeps_the_address_the_settings_gave_and_n8n_reaches_it_at_its_door(
+    sk: Lab,
+):
+    """Walk 4, minor 9: keeping the practice Jira's address, as the seeded key has it, was refused
+    as one of the platform's own. An Operator may keep the address the settings gave that system,
+    and only that one, and n8n's key reaches it as the settings' key does."""
+    keys = platform_keys(sk, {**GIVEN, "jira": PRACTICE_KEY})
+    await keys.adopt()
+    await keys.sweep()
+    systems = wired(sk, keys)
+    form = await sk.call("alice", "GET", "/api/v1/settings/systems/jira/form")
+    domain = next(f for f in form.json()["fields"] if f["name"] == "domain")
+
+    kept = await sk.put(
+        "jira", {"domain": domain["default"], "email": "ops2@example.test", "apiToken": "reader"}
+    )
+    elsewhere = await sk.put(
+        "jira", {"domain": "http://platform-api:8000/other", "email": "o@x", "apiToken": "r"}
+    )
+    gitlab = await sk.put("gitlab", {"server": PRACTICE_JIRA, "accessToken": "glpat-1234"})
+
+    assert (domain["default"], kept.status_code) == (PRACTICE_JIRA, 200), kept.text
+    assert (await systems.places())["Jira"] == (PRACTICE_JIRA, "ops2@example.test")
+    key = sk.n8n.credentials["wab-jira-read"]
+    assert (key["type"], key["data"]["domain"], key["data"]["allowedDomains"]) == (
+        "jiraSoftwareCloudApi",
+        "http://blocks-api:8001/practice-jira",
+        "blocks-api",
+    )
+    assert (elsewhere.status_code, elsewhere.json()["detail"]) == (422, OWN_ADDRESS)
+    assert (gitlab.status_code, gitlab.json()["detail"]) == (422, OWN_ADDRESS)
+
+
 async def test_check_now_on_a_system_not_added_calls_out_nowhere(sk: Lab):
     connections = connections_of(sk)
     sk.n8n.calls.clear()
