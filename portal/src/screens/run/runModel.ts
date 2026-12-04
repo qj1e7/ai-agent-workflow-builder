@@ -666,7 +666,8 @@ function skeleton(model: RunModel, plan: readonly PlanBlock[] | null, trigger: s
   const writeBlock = plan?.find((block) => block.kind === 'write_action')
   const hasGate = plan === null || plan.some((block) => block.kind === 'approval')
   const hasWrite = plan === null || writeBlock !== undefined
-  const count = Math.max(agentBlocks.length, model.agents.length, 1)
+  // Only a line whose plan is unknown keeps a step for the agents the Planner may yet bring in. A known plan draws the agents it holds.
+  const count = Math.max(agentBlocks.length, model.agents.length, plan === null ? 1 : 0)
   const agents = Array.from({ length: count }, (_, index): Skeleton => {
     const agent = model.agents[index] ?? null
     const block = agentBlocks[index]
