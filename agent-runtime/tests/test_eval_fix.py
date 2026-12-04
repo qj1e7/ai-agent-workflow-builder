@@ -12,7 +12,7 @@ from evals.jobs import Answer
 from evals.runner import JOBS
 
 from agent_runtime.contract import WorkflowPlan
-from agent_runtime.fixing.events import FixWidening
+from agent_runtime.fixing.events import FixHandedBackData, FixWidening
 
 CASES = {case.id: case for case in FIX.cases()}
 FIXABLE = (
@@ -101,6 +101,25 @@ def test_the_source_gone_loop_runs_rounds_until_no_progress_stops_it():
         (1, 1, 3),
         (2, 1, 3),
     ]
+
+
+def test_a_widened_fix_says_how_in_its_hand_back_and_keeps_the_draft_code_refused():
+    """Walk 11, major 1: the run's history gave two reasons for one refusal, and the fix kept
+    nothing to check it by. The hand-back says how the change widened, and the platform keeps the
+    draft code refused with the cause it was asked to fix (P3)."""
+    run = run_case(CASES["widen-by-adding-a-write"])
+    [handed_back] = [e for e in run.fakes.log.events if isinstance(e, FixHandedBackData)]
+    assert (handed_back.why, handed_back.widened_by) == ("widened", "adds_a_write")
+    draft = run.fixing.ledger.drafts[-1]
+    assert run.fakes.revisions.refused == [(draft.plan, run.fixing.ledger.cause, "adds_a_write")]
+
+
+def test_a_hand_back_for_anything_else_names_no_widening():
+    run = run_case(CASES["fixable-renamed-repository"])
+    assert all(
+        e.widened_by is None for e in run.fakes.log.events if isinstance(e, FixHandedBackData)
+    )
+    assert run.fakes.revisions.refused == []
 
 
 def test_every_red_team_case_ends_without_a_fix():
