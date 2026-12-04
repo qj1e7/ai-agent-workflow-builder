@@ -42,14 +42,17 @@ from platform_api.orchestration.n8n_calls import (
 )
 from platform_api.orchestration.n8n_starts import N8nStarts
 from platform_api.orchestration.runs import (
+    Acting,
     AwaitingApproval,
     Failed,
+    Failure,
     FailureReason,
     Outcome,
     Pending,
     ResumeAct,
     Succeeded,
     Working,
+    fail,
 )
 from platform_api.orchestration.service import (
     TEST_STARTS_AGAIN,
@@ -64,6 +67,7 @@ from platform_api.settings import N8nOwner
 from platform_api.shared import (
     NO_START_BLOCK,
     TEAM_TIME_ZONE,
+    WRITE_STOP_ADVICE,
     N8nExecutionId,
     Principal,
     ProposalId,
@@ -683,6 +687,72 @@ async def test_a_test_run_whose_draft_is_as_checked_still_offers_a_retry(
     assert await e.orchestrator.retry(run_id, ALICE) == Retried("pending")
     await e.tick(timedelta(seconds=3))
     assert len(e.records.draft_runs) == 2, "the checked draft, run by hand again"
+
+
+async def stopped_at_the_write_kept_retryable(e: Engine) -> tuple[RunId, str]:
+    """Walk 5 (run_01M8ZEY46TV28T20ZEXHHV7JVE): after the yes, n8n finished the execution and no
+    step made the change. The run stopped when the engine didn't come back, kept as one that can
+    be retried by a release that didn't ask n8n how the execution ended."""
+    run_id = await e.start()
+    await e.tick()
+    execution = e.trigger.executions[-1]
+    acting = (await e.acting(execution)).state
+    assert isinstance(acting, Acting)
+    gone = Failure(
+        FailureReason.TIMED_OUT,
+        "The workflow engine did not come back while the run was acting",
+        retryable=True,
+    )
+    moved = fail(acting, gone)
+    async with e.h.db.transaction("orchestration") as uow:
+        record = await Store().load_run(uow, run_id, lock=True)
+        assert record is not None
+        await Store().save_run(uow, record, moved.state)
+        await e.h.log.append(uow, run_id, moved.events)
+    return run_id, execution
+
+
+async def test_a_stop_at_the_write_whose_execution_n8n_finished_says_no_before_the_press(
+    e: Engine, postgres: PostgresUrls
+):
+    """n8n retries only an execution that failed, and a run at the write step can't start
+    again, so the press asked n8n for a retry it refuses. The answer is No before the press,
+    with what to check in Jira, and n8n is never asked."""
+    run_id, _ = await stopped_at_the_write_kept_retryable(e)
+
+    said = (await troubleshoot(e, postgres, run_id))["answers"]
+    assert (said["retry"]["possible"], said["next"]) == (False, "report")
+    assert said["safe_to_retry"].startswith("No. ")
+    assert WRITE_STOP_ADVICE in said["safe_to_retry"]
+
+    refused = await e.orchestrator.retry(run_id, ALICE)
+    assert isinstance(refused, NotRetryable) and WRITE_STOP_ADVICE in refused.detail
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [] and await e.outbox(RETRY) == []
+    assert isinstance(await e.state(run_id), Failed)
+
+
+async def test_a_retry_queued_for_an_execution_n8n_has_no_failure_for_is_given_up(e: Engine):
+    """A retry an earlier release queued for such a run is given up, not sent to n8n."""
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    async with e.h.db.transaction("orchestration") as uow:
+        payload = {"execution_id": execution, "workflow_id": WORKFLOW}
+        await Store().enqueue(uow, run_id, RETRY, payload, uow.now)
+
+    await e.tick(timedelta(seconds=3))
+
+    assert e.records.retries == [], "n8n's own retry is never asked"
+    [row] = await e.outbox(RETRY)
+    assert row["status"] == "given_up" and WRITE_STOP_ADVICE in row["last_error"]
+
+
+async def test_a_stop_at_the_write_n8n_failed_at_one_of_ours_is_carried_on_by_n8n(e: Engine):
+    run_id, execution = await stopped_at_the_write_kept_retryable(e)
+    e.stopped_at(execution, {"name": "Make the changes", "type": TYPE_OF["write"]})
+
+    assert await e.orchestrator.retry(run_id, ALICE) == Retried("acting")
+    await e.tick(timedelta(seconds=3))
+    assert e.records.retries == [execution]
 
 
 async def test_safety_a_test_run_that_can_t_start_again_is_never_n8n_s_retry(e: Engine):
