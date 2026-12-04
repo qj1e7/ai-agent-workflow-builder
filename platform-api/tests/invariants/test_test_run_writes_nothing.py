@@ -21,7 +21,6 @@ from platform_api.orchestration.n8n_calls import (
     AskCall,
     AskStep,
     Deployed,
-    GuardedStep,
     RecordCall,
     WouldMake,
 )
@@ -39,6 +38,7 @@ from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.tell import Told
 from platform_api.orchestration.workflow_check import KEEPS_WHAT_IT_SAW, public_address
 from platform_api.shared import RunId
+from tests.invariants.test_no_self_approval import ASKS_WITH_NOTHING_PROPOSED
 from tests.support import ALICE, NOW, SPEC
 from tests.test_drafted_layout import block, laid, release_check, wire
 from tests.test_n8n_calls import SAFE_BY_ALICE, WORKFLOW
@@ -106,11 +106,15 @@ async def test_a_test_run_with_no_approval_step_ends_at_its_first_write_making_n
     assert await w.tickets() == []
 
 
-async def test_a_test_run_stops_at_a_step_before_n8n_s_own_change_and_asks_nobody(w: Writes):
-    """DG-ASK: the step asks with nothing proposed in a real run, since n8n's own Entra block
-    comes after its Yes exit. A test run stops there, passed, and asks nobody."""
-    remove = GuardedStep("Remove from group", "Could change data in Microsoft Entra", None, True)
-    asks = {"Ask 2 Approvers": AskStep(2, (remove,))}
+@pytest.mark.parametrize("step", ASKS_WITH_NOTHING_PROPOSED)
+async def test_a_test_run_stops_at_a_step_that_asks_with_nothing_proposed_and_asks_nobody(
+    w: Writes, step: AskStep
+):
+    """The step asks with nothing proposed in a real run: n8n's own Entra block comes after its
+    Yes exit (DG-ASK), or nothing before it proposes (W11b). A test run stops there, passed, and
+    asks nobody."""
+    assert step.asks_with_nothing_proposed
+    asks = {"Ask 2 Approvers": step}
     w.workflows.versions["v1"] = replace(
         SAFE_BY_ALICE, deployed=Deployed("dep_v1", ALICE.user_id, {}, asks=asks)
     )
