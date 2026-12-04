@@ -4124,4 +4124,4 @@ def test_a_checked_part_says_i_can_only_of_what_is_ready_here():
     everything = make_app(None).post(
         "/v1/planner/check-part", json=check_body("do", "Archive the old tickets")
     )
-    assert "read the Confluence pages the team allows" in everything.json()["note"]
+    assert "read Confluence pages" in everything.json()["note"]

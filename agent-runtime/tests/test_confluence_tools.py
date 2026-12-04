@@ -1,4 +1,4 @@
-"""The Confluence tool: a page the team allows, read through the platform."""
+"""The Confluence tool: a page the agent's card names, read through the platform by its id."""
 
 import json
 from datetime import date

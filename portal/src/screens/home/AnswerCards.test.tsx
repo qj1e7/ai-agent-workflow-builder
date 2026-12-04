@@ -84,7 +84,7 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
   it('lists what How it works lists, in the registry’s short words where it has them, with what isn’t built yet in one Not yet line', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [asked('What can you do', 'will_do')] }
     expect(text(draw(reply, { registry: REGISTRY }))).toBe(
-      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read the Confluence pages the team allows Watch Maven and npm packages Create Jira tickets Ask an Approver in Teams at an Ask an Approver step Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Teams channels, email, Confluence.',
+      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read Confluence pages Watch Maven and npm packages Create Jira tickets Ask an Approver in Teams at an Ask an Approver step Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Teams channels, email, Confluence.',
     )
     expect(sayOf(reply)).toBeNull()
   })

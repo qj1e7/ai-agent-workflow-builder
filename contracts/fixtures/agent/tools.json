@@ -98,12 +98,12 @@
       "id": "confluence.read_page",
       "kind": "read",
       "name": "Read a Confluence page",
-      "description": "Read one Confluence page as plain lines, each table row on one line. Only the pages the team allows can be read.",
+      "description": "Read one Confluence page as plain lines, each table row on one line. You can read only the pages your agent card names, by their id.",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
           "page": {
-            "description": "The Confluence page, by its title, such as Software inventory, or by its id.",
+            "description": "The id of a Confluence page your agent card names, from its inputs.",
             "maxLength": 255,
             "minLength": 1,
             "type": "string"

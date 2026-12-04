@@ -28,8 +28,8 @@ from agent_runtime.jira import JiraTicket
 from agent_runtime.planner import why_no_tool
 
 CAN = (
-    "I can read Jira tickets, check software for new releases on GitHub, read the Confluence "
-    "pages the team allows, create a Jira ticket, and draft an n8n workflow from your words."
+    "I can read Jira tickets, check software for new releases on GitHub, read Confluence "
+    "pages, create a Jira ticket, and draft an n8n workflow from your words."
 )
 WONT = ("close", "delete", "edit", "move", "update", "change", "reassign", "assign")
 
@@ -644,8 +644,8 @@ def test_a_new_tool_is_one_more_line_in_the_table():
     assert why_not("where", "Teams", more) is None
     assert why_not("do", "Delete them", more) == (
         "I can't delete them. I can only read Jira tickets, sum up what I find, check "
-        "software for new releases, read a Confluence page the team allows, create a Jira "
-        "ticket, and post a message in Teams."
+        "software for new releases, read a Confluence page, create a Jira ticket, and post a "
+        "message in Teams."
     )
 
 

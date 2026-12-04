@@ -74,7 +74,7 @@ describe('the What it can do tab', () => {
     expect(main).toContain('What the platform can do. An agent can use only what is listed under I can.')
     expect(main).not.toContain('software versioning')
     expect(main.indexOf('I can')).toBeGreaterThan(-1)
-    for (const line of ['Read Jira tickets', 'Read the Confluence pages the team allows', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver in Teams at an Ask an Approver step', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
+    for (const line of ['Read Jira tickets', 'Read Confluence pages', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver in Teams at an Ask an Approver step', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
     const html = render({ path: HOW })
     expect(html).not.toContain('<details')
     expect(main).not.toMatch(/Posts in Teams|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)

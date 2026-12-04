@@ -141,6 +141,17 @@ def test_the_search_description_tells_the_model_about_the_filters_and_the_cut():
     assert "today's date minus N days" in json.dumps(tool.input_schema)
 
 
+def test_the_confluence_tool_says_it_reads_only_a_page_the_card_names_by_its_id():
+    """An agent reads only the Confluence pages its card names, by id (5bfe7367). A title, or
+    any other page, is refused before Confluence is asked."""
+    tool = BY_ID["confluence.read_page"]
+    assert "team allows" not in tool.description
+    assert "only the pages your agent card names" in tool.description
+    page = json.dumps(tool.input_schema)
+    assert "by its title" not in page
+    assert "The id of a Confluence page your agent card names" in page
+
+
 def test_a_stored_one_letter_project_can_still_be_searched_but_not_entered():
     # A card saved before ADR 0035 may name a one-letter project, and its runs keep working.
     BY_ID["jira.search"].parse({"project": "A"})

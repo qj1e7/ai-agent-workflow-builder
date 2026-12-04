@@ -98,7 +98,7 @@ ABILITIES: Final = (
         reaches=frozenset({"github"}),
     ),
     Ability(
-        "read a Confluence page the team allows",
+        "read a Confluence page",
         words("read check scan look review"),
         about=ONE_PAGE,
         reaches=frozenset({"confluence"}),
@@ -116,7 +116,7 @@ ABILITY_OF: Final = {
     "summarise": "sum up what I find",
     "github.releases": "check software for new releases",
     "packages.versions": "check Maven Central and npm packages",
-    "confluence.read": "read a Confluence page the team allows",
+    "confluence.read": "read a Confluence page",
     "jira.create": "create a Jira ticket",
 }
 
@@ -231,7 +231,7 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "confluence.read",
-        "Read the Confluence pages the team allows",
+        "Read Confluence pages",
         "read",
         "Confluence",
         "confluence",

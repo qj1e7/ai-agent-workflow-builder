@@ -269,6 +269,7 @@ def test_reading_confluence_is_ready_only_through_the_confluence_connection():
     )
     assert entry.tools == ["confluence.read_page"]
     assert (entry.focus, entry.short) == (True, None)
+    assert entry.plain == "Read Confluence pages"
     assert BY_ID["confluence.change"].state == "planned"
 
 
