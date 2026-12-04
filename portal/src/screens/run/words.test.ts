@@ -9,7 +9,7 @@ import rejected from '@contracts/fixtures/runs/rejected.json'
 import success from '@contracts/fixtures/runs/success.json'
 import { emptyModel, foldWire, type ChatItem, type RunModel } from './runModel'
 import { stageAnswers } from './stageAnswers'
-import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
+import { announcementOf, declinedBy, declinedNext, declinedNowWords, declinedOfSteps, declinedRecord, factsOf, declinedWithNext, declineTail, feedTroubleOf, lineOf, logRowsOf, messageRowsOf, runKind, runPill, scheduleShort, speakerName, stageFactsOf, stageWords, type StageFacts } from './words'
 
 describe('the run chat', () => {
   it('names the app by its full name', () => {
@@ -290,6 +290,13 @@ describe('the stage words, one function for the row, the banner, the strip and R
     expect(stage({ state: 'failed', whyStopped: "The workflow has no Start from the Portal block, so the Portal couldn’t start it." })).toBe(
       "The workflow has no Start from the Portal block, so the Portal couldn’t start it",
     )
+  })
+
+  it('says a stopped test run is a test run, in the words and the pill', () => {
+    expect(stage({ state: 'failed', test: true, whyStopped: 'A step in the workflow engine failed.' })).toBe('Test run stopped: a step in the workflow engine failed')
+    expect(stage({ state: 'failed', test: true })).toBe('Test run stopped')
+    expect(runPill(factsOf('failed', { test: true })).label).toBe('Test run stopped')
+    expect(runPill(factsOf('failed')).label).toBe('Stopped')
   })
 
   it('says only Stopped when the platform has not said why, and never guesses from the reason code', () => {

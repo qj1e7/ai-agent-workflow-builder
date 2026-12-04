@@ -709,8 +709,12 @@ const testPassed = (run: StageFacts): boolean => run.state === 'succeeded' && (r
 export function stageWords(run: StageFacts, nameOf: NameOf): string {
   const noun = (n: number) => count(n, run.tickets ? 'ticket' : 'change')
   switch (run.state) {
-    case 'failed':
-      return run.whyStopped ? run.whyStopped.replace(/\.$/, '') : 'Stopped'
+    case 'failed': {
+      const why = run.whyStopped ? run.whyStopped.replace(/\.$/, '') : null
+      // A test run says it is one, so a stop in a copy that never went live is never read as the live workflow's.
+      if (run.test === true) return why ? `Test run stopped: ${why.charAt(0).toLowerCase()}${why.slice(1)}` : 'Test run stopped'
+      return why ?? 'Stopped'
+    }
     case 'awaiting_approval':
       return 'Waiting for approval'
     case 'skipped':
@@ -747,7 +751,7 @@ export type StageTone = 'ok' | 'wait' | 'bad' | 'new' | 'quiet'
 export function runPill(run: StageFacts): { readonly label: string; readonly tone: StageTone } {
   switch (run.state) {
     case 'failed':
-      return { label: 'Stopped', tone: 'bad' }
+      return { label: run.test === true ? 'Test run stopped' : 'Stopped', tone: 'bad' }
     case 'awaiting_approval':
       return { label: 'Waiting for approval', tone: 'wait' }
     case 'pending':

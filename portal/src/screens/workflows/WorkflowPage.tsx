@@ -71,6 +71,7 @@ import {
   wentLiveWords,
   whoSaysYes,
   type Place,
+  newestLiveRun,
 } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -204,7 +205,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   useSweepOnFocus(viewer.operator, id)
 
   const recent = runsOf(runs.data ?? [], id)
-  const flow = flowOf(useCase, useFlowRun(recent[0], (useCase.blocks?.length ?? 0) > 0), now)
+  const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent), (useCase.blocks?.length ?? 0) > 0), now)
   const paused = isOff(useCase.state)
   const controls = controlsOf(useCase, viewer)
   const menuActions = menuActionsOf(useCase, viewer)

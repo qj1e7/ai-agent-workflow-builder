@@ -12,7 +12,7 @@ import { Toast, type ToastMessage } from '../../ui/Toast'
 import { useFromChat } from '../../ui/fromChat'
 import { useView, ViewTabs } from '../../ui/ViewTabs'
 import { motionAllowed } from '../../ui/motion'
-import { nextRunOf } from '../workflows/workflow'
+import { nextRunOf, workflowPath } from '../workflows/workflow'
 import { DECISION_ID, DecisionArea } from './Chat'
 import { FixSection, useFixLeads } from './FixPanel'
 import { foundLine, runByWords, statusOf, tenseOf, workingLine } from './happened'
@@ -29,7 +29,7 @@ import { RunBody } from './RunBody'
 import { stopPointer } from './stage'
 import { TroubleCard } from './TroubleCard'
 import { RunPill } from './RunPill'
-import { RunPlaceContext, workflowPath, type RunPlace } from './place'
+import { RunPlaceContext, type RunPlace } from './place'
 import { isFinished } from './runModel'
 import { troubleFaceOf } from './troubleFace'
 import { IconChevronLeft } from '../../ui/icons'
@@ -287,7 +287,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   return (
     <div className={styles['page']}>
       {fromChat ? null : (
-        <Link to={workflowPath(run.use_case_id)} className={styles['back']}>
+        <Link to={workflowPath(run)} className={styles['back']}>
           <IconChevronLeft size={16} />
           {run.use_case_name}
         </Link>
