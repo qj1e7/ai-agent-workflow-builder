@@ -295,8 +295,9 @@ def test_how_to_start_shows_the_portals_steps_and_chips() -> None:
     )
     assert "1. Tell me what should run by itself, in your own words, like “Keep track of" in shown
     assert (
-        "Where an Ask an Approver step comes before a write, the write waits for an Approver in "
-        "Teams on each run. Without one, it is made with no approval."
+        "Where an Ask an Approver step comes before a write, the write waits for an Approver on "
+        "each run. Without one, it is made with no approval. Approvers get a notice in Teams and "
+        "decide in the Portal."
     ) in shown
     assert "[Keep track of the LangGraph version]" in shown
     assert "What can you do?" not in shown
@@ -580,7 +581,10 @@ def test_the_email_question_s_golden_case_says_where_approval_requests_go():
 
     assert isinstance(answered.value, Answered), answered.value
     shown = words_of(answered.value, golden.facts)
-    assert "I can't send email yet. Instead: Approval requests go to Approvers in Teams." in shown
+    assert (
+        "I can't send email yet. Instead: Approvers get a notice in Teams and decide in the Portal."
+        in shown
+    )
     assert "Run results" not in shown
 
 

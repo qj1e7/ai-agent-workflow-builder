@@ -309,10 +309,10 @@ CHANGES_NOTHING_ELSE = " It changes nothing else."
 CHANGES_NOTHING = " It changes nothing."
 NOT_YET = "Can't run on this platform"
 WAITS = {
-    1: "Waits for an Approver in Teams on each run. Nobody who started the run or made the "
-    "workflow can approve it.",
-    2: "Waits for two Approvers in Teams on each run, one after the other. Nobody who started "
-    "the run or made the workflow can approve it.",
+    1: "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
+    "run or made the workflow can approve it.",
+    2: "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+    "Nobody who started the run or made the workflow can approve it.",
 }
 UNASKED_WRITE = "Makes its changes with no approval on each run."
 NOBODY_EACH_RUN = "Nobody. Nothing waits for an Approver on each run."

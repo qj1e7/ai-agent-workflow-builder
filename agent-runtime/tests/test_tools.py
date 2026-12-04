@@ -47,8 +47,8 @@ def test_the_create_tool_says_a_ticket_waits_only_at_the_workflows_ask_an_approv
     description = BY_ID["jira.create_ticket"].description
     assert "Nothing is created until" not in description
     assert (
-        "The workflow creates it later. It waits for an Approver in Teams only where the "
-        "workflow has an Ask an Approver step before it."
+        "The workflow creates it later. It waits for an Approver, who decides in the Portal, only "
+        "where the workflow has an Ask an Approver step before it."
     ) in description
 
 

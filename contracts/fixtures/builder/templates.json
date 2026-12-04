@@ -15,7 +15,7 @@
         {
           "key": "approval_gate",
           "name": "Approval gate",
-          "description": "An Approver reviews all of the check's tickets in Teams with one decision.",
+          "description": "An Approver reviews all of the check's tickets in the Portal with one decision.",
           "kind": "approval",
           "approvers": null
         },

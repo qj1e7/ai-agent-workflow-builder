@@ -273,8 +273,8 @@ def test_the_fastapi_release_check_reads_github_and_writes_jira_after_a_yes() ->
         (
             "“Create ticket”",
             EachRun(1),
-            "Waits for an Approver in Teams on each run. Nobody who started the run or made the "
-            "workflow can approve it.",
+            "Waits for an Approver on each run, who decides in the Portal. Nobody who started the "
+            "run or made the workflow can approve it.",
         )
     ], "who approves each write, in approval words"
     assert report.flags == ()
@@ -545,8 +545,8 @@ def test_two_approvers_say_yes_on_each_run_when_a_card_asks_for_two() -> None:
     assert [(a.decides, a.words) for a in report.approves] == [
         (
             EachRun(2),
-            "Waits for two Approvers in Teams on each run, one after the other. Nobody who "
-            "started the run or made the workflow can approve it.",
+            "Waits for two Approvers on each run, one after the other, who decide in the Portal. "
+            "Nobody who started the run or made the workflow can approve it.",
         )
     ]
 

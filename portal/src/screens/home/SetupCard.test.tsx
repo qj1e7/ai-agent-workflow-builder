@@ -259,7 +259,7 @@ describe('the Jira step of the set-up card', () => {
   it('says each ticket needs an Approver’s approval in Teams under the project question, in place of the old line', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     expect(text(html)).not.toContain('After a yes')
-    expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
   })
 
   describe('the Approval step row', () => {
@@ -274,7 +274,7 @@ describe('the Jira step of the set-up card', () => {
       const html = open()
       expect(step(html)).toBe('Will do: Approval step Ask an Approver It waits for an Approver on each run, before each ticket is made. Remove the step')
       expect(buttons(html)).toContain('Remove the step')
-      expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in Teams.')
+      expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     })
 
     it('reads None, You removed it once removed, with Put it back and the risk note, and drops the Then line', () => {
@@ -283,7 +283,7 @@ describe('the Jira step of the set-up card', () => {
       expect(text(html)).toContain('Risk note: Creates each ticket with no approval on each run Without “Ask an Approver”, nobody sees a ticket before it is made.')
       expect(buttons(html)).toContain('Put it back')
       expect(buttons(html)).not.toContain('Remove the step')
-      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     })
 
     it('says the risk note with a mark of its own, never colour alone', () => {
@@ -301,7 +301,7 @@ describe('the Jira step of the set-up card', () => {
   it('keeps the same sentence once Set up is pressed', () => {
     const form = cardFrom(reply.name, ROWS, TICKET, [])
     const words = text(renderToStaticMarkup(<PartsList parts={frozenParts(form, null, null, null)} />))
-    expect(words).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(words).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     expect(words).not.toContain('After a yes')
   })
 
@@ -650,7 +650,7 @@ describe('the set-up card after Set up', () => {
     const html = building()
     expect(pill(html)).toBe('Draft')
     expect(html).not.toContain('data-off')
-    expect(text(html)).toContain('I added an approval step. Before each ticket is made, an Approver must approve it in Teams.')
+    expect(text(html)).toContain('I added an approval step. Before each ticket is made, an Approver must approve it in the Portal.')
     expect(text(html)).toContain('Ready to deploy to live.')
     expect(html, 'the yes the safety checker added is ringed').toContain('data-added="true"')
     expect(buttons(html)).toEqual(['Deploy to live'])

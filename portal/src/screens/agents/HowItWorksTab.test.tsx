@@ -74,7 +74,7 @@ describe('the What it can do tab', () => {
     expect(main).toContain('What the platform can do. An agent can use only what is listed under I can.')
     expect(main).not.toContain('software versioning')
     expect(main.indexOf('I can')).toBeGreaterThan(-1)
-    for (const line of ['Read Jira tickets', 'Read Confluence pages', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver in Teams at an Ask an Approver step', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
+    for (const line of ['Read Jira tickets', 'Read Confluence pages', 'Sum up what I find', 'Check software for new releases on GitHub', 'Create a Jira ticket', 'Ask an Approver at an Ask an Approver step, with a notice in Teams', 'Draft an n8n workflow from your words']) expect(main).toContain(line)
     const html = render({ path: HOW })
     expect(html).not.toContain('<details')
     expect(main).not.toMatch(/Posts in Teams|Post messages in Teams|Close, edit, move|Not yet|can’t I do yet|Ask the team/)
@@ -83,7 +83,7 @@ describe('the What it can do tab', () => {
 
   it('names the agents that use a line by their card name, and says the platform does its own', () => {
     expect(main).toContain('Used by Version checker.')
-    expect(main).toContain('Ask an Approver in Teams at an Ask an Approver step The platform does this for every workflow.')
+    expect(main).toContain('Ask an Approver at an Ask an Approver step, with a notice in Teams The platform does this for every workflow.')
     expect(main, 'the drafter drafts only what is asked').not.toContain('for an Approver to check The platform does this')
   })
 

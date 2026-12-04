@@ -80,7 +80,7 @@ SOFTWARE_WATCHLIST = Template(
         Block(
             "approval_gate",
             "Approval gate",
-            "An Approver reviews all of the check's tickets in Teams with one decision.",
+            "An Approver reviews all of the check's tickets in the Portal with one decision.",
             "approval",
         ),
         Block(

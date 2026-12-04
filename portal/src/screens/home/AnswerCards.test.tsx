@@ -84,7 +84,7 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
   it('lists what How it works lists, in the registry’s short words where it has them, with what isn’t built yet in one Not yet line', () => {
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [asked('What can you do', 'will_do')] }
     expect(text(draw(reply, { registry: REGISTRY }))).toBe(
-      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read Confluence pages Watch Maven and npm packages Create Jira tickets Ask an Approver in Teams at an Ask an Approver step Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Teams channels, email, Confluence.',
+      'What I can do Read Jira tickets Sum up what I find Watch software for new releases Read Confluence pages Watch Maven and npm packages Create Jira tickets Ask an Approver at an Ask an Approver step, with a notice in Teams Explain a stopped run, and retry it Change or pause your workflows Draft an n8n workflow from your words Explain any workflow Not yet: Teams channels, email, Confluence.',
     )
     expect(sayOf(reply)).toBeNull()
   })
@@ -98,7 +98,7 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: true, parts: [asked('list me the steps to use this app', 'will_do')] }
     const html = draw(reply, { registry: REGISTRY })
     expect(text(html)).toBe(
-      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Deploy to live. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes. Where an Ask an Approver step comes before a write, the write waits for an Approver in Teams on each run. Without one, it is made with no approval. Keep track of the LangGraph version',
+      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Deploy to live. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Deploy to live. I do a test run, which writes nothing, and turn it on if the test passes. Where an Ask an Approver step comes before a write, the write waits for an Approver on each run. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal. Keep track of the LangGraph version',
     )
     expect(buttons(html)).toEqual(['Keep track of the LangGraph version'])
     expect(html).toContain('aria-label="Try one"')
@@ -193,7 +193,7 @@ describe('a set-up card', () => {
     expect(html).toContain('You said “the tickets we closed”. I read that as MOCK, the project on your list.')
     expect(html).toContain('Will do: Then Sum them up in one new ticket')
     expect(html).toContain('In the MOCK project')
-    expect(html).toContain('Each ticket needs an Approver’s approval in Teams.')
+    expect(html).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     expect(html).not.toContain('After a yes')
     for (const gone of ['Filled in by me', 'Rename', 'How this workflow works', 'What needs a yes']) expect(html).not.toContain(gone)
   })

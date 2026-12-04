@@ -375,7 +375,7 @@ describe('what the live region speaks', () => {
   it('speaks what the platform did, with who says it', () => {
     const asked = asOf(replay(success), 'asked')
     if (!asked) throw new Error('the fixture asks')
-    expect(announcementOf(asked, named, null)).toBe('Approval gate: Asked for approval in Teams, in CODESparks Ops. Nothing is written until an Approver approves.')
+    expect(announcementOf(asked, named, null)).toBe('Approval gate: Asked for approval in Teams, in CODESparks Ops. An Approver decides in the Portal, and nothing is written until then.')
   })
 
   it('has nothing to say before anything arrives', () => {

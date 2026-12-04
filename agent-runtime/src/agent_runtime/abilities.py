@@ -265,7 +265,7 @@ CAPABILITIES: Final = (
     ),
     _ready(
         "teams.ask",
-        "Ask an Approver in Teams at an Ask an Approver step",
+        "Ask an Approver at an Ask an Approver step, with a notice in Teams",
         "notify",
         "Teams",
         "teams",
@@ -1566,7 +1566,10 @@ SAID_FOR: Final[dict[str, tuple[str, dict[str, str]]]] = {
     "Teams": ("teams.post", {"cant": "post in Teams channels"}),
     "email": (
         "teams.post",
-        {"cant": "send email", "instead": "Approval requests go to Approvers in Teams."},
+        {
+            "cant": "send email",
+            "instead": "Approvers get a notice in Teams and decide in the Portal.",
+        },
     ),
     "Confluence": ("confluence.change", {}),
 }

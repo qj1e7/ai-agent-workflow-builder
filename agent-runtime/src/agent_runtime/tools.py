@@ -201,8 +201,8 @@ TOOLS: Final = (
         "jira.create_ticket",
         "write",
         "Create a Jira ticket",
-        "Propose a new Jira ticket. The workflow creates it later. It waits for an Approver in "
-        "Teams only where the workflow has an Ask an Approver step before it. "
+        "Propose a new Jira ticket. The workflow creates it later. It waits for an Approver, who "
+        "decides in the Portal, only where the workflow has an Ask an Approver step before it. "
         "The platform puts it in the Jira project saved on the agent, so you do not name one.",
         JiraCreateArguments,
         target_kind="jira_project",

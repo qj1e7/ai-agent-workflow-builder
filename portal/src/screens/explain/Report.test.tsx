@@ -24,7 +24,7 @@ describe('the parts of a workflow’s report the set-up approval and the drafted
   })
 
   it('says who decides each write, and that a workflow that writes nothing needs nobody', () => {
-    expect(text(<WhoApproves approves={REPORT.approves} />)).toBe('“Make the ticket” Waits for an Approver in Teams on each run. Nobody who started the run or made the workflow can approve it.')
+    expect(text(<WhoApproves approves={REPORT.approves} />)).toBe('“Make the ticket” Waits for an Approver on each run, who decides in the Portal. Nobody who started the run or made the workflow can approve it.')
     expect(text(<WhoApproves approves={[]} />)).toBe('It writes nothing, so nobody approves a write.')
   })
 

@@ -1781,7 +1781,11 @@ def test_a_question_about_sending_emails_gets_the_registry_s_words_for_email():
 
     assert isinstance(answer, CantAnswer)
     assert [(r.note, r.system, r.instead) for r in answer.cant] == [
-        ("I can't send email yet.", "email", "Approval requests go to Approvers in Teams.")
+        (
+            "I can't send email yet.",
+            "email",
+            "Approvers get a notice in Teams and decide in the Portal.",
+        )
     ]
 
 

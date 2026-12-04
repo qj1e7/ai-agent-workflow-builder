@@ -444,7 +444,8 @@ NOT_READY: Final[dict[str, Callable[[str], bool]]] = {
 """For each capability the registry marks Planned or Unsupported, whether a piece of text names
 it. A test holds this table to the registry, so a new entry can't be left out."""
 REACHED_FOR_YES: Final = frozenset({"Teams"})
-"""Approvers say yes in Teams, so naming Teams alone is no claim. Posting there is (teams.post)."""
+"""Approvers get their notice in Teams, so naming Teams alone is no claim. Posting there is
+(teams.post)."""
 ASK_THE_TEAM: Final = re.compile(r"\bask\s+the\s+team\b", re.IGNORECASE)
 
 

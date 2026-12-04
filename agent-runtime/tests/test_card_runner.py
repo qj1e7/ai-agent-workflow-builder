@@ -700,8 +700,8 @@ def test_the_prompt_says_a_proposal_waits_only_at_the_workflows_ask_an_approver_
     prompt = system_prompt(CardToRun(card=version_checker_card(), values=VALUES), [], TODAY)
     assert "writes it only after approval" not in prompt
     assert (
-        "Each one sends a proposal, which the workflow makes later. It waits for an Approver in "
-        "Teams only where the workflow has an Ask an Approver step before it."
+        "Each one sends a proposal, which the workflow makes later. It waits for an Approver, who "
+        "decides in the Portal, only where the workflow has an Ask an Approver step before it."
     ) in prompt
 
 

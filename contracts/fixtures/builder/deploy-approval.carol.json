@@ -273,7 +273,7 @@
         "block": "Make the ticket",
         "decides": "each_run",
         "approvers": 1,
-        "words": "Waits for an Approver in Teams on each run. Nobody who started the run or made the workflow can approve it."
+        "words": "Waits for an Approver on each run, who decides in the Portal. Nobody who started the run or made the workflow can approve it."
       }
     ],
     "settings": [
