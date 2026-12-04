@@ -104,7 +104,7 @@ from platform_api.builder.drafted_views import (
     setting_views,
 )
 from platform_api.builder.explain import WorkflowExplained, view_of
-from platform_api.builder.layout import DraftedLayout, Maker, lay_out_drafted
+from platform_api.builder.layout import BUILT_IN_SANDBOX, DraftedLayout, Maker, lay_out_drafted
 from platform_api.builder.models import ApprovalStepView
 from platform_api.builder.n8n_draft import approval_steps, blocks_of
 from platform_api.builder.names import free_name, names_in_use
@@ -285,8 +285,6 @@ GONE_IN_N8N: Final = (
 )
 KEYS_WAIT: Final = "Waiting for a write key, which comes in a later step."
 READ_BACK: Final = "Read back from n8n."
-BUILT_IN_SANDBOX: Final = "Built in the sandbox."
-"""The words the first revision of a workflow built from nothing in the sandbox n8n keeps."""
 FROM_NOTHING: Final = WorkflowPlan(
     name="New workflow",
     blocks=[
@@ -452,7 +450,7 @@ class Kept:
         """Who began it: a person in the sandbox editor, or the Workflow drafter. Every layout of
         it says so on its note, after Done and any change too (walk 8, R-H1-01)."""
         first = self.revisions[0]
-        return "person" if first.made_by == "n8n" and first.words == BUILT_IN_SANDBOX else "drafter"
+        return _maker(first.made_by, first.words)
 
     @property
     def parties(self) -> frozenset[UserId]:
@@ -463,6 +461,24 @@ class Kept:
         """The plan as it stands before a revision: the newest one drafted before it."""
         drafted = [r.plan for r in self.revisions if r.number < before and r.plan is not None]
         return drafted[-1] if drafted else None
+
+
+def _maker(made_by: str, words: str) -> Maker:
+    return "person" if made_by == "n8n" and words == BUILT_IN_SANDBOX else "drafter"
+
+
+async def made_of(conn: Connection, use_case_id: str) -> Maker | None:
+    """Who began the drafted workflow a use case was set up from, as `Kept.made` says it. None
+    for a use case no drafted workflow set up."""
+    first = await (
+        await conn.execute(
+            "SELECT r.made_by, r.words FROM builder.drafted_revisions r"
+            " JOIN builder.drafted_workflows w USING (drafted_id)"
+            " WHERE w.use_case_id = %s ORDER BY r.revision LIMIT 1",
+            (use_case_id,),
+        )
+    ).fetchone()
+    return None if first is None else _maker(first["made_by"], first["words"])
 
 
 class Drafting(Protocol):

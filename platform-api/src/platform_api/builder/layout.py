@@ -68,6 +68,7 @@ READ_WATCHLIST = "Read the watchlist"
 CHECK_WATCHLIST = "Check the watchlist"
 PROJECT_INPUT = "Jira project"
 
+STICKY_NOTE = "n8n-nodes-base.stickyNote"
 STEP = 220
 ROW = 200
 TYPE_VERSIONS: Mapping[BlockKind, float] = {"schedule": 1.2, "branch": 2}
@@ -503,20 +504,84 @@ class DraftedLayout:
 type Maker = Literal["drafter", "person", "planner"]
 """Who first made a workflow laid out from a plan: the Workflow drafter, a person in the sandbox
 editor, or the Planner, whose layout a fix lays out again from its plan (ADR 0055)."""
+BUILT_IN_SANDBOX: Final = "Built in the sandbox."
+"""The words the first revision of a workflow built from nothing in the sandbox n8n keeps, and
+so its use case's instruction."""
 BUILT_BY_HAND: Final = "Built in the sandbox editor by a person."
 MADE_BY: Final[Mapping[Maker, str]] = {
     "drafter": "Drafted by the Workflow drafter.",
     "person": BUILT_BY_HAND,
     "planner": "Laid out by the Planner.",
 }
+"""Who made a workflow, as the line under its note's heading says it and its Portal page too."""
+CHANGED_BY: Final = "Changed through a sandbox copy by {who}."
+
+
+def made_words(instruction: str) -> str | None:
+    """Who made a workflow, as its page says it, in its note's words: only for one a person built
+    in the sandbox editor, where nobody asked for anything. One made from someone's words shows
+    those instead."""
+    return MADE_BY["person"] if instruction == BUILT_IN_SANDBOX else None
+
+
+@dataclass(frozen=True)
+class NoteLine:
+    """What a change through a sandbox copy puts on the line under the note's heading: who made
+    the workflow, None where the platform keeps no record of it, and who changed it."""
+
+    made: Maker | None
+    changed_by: str
+
+
+def with_note_line(document: Document, line: NoteLine) -> Document:
+    """The document with the line under its note's heading saying who made it and who changed it
+    last (walk 10, minor 5). Only a line that says who made it is the platform's: a note with
+    none, as a Planner layout's, or one a person rewrote, stays as it is. With no record of who
+    made it, the line keeps the maker it names."""
+    result: Document = deepcopy(document)
+    for node in cast(list[dict[str, Any]], result.get("nodes") or []):
+        content = _note_content(node)
+        if content is None:
+            continue
+        heading, _, rest = content.partition("\n")
+        said, newline, after = rest.partition("\n")
+        named = next((words for words in MADE_BY.values() if said.startswith(words)), None)
+        if named is None:
+            continue
+        made = named if line.made is None else MADE_BY[line.made]
+        changed = CHANGED_BY.format(who=line.changed_by)
+        node["parameters"]["content"] = f"{heading}\n{made} {changed}{newline}{after}"
+    return result
+
+
+def without_note_line(parameters: Mapping[str, Any]) -> dict[str, Any]:
+    """A note's parameters with the line that says who made it and who changed it taken out, so a
+    change compares only what a person wrote."""
+    content = _note_content({"type": STICKY_NOTE, "parameters": parameters})
+    if content is None:
+        return dict(parameters)
+    heading, _, rest = content.partition("\n")
+    said, _, after = rest.partition("\n")
+    if not any(said.startswith(words) for words in MADE_BY.values()):
+        return dict(parameters)
+    return {**parameters, "content": f"{heading}\n{after}"}
+
+
+def _note_content(node: Mapping[str, Any]) -> str | None:
+    """A Sticky Note's words, when they open with a heading as the platform's note does."""
+    parameters = node.get("parameters")
+    if node.get("type") != STICKY_NOTE or not isinstance(parameters, Mapping):
+        return None
+    content = cast(Mapping[str, Any], parameters).get("content")
+    return content if isinstance(content, str) and content.startswith("## ") else None
 
 
 def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Document:
     """The workflow drafter's plan as an n8n workflow (ADR 0051, flow step 3). Each setting's
     value goes where its placeholder stands, and a setting with no value keeps its placeholder, so
     the check reads it as still needed. Then it adds what every layout adds and the model never
-    writes: the Sticky Note, Start from the Portal joined to what each trigger starts, Record the
-    run after each trigger (`record_runs`), the team time zone, the error workflow, saved progress,
+    writes: the Sticky Note, Start from the Portal (`from_start`), Record the run after each
+    trigger (`record_runs`), the team time zone, the error workflow, saved progress,
     retries on our blocks, and pinned output on n8n's own blocks that could change or send
     something. The keys go on after this, as for every layout (`attach_keys`). It keeps the Ask
     an Approver steps the plan has and adds none (ADR 0061, section 6)."""
@@ -531,7 +596,8 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
         None,
     )
     placed = _placed(plan, values, drafted.time_zone)
-    columns = _columns(plan)
+    led = from_start(plan)
+    columns = _columns(plan, led)
     rows: dict[int, int] = {}
     for block in plan.blocks:
         column = columns[block.name]
@@ -541,8 +607,27 @@ def lay_out_drafted(drafted: DraftedLayout, values: Mapping[str, str]) -> Docume
     for wire in plan.wires:
         if wire not in drawn:
             canvas.link(wire.from_block, wire.to_block, wire.exit_index, wire.input_index)
-    _start_beside_triggers(canvas, plan, rows.get(0, -1) + 1)
+    start = free_name(START, {b.name for b in plan.blocks} | {ABOUT})
+    canvas.node(
+        start, "start", 0, rows.get(0, -1) + 1, webhookId=block_id(canvas.key, "webhook/start")
+    )
+    for target, input_index in led:
+        canvas.link(start, target, 0, input_index)
     return canvas.document(drafted)
+
+
+def from_start(plan: WorkflowPlan) -> list[tuple[str, int]]:
+    """Each block and input Start from the Portal leads into: every block a trigger starts, so
+    Run now and a test run can start it, and each block a person wired it to in the sandbox. A
+    plan with neither, as the drafter hands in for a task a person only runs by hand, has it lead
+    into each block no wire leads to, so a run starts where the plan does (walk 10, major 2)."""
+    triggers = {b.name for b in plan.blocks if starts_runs(b.type)}
+    led = [(w.to_block, w.input_index) for w in plan.wires if w.from_block in triggers]
+    led += [(w.to_block, w.input_index) for w in drawn_from_start(plan)]
+    if not triggers and not led:
+        targets = {w.to_block for w in plan.wires}
+        led = [(b.name, 0) for b in plan.blocks if b.name not in targets]
+    return list(dict.fromkeys(led))
 
 
 def drawn_from_start(plan: WorkflowPlan) -> list[PlanWire]:
@@ -607,13 +692,13 @@ def _put(parameters: dict[str, Any], path: str, placeholder: str, value: Any) ->
         held[last] = value
 
 
-def _columns(plan: WorkflowPlan) -> dict[str, int]:
+def _columns(plan: WorkflowPlan, led: Sequence[tuple[str, int]]) -> dict[str, int]:
     """Each block's column: how many wires a run crosses to reach it from the nearest trigger,
-    or from Start from the Portal for a block a person wired from it."""
+    or from Start from the Portal, which stands in the first column, for a block it leads into."""
     targets = {wire.to_block for wire in plan.wires}
-    column = {b.name: 0 for b in plan.blocks if b.name not in targets}
-    if drawn_from_start(plan):
-        column[START] = 0
+    started = {name for name, _ in led}
+    column = {b.name: 0 for b in plan.blocks if b.name not in targets | started}
+    column |= {name: 1 for name in started if name not in column}
     queue = list(column)
     while queue:
         name = queue.pop(0)
@@ -622,20 +707,6 @@ def _columns(plan: WorkflowPlan) -> dict[str, int]:
                 column[wire.to_block] = column[name] + 1
                 queue.append(wire.to_block)
     return {b.name: column.get(b.name, 0) for b in plan.blocks}
-
-
-def _start_beside_triggers(canvas: _Canvas, plan: WorkflowPlan, row: int) -> None:
-    """Start from the Portal, joined to every block a trigger starts, so Run now and a test run
-    can start it, and to each block a person wired it to in the sandbox."""
-    starts = {b.name for b in plan.blocks if starts_runs(b.type)}
-    joined = dict.fromkeys(
-        (wire.to_block, wire.input_index) for wire in plan.wires if wire.from_block in starts
-    )
-    joined.update(dict.fromkeys((w.to_block, w.input_index) for w in drawn_from_start(plan)))
-    name = free_name(START, {b.name for b in plan.blocks} | {ABOUT})
-    canvas.node(name, "start", 0, row, webhookId=block_id(canvas.key, "webhook/start"))
-    for target, input_index in joined:
-        canvas.link(name, target, 0, input_index)
 
 
 def record_runs(document: Document, key: str) -> Document:
@@ -706,7 +777,7 @@ def footprint(node: Mapping[str, Any]) -> list[Rect]:
     """The room a block takes on n8n's canvas: its box and its name under it. A sticky note is
     one box of its own size."""
     x, y = cast(list[float], node.get("position") or [0, 0])
-    if node.get("type") == "n8n-nodes-base.stickyNote":
+    if node.get("type") == STICKY_NOTE:
         parameters = cast(Mapping[str, float], node.get("parameters") or {})
         return [
             (

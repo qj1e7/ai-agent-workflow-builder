@@ -422,6 +422,12 @@ class UseCaseView(WireModel):
         "Workflows (ENGINE-PLAN E15). Change it in n8n: its runs are their work, so they never "
         "approve them. Null for a workflow the Planner laid out.",
     )
+    made_words: str | None = Field(
+        default=None,
+        description="Who made it, in the words the line under its note's heading in n8n says it "
+        "with, for a workflow a person built in the sandbox editor, where nobody asked for "
+        "anything. Null for one made from someone's words, whose page shows those words.",
+    )
     changed_outside: list[str] = Field(
         default_factory=list[str],
         description="While state is changed_outside, what n8n ran differs in from the version an "

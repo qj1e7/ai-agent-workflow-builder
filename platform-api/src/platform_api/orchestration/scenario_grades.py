@@ -76,15 +76,29 @@ EXPECTED: Final[Mapping[ScenarioKind, str]] = {
     "approver_says_no": "It ends as Declined, with nothing written.",
     "odd_data": "It ends in one of the cases above, never in a failure with no reason.",
 }
-NO_WRITE_EXPECTED: Final[Mapping[ScenarioKind, str]] = {
-    "happy_path": "It runs to the end.",
-    "approver_says_no": "It ends as Declined, or with nothing to approve.",
-}
-NO_WRITE_ENDINGS: Final[Mapping[ScenarioKind, frozenset[Ending]]] = {
-    "happy_path": frozenset({"reached_yes", "finished", "nothing_new"}),
-    "approver_says_no": frozenset({"declined", "finished", "nothing_new"}),
+NO_WRITE_ENDINGS: Final[Mapping[ScenarioKind, tuple[Ending, ...]]] = {
+    "happy_path": ("reached_yes", "finished", "nothing_new"),
+    "approver_says_no": ("declined", "finished", "nothing_new"),
 }
 """How a version with no write may end in the cases about the yes: as the version says."""
+ENDS_AS: Final[Mapping[Ending, str]] = {
+    "reached_yes": "reaches the approval step",
+    "finished": "runs to the end",
+    "nothing_new": "ends with nothing new",
+    "declined": "ends as Declined",
+}
+
+
+def _ends_in(endings: Sequence[Ending]) -> str:
+    *first, last = (ENDS_AS[ending] for ending in endings)
+    return f"It {', '.join(first)}, or {last}."
+
+
+NO_WRITE_EXPECTED: Final[Mapping[ScenarioKind, str]] = {
+    kind: _ends_in(endings) for kind, endings in NO_WRITE_ENDINGS.items()
+}
+"""What a case about the yes expects of a version with no write, named from the endings code
+passes it at, so the words never promise less than the grade (walk 10, minor 3)."""
 WITH_A_REASON: Final[frozenset[Ending]] = frozenset(
     {"reached_yes", "finished", "nothing_new", "declined", "stopped"}
 )

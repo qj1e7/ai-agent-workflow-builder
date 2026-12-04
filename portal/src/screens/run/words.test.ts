@@ -356,7 +356,7 @@ describe('a schedule in few words', () => {
 
 describe('a read in the plain steps', () => {
   const at = Date.parse('2026-11-25T02:00:00Z') as ChatItem['at']
-  const read = (seq: number, over: Partial<Extract<ChatItem, { kind: 'checked' }>>): ChatItem => ({ kind: 'checked', seq, at, newest: null, problem: null, reason: null, source: 'GitHub', software: null, ...over })
+  const read = (seq: number, over: Partial<Extract<ChatItem, { kind: 'checked' }>>): ChatItem => ({ kind: 'checked', seq, at, newest: null, problem: null, reason: null, source: 'GitHub', software: null, state: null, ...over })
   const texts = (items: ChatItem[]) => logRowsOf(items, named, QUICK).map((row) => row.text)
 
   it('says a read that failed was not read, and why, and never that no release was found', () => {
@@ -380,6 +380,12 @@ describe('a read in the plain steps', () => {
 
   it('says a read that found no stable release as that', () => {
     expect(texts([read(1, { software: 'fastapi/fastapi' })])).toEqual(['Checked GitHub: no stable releases found'])
+  })
+
+  it('never says a release that isn’t newer than our version as if it were found new (walk 10, minor 10)', () => {
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'up_to_date' })])).toEqual(['Checked GitHub: the newest release is 1.2.25, which isn’t newer than our version'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.25', state: 'starting_point' })])).toEqual(['Checked GitHub: the newest release is 1.2.25. It’s the first check, so later checks look for newer ones'])
+    expect(texts([read(1, { software: 'LangGraph', newest: '1.2.26', state: 'behind' })])).toEqual(['Checked GitHub: found 1.2.26'])
   })
 })
 

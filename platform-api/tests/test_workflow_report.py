@@ -656,6 +656,29 @@ def test_a_block_nothing_connects_to_is_not_said_to_run_and_the_report_asks_to_c
     assert flag.why.endswith("Connect it, or remove it.")
 
 
+def test_a_block_nothing_connects_to_gets_no_risk_note_that_says_it_runs() -> None:
+    """Walk 10, minor 8: the approval page said n8n runs an unwired Code block "as it is on every
+    run", beside the flag that says it never runs. A risk note is about what a block does when a
+    run reaches it, and no run reaches this one."""
+    document = fastapi()
+    document["nodes"].append(
+        {
+            "name": "Code in JavaScript",
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [0, 0],
+            "parameters": {"jsCode": "return $input.all();"},
+        }
+    )
+    on_it = [f.rule for f in report_of(document).flags if f.block == Quoted("Code in JavaScript")]
+    assert on_it == ["block_not_connected"]
+    document["connections"]["Create ticket"] = {
+        "main": [[{"node": "Code in JavaScript", "type": "main", "index": 0}]]
+    }
+    on_it = [f.rule for f in report_of(document).flags if f.block == Quoted("Code in JavaScript")]
+    assert on_it == ["operation_off"], "a block a run reaches keeps its risk note"
+
+
 def test_a_post_with_no_words_yet_says_so_with_no_empty_quotes() -> None:
     """Walk 5, minor 8 (C-01): "It would post “” in Slack"."""
     [post] = [t for t in report_of(react("")).touches if t.action == "posts"]

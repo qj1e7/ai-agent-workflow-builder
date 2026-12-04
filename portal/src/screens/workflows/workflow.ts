@@ -329,12 +329,15 @@ const RELEASE_CHECK_CARD = 'crd_version_checker'
  * The workflow in one sentence, built from its schedule, the repository its Version checker reads and its write step, as the sketch says it.
  * It is built only from what the platform stored. The Software watchlist has its own sentence. Any other workflow that isn't a release check, or
  * lacks its repository, keeps the Operator's own words, labelled as what was first asked: they may name a time or a place it has changed since.
+ * One a person built in the sandbox editor says who made it, in the platform's words, the ones its note in n8n says it with.
  */
-export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'>): string {
+export function sentenceOf(
+  useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'plan' | 'instruction' | 'template' | 'params'> & Partial<Pick<UseCaseView, 'made_words'>>,
+): string {
   if (isWatchlist(useCase)) return watchlistSentence(useCase, askStepOf(useCase) !== null)
   const checker = useCase.agents.find((agent) => agent.card_id === RELEASE_CHECK_CARD)
   const repo = checker?.values['GitHub repository']
-  if (!checker || typeof repo !== 'string' || repo.trim() === '') return firstAsked(useCase.instruction)
+  if (!checker || typeof repo !== 'string' || repo.trim() === '') return useCase.made_words ?? `First asked: “${useCase.instruction}”`
   const when = useCase.schedule ? runsAt(useCase.schedule) : null
   const start = when ? `${when.charAt(0).toUpperCase()}${when.slice(1)}, check` : 'Check'
   const project = checker.values['Jira project']
@@ -343,11 +346,6 @@ export function sentenceOf(useCase: Pick<UseCaseView, 'schedule' | 'agents' | 'p
   const then = writeAt < 0 ? 'tell me here' : `create ${upgradeTicketWords(project, asksFirst)}`
   return `${start} ${repo} on GitHub for a new release${when ? '' : ' when an Operator presses Run now'}. If there is one, ${then}.`
 }
-
-/** What the platform keeps as the "words" of a workflow built by hand in the sandbox editor, where nobody asked for anything. */
-const BUILT_IN_SANDBOX = 'Built in the sandbox.'
-
-const firstAsked = (words: string): string => (words === BUILT_IN_SANDBOX ? 'Built in the sandbox editor by a person.' : `First asked: “${words}”`)
 
 /** The Software watchlist in one sentence, as the sketch says it, with the Jira project its upgrade tickets go to (principle 4). */
 function watchlistSentence(useCase: Pick<UseCaseView, 'schedule' | 'params'>, asks: boolean): string {

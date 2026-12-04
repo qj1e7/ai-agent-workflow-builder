@@ -20,6 +20,7 @@ from platform_api.builder.layout import (
     TYPE_VERSIONS,
     schedule_rule,
     when_label,
+    without_note_line,
 )
 from platform_api.builder.models import (
     ScheduleChangeView,
@@ -625,7 +626,7 @@ def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) 
             lines.append(f"Renamed “{was.name}” to “{name}”.")
         if was.disabled != block.disabled:
             lines.append(f"Turned {'off' if block.disabled else 'on'} “{name}”.")
-        changed = (was.type, dict(was.parameters)) != (block.type, dict(block.parameters))
+        changed = (was.type, _written(was)) != (block.type, _written(block))
         said = schedule_said and block.type == SCHEDULE_TYPE == was.type
         if changed and not said:
             lines.append(changed_words(name, was, block))
@@ -786,6 +787,14 @@ def _field_words(was: Mapping[str, object], now: Mapping[str, object]) -> list[s
         else:
             parts.append(field)
     return parts
+
+
+def _written(block: Block) -> dict[str, Any]:
+    """A block's parameters as a person wrote them: a note without the line the platform puts
+    under its heading, which says who made the workflow and who changed it."""
+    if block.type == NOTE_TYPE:
+        return without_note_line(block.parameters)
+    return dict(block.parameters)
 
 
 def changed_words(name: str, was: Block, now: Block) -> str:
