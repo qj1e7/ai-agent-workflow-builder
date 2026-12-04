@@ -81,6 +81,18 @@ describe('the Team defaults tab', () => {
     expect(cleared).toMatch(/aria-pressed="true"[^>]*>Ask each time/)
   })
 
+  it('offers Any Approver on the team and 2 Approvers, one after the other for who approves', () => {
+    const html = panel(ALICE, 'approvers')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Any Approver on the team', '2 Approvers, one after the other', 'Ask each time']))
+  })
+
+  it('shows 2 Approvers, one after the other as the value once the team set it, pressed among the choices', () => {
+    const two = { ...ALICE, rows: ALICE.rows.map((row) => (row.key === 'approvers' ? { ...row, value: '2 Approvers, one after the other' } : row)), changes: [] }
+    expect(text(panel(two))).toContain('Who approves The Planner asks each time. 2 Approvers, one after the other')
+    expect(panel(two, 'approvers')).toMatch(/aria-pressed="true"[^>]*>2 Approvers, one after the other/)
+    expect(panel(two, 'approvers')).toMatch(/aria-pressed="false"[^>]*>Any Approver on the team/)
+  })
+
   it('lists the changes, with the platform’s own words', () => {
     const html = panel(ALICE)
     expect(text(html)).toContain('Changes to these defaults (1)')

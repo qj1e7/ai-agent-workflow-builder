@@ -17,6 +17,7 @@ import noSandboxFixture from '../../../../contracts/fixtures/builder/workflow-ch
 import changeopen from '../../../../contracts/fixtures/builder/change.open.json'
 import changereadback from '../../../../contracts/fixtures/builder/change.read-back.json'
 import changechecked from '../../../../contracts/fixtures/builder/change.checked.json'
+import changechecks from '../../../../contracts/fixtures/builder/change.checks.json'
 import changeapprovaloff from '../../../../contracts/fixtures/builder/change.approval-off.json'
 import changedeployingoff from '../../../../contracts/fixtures/builder/change.deploying-approval-off.json'
 import changewaiting from '../../../../contracts/fixtures/builder/change.waiting.json'
@@ -852,6 +853,16 @@ describe('the workflow page with a sandbox n8n', () => {
     const html = render({ me: withN8n, change: asOffer(cannot) })
     expect(buttons(html)).not.toContain('Deploy to live')
     expect(text(mainOf(html))).toContain('Only an Operator can deploy this change.')
+  })
+
+  it('lists the checks before deploy for a copy that fails one, with Fix 1 check first and no Deploy to live', () => {
+    const html = render({ me: withN8n, change: asOffer(changechecks) })
+    expect(text(mainOf(html))).toContain('Checks before deploy')
+    expect(text(mainOf(html))).toContain('Slack isn\'t added yet, so the workflow can\'t reach it.')
+    expect(text(mainOf(html))).toContain('Fix 1 check first')
+    expect(buttons(html)).toContain('Add Slack')
+    expect(buttons(html)).not.toContain('Deploy to live')
+    expect(text(mainOf(render({ me: withN8n, change: asOffer(changechecked) })))).not.toContain('Checks before deploy')
   })
 
   it('shows a sent change waiting, with a link to what changed and no Make a sandbox copy', () => {

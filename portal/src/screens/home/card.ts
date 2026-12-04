@@ -168,7 +168,7 @@ export type PlanView =
   | { readonly kind: 'cannot'; readonly reason: string; readonly missing: readonly string[] }
   | { readonly kind: 'trouble'; readonly message: string }
 
-const INPUT_KINDS: readonly InputKind[] = ['github_repo', 'jira_project', 'text']
+const INPUT_KINDS: readonly InputKind[] = ['github_repo', 'jira_project', 'confluence_page', 'text']
 const PROJECT_IN = /\b(?:project|in)\s+([A-Z][A-Z0-9_]{1,9})\b/
 
 function foundIn(rows: readonly Row[], kind: InputKind): string | null {
@@ -354,11 +354,15 @@ export function normalised(kind: InputKind, value: string): string {
   return kind === 'jira_project' ? text.toUpperCase() : text
 }
 
+// A page is found by its id, the digits after /pages/ in its address (1 to 20, as the platform reads it).
+const PAGE_ID = /^[0-9]{1,20}$/
+
 export function valueProblem(kind: InputKind, value: string): string | null {
   const text = normalised(kind, value)
   if (text === '') return 'Fill this in.'
   if (kind === 'github_repo') return checkRepo(text).ok ? null : 'Write it as owner/name, such as langchain-ai/langgraph.'
   if (kind === 'jira_project') return PROJECT.test(text) ? null : 'Write the project key, such as MOCK.'
+  if (kind === 'confluence_page') return PAGE_ID.test(text) ? null : 'Write the page id, the digits after /pages/ in its address, such as 123456.'
   return text.length <= VALUE_LIMIT && !/[\r\n]/.test(text) ? null : `Write one line of up to ${VALUE_LIMIT} characters.`
 }
 
@@ -533,6 +537,7 @@ export const ASK_PROJECT = 'Create 1 Jira ticket in which project?'
 /** The label of the box a key is typed in, after Another project. */
 export const PROJECT_BOX = 'Which Jira project should the ticket go in?'
 export const ASK_REPO = 'Which repository should I watch?'
+export const PAGE_HINT = 'The page’s id, the digits after /pages/ in its address.'
 export const REPO_HINT = 'The public repository to watch, as owner/name.'
 export const ASK_DAYS = 'Your words don’t say how many days. Change which tickets it finds to say.'
 
@@ -566,6 +571,12 @@ export function secondName(name: string): string {
   return numbered ? `${numbered[1] ?? ''} ${String(Number(numbered[2]) + 1)}` : `${name.trim()} 2`
 }
 
+const ASK_INPUT: Readonly<Partial<Record<InputKind, string>>> = {
+  jira_project: ASK_PROJECT,
+  github_repo: 'Which GitHub repository should it read?',
+  confluence_page: 'Which Confluence page should it read?',
+}
+
 /** Every value an agent needs that no part of the card holds yet: a project or a repository is a button question, anything else a line. */
 function inputQuestions(form: Form, plan: PlanView | null, projects: readonly string[], skip: { readonly jira: boolean; readonly repo: boolean }): Question[] {
   if (plan?.kind !== 'agents') return []
@@ -573,7 +584,7 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
     agent.inputs.flatMap((input): Question[] => {
       if (valueProblem(input.kind, valueOf(form, agent, input.name)) === null) return []
       if ((input.kind === 'jira_project' && skip.jira) || (input.kind === 'github_repo' && skip.repo)) return []
-      const words = input.kind === 'jira_project' ? ASK_PROJECT : input.kind === 'github_repo' ? 'Which GitHub repository should it read?' : `What should the ${lowerFirst(input.name)} be?`
+      const words = ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
       return [{ kind: 'input', agent: agent.index, input: input.name, words, ...(input.kind === 'jira_project' ? { choices: projects } : {}) }]
     }),
   )

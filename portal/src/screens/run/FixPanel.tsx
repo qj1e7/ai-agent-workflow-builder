@@ -6,12 +6,13 @@ import { APPROVAL_OFF_WORDS, DEPLOY_TO_LIVE } from '../drafted/drafted'
 import type { FixOffer, FixQuestionView, FixView } from '../../api/types'
 import { Button, ButtonLink } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
+import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { FixCrew } from './FixCrew'
 import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, handedBackWords, KEEP_THE_FIX, NEXT_STEP, OPERATOR_ANSWERS, sureDiscardFix, YES_DISCARD_FIX, type Ask, type FixStage } from './fixCard'
 import type { FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
-const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until an Approver approves.'
+const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until it is deployed to live.'
 const NO_ROUND = 'No round finished.'
 
 /** Fix it for me, on a stopped run. The platform says at once if it can't start, and its words show here. */
@@ -51,9 +52,17 @@ function DeployToLive({ view }: { view: FixView }) {
   const latch = useLatch()
   const words = useErrorWords()
   const [problem, setProblem] = useState<string | null>(null)
-  if (!view.can_deploy) return view.why_not_deploy ? <p className={styles['hint']}>{view.why_not_deploy}</p> : null
+  const checks = <CheckLines checks={view.checks ?? []} />
+  if (!view.can_deploy)
+    return (
+      <>
+        {checks}
+        {view.why_not_deploy ? <p className={styles['hint']}>{view.why_not_deploy}</p> : null}
+      </>
+    )
   return (
     <>
+      {checks}
       <div className={styles['buttons']}>
         <Button
           variant="primary"

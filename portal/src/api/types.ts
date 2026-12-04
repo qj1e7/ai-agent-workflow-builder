@@ -66,6 +66,8 @@ export type ToolId = Schemas['ToolId']
 /** The tools an agent card can use. The two package tools run only in the Software watchlist check. */
 export type CardToolId = Schemas['CardToolId']
 export type InputKind = Schemas['InputKind']
+/** The places a key can reach, for a pick list: a GitHub repository or a Confluence page. */
+export type PlaceChoicesOut = Schemas['PlaceChoicesOut']
 export type CardView = Schemas['CardView']
 export type CardInput = Schemas['CardInput']
 export type CardBlock = Schemas['CardBlock']

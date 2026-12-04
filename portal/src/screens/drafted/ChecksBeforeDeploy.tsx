@@ -64,6 +64,9 @@ export function SystemFix({ check, operator, open, onToggle, onCancel, onDone }:
   )
 }
 
+/** What reads the checks: a drafted card, a set-up card's deploy, a change to a live workflow and a fix. */
+const REREAD = ['drafted', 'systems', 'planner-deploy', 'use-case', 'fix']
+
 /** Once a system is saved, the card and the systems are read again, so the check runs at once. */
 function SystemFixing({ check, operator }: { check: CheckView; operator: boolean }) {
   const [open, setOpen] = useState(false)
@@ -77,15 +80,15 @@ function SystemFixing({ check, operator }: { check: CheckView; operator: boolean
       onCancel={() => setOpen(false)}
       onDone={() => {
         setOpen(false)
-        void Promise.all(['drafted', 'systems'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+        void Promise.all(REREAD.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
       }}
     />
   )
 }
 
-function CheckRow({ view, check, operator }: { view: DraftedWorkflowView; check: CheckView; operator: boolean }) {
+function CheckRow({ view, check, operator }: { view: DraftedWorkflowView | undefined; check: CheckView; operator: boolean }) {
   const { mark, ok } = STATES[check.state]
-  const setting = check.state === 'not_found' ? view.settings.find((candidate) => candidate.id === check.setting) : undefined
+  const setting = check.state === 'not_found' ? view?.settings.find((candidate) => candidate.id === check.setting) : undefined
   return (
     <li className={`${styles['part']} ${styles['check']}`} data-state={check.state}>
       <span className={styles['icon']} role="img" aria-label={mark}>
@@ -96,27 +99,34 @@ function CheckRow({ view, check, operator }: { view: DraftedWorkflowView; check:
           {ok ? check.words : <b>{check.words}</b>}
           {check.state === 'not_found' && setting ? <> {PICK_ONE_WORDS}</> : null}
         </span>
-        {setting ? <AnswerPicks view={view} setting={setting} /> : null}
+        {view && setting ? <AnswerPicks view={view} setting={setting} /> : null}
         {check.state === 'not_added' || check.state === 'not_working' ? <SystemFixing check={check} operator={operator} /> : null}
       </span>
     </li>
   )
 }
 
-/** What the platform read from the real systems before a deploy, line by line. It only shows them: the platform decides if Deploy to live is there. */
-export function ChecksBeforeDeploy({ view }: { view: DraftedWorkflowView }) {
+/**
+ * The lines themselves, under their heading. A drafted card passes its view, so a place not found can be picked again there. A set-up
+ * card, a change and a fix pass only their checks: each has its own way to answer.
+ */
+export function CheckLines({ checks, view }: { checks: readonly CheckView[]; view?: DraftedWorkflowView }) {
   const operator = isOperator(useMe().data)
-  if (view.state !== 'draft' || view.in_n8n !== null) return null
-  const shown = checksShown(view)
-  if (shown.length === 0) return null
+  if (checks.length === 0) return null
   return (
     <div className={styles['checks']}>
       <p className={styles['checksHead']}>{CHECKS_HEADING}</p>
       <ul className={styles['parts']} aria-label={CHECKS_HEADING}>
-        {shown.map((check, index) => (
+        {checks.map((check, index) => (
           <CheckRow key={`${check.state}-${check.system}-${String(index)}`} view={view} check={check} operator={operator} />
         ))}
       </ul>
     </div>
   )
+}
+
+/** What the platform read from the real systems before a deploy, line by line. It only shows them: the platform decides if Deploy to live is there. */
+export function ChecksBeforeDeploy({ view }: { view: DraftedWorkflowView }) {
+  if (view.state !== 'draft' || view.in_n8n !== null) return null
+  return <CheckLines checks={checksShown(view)} view={view} />
 }

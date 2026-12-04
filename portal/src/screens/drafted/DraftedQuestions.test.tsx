@@ -7,6 +7,7 @@ import sandboxOpen from '../../../../contracts/fixtures/builder/drafted.sandbox-
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import defaults from '../../../../contracts/fixtures/builder/drafted.defaults.json'
+import defaultsTwo from '../../../../contracts/fixtures/builder/drafted.defaults-two.json'
 import linked from '../../../../contracts/fixtures/builder/drafted.link.json'
 import answerLink from '../../../../contracts/fixtures/builder/drafted.answer.link.json'
 import { ApiProvider } from '../../api/context'
@@ -16,6 +17,7 @@ import type { DraftedWorkflowView, DraftSettingView } from '../../api/types'
 import { ChatProvider } from '../home/ChatProvider'
 import { threadReducer, EMPTY } from '../home/threadState'
 import { DraftedCard } from './DraftedCard'
+import { AnswerPicks } from './DraftedSettings'
 import { draftedPill, inN8nWords, questionOf, typedPlaceholder } from './drafted'
 
 const scope = createDevSession(null).cacheScope()
@@ -114,6 +116,17 @@ describe('team defaults and a pasted link', () => {
     const other = card(withSetting(DEFAULTS, 'run_time', { mark: 'guessed', how: null, said: 'I guessed' }))
     expect(other.match(/aria-label="Guess"/g)).toHaveLength(2)
     expect(text(other)).toContain('When every Monday at 9:00 I guessed. Change')
+  })
+
+  it('shows 2 Approvers, one after the other as a team default, and offers it beside Any Approver on the team', () => {
+    const view = defaultsTwo as DraftedWorkflowView
+    const setting = view.settings.find((one) => one.id === 'approvers')!
+    expect(setting.how).toBe('default')
+    const html = card(view)
+    expect(text(html)).toContain('Filled in from your team’s defaults.')
+    expect(buttons(html)).toEqual(expect.arrayContaining(['Approval from 2 Approvers, one after the other']))
+    const picks = within(<AnswerPicks view={view} setting={setting} />)
+    expect(buttons(picks)).toEqual(expect.arrayContaining(['Any Approver on the team', '2 Approvers, one after the other']))
   })
 
   it('shows a guess in the platform’s own words, not a fixed line', () => {
