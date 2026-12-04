@@ -26,7 +26,7 @@ from platform_api.builder.layout import LayoutPlan, release_check, schedule_rule
 from platform_api.builder.lifecycle_http import NOT_APPROVED
 from platform_api.builder.models import RepublishIn, ScheduleSaveIn, WatchlistView
 from platform_api.builder.service import NO_START, TURNED_OFF
-from platform_api.builder.sweep import ASKED_GAP, Drifted, Regraded, VersionsSweep
+from platform_api.builder.sweep import ASKED_GAP, UNNAMED, Drifted, Regraded, VersionsSweep
 from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import (
     Held,
@@ -55,6 +55,7 @@ from platform_api.orchestration.n8n_calls import (
     decide_link,
 )
 from platform_api.orchestration.n8n_schedule import SCHEDULE_TRIGGER
+from platform_api.orchestration.pack_defaults import PACK
 from platform_api.orchestration.schedule import DAYS
 from platform_api.shared import UseCaseId, UserId
 from tests.fake_n8n import FakeN8n
@@ -721,6 +722,98 @@ async def test_safety_with_no_record_to_read_n8n_running_another_version_is_flag
     assert f"n8n runs {other}, not {written}" in caplog.text
 
 
+ASK_FOR_YES = "CUSTOM.wabAskForYes"
+
+
+async def recorded_before_approvers(
+    v: Versions, monkeypatch: pytest.MonkeyPatch, *, change: bool = False
+) -> tuple[str, str]:
+    """On, with its version and its deploy record written by the release before Ask an Approver
+    took one or two Approvers (4 Dec 2026). That release's run digest left the block's Approvers
+    out, where this one fills in the one n8n runs it with, so each digest it stored differs from
+    the one this release works out for the same workflow. With `change`, it was then changed in
+    n8n and turned off under that release."""
+    with monkeypatch.context() as before:
+        before.setitem(PACK, ASK_FOR_YES, ())
+        use_case_id, workflow_id = await made(v.own, on=True)
+        if change:
+            v.n8n.publish_as(workflow_id, DAVE_IN_N8N, without_yes)
+            assert v.builder.sweep is not None
+            [drifted] = await v.builder.sweep.sweep()
+            assert isinstance(drifted, Drifted)
+    first = await version_row(v.own, use_case_id, 1)
+    stored = await recorded_digest(v, use_case_id)
+    assert stored is not None and stored != run_digest(first["document"]), "the rule changed"
+    return use_case_id, workflow_id
+
+
+async def test_a_version_recorded_under_an_older_digest_rule_stays_on_and_keeps_its_record(
+    v: Versions, monkeypatch: pytest.MonkeyPatch
+):
+    """The sweep digests the platform's own record of each version again under this release's
+    rule before it compares, so a workflow nobody changed is never turned off for a new rule, and
+    a run's first call still finds the deploy record through the digest stored for its version."""
+    use_case_id, workflow_id = await recorded_before_approvers(v, monkeypatch)
+    first = await version_row(v.own, use_case_id, 1)
+    digest = run_digest(first["document"])
+
+    assert await v.sweep() == 0, "n8n runs the version the platform wrote"
+
+    assert (await v.view(use_case_id))["state"] == "on"
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] == first["n8n_version_id"]
+    assert await recorded_digest(v, use_case_id) == digest
+    async with v.own.lab.h.db.connection("builder") as conn:
+        records = await counted_for(conn, workflow_id, first["n8n_version_id"])
+    assert records and {r.run_digest for r in records} == {digest}
+    assert await v.sweep() == 0
+    assert await recorded_digest(v, use_case_id) == digest, "digested again only once"
+
+
+async def test_safety_a_digest_with_no_record_to_work_it_out_from_is_never_taken_from_n8n(
+    v: Versions, monkeypatch: pytest.MonkeyPatch
+):
+    """With no record of the workflow it can read, the digest stays as stored, so the sweep turns
+    it off as before rather than take what n8n runs as the version approved."""
+    use_case_id, workflow_id = await recorded_before_approvers(v, monkeypatch)
+    stored = await recorded_digest(v, use_case_id)
+    async with v.own.lab.h.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET document = '{}'::jsonb WHERE use_case_id = %s",
+            (use_case_id,),
+        )
+    assert v.builder.sweep is not None
+
+    [drifted] = await v.builder.sweep.sweep()
+
+    assert isinstance(drifted, Drifted)
+    assert await recorded_digest(v, use_case_id) == stored
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "off in n8n"
+
+
+def two_approvers(workflow: dict[str, Any]) -> None:
+    """Sets Approvers on Ask an Approver to two in n8n's editor: the one parameter the older rule
+    left out."""
+    for node in workflow["nodes"]:
+        if node["type"] == ASK_FOR_YES:
+            node["parameters"] = {**node["parameters"], "approvers": 2}
+
+
+@pytest.mark.parametrize("change", [without_yes, two_approvers])
+async def test_safety_a_change_in_n8n_to_a_version_recorded_under_an_older_rule_turns_it_off(
+    v: Versions, monkeypatch: pytest.MonkeyPatch, change: Callable[[dict[str, Any]], None]
+):
+    use_case_id, workflow_id = await recorded_before_approvers(v, monkeypatch)
+    v.n8n.publish_as(workflow_id, DAVE_IN_N8N, change)
+    assert v.builder.sweep is not None
+
+    [drifted] = await v.builder.sweep.sweep()
+
+    assert isinstance(drifted, Drifted) and drifted.use_case_id == use_case_id
+    assert drifted.changes != (UNNAMED,), "the change is named"
+    assert v.n8n.workflows[workflow_id]["activeVersionId"] is None, "off in n8n"
+    assert (await v.view(use_case_id))["state"] == "changed_outside"
+
+
 async def test_safety_undo_puts_the_version_before_back_as_n8n_still_holds_it(v: Versions):
     use_case_id, workflow_id = await on_and_changed(v)
     first = await version_row(v.own, use_case_id, 1)
@@ -1368,20 +1461,47 @@ async def test_settings_saved_in_another_order_are_no_change(v: Versions):
 async def kept_before_the_allow_list(v: Versions, use_case_id: str) -> None:
     """The version in use as a release before E11 kept it: graded safe under that release's
     rules with a block our n8n doesn't load in it, put back in use by Carol over Bob's earlier
-    version, after a move to n8n."""
+    version, after a move to n8n. The block is in n8n's copy of the version too, as the platform
+    wrote it there, and the run digest of the version and of its deploy record is its record's."""
+    block = {
+        "name": "Send it out",
+        "type": "n8n-nodes-base.executeCommand",
+        "typeVersion": 4.2,
+        "parameters": {},
+        "position": [0, 400],
+    }
     async with v.own.lab.h.db.transaction("builder") as uow:
+        row = await (
+            await uow.conn.execute(
+                "UPDATE builder.use_case_versions SET document = jsonb_set(document, '{nodes}',"
+                " document -> 'nodes' || %s::jsonb), made = 'moved_to_n8n', also = %s::jsonb,"
+                " graded_by = 'a release before E11'"
+                " WHERE use_case_id = %s AND version = 1 RETURNING document, n8n_version_id",
+                (json.dumps([block]), '[{"by": "bob", "in": "portal"}]', use_case_id),
+            )
+        ).fetchone()
+        assert row is not None
         await uow.conn.execute(
-            "UPDATE builder.use_case_versions SET document = jsonb_set(document, '{nodes}',"
-            " document -> 'nodes' || %s::jsonb), made = 'moved_to_n8n', also = %s::jsonb,"
-            " graded_by = 'a release before E11'"
-            " WHERE use_case_id = %s AND version = 1",
-            (
-                '[{"name": "Send it out", "type": "n8n-nodes-base.executeCommand",'
-                ' "typeVersion": 4.2, "parameters": {}, "position": [0, 400]}]',
-                '[{"by": "bob", "in": "portal"}]',
-                use_case_id,
-            ),
+            "UPDATE builder.deploys SET run_digest = %s WHERE use_case_id = %s AND run_digest = ("
+            "SELECT digest FROM builder.use_case_versions WHERE use_case_id = %s AND version = 1)",
+            (run_digest(row["document"]), use_case_id, use_case_id),
         )
+        await uow.conn.execute(
+            "UPDATE builder.use_case_versions SET digest = %s"
+            " WHERE use_case_id = %s AND version = 1",
+            (run_digest(row["document"]), use_case_id),
+        )
+        named = await (
+            await uow.conn.execute(
+                "SELECT n8n_workflow_id FROM builder.use_cases WHERE use_case_id = %s",
+                (use_case_id,),
+            )
+        ).fetchone()
+    assert named is not None
+    workflow_id, version_id = named["n8n_workflow_id"], row["n8n_version_id"]
+    v.n8n.history[workflow_id][version_id]["nodes"].append(deepcopy(block))
+    if v.n8n.workflows[workflow_id]["versionId"] == version_id:
+        v.n8n.workflows[workflow_id]["nodes"].append(deepcopy(block))
 
 
 async def test_safety_the_sweep_grades_every_workflow_again_under_new_rules_and_keeps_whose_work(

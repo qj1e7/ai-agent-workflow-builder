@@ -542,6 +542,50 @@ def run_digest(document: Mapping[str, Any]) -> str:
     )
 
 
+async def digest_again(conn: Connection, use_case_id: str) -> dict[str, str]:
+    """Each run digest stored for the workflow's versions, worked out again from the version's own
+    record under this release's rule, and each deploy record's with it, so a record still finds
+    its version (`deploys.counted_for`). Every writer stores a version's digest from the record
+    it keeps with it, so only a release that reads n8n's defaults otherwise, as one that fills in
+    a block's new parameter, makes them differ. What n8n holds is never read, so a change in n8n
+    still differs from the record. A digest some version has no readable record for, or whose
+    versions now digest differently, stays as it is. Hold the workflow's row. The digests that
+    changed, old to new."""
+    rows = await (
+        await conn.execute(
+            "SELECT digest, document FROM builder.use_case_versions"
+            " WHERE use_case_id = %s AND digest IS NOT NULL",
+            (use_case_id,),
+        )
+    ).fetchall()
+    now: dict[str, set[str | None]] = {}
+    for row in rows:
+        document = _object(row["document"])
+        readable = isinstance(document.get("nodes"), list)
+        now.setdefault(row["digest"], set()).add(run_digest(document) if readable else None)
+    again: dict[str, str] = {}
+    for old, digests in now.items():
+        new = digests.pop() if len(digests) == 1 else None
+        if new is not None and new != old:
+            again[old] = new
+    if again:
+        # One statement each, so a digest changed here is never changed again by another's turn.
+        mapping = (list(again), list(again.values()), use_case_id)
+        await conn.execute(
+            "UPDATE builder.use_case_versions v SET digest = m.new"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
+            " WHERE v.use_case_id = %s AND v.digest = m.old",
+            mapping,
+        )
+        await conn.execute(
+            "UPDATE builder.deploys d SET run_digest = m.new"
+            " FROM unnest(%s::text[], %s::text[]) AS m(old, new)"
+            " WHERE d.use_case_id = %s AND d.run_digest = m.old",
+            mapping,
+        )
+    return again
+
+
 def changes_between(before: Mapping[str, Any] | None, after: Mapping[str, Any]) -> list[str]:
     """What differs from one workflow to the next, in plain words: when it runs, each block
     deleted, added, turned off or on, or changed by name, with a new version of its block, a new

@@ -123,6 +123,7 @@ from platform_api.orchestration.n8n_calls import (
     NodeOption,
     PlatformWorkflow,
     SourceReads,
+    StartedExecution,
     TryLater,
     WriteEntry,
 )
@@ -631,6 +632,11 @@ class NoN8nReads:
     async def ended(self, execution_id: N8nExecutionId) -> Ended | None:
         return None
 
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | None:
+        return None
+
     async def failure(self, execution_id: N8nExecutionId) -> FailedExecution | None:
         return None
 
@@ -986,6 +992,8 @@ async def build(settings: Settings) -> Services:
         except Exception:
             log.exception("could not sweep the workflows before any run")
     facts = builder.facts
+    if starts is not None:
+        starts.check_versions_with(facts)
     sources = facts.sources
     tells, tell_flow = tell_outlet(settings, db)
     catalog = NodeCatalog(facts, sources, node_writes(settings))

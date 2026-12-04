@@ -4,6 +4,7 @@ each fails the run its execution carried, with the block's words, and never a ru
 import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -33,6 +34,7 @@ from platform_api.orchestration.n8n_calls import (
     PlatformWorkflow,
     ProposeCall,
     ReadCall,
+    StartedExecution,
     StillRunning,
     TryLater,
 )
@@ -45,11 +47,12 @@ from platform_api.orchestration.runs import (
     RunState,
     Stage,
     Succeeded,
+    Working,
 )
 from platform_api.orchestration.self_test import SelfTests, SelfTestsSeen
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.store import RunRecord, Store
-from platform_api.shared import ApprovalId, N8nExecutionId, ProposalId, RunId
+from platform_api.shared import VERSION_FAILED_CHECK, ApprovalId, N8nExecutionId, ProposalId, RunId
 from tests.conftest import PostgresUrls
 from tests.declared import NODE_KEY, NODE_KEY_ENV, FakeNodeCalls, app_with, declared_status
 from tests.support import NOW, SPEC
@@ -90,6 +93,14 @@ class FakeFailures:
     most_at_once: int = 0
     """The most reads n8n was answering at the same time."""
     where_read: list[str] = field(default_factory=list[str])
+    starts: dict[str, StartedExecution] = field(default_factory=dict[str, StartedExecution])
+    """The execution n8n started for each start, by its nonce."""
+
+    async def started_by(
+        self, workflow_id: str, nonce: str, since: datetime
+    ) -> StartedExecution | None:
+        found = self.starts.get(nonce)
+        return found if found is not None and found.facts.workflow_id == workflow_id else None
 
     async def platform_workflows(self) -> dict[str, PlatformWorkflow]:
         recorded = {
@@ -519,6 +530,106 @@ async def test_the_sweep_passes_a_test_run_n8n_finished_before_any_block_called(
     assert await r.calls.sweep() == [run_id]
     assert await r.state() == Succeeded(run_id, Outcome.TEST_PASSED, ())
     assert await r.calls.sweep() == []
+
+
+async def run_now_waiting(r: Reports) -> tuple[RunId, str]:
+    """A Run now whose signed start n8n took: the run waits for its execution."""
+    run_id = RunId("run_portal")
+    own = replace(SPEC, n8n=N8nTarget(WORKFLOW, "hook-1"))
+    pending = Pending(run_id, 1, None, NOW + timedelta(minutes=4))
+    record = RunRecord(run_id, own, SPEC.owner, NOW, NOW, 1, pending, (), None)
+    async with r.h.db.transaction("orchestration") as uow:
+        await Store().insert_run(uow, record, "portal:run-now")
+        start = await CallBook().issue_start(uow, run_id, "run_now", WORKFLOW)
+    return run_id, start.nonce
+
+
+def ran_with_no_call(r: Reports, nonce: str, version: str = "v1") -> N8nExecutionId:
+    """n8n ran execution 101 from the start, and no block of ours called: its Start from the
+    Portal leads to none, as in a workflow built of n8n's own blocks whose start is not wired."""
+    execution = N8nExecutionId("101")
+    facts = ExecutionFacts(WORKFLOW, "webhook", None, nonce, version)
+    r.failures.starts[nonce] = StartedExecution(execution, facts)
+    return execution
+
+
+async def used_by(r: Reports, nonce: str) -> N8nExecutionId | None:
+    async with r.h.db.transaction("orchestration") as uow:
+        start = await CallBook().start(uow, nonce)
+    assert start is not None
+    return start.used_by
+
+
+async def test_the_sweep_links_a_run_now_no_block_called_and_ends_it_as_n8n_ended_it(r: Reports):
+    """Walk 7, major 2: n8n ran "New workflow" in 36 ms, but no block of ours called, so nothing
+    linked the execution, and the run waited 4 minutes and timed out as if n8n never came back.
+    The sweep finds the execution by its start's nonce, links it as a first call would, and
+    ends the run as n8n ended it."""
+    run_id, nonce = await run_now_waiting(r)
+    assert await r.calls.sweep() == [], "n8n has started nothing for it yet"
+    assert isinstance(await r.state(), Pending)
+
+    execution = ran_with_no_call(r, nonce)
+    r.failures.finished.add(execution)
+
+    assert await r.calls.sweep() == [run_id]
+    assert await r.state() == Succeeded(run_id, Outcome.NOTHING_TO_WRITE, ())
+    assert (await r.h.kinds(run_id))[-2:] == ["execution_linked", "run_succeeded"]
+    assert await used_by(r, nonce) == execution, "its start is used, so nothing else takes it"
+    assert await r.calls.sweep() == []
+
+
+async def test_the_sweep_fails_a_run_now_whose_execution_failed_before_any_block_of_ours(
+    r: Reports,
+):
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce)
+    r.errored(execution, "Code in JavaScript", "Cannot read properties of undefined")
+
+    assert await r.calls.sweep() == [run_id]
+    state = await r.state()
+    assert isinstance(state, Failed)
+    assert state.failure.message.endswith(
+        '"Code in JavaScript" failed in n8n: Cannot read properties of undefined.'
+    )
+
+
+async def test_safety_a_run_now_of_a_version_with_no_record_no_block_called_never_reads_passed(
+    r: Reports,
+):
+    """P1. No first call checked the version n8n ran, so the link checks it, as that call would
+    have: a version no record makes deployed fails its run with the check's words, never a run
+    that succeeded."""
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce, version="v-edited-in-n8n")
+    r.failures.finished.add(execution)
+
+    assert await r.calls.sweep() == [run_id]
+    state = await r.state()
+    assert isinstance(state, Failed)
+    assert (state.failure.reason, state.failure.message, state.failure.retryable) == (
+        FailureReason.SAFETY_DENIED,
+        VERSION_FAILED_CHECK,
+        False,
+    )
+    assert await r.calls.sweep() == []
+    assert await r.state() == state
+
+
+async def test_a_first_call_after_the_sweep_linked_its_execution_joins_the_same_run(r: Reports):
+    """n8n may still run the execution when the sweep links it. A block of ours that calls
+    then joins that run, as it would have after its own first call."""
+    run_id, nonce = await run_now_waiting(r)
+    execution = ran_with_no_call(r, nonce)
+    r.failures.running.add(execution)
+    r.started(execution, "webhook", nonce)
+
+    assert await r.calls.sweep() == []
+    await r.call(execution, READ, "Read release")
+
+    [run] = await r.runs()
+    assert run.run_id == run_id
+    assert isinstance(run.state, Working) and run.state.execution == execution
 
 
 async def test_the_sweep_never_fails_a_run_that_finished(r: Reports):

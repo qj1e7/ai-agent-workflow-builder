@@ -98,7 +98,7 @@ from platform_api.orchestration.n8n_calls import (
     RetryFrom,
     StartKind,
 )
-from platform_api.orchestration.n8n_starts import RunStarts
+from platform_api.orchestration.n8n_starts import RunStarts, StoppedByTheCheck
 from platform_api.orchestration.person_runs import (
     NeedsYouReason,
     PersonRuns,
@@ -1688,7 +1688,11 @@ class Orchestrator:
             return
         if self._starts is None:
             raise DispatchFailure("this platform cannot start n8n workflows of their own")
-        execution = await self._starts.start(row.run_id, target, row.payload["kind"])
+        try:
+            execution = await self._starts.start(row.run_id, target, row.payload["kind"])
+        except StoppedByTheCheck as stopped:
+            await self._stopped_by_the_check(row, attempt, str(stopped))
+            return
         async with self._db.transaction("orchestration") as uow:
             await self._store.outbox_sent(uow, row.id)
             record = await self._store.load_run(uow, row.run_id, lock=True)
@@ -1699,6 +1703,19 @@ class Orchestrator:
                     await self._store.save_run(uow, record, pending.claim(execution))
                 case _:
                     pass
+
+    async def _stopped_by_the_check(self, row: OutboxRow, attempt: int, words: str) -> None:
+        """The run stops as its first call would stop it, with the check's own words, and n8n
+        was asked for nothing."""
+        async with self._db.transaction("orchestration") as uow:
+            await self._store.outbox_give_up(uow, row.id, words)
+            record = await self._store.load_run(uow, row.run_id, lock=True)
+            if record is None or not _pending_at(record.state, attempt):
+                return
+            assert isinstance(record.state, Pending)
+            failure = Failure(FailureReason.SAFETY_DENIED, words, retryable=False)
+            await self._commit(uow, record, record.state.fail(failure))
+            await self._store.cancel_outbox(uow, row.run_id)
 
     async def _dispatch_retry(self, row: OutboxRow) -> None:
         """n8n answers its retry only once the retry stops, so the outbox waits on it a while and
