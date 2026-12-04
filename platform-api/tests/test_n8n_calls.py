@@ -1,11 +1,14 @@
+import json
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from platform_api.orchestration.agents import (
+    REPORT_LIMIT,
     CardBlock,
     CardInput,
     CardSpec,
@@ -19,6 +22,7 @@ from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_call_service import NodeCalls
 from platform_api.orchestration.n8n_calls import (
     ANOTHER_EXECUTION,
+    ASKED_BYTES_LIMIT,
     BY_HAND,
     NOT_OURS,
     START_EXPIRED,
@@ -703,6 +707,24 @@ async def test_an_agent_block_hands_on_its_agent_s_whole_report(t: Calls):
     t.started("101")
     answer = await t.call("101", AgentCall(CARD.id, {"Project": "MOCK"}), node="Compare")
     assert answer == Answer(({"summary": whole, "findings": []},))
+
+
+def test_the_longest_report_an_agent_hands_on_fits_what_an_ask_an_approver_step_shows():
+    """The Fable review of walk 4's fixes, minor 5: a report had no length limit, so one could
+    stop the Ask an Approver step after it, or grow the node call's store without end. The longest
+    one, written with the characters compact JSON writes longest, still fits the step."""
+    longest = {"summary": "\x01" * REPORT_LIMIT, "findings": []}
+    written = json.dumps(longest, separators=(",", ":"), ensure_ascii=False).encode()
+
+    assert len(written) <= ASKED_BYTES_LIMIT
+    with pytest.raises(ValidationError):
+        TaskOutput(
+            summary="",
+            new_tags=[],
+            proposed=[],
+            carry_forward=CarryForward(),
+            report="x" * (REPORT_LIMIT + 1),
+        )
 
 
 async def test_an_agent_block_runs_its_card_and_keeps_the_changes_it_proposes(t: Calls):

@@ -5,6 +5,7 @@ from typing import Any
 import httpx
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
+from pydantic import ValidationError
 
 from agent_runtime.card_runner import (
     MAX_TURNS,
@@ -162,6 +163,20 @@ def test_a_card_run_keeps_its_agent_s_whole_report_beside_the_one_line_summary()
     assert isinstance(result, TaskFinished)
     assert result.output.report == report
     assert len(result.output.summary) <= 300 and "\n" not in result.output.summary
+
+
+def test_a_report_past_1000_characters_is_cut_with_dots_and_the_contract_holds_none_longer():
+    """The Fable review of walk 4's fixes, minor 5: TaskOutput.report had no length limit. The
+    runner hands on a report cut at 1,000 characters, so the run finishes, and the contract
+    refuses a longer one."""
+    report = "Checked in full. " * 100
+    result = Room(ScriptedChat(script=[AIMessage(report)]), request=request_with(None)).run()
+    assert isinstance(result, TaskFinished)
+    kept = result.output.report
+    assert len(kept) <= 1_000 and kept.startswith("Checked in full.") and kept.endswith("...")
+
+    with pytest.raises(ValidationError):
+        result.output.model_validate({**result.output.model_dump(), "report": "x" * 1_001})
 
 
 def test_every_event_is_delivered_in_order_with_a_gapless_sequence():
