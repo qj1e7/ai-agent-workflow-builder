@@ -541,6 +541,8 @@ class NodeCalls:
             ):
                 at_our_write = makes_approved_changes(str(block.get("type")))
                 return FromTheStop(ran, at_our_write, _not_in(_ran_in(before), failed.changed))
+            case FailedExecution(block=None, end="canceled" | "crashed") if not starts_again:
+                return CannotRetry(RETRY_NOTHING_TO_CARRY_ON)
             case FailedExecution(block=block) as failed:
                 stopped_at = None if block is None else str(block.get("name"))
                 return FromTheTrigger(ran, stopped_at, _not_in(_ran_in(before), failed.changed))

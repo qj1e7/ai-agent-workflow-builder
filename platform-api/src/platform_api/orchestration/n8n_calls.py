@@ -1051,7 +1051,8 @@ RETRY_NOTHING_TO_CARRY_ON = (
     f"{WRITE_STOP_ADVICE}"
 )
 """Why a run at its write step, which only n8n's own retry may carry on, can't be: n8n retries only
-an execution that stopped, and this one finished or is gone."""
+an execution that stopped, and this one finished or is gone, or was cancelled or crashed with no
+step saved for n8n's retry to carry on at."""
 RETRY_STILL_RUNNING = (
     "This run is still running in n8n, so it can’t be retried yet. Try again once it ends."
 )
