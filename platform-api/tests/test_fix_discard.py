@@ -3,12 +3,22 @@ a change have. An Operator drops a fix nobody has decided on yet: a waiting requ
 so no Approver can approve it, and the fix and its deploy keep who discarded it. A fix being
 drafted, decided or under way is refused with words, and one that is over answers as it is."""
 
+import asyncio
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
-from platform_api.builder.fixes import DISCARD_WHILE_DRAFTING, DISCARDED, YES_FIRST
+from platform_api.builder.checks_before_deploy import Check
+from platform_api.builder.fixes import (
+    DISCARD_WHILE_DRAFTING,
+    DISCARDED,
+    YES_FIRST,
+    FixRow,
+    FixView,
+)
 from platform_api.orchestration import Ended
+from platform_api.shared import Principal, Role, UserId
 from tests.test_fix_approval import FixLab, approved, fix_lab
 
 pytestmark = pytest.mark.anyio
@@ -111,3 +121,64 @@ async def test_only_an_operator_discards_a_fix(fix_lab: FixLab):
     assert answer.status_code == 403, answer.text
     assert (await fix_lab.view(ready["fix_id"]))["state"] == "ready"
     assert ready["why_not_deploy"] != YES_FIRST
+
+
+CAROL = Principal(UserId("carol"), frozenset({Role.OPERATOR}), "Carol")
+
+
+async def nothing_waits_for(fix_lab: FixLab, fix_id: str) -> None:
+    """No request for the fix waits for an Approver, and no deploy of it is on its way."""
+    state = await fix_lab.lab.approvals.latest(fix_id)
+    assert state is None or state.request.ended is not None, "a request still waits"
+    deploy = await fix_lab.deploys.of_subject(fix_id)
+    assert deploy is None or deploy.state == "withdrawn", deploy
+
+
+async def test_a_press_that_lands_while_a_discard_runs_waits_and_is_refused(fix_lab: FixLab):
+    """The final review of the deploy gate, minor 7: the discard and the press share the fix's
+    lock, so a press made while a discard runs waits for it and then finds the fix dropped."""
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    approvals = fix_lab.lab.approvals
+    withdraw = approvals.withdraw_waiting
+    pressing: list[asyncio.Task[Any]] = []
+
+    async def withdraw_while_pressed(drafted_id: str) -> None:
+        pressing.append(asyncio.create_task(fix_lab.deploy(ready["fix_id"])))
+        await asyncio.sleep(0.5)
+        await withdraw(drafted_id)
+
+    approvals.withdraw_waiting = withdraw_while_pressed  # type: ignore[method-assign]
+    discarded = await fix_lab.fixes.discard(ready["fix_id"], CAROL)
+    pressed = await pressing[0]
+
+    assert isinstance(discarded, FixView) and discarded.state == "dropped", discarded
+    assert pressed.status_code == 409, pressed.text
+    await nothing_waits_for(fix_lab, ready["fix_id"])
+
+
+async def test_a_discard_that_lands_while_a_press_runs_keeps_the_press_from_going_on(
+    fix_lab: FixLab,
+):
+    """The other way round: the press read the fix ready, then a discard dropped it before the
+    press took the lock. The press reads the fix again under the lock and goes no further."""
+    await fix_lab.set_up_and_stop()
+    ready = await fix_lab.handed_in()
+    fixes = fix_lab.fixes
+    checks = fixes._checks  # pyright: ignore[reportPrivateUsage]
+    discarded: list[object] = []
+
+    async def checks_then_discard(row: FixRow) -> Sequence[Check]:
+        found = await checks(row)
+        if fixes._checks is checks_then_discard:  # pyright: ignore[reportPrivateUsage]
+            fixes._checks = checks  # type: ignore[method-assign]
+            discarded.append(await fixes.discard(ready["fix_id"], CAROL))
+        return found
+
+    fixes._checks = checks_then_discard  # type: ignore[method-assign]
+    pressed = await fix_lab.deploy(ready["fix_id"])
+
+    [dropped] = discarded
+    assert isinstance(dropped, FixView) and dropped.state == "dropped", dropped
+    assert pressed.status_code == 409, pressed.text
+    await nothing_waits_for(fix_lab, ready["fix_id"])
