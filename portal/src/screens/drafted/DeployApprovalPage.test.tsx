@@ -165,6 +165,14 @@ describe('a change’s approval after the yes', () => {
   it('wears the approval’s own pill once its version is live, never a state the workflow may have left', () => {
     expect(deployApprovalPill(CHANGE_LIVE)).toEqual({ label: 'Approved', tone: 'ok' })
   })
+
+  it('says the old version keeps running only while the yes is awaited, never beside Version 2 is live (walk 5, H1-06)', () => {
+    const base = (bobChange as DeployApprovalView).change!.base_version
+    expect(text(draw(bobChange as DeployApprovalView, null))).toContain(`Version ${base} keeps running until an Approver says yes.`)
+    const live = text(draw(CHANGE_LIVE, workflow('on')))
+    expect(live).toContain('Version 2 is live.')
+    expect(live).not.toContain('keeps running until an Approver says yes')
+  })
 })
 
 describe('the deploy approval page for Deploy to live again (DG15b)', () => {
