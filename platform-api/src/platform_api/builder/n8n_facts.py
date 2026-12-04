@@ -60,6 +60,7 @@ from platform_api.orchestration import (
     known_options,
     not_read_words,
     release_of,
+    write_tools_used,
 )
 from platform_api.shared import UseCaseId, UserId
 
@@ -182,11 +183,13 @@ class BuilderWorkflowFacts:
     async def known(self) -> KnownOptions:
         """What the editor's agent and change lists hold now, and the keys the platform made in
         n8n, the only ones a block may name. A Read names any place its source's key reaches, so
-        no read place is here (DG13)."""
+        no read place is here (DG13). The agents that can propose a change are the Watchlist
+        checker and each card with a write tool."""
         cards = await self._cards.list()
         agents = {WATCHLIST_CHECKER.id: [], **{c.card_id: card_spec(c).inputs for c in cards}}
+        proposes = [WATCHLIST_CHECKER.id, *(c.card_id for c in cards if write_tools_used(c.tools))]
         keys = {} if self._keys is None else await self._keys.made()
-        return known_options(agents, self._writes, keys, self._addresses)
+        return known_options(agents, self._writes, keys, self._addresses, proposes)
 
     async def workflow(self, n8n_workflow_id: str) -> OwnWorkflow | NothingToRun | None:
         async with self._db.connection("builder") as conn:

@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 
 from platform_api.builder import Builder
+from platform_api.builder.card_store import CardLibrary
 from platform_api.builder.cards import VERSION_CHECKER_ID
 from platform_api.builder.checks_before_deploy import Places
 from platform_api.builder.deploys import (
@@ -29,6 +30,7 @@ from platform_api.builder.deploys import (
     counted_for,
 )
 from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.models import CardBlock, CardDefinition
 from platform_api.builder.n8n_draft import ADDING, CHECKING, FIT, READY
 from platform_api.builder.n8n_facts import BuilderWorkflowFacts
 from platform_api.builder.planner_deploys import PlannerDeploys
@@ -55,7 +57,7 @@ from platform_api.orchestration.approval_switch import ApprovalSwitch
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.keys_in_use import SettingsKeys
 from platform_api.orchestration.n8n import N8nApi, N8nWorkflows
-from platform_api.orchestration.n8n_calls import SourceReads
+from platform_api.orchestration.n8n_calls import WATCHLIST_CHECKER, SourceReads
 from platform_api.orchestration.system_github import SystemGitHub
 from platform_api.settings import N8nOwner
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
@@ -686,3 +688,19 @@ async def test_safety_steps_worked_out_again_never_come_from_a_layout_edited_aft
     assert after.asks is None, "never the edited layout's steps"
     assert (after.state, after.words) == ("failed", PRESSED_BEFORE_ITS_STEPS)
     assert n8n_lab.n8n.workflows["wf1"]["activeVersionId"] is None, "nothing went live"
+
+
+async def test_the_safety_checker_knows_which_agents_can_propose_a_change(n8n_lab: N8nLab):
+    """The Fable review of W11b, minor 5: the Watchlist checker and each card with a write tool,
+    never a card that only reads, so a step after that card alone gets a risk note."""
+    only_reads = CardDefinition(
+        name="Release reader",
+        purpose="Reads releases.",
+        blocks=[CardBlock(say="Read the releases.", tool="github.read_releases")],
+    )
+    reader = await CardLibrary(n8n_lab.lab.h.db).create(BOB, only_reads)
+
+    known = await n8n_lab.facts().known()
+
+    assert reader.card_id in known.agents
+    assert known.proposes == {WATCHLIST_CHECKER.id, "crd_version_checker"}

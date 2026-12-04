@@ -77,6 +77,7 @@ ABOUT_A_PART = frozenset(
         "yes_leads_nowhere",
         "proposed_after_the_step",
         "reads_before_the_step",
+        "agent_never_proposes",
         "change_not_allowed",
         "unknown_agent",
         "unknown_agent_input",

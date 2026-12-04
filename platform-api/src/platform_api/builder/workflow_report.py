@@ -560,6 +560,8 @@ def _applies(rule: RuleId, flow: Flow) -> bool:
             "second_yes" | "yes_leads_nowhere" | "proposed_after_the_step" | "reads_before_the_step"
         ):
             return bool(flow.of_kind("ask"))
+        case "agent_never_proposes":
+            return bool(flow.of_kind("ask")) and bool(flow.of_kind("agent"))
         case rule if rule in TELL_RULE:
             return any(_posts(block) for block in flow.blocks.values())
         case "change_not_allowed":

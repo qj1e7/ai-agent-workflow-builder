@@ -4,6 +4,7 @@ unknown node, no trigger) and on each of its rules (ENGINE-PLAN 2.4)."""
 import json
 from collections.abc import Callable
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast, get_args
 
@@ -42,9 +43,11 @@ from platform_api.orchestration.workflow_check import (
     OURS_FIRST,
     PLATFORM_SHAPES,
     SELF_TEST,
+    after_a_proposal,
     check_platform,
     platform_document,
     platform_stops,
+    read_flow,
 )
 from tests.support import FIXTURES, TEAM_ZONE
 
@@ -1552,12 +1555,16 @@ def test_a_document_the_checker_can_t_read_counts_as_a_platform_stop() -> None:
     assert found.runs_anyway
 
 
+READER = "crd_release_reader"
+"""An agent the platform knows whose card has no write tool, so it never proposes a change."""
+CHECKER_INPUTS = {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}
 ALLOWED = KnownOptions(
-    frozenset({"crd_version_checker"}),
+    frozenset({"crd_version_checker", READER}),
     {"jira.create_ticket": frozenset({"MOCK"})},
-    {"crd_version_checker": {"GitHub repository": None, "Jira project": frozenset({"MOCK"})}},
+    {"crd_version_checker": CHECKER_INPUTS, READER: CHECKER_INPUTS},
     KEYS_MADE,
     PLATFORM,
+    proposes=frozenset({"crd_version_checker"}),
 )
 """Every list the editor shows, so every rule the checker has is checked."""
 
@@ -1701,6 +1708,47 @@ def test_a_change_proposed_after_the_step_is_a_risk_note() -> None:
     assert grade(before, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings == ()
 
 
+def test_a_step_after_an_agent_that_never_proposes_is_a_risk_note() -> None:
+    """The Fable review of W11b, minor 5. The deploy record counts any Agent block before a step
+    as one that may propose, so the step asks only when the run proposed a change. An agent whose
+    card has no write tool never does, so nobody is asked and the steps after Yes never run. That
+    fails closed, so it runs, but the Operator is told before Deploy to live."""
+    reader = changed(release_check, "Compare", "parameters", "agent", value=READER)()
+    graded = grade(reader, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED)
+    assert (graded.grade, [(f.rule, f.block, f.text) for f in graded.findings]) == (
+        "can_run",
+        [
+            (
+                "agent_never_proposes",
+                "Ask an Approver",
+                "“Ask an Approver” asks only when a run proposes a change. The agents before it "
+                "never propose one, so runs that come that way aren’t asked and the steps after "
+                "Yes don’t run. Use an agent that proposes changes, or move the Agent block "
+                "after the step.",
+            )
+        ],
+    )
+    unknown = replace(ALLOWED, proposes=None)
+    assert grade(reader, ERROR_WORKFLOW, TEAM_ZONE, unknown).findings == (), "nobody knows"
+
+
+def test_a_step_after_an_agent_that_never_proposes_but_before_n8n_s_own_change_asks_anyway() -> (
+    None
+):
+    """The access review with a reader before its step, which guards n8n's own removal, so it
+    asks on each run, proposed or not."""
+    document = json.loads((GOLDEN / "access_review.json").read_text())
+    rows = [{"name": "GitHub repository", "value": "x"}, {"name": "Jira project", "value": "MOCK"}]
+    document["connections"]["No sign-in for 90 days"]["main"] = [[]]
+    reader = {"agent": READER, "inputs": {"input": rows}}
+    with_block(document, "CUSTOM.wabAgent", "Summarise", "No sign-in for 90 days", 1, reader)
+    link(document, "Summarise", "Ask 2 Approvers")
+    flow = read_flow(document)
+    assert "Ask 2 Approvers" in after_a_proposal(flow) - after_a_proposal(flow, frozenset({READER}))
+    found = grade(document, ERROR_WORKFLOW, TEAM_ZONE, ALLOWED).findings
+    assert "agent_never_proposes" not in {f.rule for f in found}
+
+
 def notice_channel(value: object) -> Callable[[], Doc]:
     return changed(release_notice, "Tell Slack", "parameters", "channelId", "value", value=value)
 
@@ -1799,6 +1847,7 @@ BREAKS: dict[str, Callable[[], Doc]] = {
     "yes_leads_nowhere": yes_leads_nowhere,
     "block_not_connected": block_not_connected,
     "proposed_after_the_step": proposed_after_the_step,
+    "agent_never_proposes": changed(release_check, "Compare", "parameters", "agent", value=READER),
     "reads_before_the_step": changed(
         release_check,
         "Create ticket",
@@ -1892,6 +1941,7 @@ FATES: dict[str, str] = {
     "yes_leads_nowhere": "stop",
     "block_not_connected": "stop",
     "proposed_after_the_step": "note",
+    "agent_never_proposes": "note",
     "reads_before_the_step": "stop",
 }
 """DG10's table (DEPLOY-GATE-PLAN, "Turn blocking findings into risk notes"): what each rule does

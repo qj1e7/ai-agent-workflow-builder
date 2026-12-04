@@ -152,6 +152,7 @@ type RuleId = Literal[
     "block_not_connected",
     "proposed_after_the_step",
     "reads_before_the_step",
+    "agent_never_proposes",
 ]
 """Each rule the checker grades a workflow by (ADR 0051). FLAG_RULES has a row for each."""
 type PlatformRule = Literal["platform_shape", "platform_setting", "not_platform_workflow"]
@@ -212,6 +213,10 @@ class KnownOptions:
     """The keys the platform made in n8n, by their id."""
     addresses: PlatformAddresses = field(default_factory=lambda: NO_ADDRESSES)
     """The platform's own addresses, which no block may call (DG-NET)."""
+    proposes: frozenset[str] | None = None
+    """The agents that can add a change to a run's proposal: the Watchlist checker and each card
+    with a write tool. None when that isn't known, so no step is said to wait on an agent that
+    never proposes."""
 
 
 def known_options(
@@ -219,6 +224,7 @@ def known_options(
     writes: Sequence[WriteEntry],
     keys: Mapping[str, MadeKey] | None = None,
     addresses: PlatformAddresses | None = None,
+    proposes: Iterable[str] | None = None,
 ) -> KnownOptions:
     """The editor's lists as one snapshot, with the same write targets the node calls check."""
     by_connector: dict[str, set[str]] = {}
@@ -241,6 +247,7 @@ def known_options(
         inputs,
         dict(keys or {}),
         NO_ADDRESSES if addresses is None else addresses,
+        None if proposes is None else frozenset(proposes),
     )
 
 
@@ -437,6 +444,7 @@ def grade(
         *_not_connected(flow),
         *_proposed_after_the_step(flow),
         *_reads_before_the_step(flow),
+        *(() if known is None or known.proposes is None else _never_proposed(flow, known)),
     ]
     return Graded(tuple(findings))
 
@@ -1743,12 +1751,13 @@ PROPOSES: Final[frozenset[BlockKind]] = frozenset({"propose", "agent"})
 """Our blocks whose answers add changes to a run's proposal."""
 
 
-def after_a_proposal(flow: Flow) -> frozenset[str]:
+def after_a_proposal(flow: Flow, never: frozenset[str] = frozenset()) -> frozenset[str]:
     """The enabled Ask an Approver steps that every path to them passes one of our blocks that
     adds to a run's proposal, turned on. A run that proposed nothing gives such a step nothing to
     ask about, as the release check's Version checker finding no new release. Deny by default: a
     step that some path reaches with no such block before it, or that no path reaches, is not one
-    (walk 9, major M1)."""
+    (walk 9, major M1). An Agent block whose agent is one of `never` doesn't count, as the
+    safety checker's note asks. The deploy record counts every one."""
     seen: set[tuple[str, bool]] = set()
     stack = [(name, False) for name in _starts(flow)]
     while stack:
@@ -1757,7 +1766,7 @@ def after_a_proposal(flow: Flow) -> frozenset[str]:
             continue
         seen.add(state)
         name, proposed = state
-        onward = proposed or (_kind(flow, name) in PROPOSES and not flow.blocks[name].disabled)
+        onward = proposed or (_proposes(flow, name, never) and not flow.blocks[name].disabled)
         stack.extend((inside, onward) for by, inside in flow.run_by if by == name)
         stack.extend((edge.target, onward) for edge in flow.after(name))
     return frozenset(
@@ -1765,6 +1774,34 @@ def after_a_proposal(flow: Flow) -> frozenset[str]:
         for name in flow.blocks
         if asks(flow, name) and (name, True) in seen and (name, False) not in seen
     )
+
+
+def _proposes(flow: Flow, name: str, never: frozenset[str]) -> bool:
+    kind = _kind(flow, name)
+    return kind in PROPOSES and (
+        kind != "agent" or flow.blocks[name].parameters.get("agent") not in never
+    )
+
+
+def _never_proposed(flow: Flow, known: KnownOptions) -> Iterable[Finding]:
+    """A step the deploy record counts as after a proposal only for an Agent block whose agent the
+    platform knows and never proposes a change. A run that comes that way proposes nothing, so
+    the step asks nobody and its Yes exit never runs. A step that guards one of n8n's own changes
+    asks on each run, so it is not one. It fails closed: a risk note (the Fable review of W11b,
+    minor 5)."""
+    changes = _n8ns_changes(flow)
+    readers = known.agents - (known.proposes or frozenset())
+    unasked = after_a_proposal(flow) - after_a_proposal(flow, readers)
+    for ask in (name for name in flow.blocks if name in unasked):
+        if not after_yes(flow, ask) & changes:
+            yield _found(
+                "agent_never_proposes",
+                ask,
+                f"“{ask}” asks only when a run proposes a change. The agents before it never "
+                "propose one, so runs that come that way aren’t asked and the steps after Yes "
+                "don’t run. Use an agent that proposes changes, or move the Agent block after "
+                "the step.",
+            )
 
 
 def fed_by(document: Mapping[str, Any]) -> dict[str, tuple[str, ...]]:
@@ -2115,6 +2152,14 @@ FLAG_RULES: Mapping[RuleId, FlagRow] = {
         "an earlier block could act on what nobody approved.",
         "Each step after an approval takes its data from the items the Approvers saw.",
         NeedsAnAnswer(),
+    ),
+    "agent_never_proposes": FlagRow(
+        "An approval step after an agent that never proposes",
+        "A step after an Agent block asks only when the run proposes a change. An agent that "
+        "never proposes one leaves the step nothing to ask, so nobody approves and the steps "
+        "after Yes never run.",
+        "Every agent before an approval step can propose a change.",
+        Note(),
     ),
 }
 """What each rule is, why it matters and who can clear it, in plain words (ADR 0051, section 2).
