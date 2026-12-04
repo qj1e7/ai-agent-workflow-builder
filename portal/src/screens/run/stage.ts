@@ -15,6 +15,7 @@ export const LINK_INTO: Readonly<Record<StepState, Link>> = {
   err: 'stop',
   no: 'solid',
   skip: 'dead',
+  notrun: 'todo',
 }
 
 /** A step the run has reached: at work, waiting, done, stopped or declined. A skipped step was never reached. */

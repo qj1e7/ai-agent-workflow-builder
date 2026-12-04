@@ -3,8 +3,8 @@ import { IconClock, IconGate, IconPlay, IconSearch, IconTicket, type Icon } from
 import { motionAllowed } from './motion'
 import styles from './StepLine.module.css'
 
-/** Where one step stands: not reached, at work, waiting at the gate, done, stopped, declined or skipped. */
-export type StepState = 'todo' | 'now' | 'wait' | 'done' | 'err' | 'no' | 'skip'
+/** Where one step stands: not reached, at work, waiting at the gate, done, stopped, declined, skipped, or never run by a run that ended. */
+export type StepState = 'todo' | 'now' | 'wait' | 'done' | 'err' | 'no' | 'skip' | 'notrun'
 
 /** The picture in a step's circle: the clock or the person that started the run, an agent reading, the gate, the write. */
 export type StepIcon = 'schedule' | 'person' | 'read' | 'gate' | 'write'
@@ -20,6 +20,7 @@ export const STEP_STATE_WORDS: Readonly<Record<StepState, string>> = {
   err: 'Stopped here: ',
   no: 'Declined: ',
   skip: 'Skipped: ',
+  notrun: 'Not run: ',
 }
 
 export interface StepDraw {
