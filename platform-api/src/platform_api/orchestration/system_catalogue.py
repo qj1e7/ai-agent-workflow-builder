@@ -53,6 +53,8 @@ class UrlField:
     """The key holds the system's web address in this field, which takes any address."""
 
     name: str
+    label: str | None = None
+    """The field's name on the form, where n8n's would misname the product."""
 
 
 @dataclass(frozen=True)
@@ -241,7 +243,7 @@ CATALOGUE: Final[Mapping[SystemId, System]] = {
             "github",
             "GitHub",
             ["github"],
-            Form("githubApi", UrlField("server"), "user"),
+            Form("githubApi", UrlField("server", "GitHub server"), "user"),
             note=READS_FOR_ANYONE,
         ),
     )
@@ -384,9 +386,11 @@ def _field(
         for c in cast(list[Mapping[str, Any]], prop.get("options") or [])
     )
     placeholder = prop.get("placeholder")
+    address = form.address
+    own_label = address.label if isinstance(address, UrlField) and address.name == name else None
     return FormField(
         name,
-        str(prop.get("displayName") or name),
+        own_label or str(prop.get("displayName") or name),
         kind,
         required,
         None if empty or kind == "secret" else cast(Value, default),
