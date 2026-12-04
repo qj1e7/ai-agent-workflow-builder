@@ -623,8 +623,8 @@ class NodeCalls:
                 case FailedExecution() as found:
                     result = await self._fail_run(found)
                     run_id = result.run_id if isinstance(result, FailedRun) else None
-                case Finished():
-                    run_id = await self._close(execution)
+                case Finished() as finished:
+                    run_id = await self._close(finished)
                 case None:
                     run_id = None
             if run_id is not None:
@@ -656,11 +656,15 @@ class NodeCalls:
                     stopped.append(start.run_id)
         return stopped
 
-    async def _close(self, execution: N8nExecutionId) -> RunId | None:
+    async def _close(self, ended: Finished) -> RunId | None:
         """A run whose execution n8n ran to its end while the run was still working never asked
-        for a yes, so it had nothing to change: a Tell-only workflow, or a branch that ended at
-        Nothing to change. A test run n8n finished before any of its blocks called passed: it
-        reached no yes and wrote nothing."""
+        for a yes. It had nothing to change, as a Tell-only workflow or a branch that ended at
+        Nothing to change has, unless n8n's own blocks that could change or send something ran,
+        or nobody can tell: then they may have changed data in another system. A test run ran
+        each of them only by its pin, which n8n lists as run, so it still had nothing to change.
+        A test run n8n finished before any of its blocks called passed: it reached no yes and
+        wrote nothing."""
+        execution = ended.execution_id
         async with self._db.transaction("orchestration") as uow:
             await self._book.hold_execution(uow, execution)
             run_id = await self._book.linked_run(uow, execution) or await self._book.claimed_run(
@@ -671,7 +675,10 @@ class NodeCalls:
                 return None
             match record.state:
                 case Working(execution=live) as working if live == execution:
-                    moved = working.nothing_to_change()
+                    test = record.spec.stops_at_gate or await self._book.started_as_test(
+                        uow, record.run_id
+                    )
+                    moved = working.ran_to_its_end(() if test else ended.changed)
                 case Pending(claimant=claimant) as pending if claimant == execution:
                     moved = pending.passed_test()
                 case _:

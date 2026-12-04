@@ -115,7 +115,7 @@ type RunState = Literal[
     "expired",
     "lost",
 ]
-type RunOutcome = Literal["written", "nothing_to_write", "test_passed"]
+type RunOutcome = Literal["written", "nothing_to_write", "test_passed", "may_have_changed"]
 type FailureStage = Literal["pending", "working", "proposed", "acting"]
 type FailureReason = Literal[
     "AgentError",

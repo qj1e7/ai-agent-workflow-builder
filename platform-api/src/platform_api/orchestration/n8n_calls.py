@@ -1180,6 +1180,9 @@ class Finished:
     """n8n ran the execution to its end."""
 
     execution_id: N8nExecutionId
+    changed: tuple[str, ...] | None = ()
+    """n8n's own blocks that could change or send something, which the execution ran, as for a
+    failure. None when n8n's record holds no workflow for it, so nobody can tell."""
 
 
 @dataclass(frozen=True)

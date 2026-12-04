@@ -897,22 +897,23 @@ async def test_write_can_leave_the_change_a_draft_for_a_workflow_that_is_off() -
     )
 
 
-async def test_the_sweep_reads_an_execution_s_data_only_once_it_failed() -> None:
+async def test_the_sweep_reads_an_execution_s_data_only_once_it_ended() -> None:
     """Every few seconds for each open run: the status alone, and the data, which n8n sends in
-    full, only for a failure's block and words."""
+    full, only once it ended, for a failure's block and words and for what any end ran. The
+    sweep then settles the run, so an ended execution is read whole once."""
     n8n = FakeN8n()
     n8n.execution("45", "running")
     n8n.execution("46", "success")
     n8n.execution("47", "error", failed=("Read release", "GitHub answered 503."))
     failures = failures_for(n8n)
-    for execution in ("45", "46"):
-        await failures.ended(N8nExecutionId(execution))
+    await failures.ended(N8nExecutionId("45"))
     assert await N8nExecutions(api_for(n8n)).landed(N8nExecutionId("46"))
     assert n8n.data_reads == []
+    assert await failures.ended(N8nExecutionId("46")) == Finished(N8nExecutionId("46"), None)
     assert await failures.ended(N8nExecutionId("47")) == FailedExecution(
         N8nExecutionId("47"), RAN, "Read release", "GitHub answered 503.", READ_BLOCK, None
     )
-    assert n8n.data_reads == ["47"]
+    assert n8n.data_reads == ["46", "47"]
 
 
 async def test_the_platform_keeps_its_n8n_session_and_signs_in_again_only_when_it_ends() -> None:

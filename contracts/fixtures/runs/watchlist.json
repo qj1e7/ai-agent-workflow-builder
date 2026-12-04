@@ -676,7 +676,8 @@
     "summary": "The run succeeded. 3 write actions were done.",
     "kind": "run_succeeded",
     "data": {
-      "outcome": "written"
+      "outcome": "written",
+      "blocks": null
     }
   }
 ]

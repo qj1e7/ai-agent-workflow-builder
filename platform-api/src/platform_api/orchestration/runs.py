@@ -39,6 +39,7 @@ from platform_api.shared import (
     RunId,
     TaskId,
     UserId,
+    named,
     stop_advice,
 )
 from platform_api.wire import ApprovalStepView, OwnError, StepOutcome, Trigger
@@ -86,6 +87,9 @@ class Outcome(Enum):
     WRITTEN = "written"
     NOTHING_TO_WRITE = "nothing_to_write"
     TEST_PASSED = "test_passed"
+    MAY_HAVE_CHANGED = "may_have_changed"
+    """n8n ran it to its end, and its own blocks that could change or send something ran, or
+    nobody can tell which ran. The platform made no write of its own, and saw none."""
 
 
 TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
@@ -96,6 +100,21 @@ NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} depl
 SKIPPED = "An earlier run is still waiting for approval."
 NO_ANSWER = "No answer. Nothing was written."
 DELETED_BEFORE_AN_ANSWER = "Deleted before an answer. Nothing was written."
+CANT_TELL_WHAT_RAN = (
+    "The platform can’t tell which steps ran, so it may have changed data in another system."
+)
+
+
+def may_have_changed(changed: tuple[str, ...] | None) -> str:
+    """What a run says when n8n ran it to its end and its own blocks that could change or send
+    something ran, by their names, or nobody can tell which ran. The platform saw no write, so it
+    never says what was written, and never that nothing was."""
+    if changed is None:
+        return CANT_TELL_WHAT_RAN
+    they = "it" if len(changed) == 1 else "they"
+    return f"{named(changed)} ran, and {they} may have changed data in another system."
+
+
 STOPPED_BEFORE_WRITING = (
     "This run started before the update and couldn’t finish. Nothing was written. Start it again."
 )
@@ -812,6 +831,23 @@ class Working:
     def skip(self, waiting: RunId) -> Moved[Skipped]:
         """Another run of the workflow already waits for a yes (ADR 0026)."""
         return Moved(Skipped(self.run_id, waiting), (run_skipped(waiting),))
+
+    def ran_to_its_end(self, changed: tuple[str, ...] | None) -> Moved[Succeeded]:
+        """n8n ran the execution to its end and asked for no yes. With none of n8n's own blocks
+        that could change or send something run, the run had nothing to change. With some run,
+        or nobody able to tell which ran (None), they may have changed data in another system,
+        where the platform sees no write, so the run never reads that nothing was written (walk
+        7, W9a open point 5)."""
+        if changed == ():
+            return self.nothing_to_change()
+        blocks = None if changed is None else list(changed)
+        succeeded = PendingEvent(
+            PLATFORM,
+            "run_succeeded",
+            f"The run succeeded. {may_have_changed(changed)}",
+            RunSucceededData(outcome=Outcome.MAY_HAVE_CHANGED.value, blocks=blocks),
+        )
+        return Moved(Succeeded(self.run_id, Outcome.MAY_HAVE_CHANGED, ()), (succeeded,))
 
     def nothing_to_change(self, left_out: tuple[str, ...] = ()) -> Moved[Succeeded]:
         succeeded = PendingEvent(
