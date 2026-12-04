@@ -758,19 +758,20 @@ async def test_an_operator_s_jira_key_stays_at_restart_and_its_place_is_the_one_
 
 
 LOCAL_STACK = PlatformAddresses(
-    frozenset({"platform-api", "n8n", "postgres", "sandbox.localhost", "blocks-api"}),
+    frozenset({"platform-api", "n8n", "postgres", "sandbox.localhost"}),
     resolve=resolve,
+    browser_only_hosts=frozenset({"sandbox.localhost"}),
 )
 """The local stack's own hosts as walk 4 found them: sandbox.localhost, the sandbox editor's name
-for people's browsers, and blocks-api resolve to nothing inside platform-api."""
+for people's browsers, resolves to nothing inside platform-api."""
 
 
-async def test_a_platform_host_that_resolves_to_nothing_stops_only_an_address_that_names_it(
+async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_address_naming_it(
     sk: Lab,
 ):
-    """Walk 4, major 2: one platform host that resolved to nothing refused every save. Now GitHub
-    is added and Jira moves, and an address naming that host, or resolving to a platform address
-    that does resolve, is still refused before n8n is asked."""
+    """Walk 4, major 2: the sandbox editor's host resolved to nothing and refused every save. Now
+    GitHub is added and Jira moves, and an address naming that host, or resolving to a platform
+    address, is still refused before n8n is asked."""
     keys = platform_keys(sk, {**GIVEN, "jira": SETTINGS_JIRA})
     await keys.adopt()
     await keys.sweep()

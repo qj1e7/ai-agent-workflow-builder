@@ -1,6 +1,7 @@
 import asyncio
 import re
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import replace
 from ipaddress import ip_address
 from pathlib import Path
 
@@ -256,6 +257,7 @@ ANSWERS: dict[str, frozenset[IpAddress]] = {
     **OWN_ANSWERS,
     "mapped.example": ips("::ffff:172.18.0.2"),
     "portal-rebound.example": ips("172.18.0.9"),
+    "api-rebound.example": ips("172.18.0.6"),
     "metadata.example": frozenset({ip_address("169.254.169.254")}),
     "loop.example": frozenset({ip_address("127.0.0.1")}),
     "rebound.example": frozenset({ip_address("10.9.9.9"), ip_address("172.18.0.2")}),
@@ -407,8 +409,8 @@ browsers, which resolves to nothing inside platform-api (walk 4, major 2)."""
 
 
 @pytest.mark.anyio
-async def test_a_platform_host_that_resolves_to_nothing_stops_only_an_address_that_names_it():
-    own = PlatformAddresses(EDITOR.hosts, EDITOR.services, resolve=answer)
+async def test_a_browser_only_host_that_resolves_to_nothing_stops_only_an_address_that_names_it():
+    own = replace(EDITOR, resolve=answer)
     assert "sandbox.localhost" in own.hosts and not await answer("sandbox.localhost")
 
     assert not await own.reached("https://jira.devnet.example")
@@ -417,15 +419,36 @@ async def test_a_platform_host_that_resolves_to_nothing_stops_only_an_address_th
     assert await own.reached("unknown.example"), "a name that resolves to nothing"
 
 
-@pytest.mark.anyio
-async def test_a_platform_service_that_resolves_to_nothing_for_now_is_still_refused_by_name():
-    async def postgres_gone(host: str) -> frozenset[IpAddress]:
-        return frozenset() if host == "postgres" else ANSWERS.get(host, frozenset())
+def gone(*names: str, after: int = 0) -> Callable[[str], Awaitable[frozenset[IpAddress]]]:
+    """Resolves as ANSWERS does, until each of `names` has answered `after` times. Then they
+    resolve to nothing, as a service does in a DNS blip or while it restarts."""
+    asked = dict.fromkeys(names, 0)
 
-    own = PlatformAddresses(OWN.hosts, OWN.services, resolve=postgres_gone)
+    async def resolve(host: str) -> frozenset[IpAddress]:
+        if host in asked:
+            asked[host] += 1
+            if asked[host] > after:
+                return frozenset()
+        return ANSWERS.get(host, frozenset())
+
+    return resolve
+
+
+@pytest.mark.anyio
+async def test_a_platform_host_platform_api_calls_that_has_never_resolved_refuses_every_name():
+    own = replace(EDITOR, resolve=gone("platform-api"))
+
+    assert await own.reached("https://jira.devnet.example")
+    assert await own.reached("postgres://u@platform-api:8000/app")
+
+
+@pytest.mark.anyio
+async def test_a_platform_host_that_stops_resolving_keeps_its_last_good_addresses():
+    own = replace(EDITOR, resolve=gone("platform-api", after=1))
+    assert not await own.reached("https://jira.devnet.example"), "the first lookup answered"
+
     assert not await own.reached("https://jira.devnet.example")
-    assert await own.reached("postgres://u@postgres:5432/app")
-    assert await own.reached("portal-rebound.example")
+    assert await own.reached("api-rebound.example"), "it resolves to platform-api's address"
 
 
 class Refusing(Network):
