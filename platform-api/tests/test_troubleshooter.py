@@ -7,11 +7,19 @@ from platform_api.monitoring.events import RunFailedData
 from platform_api.monitoring.troubleshooter import (
     ADVICE,
     answers,
+    asks_the_model,
     explain,
     explain_failure,
     what_happened,
 )
-from platform_api.shared import NO_START_BLOCK, TEAM_TIME_ZONE, WRITE_STOP_ADVICE
+from platform_api.shared import (
+    DRAFT_CHANGED,
+    FINISHED_WITHOUT_THE_CHANGE,
+    NO_START_BLOCK,
+    TEAM_TIME_ZONE,
+    WRITE_STOP_ADVICE,
+    would_run_for_real,
+)
 from platform_api.wire import FailureReason, FailureStage
 
 
@@ -494,6 +502,51 @@ def test_a_workflow_with_no_start_from_the_portal_is_named_and_not_safe_to_retry
     assert said.what_happened == advice.explanation
     assert said.safe_to_retry == f"No. This kind of stop can't be retried. {advice.suggestion}"
     assert (said.retry.possible, said.next) == (False, "report")
+
+
+def test_a_test_run_whose_draft_changed_in_n8n_says_so_and_offers_a_new_test_run():
+    """Walk 4, major 3: the run page blamed the workflow engine and offered a Retry that ran the
+    same check again and failed the same way."""
+    stop = failure(
+        "DispatchFailed", False, "pending", f"n8n did not take the start: {DRAFT_CHANGED}"
+    )
+    advice = explain_failure(stop)
+    said = answers(stop)
+    assert said.what_happened == (
+        "The test run didn't start, because the workflow changed in n8n after the platform "
+        "checked it."
+    )
+    assert "workflow engine" not in f"{advice.likely_cause} {advice.suggestion}"
+    assert (said.retry.possible, said.next) == (False, "test_again")
+    assert "Do a test run again" in said.safe_to_retry
+
+
+def test_a_test_run_with_a_block_that_would_run_for_real_offers_to_change_it():
+    words = would_run_for_real(["Shape releases"])
+    stop = failure("DispatchFailed", False, "pending", f"n8n did not take the start: {words}")
+    said = answers(stop)
+    assert (
+        said.what_happened == "The test run didn't start, because a block in it would run for real."
+    )
+    assert (said.retry.possible, said.next) == (False, "change")
+    assert "workflow engine" not in said.safe_to_retry
+
+
+def test_a_run_whose_execution_finished_without_the_change_says_so_and_guesses_nothing():
+    """Walk 4, minor 4: the troubleshooter guessed at a run n8n had finished long before."""
+    stop = failure("WorkflowNodeError", False, "acting", FINISHED_WITHOUT_THE_CHANGE)
+    said = answers(stop)
+    assert said.what_happened == FINISHED_WITHOUT_THE_CHANGE
+    assert said.what_affected == "The approved change wasn't made."
+    assert (said.retry.possible, said.next) == (False, "change")
+    assert "Yes exit" in explain_failure(stop).likely_cause
+    assert not asks_the_model(stop)
+
+
+def test_only_an_engine_that_did_not_answer_is_blamed_on_the_engine():
+    said = answers(failure("DispatchFailed", True, "pending", "n8n did not take the start: 503"))
+    assert said.what_happened == "The platform could not hand the run to the workflow engine."
+    assert said.next == "retry"
 
 
 ASKS_FOR_N8N = "someone with n8n access"

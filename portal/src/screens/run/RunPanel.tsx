@@ -201,7 +201,7 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
       />
       {failure ? (
         <div className={styles['panelFoot']}>
-          <StopNext runId={run.run_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
+          <StopNext runId={run.run_id} useCaseId={run.use_case_id} failure={failure} {...story.stopped} quiet={fixLeading} safeId={safeId} />
         </div>
       ) : null}
     </div>

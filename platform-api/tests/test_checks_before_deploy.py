@@ -2,7 +2,7 @@
 blocks use, read through the team's keys. Deploy to live waits until every line passes."""
 
 from collections.abc import AsyncIterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -18,11 +18,12 @@ from platform_api.builder.checks_before_deploy import (
     places_named,
     system_check,
 )
-from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.drafted_workflows import DraftedWorkflows, stop_words
 from platform_api.builder.place_links import Found, LinkKind, Named, NotAdded, PlaceKind, Unreached
 from platform_api.builder.team_defaults import TeamDefaults
-from platform_api.builder.workflow_report import Quoted, Touch
+from platform_api.builder.workflow_report import Flag, Quoted, Touch
 from platform_api.db import Database
+from platform_api.orchestration import CantRun, NeedsASetting
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE
@@ -275,3 +276,22 @@ def test_a_version_with_no_settings_is_checked_where_code_s_report_says_it_reads
         PlaceToCheck(None, "channel", "#eng-housekeeping"),
         PlaceToCheck(None, "confluence_page", "4821"),
     ]
+
+
+def test_a_stop_an_operator_clears_by_adding_a_system_leaves_the_words_to_its_check():
+    """Walk 4, minor 8: beside Add Slack, the card said it can't run on this platform as it is."""
+    no_slack = Flag(
+        "no_platform_key",
+        Quoted("Post to Slack"),
+        "Uses a system the platform has no key for",
+        "",
+        NeedsASetting("An Operator adds Slack on Settings, Systems."),
+        "",
+    )
+    no_teams = replace(no_slack, block=Quoted("Tell Teams"), clears=CantRun())
+
+    assert stop_words([no_slack], failing=1) is None
+    assert stop_words([no_slack], failing=0) == (
+        "Can't run on this platform as it is: uses a system the platform has no key for."
+    )
+    assert stop_words([no_slack, no_teams], failing=1) == stop_words([no_teams], failing=1)

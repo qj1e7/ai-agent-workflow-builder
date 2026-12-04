@@ -1,4 +1,7 @@
-import type { FixOffer, FixView } from '../../api/types'
+import type { FixOffer, FixView, TroubleshootingOut } from '../../api/types'
+
+/** The stop's one next step, as the AI troubleshooter names it. */
+export type NextStep = TroubleshootingOut['answers']['next']
 import { fixEnd, type FixHandBack, type FixState } from './runModel'
 import { fixWords } from './words'
 
@@ -66,7 +69,7 @@ const ASK_AGAIN: ReadonlySet<FixStage> = new Set(['declined', 'dropped'])
  * Operator gets the button when it can, and the platform's reason when it can't. An Approver reads why they can't ask, and
  * nothing when a fix couldn't start anyway. Nothing shows while a fix is under way or done, and again only after a no.
  */
-export function askFix({ operator, next, offer, stage }: { operator: boolean; next: 'retry' | 'report' | undefined; offer: FixOffer | null | undefined; stage: FixStage | null }): Ask | null {
+export function askFix({ operator, next, offer, stage }: { operator: boolean; next: NextStep | undefined; offer: FixOffer | null | undefined; stage: FixStage | null }): Ask | null {
   if (next !== 'report' || offer === null || offer === undefined) return null
   if (stage !== null && !ASK_AGAIN.has(stage)) return null
   if (!offer.can) return operator && offer.why_not !== null && offer.why_not !== FIX_OFF ? { is: 'note', words: offer.why_not } : null

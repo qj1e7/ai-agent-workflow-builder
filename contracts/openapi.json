@@ -1608,7 +1608,9 @@
           "next": {
             "enum": [
               "retry",
-              "report"
+              "report",
+              "test_again",
+              "change"
             ],
             "title": "Next",
             "type": "string"
@@ -17868,7 +17870,9 @@
           "check_workflow_engine",
           "reload_workflow",
           "ask_maintainer",
-          "start_again"
+          "start_again",
+          "test_again",
+          "change_it"
         ],
         "type": "string"
       },

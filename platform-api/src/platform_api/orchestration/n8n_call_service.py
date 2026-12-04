@@ -231,6 +231,7 @@ from platform_api.orchestration.write_actions import (
     describe,
     digest,
     made_subjects,
+    one_line,
     still_to_make,
     subject_key,
 )
@@ -1044,8 +1045,10 @@ class NodeCalls:
                     detail = f"No connector is bound for {', '.join(bound.kinds)}"
                     failure = Failure(FailureReason.UNBOUND_INTENT, detail, retryable=False)
                     return Stopped(failure, tuple(events))
+                # The agent's whole report, so the Approvers of an Ask an Approver step after it
+                # read all of it (DG-ASK). The summary is its first 300 characters.
                 found: dict[str, Any] = {
-                    "summary": output.summary,
+                    "summary": output.report or output.summary,
                     "findings": [f.model_dump(mode="json") for f in output.findings],
                 }
                 subject = None if release is None else f"{release_of}@{release}"
@@ -1596,17 +1599,26 @@ def _quiet(kind: NodeKind) -> Recorded | Answer | NothingToChange:
             return Answer(())
 
 
+FOUND_LINE: Final = 300
+"""As long as the agent runtime's own one-line summary."""
+
+
 def _found(
     call: NodeCall, working: Working, answer: Answer, actions: Sequence[Mapping[str, Any]]
 ) -> PendingEvent | None:
     """What an Agent block's agents found, kept in the run's log, which outlives the request
-    that shows it only while it waits. The Portal reads it from the agents' step, as before."""
+    that shows it only while it waits. The Portal reads it from the agents' step, as before. The
+    log keeps one line of it: the item holds the whole report, for the Approvers."""
     summary = answer.items[0].get("summary") if call.kind == "agent" and answer.items else None
     if not isinstance(summary, str) or not summary:
         return None
     outcome = "proposed" if actions else "nothing_to_write"
     return step_finished(
-        StepName.RUN_AGENTS, call.execution_id, working.try_number, outcome, summary
+        StepName.RUN_AGENTS,
+        call.execution_id,
+        working.try_number,
+        outcome,
+        one_line(summary, FOUND_LINE),
     )
 
 

@@ -350,6 +350,10 @@
         "words": "No path asks for approval twice."
       },
       {
+        "rule": "yes_leads_nowhere",
+        "words": "Each approval step's Yes leads to the steps it guards."
+      },
+      {
         "rule": "proposed_after_the_step",
         "words": "Each change is proposed before the approval step."
       },

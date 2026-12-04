@@ -47,7 +47,7 @@ function stopOf(useCaseId: string | null, operator: boolean, home: HomeOut | und
 const sayStage = (story: Pick<RunStory, 'facts'>, name: string, nameOf: NameOf): string => sentence(`${name}: ${stageWords(story.facts, nameOf)}`)
 
 /** The card's body for one story. Pure, so it can be drawn from a run's fixture events. */
-export function RunCardView({ runId, name, story, beside }: { runId: string; name: string; story: RunStory | Omit<RunStory, 'useCase' | 'approvalId'>; beside: boolean }) {
+export function RunCardView({ runId, useCaseId, name, story, beside }: { runId: string; useCaseId?: string; name: string; story: RunStory | Omit<RunStory, 'useCase' | 'approvalId'>; beside: boolean }) {
   const { settled, model } = story
   const ended = settled !== null
   const failure = model.phase.state === 'failed' ? model.phase : null
@@ -70,7 +70,7 @@ export function RunCardView({ runId, name, story, beside }: { runId: string; nam
       actions={
         failure ? (
           <RunPlaceContext.Provider value={place}>
-            <StopNext runId={runId} failure={failure} {...story.stopped} safeId={safeId} />
+            <StopNext runId={runId} useCaseId={useCaseId} failure={failure} {...story.stopped} safeId={safeId} />
           </RunPlaceContext.Provider>
         ) : undefined
       }
@@ -103,7 +103,7 @@ function LiveRunCard({ run, say, onState }: { run: RunView; say: Say; onState: (
       </p>
     )
   }
-  return <RunCardView runId={run.run_id} name={run.use_case_name} story={story} beside={beside} />
+  return <RunCardView runId={run.run_id} useCaseId={run.use_case_id} name={run.use_case_name} story={story} beside={beside} />
 }
 
 /**

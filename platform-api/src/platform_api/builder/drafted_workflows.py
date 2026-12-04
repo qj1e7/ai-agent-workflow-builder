@@ -21,7 +21,7 @@ before anything is kept or sent."""
 import asyncio
 import logging
 import re
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -131,6 +131,7 @@ from platform_api.builder.use_case_simulations import UseCaseSimulations
 from platform_api.builder.versions import Publication, authors_json, run_digest
 from platform_api.builder.workflow_report import (
     Drafted,
+    Flag,
     Team,
     WorkflowReport,
     workflow_report,
@@ -160,6 +161,7 @@ from platform_api.orchestration import (
     ModelProblem,
     N8nError,
     N8nWorkflow,
+    NeedsASetting,
     NoModel,
     NoN8nAccess,
     NoSandboxAccount,
@@ -320,6 +322,20 @@ def answer_first(needed: int) -> str:
 def cant_run(what: str) -> str:
     """Why a revision with a stop can't be deployed, naming the first."""
     return f"Can't run on this platform as it is: {what[:1].lower()}{what[1:]}."
+
+
+def stop_words(stops: Sequence[Flag], failing: int) -> str | None:
+    """Why the stops keep a revision from being deployed, or None when every one is a system an
+    Operator adds on Settings, Systems while a check fails: that check's line names the system
+    with its Add button, so the card says Fix N checks first beside it (walk 4, minor 8). Deploy
+    to live still waits, for the checks."""
+    if not stops:
+        return None
+    if failing and all(
+        s.rule == "no_platform_key" and isinstance(s.clears, NeedsASetting) for s in stops
+    ):
+        return None
+    return cant_run(stops[0].what)
 
 
 @dataclass(frozen=True)
@@ -1976,13 +1992,14 @@ class DraftedWorkflows:
         )
         wanted = any(asks_for_approval(r.words) for r in kept.revisions if r.made_by != "answer")
         failing = sum(not c.passed for c in checks)
+        stopped = stop_words(stops, failing)
         why = (
             answer_first(answerable)
             if answerable
             else stray_words(loose[0][0])
             if loose
-            else cant_run(stops[0].what)
-            if stops
+            else stopped
+            if stopped
             else (KEYS_WAIT if waiting[0][0].kind == "key" else waiting[0][1].waits)
             if waiting
             else fix_first(failing)

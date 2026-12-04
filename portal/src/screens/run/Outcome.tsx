@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import type { TroubleshootingOut } from '../../api/types'
 import { useShownInPanel } from '../../ui/sidePanel'
+import { ButtonLink } from '../../ui/Button'
 import { RetryButton, TestAgainButton } from '../home/HomeItem'
 import { stoppedActions } from '../home/home'
 import { ReportToSupport } from './Report'
@@ -44,12 +45,17 @@ type Failed = Extract<Phase, { state: 'failed' }>
 
 export const OPERATORS_RETRY = 'An Operator can retry the run.'
 export const OPERATORS_REPORT = 'An Operator can report this to support.'
+export const OPERATORS_TEST_AGAIN = 'An Operator can do a test run again.'
+export const CHANGE_IT = 'Change it'
+export const OPERATORS_CHANGE = 'An Operator can change it through a sandbox copy.'
 
 /** Safe to retry while no AI model is connected: a retry would fail again, so the platform's Yes is not yet true (spec 5.4). */
 export const NOT_YET_NO_MODEL = 'Not yet. A retry would stop in the same place until an AI model is connected.'
 
 export interface TroubleshootingProps {
   readonly runId: string
+  /** The run's workflow, for a next step there: Do a test run again, or Change it on its page. Without it, the step is Report to support. */
+  readonly useCaseId?: string | undefined
   readonly failure: Failed
   readonly advice: TroubleshootingOut | undefined
   readonly loading: boolean
@@ -123,19 +129,33 @@ export function StopAnswers({ failure, advice, loading, modelOff = false, safeId
 }
 
 /**
- * Under the answers, the one next step: Retry when the platform says the run can run again, or Report to support when it can't.
- * Both ask stoppedActions, the same rule Home uses. With no AI model a retry would fail again, so there is neither. While the side
- * panel shows the run, the chat's copy has neither, because the panel has them (a flow shows once).
+ * Under the answers, the one next step: Retry when the platform says the run can run again, the step the platform names when a retry
+ * would stop the same way (Do a test run again, or Change it on the workflow's page), or Report to support. Retry asks stoppedActions,
+ * the same rule Home uses. With no AI model a retry would fail again, so there is none. While the side panel shows the run, the chat's
+ * copy has none, because the panel has them (a flow shows once).
  */
-export function StopNext({ runId, failure, advice, me, reports, nameOf, modelOff = false, quiet = false, safeId }: Omit<TroubleshootingProps, 'loading'> & { safeId: string }) {
+export function StopNext({ runId, useCaseId, failure, advice, me, reports, nameOf, modelOff = false, quiet = false, safeId }: Omit<TroubleshootingProps, 'loading'> & { safeId: string }) {
   const beside = useShownInPanel({ kind: 'run', id: runId })
   const [first] = stoppedActions(runId, failure.retryable, modelOff)
   const retry = first?.kind === 'retry'
   const waitsForModel = failure.retryable && modelOff
   const found = [advice ? withCurrentNames(advice.answers.what_happened) : '', failureText(failure.message)].filter((part) => part !== '').join(' ')
+  const next = advice?.answers.next
   if (waitsForModel || beside) return null
   if (retry) {
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
+  }
+  if (useCaseId && next === 'test_again' && !modelOff) {
+    return me?.operator ? <TestAgainButton useCaseId={useCaseId} label={TEST_AGAIN} primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_TEST_AGAIN}</p>
+  }
+  if (useCaseId && next === 'change') {
+    return me?.operator ? (
+      <ButtonLink to={`/workflows/${encodeURIComponent(useCaseId)}`} variant={quiet ? 'secondary' : 'primary'} aria-describedby={safeId}>
+        {CHANGE_IT}
+      </ButtonLink>
+    ) : (
+      <p className={styles['note']}>{OPERATORS_CHANGE}</p>
+    )
   }
   return me?.operator || reports.length > 0 ? (
     <ReportToSupport runId={runId} found={found} me={me?.id} meName={me?.name ?? 'A teammate'} reports={reports} nameOf={nameOf} quiet={quiet} />

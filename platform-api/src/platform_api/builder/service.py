@@ -2234,9 +2234,7 @@ class Builder:
         found = platform_stops(draft.document, known.keys, known.addresses)
         if found:
             return NoTestRun(STOPPED_TEST.format(found=found[0].text))
-        return replace(
-            target, draft_version=draft.version_id, draft_pins=pins_digest(draft.document)
-        )
+        return replace(target, draft_version=draft.version_id, draft_pins=pins_digest(draft.pins))
 
 
 def _bound(card: CardView, values: Mapping[str, str]) -> CardRun:

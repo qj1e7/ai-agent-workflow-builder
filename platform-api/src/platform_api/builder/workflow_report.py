@@ -767,9 +767,11 @@ def _n8n_touches(flow: Flow, name: str, told: bool, held: bool) -> list[Touch]:
         count = _count(block.parameters)
         return [Touch("reads", system, at, quoted, _reads(system, at, count), key, count)]
     where: Words = (
-        (f" in {system}, in a place the run's data picks",)
-        if at is None
-        else (f" in {system} ", at)
+        (f" in {system} ", at)
+        if at is not None
+        else (f" in {system}",)
+        if _asked(block, use)
+        else (f" in {system}, in a place the run's data picks",)
     )
     said = _said(flow, name, [_at(block.parameters, path) for path in use.text])
     then = HELD if held else NO_YES_EACH_RUN
@@ -786,15 +788,26 @@ def _n8n_row(block: Block) -> tuple[str, Use] | None:
 
 
 def _n8n_place(block: Block, use: Use) -> Quoted | None:
-    """Where it reads or posts, or None when an expression picks it or nothing names it."""
-    shown = [
+    """Where it reads or posts, or None when an expression picks it, nothing names it, or a
+    setting still to be answered stands there as its placeholder (`<<channel_1>>`)."""
+    shown = _places(block, use)
+    picked = any(t.startswith("=") for t in shown)
+    return None if picked or not shown or _asked(block, use) else _quote(", ".join(shown))
+
+
+def _places(block: Block, use: Use) -> list[str]:
+    return [
         use.label(path, t)
         for path in use.target
         if path not in CHOOSERS
         for t in _shown(_at(block.parameters, path))
     ]
-    picked = any(t.startswith("=") for t in shown)
-    return None if picked or not shown else _quote(", ".join(shown))
+
+
+def _asked(block: Block, use: Use) -> bool:
+    """A setting still to be answered names the place, so the card never shows its placeholder
+    as if it were the place (walk 4, minor 8)."""
+    return any(PLACEHOLDER.search(t) for t in _places(block, use))
 
 
 def _at(parameters: Mapping[str, JsonValue], path: str) -> JsonValue:

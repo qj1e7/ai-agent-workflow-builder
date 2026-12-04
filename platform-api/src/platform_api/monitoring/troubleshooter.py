@@ -11,17 +11,27 @@ from platform_api.monitoring.source_stops import CAUSES, Delay, SourceStop, head
 from platform_api.shared import (
     CANNOT_SEAL,
     DELETED_BEFORE_WORDS,
+    DRAFT_CHANGED,
+    FINISHED_WITHOUT_THE_CHANGE,
+    GONE_FROM_N8N,
     JIRA_SITE_CHANGED,
     NO_START_BLOCK,
     UNKNOWN_PUBLISHER_WORDS,
     VERSION_FAILED_CHECK,
+    WOULD_RUN_FOR_REAL,
     WRITE_STOP_ADVICE,
     RunId,
 )
 from platform_api.wire import FailureReason, WireModel
 
 type SuggestedAction = Literal[
-    "retry", "check_workflow_engine", "reload_workflow", "ask_maintainer", "start_again"
+    "retry",
+    "check_workflow_engine",
+    "reload_workflow",
+    "ask_maintainer",
+    "start_again",
+    "test_again",
+    "change_it",
 ]
 
 
@@ -240,12 +250,56 @@ MISSING_START = Advice(
 )
 
 
+TEST_RUN_STOPS: Final[Mapping[str, Advice]] = {
+    DRAFT_CHANGED: Advice(
+        explanation="The test run didn't start, because the workflow changed in n8n after the "
+        "platform checked it.",
+        likely_cause="Someone saved it in n8n between the check and the start. A test run runs "
+        "only what the platform checked, so a retry would stop the same way.",
+        suggested_action="test_again",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Do a test run again, so the platform checks the "
+        "workflow as n8n holds it now.",
+    ),
+    WOULD_RUN_FOR_REAL: Advice(
+        explanation="The test run didn't start, because a block in it would run for real.",
+        likely_cause="A test run uses the pinned output of each block that could change or send "
+        "data. This block has none, which only an edit in n8n leaves.",
+        suggested_action="change_it",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Change it through a sandbox copy. The platform "
+        "pins each such block when it checks the change.",
+    ),
+    GONE_FROM_N8N: Advice(
+        explanation="The test run didn't start, because n8n no longer has the workflow.",
+        likely_cause="It was deleted in n8n.",
+        suggested_action="ask_maintainer",
+        suggestion=f"{NOTHING_READ_OR_WRITTEN} Ask someone with n8n access what happened to it.",
+    ),
+}
+"""Why a test run's start was refused, by the words it was refused with. Each would be refused
+the same way again, so none is offered a retry, and none is blamed on the workflow engine."""
+
+
+CHANGE_NOT_MADE = "The approved change wasn't made."
+ENDED_WITHOUT_THE_CHANGE = Advice(
+    explanation=FINISHED_WITHOUT_THE_CHANGE,
+    likely_cause="No step after the Ask an Approver step made the change, as when its Yes exit "
+    "leads nowhere, so the run waited for a change that never came.",
+    suggested_action="change_it",
+    suggestion="Change it through a sandbox copy, so the Yes exit leads to the step that makes "
+    "the change. Then start a new run.",
+)
+"""A run that waited for its approved change after n8n finished its execution. A retry can't run
+an execution n8n finished, and the cause is known, so nothing is guessed."""
+
+
 YOURS_IN_N8N: Final[Mapping[str, str]] = {
     SAFETY_STOPS[VERSION_FAILED_CHECK].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look at this "
     "version in n8n, then start a new run once it passes the check.",
     SAFETY_STOPS[UNKNOWN_PUBLISHER_WORDS].suggestion: f"{NOTHING_READ_OR_WRITTEN} Check in n8n "
     "who published this version, then start a new run.",
     MISSING_START.suggestion: "Add Start from the Portal to it in n8n, then start a new run.",
+    TEST_RUN_STOPS[GONE_FROM_N8N].suggestion: f"{NOTHING_READ_OR_WRITTEN} Look in n8n for what "
+    "happened to it.",
 }
 """Each suggestion that asks for someone with n8n access, as said to someone who has it."""
 
@@ -310,6 +364,8 @@ def explain_failure(failure: RunFailedData, n8n_access: bool = False) -> Advice:
 
 
 def _advice_for(failure: RunFailedData) -> Advice:
+    if failure.message == FINISHED_WITHOUT_THE_CHANGE and not failure.retryable:
+        return ENDED_WITHOUT_THE_CHANGE
     stop = _source_stop(failure)
     if stop is not None:
         return source_advice(stop)
@@ -326,12 +382,12 @@ def _advice_for(failure: RunFailedData) -> Advice:
         return SAFETY_STOPS[failure.message]
     if failure.reason == "StoppedByUpdate" and failure.stage == "acting":
         return STOPPED_WHILE_WRITING
-    if (
-        failure.reason == "DispatchFailed"
-        and not failure.retryable
-        and NO_START_BLOCK in failure.message
-    ):
-        return MISSING_START
+    if failure.reason == "DispatchFailed" and not failure.retryable:
+        if NO_START_BLOCK in failure.message:
+            return MISSING_START
+        for words, advice in TEST_RUN_STOPS.items():
+            if words in failure.message:
+                return advice
     return ADVICE[failure.reason]
 
 
@@ -508,7 +564,10 @@ class Answers(WireModel):
     what_affected: str
     safe_to_retry: str
     retry: RetryAnswer
-    next: Literal["retry", "report"]
+    next: Literal["retry", "report", "test_again", "change"]
+    """The one next step the page offers: Retry, Report to support, Do a test run again for a
+    test run whose start would be refused again, or Change it for one whose block needs a
+    change."""
 
 
 # The log holds a write's done event only once the whole write step succeeds, and Jira can make a
@@ -567,13 +626,28 @@ def answers(
     """The three answers to a stop. `at` is when it stopped, in the team's time zone, and
     `n8n_access` whether the person reading them has n8n access."""
     at_the_write = failure.stage == "acting"
+    advice = explain_failure(failure)
     retry = RetryAnswer(
         possible=failure.retryable, asks_again=failure.retryable and not at_the_write
     )
     return Answers(
         what_happened=what_happened(failure, at),
-        what_affected=MAYBE_WRITTEN if at_the_write else NOTHING_WRITTEN,
+        what_affected=CHANGE_NOT_MADE
+        if advice is ENDED_WITHOUT_THE_CHANGE
+        else MAYBE_WRITTEN
+        if at_the_write
+        else NOTHING_WRITTEN,
         safe_to_retry=_safe_to_retry(failure, retry, n8n_access),
         retry=retry,
-        next="retry" if retry.possible else "report",
+        next="retry" if retry.possible else _next_step(failure),
     )
+
+
+def _next_step(failure: RunFailedData) -> Literal["report", "test_again", "change"]:
+    match explain_failure(failure).suggested_action:
+        case "test_again":
+            return "test_again"
+        case "change_it":
+            return "change"
+        case _:
+            return "report"

@@ -20,7 +20,14 @@ from platform_api.orchestration.n8n_call_book import CallBook
 from platform_api.orchestration.n8n_calls import StartKind, start_signature
 from platform_api.orchestration.spec import N8nTarget
 from platform_api.orchestration.workflow_check import pins_digest, unpinned_for_tests
-from platform_api.shared import NO_START_BLOCK, N8nExecutionId, RunId
+from platform_api.shared import (
+    DRAFT_CHANGED,
+    GONE_FROM_N8N,
+    NO_START_BLOCK,
+    N8nExecutionId,
+    RunId,
+    would_run_for_real,
+)
 
 
 @dataclass(frozen=True)
@@ -67,24 +74,6 @@ class RunStarts(Protocol):
         """None once n8n shows a retry of the execution. Raises DispatchFailure when n8n could
         not be asked, or has not shown one yet, to be tried again."""
         ...
-
-
-def would_run_for_real(blocks: list[str]) -> str:
-    """Why a test run did not start: these blocks have no pinned output, so n8n would run them
-    for real. The platform pins each in every version it lays out or reads back, before it is
-    approved, so only an edit in n8n, or a version from before DG-PIN, leaves one with none."""
-    names = ", ".join(f'"{name}"' for name in blocks)
-    return (
-        f"{names} would run for real in a test run, so the test run did not start. Pin the "
-        "output of each in n8n."
-    )
-
-
-DRAFT_CHANGED = (
-    "The draft changed in n8n after the platform checked it, so the test run did not start. "
-    "Start it again."
-)
-"""A test run runs only the draft the platform checked (ADR 0045, as amended)."""
 
 
 class N8nStarts:
@@ -135,13 +124,12 @@ class N8nStarts:
         try:
             draft = await self._api.draft(target.workflow_id)
             if draft is None:
-                raise DispatchFailure(
-                    "n8n no longer has the workflow, so the test run did not start."
-                )
+                raise DispatchRefused(GONE_FROM_N8N)
             if target.draft_version is not None and draft.get("versionId") != target.draft_version:
-                raise DispatchFailure(DRAFT_CHANGED)
-            if target.draft_pins is not None and pins_digest(draft) != target.draft_pins:
-                raise DispatchFailure(DRAFT_CHANGED)
+                raise DispatchRefused(DRAFT_CHANGED)
+            pins = pins_digest(draft.get("pinData"))
+            if target.draft_pins is not None and pins != target.draft_pins:
+                raise DispatchRefused(DRAFT_CHANGED)
             if unpinned := unpinned_for_tests(draft):
                 raise DispatchRefused(would_run_for_real(unpinned))
             return N8nExecutionId(await self._api.run_draft(target.workflow_id, item))

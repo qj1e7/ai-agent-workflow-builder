@@ -72,6 +72,7 @@ function Summary({ useCase, me, now }: { useCase: UseCaseView; me: Me; now: Date
       {stopped ? (
         <Troubleshooting
           runId={stopped.run_id}
+          useCaseId={useCase.use_case_id}
           failure={{ state: 'failed', stage: 'working', reason: stopped.reason, retryable: stopped.retryable, message: '' }}
           advice={troubleshoot.data}
           loading={troubleshoot.isPending}

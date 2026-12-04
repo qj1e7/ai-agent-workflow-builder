@@ -5096,6 +5096,12 @@
           "title": "Proposed",
           "type": "array"
         },
+        "report": {
+          "default": "",
+          "description": "A card run's last report, whole, as its agent wrote it. The summary is its first 300 characters on one line. Empty for a watchlist check.",
+          "title": "Report",
+          "type": "string"
+        },
         "summary": {
           "title": "Summary",
           "type": "string"

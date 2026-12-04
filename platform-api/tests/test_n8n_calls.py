@@ -692,6 +692,19 @@ async def test_a_read_passes_on_at_most_the_cap_and_says_it_stopped_there(t: Cal
     assert (len(answer.items), answer.cut_off) == (100, True)
 
 
+async def test_an_agent_block_hands_on_its_agent_s_whole_report(t: Calls):
+    """Walk 4, minor 10: the item the Ask an Approver page showed was the 300 character summary,
+    so the Approvers never saw the end of what the agent found."""
+    whole = "I found one new release.\n\n- **Release:** 1.2.25\n" + "Checked. " * 60
+    t.h.agent.output = TaskOutput(
+        summary=whole[:297] + "...", new_tags=[], proposed=[], carry_forward=CarryForward()
+    )
+    t.h.agent.output = t.h.agent.output.model_copy(update={"report": whole})
+    t.started("101")
+    answer = await t.call("101", AgentCall(CARD.id, {"Project": "MOCK"}), node="Compare")
+    assert answer == Answer(({"summary": whole, "findings": []},))
+
+
 async def test_an_agent_block_runs_its_card_and_keeps_the_changes_it_proposes(t: Calls):
     t.h.agent.output = TaskOutput(
         summary="LangGraph 1.2.16 is out.",
