@@ -990,7 +990,7 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
   </div>
   <div class="demo">
     <div class="ctl"><span class="lbl" id="tasks-l">Play</span><div class="seg" id="tasks" role="group" aria-labelledby="tasks-l">
-      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="syschg">A system’s address changed</button>
+      <button type="button" data-t="morning">Morning check</button><button type="button" data-t="words">Ask in my words</button><button type="button" data-t="edit">Change by talking</button><button type="button" data-t="cant">Something it can’t do</button><button type="button" data-t="decline">Bob declines</button><button type="button" data-t="browse">Browse</button><button type="button" data-t="n8n">Change in the sandbox</button><button type="button" data-t="draft">Draft a workflow</button><button type="button" data-t="setupyes">Bob approves a draft</button><button type="button" data-t="psetup">Bob approves a set-up</button><button type="button" data-t="chgyes">Bob approves a change</button><button type="button" data-t="access">Access review</button><button type="button" data-t="apoff">Bob turns approval off</button><button type="button" data-t="explain">Explain</button><button type="button" data-t="arun">Bob reviews an access review</button><button type="button" data-t="syschg">A system’s address changed</button>
     </div></div>
     <div class="ctl"><span class="lbl" id="finder-l">Repository finder</span><div class="seg" id="finderSeg" role="group" aria-labelledby="finder-l"><button type="button" data-finder="one">One match</button><button type="button" data-finder="several">Several</button><button type="button" data-finder="none">None</button><button type="button" data-finder="looking">Looking</button><button type="button" data-finder="slow">Slow</button><button type="button" data-finder="reach">Can’t reach GitHub</button><button type="button" data-finder="unchecked">Not checked</button><button type="button" data-finder="operator">Not an Operator</button></div></div>
     <div class="ctl"><span class="lbl" id="cause-l">Why it stopped</span><div class="seg" id="causeSeg" role="group" aria-labelledby="cause-l"><button type="button" data-cause="quiet">No answer</button><button type="button" data-cause="moved">A field moved</button></div></div>
@@ -1055,6 +1055,15 @@ button.dneeds .dcount { background: #ffd7d2; color: #7d1209; }
       <li>Play “Access review”. Alice’s words ask for 2 Approvers, so the draft has an approval step. She can remove it, or put it back.</li>
       <li>The block is called “Ask an Approver” everywhere. The set-up card has an “Approval step” row for each write, with “Remove the step” and “Put it back”.</li>
       <li>In the Teams drawer, Bob’s own chat has “Approve and deploy”. The channel card has only “Open in AI Workflow Builder”. Type “turn approval off” in the chat to see where that is done.</li>
+    </ul>
+  </section>
+  <section class="read" aria-labelledby="h-dg15b">
+    <h2 id="h-dg15b">Four sections the app now has, 4 Dec 2026</h2>
+    <ul>
+      <li>Ask an Approver with items: play “Bob reviews an access review”, then press Approve for step 2 of 2. Open the Teams drawer to see the short card.</li>
+      <li>Settings, Systems shows Jira twice: its System key, and “Jira, for approved changes”, which is set in the platform’s settings.</li>
+      <li>Discard for a fix: set “Why it stopped” to “A field moved”, open the run, press “Fix it for me”, then “Discard”.</li>
+      <li>Deploy to live again: play “A system’s address changed”, press “Deploy to live again”, then switch “View as” to Bob. Set “Approval switch” to Off to see the one-press path.</li>
     </ul>
   </section>
   <section class="read" aria-labelledby="h-conn">
@@ -1388,10 +1397,11 @@ function softState(k) {
   return s.run === s.latest ? ['Up to date', 'ok'] : ['Newer out', 'wait'];
 }
 /* A fix that waits for approval is a row in an Approver’s Needs you, as any set-up approval is. The person who asked has no row. */
+const arNeeds = () => (W.user === 'bob' && W.ar === 's1' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of <b>Quarterly access review</b>', s: '<b>Access review</b> needs your approval', sub: 'It would remove 3 accounts from Ops admins. Step 1 of 2.', go: 'Review and decide', open: 'arun', tone: 'wait' }] : []);
 const rdNeeds = () => (W.user === 'bob' && sysChanged('fastapi') && W.rd === 'sent' ? [{ g: 'now', t: '<b>Alice</b> asks to deploy <b>FastAPI release check</b> to live again', s: '<b>FastAPI deploy</b> needs your approval', sub: 'Jira’s address or account changed. The workflow itself didn’t change.', go: 'Check it', open: 'rdappr', tone: 'wait' }] : []);
 const fixNeeds = () => (W.user === 'bob' && moved() && W.fix === 'ready' ? [{ g: 'now', t: '<b>Alice</b> asks for a check of a fix for <b>FastAPI release check</b>', s: '<b>FastAPI fix</b> needs your approval', sub: 'The cause, the change and the platform’s checks are on the approval.', go: 'Check it', open: 'fixappr', tone: 'wait' }] : []);
 function needs() {
-  if (W.user === 'bob') return [...fixNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
+  if (W.user === 'bob') return [...fixNeeds(), ...arNeeds(), ...rdNeeds(), ...(W.appr === 'waiting' ? [{ g: 'now', t: '<b>FastAPI upgrade ticket</b> needs your approval', s: '<b>FastAPI ticket</b> needs your approval', sub: 'Upgrade FastAPI from 0.115.2 to 0.121.0', go: 'Review and decide', open: 'appr', tone: 'wait' }] : []), ...setupNeeds()];
   const l = [];
   if (W.order.includes('fastapi') && W.stage === 'stopped' && !W.paused.fastapi) l.push({ g: 'now', t: '<b>FastAPI release check</b> stopped at 8:00', s: '<b>FastAPI check</b> stopped', sub: stopWhy(), go: 'Open the run', open: 'run', tone: 'err' });
   if (!W.gone.langserve) l.push({ g: 'set', t: '<b>LangServe</b> can’t be found on GitHub', s: '<b>LangServe</b> not found', open: 'soft:langserve', tone: 'wait' });
@@ -2359,6 +2369,36 @@ function patchAppr(el) {
   if (th) th.innerHTML = W.asked ? `<p class="note-line"><b>You asked Alice:</b> ${esc(W.asked)}<br><span class="muted">No reply yet. The request stays open.</span></p>` : '';
 }
 const rdLines = (tag = 'li') => SYS_LINES.map((l) => `<${tag}>${nw(l)}</${tag}>`).join('');
+/* An Ask an Approver step with nothing proposed (DG-ASK). The page shows the next steps it guards, and every item that reached it in full, with its kind beside any value that isn't text. */
+const AR_ITEMS = [
+  { userPrincipalName: 'ana.lim@acme.test', displayName: 'Ana Lim', daysSinceSignIn: 112, accountEnabled: true },
+  { userPrincipalName: 'raj.nair@acme.test', displayName: 'Raj Nair', daysSinceSignIn: 97, accountEnabled: true },
+  { userPrincipalName: 'mei.tan@acme.test', displayName: 'Mei Tan', daysSinceSignIn: 140, accountEnabled: false },
+];
+const AR_KIND = { number: 'number', boolean: 'true or false' };
+const arVal = (v) => (typeof v === 'string' ? esc(v) : `${esc(String(v))} <span class="muted small">${nw(AR_KIND[typeof v])}</span>`);
+const arStep = () => (W.ar === 's2' ? 'Step 2 of 2. Bob approved first.' : 'Step 1 of 2. It needs two Approvers, one after the other.');
+function arunInner() {
+  const bob = W.user === 'bob';
+  const [pt, ps] = W.ar === 'declined' ? ['Declined', 'idle'] : [bob && W.ar === 's1' ? NEEDS : 'Waiting', 'wait'];
+  const foot = W.ar === 'declined' ? `<span class="c-left">${nw('Declined by Bob. Nothing was removed.')}</span>`
+    : W.ar === 's2' ? `<span class="c-left">${bob ? nw('Waiting for another Approver. You approved the step before, and no one approves twice.') : nw('Waiting for another Approver.')}</span>`
+    : bob ? '<button class="btn ghost" type="button" data-ar="no">Decline</button><span class="c-act"><button class="btn" type="button" data-ar="ok">Approve</button></span>'
+    : '<span class="c-left">Waiting for an Approver. You can’t approve your own work.</span>';
+  return `<div class="pv-head"><div><p class="pv-kind">Approval, from Alice’s access review</p><h3>Quarterly access review</h3></div><span class="pill lg" data-s="${ps}">${pt}</span></div>
+    <p class="pv-sent">${nw('Its next steps wait for your approval.')}</p><p class="d-wants">${nw(arStep())}</p>
+    <div class="pv-sec"><h4>${nw('The next steps it guards')}</h4><ul class="caps"><li><b>${nw('“Remove from group”')}</b> ${nw('Could change data in Microsoft Entra')}</li></ul></div>
+    <div class="pv-sec"><h4>${nw('What reached this step')}</h4><p class="small muted">${nw('3 accounts, each in full.')}</p>${AR_ITEMS.map((it, i) => `<dl class="dl2"><div><dt>${nw(`Item ${i + 1}`)}</dt><dd></dd></div>${Object.entries(it).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${arVal(v)}</dd></div>`).join('')}</dl>`).join('')}</div>
+    <div class="pv-foot" data-live="ar-foot">${foot}</div>`;
+}
+const arunView = () => `<div class="pv" data-live="arun">${arunInner()}</div>`;
+function arDecide(ok) {
+  if (W.user !== 'bob' || W.ar !== 's1') return;
+  W.ar = ok ? 's2' : 'declined';
+  if (paging) renderPage();
+  refresh();
+}
+const arTeams = () => `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>${nw('Access review: its next steps wait for approval.')}</b></p><p class="small">${nw('“Remove from group” Could change data in Microsoft Entra.')}</p><ul class="caps small">${AR_ITEMS.slice(0, 2).map((it) => `<li>${nw(`${it.userPrincipalName}, ${it.daysSinceSignIn} days`)}</li>`).join('')}<li>${nw('and 1 more')}</li></ul><p class="small">${nw('See all on the approval page, in full, before you decide.')}</p><div class="c-act"><button class="btn" type="button" data-tarun>Open in AI Workflow Builder</button></div></div>`;
 function rdBanner(id) {
   const op = canEdit();
   const say = nw('Jira’s address or account changed. Deploy to live again to turn it back on.');
@@ -2462,6 +2502,7 @@ function refresh() {
   patchHtml('defs', defsHTML());
   patchHtml('apprset', apprSetHTML());
   patchHtml('rdappr', rdApprInner());
+  patchHtml('arun', arunInner());
   renderApOff();
   $$('[data-live="cset"]').forEach(patchCset);
   $$('[data-live="soft-act"]').forEach((el) => { el.innerHTML = softActs(el.dataset.soft); });
@@ -2650,6 +2691,7 @@ function viewHTML(spec, full = false) {
   if (v === 'chg') return chgView(id);
   if (v === 'fixappr') return fixApprView();
   if (v === 'rdappr') return rdApprView();
+  if (v === 'arun') return arunView();
   if (v === 'dw') return dwView(id, full);
   if (v === 'slog') return slogView(id);
   if (v === 'settings') return settingsView();
@@ -3256,7 +3298,7 @@ function teamsHTML() {
   return `<div class="th"><div><h2 id="teamsH">Microsoft Teams</h2><small>Practice copy. Nothing reaches the real Teams.</small></div><button class="btn sm" type="button" data-tclose>Close</button></div>
   ${chat}
   <p class="tmsg meta" style="box-shadow:none;background:none;margin-bottom:0"># Release checks · signed in as ${W.user === 'bob' ? 'Bob' : 'Alice'}</p>
-  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${deploys}${waiting || deploys ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
+  ${waiting ? `<div class="tmsg"><p class="meta"><b>AI Workflow Builder</b> · 9:01</p><p><b>Create 1 Jira ticket</b>, from Alice’s FastAPI release check.</p><p class="muted small">Upgrade FastAPI from 0.115.2 to 0.121.0</p><div class="c-act">${act}</div></div>` : ''}${W.ar ? arTeams() : ''}${deploys}${waiting || deploys || W.ar ? '' : '<p class="tmsg muted">No messages yet. When a run needs an approval, its message shows here.</p>'}`;
 }
 function openTeams() { const d = $('#teams'); d.innerHTML = teamsHTML(); if (!d.open) d.showModal(); $('[data-tclose]', d).focus(); }
 function closeTeams() { const d = $('#teams'); if (d.open) d.close(); $('[data-teams]').focus(); }
@@ -4372,6 +4414,14 @@ const TASKS = {
   },
 };
 Object.assign(TASKS, {
+  arun: {
+    start: () => scene({ user: 'bob', ar: 's1' }, true),
+    async run() {
+      await wait(700);
+      await tap(vis('[data-need="arun"]'));
+      await showPage('arun', false, 'chat');
+    },
+  },
   syschg: {
     start: () => { SYSX = false; scene({}, true); },
     async run() {
@@ -4521,7 +4571,7 @@ function press(group, attr, value) { $$(`[${attr}]`, group).forEach((b) => b.set
 function setSpeed(k) { K = k; document.documentElement.style.setProperty('--k', String(k)); press($('#speed'), 'data-k', String(k)); }
 const causeNow = () => $('#causeSeg [aria-pressed="true"]')?.dataset.cause || 'quiet';
 /* With “A field moved” on, the run stays stopped for everyone, and switching person keeps the fix where it stands. */
-const whoWorld = (u, keepFix = false) => ({ ...whoWorld0(u, keepFix), ...(W.rd ? { rd: W.rd, rdBy: W.rdBy || '' } : {}) });
+const whoWorld = (u, keepFix = false) => ({ ...whoWorld0(u, keepFix), ...(W.rd ? { rd: W.rd, rdBy: W.rdBy || '' } : {}), ...(W.ar ? { ar: W.ar } : {}) });
 const whoWorld0 = (u, keepFix = false) => {
   if (causeNow() === 'moved') return { user: u === 'bob' ? 'bob' : 'alice', maint: u === 'maint', cause: 'moved', ...(keepFix ? { fix: W.fix, fixAns: W.fixAns || '', fixWas: W.fixWas || '' } : {}) };
   return u === 'bob' ? { user: 'bob', ...WAITING } : { maint: u === 'maint' };
@@ -4537,7 +4587,7 @@ press($('#causeSeg'), 'data-cause', 'quiet');
 /* What the software finder says, for the Planner's card: one clear match, several, none, still looking, slow, or a trouble (25 Nov). */
 $('#finderSeg').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; W.finder = b.dataset.finder; press($('#finderSeg'), 'data-finder', W.finder); $$('[data-parts]').forEach(patchParts); });
 press($('#finderSeg'), 'data-finder', 'one');
-$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
+$('#reset').addEventListener('click', () => { SYSX = false; W.rd = ''; W.ar = ''; press($('#tasks'), 'data-t', ''); resetConn(); scene(whoWorld(whoNow()), true); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
   if (playing) return;
@@ -4653,6 +4703,8 @@ app.addEventListener('click', (e) => {
   if (pick('.cv.edit [data-node]')) { selectNode(pick('.cv.edit [data-node]').dataset.node); return; }
   if (pick('[data-rollback]')) { const [id, v] = pick('[data-rollback]').dataset.rollback.split(':'); rollback(id, +v); return; }
   if (pick('[data-putback]')) { putBack(pick('[data-putback]').dataset.putback); return; }
+  if (pick('[data-ar]')) { arDecide(pick('[data-ar]').dataset.ar === 'ok'); return; }
+  if (pick('[data-tarun]')) { closeTeams(); quiet(openView('arun')); return; }
   if (pick('[data-rd]')) { const a = pick('[data-rd]').dataset.rd; if (a === 'press') rdPress(); else rdDecide(a === 'ok'); return; }
   if (pick('[data-fix]')) {
     const a = pick('[data-fix]').dataset.fix;
