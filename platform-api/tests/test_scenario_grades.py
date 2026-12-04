@@ -13,6 +13,7 @@ from platform_api.orchestration.recorded_samples import RecordedSamples
 from platform_api.orchestration.scenario_grades import (
     AFTER_WRITE,
     EXPECTED,
+    NO_WRITE_EXPECTED,
     WAIT_LIMIT_SECONDS,
     coverage,
     grade,
@@ -38,12 +39,15 @@ from platform_api.shared import N8nExecutionId
 from tests.test_scenarios import (
     PROPOSE,
     START,
+    block,
     github_read,
     jira_read,
     our_read,
+    ours,
     planned,
     release_check,
     tidy,
+    to,
 )
 
 NOW = datetime(2026, 11, 24, 9, 0, tzinfo=UTC)
@@ -337,6 +341,79 @@ def test_approver_says_no_fails_when_the_no_never_reached_n8n() -> None:
     graded = grade(plan, staged(plan)["approver_says_no"], run, waiting)
     assert graded.verdict == "failed"
     assert graded.happened == f"It did not end within {WAIT_LIMIT_SECONDS} seconds."
+
+
+# A version with no write (walk 8, 4 Dec 2026)
+
+EDIT = "Edit Fields"
+ASK_TWO = "Ask 2 Approvers"
+ASK_EXITS = ("No answer", "Done", "Declined", "Nothing to change")
+REFERENCED = "Referenced node doesn't exist"
+
+
+def set_then_ask(value: str) -> dict[str, Any]:
+    """Walk 8's shape: Start from the Portal, a Set block whose one field holds `value`, then an
+    Ask for a yes with two Approvers, and no write."""
+    field = {"id": "a1", "name": "x", "value": value, "type": "string"}
+    nodes = [
+        ours(START, "StartFromPortal"),
+        block(EDIT, "n8n-nodes-base.set", 3.4, assignments={"assignments": [field]}, options={}),
+        ours(ASK_TWO, "AskForYes"),
+        *(block(e, "n8n-nodes-base.noOp") for e in ASK_EXITS),
+    ]
+    exits = {"main": [[{"node": e, "type": "main", "index": 0}] for e in ASK_EXITS]}
+    edges = {START: to(EDIT), EDIT: to(ASK_TWO), ASK_TWO: exits}
+    return {"name": "New workflow 8", "nodes": nodes, "connections": edges, "settings": {}}
+
+
+STOPPED_SET = (
+    "={{ $('No such block').item.json.x }}",
+    "={{ $items('No such block')[0].json.x }}",
+)
+
+
+def test_a_version_with_no_write_fails_each_case_where_its_set_block_stops_it() -> None:
+    for value in STOPPED_SET:
+        plan = planned(set_then_ask(value))
+        for kind, made in staged(plan).items():
+            stopped = execution("error", (START, EDIT), EDIT, REFERENCED)
+            graded = grade(plan, made, simulated(), stopped)
+            assert (graded.verdict, graded.stopped_at) == ("failed", EDIT), kind
+
+
+def test_a_version_with_no_write_passes_each_case_once_it_gets_past_the_stop() -> None:
+    plan = planned(set_then_ask("={{ $json.x }}"))
+    made = staged(plan)
+    assert set(made) == {"happy_path", "approver_says_no"}
+    ended = execution("success", (START, EDIT, ASK_TWO, "Nothing to change"))
+    for kind, staged_one in made.items():
+        graded = grade(plan, staged_one, simulated(), ended)
+        assert graded.verdict == "passed", (kind, graded.happened)
+        assert graded.expected == NO_WRITE_EXPECTED[kind]
+
+
+def test_a_version_with_no_write_still_fails_a_case_that_ends_in_a_failure() -> None:
+    plan = planned(set_then_ask("={{ $json.x }}"))
+    waiting = execution("waiting", (START, EDIT, ASK_TWO))
+    for kind, made in staged(plan).items():
+        assert grade(plan, made, simulated(), waiting).verdict == "failed", kind
+
+
+def test_a_version_with_no_write_passes_its_no_when_it_ends_as_declined() -> None:
+    plan = planned(release_check(write=False))
+    run = simulated(proposed=[change()], approver="no", woke="delivered")
+    ended = execution("success", (*UP_TO_ASK, "Declined"))
+    assert grade(plan, staged(plan)["approver_says_no"], run, ended).verdict == "passed"
+
+
+def test_a_version_with_a_write_still_must_reach_the_yes_and_be_declined() -> None:
+    plan = planned(release_check())
+    ended = execution("success", (*UP_TO_ASK, "Nothing to change"))
+    for kind in ("happy_path", "approver_says_no"):
+        graded = grade(plan, staged(plan)[kind], simulated(), ended)
+        assert graded.verdict == "failed", kind
+        assert graded.expected == EXPECTED[kind]
+        assert graded.happened == "It ended with nothing new and proposed nothing."
 
 
 # Odd data

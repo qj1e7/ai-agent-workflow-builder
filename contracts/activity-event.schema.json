@@ -1296,6 +1296,18 @@
         "fix_id": {
           "$ref": "#/$defs/FixId"
         },
+        "spent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixSpent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the fix spent on AI models. None when it wasn't counted."
+        },
         "why": {
           "$ref": "#/$defs/FixHandBack"
         }
@@ -1502,6 +1514,18 @@
         "fix_id": {
           "$ref": "#/$defs/FixId"
         },
+        "spent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixSpent"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What the fix spent on AI models. None when it wasn't counted."
+        },
         "version": {
           "description": "The fixed version, which goes live only through Deploy to live.",
           "minimum": 1,
@@ -1574,7 +1598,7 @@
           "type": "integer"
         },
         "progress": {
-          "description": "More scenarios passed than in the round before, and none that passed fails.",
+          "description": "More scenarios passed than in the round before, or a run stopped later and none earlier, and none that passed fails.",
           "title": "Progress",
           "type": "boolean"
         },
@@ -1600,6 +1624,30 @@
         "progress"
       ],
       "title": "FixRoundData",
+      "type": "object"
+    },
+    "FixSpent": {
+      "additionalProperties": false,
+      "description": "What a fix spent on AI models, as code counted it (ADR 0055, section 5).",
+      "properties": {
+        "calls": {
+          "description": "Every model call the fix made: the coordinator's, its sub-agents', and each platform-api made for it.",
+          "minimum": 0,
+          "title": "Calls",
+          "type": "integer"
+        },
+        "dollars": {
+          "description": "Their cost in US dollars, each of platform-api's at the most it can cost.",
+          "minimum": 0,
+          "title": "Dollars",
+          "type": "number"
+        }
+      },
+      "required": [
+        "calls",
+        "dollars"
+      ],
+      "title": "FixSpent",
       "type": "object"
     },
     "FixStarted": {
@@ -1792,6 +1840,7 @@
         "adds_a_write",
         "adds_a_system",
         "adds_a_key",
+        "reads_a_key",
         "removes_a_yes",
         "moves_a_yes",
         "goes_past_a_failure",

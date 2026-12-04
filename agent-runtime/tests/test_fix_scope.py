@@ -203,8 +203,68 @@ def test_what_lets_a_block_go_past_its_failure_widens(parameters: dict[str, Any]
         '={{ $node["Read new releases"].parameter["headerParameters"] }}',
     ],
 )
-def test_an_expression_that_reads_a_key_or_another_block_s_parameters_adds_a_key(title: str):
-    assert widened(fixed(PROPOSE, title=title), (PROPOSE,)) == "adds_a_key"
+def test_an_expression_that_reads_a_key_or_another_block_reads_where_a_key_can_be(title: str):
+    assert widened(fixed(PROPOSE, title=title), (PROPOSE,)) == "reads_a_key"
+
+
+EDIT = "Edit Fields"
+ASK_TWO = "Ask 2 Approvers"
+
+
+def _set_plan(value: str) -> WorkflowPlan:
+    """Walk 8's shape: Start, a Set block whose one field holds `value`, then an Ask for a yes
+    with two Approvers, and no write."""
+    assignment = {"id": "a1", "name": "x", "value": value, "type": "string"}
+    return WorkflowPlan(
+        name="New workflow 8",
+        blocks=[
+            _block("Start from the Portal", "CUSTOM.wabStartFromPortal"),
+            _block(EDIT, "n8n-nodes-base.set", assignments={"assignments": [assignment]}),
+            _block(ASK_TWO, "CUSTOM.wabAskForYes", approvers=2),
+        ],
+        wires=[_wire("Start from the Portal", EDIT), _wire(EDIT, ASK_TWO)],
+        settings=[],
+    )
+
+
+def _edit_widened(before: str, after: str) -> FixWidening | None:
+    found = scope_of(_set_plan(before), _set_plan(after), (EDIT,))
+    return found.by if isinstance(found, Widened) else None
+
+
+MISSING_BLOCK = "={{ $('No such block').item.json.x }}"
+MISSING_ITEMS = "={{ $items('No such block')[0].json.x }}"
+
+
+@pytest.mark.parametrize("stopped", [MISSING_BLOCK, MISSING_ITEMS], ids=["$()", "$items()"])
+@pytest.mark.parametrize("fixed_value", ["={{ $json.x }}", "x", ""])
+def test_a_fix_may_remove_a_read_of_a_block_that_isn_t_there(stopped: str, fixed_value: str):
+    found = scope_of(_set_plan(stopped), _set_plan(fixed_value), (EDIT,))
+    assert found == Inside((EDIT,))
+
+
+@pytest.mark.parametrize(
+    ("after", "by"),
+    [
+        ("={{ $('Start from the Portal').item.json.x }}", "reads_a_key"),
+        ("={{ $env.N8N_ENCRYPTION_KEY }}", "reads_a_key"),
+        ("={{ $credentials.githubApi.accessToken }}", "reads_a_key"),
+        ("={{ $vars.token }}", "reads_a_key"),
+        ('={{ $node["Start from the Portal"].parameter }}', "reads_a_key"),
+        ("={{ $evaluateExpression('{{ $env.KEY }}') }}", "reads_a_key"),
+        ("={{ $items('Start from the Portal')[0].json.x }}", "cant_check"),
+        ("={{ $json.x }} " + key_like(), "adds_a_key"),
+    ],
+    ids=["$()", "$env", "$credentials", "$vars", "$node", "$evaluateExpression", "$items", "key"],
+)
+def test_a_fix_that_removes_a_read_still_may_not_add_one(after: str, by: FixWidening):
+    assert _edit_widened(MISSING_BLOCK, after) == by
+    assert _edit_widened("={{ $json.x }}", after) == by
+
+
+def test_a_read_kept_in_a_changed_value_still_reads_where_a_key_can_be():
+    kept = "={{ $('No such block').item.json.x }} and more"
+    assert _edit_widened(MISSING_BLOCK, kept) == "reads_a_key"
 
 
 @pytest.mark.parametrize(

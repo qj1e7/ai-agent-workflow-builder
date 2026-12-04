@@ -7,7 +7,7 @@ const ASKED = Date.parse('2026-11-04T02:20:00Z')
 const ENDS = ASKED + 20 * 60_000
 const BEFORE = ENDS - 1
 
-const fix = (over: Partial<FixState> = {}): FixState => ({ id: 'fix_01FIRST', agents: [], ended: null, endsBy: ENDS as FixState['endsBy'], rounds: [], why: null, ...over })
+const fix = (over: Partial<FixState> = {}): FixState => ({ id: 'fix_01FIRST', agents: [], ended: null, endsBy: ENDS as FixState['endsBy'], rounds: [], why: null, spent: null, ...over })
 const view = (over: Partial<FixView> = {}): FixView => ({
   fix_id: 'fix_01FIRST',
   run_id: 'run_01JB9',

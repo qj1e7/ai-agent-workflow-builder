@@ -166,7 +166,8 @@ async def test_a_whole_fix_goes_on_the_stopped_run_with_the_agent_as_its_actor(
         "Round 1: 3 of 3 scenarios passed.",
         "A fix is ready as version 4. Nothing changes until it is deployed to live.",
     ]
-    assert fixes[-1].data.model_dump() == {"fix_id": FIX, "version": 4, "digest": DIGEST}
+    kept = {"fix_id": FIX, "version": 4, "digest": DIGEST, "spent": None}
+    assert fixes[-1].data.model_dump() == kept
 
 
 @pytest.mark.parametrize(
@@ -306,6 +307,16 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
             "removes an approval step, so the platform refused it.",
         ),
         (
+            handoff(found="widened", widened_by="adds_a_key"),
+            "I asked the Fix drafter to change only the “Read releases” block, but its change "
+            "touches a key, so the platform refused it.",
+        ),
+        (
+            handoff(found="widened", widened_by="reads_a_key"),
+            "I asked the Fix drafter to change only the “Read releases” block, but its change "
+            "reads where a key can be, so the platform refused it.",
+        ),
+        (
             handoff(found="widened", widened_by="cant_check"),
             "I asked the Fix drafter to change only the “Read releases” block, but its change "
             "is one the platform can’t check, so the platform refused it.",
@@ -341,7 +352,7 @@ async def test_a_fix_never_changes_the_run_it_is_on(postgres: PostgresUrls):
             handoff(to="checker", found="failed", blocks=[]),
             "The platform checked the fixed version, and it didn’t pass.",
         ),
-        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, more than before."),
+        (round_(2, passed=3), "Round 2: 3 of 3 scenarios passed, better than before."),
         (
             round_(3, passed=1, progress=False),
             "Round 3: 1 of 3 scenarios passed, no better than before.",
@@ -517,8 +528,33 @@ def test_a_hand_off_out_of_bounds_is_refused(fields: dict[str, Any]):
         pytest.param(
             lambda: FixHandedBackData.model_validate({"fix_id": FIX, "why": "x"}), id="unknown-why"
         ),
+        pytest.param(
+            lambda: FixHandedBackData.model_validate(
+                {"fix_id": FIX, "why": "no_progress", "spent": {"calls": -1, "dollars": 0}}
+            ),
+            id="fewer-than-no-calls",
+        ),
+        pytest.param(
+            lambda: FixProposedData.model_validate(
+                {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": {"calls": 1}}
+            ),
+            id="calls-without-their-cost",
+        ),
     ],
 )
 def test_other_fix_events_out_of_bounds_are_refused(build: Any):
     with pytest.raises(ValidationError):
         build()
+
+
+def test_a_fix_s_end_keeps_its_model_calls_and_their_cost_and_its_words_stay_as_they_were():
+    """Walk 8: the end of a fix records what it spent on AI models, which the fix's page shows.
+    The log's sentence is unchanged."""
+    spent = {"calls": 4, "dollars": 0.0312}
+    proposed = FixProposedData.model_validate(
+        {"fix_id": FIX, "version": 2, "digest": DIGEST, "spent": spent}
+    )
+    back = FixHandedBackData.model_validate({"fix_id": FIX, "why": "no_progress", "spent": spent})
+    for data in (proposed, back):
+        assert data.model_dump(mode="json")["spent"] == spent
+    assert fix_summary(back) == fix_summary(back.model_copy(update={"spent": None}))

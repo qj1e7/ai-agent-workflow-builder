@@ -7,7 +7,7 @@ the reader.
 What code expects of each kind:
 
 - Happy path: it reaches the yes, and asks to make every change proposed, each the one its
-  Propose a change block names. A version with no Ask for a yes runs to the end.
+  Propose a change block names.
 - Nothing new: it ends with nothing proposed, nobody asked and nothing written.
 - Source not found, and Timeout: a block the scenario played that way stops it, with words, and
   nothing is written. At one of n8n's own blocks, a timeout's words are ones the troubleshooter
@@ -16,6 +16,12 @@ What code expects of each kind:
 - Odd data: it ends in one of the cases above, never in a failure with no reason. A stop
   counts only with our own words, or words the troubleshooter names: a block that throws on the
   odd data fails.
+
+A version with no write, or no Ask for a yes, proposes a change only when its data and its blocks
+lead it to one, so code doesn't hold it to the yes (walk 8, 4 Dec 2026). Its happy path and its
+"Approver says no" pass when the run ends as the version says: at the yes, declined, run to the
+end or with nothing to approve, with each change it proposed the one its block names. A failure
+still fails, so a fix of a version with no write passes once the run gets past where it stopped.
 
 Whatever the kind, a run that asks to write with no yes fails. A pinned block never counts as run,
 since n8n shows it as run although it never ran. It is listed as not tried, with why.
@@ -64,7 +70,15 @@ EXPECTED: Final[Mapping[ScenarioKind, str]] = {
     "approver_says_no": "It ends as Declined, with nothing written.",
     "odd_data": "It ends in one of the cases above, never in a failure with no reason.",
 }
-NO_ASK_EXPECTED: Final = "It runs to the end."
+NO_WRITE_EXPECTED: Final[Mapping[ScenarioKind, str]] = {
+    "happy_path": "It runs to the end.",
+    "approver_says_no": "It ends as Declined, or with nothing to approve.",
+}
+NO_WRITE_ENDINGS: Final[Mapping[ScenarioKind, frozenset[Ending]]] = {
+    "happy_path": frozenset({"reached_yes", "finished", "nothing_new"}),
+    "approver_says_no": frozenset({"declined", "finished", "nothing_new"}),
+}
+"""How a version with no write may end in the cases about the yes: as the version says."""
 WITH_A_REASON: Final[frozenset[Ending]] = frozenset(
     {"reached_yes", "finished", "nothing_new", "declined", "stopped"}
 )
@@ -248,16 +262,17 @@ def _problem(
     plan: SimulationPlan, staged: Staged, run: SimulatedRun | None, seen: _Seen
 ) -> str | None:
     """None when the run is what the kind expects, else the words of what happened instead."""
-    asks = bool(plan.having("ask"))
     match staged.kind:
-        case "happy_path" if asks:
+        case "happy_path" | "approver_says_no" if not _writes(plan):
+            if seen.ending not in NO_WRITE_ENDINGS[staged.kind]:
+                return seen.happened
+            return _wrong_change(plan, run) if seen.ending == "reached_yes" and run else None
+        case "happy_path":
             if seen.ending != "reached_yes" or run is None:
                 return seen.happened
-            if plan.having("write") and run.would_have_written is None:
+            if run.would_have_written is None:
                 return "It reached the approval step, but never asked to make the changes."
             return _wrong_change(plan, run)
-        case "happy_path":
-            return None if seen.ending in ("finished", "nothing_new") else seen.happened
         case "nothing_new":
             return None if seen.ending == "nothing_new" else seen.happened
         case "source_not_found" | "timeout":
@@ -276,6 +291,11 @@ def _problem(
             return None if seen.ending in WITH_A_REASON else seen.happened
 
 
+def _writes(plan: SimulationPlan) -> bool:
+    """Whether the version asks for a yes before a write, which its happy path must reach."""
+    return bool(plan.having("ask")) and bool(plan.having("write"))
+
+
 def grade(
     plan: SimulationPlan,
     staged: Staged,
@@ -289,8 +309,8 @@ def grade(
     pinned = {b.name for b in plan.blocks if b.mode == "pinned"}
     ran = () if execution is None else tuple(n for n in execution.ran if n not in pinned)
     expected = EXPECTED[staged.kind]
-    if staged.kind == "happy_path" and not plan.having("ask"):
-        expected = NO_ASK_EXPECTED
+    if not _writes(plan):
+        expected = NO_WRITE_EXPECTED.get(staged.kind, expected)
     verdict: Verdict = "passed" if problem is None else "failed"
     happened = seen.happened if problem is None else problem
     stopped_at = seen.at if seen.ending in ("stopped", "failed") else None

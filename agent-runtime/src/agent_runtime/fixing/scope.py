@@ -9,8 +9,10 @@ version, resource, operation, method or action), where it reaches (another syste
 on another host), a key, or what lets it go past its own failure. Code, a query and a command are
 never changed. An expression a fix writes must be one code can read (`READABLE`): the item's own
 fields and plain words, joined with +. An expression already in the stopped version may stay as
-it is. Code can't tell anything else is safe, so it counts as widening. The first finding, in the
-order `scope_of` and `_widening` look, is the one given.
+it is. Code can't tell anything else is safe, so it counts as widening. A fix may take a read
+out, as when a value reads a block that isn't there, but a value it writes may read no key and
+no other block. The first finding, in the order `scope_of` and `_widening` look, is the one
+given.
 
 `change_only` is what the coordinator asked the Fix drafter to change, so the check holds the
 draft to the same blocks the fix_drafter event names. Pure."""
@@ -207,6 +209,8 @@ def _widening(before: PlanBlock, after: PlanBlock) -> FixWidening | None:
         _holds_a_key(leaf) for leaf in [*touched, *gone]
     ):
         return "adds_a_key"
+    if any(_reads_a_key(leaf.value) for leaf in touched):
+        return "reads_a_key"
     if any(_expression(leaf.value) and not READABLE.fullmatch(leaf.value) for leaf in touched):
         return "cant_check"
     if any(was.get(k) != now.get(k) for k in WHERE_IT_GOES) or _hosts(new) - _hosts(old):
@@ -251,16 +255,20 @@ def _may_change(node_type: str, path: Path) -> bool:
     )
 
 
+def _reads_a_key(value: object) -> bool:
+    """An expression that reads where keys are: n8n's environment, keys and variables, or another
+    block."""
+    return _expression(value) and KEY_READS.search(cast(str, value)) is not None
+
+
 def _holds_a_key(leaf: Leaf) -> bool:
     """A value under a key's name, the platform's stand-in for a key, anything shaped like a key,
-    an expression that reads where keys are, a key's name with a value after it, or an address
-    with a name and password or a key in it."""
+    a key's name with a value after it, or an address with a name and password or a key in it.
+    Moving or dropping one touches a key as much as adding one does."""
     if leaf.secret and leaf.value not in (None, ""):
         return True
     text = leaf.value if isinstance(leaf.value, str) else ""
     if KEPT_KEY in text or MASKED_SHAPES.search(text):
-        return True
-    if _expression(text) and KEY_READS.search(text):
         return True
     if any(names_a_secret(found.group(1)) for found in NAME_VALUE.finditer(text)):
         return True

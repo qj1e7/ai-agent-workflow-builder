@@ -68,6 +68,7 @@ type FixWidening = Literal[
     "adds_a_write",
     "adds_a_system",
     "adds_a_key",
+    "reads_a_key",
     "removes_a_yes",
     "moves_a_yes",
     "goes_past_a_failure",
@@ -154,7 +155,8 @@ class FixRoundData(WireModel):
     passed: int = Field(ge=0)
     scenarios: int = Field(ge=1, le=MOST_SCENARIOS, description="The scenarios that apply.")
     progress: bool = Field(
-        description="More scenarios passed than in the round before, and none that passed fails."
+        description="More scenarios passed than in the round before, or a run stopped later and "
+        "none earlier, and none that passed fails."
     )
 
     @model_validator(mode="after")
@@ -164,17 +166,38 @@ class FixRoundData(WireModel):
         return self
 
 
+class FixSpent(WireModel):
+    """What a fix spent on AI models, as code counted it (ADR 0055, section 5)."""
+
+    calls: int = Field(
+        ge=0,
+        description="Every model call the fix made: the coordinator's, its sub-agents', and "
+        "each platform-api made for it.",
+    )
+    dollars: float = Field(
+        ge=0,
+        description="Their cost in US dollars, each of platform-api's at the most it can cost.",
+    )
+
+
+SPENT: Final = Field(
+    default=None, description="What the fix spent on AI models. None when it wasn't counted."
+)
+
+
 class FixProposedData(WireModel):
     fix_id: FixId
     version: int = Field(
         ge=1, description="The fixed version, which goes live only through Deploy to live."
     )
     digest: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    spent: FixSpent | None = SPENT
 
 
 class FixHandedBackData(WireModel):
     fix_id: FixId
     why: FixHandBack
+    spent: FixSpent | None = SPENT
 
 
 type FixData = FixStartedData | FixHandoffData | FixRoundData | FixProposedData | FixHandedBackData
