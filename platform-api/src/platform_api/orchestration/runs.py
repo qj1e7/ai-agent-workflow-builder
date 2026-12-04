@@ -89,6 +89,9 @@ class Outcome(Enum):
 
 
 TEST_PASSED = "Test run passed up to the approval step. Nothing was written."
+"""A test run that stopped at its approval step, which asks nobody."""
+TESTED = "Test run passed. Nothing was written."
+"""A test run that reached no approval step."""
 NO_APPROVAL_ON_THIS_RUN = "It writes with no approval on this run, as {who} deployed it to live."
 SKIPPED = "An earlier run is still waiting for approval."
 NO_ANSWER = "No answer. Nothing was written."
@@ -865,8 +868,8 @@ class Pending:
 
     def passed_test(self) -> Moved[Succeeded]:
         """A test run n8n ran to its end before any block called: it reached no yes and wrote
-        nothing."""
-        return Moved(Succeeded(self.run_id, Outcome.TEST_PASSED, ()), (_test_passed(),))
+        nothing, so its words name no approval step."""
+        return Moved(Succeeded(self.run_id, Outcome.TEST_PASSED, ()), (_test_passed(TESTED),))
 
     def begin_work(self, execution: N8nExecutionId, now: datetime) -> Moved[Working]:
         working = Working(
@@ -1062,9 +1065,9 @@ def would_make_words(count: int) -> str:
     )
 
 
-def _test_passed() -> PendingEvent:
+def _test_passed(words: str = TEST_PASSED) -> PendingEvent:
     return PendingEvent(
-        PLATFORM, "run_succeeded", TEST_PASSED, RunSucceededData(outcome=Outcome.TEST_PASSED.value)
+        PLATFORM, "run_succeeded", words, RunSucceededData(outcome=Outcome.TEST_PASSED.value)
     )
 
 
