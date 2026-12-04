@@ -1022,7 +1022,9 @@ class Fixes:
         """Deploy to live, once the fix is ready, or approved before Deploy to live, which needs
         no new approval. Its parties are the fix's and the person who pressed. Pressing again
         while it is on its way is refused with where it stands, unless approval was turned off
-        since, when it goes at once, or a step gave up, when it is tried again (`Deploys.press`)."""
+        since, when it goes at once, or a step gave up, when it is tried again (`Deploys.press`).
+        The press holds the fix's lock, as a discard does, and reads the fix again under it, so a
+        discard either came first, and nothing is pressed, or waits for the press."""
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()
@@ -1031,6 +1033,9 @@ class Fixes:
         assert row.document is not None and row.digest is not None and row.version is not None
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
+            again = await self._reread(row)
+            if fix_state(again, uow.now) == "dropped":
+                return Refused(said(again, "dropped"))
             await self._deploys.press(
                 Pressing(
                     use_case_id=row.use_case_id,
@@ -1050,18 +1055,22 @@ class Fixes:
         A request still waiting is withdrawn first, under the gate's own lock, so an Approver's
         decision either came first, and it isn't discarded, or is refused. Its deploy, waiting or
         stuck before the move, is withdrawn in the person's name, and the fix keeps who discarded
-        it. Discarding one that is over answers it as it is."""
+        it. It holds the fix's lock, as a press does, so a press either came first, and its
+        request is withdrawn with it, or waits and finds the fix dropped. Discarding one that is
+        over answers it as it is."""
         row = await self._settled(fix_id)
         if row is None:
             return NotFound()
         if fix_state(row, self._db.clock()) in OVER:
             return await self._view_of(row)
-        if (why := await self._why_not_discard(row)) is not None:
-            return Refused(why)
-        await self._approvals.withdraw_waiting(fix_id)
-        if (why := await self._why_not_discard(await self._reread(row))) is not None:
-            return Refused(why)
         async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"fix:{row.use_case_id}", alone=True)
+            if (why := await self._why_not_discard(await self._reread(row))) is not None:
+                return Refused(why)
+            await self._approvals.withdraw_waiting(fix_id)
+            row = await self._reread(row)
+            if (why := await self._why_not_discard(row)) is not None:
+                return Refused(why)
             await uow.conn.execute(
                 "UPDATE builder.fixes SET dropped_at = %s, dropped_why = 'discarded',"
                 " dropped_by = %s WHERE fix_id = %s AND dropped_at IS NULL",
