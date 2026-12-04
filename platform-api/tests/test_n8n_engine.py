@@ -663,7 +663,7 @@ async def test_a_retry_while_n8n_still_runs_the_execution_is_refused_with_a_next
 
     said = (await troubleshoot(e, postgres, run_id))["answers"]
 
-    assert (said["retry"]["possible"], said["next"]) == (False, "report")
+    assert (said["retry"]["possible"], said["next"]) == (False, "wait")
     assert said["safe_to_retry"].startswith("No. ")
     assert "still running in n8n" in said["safe_to_retry"]
     refused = await e.orchestrator.retry(run_id, ALICE)

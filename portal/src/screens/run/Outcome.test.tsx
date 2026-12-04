@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import type { TroubleshootingOut } from '../../api/types'
-import { CHANGE_IT, NOT_YET_NO_MODEL, OPERATORS_CHANGE, OPERATORS_REPORT, OPERATORS_RETRY, OPERATORS_TEST_AGAIN, StopAnswers, Troubleshooting } from './Outcome'
+import { CHANGE_IT, N8N_STILL_RUNS, NOT_YET_NO_MODEL, OPERATORS_CHANGE, OPERATORS_REPORT, OPERATORS_RETRY, OPERATORS_TEST_AGAIN, StopAnswers, Troubleshooting } from './Outcome'
 import type { Phase } from './runModel'
 
 vi.mock('../home/HomeItem', () => ({
@@ -130,6 +130,14 @@ describe('the next step', () => {
     expect(html).not.toContain('>Retry<')
     expect(html).not.toContain('data-report')
     expect(text(drawFor('test_again', APPROVER))).toContain(OPERATORS_TEST_AGAIN)
+  })
+
+  /** Walk 5 review, M1: n8n ends the execution a moment after the run stops, and a retry beside it would run twice. */
+  it('waits for n8n to end the run, with neither Retry nor Report to support, while n8n still runs it', () => {
+    const html = drawFor('wait')
+    expect(html).not.toContain('data-report')
+    expect(html).not.toContain('<button')
+    expect(text(html)).toContain(N8N_STILL_RUNS)
   })
 
   it('offers Change it on the workflow’s page when the platform names a change', () => {
