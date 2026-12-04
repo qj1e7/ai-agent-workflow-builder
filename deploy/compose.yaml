@@ -344,6 +344,9 @@ services:
       ACTIVITY_READER: ${ACTIVITY_READER:-cosmos}
       AUTH_MODE: dev
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:${PORTAL_HOST_PORT:-8080}}
+      # on lets an Operator press Fix it for me on a stopped run (ADR 0055). Each fix makes paid
+      # calls, capped at $2, and needs the simulation link, so it stays off until the team lead sets it.
+      FIX_MODEL: ${FIX_MODEL:-off}
       DATABASE_URL_BUILDER: postgresql://wab_builder:${WAB_BUILDER_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_ORCHESTRATION: postgresql://wab_orchestration:${WAB_ORCHESTRATION_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_MONITORING: postgresql://wab_monitoring:${WAB_MONITORING_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
