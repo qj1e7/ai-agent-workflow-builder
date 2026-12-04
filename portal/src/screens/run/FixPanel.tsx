@@ -12,7 +12,7 @@ import { askFix, DISCARD_FIX, fixLeads, fixLine, fixStageOf, HANDED_BACK_HEAD, h
 import type { FixState } from './runModel'
 import styles from './FixPanel.module.css'
 
-const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until an Approver approves.'
+const ASK_HINT = 'Drafts a change to the failed block, and proves it on practice systems. Nothing changes until it is deployed to live.'
 const NO_ROUND = 'No round finished.'
 
 /** Fix it for me, on a stopped run. The platform says at once if it can't start, and its words show here. */

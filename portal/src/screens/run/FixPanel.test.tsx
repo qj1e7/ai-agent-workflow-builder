@@ -79,7 +79,7 @@ describe('the button on a stopped run', () => {
   it('shows Fix it for me to an Operator, with what it does and does not do', () => {
     const html = draw()
     expect(buttons(html)).toEqual(['Fix it for me'])
-    expect(text(html)).toContain('Nothing changes until an Approver approves.')
+    expect(text(html)).toContain('Nothing changes until it is deployed to live.')
   })
 
   it('shows an Approver why they can’t, and no button', () => {
@@ -101,10 +101,10 @@ describe('the button on a stopped run', () => {
   })
 
   it('hides the button once the press was answered, before the run’s own event arrives', () => {
-    const started = view({ state: 'drafting', said: 'Drafting a fix. Nothing changes until an Approver approves.', approval_id: null })
+    const started = view({ state: 'drafting', said: 'Drafting a fix. Nothing changes until it is deployed to live.', approval_id: null })
     const html = draw({ started })
     expect(buttons(html)).toEqual([])
-    expect(text(html)).toBe('Drafting a fix. Nothing changes until an Approver approves.')
+    expect(text(html)).toBe('Drafting a fix. Nothing changes until it is deployed to live.')
   })
 })
 

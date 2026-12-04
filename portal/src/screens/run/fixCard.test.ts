@@ -60,7 +60,7 @@ describe('the sentence under the stop', () => {
   })
 
   it('says it couldn’t fix this once time is up, whatever the platform last said', () => {
-    expect(fixLine(fix(), view({ state: 'drafting', said: 'Drafting a fix. Nothing changes until an Approver approves.' }), ENDS)).toBe("I couldn't fix this.")
+    expect(fixLine(fix(), view({ state: 'drafting', said: 'Drafting a fix. Nothing changes until it is deployed to live.' }), ENDS)).toBe("I couldn't fix this.")
   })
 })
 
