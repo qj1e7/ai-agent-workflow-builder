@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Button, ButtonLink } from '../../ui/Button'
 import { IconAlert, IconCheck, IconLock, IconPause, IconPlay, type Icon } from '../../ui/icons'
 import { SAVE_AGAIN, UNDO } from './n8nChange'
+import { DEPLOY_AGAIN, OPEN_THE_APPROVAL } from '../drafted/drafted'
 import { putBackButton, type Banner } from './workflow'
 import styles from './Workflows.module.css'
 
@@ -10,7 +11,7 @@ const BANNER_ICON: Record<Banner['tone'], Icon | null> = { ok: IconCheck, wait: 
 type Action = NonNullable<Banner['action']>
 
 /** The banner's actions that are the state's main one. The page draws no other primary button beside them. */
-const PRIMARY: ReadonlySet<Action['kind']> = new Set(['resume', 'decide', 'resave', 'putback'])
+const PRIMARY: ReadonlySet<Action['kind']> = new Set(['resume', 'decide', 'resave', 'putback', 'deployagain'])
 
 /** The actions that sit in the page's title row, beside Change and Pause, instead of in a banner. */
 export const titleRowAction = (action: Banner['action']): action is Extract<NonNullable<Banner['action']>, { kind: 'resume' | 'decide' | 'open' }> =>
@@ -38,6 +39,9 @@ interface BannerViewProps {
   /** Presses Put back the approved version. The page asks the platform. */
   readonly onPutBack?: () => void
   readonly puttingBack?: boolean
+  /** Presses Deploy to live again. The page asks the platform. */
+  readonly onDeployAgain?: () => void
+  readonly deployingAgain?: boolean
   /** Make a sandbox copy to change, the second action beside Put back, which the page draws with what the platform offers this person. */
   readonly sandboxCopy?: ReactNode
 }
@@ -50,11 +54,13 @@ interface ButtonProps {
   readonly republishing: boolean
   readonly onPutBack: () => void
   readonly puttingBack: boolean
+  readonly onDeployAgain: () => void
+  readonly deployingAgain: boolean
   readonly sandboxCopy: ReactNode
 }
 
 /** A stop opens its run, as in the sketch. Retry and the troubleshooter's answers are on the run. */
-function BannerButton({ action, resuming, onResume, onRepublish, republishing, onPutBack, puttingBack, sandboxCopy }: ButtonProps) {
+function BannerButton({ action, resuming, onResume, onRepublish, republishing, onPutBack, puttingBack, onDeployAgain, deployingAgain, sandboxCopy }: ButtonProps) {
   const variant = leadsThePage(action) ? 'primary' : 'secondary'
   switch (action.kind) {
     case 'resume':
@@ -87,6 +93,14 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
           Open the run
         </ButtonLink>
       )
+    case 'deployagain':
+      return (
+        <div className={styles['bannerButtons']}>
+          <Button variant={variant} loading={deployingAgain} onClick={onDeployAgain}>
+            {DEPLOY_AGAIN}
+          </Button>
+        </div>
+      )
     case 'putback':
       return (
         <div className={styles['bannerButtons']}>
@@ -100,14 +114,31 @@ function BannerButton({ action, resuming, onResume, onRepublish, republishing, o
 }
 
 /** One sentence on the state and the one action that moves it on. The tone is also in the words, never in colour alone. */
-export function StatusBanner({ banner, resuming, onResume, onRepublish = () => undefined, republishing = false, onPutBack = () => undefined, puttingBack = false, sandboxCopy = null }: BannerViewProps) {
+export function StatusBanner({ banner, resuming, onResume, onRepublish = () => undefined, republishing = false, onPutBack = () => undefined, puttingBack = false, onDeployAgain = () => undefined, deployingAgain = false, sandboxCopy = null }: BannerViewProps) {
   const Mark = BANNER_ICON[banner.tone]
   const { action } = banner
   return (
     <div className={styles['banner']} data-tone={banner.tone}>
       <span className={styles['bannerMark']}>{Mark ? <Mark size={20} /> : null}</span>
       <p>{banner.text}</p>
-      {action ? <BannerButton action={action} resuming={resuming} onResume={onResume} onRepublish={onRepublish} republishing={republishing} onPutBack={onPutBack} puttingBack={puttingBack} sandboxCopy={sandboxCopy} /> : null}
+      {banner.moved || banner.notes || banner.link ? (
+        <div className={styles['bannerMore']}>
+          {banner.moved && banner.moved.length > 0 ? (
+            <ul aria-label="What changed">
+              {banner.moved.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+          {(banner.notes ?? []).map((note) => (
+            <p key={note.words} role={note.tone === 'ok' ? undefined : 'status'}>
+              {note.words}
+            </p>
+          ))}
+          {banner.link ? <ButtonLink to={banner.link}>{OPEN_THE_APPROVAL}</ButtonLink> : null}
+        </div>
+      ) : null}
+      {action ? <BannerButton action={action} resuming={resuming} onResume={onResume} onRepublish={onRepublish} republishing={republishing} onPutBack={onPutBack} puttingBack={puttingBack} onDeployAgain={onDeployAgain} deployingAgain={deployingAgain} sandboxCopy={sandboxCopy} /> : null}
     </div>
   )
 }

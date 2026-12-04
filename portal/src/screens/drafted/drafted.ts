@@ -1,4 +1,4 @@
-import type { DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
+import type { DeployAgainView, DraftedApprovalView, DraftedItemView, DeployView, ExplainFlag, DraftedWorkflowView, DraftSettingView, N8nBlockView, UseCaseState } from '../../api/types'
 import { runWhen } from '../workflows/times'
 import { BLOCK_ICON, type Station } from '../run/runModel'
 import type { StageTone } from '../run/words'
@@ -201,11 +201,13 @@ export const lowerFirst = (words: string): string => words.charAt(0).toLowerCase
 
 export const NOTHING_WENT_LIVE = 'Nothing went live.'
 
-export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null): string => {
+export const STAYS_OFF = 'It stays off.'
+
+export const declinedWords = (approval: Pick<DraftedApprovalView, 'decided_by' | 'reason'> | null, reason: string | null = null, after: string = NOTHING_WENT_LIVE): string => {
   const by = approval?.decided_by ?? null
   const why = approval?.reason ?? reason
   const head = by === null ? 'Declined' : `Declined by ${by}`
-  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. ${NOTHING_WENT_LIVE}`
+  return `${head}${why === null ? '' : `: ${lowerFirst(why)}`}. ${after}`
 }
 
 /** An approval that ended with no yes and no no, in the words the card and the approval page both use. */
@@ -274,6 +276,38 @@ export function deployLines(view: Facts): DeployLine[] {
     lines.push(deploy.stuck ? { tone: 'said', words: deploy.words ?? NOT_TAKEN } : BY_DEPLOY_STATE[deploy.state](deploy, view))
   }
   if (view.approval_off && view.can_deploy) lines.push({ tone: 'note', words: APPROVAL_OFF_WORDS })
+  return lines
+}
+
+export const DEPLOY_AGAIN = 'Deploy to live again'
+export const AGAIN_TITLE = 'Deploy to live again, after a system changed'
+export const WHAT_CHANGED = 'What changed'
+export const SAME_WORKFLOW = 'The workflow itself didn’t change.'
+export const OPEN_THE_APPROVAL = 'Open the approval'
+const NO_PLACE = 'no address'
+const AGAIN_WAITING = 'Waiting for an Approver. You can’t approve your own deploy.'
+
+type Moved = DeployAgainView['moved'][number]
+
+const placeWords = (address: string | null, account: string | null): string => `${address ?? NO_PLACE}${account === null ? '' : ` as ${account}`}`
+
+/** One system that moved, as the sketch draws it: where it was, and where the platform holds it now. */
+export const movedLine = (moved: Moved): string => `${moved.system}: ${placeWords(moved.was_address, moved.was_account)}, now ${placeWords(moved.address, moved.account)}`
+
+const curly = (words: string): string => words.replaceAll("'", '’')
+
+/**
+ * Where Deploy to live again stands, in the card's own words: the stage's line, and for an Operator the platform's reason it can't be
+ * pressed in its place. An Approver who isn't an Operator reads that it waits for their approval, and nothing about a press they can't make.
+ */
+export function againLines(view: Pick<DeployAgainView, 'deploy' | 'approval_off' | 'can_deploy' | 'why_not_deploy'>, operator: boolean): DeployLine[] {
+  const { deploy } = view
+  const asked = deploy?.state === 'waiting' && !operator ? `${deploy.pressed_by} asked to deploy it to live again. It waits for your approval.` : null
+  const lines = deployLines({ ...view, can_deploy: view.can_deploy && operator }).map((line) => ({ ...line, words: curly(line.words) }))
+  const why = view.why_not_deploy === null ? null : curly(view.why_not_deploy)
+  if (asked !== null) return [{ tone: 'said', words: asked }]
+  if (deploy?.state === 'waiting') return [{ tone: 'said', words: why ?? AGAIN_WAITING }]
+  if (operator && why !== null && !lines.some((line) => line.words === why)) lines.push({ tone: 'said', words: why })
   return lines
 }
 

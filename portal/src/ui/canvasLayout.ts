@@ -33,7 +33,7 @@ export interface PlacedNode {
   /** The box's top left corner. */
   readonly x: number
   readonly y: number
-  /** One of the platform's own blocks, which every write goes through, rather than one of n8n's. */
+  /** One of the platform's own blocks, such as Ask an Approver, rather than one of n8n's. */
   readonly ours: boolean
   /** What one of n8n's own blocks does, by its class, such as Reads Jira or Posts in Slack (ADR 0045). */
   readonly tag: string | null

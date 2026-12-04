@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployApprovalView, DeployDecisionIn, PlannerDeployView } from './types'
+import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployAgainView, DeployApprovalView, DeployDecisionIn, PlannerDeployView } from './types'
 
 export const DRAFTED_POLL_MS = 2000
 
@@ -10,6 +10,7 @@ export const draftedKey = (user: string, draftedId: string) => ['drafted', user,
 /** Under the drafted workflows' own key, so whatever changes one reads the list again too. */
 const draftedListKey = (user: string, useCaseId: string | null) => ['drafted', user, 'list', useCaseId] as const
 export const plannerDeployKey = (user: string, useCaseId: string) => ['planner-deploy', user, useCaseId] as const
+export const deployAgainKey = (user: string, useCaseId: string) => ['deploy-again', user, useCaseId] as const
 export const deployApprovalKey = (user: string, approvalId: string) => ['deploy-approval', user, approvalId] as const
 
 /** True while the platform moves a drafted workflow on its own: the drafter works, it is tried on practice systems, a yes is awaited, or it is being deployed to live. */
@@ -290,4 +291,44 @@ export function useDeployPlanner(useCaseId: string) {
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation(deployPlannerOptions(client, queryClient, user, useCaseId))
+}
+
+/** True while Deploy to live again still moves without a press: it waits for an Approver, or it is being moved, tested and turned on. */
+export const againMoving = (view: Pick<DeployAgainView, 'deploy'> | undefined): boolean => plannerMoving(view)
+
+/**
+ * The way back for a workflow the sweep turned off because a system it uses moved: each system that moved, whether Deploy to live
+ * again may be pressed, and its newest deploy, read again every couple of seconds while that deploy moves. Once it is on, what reads
+ * the workflow is read again.
+ */
+export function useDeployAgain(useCaseId: string, enabled: boolean) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: deployAgainKey(user, useCaseId),
+    queryFn: async () => unwrap(await client.GET('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
+    refetchInterval: (read) => (againMoving(read.state.data) ? DRAFTED_POLL_MS : false),
+    enabled: enabled && useCaseId !== '',
+    retry: false,
+  })
+  const went = query.data?.deploy?.state === 'on'
+  const wasOn = useRef(went)
+  useEffect(() => {
+    if (went && !wasOn.current) void Promise.all(['use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
+    wasOn.current = went
+  }, [went, queryClient])
+  return query
+}
+
+/** Deploy to live again: one press, for an Operator. A 409 carries words to show. */
+export function useDeployAgainPress(useCaseId: string) {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation({
+    mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
+    onSuccess: (view: DeployAgainView) => queryClient.setQueryData(deployAgainKey(user, useCaseId), view),
+    onSettled: () => Promise.all(['deploy-again', 'deploy-approval', 'use-cases', 'home', 'teams-messages'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  })
 }

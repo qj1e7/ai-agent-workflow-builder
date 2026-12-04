@@ -24,6 +24,10 @@ import changewaiting from '../../../../contracts/fixtures/builder/change.waiting
 import changelive from '../../../../contracts/fixtures/builder/change.live.json'
 import changedeclined from '../../../../contracts/fixtures/builder/change.declined.json'
 import canChangeFixture from '../../../../contracts/fixtures/builder/workflow-change.json'
+import againReady from '../../../../contracts/fixtures/builder/deploy-again.ready.json'
+import againWaiting from '../../../../contracts/fixtures/builder/deploy-again.waiting.json'
+import againTestFailed from '../../../../contracts/fixtures/builder/deploy-again.test-failed.json'
+import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-again.nothing-moved.json'
 import changedOutside from '../../../../contracts/fixtures/builder/use-case.changed-outside.json'
 import freeInN8n from '../../../../contracts/fixtures/builder/use-case.n8n.json'
 import turnedOn from '../../../../contracts/fixtures/builder/use-case.turned-on.json'
@@ -32,8 +36,9 @@ import { App } from '../../App'
 import { ApiError, type ApiClient } from '../../api/client'
 import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
-import type { WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
+import type { DeployAgainView, WorkflowChangeOut, DraftedItemView, DraftedWorkflowView, Me, PersonOut, RunView, SimulationView, TroubleshootingOut, UseCaseN8nView, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView } from '../../api/types'
 import { keys } from '../../api/queries'
+import { deployAgainKey } from '../../api/draftedQueries'
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import type { LastRun } from './workflow'
 import { CHANGED_OUTSIDE, formatterFactory } from './workflow'
@@ -77,9 +82,11 @@ interface Setup {
   readonly n8n?: UseCaseN8nView
   /** What GET /api/v1/drafted-workflows?use_case_id= answered for the address: the drafted workflow not set up yet that becomes it. */
   readonly drafted?: DraftedItemView[]
+  /** What GET /api/v1/use-cases/{id}/deploy-again answered. Left out, no system moved. */
+  readonly again?: DeployAgainView
 }
 
-function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted }: Setup = {}): string {
+function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, last, versions, watchlist, path, simulation, change = noSandbox, n8n, drafted, again = againNothingMoved }: Setup = {}): string {
   const useCase = last && !(given instanceof Error) ? { ...given, last_run: { ...STOPPED, ...last } } : given
   const session = createDevSession(null)
   const scope = session.cacheScope()
@@ -93,6 +100,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   if (change) queryClient.setQueryData(keys.useCaseChange(scope, useCaseId), change)
   if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)
   if (drafted) queryClient.setQueryData(['drafted', scope, 'list', useCaseId], drafted)
+  queryClient.setQueryData(deployAgainKey(scope, useCaseId), again)
   const stopped = runs.find((run) => run.use_case_id === useCaseId && run.state === 'failed')
   if (advice && stopped?.state === 'failed') queryClient.setQueryData(['troubleshoot', scope, stopped.run_id, stopped.last_seq], advice)
   const key = ['use-case', scope, useCaseId]
@@ -203,7 +211,7 @@ describe('a workflow page', () => {
     const html = render()
     expect(whenOf(html)).toBe('Runs only when you press Run now.')
     expect(mainOf(html), 'a workflow with no schedule has no next run to give').not.toContain('>Next run</h2>')
-    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in Teams. Nothing is written until an Approver approves it. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
+    expect(sectionText(html, 'Who approves')).toBe('Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run. Who can’t approve Nobody approves their own work. The workflow’s owner, whoever starts a run and whoever retries it can’t approve that run.')
   })
 
   it('keeps the sketch’s short Who says yes line, with the whole own-work rule folded one tap away', () => {
@@ -380,7 +388,7 @@ describe('a workflow page', () => {
 
   it('gives an Approver who may approve and the recent runs, but no manage buttons', () => {
     const html = render({ me: BOB, runs: [{ ...(done as RunView), use_case_id: 'uc_01JD0' }] })
-    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in Teams\. Nothing is written until an Approver approves it\. Who can’t approve /)
+    expect(sectionText(html, 'Who approves')).toMatch(/^Any Approver but Alice, in Teams\. The writes after the Ask an Approver step wait for an Approver on each run\. Who can’t approve /)
     expect(text(mainOf(html))).toContain('Recent runs')
     expect(mainOf(html)).toContain('href="/runs/run_01JB8"')
     expect(buttons(html).filter((label) => /Run now|Pause|Resume|Delete|More actions/.test(label))).toEqual([])
@@ -550,7 +558,7 @@ describe('the rest of the workflow page', () => {
   })
 
   it('says the one approval rule where the page names who says yes', () => {
-    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in Teams. Nothing is written until an Approver approves it.')
+    expect(text(mainOf(render()))).toContain('Who approves Any Approver but you, in Teams. The writes after the Ask an Approver step wait for an Approver on each run.')
   })
 })
 
@@ -946,6 +954,51 @@ describe('a workflow changed outside the platform', () => {
     const html = render({ me: BOB, useCase: DRIFTED, change: asOffer(null, { can_change: false, why_not: 'Only an Operator changes a workflow.' }) })
     expect(text(mainOf(html))).toContain(CHANGED_OUTSIDE)
     expect(named(html)).not.toContain(MAKE)
+  })
+})
+
+describe('a workflow turned off because a system it uses moved (DG15b)', () => {
+  const MOVED: UseCaseView = { ...AGENTS, state: 'changed_outside', next_run_at: null, changed_outside: ['Jira’s address or account changed. Deploy to live again to turn it back on.'] }
+  const LINE = 'Jira: https://acme.atlassian.net as ops@acme.test, now https://acme-new.atlassian.net as ops@acme.test'
+  const named = (html: string) => buttons(html).map((b) => b.replace(/ \(opens in a new tab\)/, ''))
+  const links = (html: string) => [...mainOf(html).matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [m[1], text(m[2] ?? '')])
+
+  it('says what moved on one line for each system, and leads an Operator with Deploy to live again, never Put back', () => {
+    const html = render({ me: ALICE, useCase: MOVED, again: againReady })
+    const words = text(mainOf(html))
+    expect(words).toContain('Jira’s address or account changed. Deploy to live again to turn it back on.')
+    expect(words).toContain(LINE)
+    expect(words).not.toContain(CHANGED_OUTSIDE)
+    expect(named(html)).toContain('Deploy to live again')
+    expect(named(html)).not.toContain(PUT_BACK)
+    expect(mainOf(html).match(/_primary_/g) ?? [], 'it is the one main button').toHaveLength(1)
+  })
+
+  it('shows an Approver who is not an Operator the banner and the line, and no button', () => {
+    const html = render({ me: BOB, useCase: MOVED, again: againReady })
+    expect(text(mainOf(html))).toContain(LINE)
+    expect(named(html)).not.toContain('Deploy to live again')
+    expect(named(html)).not.toContain(PUT_BACK)
+  })
+
+  it('says why it waits, in the button’s place, and links to the approval', () => {
+    const html = render({ me: ALICE, useCase: MOVED, again: againWaiting as DeployAgainView })
+    expect(text(mainOf(html))).toContain('Waiting for an Approver. You can’t approve your own deploy.')
+    expect(named(html)).not.toContain('Deploy to live again')
+    expect(links(html)).toContainEqual(['/deploy-approvals/apr_01JPLANNERRELEASE', 'Open the approval'])
+  })
+
+  it('offers the button again after a test run that failed, and says why it stays off', () => {
+    const html = render({ me: ALICE, useCase: MOVED, again: againTestFailed as DeployAgainView })
+    expect(text(mainOf(html))).toContain('The test run didn’t pass, so it stays off. Nothing went live.')
+    expect(named(html)).toContain('Deploy to live again')
+  })
+
+  it('keeps Put back for a change made in n8n, where no system moved', () => {
+    const html = render({ me: ALICE, useCase: { ...MOVED, changed_outside: ['Now runs every day at 7:30.'] }, again: againNothingMoved })
+    expect(named(html)).toContain(PUT_BACK)
+    expect(named(html)).not.toContain('Deploy to live again')
+    expect(text(mainOf(html))).toContain(CHANGED_OUTSIDE)
   })
 })
 
