@@ -10,6 +10,7 @@ import againWaiting from '../../../../contracts/fixtures/builder/deploy-again.wa
 import againDeploying from '../../../../contracts/fixtures/builder/deploy-again.deploying.json'
 import againTestFailed from '../../../../contracts/fixtures/builder/deploy-again.test-failed.json'
 import againNothingMoved from '../../../../contracts/fixtures/builder/deploy-again.nothing-moved.json'
+import againChangedInN8n from '../../../../contracts/fixtures/builder/deploy-again.changed-in-n8n.json'
 import workflowChange from '../../../../contracts/fixtures/builder/workflow-change.json'
 import noSandbox from '../../../../contracts/fixtures/builder/workflow-change.unavailable.json'
 import failed from '../../../../contracts/fixtures/views/failure.final.json'
@@ -1132,6 +1133,12 @@ describe('a workflow the sweep turned off because a system it uses moved (DG15b)
   it('says the press goes live with no Approver while approval is off, to an Operator only', () => {
     expect(of(againApprovalOff, OPERATOR).notes).toEqual([{ tone: 'note', words: 'Approval is off, so it goes live as soon as you deploy it.' }])
     expect(of(againApprovalOff, APPROVER).notes).toEqual([])
+  })
+
+  it('gives one next step, a change through the sandbox, when n8n holds another version too, and no button', () => {
+    const SANDBOX = 'Jira’s address or account changed. n8n holds another version of it now, so it can’t go live again as it was. Change it through the sandbox, then deploy the change to live.'
+    expect(of(againChangedInN8n, OPERATOR)).toEqual({ tone: 'bad', text: SANDBOX, action: null, moved: [LINE], notes: [], link: null })
+    expect(of(againChangedInN8n, APPROVER).text).toBe(SANDBOX)
   })
 
   it('leaves a change made in n8n as it is, with Put back, when no system moved', () => {
