@@ -177,7 +177,7 @@ class Scenario(WireIn):
     name: str = Field(min_length=1, max_length=80, description="Which scenario, for the grader.")
     blocks: dict[Name, BlockAnswer] = Field(
         default_factory=dict[str, BlockAnswer],
-        max_length=100,
+        max_length=VERSION_BLOCKS_LIMIT,
         description="By block name, what each Read and Agent block gets.",
     )
     approver: WakeDecision = Field(
